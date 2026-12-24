@@ -1,4 +1,4 @@
-# Golden store from LangSpan 0.56.0
+# Golden store from LangSpan 0.70.0
 
 `release-smoke upgrade` restores this store and checks that a candidate binary reads it, runs `doctor` and `replay` cleanly, and keeps its event chain intact. `release-smoke perf` times `replay` on it.
 
@@ -9,7 +9,7 @@
 
 ## What the store holds
 
-The 0.56.0 coordinator recorded these, in a scratch `HOME`:
+The 0.70.0 coordinator recorded these, in a scratch `HOME`:
 
 - workspace `app`, with a landing policy;
 - session `golden`, with an intent;
@@ -18,22 +18,22 @@ The 0.56.0 coordinator recorded these, in a scratch `HOME`:
 - a pending message;
 - one commit landed through the gate onto a local bare remote.
 
-The `events verify` step reported 18 chained events.
+The `events verify` step reported 21 chained events.
 
 ## How it was produced
 
-It was made on 10 December 2026, on macOS arm64, with the Homebrew copy of the released binary.
+It was made on 23 December 2026, on macOS arm64, with the Homebrew copy of the released binary.
 
-- The binary's SHA-256 is `dbd34de17c995faba2265fd2b8515cf50bf0404084ba3300ee6c07119f94dc9b`.
-- It is byte-identical to `langspan` in the `v0.56.0` release's `langspan-v0.56.0-aarch64-apple-darwin.tar.gz`, which matched that release's `SHA256SUMS`.
+- The binary's SHA-256 is `1690f4d4f7d9bf514185f19cb94c6c30c1922f6e26100fe39210bb5fb069e836`.
+- It is byte-identical to `langspan` in the `v0.70.0` release's `langspan-v0.70.0-aarch64-apple-darwin.tar.gz`, whose SHA-256 is the one the Homebrew formula names.
 
-From the repository root:
+The steps below were run by a script, not by `golden` itself, and the local bare remote was cloned from the checkout instead of filled from it. To make a fixture with the tool, from the repository root:
 
 ```sh
 cargo build --locked --manifest-path tools/release-smoke/Cargo.toml
 target/debug/release-smoke golden \
   --binary "$(brew --prefix langspan)/bin/langspan" \
-  --out tools/release-smoke/fixtures/golden-0.56.0
+  --out tools/release-smoke/fixtures/golden-VERSION
 ```
 
 Here `target` is the Cargo target directory. Then add this README.

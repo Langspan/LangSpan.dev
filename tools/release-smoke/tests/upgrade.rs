@@ -17,7 +17,9 @@ fn the_committed_fixture_names_the_release_that_wrote_it() {
     let manifest = std::fs::read_to_string(default_fixture().join(MANIFEST)).unwrap();
     assert_eq!(
         manifest_value(&manifest, "version").as_deref(),
-        Some("0.56.0")
+        default_fixture()
+            .file_name()
+            .and_then(|name| name.to_str()?.strip_prefix("golden-"))
     );
     assert_eq!(
         manifest_value(&manifest, "workspace").as_deref(),
