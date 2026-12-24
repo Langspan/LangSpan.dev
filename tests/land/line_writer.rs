@@ -194,8 +194,6 @@ fn is_landed(answer: &Answer) -> bool {
     matches!(answer, Answer::Landed(_))
 }
 
-/// Twenty pieces of which the thirteenth stands on the lines of the eighth. The
-/// writer stops at the first one until there is a file called `open`.
 fn twenty(repo: &Repo) -> Vec<String> {
     let names: Vec<_> = (0..20).map(|n| format!("a{n}")).collect();
     let mut works = repo.apart(&names);
@@ -903,7 +901,6 @@ fn a_bare_repository_with_worktrees_works_and_an_old_git_is_named() {
     );
 }
 
-/// Runs the writer in a process of its own, with a Git that first does `before`.
 fn daemon(repo: &Repo, before: &str, how: impl FnOnce(&mut Command)) -> Output {
     let bin = repo.base.join("bin");
     fs::create_dir_all(&bin).unwrap();
@@ -960,8 +957,6 @@ fn calls(repo: &Repo) -> Vec<String> {
     calls.lines().map(str::to_owned).collect()
 }
 
-/// Twenty pieces and a bad one taken out, disturbed by `before`; then a new
-/// writer goes on. Nothing may be lost or land twice.
 fn disturbed(before: &str, dies: bool) -> Repo {
     let repo = Repo::new(&TWENTY);
     let commits = twenty(&repo);
@@ -1039,8 +1034,6 @@ fn a_killed_writer_loses_nothing_and_lands_nothing_twice() {
     });
 }
 
-/// The `nth` time that Git moves refs, it dies after the first `refs` of them
-/// and leaves the locks of the others.
 fn half_moved(nth: usize, refs: usize) {
     let before = format!(
         "case \"$*\" in *update-ref*) n=\"$LINE_WRITER_BASE/moves\"; echo >> \"$n\"; \
@@ -1053,7 +1046,6 @@ fn half_moved(nth: usize, refs: usize) {
     assert!(asked.lines().count() > refs, "{nth}: {asked}");
 }
 
-/// The refs of an undisturbed run, in the order in which they move.
 const MOVES: [usize; 6] = [1, 1, 1, 1, 3, 1];
 
 #[test]

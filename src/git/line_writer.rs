@@ -1,17 +1,12 @@
 //! The one writer of `refs/langspan/line`: main plus every finished piece that
-//! waits to go there. A piece is the change that one commit makes to its
-//! parent. Whoever waits while the writer is busy shares its next write: each
-//! piece stays a commit, the line moves once, and only then is anybody told. A
+//! waits to go there. A piece is the change of one commit. Who waits while the
+//! writer is busy shares its next write, and is told when the line has moved. A
 //! bad piece leaves by making the line again without it.
 //!
-//! A crash can stop Git between two refs of one transaction, so the order is
-//! fixed: first what waits for its author (`refs/langspan/out/ID`) and the main
-//! commit that the line stands on (`refs/langspan/base/ID`), then the line, then
-//! what nobody needs any more. The pieces are the commits of the line that no
-//! recorded base reaches, which is right in between too.
-//!
-//! `git prune --expire=now` typed by hand can delete an object before the line
-//! reaches it. Git's own tidying keeps what is younger than two weeks.
+//! A crash can stop Git between two refs of one transaction. So `out/ID` (waits
+//! for its author) and `base/ID` (the main commit under the line) are on disk
+//! before the line moves, and go after it. Pieces are what no base reaches.
+//! `git prune --expire=now` typed by hand can still delete what is being added.
 
 use super::{GitError, Locks, MERGE_SETTINGS, identity, network_env, oid::Oid, run_fed, said};
 use crate::process::bounded;
@@ -92,8 +87,7 @@ pub struct LineWriter {
     git: PathBuf,
     main: String,
     waiting: Mutex<Vec<Waiting>>,
-    /// Locked while the writer lives or a Git process of its, which has it as
-    /// its input.
+    /// Locked as long as the writer lives or a Git that has it as its input.
     turn: Mutex<File>,
 }
 
@@ -453,8 +447,7 @@ impl<'a> Git<'a> {
         })
     }
 
-    /// Git's words can come from a commit, so they do not decide whose fault it
-    /// is. A repository that takes no file is not the piece's.
+    /// Git's words can come from a commit, so they do not decide whose fault it is.
     fn blame(&self, why: String) -> Answer {
         let probe = self.writer.git.join("objects/tmp_obj_langspan");
         let tried = fs::write(&probe, vec![1; 1 << 20]);
@@ -502,8 +495,6 @@ impl<'a> Git<'a> {
         Ok(found)
     }
 
-    /// Every commit in `tips` since the changes began, by its own ID and by
-    /// that of the piece it holds.
     fn known<'b>(
         &mut self,
         changes: impl Iterator<Item = &'b Change>,
@@ -598,8 +589,7 @@ impl<'a> Git<'a> {
         }
     }
 
-    /// A record that stays costs nothing: it goes when the piece is asked for
-    /// again. Only what exists is deleted, as Git locks all packed refs for it.
+    /// Only what exists: for a delete Git locks all packed refs.
     fn forget(&mut self, refs: &[String]) {
         let names: Vec<_> = refs.iter().map(String::as_str).collect();
         let found = self.commits(&names).unwrap_or_default();
@@ -649,8 +639,7 @@ impl<'a> Git<'a> {
         Ok(())
     }
 
-    /// Twice if Git fails: `git gc` can remove an empty folder of objects just
-    /// when Git wants to write there.
+    /// Again if Git fails: `git gc` may just have removed an empty objects folder.
     fn merge(&mut self, ours: &str, change: &Change) -> Result<String, Answer> {
         let attributes = format!("--attr-source={ours}");
         let base = format!("--merge-base={}", change.base);
@@ -661,7 +650,12 @@ impl<'a> Git<'a> {
             "--name-only",
             "--no-messages",
         ];
-        let ask = [&[&*attributes], &ask[..], &[&base, ours, &change.commit]].concat();
+        let ask = [
+            &[&*attributes],
+            ask.as_slice(),
+            &[&base, ours, &change.commit],
+        ]
+        .concat();
         let (mut status, mut output, mut errors) = self.run(&ask, "")?;
         if !matches!(status.code(), Some(0 | 1)) {
             (status, output, errors) = self.run(&ask, "")?;
