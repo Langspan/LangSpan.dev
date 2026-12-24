@@ -102,6 +102,8 @@ fn interrupted_after_started_rejects_stale_release_and_preserves_the_running_hos
             permit.trim(),
         ]);
     }
+    let dead = ["display-message", "-p", "-t", &held.pane_id, "#{pane_dead}"];
+    assert_eq!(f.tmux_text(&dead).trim(), "0", "it was still waiting");
     assert_cancelled(&f, &held.pane_id);
     f.tmux_text(&["send-keys", "-t", &first.pane_id, "heartbeat", "Enter"]);
     let beat = support::fixture_entered(&f.base, "heartbeat");

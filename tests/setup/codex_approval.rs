@@ -284,7 +284,7 @@ fn setup_has_nothing_to_ask_when_codex_waits_for_no_review() {
     support::write_executable(codex.bin.join("codex"), "#!/bin/sh\nexec sleep 30\n");
     let started = Instant::now();
     let (ok, shown) = codex.setup_within(1_000, &["--yes"]);
-    assert!(started.elapsed() < Duration::from_secs(25));
+    assert!(started.elapsed() < Duration::from_secs(9));
     assert!(ok && shown.contains("Codex did not answer"), "{shown}");
     assert!(shown.contains("/hooks"), "{shown}");
 }

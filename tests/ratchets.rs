@@ -1238,36 +1238,25 @@ fn a_copied_program_is_found_by_its_own_name_or_a_variables() {
 fn test_settings_a_release_might_read(source: &str) -> Vec<String> {
     let setting = concat!("\"LANGSPAN", "_TEST_");
     let tests = concat!("#[cfg(test)]", "\nmod tests {");
-    let program: String = source
-        .split(tests)
-        .next()
-        .unwrap()
-        .lines()
+    let (before_tests, tests) = source.split_once(tests).unwrap_or((source, ""));
+    let after_tests = tests.split_once("\n}\n").map_or("", |(_, after)| after);
+    let program: String = [before_tests, "\n", after_tests]
+        .iter()
+        .flat_map(|part| part.lines())
         .filter(|line| !line.trim_start().starts_with("//"))
         .collect();
     let mut found = Vec::new();
     for (at, _) in program.match_indices(setting) {
-        let name: String = program[at + 1..].split('"').next().unwrap().into();
-        let assigns_in_a_sample_command = name.contains('=');
-        if assigns_in_a_sample_command {
-            continue;
-        }
-        let before = &program[program[..at]
-            .rfind([';', '{', '}'])
-            .map_or(0, |end| end + 1)..at];
-        let named = before
-            .split_once("const ")
-            .map(|(_, constant)| constant.split(':').next().unwrap());
-        let read_directly = named.is_some_and(|constant| {
-            ["var", "var_os"]
-                .iter()
-                .any(|read| program.contains(&format!("env::{read}({constant})")))
-        });
-        let allowed = ["test_setting::", "configured", "panic!("]
+        let rest = &program[at + 1..];
+        let end = rest.find(|c: char| !c.is_ascii_uppercase() && c != '_');
+        let (name, after) = rest.split_at(end.unwrap());
+        let assigned_in_a_sample_command = after.starts_with('=');
+        let before = program[..at].trim_end();
+        let read_in_debug_only = ["var(", "var_os(", "at_most("]
             .iter()
-            .any(|way| before.contains(way));
-        if read_directly || (named.is_none() && !allowed) {
-            found.push(name);
+            .any(|call| before.ends_with(&format!("test_setting::{call}")));
+        if !assigned_in_a_sample_command && !read_in_debug_only {
+            found.push(name.into());
         }
     }
     found
@@ -1282,6 +1271,14 @@ fn a_release_build_reads_no_test_setting() {
         format!("const A: &str = {name};\nfn f() {{ env::var(A) }}"),
         format!("fn f(x: char) {{ x == '{{'; }}\nfn g() {{ env::var({name}) }}"),
         format!("#[cfg(any(debug_assertions, unix))]\nfn f() {{ env::var({name}) }}"),
+        format!("const A: &str = {name};\nfn f() {{ limit(A, 3) }}"),
+        format!("use std::env::var;\nconst A: &str = {name};\nfn f() {{ var(A) }}"),
+        format!("const A: &str = {name};\nfn f() {{\n    std::env::var(\n        A,\n    )\n}}"),
+        format!("const A: &str = {name};\nfn f() {{ env::vars_os().any(|(n, _)| n == A) }}"),
+        format!("pub const A: &str = {name};"),
+        format!("fn f() {{ x(crate::text::test_setting::var(\"B\"), std::env::var({name})) }}"),
+        format!("fn f() {{ configured_limit(std::env::var({name})) }}"),
+        format!("#[cfg(test)]\nmod tests {{\n    use a;\n}}\nfn f() {{ env::var({name}) }}"),
     ] {
         assert_eq!(test_settings_a_release_might_read(&read).len(), 1, "{read}");
     }
@@ -1293,7 +1290,7 @@ fn a_release_build_reads_no_test_setting() {
     );
     assert!(test_settings_a_release_might_read(&sample).is_empty());
     let reader = fs::read_to_string("src/text/test_setting.rs").unwrap();
-    assert_eq!(reader.matches("std::env::").count(), 1);
+    assert_eq!(reader.matches("env::var").count(), 1);
     assert!(reader.contains("if cfg!(debug_assertions) {\n        std::env::var_os(name)"));
 
     let mut files = Vec::new();
@@ -1310,16 +1307,51 @@ fn a_release_build_reads_no_test_setting() {
                 .map(|name| format!("{}: {name}", path.display()))
         })
         .collect();
-    let gated = [
+    let gated: [(&str, &str, &[&str]); 9] = [
         (
             "src/cli/hook.rs",
             "#[cfg(debug_assertions)]\nfn effective_budget(",
-            ["CONFLICT_WAIT_MS", "HOOK_BUDGET_MS"].as_slice(),
+            &["CONFLICT_WAIT_MS", "HOOK_BUDGET_MS"],
+        ),
+        (
+            "src/daemon.rs",
+            "            panic!(",
+            &["PANIC_ON_REQUEST"],
+        ),
+        (
+            "src/daemon/index_worker.rs",
+            "fixture_gate::configured(path, \"LANGSPAN",
+            &["INDEX_OPEN_GATE"],
+        ),
+        (
+            "src/daemon/remote_worker.rs",
+            "        panic!(",
+            &["PANIC_IN_THREAD"],
+        ),
+        (
+            "src/daemon/workspace_reader.rs",
+            "let mut gate = crate::store::fixture_gate::configured(",
+            &["WORKSPACE_READER_GATE"],
+        ),
+        (
+            "src/store.rs",
+            "compaction_gate: configured_gate(path, ",
+            &["COMPACT_GATE"],
+        ),
+        (
+            "src/store/report_reader.rs",
+            "gate: super::fixture_gate::configured(",
+            &["REPORT_GATE"],
         ),
         (
             "src/time/clock.rs",
             "#[cfg(all(unix, debug_assertions))]\nfn test_ahead_ms(",
             &["CLOCK_AHEAD"],
+        ),
+        (
+            "src/tmux.rs",
+            "test_setting::var(CALL_TIMEOUT_OVERRIDE_ENV)",
+            &["SWARM_CALL_MS"],
         ),
     ];
     let mut known = Vec::new();
@@ -1332,5 +1364,41 @@ fn a_release_build_reads_no_test_setting() {
     assert_eq!(
         found, known,
         "read it with crate::text::test_setting, which answers nothing in a release build"
+    );
+}
+
+fn names_its_file(program: &str, folder: &str, file: &str) -> bool {
+    let module = file.trim_end_matches(".rs");
+    let line = format!("\n#[path = \"{folder}/{file}\"]\nmod {module}");
+    format!("\n{program}").contains(&line)
+}
+
+#[test]
+fn every_file_of_a_joined_test_program_is_a_module_of_it() {
+    let program = "#[path = \"core/a.rs\"]\nmod a;\n// #[path = \"core/b.rs\"]\nmod b;\n";
+    assert!(names_its_file(program, "core", "a.rs"));
+    assert!(!names_its_file(program, "core", "b.rs"));
+    let renamed = "#[path = \"core/a.rs\"]\nmod z;\n";
+    assert!(!names_its_file(renamed, "core", "a.rs"));
+    let mut files = Vec::new();
+    for tests in [
+        "crates/langspan-core/tests/core",
+        "crates/langspan-graph/tests/languages",
+    ] {
+        test_sources(Path::new(tests), &mut files);
+    }
+    files.extend(
+        ["event_vectors.rs", "tolerant_responses.rs"]
+            .map(|read_by_tier1| Path::new("crates/langspan-core/tests/core").join(read_by_tier1)),
+    );
+    files.retain(|file| {
+        let folder = file.parent().unwrap();
+        let program = fs::read_to_string(folder.with_extension("rs")).unwrap();
+        let name = |path: &Path| path.file_name().unwrap().to_str().unwrap().to_owned();
+        !names_its_file(&program, &name(folder), &name(file))
+    });
+    assert!(
+        files.is_empty(),
+        "the .rs file beside its folder needs `#[path = \"FOLDER/FILE.rs\"] mod FILE;` for {files:?}, or its tests never run"
     );
 }
