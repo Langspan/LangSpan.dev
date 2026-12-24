@@ -10,6 +10,8 @@ mod plan;
 
 use super::doctor::doctor;
 use super::options::{no_unused_options, outline_reads, presence, switch};
+use super::skill;
+use super::task_skills::{SHARED, plan_all};
 use crate::install::user_install::{McpServer, detect::UserHome};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -82,8 +84,8 @@ pub fn hooks(
         planned_files.push((path, plan, *mcp, original, planned, unchanged));
     }
     let rule = if project_skill && (with_skill || !install) {
-        let path = crate::cli::skill::project_path(vendor, &root);
-        Some(crate::cli::skill::plan_file(vendor, &path, install)?)
+        let path = skill::project_path(vendor, &root);
+        Some(skill::plan_file(vendor, &path, install)?)
     } else {
         None
     };
@@ -810,29 +812,29 @@ pub fn user_install(
         plans.push(file);
         notes.extend(note);
     }
-    let mut skills: Vec<crate::cli::skill::FilePlan> = Vec::new();
-    let mut task_skills = Vec::new();
-    for &vendor in &vendors {
-        if install && !with_skill {
-            continue;
-        }
-        let path = crate::cli::skill::path(vendor, &home.files(vendor).config_dir);
-        skills.push(crate::cli::skill::plan_file(vendor, &path, install)?);
+    let (mut skills, mut task_skills) = (Vec::new(), Vec::new());
+    let shared = with_skill && (grok_status.is_some() || vendors != [Vendor::ClaudeCode]);
+    for &vendor in vendors.iter().filter(|_| with_skill || !install) {
+        let path = skill::path(vendor, &home.files(vendor).config_dir);
+        skills.push(skill::plan_file(vendor, &path, install)?);
         if vendor == Vendor::ClaudeCode {
-            let dir = &home.files(vendor).config_dir;
-            task_skills.extend(crate::cli::task_skills::plan_all(dir, install)?);
+            task_skills.extend(plan_all(&home.files(vendor).config_dir, install)?);
         }
+    }
+    let kept = !install && !every_host && others_connected(&home, &state_dir, &vendors);
+    if shared || !(install || kept) {
+        task_skills.extend(plan_all(&home.home.join(SHARED), install)?);
     }
     let output = plan::FileOutput::new(mode);
     let host_files = output.host_files(&plans, install)?;
     let mut changed = host_files.len() + output.skills(&skills, install)?;
     changed += output.task_skills(&task_skills, install)?;
-    let named = (!every_host).then_some(vendors.as_slice());
     let program = (executable.as_path(), state_dir.as_path());
-    changed += shared_parts(&home, program, named, install, &output)?;
+    if !kept {
+        changed += push_hook(&home, program, install, &output)?;
+    }
     if !install {
-        changed += remove_service(&home, apply)?;
-        changed += stop_coordinator(&state_dir, apply)?;
+        changed += remove_service(&home, apply)? + stop_coordinator(&state_dir, apply)?;
     }
     if let Some(leftover) = &leftover {
         let (removed, lines) = leftover.finish(&executable, apply)?;
@@ -1305,33 +1307,21 @@ fn service_starts() -> std::time::Duration {
     )
 }
 
-/// What every host shares: Git's push check. An uninstall of the `named` hosts
-/// leaves it while another host still has LangSpan.
-fn shared_parts(
+/// Whether a host that is not `named` has LangSpan. An uninstall then leaves
+/// what every host shares: Git's push check and the start skill.
+fn others_connected(
     home: &UserHome,
-    program: (&std::path::Path, &std::path::Path),
-    named: Option<&[crate::install::Vendor]>,
-    install: bool,
-    output: &plan::FileOutput,
-) -> Result<usize, crate::Error> {
+    state_dir: &std::path::Path,
+    named: &[crate::install::Vendor],
+) -> bool {
     use crate::install::{Vendor, user_install::detect};
-    let in_use = |vendor| {
-        let left = detect::inspect(vendor, home, program.1).user_install;
+    let mut others = (Vendor::ALL.into_iter()).filter(|vendor| !named.contains(vendor));
+    others.any(|vendor| {
         matches!(
-            left,
+            detect::inspect(vendor, home, state_dir).user_install,
             detect::UserInstall::Current | detect::UserInstall::Outdated
         )
-    };
-    let others = |named: &[Vendor]| {
-        let mut others = Vendor::ALL
-            .into_iter()
-            .filter(|vendor| !named.contains(vendor));
-        others.any(in_use)
-    };
-    if !install && named.is_some_and(others) {
-        return Ok(0);
-    }
-    push_hook(home, program, install, output)
+    })
 }
 
 /// The entry in the person's Git settings that judges an agent's push, set or

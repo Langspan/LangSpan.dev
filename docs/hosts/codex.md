@@ -55,6 +55,7 @@ Setup writes these files:
 | `~/.codex/hooks.json` | Hooks for 9 events |
 | `~/.codex/config.toml` | A marked `[mcp_servers.langspan]` table |
 | `~/.codex/AGENTS.md` | A marked section with the LangSpan skill |
+| `~/.agents/skills/langspan-start/SKILL.md` | The skill that starts a swarm, shared with the other tools that read this folder |
 
 `CODEX_HOME` is honored in place of `~/.codex`.
 

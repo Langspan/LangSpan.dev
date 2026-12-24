@@ -1325,6 +1325,37 @@ fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_ot
     assert_eq!(fs::read_to_string(&foreign).unwrap(), "not langspan's\n");
 }
 
+/// Codex, Grok Build and Antigravity read one folder. As Git's push check does,
+/// its skill stays while another tool still has LangSpan.
+#[test]
+fn the_start_skill_is_written_once_for_claude_and_once_for_all_other_tools() {
+    use langspan::cli::task_skills::{self, SKILLS};
+    let home = Home::new();
+    home.claude_and_codex();
+    let start = (SKILLS.iter())
+        .find(|skill| skill.name == "langspan-start")
+        .expect("setup writes a start skill");
+    let own = home.home().join(".claude/skills/langspan-start/SKILL.md");
+    let shared = home.home().join(".agents/skills/langspan-start/SKILL.md");
+
+    home.ok(&["install", "--skill", "--hosts", "claude-code", "--apply"]);
+    assert!(own.is_file() && !shared.exists());
+    home.ok(&["install", "--skill", "--hosts", SKILL_HOSTS, "--apply"]);
+    for file in [&own, &shared] {
+        assert_eq!(
+            fs::read_to_string(file).unwrap(),
+            task_skills::render(start)
+        );
+    }
+    let skills = shared.parent().unwrap().parent().unwrap();
+    assert_eq!(fs::read_dir(skills).unwrap().count(), 1);
+
+    home.ok(&["uninstall", "--hosts", "claude-code", "--apply"]);
+    assert!(!own.exists() && shared.is_file(), "Codex reads it");
+    home.ok(&["uninstall", "--hosts", "codex", "--apply"]);
+    assert!(!home.home().join(".agents").exists());
+}
+
 #[test]
 fn an_uninstall_dry_run_shows_each_section_file_with_its_own_remaining_text() {
     use langspan::cli::skill;

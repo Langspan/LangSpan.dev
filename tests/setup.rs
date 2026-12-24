@@ -230,11 +230,17 @@ fn setup_verbose_shows_each_file_once_in_full() {
         "langspan-land",
         "langspan-recover",
         "langspan-shared-commit",
+        "langspan-start",
         "langspan-wcp",
     ];
+    let copies = |name| 1 + usize::from(name == "langspan-start");
     for name in expected_task_skills {
         let heading = format!("skills/{name}/SKILL.md would become (");
-        assert_eq!(shown.matches(&heading).count(), 1, "{name}: {shown}");
+        assert_eq!(
+            shown.matches(&heading).count(),
+            copies(name),
+            "{name}: {shown}"
+        );
         assert!(
             shown.contains(&format!("---\nname: {name}\n")),
             "{name}: {shown}"
@@ -244,7 +250,7 @@ fn setup_verbose_shows_each_file_once_in_full() {
         shown
             .matches("<!-- langspan-managed:task-skill:v1 -->")
             .count(),
-        expected_task_skills.len(),
+        expected_task_skills.map(copies).iter().sum::<usize>(),
         "{shown}"
     );
     assert_eq!(base.snapshot(), before, "{shown}");

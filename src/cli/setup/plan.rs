@@ -208,7 +208,7 @@ impl FileOutput {
         Ok(changed)
     }
 
-    /// Claude Code's task skills, beside the general skill: one line each (path
+    /// The task skills, beside the general skill: one line each (path
     /// and size) in a dry run, and each one's text in `setup --verbose`. Returns
     /// how many files change.
     pub(super) fn task_skills(

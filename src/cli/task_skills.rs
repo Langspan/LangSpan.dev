@@ -24,7 +24,7 @@ pub struct TaskSkill {
     pub body: &'static str,
 }
 
-pub const SKILLS: [TaskSkill; 4] = [
+pub const SKILLS: [TaskSkill; 5] = [
     TaskSkill {
         name: "langspan-land",
         description: "Use when asked to land commits on the configured integration branch, land named branches on an explicit target, inspect the push queue, or cancel a waiting landing in a LangSpan workspace.",
@@ -41,11 +41,20 @@ pub const SKILLS: [TaskSkill; 4] = [
         body: include_str!("task_skills/shared-commit.md"),
     },
     TaskSkill {
+        name: "langspan-start",
+        description: "Start a team of coding agents (Claude Code, Codex, Grok Build, Antigravity) on a goal in this repository with LangSpan, setting up whatever is still missing. Use when the person asks for a swarm or a team of agents.",
+        body: include_str!("task_skills/start.md"),
+    },
+    TaskSkill {
         name: "langspan-wcp",
         description: "Coordinate a shared workspace through the WCP profile of the LangSpan MCP server.",
         body: include_str!("task_skills/wcp.md"),
     },
 ];
+
+/// The folder in the home directory whose `skills` Codex, Grok Build and
+/// Antigravity read.
+pub(crate) const SHARED: &str = ".agents";
 
 const MARK: &str = "<!-- langspan-managed:task-skill:v1 -->";
 
@@ -111,7 +120,8 @@ impl Plan {
             .into());
         }
         fs::remove_file(path).map_err(|e| format!("remove {}: {e}", path.display()))?;
-        for folder in path.ancestors().skip(1).take(2) {
+        let shared = path.ancestors().any(|dir| dir.ends_with(SHARED));
+        for folder in path.ancestors().skip(1).take(2 + usize::from(shared)) {
             if fs::remove_dir(folder).is_err() {
                 break;
             }
@@ -158,13 +168,15 @@ fn plan_file(skill: &TaskSkill, path: PathBuf, install: bool) -> Result<Plan, cr
     })
 }
 
-/// Every task skill's plan under Claude Code's configuration directory `dir`.
+/// Every task skill's plan under Claude Code's configuration directory `dir`,
+/// or only the start skill's under the `SHARED` one.
 pub(crate) fn plan_all(
     dir: &Path,
     install: bool,
 ) -> Result<Vec<(&'static TaskSkill, Plan)>, crate::Error> {
     SKILLS
         .iter()
+        .filter(|skill| !dir.ends_with(SHARED) || skill.name == "langspan-start")
         .map(|skill| {
             let path = dir.join("skills").join(skill.name).join("SKILL.md");
             Ok((skill, plan_file(skill, path, install)?))
@@ -239,6 +251,22 @@ mod tests {
                 skill.name
             );
             assert!(!skill.description.contains(['"', '\\']), "{}", skill.name);
+        }
+    }
+
+    /// Four tools read it: a word of one of them would mislead the others.
+    #[test]
+    fn the_start_skill_speaks_to_no_single_tool() {
+        let start = SKILLS.iter().find(|s| s.name == "langspan-start").unwrap();
+        for word in [
+            "$ARGUMENTS",
+            "AskUserQuestion",
+            "run_in_background",
+            "Bash",
+            "--lead claude-code",
+            "Claude Code",
+        ] {
+            assert!(!start.body.contains(word), "{word:?}");
         }
     }
 
