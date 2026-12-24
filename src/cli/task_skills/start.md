@@ -13,8 +13,8 @@ for it in one sentence and wait.
 
 The lead is the tool you run in: claude-code, codex, antigravity or grok. The
 others are those whose program (`claude`, `codex`, `agy`, `grok`) is on `PATH`,
-unless the person named the tools. When `langspan` isn't on `PATH`, write
-`~/.local/bin/langspan`; every command the check returns has the full path.
+unless the person named the tools. Always write the program with its full path,
+as here: another version can be first on `PATH`.
 
 The check changes nothing. Each entry of `missing` says what is wrong, has
 `after_yes`, and a `command`, `show` or `open`. `optional` is nice to have.

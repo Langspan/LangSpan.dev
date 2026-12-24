@@ -388,6 +388,10 @@ fn codex_socket_profile_pins_an_empty_network_domain_list() {
     assert_eq!(domains, Some(&toml::Table::new()), "{profile}");
 }
 
+fn program() -> PathBuf {
+    fs::canonicalize(env!("CARGO_BIN_EXE_langspan")).unwrap()
+}
+
 #[test]
 fn dry_run_writes_nothing_and_apply_then_uninstall_round_trips_every_file() {
     let home = Home::new();
@@ -1268,7 +1272,7 @@ fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_ot
 
     let dry = home.ok(&["install", "--skill", "--hosts", "claude-code"]);
     for skill in &SKILLS {
-        let text = task_skills::render(skill);
+        let text = task_skills::render(skill, &program());
         assert!(
             dry.contains(&format!(
                 "{} would become ({} bytes).",
@@ -1284,7 +1288,7 @@ fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_ot
     for skill in &SKILLS {
         assert_eq!(
             fs::read_to_string(file(skill.name)).unwrap(),
-            task_skills::render(skill)
+            task_skills::render(skill, &program())
         );
         assert_eq!(
             fs::metadata(file(skill.name)).unwrap().permissions().mode() & 0o777,
@@ -1301,7 +1305,7 @@ fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_ot
     home.ok(&["install", "--skill", "--hosts", "claude-code", "--apply"]);
     assert_eq!(
         fs::read_to_string(file("langspan-land")).unwrap(),
-        task_skills::render(&SKILLS[0])
+        task_skills::render(&SKILLS[0], &program())
     );
     assert_eq!(fs::read_to_string(&theirs).unwrap(), "my own skill\n");
 
@@ -1342,7 +1346,7 @@ fn the_start_skill_is_written_once_for_claude_and_once_for_all_other_tools() {
     for file in [&own, &shared] {
         assert_eq!(
             fs::read_to_string(file).unwrap(),
-            task_skills::render(start)
+            task_skills::render(start, &program())
         );
     }
     let skills = shared.parent().unwrap().parent().unwrap();
@@ -1352,6 +1356,20 @@ fn the_start_skill_is_written_once_for_claude_and_once_for_all_other_tools() {
     assert!(!own.exists() && shared.is_file(), "Codex reads it");
     home.ok(&["uninstall", "--hosts", "codex", "--apply"]);
     assert!(!home.home().join(".agents").exists());
+}
+
+#[test]
+fn the_start_skill_calls_the_program_that_wrote_it_whatever_is_first_on_path() {
+    let home = Home::new();
+    home.claude_and_codex();
+    home.ok(&["install", "--skill", "--hosts", SKILL_HOSTS, "--apply"]);
+    for folder in [".claude", ".agents"] {
+        let file = home.home().join(folder);
+        let text = fs::read_to_string(file.join("skills/langspan-start/SKILL.md")).unwrap();
+        let check = format!("`'{}' swarm check --lead", program().display());
+        assert!(text.contains(&check), "{text}");
+        assert!(!text.contains("`langspan "), "{text}");
+    }
 }
 
 #[test]

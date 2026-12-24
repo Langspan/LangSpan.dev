@@ -18,7 +18,7 @@ fn tier1_reports_the_rendered_byte_count_of_every_task_skill() {
     assert!(result.status.success(), "{result:?}");
     let expected: Vec<_> = SKILLS
         .iter()
-        .map(|skill| format!("{}: {} bytes", skill.name, render(skill).len()))
+        .map(|skill| format!("{}: {} bytes", skill.name, template(skill).len()))
         .collect();
     assert_eq!(
         String::from_utf8_lossy(&result.stdout)
@@ -34,7 +34,7 @@ fn the_land_skill_says_when_to_quarantine_for_how_long_and_when_to_remove_it() {
         .iter()
         .find(|skill| skill.name == "langspan-land")
         .unwrap();
-    let text = render(land)
+    let text = template(land)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
@@ -71,7 +71,7 @@ pub const SKILLS: [TaskSkill; 1] = [
         ),
     )
     .unwrap();
-    let rendered = render(&skill);
+    let rendered = template(&skill);
     let mut padding = "x".repeat(4096 - rendered.len());
     for expected in [true, false] {
         fs::write(cli.join("body.md"), format!("{}{padding}", skill.body)).unwrap();

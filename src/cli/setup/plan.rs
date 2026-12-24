@@ -213,14 +213,11 @@ impl FileOutput {
     /// how many files change.
     pub(super) fn task_skills(
         &self,
-        plans: &[(
-            &crate::cli::task_skills::TaskSkill,
-            crate::cli::task_skills::Plan,
-        )],
+        plans: &[crate::cli::task_skills::Plan],
         install: bool,
     ) -> Result<usize, crate::Error> {
         let mut changed = 0;
-        for (skill, plan) in plans {
+        for plan in plans {
             if plan.unchanged() {
                 if install {
                     self.unchanged(&plan.path);
@@ -233,7 +230,7 @@ impl FileOutput {
                 self.file(&plan.path, plan.original.is_some(), removed, SKILL);
             } else if !self.mode.applies() {
                 println!("{}", plan.shown(self.mode == Mode::Plan));
-            } else if plan.apply(skill)? {
+            } else if plan.apply()? {
                 self.applied(&plan.path, plan.planned.is_none());
             }
         }

@@ -58,8 +58,14 @@ pub(crate) const SHARED: &str = ".agents";
 
 const MARK: &str = "<!-- langspan-managed:task-skill:v1 -->";
 
-/// The whole file this version writes.
-pub fn render(skill: &TaskSkill) -> String {
+/// The whole file this version writes. It calls `program` by its path: an
+/// older `langspan` can be first on `PATH`.
+pub fn render(skill: &TaskSkill, program: &Path) -> String {
+    let program = crate::hosts::vendor::quote(&program.to_string_lossy());
+    template(skill).replace("`langspan ", &format!("`{program} "))
+}
+
+fn template(skill: &TaskSkill) -> String {
     format!(
         "---\nname: {}\ndescription: \"{}\"\n---\n{MARK}\n<!-- Written by `langspan install --skill`; `langspan uninstall` removes this file. -->\n\n{}",
         skill.name, skill.description, skill.body
@@ -99,13 +105,13 @@ impl Plan {
 
     /// Write or remove the file, unless it changed since it was planned.
     /// Returns false when it already matched.
-    pub(crate) fn apply(&self, skill: &TaskSkill) -> Result<bool, crate::Error> {
+    pub(crate) fn apply(&self) -> Result<bool, crate::Error> {
         let path = &self.path;
-        if self.planned.is_some() {
+        if let Some(text) = &self.planned {
             let replan = |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
                 let existing = install::parse_text(path, now)?;
                 refuse_foreign(path, existing.as_deref())?;
-                Ok(render(skill).into_bytes())
+                Ok(text.clone().into_bytes())
             };
             return install::write_planned(path, self.original.as_deref(), &replan);
         }
@@ -144,22 +150,25 @@ fn refuse_foreign(path: &Path, existing: Option<&str>) -> Result<(), crate::Erro
 /// Plan `skill` at `path`. Every refusal is raised here, before anything is
 /// written. Installing over a file LangSpan did not write, or through a
 /// symlink, is refused; removing leaves such a file as it is.
-fn plan_file(skill: &TaskSkill, path: PathBuf, install: bool) -> Result<Plan, crate::Error> {
+fn plan_file(
+    skill: &TaskSkill,
+    path: PathBuf,
+    program: Option<&Path>,
+) -> Result<Plan, crate::Error> {
     let untouched = |path| Plan {
         path,
         original: None,
         planned: None,
     };
-    if !install && fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
+    if program.is_none() && fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
         return Ok(untouched(path));
     }
     let original = crate::fs::settings_file::read_bytes(&path)?;
     let existing = install::parse_text(&path, original.as_deref())?;
-    let planned = match (refuse_foreign(&path, existing.as_deref()), install) {
-        (Err(error), true) => return Err(error),
-        (Err(_), false) => return Ok(untouched(path)),
-        (Ok(()), true) => Some(render(skill)),
-        (Ok(()), false) => None,
+    let planned = match (refuse_foreign(&path, existing.as_deref()), program) {
+        (Err(error), Some(_)) => return Err(error),
+        (Err(_), None) => return Ok(untouched(path)),
+        (Ok(()), program) => program.map(|program| render(skill, program)),
     };
     Ok(Plan {
         path,
@@ -168,17 +177,15 @@ fn plan_file(skill: &TaskSkill, path: PathBuf, install: bool) -> Result<Plan, cr
     })
 }
 
-/// Every task skill's plan in `dir`, or in `SHARED` only the start skill's.
-pub(crate) fn plan_all(
-    dir: &Path,
-    install: bool,
-) -> Result<Vec<(&'static TaskSkill, Plan)>, crate::Error> {
+/// Every task skill's plan in `dir`, or in `SHARED` only the start skill's:
+/// written to call `program`, or removed without one.
+pub(crate) fn plan_all(dir: &Path, program: Option<&Path>) -> Result<Vec<Plan>, crate::Error> {
     SKILLS
         .iter()
         .filter(|skill| !dir.ends_with(SHARED) || skill.name == "langspan-start")
         .map(|skill| {
             let path = dir.join("skills").join(skill.name).join("SKILL.md");
-            Ok((skill, plan_file(skill, path, install)?))
+            plan_file(skill, path, program)
         })
         .collect()
 }
@@ -232,7 +239,7 @@ mod tests {
     #[test]
     fn each_skill_is_small_and_labels_outside_text_as_data() {
         for skill in &SKILLS {
-            let text = render(skill);
+            let text = render(skill, Path::new("/home/someone/.local/bin/langspan"));
             assert!(
                 fits_size_limit(text.len()),
                 "{}: {} bytes",

@@ -812,17 +812,18 @@ pub fn user_install(
         notes.extend(note);
     }
     let (mut skills, mut task_skills) = (Vec::new(), Vec::new());
+    let program = install.then_some(executable.as_path());
     let shared = with_skill && (grok_status.is_some() || vendors != [Vendor::ClaudeCode]);
     for &vendor in vendors.iter().filter(|_| with_skill || !install) {
         let path = skill::path(vendor, &home.files(vendor).config_dir);
         skills.push(skill::plan_file(vendor, &path, install)?);
         if vendor == Vendor::ClaudeCode {
-            task_skills.extend(plan_all(&home.files(vendor).config_dir, install)?);
+            task_skills.extend(plan_all(&home.files(vendor).config_dir, program)?);
         }
     }
     let kept = !install && !every_host && others_connected(&home, &state_dir, &vendors);
     if shared || !(install || kept) {
-        task_skills.extend(plan_all(&home.home.join(SHARED), install)?);
+        task_skills.extend(plan_all(&home.home.join(SHARED), program)?);
     }
     let output = plan::FileOutput::new(mode);
     let host_files = output.host_files(&plans, install)?;
