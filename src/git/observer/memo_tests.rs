@@ -533,6 +533,17 @@ fn a_file_written_where_a_sparse_checkout_has_none_is_seen_and_missed_again() {
     assert_eq!(repo.remembering(&mut memo), fresh);
 }
 
+#[test]
+fn a_file_that_was_there_before_the_first_scan_of_a_sparse_checkout_is_missed_again() {
+    let repo = Repo::new("sparse-before");
+    repo.git(&["sparse-checkout", "set", "--no-cone", "/*", "!/src/a.rs"]);
+    repo.write("src/a.rs", "pub fn written() {}\n");
+    let mut memo = repo.quick();
+    repo.warm(&mut memo);
+    fs::remove_file(repo.root.join("src/a.rs")).unwrap();
+    assert_eq!(repo.remembering(&mut memo), repo.fresh());
+}
+
 /// Once another worktree has settings of its own, this one's are written to
 /// `config.worktree` and the shared configuration does not move.
 #[test]
@@ -638,6 +649,27 @@ fn an_audit_goes_on_until_every_file_was_read() {
         repo.remembering(&mut memo);
     }
     assert!(memo.files.values().all(|file| file.audit == memo.audit));
+}
+
+/// The copy made at first serves on, whatever is edited, added or committed.
+#[test]
+fn a_new_entry_is_put_into_the_copy_of_the_index() {
+    let repo = Repo::new("put");
+    let mut memo = repo.quick();
+    repo.warm(&mut memo);
+    std::thread::sleep(Duration::from_millis(1100));
+    repo.remembering(&mut memo);
+    let first = memo.asker.copies;
+    for text in ["fn one() {}\n", "fn two() {}\n"] {
+        repo.write("src/a.rs", text);
+        repo.remembering(&mut memo);
+        repo.git(&["add", "."]);
+        repo.remembering(&mut memo);
+        repo.commit("next");
+        assert_eq!(repo.remembering(&mut memo), repo.fresh());
+    }
+    assert!(memo.asker.kept.is_some());
+    assert_eq!(memo.asker.copies, first, "another copy was made");
 }
 
 #[test]
@@ -968,9 +1000,11 @@ fn random_history(seed: u64) {
     }
     let failed = history.iter().filter(|step| step.contains("same error"));
     println!(
-        "seed {seed}: {} steps, {} errors",
+        "seed {seed}: {} steps, {} errors, {} copies, {} times without one",
         history.len(),
-        failed.count()
+        failed.count(),
+        memo.asker.copies,
+        memo.asker.without
     );
 }
 

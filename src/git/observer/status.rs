@@ -60,6 +60,11 @@ pub(super) struct Asker {
     folder: Option<PathBuf>,
     /// `None` when the next answer needs a new copy.
     pub(super) kept: Option<Kept>,
+    /// How often the whole index was copied, and Git asked without a copy.
+    #[cfg(test)]
+    pub(super) copies: usize,
+    #[cfg(test)]
+    pub(super) without: usize,
 }
 
 impl Place {
@@ -197,7 +202,14 @@ fn moved(then: &Index, now: &Index) -> Option<Vec<String>> {
 
 impl Asker {
     pub(super) fn new(folder: Option<PathBuf>) -> Self {
-        Self { folder, kept: None }
+        Self {
+            folder,
+            kept: None,
+            #[cfg(test)]
+            copies: 0,
+            #[cfg(test)]
+            without: 0,
+        }
     }
 
     pub(super) fn ask(
@@ -212,6 +224,10 @@ impl Asker {
             return Ok((status, moved.filter(|_| !place.converts())));
         }
         self.kept = None;
+        #[cfg(test)]
+        {
+            self.without += 1;
+        }
         Ok((ask(place, None, within)?, None))
     }
 
@@ -237,6 +253,10 @@ impl Asker {
             held.index = index.clone();
             self.kept = Some(held);
             return Some((status, changed));
+        }
+        #[cfg(test)]
+        {
+            self.copies += usize::from(changed.is_none());
         }
         let from = changed.as_ref().map_or(&place.index, |_| &path);
         let clock = UNIX_EPOCH + Duration::from_millis(crate::store::wall_now_ms());

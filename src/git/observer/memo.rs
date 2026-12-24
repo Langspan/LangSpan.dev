@@ -9,7 +9,7 @@
 
 use super::{
     Candidates, Content, Limits, Listing, Snapshot, Unread, branches, check_deadline, head_tree,
-    index, observe_file, open_root,
+    index, observe_file, open_root, sparse,
     status::{Asker, Moved, Place},
 };
 use crate::git::GitError;
@@ -102,6 +102,9 @@ struct Found {
     place: Place,
     dot_git: Seen,
     index: Seen,
+    /// Git then takes a file it left out as there once it is, and says nothing
+    /// of it in the index.
+    sparse: bool,
 }
 
 pub(crate) struct Memo {
@@ -224,14 +227,19 @@ impl Memo {
                 place: Place::of(root, within)?,
                 dot_git: self.seen(dot_git),
                 index: self.seen(None),
+                sparse: false,
             },
         };
+        let stamp = stamp_of(&found.place.index);
+        let old = self.listing.take().filter(|_| known);
+        let moved = !known || !found.index.still(stamp);
+        if moved {
+            found.sparse = sparse(&found.place.identity.root, within)?;
+        }
         let place = &found.place;
         let root = &place.identity.root;
-        let stamp = stamp_of(&place.index);
-        let old = self.listing.take().filter(|_| known);
         let same = |old: &&Listing| {
-            found.index.still(stamp) && !old.index.values().any(|entry| entry.skip_worktree)
+            !moved && !found.sparse && !old.index.values().any(|entry| entry.skip_worktree)
         };
         let index = match old.as_ref().filter(same) {
             Some(old) => old.index.clone(),
@@ -245,7 +253,7 @@ impl Memo {
             self.asker.kept = None;
         }
         let branches = branches(root, within)?;
-        let (status, moved) = self.asker.ask(place, &index, within)?;
+        let (status, changed) = self.asker.ask(place, &index, within)?;
         let listing = Listing {
             head_tree: head_tree(root, status.head.as_ref(), &branches, within)?,
             branches,
@@ -259,7 +267,7 @@ impl Memo {
         }
         self.found = Some(found);
         let agrees = listing.agrees();
-        self.list(old, listing, moved);
+        self.list(old, listing, changed);
         Ok(still && agrees)
     }
 

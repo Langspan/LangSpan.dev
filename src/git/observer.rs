@@ -729,6 +729,12 @@ fn fields(record: &[u8]) -> Result<(Vec<&str>, &[u8]), String> {
     ))
 }
 
+fn sparse(root: &Path, within: (Instant, Limits)) -> Result<bool, String> {
+    let name = "core.sparseCheckout";
+    let arguments = ["config", "--type=bool", "--default=false", "--get", name];
+    Ok(git_output(root, &arguments, within)? == b"true\n")
+}
+
 fn index(
     root: &Path,
     within: (Instant, Limits),
