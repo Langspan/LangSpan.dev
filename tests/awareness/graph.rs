@@ -3687,6 +3687,38 @@ fn add_indexed_worktree(w: &World, workspace_id: &str, branch: &str, dir_name: &
 }
 
 #[test]
+fn a_second_folder_with_the_same_files_adds_no_contents() {
+    let w = World::new();
+    let answer = |workspace: &str| {
+        let (code, text) = w.cli(&["graph", "references", workspace, "upload", "--json"]);
+        assert_eq!(code, 0, "{text}");
+        let outcome = &serde_json::from_str::<Value>(&text).unwrap()["outcome"];
+        outcome["references"].clone()
+    };
+    w.wait_for("app indexed", "references", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let kept = || {
+        let path = w.base.join("state/graph.sqlite3");
+        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY;
+        let index = rusqlite::Connection::open_with_flags(path, flags).unwrap();
+        ["contents", "symbols", "mentions"].map(|table| {
+            let count = format!("SELECT COUNT(*) FROM {table}");
+            index
+                .query_row(&count, [], |row| row.get::<_, i64>(0))
+                .unwrap()
+        })
+    };
+    let one = kept();
+    assert!(one.iter().all(|count| *count > 0), "{one:?}");
+    add_indexed_worktree(&w, "second", "second", "wt-second");
+    assert_eq!(kept(), one);
+    let first = answer("app");
+    assert!(!first.as_array().unwrap().is_empty(), "{first:?}");
+    assert_eq!(answer("second"), first);
+}
+
+#[test]
 fn removing_a_workspace_prunes_its_graph_rows_while_keeping_other_workspaces() {
     let w = World::new();
     w.wait_for("app indexed", "references", "upload", |outcome| {
