@@ -1212,3 +1212,36 @@ fn realign(root: &std::path::Path, landing: &langspan_core::Landing) -> Option<S
         )),
     }
 }
+
+/// `line folder PATH`, `line follow`, `line back COMMIT` and `line land [watch]`:
+/// the landing over folders of the agents' own, which no help names yet.
+#[cfg(unix)]
+pub(crate) fn line(
+    state_dir: &std::path::Path,
+    form: &[&str],
+    options: &BTreeMap<String, String>,
+) -> Result<u8, langspan::Error> {
+    use langspan::checks::landing::line::{back, follow, land, make};
+    no_unused_options(options)?;
+    let here = std::env::current_dir()?;
+    match form {
+        ["folder", path] => println!("{}", make(state_dir, &here, path.as_ref())?),
+        ["follow"] => {
+            let (done, said) = follow(state_dir, &here)?;
+            println!("{said}");
+            return Ok(u8::from(!done));
+        }
+        ["back", commit] => println!("{}", back(state_dir, &here, commit)?),
+        ["land"] | ["land", "watch"] => {
+            land(state_dir, &here, form.len() == 2, &mut |said| {
+                println!("{said}")
+            })?;
+        }
+        _ => {
+            return Err(
+                "usage: langspan line folder PATH | follow | back COMMIT | land [watch]".into(),
+            );
+        }
+    }
+    Ok(0)
+}

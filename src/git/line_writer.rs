@@ -601,9 +601,7 @@ impl<'a> Git<'a> {
         write!(stream, "reset refs/langspan/import\nfrom {none}\n\ndone\n")?;
         let made = self.lines("fast-import --quiet --done --force", stream)?;
         let Some(state) = made.get(self.put.len()..).and_then(<[_]>::last) else {
-            return Err(Answer::NotNow(
-                "git fast-import stopped early".into(),
-            ));
+            return Err(Answer::NotNow("git fast-import stopped early".into()));
         };
         for (nth, one) in made.iter().enumerate() {
             let own = if nth < self.put.len() { "" } else { one };

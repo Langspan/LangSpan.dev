@@ -20,6 +20,8 @@ use turn::{Run, Waiter, land_batched};
 pub mod gate;
 mod gate_log;
 mod hold;
+#[cfg(unix)]
+pub mod line;
 mod quarantine;
 mod ready;
 mod retention;
