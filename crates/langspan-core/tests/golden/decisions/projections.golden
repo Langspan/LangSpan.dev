@@ -160,15 +160,6 @@
     "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
   }
 }
-## changes
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
 ## compact
 {
   "events": [],

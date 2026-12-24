@@ -33,7 +33,6 @@ and a check that shows it working.
 
 ### [The LangSpan skill](usage/connect-a-native-agent.md#the-langspan-skill)
 
-### [A LangSpan block in the repository's AGENTS.md](usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd)
 
 ## [Source versions](usage/source-versions.md)
 
@@ -60,14 +59,6 @@ and a check that shows it working.
 ### [Check before a write on a host without hooks](usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks)
 
 ## [Checks and landing](usage/checks-and-landing.md)
-
-### [Automatic checks after a session's writes](usage/checks-and-landing.md#automatic-checks-after-a-sessions-writes)
-
-#### [Which tests a write broke](usage/checks-and-landing.md#which-tests-a-write-broke)
-
-#### [The wider check after an interface change](usage/checks-and-landing.md#the-wider-check-after-an-interface-change)
-
-#### [Tests that flip on unchanged code](usage/checks-and-landing.md#tests-that-flip-on-unchanged-code)
 
 ## [Commits in a shared checkout](usage/commits-in-a-shared-checkout.md)
 
@@ -114,7 +105,6 @@ time:
 | `adoption_chain` | No | Too many earlier adoptions or subagents lead to that session; commit part of the work first. |
 | `adoption_changed` | No | The adoption's record no longer matches the coordinator's state; adopt again with a new request ID. |
 | `already_adopted` | No | Another session already adopted that session's work. |
-| `already_retracted` | No | The message was already withdrawn. |
 | `coordination_unavailable` | Same ID | The coordinator did not answer in time, or its queue is unavailable; the outcome is unknown. |
 | `different_repository` | No | The new root is a checkout of another repository. |
 | `different_task` | No | An adoption of the same task only, but that session's task line is not this session's. |
@@ -129,7 +119,6 @@ time:
 | `invalid_branch_ref` | No | A branch is not a valid `refs/heads/` name. |
 | `invalid_calls` | No | A write check's calls or renamed names are out of bounds. |
 | `invalid_check` | No | A check's name, command or definition findings are out of bounds. |
-| `invalid_check_report` | No | A check report's sessions, classes, interface details or output are invalid. |
 | `invalid_checkout` | No | A checkout change names nothing that changed. |
 | `invalid_command` | No | A checkout run's command is too long or has control characters. |
 | `invalid_content_digest` | No | A file content digest is not 64 hexadecimal characters. |
@@ -174,8 +163,6 @@ time:
 | `invalid_summary` | No | A summary is too long or not one line. |
 | `invalid_symbol` | No | A symbol is not one name of 1 to 200 bytes. |
 | `invalid_tag` | No | A tag or tag list is invalid. |
-| `invalid_test_name` | No | A test name is invalid. |
-| `invalid_test_results` | No | Test results do not match their run. |
 | `invalid_told` | No | A delivery tells too few or too many notices. |
 | `invalid_ttl` | No | A lease or push-turn duration is out of range. |
 | `invalid_turn` | No | A landing both renews and waits for a turn. |
@@ -190,7 +177,6 @@ time:
 | `not_checkout_top` | No | The root is not the top directory of its checkout. |
 | `not_holder` | No | Only the session holding the lease can do that. |
 | `not_queued` | No | The landing is no longer waiting for the push turn. |
-| `not_sender` | No | Only the sender, or the owner, can withdraw a message. |
 | `old_root_exists` | No | A move without `--switch` names an old root that still exists. |
 | `old_root_missing` | No | A move with `--switch` names an old root that no longer exists. |
 | `other_workspace` | No | That session worked in another workspace. |
@@ -204,8 +190,6 @@ time:
 | `request_id_conflict` | No | The request ID belongs to a different command; use a new ID. |
 | `response_too_large` | No | The response exceeds 64 KiB; page it or ask for less. |
 | `root_derived_id` | No | User-level hooks derive the workspace's ID from its old root, which still exists; move or delete that checkout first. |
-| `secret_in_command` | No | The command holds what looks like a secret and was not recorded. |
-| `secret_in_test_name` | No | A test name holds what looks like a secret. |
 | `sender_not_in_workspace` | No | The sending or withdrawing session belongs to another workspace. |
 | `session_conflict` | No | The session ID is bound to another workspace. |
 | `session_ended` | No | The session has ended. |

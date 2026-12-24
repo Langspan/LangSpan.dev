@@ -4,11 +4,10 @@
 //! as a sequence of records in pages, each resumed after an opaque cursor.
 
 use crate::{
-    Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, CoreError, Intent,
-    InterfaceNotice, Landing, Lease, LeaseStatus, LivenessStatus, Message, Note, PresenceSetting,
-    ScanCoverage, ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, State,
-    TestLearning, Turn, TurnWaiter, UninstalledHost, Workspace, WorkspaceGit, error, is_zero_u64,
-    state::Shared,
+    Adoption, CheckRecord, CheckoutChange, CheckoutRun, CoreError, Intent, InterfaceNotice,
+    Landing, Lease, LeaseStatus, LivenessStatus, Message, Note, PresenceSetting, ScanCoverage,
+    ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, State, Turn, TurnWaiter,
+    UninstalledHost, Workspace, WorkspaceGit, error, is_zero_u64, state::Shared,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
@@ -79,21 +78,14 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         checkouts,
         checkout_runs,
         uncoordinated,
-        auto_checks,
-        check_notices,
-        test_learning,
         uninstalled_hosts,
         presence,
         adoptions,
-        writes,
         replying: _,
         clock_anchor: _,
         refusals: _,
         path_refusals: _,
         workspace_revisions: _,
-        kept_tests: _,
-        first_writes: _,
-        write_runs: _,
         conflict_waits: _,
         unsettled: _,
     } = state;
@@ -155,14 +147,10 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         checkouts: checkouts.clone(),
         checkout_runs: checkout_runs.clone(),
         uncoordinated: uncoordinated.clone(),
-        auto_checks: auto_checks.clone(),
-        check_notices: keep_keys(check_notices, &shown_sessions),
-        test_learning: test_learning.clone(),
         uninstalled_hosts: uninstalled_hosts.clone(),
         presence: keep_keys(presence, &shown_sessions),
         adoptions: keep_adoptions(adoptions, &shown_sessions),
         sessions: shown_sessions,
-        writes: writes.clone(),
         ..State::default()
     };
     (view, summary)
@@ -243,12 +231,11 @@ macro_rules! activity {
 /// Parts of the view left out, in this order, while it does not fit: each
 /// session's briefing bookkeeping and the bulkiest histories first, current
 /// coordination last. Each name is the one `StatusSummary::omitted` gives.
-const TRIMS: [Trim; 23] = [
+const TRIMS: [Trim; 20] = [
     activity!("activity.inflight_told", inflight_told),
     activity!("activity.notices_told", notices_told),
     activity!("activity.line_digests", line_digests),
     activity!("activity.known", known),
-    field!("test_learning", test_learning),
     field!("checks", checks),
     field!("landings", landings),
     field!("interface_notices", interface_notices),
@@ -261,32 +248,25 @@ const TRIMS: [Trim; 23] = [
     activity!("activity.prompt_targets", prompt_targets),
     activity!("activity.looking", looking),
     Trim {
-        name: "check_notices",
-        trim: |state| take(&mut state.check_notices),
-        restore: |view, full| view.check_notices = keep_keys(&full.check_notices, &view.sessions),
-    },
-    Trim {
         name: "adoptions",
         trim: |state| take(&mut state.adoptions),
         restore: |view, full| view.adoptions = keep_adoptions(&full.adoptions, &view.sessions),
     },
     field!("messages", messages),
     field!("workspace_git", workspace_git),
-    field!("auto_checks", auto_checks),
     field!("scan_failures", scan_failures),
     Trim {
         name: "workspaces",
         trim: trim_unused_workspaces,
         restore: |view, full| {
             view.workspaces = full.workspaces.clone();
-            view.writes = full.writes.clone();
             view.scan_coverage = full.scan_coverage.clone();
         },
     },
 ];
 
-/// Drop workspaces nothing in `view` refers to, along with their write counts
-/// and scan coverage; returns whether anything was dropped.
+/// Drop workspaces nothing in `view` refers to along with their scan
+/// coverage; returns whether anything was dropped.
 fn trim_unused_workspaces(state: &mut State) -> bool {
     let used: BTreeSet<String> = state
         .sessions
@@ -297,10 +277,9 @@ fn trim_unused_workspaces(state: &mut State) -> bool {
         .chain(state.turn_queues.keys())
         .cloned()
         .collect();
-    let count = |s: &State| s.workspaces.len() + s.writes.len() + s.scan_coverage.len();
+    let count = |s: &State| s.workspaces.len() + s.scan_coverage.len();
     let before = count(state);
     state.workspaces.retain(|id, _| used.contains(id.as_str()));
-    state.writes.retain(|id, _| used.contains(id.as_str()));
     state
         .scan_coverage
         .retain(|id, _| used.contains(id.as_str()));
@@ -407,7 +386,6 @@ fn shed_idle_sessions(
             view.intents.remove(&id);
             view.session_liveness.remove(&id);
             view.activity.remove(&id);
-            view.check_notices.remove(&id);
             view.presence.remove(&id);
             summary.last_hook_age_ms.remove(&id);
             summary.omitted_sessions += 1;
@@ -510,9 +488,6 @@ status_table! {
     "scan_failure"     => ScanFailure { failure: ScanFailure }:        map(scan_failures),
     "scan_coverage"    => ScanCoverage { coverage: ScanCoverage }:     map(scan_coverage),
     "checkout"         => Checkout { change: CheckoutChange }:         list(checkouts),
-    "auto_check"       => AutoCheck { check: AutoCheck }:              map(auto_checks),
-    "check_notice"     => CheckNotice { notice: CheckNotice }:         list(check_notices),
-    "test_learning"    => TestLearning { learning: TestLearning }:     map(test_learning),
     "uninstalled_host" => UninstalledHost { host: UninstalledHost }:   map(uninstalled_hosts),
     "presence"         => Presence { setting: PresenceSetting }:       map(presence),
     /// Another session took over ended session `key`'s uncommitted lines.

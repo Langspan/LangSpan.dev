@@ -9,11 +9,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::HeldRename;
 use crate::{
-    AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, InterfaceChange,
-    LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase,
-    PresenceKind, ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin,
-    SymbolFindings, TestResults, ToolIdentity, ToolResult, TurnQueueing, WaitResult, WiderCheck,
-    WrittenLines, is_false, is_zero_u64,
+    AnchorIndex, CallSite, CheckResult, FileState, InflightSymbol, InterfaceChange, LandingAttempt,
+    LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase, PresenceKind,
+    ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin, SymbolFindings,
+    ToolIdentity, ToolResult, TurnQueueing, WaitResult, WrittenLines, is_false, is_zero_u64,
 };
 
 #[cfg(doc)]
@@ -232,63 +231,10 @@ pub enum Command {
         inputs: Vec<String>,
         result: CheckResult,
         duration_ms: u64,
-        /// For an automatic check: the sessions to tell, and its output's
-        /// end.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        report: Option<Box<CheckReport>>,
-        /// The tests its output named, for a working-tree check that passed
-        /// or failed.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        tests: Option<TestResults>,
-        /// The tests of a second run on the same tree, made to learn which
-        /// tests flip; its result is not recorded.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        rerun: Option<TestResults>,
-        /// With `rerun`: the workspace's [`State::writes`] when the first
-        /// run's tree was taken. The rerun is compared only if no write was
-        /// recorded since, even one the tree no longer shows.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        writes_before: Option<u64>,
-        /// With `tests`: the command's identity, 64 lowercase hex digits
-        /// that differ for any two argument vectors. `command` is a cut and
-        /// redacted summary, which two commands can share; results are
-        /// compared only when this is equal.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        command_id: Option<String>,
         /// For a combined check asked for them: what comparing the
         /// branches' definitions found, kept with the record.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         symbol_findings: Option<Box<SymbolFindings>>,
-    },
-    /// Read-only: the tests known to flip on unchanged code, of check `name`
-    /// or of every check.
-    FlakyTests {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-    },
-    /// Clear what was learned about `test`, in check `name` or in every
-    /// check.
-    ForgetFlakyTest {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-        test: String,
-    },
-    /// Run `argv` automatically after a session's writes in the workspace,
-    /// recorded as check `name`. Replaces any earlier automatic check.
-    AutoCheckEnable {
-        workspace_id: String,
-        name: String,
-        argv: Vec<String>,
-        timeout_s: u32,
-        /// The wider check to run after it when the session's writes
-        /// changed an indexed interface that other files mention.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        on_interface_change: Option<Box<WiderCheck>>,
-    },
-    AutoCheckDisable {
-        workspace_id: String,
     },
     /// Read-only: every record for the workspace and whether it applies to
     /// `tree_oid`.
@@ -442,16 +388,6 @@ pub enum Command {
         workspace_id: String,
         message_id: String,
     },
-    /// Read-only: who was given a sent message (roadmap E12).
-    /// `message_id` absent means the newest message `from` sent, or the
-    /// owner's newest when `from` is absent too.
-    MessageStatus {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        from: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        message_id: Option<String>,
-    },
     /// Leave one line for the next other session that starts or is
     /// prompted in this session's workspace. Leases, intents and activity
     /// are unchanged.
@@ -459,16 +395,6 @@ pub enum Command {
         session_id: String,
         text: String,
         paths: Vec<String>,
-    },
-    /// Withdraw a sent message or handoff: `message_id` absent means the
-    /// newest message `from` sent. `from` is the sender, or absent for the
-    /// owner, who may withdraw any message.
-    RetractMessage {
-        workspace_id: String,
-        from: Option<String>,
-        message_id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        sender_source: Option<String>,
     },
     /// The observer's latest attempt: a failure with its reason, or `None`
     /// for a completed scan.
@@ -881,11 +807,6 @@ pub enum Command {
     #[serde(deserialize_with = "no_fields")]
     Version,
     Events {
-        after: u64,
-        limit: u32,
-    },
-    Changes {
-        workspace_id: String,
         after: u64,
         limit: u32,
     },

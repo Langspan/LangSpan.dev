@@ -36,7 +36,7 @@ mod unix {
     use super::scan_worker::{self, ScanResult};
     use super::subscriptions::Hub;
     use super::workspace_reader::{Completed, Inputs, Reader};
-    use crate::{checks::auto_check, fs::local};
+    use crate::fs::local;
     use crate::{
         protocol::{PROTOCOL_VERSION, Request, Response},
         store::{Execution, Store},
@@ -58,15 +58,9 @@ mod unix {
         pub(super) io_timeout_ms: u64,
         pub(super) request_timeout_ms: u64,
         max_clients: usize,
-        /// How long a workspace's sessions must stop writing before its
-        /// automatic check starts, so one burst of batches runs one check.
-        auto_check_debounce_ms: u64,
         /// The daemon compacts the event log when it starts and once a day,
         /// keeping this many days (ADR 0025, J7).
         retention_days: u32,
-        /// A failing automatic check that took at most this long is run once
-        /// more on the same tree, to learn which tests flip; 0 turns it off.
-        flaky_rerun_max_s: u64,
         /// How often the agent hosts on this machine are checked for a
         /// LangSpan install (roadmap A7). The first check is at start.
         host_check_ms: u64,
@@ -83,9 +77,7 @@ mod unix {
                 io_timeout_ms: 2000,
                 request_timeout_ms: 4000,
                 max_clients: 32,
-                auto_check_debounce_ms: 2000,
                 retention_days: langspan_core::MIN_RETENTION_DAYS,
-                flaky_rerun_max_s: 30,
                 host_check_ms: 3_600_000,
                 recent_window_ms: langspan_core::RECENT_WINDOW_MS,
                 owner_grants: false,
@@ -124,8 +116,6 @@ mod unix {
             if !(100..=5000).contains(&result.io_timeout_ms)
                 || !(100..=5000).contains(&result.request_timeout_ms)
                 || !(1..=128).contains(&result.max_clients)
-                || !(50..=60_000).contains(&result.auto_check_debounce_ms)
-                || result.flaky_rerun_max_s > 3600
                 || !(100..=86_400_000).contains(&result.host_check_ms)
                 || !(langspan_core::MIN_RECENT_WINDOW_MS..=langspan_core::MAX_RECENT_WINDOW_MS)
                     .contains(&result.recent_window_ms)
@@ -133,7 +123,7 @@ mod unix {
                     .contains(&result.retention_days)
             {
                 return Err(
-                    "config limits: io_timeout_ms/request_timeout_ms 100..5000, max_clients 1..128, auto_check_debounce_ms 50..60000, flaky_rerun_max_s 0..3600, host_check_ms 100..86400000, recent_window_ms 60000..86400000, retention_days 7..3650"
+                    "config limits: io_timeout_ms/request_timeout_ms 100..5000, max_clients 1..128, host_check_ms 100..86400000, recent_window_ms 60000..86400000, retention_days 7..3650"
                         .into(),
                 );
             }
@@ -268,18 +258,11 @@ mod unix {
         }
     }
 
-    /// How long a stopping daemon waits for its running automatic checks to
-    /// stop their commands.
-    const CHECKS_STOP_WITHIN: Duration = Duration::from_secs(2);
-
-    /// Logs why the daemon is stopping, stops any automatic check still
-    /// running (its command's process group would otherwise outlive the
-    /// daemon that enforces its time limit) and ends the process. Called by
-    /// the state owner between requests, so no transaction of its own is
-    /// open.
-    fn stop(checks: &auto_check::Runs, level: &str, reason: &str, detail: &str, code: i32) -> ! {
+    /// Logs why the daemon is stopping and ends the process. Called by the
+    /// state owner between requests, so no transaction of its own is open.
+    fn stop(level: &str, reason: &str, detail: &str, code: i32) -> ! {
         stopping(&mut std::io::stderr().lock(), level, reason, detail);
-        end(checks, code)
+        std::process::exit(code)
     }
 
     fn stopping(out: &mut impl std::io::Write, level: &str, reason: &str, detail: &str) {
@@ -289,23 +272,11 @@ mod unix {
         );
     }
 
-    /// Stops any automatic check still running, then ends the process.
-    fn end(checks: &auto_check::Runs, code: i32) -> ! {
-        if !checks.cancel_all(CHECKS_STOP_WITHIN) {
-            crate::text::log_line::log_json(
-                &serde_json::json!({"level":"warn","event":"auto_check_not_stopped","detail":format!("an automatic check was still running {} ms after it was canceled", CHECKS_STOP_WITHIN.as_millis())}),
-            );
-        }
-        std::process::exit(code)
-    }
-
     /// The signal that asked the coordinator to stop, once one has.
     type AskedToStop = Arc<std::sync::OnceLock<&'static str>>;
 
     /// Catches SIGTERM (`uninstall`, a service manager), SIGINT and SIGHUP
-    /// (a terminal) so the state owner stops through [`stop`], which ends
-    /// any running automatic check: its command runs in its own process
-    /// group, so the default action would leave it running (issue #292).
+    /// (a terminal) so the state owner stops through [`stop`] (issue #292).
     /// Replaces an inherited ignored disposition too. Called before the
     /// socket exists, so no client learns this process's id while a signal
     /// would still end it at once.
@@ -335,7 +306,7 @@ mod unix {
     /// socket lets a hook start one. Writes one structured line in place of
     /// the default message. Only `langspan daemon` installs it: the hooks
     /// keep their own panic fallback (`main.rs`).
-    fn stop_on_panic(directory: PathBuf, checks: auto_check::Runs) {
+    fn stop_on_panic(directory: PathBuf) {
         std::panic::set_hook(Box::new(move |info| {
             super::endpoint::remove(&directory);
             let thread = std::thread::current();
@@ -348,7 +319,7 @@ mod unix {
             crate::text::log_line::log_json(
                 &serde_json::json!({"level":"error","event":"daemon_stopping","reason":"panic","thread":thread.name().unwrap_or("unnamed"),"detail":detail}),
             );
-            end(&checks, 1)
+            std::process::exit(1)
         }));
     }
 
@@ -441,8 +412,7 @@ mod unix {
         let retention_days = config.retention_days;
         let generation = store.state().generation();
         let listener = super::endpoint::Listener::bind(&directory)?;
-        let check_runs = auto_check::Runs::default();
-        stop_on_panic(directory.clone(), check_runs.clone());
+        stop_on_panic(directory.clone());
         let (sender, receiver) = mpsc::sync_channel::<Job>(config.max_clients);
         let workspace_reader = Reader::start(directory.clone(), sender.clone())?;
         let liveness_worker = LivenessWorker::start(
@@ -463,33 +433,6 @@ mod unix {
                 .spawn(move || index_worker(index_receiver, sender, index, generation))?;
             index_ready
         };
-        let (check_sender, check_receiver) = mpsc::sync_channel::<auto_check::Message>(256);
-        let write_counts = auto_check::WriteCounts::default();
-        {
-            let sender = sender.clone();
-            let check_sender = check_sender.clone();
-            let write_counts = write_counts.clone();
-            let check_runs = check_runs.clone();
-            let timing = auto_check::Timing::new(
-                &state_dir,
-                config.auto_check_debounce_ms,
-                config.flaky_rerun_max_s,
-            );
-            std::thread::Builder::new()
-                .name("langspan-auto-checks".into())
-                .spawn(move || {
-                    auto_check::worker(
-                        check_sender,
-                        check_receiver,
-                        timing,
-                        write_counts,
-                        check_runs,
-                        |of: Option<&Registration>, id, command| {
-                            ask_as(&sender, of.cloned(), id, command)
-                        },
-                    )
-                })?;
-        }
         let slots = Arc::new(Semaphore::new(config.max_clients));
         let owner_directory = directory.clone();
         let held = Arc::new(Semaphore::new(MAX_HELD));
@@ -511,7 +454,6 @@ mod unix {
             directory: owner_directory,
             liveness_worker,
             workspace_reader,
-            check_sender,
             hub: owner_hub,
             scan_sender,
             scan_results,
@@ -523,8 +465,6 @@ mod unix {
             held: owner_held,
             max_clients,
             activity: owner_activity,
-            check_runs: check_runs.clone(),
-            write_counts,
             retention_days,
         };
         std::thread::Builder::new()
@@ -546,7 +486,7 @@ mod unix {
                         code,
                     } = owner.step(&clock, job)
                     {
-                        stop(&check_runs, level, reason, &detail, code);
+                        stop(level, reason, &detail, code);
                     }
                 }
             })?;
@@ -678,132 +618,6 @@ mod unix {
         }
     }
 
-    /// A workspace's automatic check and root before a request that can
-    /// change either.
-    type CheckBefore = (String, Option<langspan_core::AutoCheck>, Option<String>);
-
-    /// For a request that turns a workspace's automatic check on or off, or
-    /// moves, switches or removes the workspace: that workspace with its
-    /// check and root before the request.
-    fn auto_check_of(state: &State, command: &Command) -> Option<CheckBefore> {
-        match command {
-            Command::AutoCheckEnable { workspace_id, .. }
-            | Command::AutoCheckDisable { workspace_id }
-            | Command::WorkspaceMove { workspace_id, .. }
-            | Command::WorkspaceRemove { workspace_id, .. } => Some((
-                workspace_id.clone(),
-                state.auto_checks().get(workspace_id).cloned(),
-                state
-                    .workspaces()
-                    .get(workspace_id)
-                    .map(|workspace| workspace.root.clone()),
-            )),
-            _ => None,
-        }
-    }
-
-    /// The session of a tool batch or a stop: where a check may start.
-    fn boundary_session(command: &Command) -> Option<String> {
-        match command {
-            Command::ObserveToolBatch { session_id, .. }
-            | Command::SessionStop { session_id, .. } => Some(session_id.clone()),
-            _ => None,
-        }
-    }
-
-    /// What the automatic-check worker is told after a request: a session
-    /// that wrote reached a batch or stop in a workspace with a check on, or
-    /// the owner changed the check or the workspace's root. What waits or
-    /// runs for the old check or in the old root is stopped; the setting
-    /// itself applies to the next writes. A replayed request tells it
-    /// nothing.
-    fn auto_check_message(
-        state: &State,
-        graph: Option<&crate::graph::Index>,
-        check_before: Option<CheckBefore>,
-        boundary: Option<String>,
-        response: &Response,
-    ) -> Option<auto_check::Message> {
-        if response.replayed {
-            return None;
-        }
-        if let Some((workspace_id, before, root_before)) = check_before {
-            let root = state
-                .workspaces()
-                .get(&workspace_id)
-                .map(|workspace| &workspace.root);
-            return (state.auto_checks().get(&workspace_id) != before.as_ref()
-                || root != root_before.as_ref())
-            .then_some(auto_check::Message::Off { workspace_id });
-        }
-        let session_id = boundary?;
-        let wrote = matches!(
-            response.outcome,
-            Outcome::ToolBatchObserved { wrote: true, .. }
-                | Outcome::SessionStopped { wrote: true, .. }
-        );
-        let workspace_id = &state.sessions().get(&session_id)?.workspace_id;
-        let check = state.auto_checks().get(workspace_id).filter(|_| wrote)?;
-        let of = Registration::of(state, workspace_id)?;
-        let index_scanned = check.on_interface_change.is_some()
-            && index_coverage(graph, &of).is_some_and(|coverage| coverage.scanned);
-        Some(auto_check::Message::Wrote {
-            check: check.clone(),
-            of,
-            session_id,
-            index_scanned,
-        })
-    }
-
-    fn index_coverage(
-        graph: Option<&crate::graph::Index>,
-        of: &Registration,
-    ) -> Option<langspan_core::GraphCoverage> {
-        graph?
-            .with_coverage(of, |_| Ok(()))
-            .ok()
-            .map(|((), coverage)| coverage)
-    }
-
-    /// An interface notice the index just reported, for the automatic-check
-    /// worker when the workspace's check has a wider command and a session's
-    /// writes changed an export that other files mention. A replayed report
-    /// tells it nothing.
-    fn interface_message(
-        state: &State,
-        graph: Option<&crate::graph::Index>,
-        response: &Response,
-    ) -> Option<auto_check::Message> {
-        let Outcome::InterfaceObserved { notice } = &response.outcome else {
-            return None;
-        };
-        if response.replayed || notice.dependents.is_empty() {
-            return None;
-        }
-        state
-            .auto_checks()
-            .get(&notice.workspace_id)?
-            .on_interface_change
-            .as_ref()?;
-        let by_session = notice.by_session.clone()?;
-        if state.sessions().get(&by_session)?.workspace_id != notice.workspace_id {
-            return None;
-        }
-        let of = Registration::of(state, &notice.workspace_id)?;
-        Some(auto_check::Message::Interface {
-            workspace_id: notice.workspace_id.clone(),
-            change: auto_check::Pending {
-                notice_id: notice.notice_id.clone(),
-                path: notice.path.clone(),
-                changes: notice.changes.clone(),
-                dependents: notice.dependents.clone(),
-                by_session,
-                blind_files: index_coverage(graph, &of)
-                    .map_or(0, |coverage| coverage.blind_in_scope),
-            },
-        })
-    }
-
     /// The next workspace after `after`, in ID order and wrapping around,
     /// whose root is a directory now. One whose root is missing, such as a
     /// removed worktree or one on an unmounted volume, is not scanned until
@@ -888,24 +702,6 @@ mod unix {
         let command = request.command;
         if let Err((code, message)) = super::request_validation::validate(version, &request_id) {
             return relayed(request_id, store.state().generation(), code, message);
-        }
-        if let Command::AutoCheckEnable {
-            argv,
-            on_interface_change,
-            ..
-        } = &command
-            && let Err(message) = auto_check::refuse_secrets(argv).and_then(|()| {
-                on_interface_change
-                    .as_ref()
-                    .map_or(Ok(()), |wider| auto_check::refuse_secrets(&wider.argv))
-            })
-        {
-            return error(
-                request_id,
-                store.state().generation(),
-                ErrorCode::SecretInCommand,
-                message,
-            );
         }
         if let Inputs::Answer(response) = inputs {
             return *response;

@@ -473,24 +473,6 @@ fn an_unread_message_outlives_the_log_and_does_not_hold_it_back() {
         heard.retain(|id| ["one", "all"].contains(&id.as_str()));
         let owed: &[&str] = if n == 1 { &["one", "all"] } else { &["all"] };
         assert_eq!(heard, owed, "{session}");
-        if n == 1 {
-            let withdrawn = directory.file("withdrawn.sqlite3");
-            copy(&path, &withdrawn);
-            let command = Command::RetractMessage {
-                workspace_id: "w".into(),
-                from: None,
-                message_id: Some("all".into()),
-                sender_source: Some("terminal".into()),
-            };
-            let told = run(&mut wall.open(&withdrawn), "withdraw", command, now).outcome;
-            let Outcome::MessageRetracted {
-                told_to_disregard, ..
-            } = told
-            else {
-                panic!("{told:?}")
-            };
-            assert_eq!(told_to_disregard, [*session]);
-        }
     }
 }
 
@@ -883,6 +865,16 @@ mod daemon {
                 let _ = child.wait();
             }
         }
+        fn compact(&self, keep_days: u32, apply: bool) -> Process {
+            let command = Command::Compact { keep_days, apply };
+            let request = langspan::protocol::Request::new("compact", command);
+            let mut process = Process::new(env!("CARGO_BIN_EXE_langspan"));
+            let body = serde_json::to_string(&request).unwrap();
+            process.args(["--state-dir"]).arg(self.state());
+            process.args(["request", &body, "--json"]);
+            process
+        }
+
         fn cli(&self, args: &[&str]) -> Output {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .args(args)
@@ -912,12 +904,12 @@ mod daemon {
         let before_dry = daemon.directory.file("before-dry.sqlite3");
         copy(&daemon.database(), &before_dry);
 
-        let dry = daemon.cli(&["compact", "--keep-days", "90"]);
+        let dry = daemon.compact(90, false).output().unwrap();
         let text = String::from_utf8_lossy(&dry.stdout);
-        assert!(dry.status.success(), "{text}");
-        assert!(text.contains("would delete"), "{text}");
-        assert!(text.contains("dry run: add --apply to compact"), "{text}");
-        assert!(text.contains("snapshot at seq"), "{text}");
+        assert!(
+            dry.status.success() && text.contains(r#""applied":false"#),
+            "{text}"
+        );
         let database = daemon.database();
         assert_eq!(missing(&before_dry, &database, "events", "seq"), 0);
         assert_eq!(missing(&before_dry, &database, "receipts", "request_id"), 0);
@@ -928,7 +920,7 @@ mod daemon {
         copy(&daemon.database(), &untouched);
         let log = daemon.directory.file("daemon.log");
         daemon.start_logged(&[], &log);
-        let applied = daemon.cli(&["compact", "--keep-days", "90", "--apply", "--json"]);
+        let applied = daemon.compact(90, true).output().unwrap();
         assert!(
             applied.status.success(),
             "{}{}",
@@ -1071,9 +1063,8 @@ mod daemon {
         copy(&daemon.database(), &untouched);
         daemon.start(&[("LANGSPAN_TEST_COMPACT_GATE", "1")]);
         daemon.configure(r#"{"owner_grants":true,"retention_days":3650}"#);
-        let mut compaction = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["compact", "--keep-days", "30", "--apply", "--state-dir"])
-            .arg(daemon.state())
+        let mut compaction = daemon
+            .compact(30, true)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -1099,9 +1090,9 @@ mod daemon {
         drop(Wall::at(langspan::store::wall_now_ms()).open(&database));
 
         daemon.start(&[]);
-        let applied = daemon.cli(&["compact", "--keep-days", "30", "--apply"]);
+        let applied = daemon.compact(30, true).output().unwrap();
         assert!(applied.status.success());
-        assert!(String::from_utf8_lossy(&applied.stdout).starts_with("deleting "));
+        assert!(String::from_utf8_lossy(&applied.stdout).contains(r#""applied":true"#));
         assert_eq!(count(&daemon.database(), "snapshots"), 1);
     }
 
@@ -1112,9 +1103,8 @@ mod daemon {
         daemon
             .configure(r#"{"owner_grants":true,"request_timeout_ms":1500,"retention_days":3650}"#);
         daemon.start_logged(&[("LANGSPAN_TEST_COMPACT_GATE", "1")], &log);
-        let mut compaction = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["compact", "--keep-days", "30", "--apply", "--state-dir"])
-            .arg(daemon.state())
+        let mut compaction = daemon
+            .compact(30, true)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -1300,117 +1290,5 @@ fn a_compaction_keeps_the_registration_revision_of_a_moved_workspace() {
         store.state().workspace_revisions(),
         &revisions,
         "a start from the snapshot lost the registration revision"
-    );
-}
-
-/// What the classification of failing tests keeps per workspace and session
-/// (issue #69, ADR 0030) is derived outside the status reply: the retained
-/// test results, each session's first write and the runs of writes. A
-/// compaction past a recorded write and a check with test results must keep
-/// all three, or its snapshot check refuses it and history is never removed.
-#[test]
-fn a_compaction_keeps_the_retained_tests_and_write_history() {
-    use langspan_core::{CheckResult, TestResults, ToolIdentity, ToolResult};
-    let directory = Directory::new();
-    let path = directory.file("state.sqlite3");
-    let wall = Wall::at(START_MS);
-    let mut store = wall.open(&path);
-    run(
-        &mut store,
-        "workspace",
-        Command::WorkspaceRegister {
-            workspace_id: "w".into(),
-            root: "/retention-workspace".into(),
-        },
-        0,
-    );
-    run(
-        &mut store,
-        "register-alice",
-        Command::SessionRegister {
-            session_id: "alice".into(),
-            workspace_id: "w".into(),
-            parent: None,
-            headless: false,
-        },
-        0,
-    );
-    let recorded = run(
-        &mut store,
-        "check",
-        Command::RecordCheck {
-            workspace_id: "w".into(),
-            name: "tests".into(),
-            command: "cargo test".into(),
-            tree_oid: "a".repeat(40),
-            head_oid: None,
-            inputs: Vec::new(),
-            result: CheckResult::Failed { exit_code: 101 },
-            duration_ms: 900,
-            symbol_findings: None,
-            report: None,
-            writes_before: Some(0),
-            command_id: Some("c".repeat(64)),
-            tests: Some(TestResults {
-                failed: vec!["old::broken".into()],
-                passed: vec!["parser::keeps_order".into()],
-                ..TestResults::default()
-            }),
-            rerun: None,
-        },
-        100,
-    );
-    assert!(
-        !matches!(recorded.outcome, Outcome::Error { .. }),
-        "{:?}",
-        recorded.outcome
-    );
-    let observed = run(
-        &mut store,
-        "write",
-        Command::ObserveTool {
-            session_id: "alice".into(),
-            operation: ToolIdentity {
-                operation_id: "op-write".into(),
-                source: "test".into(),
-                tool: "Write".into(),
-                input_digest: "a".repeat(64),
-            },
-            paths: vec!["src/alice.rs".into()],
-            result: ToolResult::Succeeded,
-            lease_id: None,
-        },
-        200,
-    );
-    assert!(
-        matches!(observed.outcome, Outcome::Observed { .. }),
-        "{:?}",
-        observed.outcome
-    );
-    let before = store.state().clone();
-    assert!(!before.kept_tests().is_empty(), "no test results were kept");
-    assert!(!before.first_writes().is_empty(), "no first write was kept");
-    assert!(!before.write_runs().is_empty(), "no write run was kept");
-
-    wall.set(START_MS + 100 * DAY_MS);
-    let applied = report(store.compact(30, true).unwrap());
-    assert!(applied.applied && applied.events > 0, "{applied:?}");
-    drop(store);
-    let store = wall.open(&path);
-    let after = store.state();
-    assert_eq!(
-        after.kept_tests(),
-        before.kept_tests(),
-        "kept_tests was lost"
-    );
-    assert_eq!(
-        after.first_writes(),
-        before.first_writes(),
-        "first_writes was lost"
-    );
-    assert_eq!(
-        after.write_runs(),
-        before.write_runs(),
-        "write_runs was lost"
     );
 }

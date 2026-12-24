@@ -1,7 +1,6 @@
 adoption_chain
 adoption_changed
 already_adopted
-already_retracted
 coordination_unavailable
 different_repository
 different_task
@@ -16,7 +15,6 @@ invalid_branch_oids
 invalid_branch_ref
 invalid_calls
 invalid_check
-invalid_check_report
 invalid_checkout
 invalid_command
 invalid_content_digest
@@ -61,8 +59,6 @@ invalid_subscription
 invalid_summary
 invalid_symbol
 invalid_tag
-invalid_test_name
-invalid_test_results
 invalid_told
 invalid_ttl
 invalid_turn
@@ -77,7 +73,6 @@ no_current_evidence
 not_checkout_top
 not_holder
 not_queued
-not_sender
 old_root_exists
 old_root_missing
 other_workspace
@@ -91,8 +86,6 @@ recipient_not_found
 request_id_conflict
 response_too_large
 root_derived_id
-secret_in_command
-secret_in_test_name
 sender_not_in_workspace
 session_conflict
 session_ended

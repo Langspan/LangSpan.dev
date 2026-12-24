@@ -69,7 +69,7 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
         assert_eq!(encoded, wire(&name), "{name}");
         walked += 1;
     }
-    assert!(walked >= 66, "{walked} vectors");
+    assert!(walked >= 55, "{walked} vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its
@@ -103,8 +103,6 @@ presence-request-v10.json            "paths":["src/auth"]    ,"command":"x"
 presence-request-v10.json            "paths":["src/auth"]    ,"glob":"x"
 ack-message-request-v10.json         "op":"ack_message"      ,"all":true
 show-message-request-v10.json        "message_id":"msg-1"    ,"session_id":"x"
-message-status-request-v10.json      "message_id":"m-9"      ,"session_id":"x"
-retract-message-request-v10.json     "message_id":null       ,"all":true
 admit-regions-request-v10.json       "end_line":13           ,"allow":true
 unread-lines-response-v10.json       "age_ms":2000           ,"allow":true
 message-briefing-response-v10.json   "kind":"next_session"   ,"all":true
@@ -182,19 +180,9 @@ fn the_oldest_vectors_keep_their_meaning() {
         Command::AdmitTool { .. }
     ));
     assert!(matches!(
-        command("changes-request-v10.json"),
-        Command::Changes { .. }
-    ));
-    assert!(matches!(
         command("disk-request-v10.json"),
         Command::ObserveDisk { .. }
     ));
-    let changes: Response = read(&wire("changes-response-v10.json"));
-    assert!(!changes.replayed);
-    assert!(
-        matches!(changes.outcome, Outcome::Changes { events, scan: Some(scan) }
-        if events.is_empty() && scan.workspace_id == "work" && scan.generation == 2)
-    );
 }
 
 /// Each field `admit_tool` gained is empty in the vectors from before it.
@@ -421,49 +409,13 @@ fn the_message_request_vectors_keep_their_meaning() {
         Command::ShowMessage { workspace_id, message_id }
             if workspace_id == "app" && message_id == "msg-1"
     ));
-    assert!(matches!(
-        command("message-status-request-v10.json"),
-        Command::MessageStatus { workspace_id, from: Some(from), message_id: Some(id) }
-            if workspace_id == "demo" && from == "codex.bob" && id == "m-9"
-    ));
-    let last: Request = read(
-        r#"{"version":10,"request_id":"read","command":{"op":"message_status","workspace_id":"demo"}}"#,
-    );
-    assert!(matches!(
-        last.command,
-        Command::MessageStatus {
-            from: None,
-            message_id: None,
-            ..
-        }
-    ));
-    assert!(matches!(
-        command("retract-message-request-v10.json"),
-        Command::RetractMessage { from: Some(from), message_id: None, .. } if from == "codex.bob"
-    ));
-    assert!(matches!(
-        command("retract-message-by-id-request-v10.json"),
-        Command::RetractMessage { from: None, message_id: Some(id), .. } if id == "m-9"
-    ));
 }
 
 #[test]
 fn the_message_answer_vectors_keep_their_meaning() {
-    use langspan_core::{Delivery, MessageState, RecipientState};
     assert!(matches!(
         outcome("show-message-response-v10.json"),
-        Outcome::MessageShown { message } if message.paths == ["src/api.rs"] && !message.retracted
-    ));
-    let Outcome::MessageStatus { status } = outcome("message-status-response-v10.json") else {
-        panic!("a message status");
-    };
-    assert_eq!(status.state, MessageState::Pending);
-    assert_eq!(status.recipients[0].via, Some(Delivery::Briefing));
-    assert_eq!(status.recipients[2].status, RecipientState::Ended);
-    assert!(matches!(
-        outcome("retract-message-response-v10.json"),
-        Outcome::MessageRetracted { withdrawn_unread, told_to_disregard, .. }
-            if withdrawn_unread == ["codex.carol"] && told_to_disregard == ["claude-code.alice"]
+        Outcome::MessageShown { message } if message.paths == ["src/api.rs"]
     ));
 }
 
@@ -694,7 +646,7 @@ fn the_client_ignores_response_fields_it_does_not_know() {
         assert_eq!(response, known, "{name}");
         read += 1;
     }
-    assert!(read > 100, "{read} response vectors");
+    assert!(read > 90, "{read} response vectors");
 
     let mut briefing: Value =
         serde_json::from_slice(include_bytes!("../../fixtures/briefing-outcome-v10.json")).unwrap();
@@ -702,13 +654,11 @@ fn the_client_ignores_response_fields_it_does_not_know() {
     briefing["outcome"]["briefing"]["peers"][0]["later"] = json!(1);
     briefing["outcome"]["briefing"]["peers"][0]["recent"][0]["later"] = json!(1);
     serde_json::from_value::<Response>(briefing).unwrap();
-    let mut changes: Value =
-        serde_json::from_slice(include_bytes!("../../fixtures/changes-outcome-v10.json")).unwrap();
-    changes["outcome"]["scan"]["later"] = json!(1);
-    serde_json::from_value::<Response>(changes).unwrap();
 
-    let mut request: Value =
-        serde_json::from_slice(include_bytes!("../../fixtures/changes-command-v10.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(include_bytes!(
+        "../../fixtures/ack-message-command-v10.json"
+    ))
+    .unwrap();
     request["command"]["later"] = json!(1);
     assert!(serde_json::from_value::<Request>(request).is_err());
     let event: Value = serde_json::from_slice(include_bytes!(

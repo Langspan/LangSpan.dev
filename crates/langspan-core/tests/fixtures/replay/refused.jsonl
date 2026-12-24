@@ -3,12 +3,12 @@
 # fold to. refused.txt holds the error each one gets.
 {"line": 13, "set": {"/generation": 2}}
 {"line": 17, "set": {"/intent/workspace_id": "tree"}}
-{"line": 86, "set": {"/session_id": "bob"}}
+{"line": 77, "set": {"/session_id": "bob"}}
 {"line": 18, "set": {"/generation": 2}}
 {"line": 19, "set": {"/paths": ["src/b.rs", "src/a.rs"]}}
 {"line": 19, "set": {"/generation": 2}}
 {"line": 22, "set": {"/generation": 2}}
-{"line": 88, "set": {"/adoption/from": "bob"}}
+{"line": 79, "set": {"/adoption/from": "bob"}}
 {"line": 33, "set": {"/generation": 2}}
 {"line": 47, "set": {"/bytes": 2000000}}
 {"line": 45, "set": {"/session_id": "nobody"}}
@@ -22,25 +22,16 @@
 {"line": 14, "set": {"/policy": "advisory"}}
 {"line": 27, "set": {"/observation/workspace_id": "tree"}}
 {"line": 38, "set": {"/observation/lease_id": "lease-alice"}}
-{"line": 82, "set": {"/change/delivered": ["alice"]}}
-{"line": 84, "set": {"/workspace_id": "tree"}}
-{"line": 57, "set": {"/check/result": {"type": "inconclusive"}}}
-{"line": 57, "set": {"/tests/command_id": "not-an-id"}}
-{"line": 67, "set": {"/workspace_id": "tree"}}
-{"line": 63, "set": {"/notice/check_id": "no-such-check"}}
-{"line": 63, "set": {"/notice/duration_ms": 1}}
-{"line": 58, "set": {"/command_id": "not-an-id"}}
-{"line": 58, "set": {"/check_id": "no-such-check"}}
-{"line": 58, "set": {"/name": "other"}}
-{"line": 64, "set": {"/workspace_id": "tree"}}
-{"line": 68, "set": {"/turn/generation": 2}}
-{"line": 69, "set": {"/waiter/deadline_ms": 141}}
-{"line": 70, "set": {"/seen_until_ms": 1}}
-{"line": 71, "set": {"/expires_at_ms": 1}}
-{"line": 74, "set": {"/ticket": "no-such-ticket"}}
-{"line": 76, "set": {"/turn_id": "no-such-turn"}}
+{"line": 73, "set": {"/change/delivered": ["alice"]}}
+{"line": 75, "set": {"/workspace_id": "tree"}}
+{"line": 56, "set": {"/check/tree_oid": "not-a-tree"}}
+{"line": 59, "set": {"/turn/generation": 2}}
+{"line": 60, "set": {"/waiter/deadline_ms": 141}}
+{"line": 61, "set": {"/seen_until_ms": 1}}
+{"line": 62, "set": {"/expires_at_ms": 1}}
+{"line": 65, "set": {"/ticket": "no-such-ticket"}}
+{"line": 67, "set": {"/turn_id": "no-such-turn"}}
 {"line": 46, "set": {"/keys": []}}
-{"line": 48, "set": {"/message/retracted": true}}
-{"line": 92, "set": {"/from_root": "/repos/elsewhere"}}
-{"line":110,"set":{"/session_id":"woken"}}
-{"line":110,"set":{"/workspace_id":"quiet"}}
+{"line": 83, "set": {"/from_root": "/repos/elsewhere"}}
+{"line":101,"set":{"/session_id":"woken"}}
+{"line":101,"set":{"/workspace_id":"quiet"}}

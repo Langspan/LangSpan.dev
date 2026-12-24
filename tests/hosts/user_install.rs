@@ -654,18 +654,8 @@ fn the_installed_user_level_hook_coordinates_any_repository_by_its_cwd() {
 
     let report = home.langspan(&["doctor"]);
     let text = String::from_utf8(report.stdout).unwrap();
-    assert!(
-        text.contains("ok claude-code: user-level hooks installed"),
-        "{text}"
-    );
-    assert!(
-        text.contains("ok claude-code: MCP server `langspan` registered"),
-        "{text}"
-    );
-    assert!(
-        text.contains("ok codex: MCP server `langspan` registered"),
-        "{text}"
-    );
+    assert!(!text.contains("claude-code: "), "{text}");
+    assert!(!text.contains("MCP server"), "{text}");
 }
 
 impl Home {
@@ -682,16 +672,14 @@ impl Home {
         serde_json::from_str(&fs::read_to_string(self.home().join(".claude.json")).unwrap())
             .unwrap()
     }
-    fn claude_user_install(&self) -> Value {
-        let output = self.in_own_home(&["hosts", "--json"]);
-        let hosts: Value = serde_json::from_slice(&output.stdout).unwrap();
-        hosts["hosts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|host| host["name"] == "claude-code")
-            .unwrap()["user_install"]
-            .clone()
+    fn hosts(&self) -> Value {
+        hosts_of(&self.home(), &self.state_dir())
+    }
+    fn names_the_default_state_dir(&self) -> bool {
+        let doctor = String::from_utf8(self.in_own_home(&["doctor"]).stdout).unwrap();
+        assert!(doctor.contains("Coordinator not reachable"), "{doctor}");
+        doctor
+            .contains("claude-code: LangSpan's user-level entries name the default state directory")
     }
 }
 
@@ -785,7 +773,7 @@ fn an_entry_naming_the_default_state_dir_is_outdated_and_install_rewrites_it() {
     let output = home.in_own_home(&["install", "--hosts", "claude-code", "--apply"]);
     assert!(output.status.success(), "{output:?}");
     let installed = (home.files()[0].clone(), home.claude_json());
-    assert_eq!(home.claude_user_install(), "current");
+    assert!(!home.names_the_default_state_dir());
 
     let default = home.home().join(".local/state/langspan/");
     let named = langspan::install::quote(&default.to_string_lossy());
@@ -803,18 +791,11 @@ fn an_entry_naming_the_default_state_dir_is_outdated_and_install_rewrites_it() {
         ".claude.json",
         &serde_json::to_string_pretty(&claude).unwrap(),
     );
-    assert_eq!(home.claude_user_install(), "outdated");
-    let doctor = String::from_utf8(home.in_own_home(&["doctor"]).stdout).unwrap();
-    assert!(
-        doctor.contains(
-            "claude-code: LangSpan's user-level entries name the default state directory"
-        ),
-        "{doctor}"
-    );
+    assert!(home.names_the_default_state_dir());
 
     let output = home.in_own_home(&["install", "--hosts", "claude-code", "--apply"]);
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(home.claude_user_install(), "current");
+    assert!(!home.names_the_default_state_dir());
     assert_eq!((home.files()[0].clone(), home.claude_json()), installed);
 }
 
@@ -1051,17 +1032,14 @@ fn a_user_install_registers_the_end_of_reply_events_and_doctor_names_any_left_ou
     let text = String::from_utf8(home.langspan(&["doctor"]).stdout).unwrap();
     assert_eq!(fs::read(&path).unwrap(), before, "doctor only reads");
     assert!(
-        text.contains("FIX codex: user-level hooks installed")
-            && text.contains("not for Stop, SessionEnd")
+        text.contains("FIX codex: ")
+            && text.contains("hooks.json: not installed for Stop, SessionEnd")
             && text.contains("run `langspan install --hosts codex --apply` again"),
         "{text}"
     );
     home.ok(&["install", "--apply"]);
     let text = String::from_utf8(home.langspan(&["doctor"]).stdout).unwrap();
-    assert!(
-        text.contains("ok codex: user-level hooks installed"),
-        "{text}"
-    );
+    assert!(!text.contains("hooks.json: not installed"), "{text}");
     home.ok(&["uninstall", "--apply"]);
     let after: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(after, serde_json::from_str::<Value>(CODEX_HOOKS).unwrap());
@@ -1159,10 +1137,7 @@ fn a_homebrew_install_names_the_stable_opt_path_and_survives_an_upgrade() {
     fs::remove_dir_all(old).unwrap();
     let text = brew(&["doctor", "--home", home_arg, "--root", root]);
     assert!(!text.contains("no longer exists"), "{text}");
-    assert!(
-        text.contains("ok claude-code: user-level hooks installed"),
-        "{text}"
-    );
+    assert!(!text.contains("claude-code"), "{text}");
 }
 
 const OWNER_AGENTS: &str = "# My Codex notes\n\nPrefer small commits.\n";
@@ -1205,12 +1180,7 @@ fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly()
         OWNER_AGENTS
     );
     let text = home.doctor_lines();
-    for host in ["claude-code", "codex"] {
-        assert!(
-            text.contains(&format!("ok {host}: the LangSpan skill is not installed")),
-            "{text}"
-        );
-    }
+    assert!(!text.contains("LangSpan skill"), "{text}");
     let before = home.skill_files();
 
     let skill_path = |vendor, dir| skill::path(vendor, &home.home().join(dir));
@@ -1250,14 +1220,7 @@ fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly()
     assert!(text.starts_with(OWNER_AGENTS), "{text}");
     assert!(text.ends_with(&skill::render(Vendor::Codex)), "{text}");
     let text = home.doctor_lines();
-    for host in ["claude-code", "codex"] {
-        assert!(
-            text.contains(&format!(
-                "ok {host}: the LangSpan skill is installed and up to date"
-            )),
-            "{text}"
-        );
-    }
+    assert!(!text.contains("LangSpan skill"), "{text}");
     let again = home.ok(&["install", "--skill", "--hosts", SKILL_HOSTS, "--apply"]);
     assert_eq!(
         again.matches("already matches").count(),
@@ -1544,10 +1507,6 @@ fn guidance_files_that_are_symlinks_do_not_stop_uninstall_and_are_left_alone() {
     home.ok(&["install", "--hosts", SKILL_HOSTS, "--apply"]);
     home.record_codex_hook_review();
     let text = home.doctor_lines();
-    assert!(
-        text.contains("ok codex: ") && text.contains("is a symlink"),
-        "{text}"
-    );
     assert!(!text.contains("FIX codex: "), "{text}");
 
     let removed = home.ok(&["uninstall", "--hosts", SKILL_HOSTS, "--apply"]);
@@ -1693,10 +1652,7 @@ fn antigravity_gets_the_skill_as_a_project_rule_that_hooks_remove_takes_away() {
         .output()
         .unwrap();
     let text = String::from_utf8(doctor.stdout).unwrap();
-    assert!(
-        text.contains("ok antigravity: the LangSpan skill is installed and up to date"),
-        "{text}"
-    );
+    assert!(!text.contains("LangSpan skill"), "{text}");
 
     let refused = hooks(&[
         "hooks",
@@ -1910,6 +1866,12 @@ fn contents(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     found
 }
 
+fn hosts_of(home: &Path, state_dir: &Path) -> Value {
+    use langspan::install::user_install::detect::{UserHome, report};
+    let home = UserHome::new(Some(home.to_path_buf())).unwrap();
+    json!({"hosts": report(&home, state_dir)})
+}
+
 fn host<'a>(report: &'a Value, name: &str) -> &'a Value {
     report["hosts"]
         .as_array()
@@ -1928,7 +1890,7 @@ fn hosts_reports_a_host_added_after_install_and_changes_nothing() {
     home.write(".gemini/config/hooks.json", "{}\n");
     let before = contents(&home.home());
 
-    let report: Value = serde_json::from_str(&home.ok(&["hosts", "--json"])).unwrap();
+    let report: Value = home.hosts();
     assert_eq!(host(&report, "claude-code")["user_install"], "current");
     assert_eq!(host(&report, "claude-code")["next_step"], Value::Null);
     assert_eq!(host(&report, "codex")["present"], true);
@@ -1954,7 +1916,7 @@ fn hosts_reports_a_host_added_after_install_and_changes_nothing() {
     assert_eq!(antigravity["next_step"], Value::Null, "{report}");
 
     fs::create_dir(home.home().join(".gemini/antigravity")).unwrap();
-    let report: Value = serde_json::from_str(&home.ok(&["hosts", "--json"])).unwrap();
+    let report: Value = home.hosts();
     let added = host(&report, "antigravity");
     assert_eq!(added["present"], true, "{report}");
     assert_eq!(added["user_install"], "none", "{report}");
@@ -1964,27 +1926,12 @@ fn hosts_reports_a_host_added_after_install_and_changes_nothing() {
         "{next}"
     );
 
-    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["hosts", "--json", "--home"])
-        .arg(home.home())
-        .arg("--state-dir")
-        .arg(home.base.join("elsewhere"))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    let other: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let other = hosts_of(&home.home(), &home.base.join("elsewhere"));
     assert_eq!(
         host(&other, "claude-code")["user_install"],
         "other_state_dir"
     );
 
-    let text = home.ok(&["hosts"]);
-    assert!(text.contains("antigravity"), "{text}");
-    assert!(
-        text.contains("langspan install --hosts antigravity"),
-        "{text}"
-    );
     assert_eq!(contents(&home.home()), before, "detection writes nothing");
 }
 
@@ -2009,7 +1956,7 @@ fn hosts_recognizes_each_antigravity_data_directory_and_uses_it_in_the_plan() {
     for flavor in ["antigravity", "antigravity-cli", "antigravity-ide"] {
         let marker = home.home().join(".gemini").join(flavor);
         fs::create_dir(&marker).unwrap();
-        let report: Value = serde_json::from_str(&home.ok(&["hosts", "--json"])).unwrap();
+        let report: Value = home.hosts();
         let agy = host(&report, "antigravity");
         assert_eq!(agy["present"], true, "{flavor}: {report}");
         assert!(doctor_sees_host(), "{flavor}");
@@ -2033,38 +1980,27 @@ fn hosts_uses_executables_without_running_them_and_scopes_home_and_path() {
     fs::create_dir_all(&bin).unwrap();
     let marks = format!("#!/bin/sh\n: > '{}'\n", home.base.join("RAN").display());
     support::write_executable(bin.join("agy"), &marks);
-    let inventory = |explicit: bool, path: &Path| {
+    let present = |name| host(&home.hosts(), name)["present"].clone();
+    let doctor = |path: &Path| {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
-        support::in_home(&mut command, &home.home());
-        command
+        let output = support::in_home(&mut command, &home.home())
             .current_dir(&home.base)
             .env("PATH", path)
-            .args(["hosts", "--json"]);
-        if explicit {
-            command.arg("--home").arg(home.home());
-        }
-        let output = command.output().unwrap();
-        assert!(output.status.success(), "{output:?}");
-        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+            .args(["doctor", "--json"])
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap()
     };
     // Codex has no global macOS application bundle, so only PATH is checked.
     support::write_executable(bin.join("codex"), &marks);
-    assert_eq!(host(&inventory(false, &bin), "codex")["present"], true);
-    assert_eq!(
-        host(&inventory(false, Path::new("test-bin")), "codex")["present"],
-        false
-    );
-    assert_eq!(
-        host(&inventory(true, &bin), "antigravity")["present"],
-        false
-    );
+    let codex = "codex: no user-level install";
+    assert!(doctor(&bin).contains(codex));
+    assert!(!doctor(Path::new("test-bin")).contains(codex));
+    assert_eq!(present("antigravity"), false);
     let local = home.write(".local/bin/agy", &marks);
-    assert_eq!(
-        host(&inventory(true, &bin), "antigravity")["present"],
-        false
-    );
+    assert_eq!(present("antigravity"), false);
     fs::set_permissions(&local, fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(host(&inventory(true, &bin), "antigravity")["present"], true);
+    assert_eq!(present("antigravity"), true);
     assert!(!home.base.join("RAN").exists());
 }
 
@@ -2072,7 +2008,7 @@ fn hosts_uses_executables_without_running_them_and_scopes_home_and_path() {
 fn hosts_recognizes_managed_only_antigravity_and_leaves_a_foreign_coordinator_alone() {
     let home = Home::new();
     home.ok(&["install", "--hosts", "antigravity", "--apply"]);
-    let report: Value = serde_json::from_str(&home.ok(&["hosts", "--json"])).unwrap();
+    let report: Value = home.hosts();
     assert_eq!(host(&report, "antigravity")["user_install"], "current");
     fs::remove_file(home.home().join(".gemini/config/hooks.json")).unwrap();
     let other = home.base.join("other-state").to_string_lossy().into_owned();
@@ -2097,20 +2033,11 @@ fn an_unreadable_host_directory_is_unknown_not_absent() {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
     // Root reads it anyway: nothing to show then.
     let unreadable = fs::metadata(locked.join(".codex")).is_err();
-    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["hosts", "--json", "--home"])
-        .arg(&locked)
-        .arg("--state-dir")
-        .arg(home.state_dir())
-        .output()
-        .unwrap();
+    let report = hosts_of(&locked, &home.state_dir());
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(output.status.success(), "{output:?}");
     if !unreadable {
         return;
     }
-    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     let codex = host(&report, "codex");
     assert_eq!(codex["present"], Value::Null, "{report}");
     assert_eq!(codex["user_install"], "unknown", "{report}");
@@ -2215,7 +2142,7 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
     let doctor = || String::from_utf8(home.langspan(&["doctor"]).stdout).unwrap();
     let report = doctor();
     assert!(
-        report.contains("ok antigravity: no user-level install"),
+        report.contains("note antigravity: no user-level install"),
         "{report}"
     );
     let repo = home.repo("project");
@@ -2408,7 +2335,7 @@ fn following_the_status_advice_verbatim_installs_for_this_coordinator() {
         assert!(output.status.success(), "{command}: {output:?}");
     }
 
-    let report: Value = serde_json::from_str(&home.ok(&["hosts", "--json"])).unwrap();
+    let report: Value = home.hosts();
     assert_eq!(
         host(&report, "antigravity")["user_install"],
         "current",
@@ -2449,15 +2376,10 @@ fn doctor_takes_a_user_level_state_directory_named_through_a_link_for_the_same_o
         &["install", "--hosts", "claude-code,codex", "--apply"],
     );
     let text = run(&home.state_dir(), &["doctor"]);
-    assert!(
-        text.contains("ok claude-code: user-level hooks installed")
-            && text.contains("ok codex: MCP server `langspan` registered")
-            && !text.contains(warning),
-        "{text}"
-    );
+    assert!(!text.contains(warning), "{text}");
     let text = run(&other, &["doctor"]);
     assert!(
-        text.contains("FIX claude-code: user-level hooks installed") && text.contains(warning),
+        text.contains("FIX claude-code: ") && text.contains(warning),
         "{text}"
     );
 }

@@ -6,9 +6,9 @@
 use std::collections::BTreeSet;
 
 use langspan_core::{
-    AnchorState, Arity, CheckReport, CheckResult, Command, Event, FileKind, FileState,
-    InflightSymbol, LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, State,
-    SymbolFindings, TestResults, ToolIdentity, TurnQueueing, WrittenLines, apply, decide,
+    AnchorState, Arity, CheckResult, Command, Event, FileKind, FileState, InflightSymbol,
+    LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, State, SymbolFindings,
+    ToolIdentity, TurnQueueing, WrittenLines, apply, decide,
 };
 
 /// Decides `command`, asserts `decide` left `state` unchanged, applies its
@@ -647,11 +647,6 @@ pub struct RecordCheck {
     pub head_oid: Option<String>,
     pub inputs: Vec<String>,
     pub duration_ms: u64,
-    pub report: Option<Box<CheckReport>>,
-    pub tests: Option<TestResults>,
-    pub rerun: Option<TestResults>,
-    pub writes_before: Option<u64>,
-    pub command_id: Option<String>,
     pub symbol_findings: Option<Box<SymbolFindings>>,
 }
 
@@ -670,11 +665,6 @@ impl RecordCheck {
             head_oid,
             inputs,
             duration_ms,
-            report,
-            tests,
-            rerun,
-            writes_before,
-            command_id,
             symbol_findings,
         } = self;
         Command::RecordCheck {
@@ -686,11 +676,6 @@ impl RecordCheck {
             inputs,
             result,
             duration_ms,
-            report,
-            tests,
-            rerun,
-            writes_before,
-            command_id,
             symbol_findings,
         }
     }

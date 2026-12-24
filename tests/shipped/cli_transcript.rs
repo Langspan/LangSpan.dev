@@ -131,22 +131,19 @@ impl Transcript {
     /// log on every run and answers that use the index are complete.
     fn wait_for_scan(&self, workspace: &str) {
         let deadline = Instant::now() + Duration::from_secs(10);
+        let database = self.base.join("state/state.sqlite3");
         loop {
-            let (_, stdout, _) = self.run(&["changes", workspace, "--json"]);
-            let answer: Value = serde_json::from_str(&stdout).unwrap_or(Value::Null);
+            let (_, scan) = support::scanned(&database, workspace, 0);
             let (_, symbols, _) = self.run(&["graph", "references", workspace, "parse", "--json"]);
             let symbols: Value = serde_json::from_str(&symbols).unwrap_or(Value::Null);
-            if !answer["outcome"]["scan"].is_null()
+            if scan.is_some()
                 && symbols["outcome"]["symbols"]
                     .as_array()
                     .is_some_and(|found| !found.is_empty())
             {
                 return;
             }
-            assert!(
-                Instant::now() < deadline,
-                "no scan of {workspace}: {stdout}"
-            );
+            assert!(Instant::now() < deadline, "no scan of {workspace}");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -213,7 +210,6 @@ cases! {
     Status => "status",
     StatusRecords => "status --all",
     Events => "events",
-    Changes => "changes",
     WorkspaceGit => "observe workspace git",
     SessionPrompted => "session prompt",
     PromptTargets => "set prompt targets",
@@ -223,8 +219,6 @@ cases! {
     Adopted => "adopt",
     SessionStopped => "session stop",
     ToolBatchObserved => "observe tool batch",
-    AutoCheck => "auto check enable",
-    AutoCheckDisabled => "auto check disable",
     Briefing => "brief",
     StaleBase => "admit tool, stale base",
     UnreadLines => "admit tool, unread lines",
@@ -233,8 +227,6 @@ cases! {
     Compaction => "compact",
     CheckRecorded => "record check",
     Checks => "check status",
-    FlakyTests => "flaky tests",
-    FlakyTestForgotten => "forget flaky test",
     Readiness => "landing readiness",
     Landed => "record landing",
     Turn => "take turn",
@@ -254,8 +246,6 @@ cases! {
     MessageSent => "message",
     MessageAcknowledged => "ack",
     MessageShown => "messages show",
-    MessageStatus => "messages status",
-    MessageRetracted => "messages retract",
     ScanObserved => "observe scan",
     HostsObserved => "observe hosts",
     CheckoutObserved => "observe checkout",
@@ -504,7 +494,6 @@ fn transcript_of_the_coordination_commands() {
             "r-p1",
         ],
     );
-    t.case("changes", &["changes", "w", "--limit", "3"]);
     t.case("events", &["events", "--limit", "3"]);
     t.request(
         "observe",
@@ -590,13 +579,11 @@ fn transcript_of_the_coordination_commands() {
     );
     let message = string(&message, &["message", "message_id"]).to_owned();
     t.case("messages show", &["messages", "show", "w", &message]);
-    t.case("messages status", &["messages", "status", "w", &message]);
     t.case("brief", &["brief", "s2", "--request-id", "r-b1"]);
     t.request("offer message for hook output", "r-b-out",
         json!({"op":"brief","session_id":"s2","max_peers":4,"deliver":true,"confirm_messages":true}));
     t.request("confirm hook output", "r-b-confirm",
         json!({"op":"confirm_message_output","session_id":"s2","brief_id":"r-b-out","message_ids":[message]}));
-    t.case("ack", &["ack", "s2", &message, "--request-id", "r-m2"]);
     t.case(
         "handoff",
         &[
@@ -607,18 +594,10 @@ fn transcript_of_the_coordination_commands() {
             "r-m3",
         ],
     );
-    t.case(
-        "messages retract",
-        &[
-            "messages",
-            "retract",
-            "w",
-            "last",
-            "--from",
-            "s1",
-            "--request-id",
-            "r-m4",
-        ],
+    t.request(
+        "ack",
+        "r-m2",
+        json!({"op":"ack_message","session_id":"s2","message_id":message}),
     );
     t.request(
         "session end",
@@ -638,7 +617,7 @@ fn transcript_of_the_coordination_commands() {
     );
     t.case("status", &["status"]);
     t.case("status --all", &["status", "--all"]);
-    t.case("compact", &["compact"]);
+    t.request("compact", "r-c1", json!({"op":"compact","keep_days":90}));
     t.case("workspace remove", &["workspace", "remove", "w"]);
     std::fs::rename(t.work(), t.base.join("moved")).unwrap();
     let moved = t.base.join("moved").display().to_string();
@@ -705,27 +684,6 @@ fn transcript_of_the_remaining_outcomes() {
         "landing readiness",
         "read",
         json!({"op": "landing_readiness", "workspace_id": "w", "name": "unit", "tree_oid": tree}),
-    );
-    t.request(
-        "flaky tests",
-        "read",
-        json!({"op": "flaky_tests", "workspace_id": "w"}),
-    );
-    t.request(
-        "forget flaky test",
-        "r-k2",
-        json!({"op": "forget_flaky_test", "workspace_id": "w", "test": "parses"}),
-    );
-    t.request(
-        "auto check enable",
-        "r-k3",
-        json!({"op": "auto_check_enable", "workspace_id": "w", "name": "auto", "argv": ["true"],
-            "timeout_s": 30}),
-    );
-    t.request(
-        "auto check disable",
-        "r-k4",
-        json!({"op": "auto_check_disable", "workspace_id": "w"}),
     );
     let check_id = check["check"]["check_id"]
         .as_str()

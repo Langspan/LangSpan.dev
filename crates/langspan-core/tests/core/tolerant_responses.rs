@@ -19,16 +19,10 @@ const STRICT: &[&str] = &[
     "adopted-outcome-v10.json /outcome/adoption",
     "adopted-response-v10.json /outcome/adoption",
     "adopted-response-v10.json /outcome/adoption/reason",
-    "auto-check-outcome-v10.json /outcome/check",
     "branch-observed-outcome-v10.json /outcome/observation",
-    "build-errors-response-v10.json /outcome/briefing/checks/N",
-    "build-errors-response-v10.json /outcome/briefing/checks/N/errors/N",
-    "build-errors-response-v10.json /outcome/briefing/checks/N/errors/N/error",
-    "build-errors-response-v10.json /outcome/briefing/checks/N/result",
     "call-breaks-outcome-v10.json /outcome/breaks/N/after_arity",
     "call-breaks-outcome-v10.json /outcome/breaks/N/before_arity",
     "call-breaks-outcome-v10.json /outcome/breaks/N/call",
-    "changes-outcome-v10.json /outcome/events/N/event",
     "check-recorded-outcome-v10.json /outcome/check",
     "check-recorded-outcome-v10.json /outcome/check/result",
     "checkout-observed-outcome-v10.json /outcome/change",
@@ -56,8 +50,6 @@ const STRICT: &[&str] = &[
     "message-sent-outcome-v10.json /outcome/message",
     "message-sent-outcome-v10.json /outcome/message/to",
     "message-shown-outcome-v10.json /outcome/message/to",
-    "message-status-outcome-v10.json /outcome/status/to",
-    "message-status-response-v10.json /outcome/status/to",
     "observed-outcome-v10.json /outcome/observation",
     "observed-outcome-v10.json /outcome/observation/concurrent_holders/N",
     "presence-outcome-v10.json /outcome/setting",
@@ -174,7 +166,7 @@ fn every_response_object_ignores_a_field_it_does_not_know_unless_stored() {
             .map(drop)
             .map_err(|error| error.to_string())
     });
-    assert!(accepted.len() > 300, "{} places accepted", accepted.len());
+    assert!(accepted.len() > 250, "{} places accepted", accepted.len());
     let strict: BTreeSet<String> = STRICT.iter().map(|place| place.to_string()).collect();
     let newly: Vec<_> = rejected.difference(&strict).collect();
     assert!(

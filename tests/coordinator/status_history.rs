@@ -460,25 +460,15 @@ fn status_answers_when_the_live_view_alone_is_larger_than_a_frame() {
     );
 }
 
-/// An automatic check near the event-page budget (11 arguments of 1,024 bytes
-/// with characters JSON escapes, ~22.6 KiB JSON) so that four workspaces
-/// carrying it exceed a 48 KiB status view while each event stays readable.
-fn largest_auto_check() -> Vec<String> {
-    (0..11)
-        .map(|index| format!("{index:02}{}", "\"\\".repeat(511)))
-        .collect()
-}
-
 impl Fixture {
-    /// One workspace (plus two sibling overflow workspaces for `auto_checks`),
-    /// one session and one state entry larger than a frame: the session's 128
+    /// One workspace, one session and one state entry larger than a frame: the session's 128
     /// known file versions with paths near their 512-byte limit, written in
     /// batches inside the event-page budget.
     fn fill_large(&self) {
         let path = self.state_dir().join("state.sqlite3");
         let generation = {
             let mut store = Store::open(&path).unwrap();
-            let mut commands = vec![
+            let commands = vec![
                 (
                     "workspace".to_owned(),
                     Command::WorkspaceRegister {
@@ -496,29 +486,6 @@ impl Fixture {
                     },
                 ),
             ];
-            for extra in ["w-over-1", "w-over-2"] {
-                let dir = self.root.join(extra);
-                fs::create_dir_all(&dir).unwrap();
-                commands.push((
-                    format!("workspace-{extra}"),
-                    Command::WorkspaceRegister {
-                        workspace_id: extra.into(),
-                        root: fs::canonicalize(dir).unwrap().to_str().unwrap().to_owned(),
-                    },
-                ));
-            }
-            for ws in ["w", "w-over-1", "w-over-2"] {
-                commands.push((
-                    format!("auto-check-{ws}"),
-                    Command::AutoCheckEnable {
-                        workspace_id: ws.into(),
-                        name: "unit".into(),
-                        argv: largest_auto_check(),
-                        timeout_s: 60,
-                        on_interface_change: None,
-                    },
-                ));
-            }
             for (id, command) in commands {
                 let outcome = store.execute(&id, &command, &command, 1).unwrap().outcome;
                 assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
@@ -558,67 +525,6 @@ impl Fixture {
             fs::set_permissions(entry.unwrap().path(), fs::Permissions::from_mode(0o600)).unwrap();
         }
     }
-
-    /// Workspace `w`'s automatic check near the event-page budget plus 150
-    /// recently prompted sessions (`last_ms` future-pinned inside
-    /// `STATUS_RECENT_MS`), so the bounded view exceeds one 64 KiB frame and
-    /// leaves out histories (`landings` and `workspace_git` included) while
-    /// every committed event stays within the event-page budget.
-    fn overflow(&self) {
-        let path = self.state_dir().join("state.sqlite3");
-        let generation = {
-            let mut store = Store::open(&path).unwrap();
-            let command = Command::AutoCheckEnable {
-                workspace_id: "w".into(),
-                name: "unit".into(),
-                argv: largest_auto_check(),
-                timeout_s: 60,
-                on_interface_change: None,
-            };
-            let outcome = store
-                .execute("overflow-w", &command, &command, 1)
-                .unwrap()
-                .outcome;
-            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-            store.state().generation()
-        };
-        let mut connection = Connection::open(&path).unwrap();
-        let transaction = connection.transaction().unwrap();
-        for index in 0..150 {
-            let session_id = format!("crowd-{index:03}");
-            let registered = Event::SessionRegistered {
-                session: langspan_core::Session {
-                    session_id: session_id.clone(),
-                    last_contact_wall_ms: 0,
-                    contact_origin_ms: None,
-                    workspace_id: "w".into(),
-                    generation,
-                    parent: None,
-                    headless: false,
-                },
-            };
-            let prompted = Event::SessionPrompted {
-                session_id,
-                summary: "x".repeat(500),
-                line_digests: Vec::new(),
-                at_ms: 4_000_000_000_000,
-                generation,
-            };
-            for event in [registered, prompted] {
-                transaction
-                    .execute(
-                        "INSERT INTO events (event_json) VALUES (?1)",
-                        params![serde_json::to_string(&event).unwrap()],
-                    )
-                    .unwrap();
-            }
-        }
-        transaction.commit().unwrap();
-        drop(connection);
-        for entry in fs::read_dir(self.state_dir()).unwrap() {
-            fs::set_permissions(entry.unwrap().path(), fs::Permissions::from_mode(0o600)).unwrap();
-        }
-    }
 }
 
 #[test]
@@ -650,21 +556,13 @@ fn a_state_entry_larger_than_a_frame_is_read_whole_in_parts() {
     }
 
     let whole = client::full_state(&f.state_dir()).unwrap();
-    assert_eq!(whole.auto_checks()["w"].argv, largest_auto_check());
     let known = &whole.activity()["big"].known;
     assert_eq!(known.len(), 128);
     assert!(known.iter().all(|version| version.path.len() > 490));
 
     let response = f.call("read", Command::Status);
     assert!(frame_bytes(&response) < MAX_FRAME_BYTES);
-    let Outcome::Status { summary, .. } = &response.outcome else {
-        panic!("status failed: {:?}", response.outcome);
-    };
-    let omitted = &summary.as_ref().unwrap().omitted;
-    assert!(
-        omitted.iter().any(|name| name == "auto_checks"),
-        "{omitted:?}"
-    );
+    assert!(matches!(response.outcome, Outcome::Status { .. }));
 }
 
 #[test]
@@ -683,6 +581,16 @@ fn a_record_that_changes_while_its_parts_are_read_is_read_again_whole() {
         .unwrap()
         .outcome;
     assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+    let mut undisturbed = 0;
+    client::read_all(|command| {
+        undisturbed += 1;
+        Ok(store
+            .execute("read", &command, &command, 3)
+            .unwrap()
+            .outcome)
+    })
+    .unwrap();
+    assert!(undisturbed > 1, "the record is read in parts");
     let mut pages = 0;
     let whole = client::read_all(|command| {
         pages += 1;
@@ -709,8 +617,7 @@ fn a_record_that_changes_while_its_parts_are_read_is_read_again_whole() {
         Ok(page)
     })
     .unwrap();
-    assert!(pages > 3, "the record was read in parts and restarted");
-    assert_eq!(whole.auto_checks()["w"].argv, largest_auto_check());
+    assert!(pages > undisturbed, "the read was restarted");
     assert_eq!(
         whole.activity()["big"].summary.as_deref(),
         Some("changed while paging")
@@ -768,68 +675,6 @@ fn smaller_pages_asked_for_still_read_every_record() {
         "{small_pages} small pages, {pages} full"
     );
     assert_eq!(small, full);
-}
-
-#[test]
-fn doctor_reports_a_scanned_workspace_when_status_leaves_its_git_out() {
-    let mut f = Fixture::new();
-    let workspace = f.workspace();
-    for args in [
-        &["init", "-q", "-b", "main"][..],
-        &[
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "start",
-        ],
-    ] {
-        let status = Process::new("git")
-            .args(args)
-            .current_dir(&workspace)
-            .status()
-            .unwrap();
-        assert!(status.success(), "git {args:?}");
-    }
-    f.fill();
-    f.overflow();
-    f.start();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        let (state, _) = client::status_from(&f.state_dir(), &["workspace_git"]).unwrap();
-        if state.workspace_git().contains_key("w") {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "no scan completed: {:?}",
-            state.workspace_git()
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let Outcome::Status { summary, .. } = f.call("read", Command::Status).outcome else {
-        panic!("status failed");
-    };
-    assert!(
-        summary
-            .unwrap()
-            .omitted
-            .iter()
-            .any(|name| name == "workspace_git"),
-        "the fixture must make status leave workspace_git out"
-    );
-    let home = f.root.join("home");
-    fs::create_dir(&home).unwrap();
-    let (_, text) = f.cli(&["doctor", "--all", "--home", home.to_str().unwrap()]);
-    assert!(
-        text.contains("Workspace w: scanned; repository and branch known"),
-        "{text}"
-    );
-    assert!(!text.contains("no scan has completed yet"), "{text}");
 }
 
 #[test]

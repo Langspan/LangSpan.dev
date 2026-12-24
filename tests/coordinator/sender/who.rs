@@ -196,7 +196,7 @@ fn an_agent_in_each_tool_and_its_subagents_are_named_without_naming_themselves()
         let send = f.command(&format!("message work 'hi {n}' --request-id m-{n} --json"));
         let both = format!(
             "{send} && {}",
-            f.command(&format!("messages retract work last --request-id r-{n}"))
+            f.command(&format!("message work 'again' --request-id r-{n}"))
         );
         let mut words = host.split(' ');
         let vendor = words.next().unwrap();
@@ -207,10 +207,8 @@ fn an_agent_in_each_tool_and_its_subagents_are_named_without_naming_themselves()
         let without_its_workspace = from.split(".w").next().unwrap();
         assert_eq!(without_its_workspace, session, "{host} {n}");
         assert_eq!(message["sender_source"], "shell_hook", "{host} {n}");
-        let withdrawn = f.shell(&f.command(&format!(
-            "messages retract work last --request-id r-{n} --json"
-        )));
-        assert!(withdrawn.status.success(), "{session}: {withdrawn:?}");
+        let again = f.command(&format!("message work 'again' --request-id r-{n} --json"));
+        assert_eq!(super::sent(&f.shell(&again))["from"], from, "{session}");
         let ended = f.state_dir().join("shell");
         fs::remove_dir_all(ended).unwrap();
     }
@@ -223,7 +221,6 @@ fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
     let end = format!("session end {} --request-id e", id(BOB));
     for (n, (words, flag)) in [
         ("message work 'x' --request-id m", "--from"),
-        ("messages retract work last --request-id r", "--from"),
         ("remember work 'x' --request-id n", "--session"),
         (
             "decide work 'x' a.txt --keep alpha --request-id d",
@@ -274,7 +271,6 @@ fn only_a_person_in_a_terminal_is_the_owner_also_beside_running_agents() {
     for args in [
         "message work 'by hand' --request-id m-1",
         &format!("{decide} d-1"),
-        "messages retract work m-1 --request-id r-1",
         "message work 'by hand again' --request-id m-2",
     ] {
         let (done, said) = f.person(args);
@@ -307,18 +303,12 @@ fn only_a_person_in_a_terminal_is_the_owner_also_beside_running_agents() {
     let shown = f.terminal("messages show work m-3");
     let shown = String::from_utf8_lossy(&shown.stdout).into_owned();
     assert!(shown.contains("from unknown sender"), "{shown}");
-    for args in [
-        &format!("{decide} d-2"),
-        "messages retract work m-2 --request-id r-2",
-    ] {
-        let refused = f.terminal(args);
-        let said =
-            String::from_utf8_lossy(&refused.stdout) + String::from_utf8_lossy(&refused.stderr);
-        assert!(
-            !refused.status.success() && said.contains("sender_unknown"),
-            "{args}: {said}"
-        );
-    }
+    let refused = f.terminal(&format!("{decide} d-2"));
+    let said = String::from_utf8_lossy(&refused.stdout) + String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success() && said.contains("sender_unknown"),
+        "{said}"
+    );
     let forged = json!({"version": 10, "request_id": "m-4", "command": {
         "op": "send_message", "workspace_id": "work", "from": null, "to": null,
         "text": "forged", "paths": [], "sender_source": "terminal",
@@ -536,7 +526,6 @@ fn inside_tmux_nobody_is_the_owner_and_the_refusal_says_what_to_do() {
         "Inside tmux LangSpan cannot tell you from an agent. Run this in a plain terminal window.";
     for act in [
         "decide work 'x' a.txt --keep alpha --request-id d",
-        "messages retract work last --request-id r",
         "workspace remove work --apply --request-id w",
     ] {
         typed(&format!("clear; {}; echo ended=$?", f.command(act)));

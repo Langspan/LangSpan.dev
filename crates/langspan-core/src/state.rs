@@ -10,11 +10,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::messages::mail::Mail;
 use crate::{
-    Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor,
-    Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal,
-    PresenceSetting, RecentRefusal, ScanCoverage, ScanFailure, Session, SessionActivity, SessionId,
-    SessionLiveness, TestLearning, Turn, TurnWaiter, UncoordinatedChange, UninstalledHost,
-    UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId, WriteRun,
+    Adoption, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor, Intent, InterfaceNotice,
+    Landing, Lease, Message, Note, PathRefusal, PresenceSetting, RecentRefusal, ScanCoverage,
+    ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, Turn, TurnWaiter,
+    UncoordinatedChange, UninstalledHost, UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId,
 };
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -121,16 +120,6 @@ pub struct State {
     /// `MAX_UNCOORDINATED`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) uncoordinated: Shared<BTreeMap<String, Vec<UncoordinatedChange>>>,
-    /// The automatic check per workspace, for the workspaces where the owner
-    /// turned one on.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) auto_checks: Shared<BTreeMap<String, AutoCheck>>,
-    /// Automatic check results not yet delivered, per session, newest first.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) check_notices: Shared<BTreeMap<String, Vec<CheckNotice>>>,
-    /// Tests that flip on unchanged code, learned per workspace.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) test_learning: Shared<BTreeMap<String, TestLearning>>,
     /// Agent hosts present on this machine with no LangSpan install that
     /// covers them, by host name (roadmap A7). For the owner; agents are
     /// not told.
@@ -164,28 +153,6 @@ pub struct State {
     /// status reply.
     #[serde(skip)]
     pub(crate) workspace_revisions: Shared<BTreeMap<String, u32>>,
-    /// Writes recorded per workspace since the event log was replayed: the
-    /// write generation a check run takes before its tree and carries with
-    /// its test results (`record_check.writes_before`). Derived on replay;
-    /// in the status reply, one count per workspace, so that `check run`
-    /// can read it.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) writes: Shared<BTreeMap<String, u64>>,
-    /// Per workspace, then check ID: the per-test results of the records it
-    /// holds, for comparing a later run with them (issue #69). Derived on
-    /// replay; not part of the status reply.
-    #[serde(skip)]
-    pub(crate) kept_tests: Shared<BTreeMap<String, BTreeMap<String, KeptTests>>>,
-    /// Per session, the workspace's write count just before the session's
-    /// first write since it registered. Derived on replay; not part of the
-    /// status reply.
-    #[serde(skip)]
-    pub(crate) first_writes: Shared<BTreeMap<String, u64>>,
-    /// Per workspace, its sessions' runs of consecutive writes, oldest
-    /// first, at most `MAX_WRITE_RUNS`. Derived on replay; not part of the
-    /// status reply.
-    #[serde(skip)]
-    pub(crate) write_runs: Shared<BTreeMap<String, Vec<WriteRun>>>,
     /// The wait for a current holder per workspace, for the workspaces
     /// whose conflict policy is `wait` (roadmap B28). Derived on replay;
     /// not part of the status reply.
@@ -256,10 +223,6 @@ impl State {
         &self.scan_coverage
     }
 
-    pub fn test_learning(&self) -> &BTreeMap<String, TestLearning> {
-        &self.test_learning
-    }
-
     pub fn clock_anchor(&self) -> Option<ClockAnchor> {
         self.clock_anchor
     }
@@ -274,18 +237,6 @@ impl State {
 
     pub fn workspace_revisions(&self) -> &BTreeMap<String, u32> {
         &self.workspace_revisions
-    }
-
-    pub fn kept_tests(&self) -> &BTreeMap<String, BTreeMap<String, KeptTests>> {
-        &self.kept_tests
-    }
-
-    pub fn first_writes(&self) -> &BTreeMap<String, u64> {
-        &self.first_writes
-    }
-
-    pub fn write_runs(&self) -> &BTreeMap<String, Vec<WriteRun>> {
-        &self.write_runs
     }
 
     pub fn unsettled(&self) -> &BTreeMap<String, Vec<UnsettledRefusal>> {
@@ -331,24 +282,12 @@ impl State {
         &self.uncoordinated
     }
 
-    pub fn auto_checks(&self) -> &BTreeMap<String, AutoCheck> {
-        &self.auto_checks
-    }
-
-    pub fn check_notices(&self) -> &BTreeMap<String, Vec<CheckNotice>> {
-        &self.check_notices
-    }
-
     pub fn presence(&self) -> &BTreeMap<String, PresenceSetting> {
         &self.presence
     }
 
     pub fn adoptions(&self) -> &BTreeMap<String, Adoption> {
         &self.adoptions
-    }
-
-    pub fn writes(&self) -> &BTreeMap<String, u64> {
-        &self.writes
     }
 }
 
@@ -370,16 +309,6 @@ pub struct SnapshotRecord {
     path_refusals: Shared<Vec<PathRefusal>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     workspace_revisions: Shared<BTreeMap<String, u32>>,
-    /// The test results kept per workspace and check, for classifying a
-    /// later run's failures (ADR 0030).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    kept_tests: Shared<BTreeMap<String, BTreeMap<String, KeptTests>>>,
-    /// Each session's write count before its first write (ADR 0030).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    first_writes: Shared<BTreeMap<String, u64>>,
-    /// Each workspace's runs of consecutive writes (ADR 0030).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    write_runs: Shared<BTreeMap<String, Vec<WriteRun>>>,
     /// Each workspace's wait for a current holder (ADR 0036).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     conflict_waits: Shared<BTreeMap<String, u32>>,
@@ -397,9 +326,6 @@ impl SnapshotRecord {
             refusals: state.refusals.clone(),
             path_refusals: state.path_refusals.clone(),
             workspace_revisions: state.workspace_revisions.clone(),
-            kept_tests: state.kept_tests.clone(),
-            first_writes: state.first_writes.clone(),
-            write_runs: state.write_runs.clone(),
             conflict_waits: state.conflict_waits.clone(),
             unsettled: state.unsettled.clone(),
         }
@@ -411,9 +337,6 @@ impl SnapshotRecord {
         state.refusals = self.refusals;
         state.path_refusals = self.path_refusals;
         state.workspace_revisions = self.workspace_revisions;
-        state.kept_tests = self.kept_tests;
-        state.first_writes = self.first_writes;
-        state.write_runs = self.write_runs;
         state.conflict_waits = self.conflict_waits;
         state.unsettled = self.unsettled;
         crate::messages::mail::settle(&mut state);

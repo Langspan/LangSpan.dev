@@ -304,11 +304,6 @@ fn definition_findings_are_kept_with_a_combined_check_bounded_and_never_change_i
                 result: CheckResult::Passed {},
                 duration_ms: 1200,
                 symbol_findings: findings,
-                report: None,
-                tests: None,
-                rerun: None,
-                writes_before: None,
-                command_id: None,
             },
             10,
         )

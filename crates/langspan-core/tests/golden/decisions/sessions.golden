@@ -103,8 +103,7 @@
         "sessions_current": 0,
         "notes": 0,
         "messages_pending": 0,
-        "checks": 0,
-        "auto_check": false
+        "checks": 0
       },
       {
         "workspace_id": "app",
@@ -113,8 +112,7 @@
         "sessions_current": 0,
         "notes": 0,
         "messages_pending": 0,
-        "checks": 0,
-        "auto_check": false
+        "checks": 0
       },
       {
         "workspace_id": "bad",
@@ -123,8 +121,7 @@
         "sessions_current": 0,
         "notes": 0,
         "messages_pending": 0,
-        "checks": 0,
-        "auto_check": false
+        "checks": 0
       }
     ]
   }
@@ -142,8 +139,7 @@
         "sessions_current": 0,
         "notes": 0,
         "messages_pending": 0,
-        "checks": 0,
-        "auto_check": false
+        "checks": 0
       }
     ]
   }
@@ -637,8 +633,7 @@
       ],
       "intents": 0,
       "notes": 0,
-      "messages_pending": 0,
-      "auto_check": null
+      "messages_pending": 0
     }
   }
 }
@@ -661,8 +656,7 @@
       ],
       "intents": 0,
       "notes": 0,
-      "messages_pending": 0,
-      "auto_check": null
+      "messages_pending": 0
     }
   }
 }

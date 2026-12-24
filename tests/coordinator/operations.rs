@@ -116,13 +116,15 @@ impl World {
     }
     fn doctor(&self, root: bool) -> (i32, String) {
         let work = self.work();
-        let mut args = vec!["doctor"];
+        let mut doctor = self.langspan();
+        doctor.current_dir(&work).arg("doctor");
+        doctor.arg("--state-dir").arg(self.base.join("state"));
         if root {
-            args.extend(["--root", work.to_str().unwrap()]);
-        } else {
-            args.push("--all");
+            doctor.arg("--root").arg(&work);
         }
-        self.cli(&args)
+        let output = doctor.output().unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        (output.status.code().unwrap(), text)
     }
     fn wait_doctor(&self, what: &str, done: impl Fn(i32, &str) -> bool) -> String {
         let deadline = Instant::now() + Duration::from_secs(60);
@@ -233,12 +235,6 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
         "{text}"
     );
     assert!(
-        text.contains(
-            "ok Source index languages: rust, python, typescript, tsx, go, java, csharp, c, c_header, ruby, php, cpp, cpp_header, kotlin, swift."
-        ),
-        "{text}"
-    );
-    assert!(
         text.contains("claude-code hooks are not installed"),
         "{text}"
     );
@@ -246,10 +242,7 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     w.start();
     let (code, text) = w.doctor(false);
     assert_eq!(code, 0, "{text}");
-    assert!(
-        text.contains("ok No workspace yet.") && !text.contains("FIX"),
-        "{text}"
-    );
+    assert!(!text.contains("FIX"), "{text}");
 
     w.edits("alice", "a1", "src/api.rs");
     let text = w.wait_doctor("the failed scan", |_, text| {
@@ -273,9 +266,7 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     support::git(&w.work(), &["init", "--quiet", "--initial-branch=main"]);
     support::git(&w.work(), &["add", "."]);
     support::git(&w.work(), &["commit", "--quiet", "-m", "init"]);
-    let text = w.wait_doctor("recovery", |code, text| {
-        code == 0 && text.contains("index holds 1 of 1")
-    });
+    let text = w.wait_doctor("recovery", |code, _| code == 0);
     assert!(text.contains("Nothing needs attention"), "{text}");
     assert!(
         !text.contains("user-level") && !text.contains("LangSpan skill"),
@@ -295,15 +286,8 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     ]);
     assert_eq!(code, 0);
     let (_, text) = w.doctor(true);
-    assert!(
-        text.contains("ok claude-code hooks installed for 11 event(s)."),
-        "{text}"
-    );
+    assert!(!text.contains("claude-code"), "{text}");
     assert!(text.contains("FIX codex hooks are not installed"), "{text}");
-    assert!(
-        text.contains("ok Shell commands (Bash) are covered partly"),
-        "{text}"
-    );
     let settings = work.join(".claude/settings.local.json");
     let moved = fs::read_to_string(&settings)
         .unwrap()
@@ -313,7 +297,7 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     assert_eq!(code, 1);
     assert!(
         text.contains(&format!(
-            "the installed executable no longer exists, so they do nothing: run `langspan hooks install claude-code --workspace ID --root {} --apply` again",
+            "the executable no longer exists: run `langspan hooks install claude-code --workspace ID --root {} --apply` again",
             work.display()
         )),
         "{text}"
@@ -321,7 +305,6 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     let (_, machine) = w.cli(&["doctor", "--json"]);
     let machine: Value = serde_json::from_str(&machine).unwrap();
     assert_eq!(machine["problems"], 0);
-    assert!(machine["findings"].as_array().unwrap().len() >= 3);
 }
 
 #[test]
@@ -358,16 +341,13 @@ fn doctor_names_the_events_an_earlier_install_left_out_and_a_reinstall_adds_them
     assert_eq!(code, 1, "{text}");
     assert!(
         text.contains(
-            "FIX claude-code hooks installed for 6 event(s); not for Stop, StopFailure, Interrupt, SubagentStop, PostToolBatch"
+            ": not installed for Stop, StopFailure, Interrupt, SubagentStop, PostToolBatch"
         ) && text.contains("run `langspan hooks install claude-code"),
         "{text}"
     );
     install();
     let (_, text) = w.doctor(true);
-    assert!(
-        text.contains("ok claude-code hooks installed for 11 event(s)."),
-        "{text}"
-    );
+    assert!(!text.contains("claude-code"), "{text}");
 }
 
 /// Issue #130: hooks installed with a state directory named through a
@@ -413,19 +393,13 @@ fn doctor_takes_a_state_directory_named_through_a_link_for_the_same_one() {
 
     install(&link);
     let text = doctor(&state);
-    assert!(
-        text.contains("ok claude-code hooks installed for 11 event(s).") && !text.contains(warning),
-        "{text}"
-    );
+    assert!(!text.contains("claude-code"), "{text}");
     let text = doctor(&other);
     assert!(text.contains(warning), "{text}");
 
     install(&state);
     let text = doctor(&link);
-    assert!(
-        text.contains("ok claude-code hooks installed for 11 event(s).") && !text.contains(warning),
-        "{text}"
-    );
+    assert!(!text.contains("claude-code"), "{text}");
     let text = doctor(&other);
     assert!(text.contains(warning), "{text}");
 }

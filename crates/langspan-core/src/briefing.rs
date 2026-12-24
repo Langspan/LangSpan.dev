@@ -17,15 +17,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::inflight_budget::select_inflight;
 use crate::{
-    AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckNotice, CheckoutChange,
-    CheckoutNotice, Command, CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS,
-    InflightNotice, InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD,
-    MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PresencePath, RecentChanges, Recipient,
-    Session, SessionId, StaleRead, State, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors,
-    concerned_paths, current_session, error, fingerprint_u64, in_flight_delivered, inflight_key,
-    inflight_notice, inflight_told, interface_impacts, is_false, is_zero, known_versions,
-    left_work, message_cost, reaches, recent, related_workspace, takes_handoff, told_notices,
-    uncoordinated_owed,
+    AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckoutChange, CheckoutNotice, Command,
+    CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS, InflightNotice,
+    InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD, MESSAGE_BRIEF_BYTES,
+    Message, Note, NoticeVia, Outcome, PresencePath, RecentChanges, Recipient, Session, SessionId,
+    StaleRead, State, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths,
+    current_session, error, fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice,
+    inflight_told, interface_impacts, is_false, is_zero, known_versions, left_work, message_cost,
+    reaches, recent, related_workspace, takes_handoff, told_notices, uncoordinated_owed,
 };
 
 /// A briefing outcome stays well inside one 64 KiB transport frame.
@@ -186,10 +185,6 @@ pub struct Briefing {
     /// delivered once. Newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uncoordinated: Vec<UncoordinatedNotice>,
-    /// Results of the automatic check run after this session's writes, not
-    /// yet delivered. Each is delivered once. Newest first.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub checks: Vec<CheckNotice>,
     /// Ended sessions that left uncommitted work in this checkout, from the
     /// sessions the request named (`Brief::left`). At most
     /// `BRIEF_LEFT_WORK`.
@@ -415,13 +410,6 @@ fn brief(
             checkout_changes,
             uncoordinated,
             left_work,
-            checks: state
-                .check_notices
-                .get(session_id)
-                .and_then(|notices| notices.first())
-                .cloned()
-                .into_iter()
-                .collect(),
             recent: None,
         }),
         inflight_keys,

@@ -48,10 +48,6 @@ vectors! {
         AdmitTool => "admit-tool-command-v10.json",
         ObserveSource => "observe-source-command-v10.json",
         RecordCheck => "record-check-command-v10.json",
-        FlakyTests => "flaky-tests-command-v10.json",
-        ForgetFlakyTest => "forget-flaky-test-command-v10.json",
-        AutoCheckEnable => "auto-check-enable-command-v10.json",
-        AutoCheckDisable => "auto-check-disable-command-v10.json",
         CheckStatus => "check-status-command-v10.json",
         LandingReadiness => "landing-readiness-command-v10.json",
         RecordLanding => "record-landing-command-v10.json",
@@ -70,9 +66,7 @@ vectors! {
         AckMessage => "ack-message-command-v10.json",
         ConfirmMessageOutput => "confirm-message-output-command-v10.json",
         ShowMessage => "show-message-command-v10.json",
-        MessageStatus => "message-status-command-v10.json",
         Handoff => "handoff-command-v10.json",
-        RetractMessage => "retract-message-command-v10.json",
         ObserveScan => "observe-scan-command-v10.json",
         ObserveCheckout => "observe-checkout-command-v10.json",
         ObserveCheckoutRun => "observe-checkout-run-command-v10.json",
@@ -111,7 +105,6 @@ vectors! {
         StatusRecords => "status-records-command-v10.json",
         Version => "version-command-v10.json",
         Events => "events-command-v10.json",
-        Changes => "changes-command-v10.json",
         Compact => "compact-command-v10.json",
     }
     not_on_wire {
@@ -163,18 +156,11 @@ fn recorded_route(op: &str) -> Route {
         "check_calls" => Route::Index,
         op if op.starts_with("graph_") => Route::Index,
         "state_summary" => Route::Store,
-        "events"
-        | "status_records"
-        | "changes"
-        | "compact"
-        | "show_message"
-        | "message_status"
-        | "retract_message"
-        | "confirm_message_output" => Route::Store,
-        "status" | "status_line" | "check_status" | "flaky_tests" | "landing_readiness"
-        | "turn_queue" | "workspace_list" | "policy" | "holders" | "recall" | "decisions" => {
-            Route::Read
+        "events" | "status_records" | "compact" | "show_message" | "confirm_message_output" => {
+            Route::Store
         }
+        "status" | "status_line" | "check_status" | "landing_readiness" | "turn_queue"
+        | "workspace_list" | "policy" | "holders" | "recall" | "decisions" => Route::Read,
         "workspace_remove" => Route::Read,
         _ => Route::Decide,
     }

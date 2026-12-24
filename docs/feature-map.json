@@ -35,24 +35,12 @@
           "name": "Connect an agent harness",
           "status": "released",
           "summary": "Install LangSpan's hooks and MCP server for Claude Code, Codex, Grok Build or Antigravity, per user or per project, and remove only what LangSpan wrote.",
-          "where": ["`langspan install`", "`langspan uninstall`", "`langspan hosts`", "`langspan hooks install HOST`", "the hook each harness runs (`langspan hook HOST`)"],
-          "commands": ["install", "uninstall", "hosts", "hooks", "hook"],
+          "where": ["`langspan install`", "`langspan uninstall`", "`langspan hooks install HOST`", "the hook each harness runs (`langspan hook HOST`)"],
+          "commands": ["install", "uninstall", "hooks", "hook"],
           "modules": ["src/install.rs", "src/install", "src/install/user_install.rs", "src/hosts.rs", "src/hook.rs", "src/hook/claude_code.rs", "src/hook/codex.rs", "src/hook/antigravity.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md"],
           "tests": ["tests/hosts/user_install.rs", "tests/hosts/hook.rs", "tests/hosts/codex.rs", "tests/hosts/antigravity.rs", "tests/quick/cursor_events.rs"],
-          "verify": "langspan hosts; then langspan install --home \"$(mktemp -d)\" shows the dry run"
-        },
-        {
-          "id": "agent-guidance",
-          "name": "Guidance block for hosts without hooks",
-          "status": "released",
-          "summary": "Write LangSpan's block into `AGENTS.md` so an agent without hooks knows which tools to call.",
-          "where": ["`langspan guidance`", "`langspan guidance install --root DIR --file FILE`"],
-          "commands": ["guidance"],
-          "modules": ["src/install/guidance.rs", "src/install/guidance.md"],
-          "docs": ["docs/usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd"],
-          "tests": ["tests/awareness/guidance.rs"],
-          "verify": "langspan guidance prints the block between its langspan:begin and langspan:end markers"
+          "verify": "langspan install --home \"$(mktemp -d)\" shows the dry run"
         },
         {
           "id": "state-summary",
@@ -149,12 +137,12 @@
           "name": "Messages and handoffs",
           "status": "released",
           "summary": "Send one line to a session, to everyone, or to the sessions on a file or name; each recipient is told once, and you can see who got it or withdraw it.",
-          "where": ["`langspan message WORKSPACE TEXT`", "`langspan handoff SESSION TEXT`", "`langspan messages status|show|retract`", "`langspan ack SESSION MESSAGE`"],
-          "commands": ["message", "handoff", "ack", "messages"],
+          "where": ["`langspan message WORKSPACE TEXT`", "`langspan handoff SESSION TEXT`", "`langspan messages show`"],
+          "commands": ["message", "handoff", "messages"],
           "modules": ["crates/langspan-core/src/messages.rs", "crates/langspan-core/src/messages", "src/hook/message_output.rs"],
           "docs": ["docs/concepts/message-delivery.md", "docs/usage/notes-and-messages.md"],
           "tests": ["tests/coordinator/messages.rs", "tests/coordinator/sender.rs"],
-          "verify": "langspan message WORKSPACE \"text\" --request-id ID; then langspan messages status WORKSPACE last"
+          "verify": "langspan message WORKSPACE \"text\" --request-id ID; then langspan status lists it until it is delivered"
         },
         {
           "id": "notes-and-decisions",
@@ -262,13 +250,13 @@
           "id": "checks",
           "name": "Recorded checks",
           "status": "released",
-          "summary": "Run a command and bind its result to the exact tree it ran on; run one after each batch of writes; find tests that flip on unchanged code.",
-          "where": ["`langspan check run|status|auto|flaky WORKSPACE`", "a failed automatic check in the next briefing"],
+          "summary": "Run a command and bind its result to the exact tree it ran on.",
+          "where": ["`langspan check run WORKSPACE`"],
           "commands": ["check"],
-          "modules": ["src/cli/check.rs", "src/checks/auto_check.rs", "src/checks/auto_check", "crates/langspan-core/src/checks.rs", "crates/langspan-core/src/flaky.rs"],
+          "modules": ["src/cli/check.rs", "crates/langspan-core/src/checks.rs"],
           "docs": ["docs/usage/checks-and-landing.md"],
-          "tests": ["tests/awareness/auto_checks.rs", "tests/awareness/wider_checks.rs"],
-          "verify": "langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies"
+          "tests": ["tests/land/check_run.rs"],
+          "verify": "langspan check run WORKSPACE --name smoke -- true says the check passed and on which tree"
         },
         {
           "id": "landing",
@@ -348,8 +336,8 @@
           "name": "Event log",
           "status": "released",
           "summary": "Every event in order, a hash chain you can verify without the coordinator, the state at any event, disk observations, and compaction.",
-          "where": ["`langspan events [verify]`", "`langspan replay [--at SEQ]`", "`langspan changes WORKSPACE`", "`langspan compact`"],
-          "commands": ["events", "replay", "changes", "compact"],
+          "where": ["`langspan events [verify]`", "`langspan replay [--at SEQ]`"],
+          "commands": ["events", "replay"],
           "modules": ["src/store.rs", "src/store", "src/cli/replay.rs", "crates/langspan-core/src/event.rs", "src/git/observer.rs"],
           "docs": ["docs/usage/retries-and-recovery.md"],
           "tests": ["tests/quick/event_chain.rs", "tests/quick/event_replay.rs", "tests/coordinator/retention.rs", "tests/ownership/git_observer.rs"],

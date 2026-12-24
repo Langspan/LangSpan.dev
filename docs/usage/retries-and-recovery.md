@@ -99,8 +99,7 @@ that newer build. To begin again instead, stop the daemon, move only
 out of the state directory, keeping `config.json`, `graph.sqlite3`, and landing
 state intact, and restart.
 
-`langspan doctor` names the build that last wrote the store (`Store: last
-written by LangSpan ….`), or the reason it is refused.
+`langspan doctor` gives the reason when this build refuses the store.
 
 ### Find a coordinator that runs the old binary
 
@@ -111,8 +110,7 @@ installed hook or MCP entry names, without running it:
 
 ```text
 $ langspan doctor --root /work/app
-ok Coordinator version 0.4.0, process 4242.
-FIX Hooks (claude-code) in /work/app, MCP server (claude-code) in /work/app/.mcp.json: /opt/homebrew/opt/langspan/bin/langspan, version 0.5.0; the coordinator, version 0.4.0, is older than this binary; restart it: `kill 4242`, and the next agent step starts it again (do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts).
+FIX Hooks (claude-code) in /work/app, MCP server (claude-code) in /work/app/.mcp.json: /opt/homebrew/opt/langspan/bin/langspan version 0.5.0; the coordinator, version 0.4.0, is older than this binary; restart it: `kill 4242`, and the next agent step starts it again (do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts).
 ```
 
 A version difference, or an executable that records no version (a build from

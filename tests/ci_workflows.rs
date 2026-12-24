@@ -3585,7 +3585,7 @@ fn check_sh_ignores_a_process_it_did_not_start_that_names_the_target_directory()
 fn ci_requires_the_runners_the_real_tool_tests_need() {
     assert!(
         workflow("check.yml").contains("\n  LANGSPAN_REQUIRE_TOOLS: \"1\"\n"),
-        "check.yml lets tests/awareness/auto_checks.rs skip a missing runner"
+        "check.yml lets a test of a real tool skip when the tool is missing"
     );
 }
 

@@ -4,12 +4,11 @@
 use crate::generators as g;
 use langspan::hook::PromptLines;
 use langspan_core::{
-    BRIEF_HORIZON_MS, BuildError, CheckReport, CheckResult, Command, Event, FileKind, FileState,
-    InflightSymbol, MAX_BUILD_ERRORS, MAX_WRITERS_NAMED, ObservedFile, Outcome, SourceOrigin,
-    State, ToolResult, apply, briefing_concern, briefing_keys, decide,
+    BRIEF_HORIZON_MS, Command, Event, FileKind, FileState, InflightSymbol, ObservedFile, Outcome,
+    SourceOrigin, State, ToolResult, apply, briefing_concern, briefing_keys, decide,
 };
 use proptest::prelude::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 fn config() -> ProptestConfig {
     g::config(
@@ -692,118 +691,4 @@ proptest! {
         );
     }
 
-    /// Issue #703: when a failing `RecordCheck` names build errors, every
-    /// running session in the workspace that edited any named file is told
-    /// (even if it did not trigger the check), with accurate `yours` and `by`
-    /// blame fields.
-    #[test]
-    fn a_session_whose_file_a_build_error_names_is_told(
-        session_edits in prop::collection::vec(
-            (prop::collection::btree_set(0_usize..5, 0..=3), any::<bool>()),
-            2..=5,
-        ),
-        error_files in prop::collection::btree_set(0_usize..5, 1..=MAX_BUILD_ERRORS),
-    ) {
-        let mut h = CoreHarness::new();
-        let mut editors_by_path: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        let mut running_sessions = BTreeSet::new();
-
-        for (i, (files, ended)) in session_edits.into_iter().enumerate() {
-            let sid = format!("s-{i}");
-            h.register(&sid, "work", None);
-            for f in files {
-                let path = format!("src/b{f}.rs");
-                h.touch(&sid, &path, 100 + (i as u64) * 10);
-                editors_by_path.entry(path).or_default().insert(sid.clone());
-            }
-            if i == 0 || !ended {
-                running_sessions.insert(sid);
-            } else {
-                h.end(&sid, 200 + i as u64);
-            }
-        }
-
-        let errors: Vec<BuildError> = error_files
-            .iter()
-            .enumerate()
-            .map(|(i, f)| BuildError {
-                path: format!("src/b{f}.rs"),
-                line: (i as u32) + 1,
-                message: format!("type mismatch in b{f}"),
-            })
-            .collect();
-
-        let (events, _) = h.run(
-            Command::RecordCheck {
-                workspace_id: "work".into(),
-                name: "build".into(),
-                command: "cargo check".into(),
-                tree_oid: "a".repeat(40),
-                head_oid: None,
-                inputs: Vec::new(),
-                result: CheckResult::Failed { exit_code: 1 },
-                duration_ms: 50,
-                report: Some(Box::new(CheckReport {
-                    session_ids: vec!["s-0".into()],
-                    tail: "error: build failed".into(),
-                    timed_out_s: None,
-                    interface: None,
-                    index_incomplete: false,
-                    dependent_paths: Vec::new(),
-                    errors: errors.clone(),
-                })),
-                tests: None,
-                rerun: None,
-                writes_before: None,
-                command_id: None,
-                symbol_findings: None,
-            },
-            500,
-        );
-
-        let mut expected_told = BTreeSet::from(["s-0".to_owned()]);
-        for err in &errors {
-            if let Some(editors) = editors_by_path.get(&err.path) {
-                for editor in editors {
-                    if running_sessions.contains(editor) {
-                        expected_told.insert(editor.clone());
-                    }
-                }
-            }
-        }
-
-        let mut told_notices: BTreeMap<String, Vec<langspan_core::ErrorBlame>> = BTreeMap::new();
-        for event in &events {
-            if let Event::CheckReported {
-                session_ids,
-                notice,
-            } = event
-            {
-                for sid in session_ids {
-                    told_notices.insert(sid.clone(), notice.errors.clone());
-                }
-            }
-        }
-
-        let actual_told: BTreeSet<String> = told_notices.keys().cloned().collect();
-        prop_assert_eq!(&actual_told, &expected_told);
-
-        for (sid, blames) in &told_notices {
-            prop_assert_eq!(blames.len(), errors.len());
-            for blame in blames {
-                let editors = editors_by_path
-                    .get(&blame.error.path)
-                    .cloned()
-                    .unwrap_or_default();
-                prop_assert_eq!(blame.yours, editors.contains(sid));
-                prop_assert!(!blame.by.contains(sid));
-                let expected_by: Vec<String> = editors
-                    .into_iter()
-                    .filter(|editor| editor != sid)
-                    .take(MAX_WRITERS_NAMED)
-                    .collect();
-                prop_assert_eq!(&blame.by, &expected_by);
-            }
-        }
-    }
 }

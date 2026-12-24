@@ -349,20 +349,12 @@ fn a_change_no_hook_reported_is_told_once_naming_the_registered_codex_session() 
     f.start();
     f.lifecycle("codex", "SessionStart", BOB, &f.root());
     f.lifecycle("claude-code", "SessionStart", ALICE, &f.root());
-    let changes = Request::new(
-        "changes",
-        Command::Changes {
-            workspace_id: "work".into(),
-            after: u64::MAX,
-            limit: 1,
-        },
-    );
     support::wait_until(
         "a scan of all three fixture files",
         Duration::from_secs(20),
         || {
-            let outcome = client::call(&f.state_dir(), &changes).unwrap().outcome;
-            matches!(outcome, Outcome::Changes { scan: Some(scan), .. } if scan.file_count == 3)
+            let (_, scan) = support::scanned(&f.state_dir().join("state.sqlite3"), "work", 0);
+            scan.is_some_and(|scan| scan.files.len() == 3)
         },
     );
     fs::write(f.root().join("a.txt"), "edited with no hook\n").unwrap();
@@ -985,12 +977,13 @@ fn doctor_about(f: &Fixture, root: &Path, tree: &Path) -> Vec<(bool, String)> {
 }
 
 /// `doctor`'s finding about Codex not running `tree`'s own install.
-fn codex_worktree_finding(f: &Fixture, root: &Path, tree: &Path) -> (bool, String) {
-    let findings = doctor_about(f, root, tree);
-    findings
-        .into_iter()
-        .find(|(_, detail)| detail.starts_with("codex:") && detail.contains("does not run"))
-        .unwrap_or_else(|| panic!("no Codex worktree finding"))
+fn codex_worktree_finding(f: &Fixture, root: &Path, tree: &Path) -> Option<String> {
+    let mut findings = doctor_about(f, root, tree).into_iter();
+    let found = findings.find(|(_, detail)| detail.starts_with("codex: nothing coordinates"));
+    found.map(|(ok, detail)| {
+        assert!(!ok, "{detail}");
+        detail
+    })
 }
 
 /// `doctor` names a linked worktree whose install the host will not run.
@@ -1000,16 +993,12 @@ fn doctor_reports_a_worktree_install_the_host_will_not_run() {
     let tree = linked_tree_with_install(&f, "codex");
 
     for root in [f.root(), tree.clone()] {
-        let finding = codex_worktree_finding(&f, &root, &tree);
-        assert!(!finding.0, "{finding:?}");
-        assert!(finding.1.contains("Nothing coordinates it"), "{finding:?}");
-        assert!(finding.1.contains("0.171.0"), "{finding:?}");
+        let finding = codex_worktree_finding(&f, &root, &tree).unwrap();
+        assert!(finding.contains("which has none"), "{finding}");
     }
 
     install_hooks(&f, "codex", &f.root());
-    let finding = codex_worktree_finding(&f, &f.root(), &tree);
-    assert!(finding.0, "{finding:?}");
-    assert!(finding.1.contains("as workspace tree"), "{finding:?}");
+    assert_eq!(codex_worktree_finding(&f, &f.root(), &tree), None);
 
     install_hooks(&f, "claude-code", &tree);
     let findings = doctor_about(&f, &f.root(), &tree);
@@ -1042,17 +1031,12 @@ fn doctor_does_not_count_a_broken_main_checkout_install_as_covering_a_worktree()
     )
     .unwrap();
     for root in [f.root(), tree.clone()] {
-        let finding = codex_worktree_finding(&f, &root, &tree);
-        assert!(!finding.0, "{finding:?}");
-        assert!(
-            finding.1.contains("executable no longer exists"),
-            "{finding:?}"
-        );
-        assert!(!finding.1.contains("coordinates it as"), "{finding:?}");
+        let finding = codex_worktree_finding(&f, &root, &tree).unwrap();
+        assert!(finding.contains("executable no longer exists"), "{finding}");
     }
 
     install_hooks(&f, "codex", &f.root());
-    assert!(codex_worktree_finding(&f, &f.root(), &tree).0);
+    assert_eq!(codex_worktree_finding(&f, &f.root(), &tree), None);
     let mut settings: Value = serde_json::from_str(&fs::read_to_string(&hooks).unwrap()).unwrap();
     settings["hooks"]
         .as_object_mut()
@@ -1061,9 +1045,8 @@ fn doctor_does_not_count_a_broken_main_checkout_install_as_covering_a_worktree()
         .unwrap();
     fs::write(&hooks, settings.to_string()).unwrap();
     for root in [f.root(), tree.clone()] {
-        let finding = codex_worktree_finding(&f, &root, &tree);
-        assert!(!finding.0, "{finding:?}");
-        assert!(finding.1.contains("UserPromptSubmit"), "{finding:?}");
+        let finding = codex_worktree_finding(&f, &root, &tree).unwrap();
+        assert!(finding.contains("UserPromptSubmit"), "{finding}");
     }
 }
 

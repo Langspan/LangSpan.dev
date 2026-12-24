@@ -24,9 +24,6 @@ macro_rules! pred {
     (sent) => {
         event_type!("= 'message_sent'")
     };
-    (retracted) => {
-        event_type!("= 'message_retracted'")
-    };
 }
 
 macro_rules! generation_marker {
@@ -57,13 +54,6 @@ pub(super) const SENT_WHERE: &str = concat!(
         ORDER BY seq DESC"#
 );
 
-pub(super) const RETRACTED_AFTER: &str = concat!(
-    "SELECT EXISTS (SELECT 1 FROM events WHERE ",
-    pred!(retracted),
-    " AND json_extract(event_json, '$.message_id') = ?3
-      AND seq > ?1 AND json_extract(event_json, '$.workspace_id') = ?2)"
-);
-
 pub(super) const GIVEN: &str = r#"SELECT event_json FROM events
      WHERE seq > ?1
        AND (event_json LIKE '{"type":"messages_read",%'
@@ -79,9 +69,4 @@ pub(super) const GIVEN: &str = r#"SELECT event_json FROM events
 pub(super) const SENT_INDEX: &str = concat!(
     "CREATE INDEX IF NOT EXISTS events_sent ON events(seq) WHERE ",
     pred!(sent)
-);
-
-pub(super) const RETRACTED_INDEX: &str = concat!(
-    "CREATE INDEX IF NOT EXISTS events_retracted ON events(json_extract(event_json, '$.message_id')) WHERE ",
-    pred!(retracted)
 );

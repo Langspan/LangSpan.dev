@@ -121,7 +121,7 @@ fn every_changed_identity_field_is_an_input_mismatch_without_changing_authority(
             20,
         );
         assert_eq!(relation(&outcome), "\"input_mismatch\"", "{field}");
-        let derived = ["activity", "writes", "first_writes", "write_runs"];
+        let derived = ["activity"];
         assert_eq!(
             without(&state, &derived),
             without(&before, &derived),

@@ -4,9 +4,9 @@
 message and wants to know what to do.
 **Covers:** each `langspan doctor` problem, each setup error, and each refusal
 an agent sees, with its cause and fix.
-**Before you start:** run `langspan doctor`. Each line starts with `ok` or
-`FIX`, and a `FIX` line names the command that fixes it. The workspace of the
-current folder comes first; `langspan doctor --all` checks every other one too.
+**Before you start:** run `langspan doctor` in the checkout. Each `FIX` line
+names a fault and the command that fixes it; `Nothing needs attention.` means
+it found none.
 
 Each quoted message is the output of a real run, with
 the home directory shown as `~` and the state directory's path shortened. A
@@ -21,11 +21,11 @@ checks in order.
 flowchart TD
     Start["Agent not coordinated"] --> Reach{"doctor: coordinator<br/>reachable?"}
     Reach -->|"FIX"| Daemon["Start the coordinator"]
-    Reach -->|"ok"| Hooks{"doctor: hooks<br/>installed?"}
+    Reach -->|"nothing"| Hooks{"doctor: hooks<br/>installed?"}
     Hooks -->|"FIX"| Install["Run install again"]
-    Hooks -->|"ok"| Dir{"Same state<br/>directory?"}
+    Hooks -->|"nothing"| Dir{"Same state<br/>directory?"}
     Dir -->|"FIX"| Same["Use one state directory"]
-    Dir -->|"ok"| Trust{"Host runs<br/>the hooks?"}
+    Dir -->|"nothing"| Trust{"Host runs<br/>the hooks?"}
     Trust -->|"no"| HostFix["Trust or approve them in the host"]
     Trust -->|"yes"| Session["Start a new session"]
 ```
@@ -52,7 +52,7 @@ start: a hook and `doctor` itself start one when they find none, unless
 ### A hook or MCP server uses another state directory
 
 ```text
-FIX claude-code: MCP server `langspan` registered in ~/.claude.json, state directory ~/.local/state/lsd; it uses a different state directory than this command, so it talks to a different coordinator.
+FIX claude-code: ~/.claude.json: a different state directory than this command's, so a different coordinator: name that one with `--state-dir`, or install again.
 ```
 
 **Cause:** the host's hooks or MCP server name one state directory, and the
@@ -66,7 +66,7 @@ the hooks use, or install again with the one you want.
 ### LangSpan could not read a call
 
 ```text
-ok warning: calls LangSpan could not read were not checked, 2 in the last day (each session and tool counts once): rewrite_all. Update LangSpan, or report the names.
+FIX Calls LangSpan could not read were not checked, 2 in the last day (each session and tool counts once): rewrite_all. Update LangSpan, or report the names.
 ```
 
 **Cause:** the agent's program sent LangSpan a change it could not read,
@@ -81,7 +81,7 @@ never reaches LangSpan and is not counted.
 ### The hooks don't name the tools this version handles
 
 ```text
-FIX claude-code: user-level hooks installed in ~/.claude/settings.json for 11 event(s), state directory ~/.local/state/lsd; PostToolUse: the matcher does not name the tools this version handles, so tools LangSpan handles are not coordinated: run `langspan install --hosts claude-code --apply` again; …
+FIX claude-code: ~/.claude/settings.json: PostToolUse: the matcher does not name the tools this version handles: run `langspan install --hosts claude-code --apply` again.
 ```
 
 **Cause:** an earlier version wrote the hooks, and this version handles more

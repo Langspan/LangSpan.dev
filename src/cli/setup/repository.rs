@@ -180,7 +180,6 @@ fn propose(state: &Path, root: &Path, answers: &mut BTreeMap<String, String>) ->
     let yes = answers.remove("--yes").is_some();
     let release_branch = answers.remove("--release-branch").is_some();
     let named = ["--remote", "--onto", "--check"].map(|name| answers.remove(name));
-    crate::cli::options::no_unused_options(answers)?;
     workspace(state, root, yes)?;
     let Some(choice) = survey(root)? else {
         return Ok(());

@@ -23,7 +23,7 @@ use crate::{
     prompt_target_paths, validate_canonical_paths, validate_failure, validate_id,
     validate_presence_setting, validate_prompt_summary, validate_request_id,
     validate_session_registration, validate_summary, validate_workspace,
-    validate_workspace_link_targets, workspaces, wrote_since_boundary,
+    validate_workspace_link_targets, workspaces,
 };
 use crate::{SessionId, TouchedPath};
 
@@ -177,10 +177,6 @@ pub struct SessionActivity {
     /// peers until they age out; they are labeled as a finished session's.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ended: bool,
-    /// The session wrote a file since its last tool batch or stop: the next
-    /// one is a point to run the workspace's automatic check.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub wrote_since_boundary: bool,
     /// Where the definitions named in the session's last prompt are, from
     /// the source index (roadmap C8). Paths only; never the prompt's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1152,7 +1148,6 @@ pub(crate) fn decide_session_stop(
         outcome: Outcome::SessionStopped {
             session_id: session_id.clone(),
             released,
-            wrote: wrote_since_boundary(state, session_id),
         },
     })
 }
@@ -1173,13 +1168,6 @@ pub(crate) fn apply_session_registered(
     session: &Session,
 ) -> Result<(), CoreError> {
     validate_session_registration(state, session)?;
-    if state
-        .sessions
-        .get(&session.session_id)
-        .is_none_or(|old| old.workspace_id != session.workspace_id)
-    {
-        state.first_writes.remove(&session.session_id);
-    }
     state
         .sessions
         .insert(session.session_id.clone().into(), session.clone());
@@ -1390,7 +1378,6 @@ pub(crate) fn apply_session_stopped(
         activity_mut(state, session_id);
     }
     if let Some(activity) = state.activity.get_mut(session_id) {
-        activity.wrote_since_boundary = false;
         activity.failed = failure.clone();
     }
     Ok(())

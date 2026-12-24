@@ -42,9 +42,9 @@ namespace may depend on lower layers.
 | | `store` | the SQLite event store |
 | | `graph` | the source index: `graph` |
 | | `shell` | shell command parsing and snapshots |
-| | `install` | `install`, install detection (`user_install::detect`), `user_install`, `setup_connection`, `guidance`, `service`, `binary_version` |
+| | `install` | `install`, install detection (`user_install::detect`), `user_install`, `setup_connection`, `service`, `binary_version` |
 | application | `ownership` | `journal`, `lines`, `reformat`, `formatter`, `adopt`, `commit` |
-| | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
+| | `checks` | `integrate`, `landing`, `rewrite`, `definitions` |
 | | `briefing` | the briefing and its render: `recent` |
 | | `person` | `diagnostics`, `notify`, `status_line` |
 | | `hook_workspace` | installed workspace resolution and its deadline |

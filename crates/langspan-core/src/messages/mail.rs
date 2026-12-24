@@ -133,38 +133,6 @@ impl Mail {
             .chain(self.rooms.values().flat_map(move |room| room.owed(id)))
     }
 
-    pub(crate) fn held(&self, workspace: &str, id: &str) -> Option<(&Message, Vec<String>)> {
-        let this = |message: &Message| message.message_id == id;
-        let direct = (self.direct.get(workspace).into_iter())
-            .flat_map(|list| list.iter())
-            .find(|message| this(message));
-        if let Some(message) = direct {
-            return Some((message, Vec::new()));
-        }
-        self.rooms.values().find_map(|room| {
-            let message =
-                (room.list.iter()).find(|held| held.workspace_id == workspace && this(held))?;
-            let waiting: Vec<String> = (room.unread.keys())
-                .filter(|session| room.owed(session).any(this))
-                .cloned()
-                .collect();
-            (!waiting.is_empty()).then(|| (message.as_ref(), waiting))
-        })
-    }
-
-    pub(crate) fn take(&mut self, workspace: &str, id: &str) {
-        let this = |held: &Arc<Message>| held.workspace_id == workspace && held.message_id == id;
-        if let Some(list) = self.direct.get_mut(workspace) {
-            Arc::make_mut(list).retain(|held| !this(held));
-        }
-        for room in self.rooms.values_mut() {
-            if let Some(at) = room.list.iter().position(this) {
-                room.remove(at);
-            }
-        }
-        self.tidy();
-    }
-
     pub(crate) fn give(
         &mut self,
         workspace: &str,
@@ -419,10 +387,9 @@ fn post(state: &mut State, room: String, message: Message) {
 
 pub(crate) fn send(state: &mut State, message: Message) {
     if matches!(message.to, Recipient::Everyone {}) {
-        let git = state.workspace_git.get(&message.workspace_id);
-        let room = git
-            .map_or(&message.workspace_id, |git| &git.repository_id)
-            .clone();
+        let folder = &message.workspace_id;
+        let repository = (state.workspace_git.get(folder)).map(|git| &git.repository_id);
+        let room = repository.unwrap_or(folder).clone();
         return post(state, room, message);
     }
     if matches!(&message.to, Recipient::Session { session_id } if is_gone(state, session_id)) {
@@ -477,7 +444,6 @@ fn tell_dropped(state: &mut State, session: &str) {
         ),
         paths: Vec::new(),
         acknowledged: Vec::new(),
-        retracted: false,
         sender_source: None,
     }));
 }

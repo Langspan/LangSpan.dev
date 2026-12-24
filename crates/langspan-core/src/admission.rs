@@ -18,7 +18,6 @@ use crate::{
     known_versions, last_peer_edit, lines, look, normalized_files, normalized_paths, policy,
     presence_setting, recent, status_line, validate::ensure, validate_batch,
     validate_canonical_paths, validate_id, validate_known_workspace, validate_tool_identity,
-    wrote_since_boundary,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1060,7 +1059,6 @@ pub(crate) fn decide_observe_tool_batch(
         outcome: Outcome::ToolBatchObserved {
             session_id: session_id.clone(),
             calls: *calls,
-            wrote: wrote_since_boundary(state, session_id),
         },
     })
 }
@@ -1259,9 +1257,6 @@ pub(crate) fn apply_tool_batch_observed(
         "invalid_event",
         "A tool batch record must belong to the current daemon generation",
     )?;
-    if let Some(activity) = state.activity.get_mut(session_id) {
-        activity.wrote_since_boundary = false;
-    }
     Ok(())
 }
 

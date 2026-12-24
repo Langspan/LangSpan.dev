@@ -116,12 +116,7 @@ fn each_owner_grant_is_refused_until_the_owner_allows_it_and_again_once_off() {
     let ops: Vec<&str> = vectors.iter().map(|(op, _)| op.as_str()).collect();
     assert_eq!(
         ops,
-        [
-            "auto_check_enable",
-            "compact",
-            "set_policy",
-            "workspace_remove",
-        ],
+        ["compact", "set_policy", "workspace_remove",],
         "ADR 0039's table and docs/usage name every owner grant"
     );
     let c = Coordinator::start("each");
@@ -622,54 +617,5 @@ fn the_owner_at_a_terminal_confirms_with_yes_or_declines_and_keeps_the_refusal()
     assert!(confirmed.contains("Type yes"), "{confirmed}");
     assert!(!confirmed.contains("owner_grant_off"), "{confirmed}");
     assert!(!workspace_listed(&c, "app"), "{confirmed}");
-    assert_no_confirmation_left(&c);
-}
-
-fn auto_check_shown(c: &Coordinator) -> String {
-    let output = cli(c, &["check", "auto", "app", "--json"], b"");
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8(output.stdout).unwrap()
-}
-
-const ENABLE_AUTO_CHECK: [&str; 7] = ["check", "auto", "app", "--name", "unit", "--", "true"];
-
-#[test]
-fn check_auto_without_a_terminal_gets_the_refusal_and_no_prompt() {
-    let c = Coordinator::start("auto-agent");
-    add_workspace(&c, "app");
-    let output = cli(&c, &ENABLE_AUTO_CHECK, b"yes\n");
-    assert_ne!(output.status.code(), Some(0), "{output:?}");
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(text.contains("owner_grant_off"), "{text}");
-    assert!(!text.contains("Type yes"), "{text}");
-    assert_no_confirmation_left(&c);
-    assert!(!auto_check_shown(&c).contains("\"unit\""));
-}
-
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-#[test]
-fn check_auto_at_a_terminal_is_confirmed_with_yes() {
-    if !script_is_available() {
-        return;
-    }
-    let c = Coordinator::start("auto-tty");
-    add_workspace(&c, "app");
-    let declined =
-        typed_at_a_script_pseudo_terminal_after_the_prompt(&c, &ENABLE_AUTO_CHECK, b"no\n");
-    assert!(
-        declined.contains("runs a program after a session's writes"),
-        "{declined}"
-    );
-    assert!(declined.contains("owner_grant_off"), "{declined}");
-    assert!(!auto_check_shown(&c).contains("\"unit\""), "{declined}");
-
-    let confirmed =
-        typed_at_a_script_pseudo_terminal_after_the_prompt(&c, &ENABLE_AUTO_CHECK, b"yes\n");
-    assert!(!confirmed.contains("owner_grant_off"), "{confirmed}");
-    assert!(auto_check_shown(&c).contains("\"unit\""), "{confirmed}");
     assert_no_confirmation_left(&c);
 }

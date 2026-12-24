@@ -12,12 +12,10 @@ mod authority;
 mod boot;
 mod briefing;
 mod checks;
-mod classes;
 mod command;
 mod decisions;
 mod error_code;
 mod event;
-mod flaky;
 mod ids;
 mod inflight_budget;
 mod intent_overlaps;
@@ -54,9 +52,6 @@ pub use anchors::{
 pub use authority::{Authority, authority, owner_grant_effect};
 pub use briefing::*;
 pub use checks::*;
-pub use classes::{
-    FailureClass, KeptTests, MAX_FIXED_NAMED, MAX_WRITE_RUNS, MAX_WRITERS_NAMED, WriteRun,
-};
 pub use command::Command;
 pub use decisions::{
     DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,
@@ -64,11 +59,6 @@ pub use decisions::{
 };
 pub use error_code::ErrorCode;
 pub use event::Event;
-pub use flaky::{
-    FLAKY_DECAY_RUNS, FLAKY_MIN_FLIPS, FLAKY_WINDOW_RUNS, FlakyCount, FlakyTest, LastTests,
-    MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
-    MAX_TEST_RESULT_BYTES, TestFailure, TestHistory, TestLearning, TestResults,
-};
 pub use ids::{SessionId, WorkspaceId};
 pub use inflight_budget::inflight_cost;
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
@@ -276,11 +266,6 @@ fn decide_checked(
             inputs,
             result,
             duration_ms,
-            report,
-            tests,
-            rerun,
-            writes_before,
-            command_id,
             symbol_findings,
         } => checks::decide_record_check(
             state,
@@ -293,39 +278,9 @@ fn decide_checked(
             inputs,
             result,
             duration_ms,
-            report,
-            tests,
-            rerun,
-            writes_before,
-            command_id,
             symbol_findings,
             now_ms,
         ),
-        Command::FlakyTests { workspace_id, name } => {
-            checks::decide_flaky_tests(state, workspace_id, name, now_ms)
-        }
-        Command::ForgetFlakyTest {
-            workspace_id,
-            name,
-            test,
-        } => checks::decide_forget_flaky_test(state, workspace_id, name, test),
-        Command::AutoCheckEnable {
-            workspace_id,
-            name,
-            argv,
-            timeout_s,
-            on_interface_change,
-        } => checks::decide_auto_check_enable(
-            state,
-            workspace_id,
-            name,
-            argv,
-            timeout_s,
-            on_interface_change,
-        ),
-        Command::AutoCheckDisable { workspace_id } => {
-            checks::decide_auto_check_disable(state, workspace_id)
-        }
         Command::CheckStatus {
             workspace_id,
             tree_oid,
@@ -692,13 +647,10 @@ fn decide_checked(
         Command::Events { .. }
         | Command::StateSummary { .. }
         | Command::StatusRecords { .. }
-        | Command::Changes { .. }
         | Command::Compact { .. }
         | Command::Version
         | Command::ConfirmMessageOutput { .. }
-        | Command::RetractMessage { .. }
         | Command::ShowMessage { .. }
-        | Command::MessageStatus { .. }
         | Command::GraphReferences { .. }
         | Command::GraphContext { .. }
         | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),
@@ -734,51 +686,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::HandoffOffered { .. }
         | Event::MessagesRead { .. }
         | Event::MessageAcknowledged { .. } => messages::apply_message_output(state, event)?,
-        Event::MessageRetracted {
-            workspace_id,
-            message_id,
-            by,
-        } => messages::apply_message_retracted(state, workspace_id, message_id, by)?,
-        Event::CheckRecorded { check, tests } => checks::apply_check_recorded(state, check, tests)?,
-        Event::AutoCheckEnabled { check } => checks::apply_auto_check_enabled(state, check)?,
-        Event::AutoCheckDisabled { workspace_id } => {
-            checks::apply_auto_check_disabled(state, workspace_id)?
-        }
-        Event::CheckReported {
-            session_ids,
-            notice,
-        } => checks::apply_check_reported(state, event, session_ids, notice)?,
-        Event::CheckDelivered {
-            session_id,
-            check_id,
-        } => checks::apply_check_delivered(state, session_id, check_id)?,
-        Event::TestsRecorded {
-            workspace_id,
-            check_id,
-            name,
-            tree_oid,
-            command,
-            command_id,
-            results,
-            rerun,
-            at_ms,
-        } => checks::apply_tests_recorded(
-            state,
-            workspace_id,
-            check_id,
-            name,
-            tree_oid,
-            command,
-            command_id,
-            results,
-            rerun,
-            at_ms,
-        )?,
-        Event::FlakyTestForgotten {
-            workspace_id,
-            name,
-            test,
-        } => checks::apply_flaky_test_forgotten(state, workspace_id, name, test)?,
+        Event::CheckRecorded { check } => checks::apply_check_recorded(state, check)?,
         Event::Landed { landing } => checks::apply_landed(state, landing)?,
         Event::TurnTaken { turn } => checks::apply_turn_taken(state, turn)?,
         Event::TurnQueueJoined { waiter } => checks::apply_turn_queue_joined(state, waiter)?,

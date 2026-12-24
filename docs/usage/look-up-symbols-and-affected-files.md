@@ -12,7 +12,7 @@ complete Git scan.
 
 The source index finds definitions and name mentions in Rust, Python,
 TypeScript/JavaScript (including TSX/JSX), Go, Java, C#, C, Ruby, PHP, C++,
-Kotlin and Swift; `langspan doctor` lists them. It updates after complete Git
+Kotlin and Swift. It updates after complete Git
 scans and can lag changes on disk.
 
 A definition counts as exported when code outside its file can reach it. The

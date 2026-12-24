@@ -49,18 +49,14 @@ impl Command {
             Command::Events { .. }
             | Command::StateSummary { .. }
             | Command::StatusRecords { .. }
-            | Command::Changes { .. }
             | Command::Compact { .. }
             | Command::ConfirmMessageOutput { .. }
-            | Command::RetractMessage { .. }
-            | Command::ShowMessage { .. }
-            | Command::MessageStatus { .. } => Route::Store,
+            | Command::ShowMessage { .. } => Route::Store,
             Command::WorkspaceRemove { apply: false, .. } => Route::Read,
             Command::WorkspaceRemove { apply: true, .. } => Route::Decide,
             Command::Status
             | Command::StatusLine { .. }
             | Command::CheckStatus { .. }
-            | Command::FlakyTests { .. }
             | Command::LandingReadiness { .. }
             | Command::TurnQueue { .. }
             | Command::WorkspaceList { .. }
@@ -86,9 +82,6 @@ impl Command {
             | Command::AdmitTool { .. }
             | Command::ObserveSource { .. }
             | Command::RecordCheck { .. }
-            | Command::ForgetFlakyTest { .. }
-            | Command::AutoCheckEnable { .. }
-            | Command::AutoCheckDisable { .. }
             | Command::RecordLanding { .. }
             | Command::TakeTurn { .. }
             | Command::ReleaseTurn { .. }

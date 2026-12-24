@@ -5,73 +5,17 @@ mod graph;
 mod intents;
 mod messages;
 mod recall;
-mod retention;
 mod state;
 mod workspaces;
 
 use crate::protocol::Response;
 use graph::print_graph;
 use langspan_core::Outcome;
-use messages::{print_message_sent, print_message_shown, print_message_status};
+use messages::{print_message_sent, print_message_shown};
 use recall::print_recall;
-use retention::print_compaction;
 use state::print_status;
 pub use workspaces::print_project_hook_reruns;
 use workspaces::{context_line, print_workspace_removal, print_workspaces};
-
-/// What the last completed scan did not version, in one paragraph. A
-/// partial scan is always called partial.
-pub fn coverage_text(coverage: &langspan_core::ScanCoverage) -> String {
-    let named = |paths: &[String], count: u64| {
-        let shown: Vec<_> = paths.iter().map(|path| format!("{path:?}")).collect();
-        match count.saturating_sub(paths.len() as u64) {
-            _ if shown.is_empty() => String::new(),
-            0 => format!(": {}", shown.join(", ")),
-            more => format!(": {} and {more} more", shown.join(", ")),
-        }
-    };
-    let mut parts = Vec::new();
-    if coverage.omitted > 0 {
-        parts.push(format!(
-            "{} file(s) left out at the scan's file, byte or time bound (changed files are versioned first)",
-            coverage.omitted
-        ));
-    }
-    if coverage.too_large > 0 {
-        parts.push(format!(
-            "{} file(s) not versioned because they are over {} MiB{}",
-            coverage.too_large,
-            crate::git::observer::Limits::default().max_file_bytes / (1024 * 1024),
-            named(&coverage.too_large_paths, coverage.too_large)
-        ));
-    }
-    if coverage.unreadable > 0 {
-        parts.push(format!(
-            "{} file(s) not versioned because they cannot be read, have a hard link, or have a name LangSpan cannot track{}",
-            coverage.unreadable,
-            named(&coverage.unreadable_paths, coverage.unreadable)
-        ));
-    }
-    if coverage.submodules > 0 {
-        parts.push(format!(
-            "{} submodule(s) present and not read into{}",
-            coverage.submodules,
-            named(&coverage.submodule_paths, coverage.submodules)
-        ));
-    }
-    if coverage.skip_worktree > 0 {
-        parts.push(format!(
-            "{} file(s) outside the sparse checkout, not observed",
-            coverage.skip_worktree
-        ));
-    }
-    let lead = if coverage.is_partial() {
-        "The last scan was partial: file observations, check staleness marks and the index do not cover the files it did not version."
-    } else {
-        "The last scan versioned every file in the working tree."
-    };
-    format!("{lead} {}.", parts.join("; "))
-}
 
 /// How long ago, for a person: seconds, minutes, hours or days.
 fn ago(ms: u64) -> String {
@@ -213,18 +157,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 println!("{} {}", event.seq, serde_json::to_string(&event.event)?);
             }
         }
-        Outcome::Changes { events, scan } => {
-            match scan {
-                Some(scan) => println!(
-                    "Latest complete scan: {} files, {} local branches, generation {}, observed at {} ms. Disk changes are unattributed.",
-                    scan.file_count, scan.branch_count, scan.generation, scan.observed_at_ms
-                ),
-                None => println!("No complete Git baseline yet; coverage is unknown."),
-            }
-            for event in events {
-                println!("{} {}", event.seq, serde_json::to_string(&event.event)?);
-            }
-        }
         Outcome::WorkspaceGit { git } => println!(
             "Workspace {} is in repository {} on {:?}.",
             git.workspace_id, git.repository_id, git.branch_ref
@@ -271,27 +203,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         } => {
             println!("Batch of {calls} tool call(s) recorded for {session_id}.")
         }
-        Outcome::AutoCheck { check } => {
-            println!(
-                "Automatic check {} is on for workspace {}: after a session's writes, {:?} runs on the exact working tree (time limit {} s).",
-                check.name,
-                check.workspace_id,
-                crate::checks::landing::command_line(&check.argv),
-                check.timeout_s
-            );
-            if let Some(wider) = &check.on_interface_change {
-                println!(
-                    "On an interface change: {} runs {:?} whole, after {} on the same tree, when the writes changed an indexed export that other files mention (time limit {} s).",
-                    wider.name,
-                    crate::checks::landing::command_line(&wider.argv),
-                    check.name,
-                    wider.timeout_s
-                );
-            }
-        }
-        Outcome::AutoCheckDisabled { workspace_id } => {
-            println!("Automatic check is off for workspace {workspace_id}.")
-        }
         Outcome::Briefing { briefing } => {
             if !crate::briefing::render::has_content(briefing) {
                 println!("No relevant peer work.");
@@ -336,17 +247,21 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::SourceObserved { session_id, files } => {
             println!("Recorded {files} file version(s) for {session_id}.")
         }
-        Outcome::Compaction { report } => print_compaction(report),
+        Outcome::Compaction { report } => println!(
+            "{} {} events and {} receipts before {}",
+            if report.applied {
+                "deleting"
+            } else {
+                "would delete"
+            },
+            report.events,
+            report.receipts,
+            crate::time::clock::utc(report.cutoff_ms)
+        ),
         Outcome::CheckRecorded { check } => {
             println!("Check {} recorded for tree {}.", check.name, check.tree_oid)
         }
         Outcome::Checks { checks } => println!("{} check record(s).", checks.len()),
-        Outcome::FlakyTests { tests, .. } => {
-            println!("{} test(s) known to flip on unchanged code.", tests.len())
-        }
-        Outcome::FlakyTestForgotten {
-            test, forgotten, ..
-        } => println!("Forgot {test:?}: {forgotten}."),
         Outcome::Readiness { ready, reason, .. } => println!("Ready: {ready}. {reason}."),
         Outcome::Landed { landing } => println!(
             "Landing {} on {} recorded.",
@@ -436,25 +351,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             messages::print_acknowledgement(&response.outcome)
         }
         Outcome::MessageShown { message } => print_message_shown(message)?,
-        Outcome::MessageStatus { status } => print_message_status(status),
-        Outcome::MessageRetracted {
-            message_id,
-            withdrawn_unread,
-            told_to_disregard,
-        } => {
-            let sessions = |sessions: &[String]| {
-                if sessions.is_empty() {
-                    "none".to_owned()
-                } else {
-                    sessions.join(", ")
-                }
-            };
-            println!(
-                "Withdrew {message_id}. Not delivered to: {}. Told to disregard it at their next briefing: {}.",
-                sessions(withdrawn_unread),
-                sessions(told_to_disregard)
-            );
-        }
         Outcome::ScanObserved {
             workspace_id,
             failed,

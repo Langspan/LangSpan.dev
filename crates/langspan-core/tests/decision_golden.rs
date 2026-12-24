@@ -389,14 +389,13 @@ cases! {
         ObserveCheckout, ObserveCheckoutRun,
     ],
     "messages" => [
-        SendMessage, AckMessage, ConfirmMessageOutput, Handoff, RetractMessage, ShowMessage, MessageStatus, Remember,
+        SendMessage, AckMessage, ConfirmMessageOutput, Handoff, ShowMessage, Remember,
         RememberPrepared, ObserveNoteAnchors, NoteAnchorsPrepared, Recall, Forget,
         Decide, Decisions,
     ],
     "checks" => [
         RecordCheck, CheckStatus,
-        FlakyTests, ForgetFlakyTest, AutoCheckEnable,
-        AutoCheckDisable, LandingReadiness, RecordLanding, TakeTurn, TurnQueue, ReleaseTurn,
+        LandingReadiness, RecordLanding, TakeTurn, TurnQueue, ReleaseTurn,
         LeaveTurnQueue,
     ],
     "graph" => [
@@ -408,8 +407,7 @@ cases! {
     "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold],
     "hosts" => [ObserveHosts],
     "projections" => [
-        Status, StatusLine, StatusRecords, Version, Events, Changes, Compact,
-
+    Compact, Events, Status, StatusLine, StatusRecords, Version,
     ],
 }
 

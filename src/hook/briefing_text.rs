@@ -256,7 +256,6 @@ fn briefing(peers: Vec<PeerWork>) -> Briefing {
         more_messages: 0,
         checkout_changes: Vec::new(),
         uncoordinated: Vec::new(),
-        checks: Vec::new(),
         left_work: Vec::new(),
         recent: None,
     }
@@ -914,7 +913,6 @@ fn message(from: Option<&str>, to: langspan_core::Recipient, text: &str) -> Mess
         text: text.into(),
         paths: Vec::new(),
         acknowledged: Vec::new(),
-        retracted: false,
         sender_source: None,
     }
 }

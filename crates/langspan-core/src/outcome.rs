@@ -5,14 +5,13 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Adoption, AutoCheck, BranchObservation, Briefing, CallBreak, CheckRecord, CheckView,
-    CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, DiskObservation,
-    FlakyTest, GraphCoverage, Intent, IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing,
-    Lease, Message, MessageStatus, NameContext, NameRef, Note, Observation, PeerCallers, PolicyRow,
-    PresenceSetting, QueuedLanding, Recall, RecordedEvent, ScanSummary, Session, SessionLiveness,
-    ShownMessage, StaleFile, State, StatusLine, StatusRecord, StatusSummary, SymbolRef, Turn,
-    Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines,
-    is_false, is_zero, is_zero_u64,
+    Adoption, BranchObservation, Briefing, CallBreak, CheckRecord, CheckView, CheckoutChange,
+    CheckoutRun, CompactionReport, Conflict, ContextUse, DiskObservation, GraphCoverage, Intent,
+    IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, Message, NameContext,
+    NameRef, Note, Observation, PeerCallers, PolicyRow, PresenceSetting, QueuedLanding, Recall,
+    RecordedEvent, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
+    StatusRecord, StatusSummary, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit,
+    WorkspaceKept, WorkspaceSummary, WrittenLines, is_zero, is_zero_u64,
 };
 
 use crate::RecordedDecision;
@@ -122,10 +121,6 @@ pub enum Outcome {
     Events {
         events: Vec<RecordedEvent>,
     },
-    Changes {
-        events: Vec<RecordedEvent>,
-        scan: Option<ScanSummary>,
-    },
     WorkspaceGit {
         git: WorkspaceGit,
     },
@@ -175,22 +170,10 @@ pub enum Outcome {
     SessionStopped {
         session_id: String,
         released: Vec<String>,
-        /// The session wrote a file since its last batch or stop.
-        #[serde(default, skip_serializing_if = "is_false")]
-        wrote: bool,
     },
     ToolBatchObserved {
         session_id: String,
         calls: u32,
-        /// The session wrote a file since its last batch or stop.
-        #[serde(default, skip_serializing_if = "is_false")]
-        wrote: bool,
-    },
-    AutoCheck {
-        check: AutoCheck,
-    },
-    AutoCheckDisabled {
-        workspace_id: String,
     },
     Briefing {
         briefing: Briefing,
@@ -224,19 +207,6 @@ pub enum Outcome {
     },
     Checks {
         checks: Vec<CheckView>,
-    },
-    /// Known-flaky tests, newest flip first; `more` when some were left out.
-    FlakyTests {
-        workspace_id: String,
-        tests: Vec<FlakyTest>,
-        #[serde(default, skip_serializing_if = "is_false")]
-        more: bool,
-    },
-    /// `forgotten` is false when nothing was learned about the test.
-    FlakyTestForgotten {
-        workspace_id: String,
-        test: String,
-        forgotten: bool,
     },
     /// `ready` only when a passing check of that name exists for exactly
     /// the tree asked about. `reason` says what is missing otherwise.
@@ -333,16 +303,6 @@ pub enum Outcome {
     },
     MessageShown {
         message: ShownMessage,
-    },
-    MessageStatus {
-        status: MessageStatus,
-    },
-    /// Sessions that were still owed it and now are not, and sessions that
-    /// had received it and will be told to disregard it.
-    MessageRetracted {
-        message_id: String,
-        withdrawn_unread: Vec<String>,
-        told_to_disregard: Vec<String>,
     },
     ScanObserved {
         workspace_id: String,
