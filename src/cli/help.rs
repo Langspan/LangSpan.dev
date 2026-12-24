@@ -327,30 +327,6 @@ Usage: langspan --help
                                  What each session did since local midnight (or the
                                  time given), refusals by kind, checks, landings, and
                                  what is still open. Reads only; acknowledges nothing
-  report WORKSPACE [--since RFC3339]
-                                 Per session and per host kind: edits admitted, those
-                                 not compared with a read, edits observed without
-                                 admission, shell writes seen only after the command,
-                                 reads, intents set/ended/left open, refusals,
-                                 unchanged retries, briefings. Counts of recorded
-                                 events (all of them without --since). Reads only
-  report ledger --since TIME [--until TIME] [--rev REV] [--runs FILE] [--junit DIR]
-                [--issues FILE] [--out FILE] [--root DIR]
-                                 Landed commits in the window on REV's first parent
-                                 (default origin/main), reverts and Fixes-landed
-                                 fix-ups within 7 days of their landing, retried tests
-                                 in nextest JUnit reports, CI reruns that passed and
-                                 main-red and trunk-red issues opened, from files
-                                 gh saved. Markdown, or the JSON with --out or --json
-  report touches (--repo OWNER/NAME | --from FILE) --person LOGIN... [--since DATE]
-                 [--limit N] [--save FILE]
-                                 Person-touches per merged pull request, by ISO week:
-                                 merges, approvals, reviews, comments, commits and
-                                 needs-owner, read through gh or from a saved file
-  count [--month YYYY-MM]        Refusals in one local month (default: this one), by
-                                 kind and workspace, once per session, kind and files
-                                 a day, and how many were retried and let through.
-                                 Says what LangSpan did, not what it saved. Reads only
   collisions WORKSPACE [--open]  Refused writes and held commits still to reconcile
                                  (at most 20 open), each naming both sessions: open
                                  until the refused session's retry is admitted, expired
@@ -360,18 +336,6 @@ Usage: langspan --help
                                  Mark an open collision resolved by hand, naming
                                  the session that did it (none from your own
                                  terminal). One already closed is left as it is
-  git-trouble WORKSPACE [--weeks N]
-                                 Per ISO week (default 26, at most 104) of the
-                                 checkout's history: commits, reverts and merges
-                                 that name a conflict, from `git log` (at most 20,000
-                                 commits and 10 s). Then the conflicts, rejected
-                                 pushes and reverts hooks saw in agents' shells.
-                                 Computed here; nothing is sent. Reads only
-  briefing stats WORKSPACE       Which briefed files ended sessions used: per path, written
-                                 after a read, written unread, read only or unopened,
-                                 and the files written that no briefing named. Counts
-                                 of what sessions did after a briefing, not of what it
-                                 caused. Reads only
   policy WORKSPACE               The coordination policy table in effect: each kind
                                  of case, advisory, wait or refuse, and whether it can
                                  be set. Reads only

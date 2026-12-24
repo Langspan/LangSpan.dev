@@ -60,25 +60,6 @@ export interface CollisionResolveCommand {
   session_id?: string;
 }
 
-/** Read-only: the Git trouble seen in one workspace's agents' shells; capability `git_trouble`. */
-export interface GitTroubleCommand {
-  op: "git_trouble";
-  workspace_id: string;
-}
-
-/** Read-only: the coordination report of one workspace since `from_ms`. */
-export interface ReportCommand {
-  op: "report";
-  workspace_id: string;
-  from_ms: number;
-}
-
-/** Read-only: refusals in the local days starting at each of `days`. */
-export interface CountCommand {
-  op: "count";
-  days: number[];
-}
-
 /** Read-only: the person's status line for the directory `root`. */
 export interface StatusLineCommand {
   op: "status_line";

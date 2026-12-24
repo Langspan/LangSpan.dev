@@ -1,7 +1,7 @@
 # Deliver value first
 
 LangSpan retired the browser Value report. For a summary of today's activity,
-run `langspan today`. For monthly coordination counts, run `langspan count`.
+run `langspan today`.
 [The retired Value view](../concepts/value-view.md) links to the historical figures.
 
 ## Land small batches

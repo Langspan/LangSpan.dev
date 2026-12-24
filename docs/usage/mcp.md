@@ -46,7 +46,6 @@ The server includes the WCP skill in its initialization instructions.
 | `langspan_adopt` | Take over an ended session's uncommitted lines in the same workspace; refused for a live session or another workspace's |
 | `langspan_blind_spots` | List the files the index cannot answer for (partial, never parsed cleanly, waiting, too large, unscanned) and other languages by extension |
 | `langspan_brief` | Deliver bounded, relevant peer work to the asking session |
-| `langspan_briefing_stats` | Read which briefed files ended sessions used, and which written files no briefing named |
 | `langspan_changes` | Read file and local-branch observations with scan freshness |
 | `langspan_check_write` | Before a write on a host without hooks: per path, its holder, other sessions' recent lines and whether it is stale; per symbol, a peer's recent signature change, removal or body lines, matched by name; records nothing |
 | `langspan_collision_resolve` | Mark one open collision resolved after reconciling it by hand, recording your session as the resolver |
@@ -78,7 +77,6 @@ The server includes the WCP skill in its initialization instructions.
 | `langspan_recap` | Summarize one workspace's recorded activity, checks, notes and pending messages |
 | `langspan_references` | Find name mentions, with coverage and truncation |
 | `langspan_remember` | Keep a local note about the workspace, named files or one definition (`symbol`), with up to 4 `tags` |
-| `langspan_report` | The coordination report: per session and per host kind, edits admitted and not compared, shell writes seen after, reads, intents, refusals, unchanged retries and briefings, within 2,400 bytes |
 | `langspan_retract_message` | Withdraw a message this session sent, by ID or `"last"`; its readers are told to disregard it |
 | `langspan_send_message` | Send a local message to one session or every other session in the workspace |
 | `langspan_session_register` | Register or reattach a logical participant |

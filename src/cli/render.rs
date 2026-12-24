@@ -11,7 +11,7 @@ mod state;
 mod task;
 mod workspaces;
 
-use crate::person::{collisions, git_trouble, report, today};
+use crate::person::{collisions, today};
 use crate::protocol::Response;
 use graph::{
     print_blind_spots, print_graph, print_graph_imported, print_graph_inflight, print_map,
@@ -242,9 +242,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             "Local branch observation {}: {:?} -> {:?}.",
             observation.observation_id, observation.branch_ref, observation.head_oid
         ),
-        Outcome::GitTroubleRecorded { session_id } => {
-            println!("Git trouble recorded for session {session_id}.")
-        }
         Outcome::Status { state, summary } => print_status(state, summary, state_dir)?,
         Outcome::StatusRecords { records, next } => {
             for record in records {
@@ -612,18 +609,10 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::Recall { recall } => print_recall(recall)?,
         Outcome::History { history } => print_history(history)?,
         Outcome::Today { today } => {
-            println!("{}", today::text(today, &today::shown(&today.window), None));
+            println!("{}", today::text(today, &today::shown(&today.window)));
         }
-        Outcome::GitTrouble { live } => println!("{}", git_trouble::live_line(live)),
         Outcome::Collisions { list, .. } => collisions::print(list),
         Outcome::CollisionResolved { collision } => collisions::print_resolved(collision),
-        Outcome::Report { report } => println!("{}", report::text(report)),
-        Outcome::Count { count } => println!(
-            "{} refusals from {} to {} (UTC).",
-            count.refusals,
-            utc(count.from_ms),
-            utc(count.to_ms)
-        ),
         Outcome::StateSummary { summary, .. } => {
             writeln!(std::io::stdout().lock(), "{} working", summary.total)?
         }

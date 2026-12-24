@@ -104,12 +104,9 @@ pub fn authority(command: &Command) -> Authority {
         | Command::Recall { .. }
         | Command::History { .. }
         | Command::Today { .. }
-        | Command::GitTrouble { .. }
         | Command::StateSummary { .. }
         | Command::Collisions { .. }
         | Command::CollisionResolve { .. }
-        | Command::Report { .. }
-        | Command::Count { .. }
         | Command::StatusLine { .. }
         | Command::RecordRefusal { .. }
         | Command::Policy { .. }
@@ -136,7 +133,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveDisk { .. }
         | Command::ObserveBranch { .. }
         | Command::ObserveWorkspaceGit { .. }
-        | Command::RecordGitTrouble { .. }
         | Command::SessionPrompt { .. }
         | Command::SetPromptTargets { .. }
         | Command::ObservePresence { .. }

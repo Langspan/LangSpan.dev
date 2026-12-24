@@ -586,29 +586,6 @@ Code receiving a SessionStart briefing before its first model turn. Codex
 native briefing delivery, prompt delivery on the host, the mixed-host/worktree
 pair, and an observed change in an agent's approach remain acceptance tasks.
 
-## Which briefed files sessions used
-
-`langspan briefing stats WORKSPACE [--json]` (MCP `langspan_briefing_stats`)
-reads the event log. For each path a delivered briefing named, it counts how
-ended sessions then treated it:
-
-| Count | Meaning |
-| --- | --- |
-| `written_after_read` | Written after it was read. |
-| `written_unread` | Written without being read. |
-| `read_only` | Read, not written. |
-| `unopened` | Neither read nor written. |
-| `unbriefed_writes` | Files sessions wrote that no briefing named. |
-
-It lists at most 200 paths. It returns paths and counts, never prompt text or
-file content, and it changes nothing. A peek (`langspan brief` in a terminal)
-records no delivery, so it settles nothing.
-
-The counts show what sessions did after a briefing, not what it caused, and
-they are not a time or token saving. Nothing adapts to them yet; whether any
-rule should is decided from these figures
-([ADR 0017](../adr/0017-large-coordination-features-wait-for-measurement.md)).
-
 ## Check that it worked
 
 Start two sessions in the same checkout and have one edit a file. At the other

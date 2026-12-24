@@ -325,11 +325,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| before == ["count"],
-        values: &["--month"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| matches!(words, ["collisions", _]),
         switches: &["--open"],
         ..Flags::NONE
@@ -342,11 +337,6 @@ const COMMANDS: &[Flags] = &[
             )
         },
         values: &["--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["git-trouble", _]),
-        values: &["--weeks"],
         ..Flags::NONE
     },
     Flags {
@@ -553,21 +543,7 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| words == ["report", "ledger"],
-        values: &[
-            "--since", "--until", "--rev", "--runs", "--junit", "--issues", "--out", "--root",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["report", "touches"],
-        values: &[
-            "--repo", "--from", "--person", "--since", "--limit", "--save",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words.first(), Some(&"today" | &"report")),
+        form: |words, _| matches!(words.first(), Some(&"today")),
         values: &["--since"],
         ..Flags::NONE
     },
@@ -680,7 +656,7 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
                 if let Some(earlier) = options.get_mut(&arg) {
                     let separator = match arg.as_str() {
                         "--message" => "\n\n",
-                        "--keep" | "--avoid" | "--person" => "\n",
+                        "--keep" | "--avoid" => "\n",
                         _ => return Err(format!("duplicate option {arg}").into()),
                     };
                     earlier.push_str(separator);
@@ -909,8 +885,6 @@ mod option_tests {
             "b",
             "--keep-days",
             "7",
-            "--month",
-            "2026-11",
             "--format",
             "cursor",
             "--file",
@@ -925,7 +899,6 @@ mod option_tests {
             ("--event", "e"),
             ("--before", "b"),
             ("--keep-days", "7"),
-            ("--month", "2026-11"),
             ("--format", "cursor"),
             ("--file", "AGENTS.md"),
             ("--wait-ms", "300"),

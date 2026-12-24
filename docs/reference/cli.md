@@ -205,14 +205,8 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | --- | --- | --- |
 | `langspan` | In a terminal, prints a short status: agents working, who waits for you and the tools connected. Before setup, shows what `langspan setup` would do and changes nothing. Without a terminal, prints the help. | [Watch from a terminal](../usage/the-live-dashboard.md#watch-from-a-terminal) |
 | `langspan today` | What each session did since local midnight, refusals, checks, landings, and what is still open. | [The day so far](../usage/the-day-so-far.md) |
-| `langspan report WORKSPACE` | What coordination did, and what each session did after a refusal. | [The coordination report](../usage/the-coordination-report.md) |
-| `langspan report ledger --since TIME` | Over a window of the integration branch: landings, reverts and `Fixes-landed` fix-ups within 7 days, retried tests, CI reruns, and main-red and trunk-red issues, from files `gh` saved. The nightly ledger workflow runs it. | [Nightly ledger workflow](../../.github/workflows/ledger-nightly.yml) |
-| `langspan report touches --person LOGIN` | Person-touches per merged pull request, by week, read through `gh` or from a saved file. | [Person-touches per merged change](../usage/person-touches-per-merged-change.md) |
-| `langspan count` | Refusals in one month. | [Refusals this month](../usage/refusals-this-month.md) |
 | `langspan collisions WORKSPACE` | Refused writes and held commits still to reconcile. | [Collisions](../usage/collisions.md) |
 | `langspan collision resolve WORKSPACE ID` | Mark an open collision resolved by hand. | [Collisions](../usage/collisions.md) |
-| `langspan git-trouble WORKSPACE` | Git trouble per week, before and after LangSpan. | [Git trouble](../usage/git-trouble.md) |
-| `langspan briefing stats WORKSPACE` | Which briefed files ended sessions read or wrote, and the files written that no briefing named. | [Automatic peer briefings](../usage/automatic-peer-briefings.md) |
 
 ## Sharing
 

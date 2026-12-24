@@ -388,7 +388,7 @@ cases! {
     ],
     "observation" => [
         ObserveWorkspaceGit, ObserveBranch, ObserveDisk, ObserveScan, ObserveUncoordinated,
-        ObserveCheckout, ObserveCheckoutRun, RecordGitTrouble, GitTrouble, Collisions,
+        ObserveCheckout, ObserveCheckoutRun, Collisions,
         CollisionResolve,
     ],
     "messages" => [
@@ -417,7 +417,7 @@ cases! {
     "swarm" => [SwarmHeadless, SwarmEnd, SwarmAdd, SwarmStart, SwarmGet, ObserveSwarm, SwarmAttach, SwarmStop, ObserveSessionWaiting, TaskAdd, TaskUpdate, TaskList],
     "projections" => [
         Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact, Today,
-        Report, Count, History,
+        History,
     ],
 }
 

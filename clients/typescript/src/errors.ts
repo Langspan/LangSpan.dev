@@ -124,8 +124,6 @@ export const ERROR_CODES = [
   "remote_messages_unsupported",
   "remote_not_enabled",
   "remote_sharing_on",
-  "report_busy",
-  "report_unavailable",
   "request_id_conflict",
   "response_too_large",
   "root_derived_id",

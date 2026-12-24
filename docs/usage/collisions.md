@@ -120,4 +120,3 @@ edit is listed with its kind, its paths and both sessions, refused one first.
 
 - [Commits in a shared checkout](commits-in-a-shared-checkout.md)
 - [Checks and landing](checks-and-landing.md)
-- [Refusals this month](refusals-this-month.md)

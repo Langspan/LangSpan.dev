@@ -170,5 +170,4 @@ and, for `wait`, its bound.
 ## Next steps
 
 - [Retries and recovery](retries-and-recovery.md)
-- [Refusals this month](refusals-this-month.md)
 - [Desktop notices](desktop-notices.md)

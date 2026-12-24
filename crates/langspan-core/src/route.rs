@@ -58,12 +58,9 @@ impl Command {
             | Command::CheckCalls { .. } => Route::Index,
             Command::Events { .. }
             | Command::Today { .. }
-            | Command::GitTrouble { .. }
             | Command::StateSummary { .. }
             | Command::Collisions { .. }
             | Command::CollisionResolve { .. }
-            | Command::Report { .. }
-            | Command::Count { .. }
             | Command::History { .. }
             | Command::StatusRecords { .. }
             | Command::Changes { .. }
@@ -163,7 +160,6 @@ impl Command {
             | Command::ObserveDisk { .. }
             | Command::ObserveBranch { .. }
             | Command::ObserveWorkspaceGit { .. }
-            | Command::RecordGitTrouble { .. }
             | Command::SessionPrompt { .. }
             | Command::SetPromptTargets { .. }
             | Command::ObservePresence { .. }

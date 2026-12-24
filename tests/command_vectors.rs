@@ -106,12 +106,9 @@ vectors! {
         Recall => "recall-command-v10.json",
         History => "history-command-v10.json",
         Today => "today-command-v10.json",
-        GitTrouble => "git-trouble-command-v10.json",
         StateSummary => "state-summary-command-v10.json",
         Collisions => "collisions-command-v10.json",
         CollisionResolve => "collision-resolve-command-v10.json",
-        Report => "report-command-v10.json",
-        Count => "count-command-v10.json",
         StatusLine => "status-line-command-v10.json",
         RecordRefusal => "record-refusal-command-v10.json",
         Policy => "policy-command-v10.json",
@@ -141,7 +138,6 @@ vectors! {
         ObserveDisk => "observe-disk-command-v10.json",
         ObserveBranch => "observe-branch-command-v10.json",
         ObserveWorkspaceGit => "observe-workspace-git-command-v10.json",
-        RecordGitTrouble => "record-git-trouble-command-v10.json",
         SessionPrompt => "session-prompt-command-v10.json",
         SetPromptTargets => "set-prompt-targets-command-v10.json",
         ObservePresence => "observe-presence-command-v10.json",
@@ -270,12 +266,10 @@ fn recorded_route(op: &str) -> Route {
         "version" => Route::Internal,
         "check_write" | "check_calls" => Route::Index,
         op if op.starts_with("graph_") => Route::Index,
-        "git_trouble" | "state_summary" => Route::Store,
+        "state_summary" => Route::Store,
         "collisions" | "collision_resolve" => Route::Store,
         "events"
         | "today"
-        | "report"
-        | "count"
         | "history"
         | "status_records"
         | "changes"

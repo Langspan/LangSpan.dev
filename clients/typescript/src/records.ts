@@ -168,54 +168,8 @@ export type PresenceSetting = Fields;
 export type QueuedLanding = Fields;
 export type Recall = Fields;
 export type Recap = Fields;
-export type RefusalCount = Fields;
 export type RemoteLink = Fields;
 export type Rename = Fields;
-export interface ReportCounts {
-  edits_admitted: number;
-  edits_base_unknown: number;
-  edits_observed_unadmitted?: number;
-  shell_writes_after: number;
-  reads_reported: number;
-  intents_set: number;
-  intents_ended: number;
-  intents_left_open: number;
-  refusals: Record<string, number>;
-  retried_unchanged: number;
-  briefings_delivered: number;
-  refusal_outcomes?: Record<string, number>;
-}
-
-export interface ReportHost {
-  host: string;
-  sessions: number;
-  counts: ReportCounts;
-  not_reported?: string[];
-}
-
-export interface ReportSession {
-  session_id: string;
-  host: string;
-  counts: ReportCounts;
-}
-
-export interface TodayWindow {
-  from_ms: number;
-  to_ms: number;
-}
-
-export interface Report {
-  readonly [field: string]: unknown;
-  workspace_id: string;
-  window: TodayWindow;
-  hosts: ReportHost[];
-  sessions: ReportSession[];
-  omitted_sessions?: number;
-  truncated: boolean;
-  covered_from_ms?: number;
-  undated?: number;
-  partial?: boolean;
-}
 export type ScanFailure = Fields;
 export type ScanSummary = Fields;
 export type SentPublication = Fields;
@@ -283,23 +237,6 @@ export interface CollisionList {
   omitted_open?: number;
   /** Refusals of a generation with no wall time, not listed. */
   undated?: number;
-}
-
-/** What went wrong, or was undone, in one Git command; capability `git_trouble`. */
-export type GitTroubleKind = "conflict" | "rejected_push" | "revert";
-
-/** The Git command that met the trouble. */
-export type GitVerb = "pull" | "merge" | "rebase" | "cherry_pick" | "stash_pop" | "push" | "revert";
-
-/** One workspace's Git trouble seen in agents' shells; capability `git_trouble`. */
-export interface LiveTrouble {
-  conflicts: number;
-  rejected_pushes: number;
-  reverts: number;
-  /** Wall time (Unix milliseconds) of the first one counted, when known. */
-  since_ms?: number;
-  /** More were recorded than were read: older ones are not counted. */
-  older_unread?: boolean;
 }
 
 export interface StateSummary {

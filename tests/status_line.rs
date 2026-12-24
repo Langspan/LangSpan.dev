@@ -207,6 +207,41 @@ fn retries_count_once_until_the_holder_releases() {
     assert_eq!(count(), 3);
 }
 
+/// The day starts in the reader's own time zone, read without starting `date`.
+#[test]
+fn the_line_and_today_read_the_zone_without_starting_date() {
+    let fixture = Fixture::new();
+    fixture.prompt(ALICE);
+    fixture.prompt(BOB);
+    assert_eq!(fixture.edit(BOB).1, "admitted");
+    assert_eq!(fixture.edit(ALICE).1, "denied");
+    let (bin, calls) = (fixture.base.join("bin"), fixture.base.join("date-calls"));
+    fs::create_dir(&bin).unwrap();
+    let date = format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit 1\n", calls.display());
+    support::write_executable(bin.join("date"), date);
+    let path = std::env::var("PATH").unwrap_or_default();
+    let run = |args: &[&str], zone: Option<&str>| {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        command.arg("--state-dir").arg(fixture.state()).args(args);
+        command.env("PATH", format!("{}:{path}", bin.display()));
+        command.envs(zone.map(|zone| ("TZ", zone)));
+        command.stdin(Stdio::null());
+        text(&command.output().unwrap())
+    };
+    let root = fixture.work().to_string_lossy().into_owned();
+    for zone in [
+        None,
+        Some("America/New_York"),
+        Some("EST5EDT,M3.2.0,M11.1.0"),
+    ] {
+        let today = run(&["today", "work"], zone);
+        assert!(today.contains("(since 00:00)"), "{zone:?}: {today}");
+        let line = run(&["statusline", "--root", &root], zone);
+        assert!(line.contains("1 conflict prevented"), "{zone:?}: {line}");
+    }
+    assert!(!calls.exists(), "`date` was started");
+}
+
 #[test]
 fn the_line_counts_current_sessions_and_each_refusal_once() {
     let fixture = Fixture::new();

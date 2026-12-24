@@ -66,3 +66,23 @@ pub struct TokenCounts {
     pub cache_write: u64,
     pub cache_read: u64,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitTroubleKind {
+    Conflict,
+    RejectedPush,
+    Revert,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitVerb {
+    Pull,
+    Merge,
+    Rebase,
+    CherryPick,
+    StashPop,
+    Push,
+    Revert,
+}

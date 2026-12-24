@@ -21,14 +21,6 @@ macro_rules! pred {
     (marker) => {
         event_type!("IN ('booted', 'clock_anchored')")
     };
-    (intent) => {
-        event_type!(
-            "IN ('intent_set', 'intent_ended', 'session_ended', 'workspace_removed', 'session_registered')"
-        )
-    };
-    (refusal) => {
-        event_type!("= 'write_refused'")
-    };
     (grant) => {
         event_type!("= 'lease_granted'")
     };
@@ -71,45 +63,11 @@ pub(super) const ANCHORS: &str = concat!(
     " ORDER BY seq"
 );
 
-pub(super) const INTENT_EVENT_INDEX: &str = concat!(
-    "CREATE INDEX IF NOT EXISTS events_report_state ON events(seq) WHERE ",
-    pred!(intent)
-);
-
-pub(super) const INTENT_EVENTS_BEFORE: &str = concat!(
-    "SELECT event_json FROM events WHERE seq > ?1 AND seq < ?2 AND ",
-    pred!(intent),
-    " ORDER BY seq DESC LIMIT ?3"
-);
-
-pub(super) const COUNT_INDEXES: &str = concat!(
-    "CREATE INDEX IF NOT EXISTS events_write_refused ON events(seq) WHERE ",
-    pred!(refusal),
-    ";\nCREATE INDEX IF NOT EXISTS events_grant_session ON events(",
+pub(super) const GRANT_INDEX: &str = concat!(
+    "CREATE INDEX IF NOT EXISTS events_grant_session ON events(",
     json_field!("$.lease.session_id"),
     ", seq) WHERE ",
-    pred!(grant),
-    ";"
-);
-
-pub(super) const REFUSAL_ROWS: &str = concat!(
-    "SELECT seq, event_json FROM events WHERE ",
-    pred!(refusal),
-    " ORDER BY seq DESC LIMIT ?1"
-);
-
-pub(super) const REFUSAL_EARLIER: &str = concat!(
-    "SELECT EXISTS(SELECT 1 FROM events WHERE seq < ?1 AND ",
-    pred!(refusal),
-    ")"
-);
-
-pub(super) const GRANTS_AFTER: &str = concat!(
-    "SELECT event_json FROM events WHERE ",
-    json_field!("$.lease.session_id"),
-    " = ?1 AND seq > ?2 AND ",
-    pred!(grant),
-    " ORDER BY seq LIMIT ?3"
+    pred!(grant)
 );
 
 /// The newest grant of session ?1's lease ?2, among that session's grants.

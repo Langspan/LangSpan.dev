@@ -11,9 +11,9 @@ use crate::{
     IntentOverlaps, InterfaceImpact, InterfaceNotice, KeyVersion, Landing, Lease, MapArea, MapEdge,
     Message, MessageStatus, NameContext, NameRef, Note, Observation, OutlineEntry, PeerCallers,
     PlanEdge, PlanLive, PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall, Recap,
-    RecordedEvent, RefusalCount, RemoteLink, Rename, Report, Reservation, ScanFailure, ScanSummary,
-    SemanticEdge, SentPublication, Session, SessionLiveness, ShownMessage, StaleFile, StaleKey,
-    State, StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Today, TrailView, Turn,
+    RecordedEvent, RemoteLink, Rename, Reservation, ScanFailure, ScanSummary, SemanticEdge,
+    SentPublication, Session, SessionLiveness, ShownMessage, StaleFile, StaleKey, State,
+    StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Today, TrailView, Turn,
     Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck,
     WrittenLines, is_false, is_zero, is_zero_u64,
 };
@@ -21,7 +21,6 @@ use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
 use crate::Collision;
 use crate::CollisionList;
-use crate::LiveTrouble;
 use crate::PushReason;
 use crate::RecordedDecision;
 
@@ -133,9 +132,6 @@ pub enum Outcome {
     },
     BranchObserved {
         observation: BranchObservation,
-    },
-    GitTroubleRecorded {
-        session_id: String,
     },
     /// `state` is the bounded view of what matters now; `summary` says what
     /// it counts instead of listing and what it left out to fit one frame.
@@ -484,9 +480,6 @@ pub enum Outcome {
     Today {
         today: Today,
     },
-    GitTrouble {
-        live: LiveTrouble,
-    },
     /// The workspace's collisions, open ones first (roadmap B19).
     Collisions {
         workspace_id: String,
@@ -496,12 +489,6 @@ pub enum Outcome {
     /// was recorded then).
     CollisionResolved {
         collision: Collision,
-    },
-    Report {
-        report: Report,
-    },
-    Count {
-        count: RefusalCount,
     },
     StatusLine {
         line: StatusLine,

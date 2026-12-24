@@ -10,7 +10,7 @@ import type {
   ToolResult,
   WrittenLines,
 } from "../values.ts";
-import type { GitTroubleKind, GitVerb, IntentPart } from "../records.ts";
+import type { IntentPart } from "../records.ts";
 
 export interface IntentSetCommand {
   op: "intent_set";
@@ -151,10 +151,3 @@ export interface ObserveWorkspaceGitCommand {
   branch_ref: string | null;
 }
 
-/** A hook found Git trouble in a finished shell command; capability `git_trouble`. */
-export interface RecordGitTroubleCommand {
-  op: "record_git_trouble";
-  session_id: string;
-  kind: GitTroubleKind;
-  verb: GitVerb;
-}

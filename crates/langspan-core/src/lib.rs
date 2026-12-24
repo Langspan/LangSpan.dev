@@ -11,19 +11,16 @@ mod anchors;
 mod authority;
 mod boot;
 mod briefing;
-mod briefing_stats;
 mod checks;
 mod classes;
 mod collisions;
 mod command;
 mod conflict;
-mod count;
 mod dashboard;
 mod decisions;
 mod error_code;
 mod event;
 mod flaky;
-mod git_trouble;
 mod history;
 mod ids;
 mod inflight_budget;
@@ -46,13 +43,11 @@ mod rank;
 mod recall;
 mod recent;
 mod records;
-mod refusal_outcome;
 mod refused;
 mod remote;
 mod removed;
 mod rename_holds;
 mod replying;
-mod report;
 mod reservations;
 mod route;
 mod sessions;
@@ -82,10 +77,6 @@ pub use anchors::{
 };
 pub use authority::{Authority, authority, owner_grant_effect};
 pub use briefing::*;
-pub use briefing_stats::{
-    BRIEFING_STATS_PATHS, BriefingStats, MAX_BRIEFED_PATHS, PathOutcomes, UnbriefedWrite,
-    briefing_stats,
-};
 pub use checks::*;
 pub use classes::{
     FailureClass, KeptTests, MAX_FIXED_NAMED, MAX_WRITE_RUNS, MAX_WRITERS_NAMED, WriteRun,
@@ -96,10 +87,6 @@ pub use collisions::{
 };
 pub use command::Command;
 pub use conflict::{CONFLICT_TABLE, Composition, ConflictTable, Relation};
-pub use count::{
-    COUNT_DAYS, COUNT_KINDS, COUNT_REFUSALS, COUNT_WORKSPACES, CountQuery, RefusalCount,
-    count_refusals, validate_count_days,
-};
 pub use dashboard::{
     AgentRow, AgentState, ChangeRow, CheckRow, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DASHBOARD_PATHS,
     DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DenialRecord, DenialRow, Denials, EditRow,
@@ -116,9 +103,6 @@ pub use flaky::{
     FLAKY_DECAY_RUNS, FLAKY_MIN_FLIPS, FLAKY_WINDOW_RUNS, FlakyCount, FlakyTest, LastTests,
     MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
     MAX_TEST_RESULT_BYTES, TestFailure, TestHistory, TestLearning, TestResults,
-};
-pub use git_trouble::{
-    GIT_TROUBLE_EVENTS, GitTrouble, GitTroubleKind, GitVerb, LiveTrouble, live_trouble,
 };
 pub use history::{
     HISTORY_ATTRIBUTION, HISTORY_EVENTS, HISTORY_LIMIT, HISTORY_MOVES, HISTORY_NAME_BYTES,
@@ -164,16 +148,10 @@ pub use recent::{
     RECENT_INTERFACES, RECENT_LEFT, RECENT_LEFT_CANDIDATES, RECENT_NOTICE_CHANGES,
     RECENT_WINDOW_MS, RecentChanges, RecentInterfaceChange,
 };
-pub use refusal_outcome::{PENDING, REFUSAL_WINDOW_MS, RefusalOutcome};
 pub use refused::{MAX_REFUSED, Refusals, RefusedRow};
 pub use remote::*;
 pub use removed::*;
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
-pub use report::{
-    OTHER_HOST, REPORT_HISTORY_EVENTS, REPORT_SESSIONS, Report, ReportCounts, ReportHost,
-    ReportKnown, ReportQuery, ReportSession, host_kind, known_sessions, open_intents, report,
-    session_workspaces,
-};
 pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;
@@ -679,14 +657,6 @@ fn decide_checked(
             repository_id,
             branch_ref,
         ),
-        Command::RecordGitTrouble {
-            session_id,
-            kind,
-            verb,
-        } => {
-            let session_id = SessionId::from(session_id.as_str());
-            git_trouble::decide(state, &session_id, (*kind, *verb), now_ms)
-        }
         Command::ObserveScan {
             workspace_id,
             failure,
@@ -938,12 +908,9 @@ fn decide_checked(
         // Refused above by route; named so a new decided command needs an arm.
         Command::Events { .. }
         | Command::Today { .. }
-        | Command::GitTrouble { .. }
         | Command::StateSummary { .. }
         | Command::Collisions { .. }
         | Command::CollisionResolve { .. }
-        | Command::Report { .. }
-        | Command::Count { .. }
         | Command::History { .. }
         | Command::StatusRecords { .. }
         | Command::Changes { .. }
@@ -1076,7 +1043,8 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::WakeAnswered { .. }
         | Event::WakeFinished { .. }
         | Event::WakeFailed { .. }
-        | Event::UsageRecorded { .. } => {}
+        | Event::UsageRecorded { .. }
+        | Event::GitTroubleObserved { .. } => {}
         Event::CheckReported {
             session_ids,
             notice,
@@ -1150,7 +1118,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::WorkspaceGitObserved { git } => {
             observation::apply_workspace_git_observed(state, git)?
         }
-        Event::GitTroubleObserved { kind, verb, .. } => git_trouble::apply((*kind, *verb))?,
         Event::ScanFailed { failure } => observation::apply_scan_failed(state, failure)?,
         Event::ScanRecovered { workspace_id } => {
             observation::apply_scan_recovered(state, workspace_id)?

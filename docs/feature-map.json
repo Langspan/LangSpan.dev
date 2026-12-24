@@ -177,7 +177,7 @@
           "commands": ["admit", "complete", "policy"],
           "modules": ["crates/langspan-core/src/admission.rs", "crates/langspan-core/src/policy.rs", "crates/langspan-core/src/lines.rs", "src/hook/admit.rs", "src/hook/deny.rs"],
           "docs": ["docs/usage/coordination-policies.md", "docs/usage/source-versions.md", "docs/usage/try-the-coordination-loop-with-the-cli.md"],
-          "tests": ["tests/coordination_policy.rs", "tests/stale_source.rs", "tests/line_ownership.rs", "tests/refusal_outcomes.rs"],
+          "tests": ["tests/coordination_policy.rs", "tests/stale_source.rs", "tests/line_ownership.rs"],
           "verify": "langspan demo; or two sessions: admit one path from the first, then the second's admit of it is refused"
         },
         {
@@ -509,54 +509,6 @@
       "name": "Product value",
       "summary": "Measure throughput, rework and cost, and keep the delivery evidence.",
       "features": [
-        {
-          "id": "coordination-report",
-          "name": "Coordination report",
-          "status": "released",
-          "summary": "Per session and host: edits admitted, refusals, retries and briefings, and which briefed files sessions then used.",
-          "where": ["`langspan report WORKSPACE`", "`langspan briefing stats WORKSPACE`"],
-          "commands": ["report", "briefing"],
-          "modules": ["src/person/report.rs", "crates/langspan-core/src/report.rs", "src/person/briefing_stats.rs", "crates/langspan-core/src/briefing_stats.rs"],
-          "docs": ["docs/usage/the-coordination-report.md"],
-          "tests": ["tests/report.rs"],
-          "verify": "langspan report WORKSPACE"
-        },
-        {
-          "id": "refusal-count",
-          "name": "Refusals this month",
-          "status": "released",
-          "summary": "Refusals in one month by kind and workspace, and how many were retried and let through.",
-          "where": ["`langspan count [--month YYYY-MM]`"],
-          "commands": ["count"],
-          "modules": ["src/person/count.rs", "crates/langspan-core/src/count.rs"],
-          "docs": ["docs/usage/refusals-this-month.md"],
-          "tests": ["tests/count.rs"],
-          "verify": "langspan count"
-        },
-        {
-          "id": "git-trouble",
-          "name": "Git trouble",
-          "status": "released",
-          "summary": "Conflicts, reverts and rejected pushes per week, from the history and from what hooks saw in agents' shells.",
-          "where": ["`langspan git-trouble WORKSPACE`"],
-          "commands": ["git-trouble"],
-          "modules": ["src/person/git_trouble.rs", "crates/langspan-core/src/git_trouble.rs", "src/hook/git_trouble.rs"],
-          "docs": ["docs/usage/git-trouble.md"],
-          "tests": ["tests/git_trouble_cli.rs", "tests/git_trouble_hook.rs"],
-          "verify": "langspan git-trouble WORKSPACE --weeks 4"
-        },
-        {
-          "id": "person-touches",
-          "name": "Person-touches per merged change",
-          "status": "released",
-          "summary": "How often a person stepped in on each merged pull request, from GitHub.",
-          "where": ["`langspan report touches`"],
-          "commands": [],
-          "modules": ["src/cli/touches.rs", "src/cli/report.rs"],
-          "docs": ["docs/usage/person-touches-per-merged-change.md"],
-          "tests": ["tests/report_touches.rs"],
-          "verify": "langspan report touches --from FILE --person LOGIN"
-        },
         {
           "id": "cache-hit-rate",
           "name": "Prompt-cache effect of briefings",

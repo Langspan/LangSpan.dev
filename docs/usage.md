@@ -71,17 +71,7 @@ agents share, with where you meet it and a check that shows it working.
 
 ## [The live dashboard](usage/the-live-dashboard.md)
 
-## [Refusals this month](usage/refusals-this-month.md)
-
 ## [Collisions to reconcile](usage/collisions.md)
-
-## [Git trouble before and after](usage/git-trouble.md)
-
-## [The coordination report](usage/the-coordination-report.md)
-
-### [What a session did after a refusal](usage/the-coordination-report.md#what-a-session-did-after-a-refusal)
-
-## [Person-touches per merged change](usage/person-touches-per-merged-change.md)
 
 ## [Desktop notices](usage/desktop-notices.md)
 
@@ -264,8 +254,6 @@ time:
 | `remote_messages_unsupported` | Same ID | The running coordinator cannot send messages to other machines; restart it with this version. |
 | `remote_not_enabled` | No | The workspace does not publish. |
 | `remote_sharing_on` | No | The workspace publishes, or its ref is not yet removed; disable it first. |
-| `report_busy` | Same ID | Other reports are being read; ask again when they finish. |
-| `report_unavailable` | No | The report reader has stopped; restart the coordinator with `langspan daemon`. |
 | `request_id_conflict` | No | The request ID belongs to a different command; use a new ID. |
 | `response_too_large` | No | The response exceeds 64 KiB; page it or ask for less. |
 | `root_derived_id` | No | User-level hooks derive the workspace's ID from its old root, which still exists; move or delete that checkout first. |

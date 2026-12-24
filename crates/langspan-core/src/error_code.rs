@@ -147,8 +147,6 @@ error_codes! {
     RemoteMessagesUnsupported = "remote_messages_unsupported",
     RemoteNotEnabled = "remote_not_enabled",
     RemoteSharingOn = "remote_sharing_on",
-    ReportBusy = "report_busy",
-    ReportUnavailable = "report_unavailable",
     RequestIdConflict = "request_id_conflict",
     ResponseTooLarge = "response_too_large",
     RootDerivedId = "root_derived_id",

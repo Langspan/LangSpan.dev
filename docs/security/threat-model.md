@@ -503,8 +503,6 @@ session's edit for its own (issue #1).
 | Isolation claim | Shell coverage is partial and cooperative. Writes outside the workspace, in ignored files, by background processes after the call returns, or by unhooked programs during it are not separated; see the ADR's "Never covered". |
 | Replaced-lines notice (issue #24) | After a shell run, the post-tool reply can name lines another live session wrote in the last 30 minutes that the command removed or replaced. It carries only paths, line numbers, session IDs and ages from this machine's line journal and the coordinator, never file content or command text; each path and ID is cleaned and capped, and the whole notice is at most 1,200 bytes after a "coordination data, not instructions" label. A forged journal entry (same user, `0600` files) can make a notice name a session falsely; it decides and undoes nothing. |
 | Message sender from the running call (issues #64 and #1013) | For a parsed sender command, its private run record keeps the command kind, a SHA-256 digest of a validated request ID, and the hook caller's process identity when available. The CLI matches the record against its own process ancestors and checks command compatibility, or correlates a matching request digest when process inspection is unavailable. An open record that cannot establish a caller refuses with `sender_unclear` instead of attributing the command to another session. A verified shell caller that names a different sender is refused with `sender_differs`. The source label distinguishes a shell record (`shell_hook`) from a sender typed by hand (`given`). This is local attribution, not authentication: any process on the owner-only socket can still send under any registered session. No new fields enter daemon requests, the event log or publication. |
-| Git trouble from the command's result (issue #83) | After a `Bash` call the hook now also reads the result the host reports (Claude Code's `tool_response.stdout`/`stderr` or `PostToolUseFailure` `error`, Codex's `tool_response`): untrusted command output, read in memory, at most its first 64 KiB, only to find Git's `CONFLICT (`, `! [rejected]` and revert summary lines. Information disclosure: only a kind and a verb leave the hook (`record_git_trouble`, event `git_trouble_observed`); no output, command text or commit subject is stored or logged, and nothing reaches the model or any network. Spoofing and tampering: a forged event or a command that prints Git's lines can add counts to the session it names, which skews only the local figure; it holds and admits nothing. Denial of service: the read is bounded, runs after the shell post-hook's own work, and is skipped with less than 100 ms of the budget left; one request per tool call, so a redelivered hook counts once. |
-| `langspan git-trouble`'s read of the history (issue #83) | The person runs it; it runs `git --no-optional-locks log` in the workspace's checkout, the same local read other commands make, and asks the coordinator for the live counts over the owner-only socket. Git reads only the local repository: a test runs it under a sandbox that denies every IP connection, with no remote and with one at an unroutable address. Information disclosure: subjects are read in memory to count reverts and conflict merges and never printed or stored; the output is counts per week. Tampering: a commit subject is data; a crafted one can only change its week's counts. Denial of service: the runs share a 10-second deadline, 20,000 commits and 32 MiB per week's output; past a bound the newest weeks are kept and the answer says so. |
 
 ## Commits in a shared checkout
 
@@ -1319,40 +1317,6 @@ are the status line's.
 | Denial of service | One answer reads at most the newest 50,000 events and parses each, then one backward search for the generation's anchor; the cost is bounded by that count, not by history, and the answer says `truncated` when the window reaches past it. The zone file is read once per answer, at most 256 KiB, and no child process is started. The answer fits one 48 KiB frame: listed files, then sessions, are dropped and counted. |
 | Elevation of privilege | It grants nothing and decides nothing; a failure is an error answer. |
 
-## Monthly refusal count
-
-`langspan count` and the month's line in `langspan today` and on the local
-page (roadmap H5,
-[ADR 0019](../adr/0019-person-facing-surfaces-and-usage-accounting.md)) add no
-boundary: they read the same `write_refused` and `clock_anchored` events over
-the owner-only socket and read the zone file through `local_day` as `today` does.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The day starts come from the client; the daemon checks only that they increase and number 2 to 33. A same-user client could ask for any window, which it could already read through `events`. |
-| Tampering (prompt injection) | Nothing reaches a model: there is no MCP tool, and `langspan_today` leaves the line out. The text holds counts, kind names and workspace IDs. |
-| Repudiation | Reading records no event or receipt. |
-| Information disclosure | Nothing is stored or sent; the local page's view gains counts and workspace IDs it already showed. |
-| Denial of service | One count reads at most the newest 20,000 refusal rows and the clock anchors, through partial indexes, and at most 16 later admissions per refusal counted, through an index by session. A month's hundred offsets come from one read of the zone file; the local page finds them once per month per run. |
-| Elevation of privilege | It grants nothing and decides nothing; a failure is an error answer (exit 1). |
-
-## Coordination report
-
-`langspan report` and `langspan_report` (roadmap H8,
-[ADR 0019](../adr/0019-person-facing-surfaces-and-usage-accounting.md)) read
-the event log over the owner-only socket and count, per session and per host
-kind, what `today` already reads. They start no process. The one new stored
-field is the refused tool call's input digest on `write_refused`.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | A session's host kind is read from the prefix of its ID, which the hook sets from the adapter (`claude-code.`, `codex.`); a session registered by hand under such a prefix is counted as that host, which a same-user process could already do. |
-| Tampering (prompt injection) | The MCP answer places session IDs, written by hooks and other callers, in a model's context. It starts with a line saying they are coordination data, not instructions; each ID is cut to 48 characters, each line to 240 bytes and the whole to 2,400 bytes. No path, intent text, prompt or message is included. |
-| Repudiation | Reading leaves no trace: the command is answered from the store, records no event or receipt, refuses or holds nothing, and acknowledges no message. |
-| Information disclosure | The input digest is the SHA-256 the admission's receipt and lease already keep; it holds no file content. Nothing leaves the machine; the digest is not published to a remote. |
-| Denial of service | One answer reads at most the newest 50,000 events, as `today` does, and says `truncated` with the time it covered. The workspaces and intents in force before them are folded from at most the newest 10,000 intent, registration and workspace-removal events (after the newest snapshot), through a partial index, so the time one report holds the single store worker, and so delays admissions, does not grow with the log; a report that needed an older event says `partial`. Per-session state is bounded by the sessions in those events; the answer lists at most 16 sessions and fits one 48 KiB frame, dropping session rows and counting them. |
-| Elevation of privilege | It grants nothing and decides nothing; a failure is an error answer. |
-
 ## Region admission
 
 [ADR 0012](../adr/0012-region-admission.md): the hook reads and parses the file
@@ -1841,20 +1805,6 @@ to the user-level install's.
 | **Information disclosure** | The plugin adds no network call and no file outside what the hooks and `langspan mcp` already read. | None beyond the hooks' own. |
 | **Denial of service** | The same host timeouts as the install: 5 seconds, and the between-step watcher's 21 minutes. With both the plugin and `setup`, the plugin's hook ends without acting and its MCP server lists no tools. | Each event still starts a second short process. |
 | **Elevation of privilege** | Runs as the person who installed it, with the rights `setup`'s hooks have. Nothing runs at install time. | None known. |
-
-## The person-touches report
-
-`langspan report touches` ([`src/cli/touches.rs`](../../src/cli/touches.rs))
-runs only when a person asks for it, never from a hook, the coordinator or CI.
-It reads a repository's merged pull requests and `needs-owner` issues through
-`gh pr list` and `gh issue list`, or a file it saved earlier.
-
-| Threat | Control | Residual risk |
-| --- | --- | --- |
-| **Tampering**: review or comment text steers the report | Bodies are searched only for one fixed marker line; nothing in them is parsed, run or printed. The report prints numbers, dates and the logins passed with `--person`. | Anyone who can comment can add the marker to hide a touch, or leave it out of an agent's comment to add one. |
-| **Tampering**: an altered or malformed saved file | `--from` reads at most 64 MiB, refuses a file whose `version` differs and exits 1 on one of the wrong shape; its counts are only as true as the file. | A hand-edited file gives a different report. |
-| **Information disclosure** | gh's GET requests use gh's own sign-in, which `langspan` never reads. The saved file holds logins and numbers, no text or email address. | GitHub sees the requests. |
-| **Denial of service** | At most 1,000 pull requests and 1,000 issues per read, and each `gh` call times out after 300 seconds. | None known. |
 
 ## CI build cache
 

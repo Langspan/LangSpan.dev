@@ -5,7 +5,6 @@ import type {
   InterfaceNotice,
   Collision,
   CollisionList,
-  LiveTrouble,
   Message,
   MessageStatus,
   Note,
@@ -14,8 +13,6 @@ import type {
   Recall,
   Recap,
   RecordedDecision,
-  RefusalCount,
-  Report,
   ShownMessage,
   StateSummary,
   StatusLine,
@@ -149,21 +146,6 @@ export interface CollisionsOutcome {
 export interface CollisionResolvedOutcome {
   type: "collision_resolved";
   collision: Collision;
-}
-
-export interface GitTroubleOutcome {
-  type: "git_trouble";
-  live: LiveTrouble;
-}
-
-export interface ReportOutcome {
-  type: "report";
-  report: Report;
-}
-
-export interface CountOutcome {
-  type: "count";
-  count: RefusalCount;
 }
 
 export interface StatusLineOutcome {

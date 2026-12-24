@@ -21,7 +21,6 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::briefing_stats::briefed_paths;
 use crate::inflight_budget::select_inflight;
 use crate::{
     AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckNotice, CheckoutChange,
@@ -1558,7 +1557,7 @@ pub(crate) fn decide_brief(
                 signature,
                 told: told_next,
                 told_at_ms: shown.then_some(now_ms),
-                paths: briefed_paths(&briefing, shown),
+                paths: delivery::briefed_paths(&briefing, shown),
             });
         }
         delivery::record_items(&mut events, &briefing, command, now_ms, state.generation);

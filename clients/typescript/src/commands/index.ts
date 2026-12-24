@@ -40,7 +40,6 @@ import type {
   ObserveDiskCommand,
   ObserveBranchCommand,
   ObserveWorkspaceGitCommand,
-  RecordGitTroubleCommand,
 } from "./admission.ts";
 import type {
   RemoteEnableCommand,
@@ -95,12 +94,9 @@ import type {
   RecallCommand,
   HistoryCommand,
   TodayCommand,
-  GitTroubleCommand,
   CollisionResolveCommand,
   StateSummaryCommand,
   CollisionsCommand,
-  ReportCommand,
-  CountCommand,
   StatusLineCommand,
   StatusCommand,
   StatusRecordsCommand,
@@ -182,7 +178,6 @@ export const OPS = [
   "complete",
   "confirm_message_output",
   "confirm_told",
-  "count",
   "dashboard",
   "decide",
   "decisions",
@@ -193,7 +188,6 @@ export const OPS = [
   "forget_flaky_test",
   "forget_remote",
   "forget_told",
-  "git_trouble",
   "graph_blind_spots",
   "graph_context",
   "graph_export",
@@ -241,7 +235,6 @@ export const OPS = [
   "recap",
   "record_check",
   "record_context",
-  "record_git_trouble",
   "record_landing",
   "record_refusal",
   "record_wait",
@@ -253,7 +246,6 @@ export const OPS = [
   "remote_published",
   "remote_sent",
   "remote_withdrawn",
-  "report",
   "report_keys",
   "reserve",
   "retract_message",
@@ -335,7 +327,6 @@ export type Command =
   | ObserveDiskCommand
   | ObserveBranchCommand
   | ObserveWorkspaceGitCommand
-  | RecordGitTroubleCommand
   | RemoteEnableCommand
   | RemoteDisableCommand
   | RemoteOutboxCommand
@@ -380,12 +371,9 @@ export type Command =
   | RecallCommand
   | HistoryCommand
   | TodayCommand
-  | GitTroubleCommand
   | CollisionResolveCommand
   | StateSummaryCommand
   | CollisionsCommand
-  | ReportCommand
-  | CountCommand
   | StatusLineCommand
   | StatusCommand
   | StatusRecordsCommand

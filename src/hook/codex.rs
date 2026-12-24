@@ -46,7 +46,7 @@ fn parse_event(
     body: &[u8],
     config: &Config,
     deadline: Instant,
-) -> Result<(Operation, Config, Option<hook::ShellResult>), Reply> {
+) -> Result<(Operation, Config), Reply> {
     let event: HostEvent = serde_json::from_slice(body)
         .map_err(|_| Reply::none("unknown", "malformed Codex hook JSON"))?;
     if event.hook_event_name == "PermissionRequest" {
@@ -188,7 +188,7 @@ fn parse_shell(
     is_pre: bool,
     config: &Config,
     deadline: Instant,
-) -> Result<(Operation, Config, Option<hook::ShellResult>), Reply> {
+) -> Result<(Operation, Config), Reply> {
     let command = event
         .tool_input
         .as_ref()
@@ -224,16 +224,7 @@ fn parse_shell(
             pre_tool_context: true,
         },
     );
-    let result = matches!(operation.phase, Phase::ShellPost)
-        .then(|| {
-            event
-                .tool_response
-                .as_ref()
-                .and_then(Value::as_str)
-                .map(shell_result)
-        })
-        .flatten();
-    Ok((operation, config, result))
+    Ok((operation, config))
 }
 
 /// Parses Codex 0.171.0's wrapped tool output (`Exit code: N\n...Output:\n...`).
@@ -259,21 +250,6 @@ fn patch_result(text: &str) -> Option<ToolResult> {
         (0, output) if output.starts_with(PATCH_SUCCESS) => Some(ToolResult::Succeeded),
         (0, _) => None,
         _ => Some(ToolResult::Failed),
-    }
-}
-
-/// Reads a finished `Bash` call's `tool_response`: raw output alone (`fixtures/codex-2026-11-26`)
-/// or Codex's wrapped form with an exit code.
-fn shell_result(text: &str) -> hook::ShellResult {
-    match wrapped_exit(text).and_then(|(code, out)| Some((i32::try_from(code).ok()?, out))) {
-        Some((code, output)) => hook::ShellResult {
-            exit: Some(code),
-            output: output.to_owned(),
-        },
-        None => hook::ShellResult {
-            exit: None,
-            output: text.to_owned(),
-        },
     }
 }
 
@@ -305,14 +281,14 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
     if let Some(reply) = hook::lifecycle_event(&body, Vendor::Codex, parse_turn, config, deadline) {
         return reply;
     }
-    let (operation, resolved, result) = match parse_event(&body, config, deadline) {
+    let (operation, resolved) = match parse_event(&body, config, deadline) {
         Ok(parsed) => parsed,
         Err(reply) => return reply,
     };
     if Instant::now() >= deadline {
         return Reply::none("timeout", "Codex hook deadline elapsed while parsing");
     }
-    hook::execute_shell(operation, &resolved, deadline, result)
+    hook::execute(operation, &resolved, deadline)
 }
 
 #[cfg(test)]
@@ -376,7 +352,7 @@ mod tests {
 
         fn parse(&self, event: &Value) -> (Operation, Config) {
             let config = self.config();
-            let (op, resolved, _) = parse_event(
+            let (op, resolved) = parse_event(
                 &serde_json::to_vec(event).unwrap(),
                 &config,
                 Instant::now() + config.budget,
@@ -574,7 +550,7 @@ mod tests {
         for anchor in [install, f.0.clone()] {
             let mut config = f.config();
             config.root = anchor;
-            let (operation, resolved, _) = parse_event(
+            let (operation, resolved) = parse_event(
                 &serde_json::to_vec(&event).unwrap(),
                 &config,
                 Instant::now() + Duration::from_secs(5),

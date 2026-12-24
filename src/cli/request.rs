@@ -5,7 +5,7 @@ use crate::flags::{absolute_option, number, plan_units};
 use langspan::cli::ask;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
-use langspan::person::{count, today};
+use langspan::person::today;
 use langspan::{
     ipc::client,
     protocol::{Request, with_tripwire},
@@ -441,10 +441,6 @@ pub(crate) fn request(
                     langspan::store::wall_now_ms(),
                 )?,
             },
-            ["report", workspace] => Command::Report {
-                workspace_id: (*workspace).into(),
-                from_ms: since(&mut options)?.unwrap_or(0),
-            },
             ["policy", workspace] => Command::Policy {
                 workspace_id: (*workspace).into(),
             },
@@ -579,7 +575,6 @@ pub(crate) fn request(
                 | Command::Decisions { .. }
                 | Command::Collisions { .. }
                 | Command::Today { .. }
-                | Command::Report { .. }
                 | Command::Compact { .. }
                 | Command::History { .. }
                 | Command::Policy { .. }
@@ -641,16 +636,6 @@ pub(crate) fn request(
             response_json(&response)?
         };
         println!("{output}");
-    } else if let Outcome::Today { today } = &response.outcome {
-        let month = count::today_line(
-            &state_dir,
-            today.workspace_id.as_deref(),
-            langspan::store::wall_now_ms(),
-        );
-        println!(
-            "{}",
-            today::text(today, &today::shown(&today.window), Some(&month))
-        );
     } else {
         print_human(&response, &state_dir)?;
         if let Outcome::WorkspaceMoved {
@@ -782,14 +767,6 @@ fn decide_command(
         keep,
         avoid,
     })
-}
-
-/// `--since RFC3339`, as wall-clock Unix milliseconds, when given.
-fn since(options: &mut BTreeMap<String, String>) -> Result<Option<u64>, langspan::Error> {
-    let parsed = options
-        .remove("--since")
-        .map(|time| today::parse_rfc3339(&time));
-    Ok(parsed.transpose()?)
 }
 
 fn intent_command(

@@ -91,11 +91,7 @@ take over an ended session's work.
 | --- | --- |
 | What are my agents doing right now? | [Status line and commands](usage/the-live-dashboard.md) |
 | What happened today? | [The day so far](usage/the-day-so-far.md) |
-| Which edits were refused this month? | [Refusals this month](usage/refusals-this-month.md) |
 | Which refused edits still need reconciling? | [Collisions to reconcile](usage/collisions.md) |
-| Did Git trouble go down after LangSpan? | [Git trouble before and after](usage/git-trouble.md) |
-| What did coordination do, and what did a session do after a refusal? | [The coordination report](usage/the-coordination-report.md) |
-| How often did a person step in? | [Person-touches per merged change](usage/person-touches-per-merged-change.md) |
 | Which work reached a merge first? | [Deliver value first](usage/value-first-delivery.md) |
 
 ## Reference

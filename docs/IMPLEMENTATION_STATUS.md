@@ -64,15 +64,6 @@ removed ([ADR 0032](adr/0032-cursor-adapter.md),
 [ADR 0053](adr/0053-hermes-agent-adapter.md),
 [ADR 0033](adr/0033-gemini-cli-adapter.md)).
 
-**Git trouble baseline (H10, issue #83).** After each `Bash` call on Claude
-Code and Codex, the hook reads the command's result in memory and records a
-conflict, rejected push or revert as `git_trouble_observed` (a kind and a
-verb only); `langspan git-trouble` adds weekly `git log` counts of commits,
-reverts and merges that name a conflict. A real Claude Code merge conflict
-was counted once ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/git-trouble/README.md)); rejected
-pushes, reverts and Codex's events are covered by integration tests with
-real Git output, not by a real-host run. Not in `report` or the local page.
-
 **What is merged.** The local coordinator; Claude Code, Codex and
 [Antigravity](adr/0035-antigravity-adapter.md) adapters;
 [one-command setup](adr/0040-one-command-setup.md); briefings; source-version checks;

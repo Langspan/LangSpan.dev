@@ -30,7 +30,6 @@ import type {
   ObservedOutcome,
   DiskObservedOutcome,
   BranchObservedOutcome,
-  GitTroubleRecordedOutcome,
   BriefingOutcome,
   StaleBaseOutcome,
   UnreadLinesOutcome,
@@ -93,12 +92,9 @@ import type {
   RecallOutcome,
   HistoryOutcome,
   TodayOutcome,
-  GitTroubleOutcome,
   CollisionResolvedOutcome,
   StateSummaryOutcome,
   CollisionsOutcome,
-  ReportOutcome,
-  CountOutcome,
   StatusLineOutcome,
   RefusalRecordedOutcome,
   PolicyOutcome,
@@ -155,7 +151,6 @@ export const OUTCOME_TYPES = [
   "completed",
   "conflict",
   "context_recorded",
-  "count",
   "dashboard",
   "decided",
   "decisions",
@@ -165,8 +160,6 @@ export const OUTCOME_TYPES = [
   "flaky_test_forgotten",
   "flaky_tests",
   "forgotten",
-  "git_trouble",
-  "git_trouble_recorded",
   "graph",
   "graph_blind_spots",
   "graph_context",
@@ -211,7 +204,6 @@ export const OUTCOME_TYPES = [
   "remote_observed",
   "remote_outbox",
   "remote_sent",
-  "report",
   "reserved",
   "scan_observed",
   "semantic_conflict",
@@ -285,7 +277,6 @@ export type Outcome =
   | ObservedOutcome
   | DiskObservedOutcome
   | BranchObservedOutcome
-  | GitTroubleRecordedOutcome
   | BriefingOutcome
   | StaleBaseOutcome
   | UnreadLinesOutcome
@@ -342,12 +333,9 @@ export type Outcome =
   | RecallOutcome
   | HistoryOutcome
   | TodayOutcome
-  | GitTroubleOutcome
   | CollisionResolvedOutcome
   | StateSummaryOutcome
   | CollisionsOutcome
-  | ReportOutcome
-  | CountOutcome
   | StatusLineOutcome
   | RefusalRecordedOutcome
   | PolicyOutcome

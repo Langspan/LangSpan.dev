@@ -2108,11 +2108,8 @@ fn store_records_and_replays_each_command_by_its_route() {
         "decisions",
         "events",
         "today",
-        "git_trouble",
         "collisions",
         "collision_resolve",
-        "report",
-        "count",
         "history",
         "status_records",
         "changes",
@@ -2147,33 +2144,6 @@ fn store_records_and_replays_each_command_by_its_route() {
             assert_eq!(second.unwrap().replayed, recorded, "{op}");
         }
     }
-}
-
-/// Review 4725756607 (issue #581): a report queued behind another is read
-/// from a snapshot opened after it was asked, so its window ends when that
-/// snapshot was taken, not when the owner queued it. Otherwise events
-/// committed while it waited are read, and settle refusals, yet fall
-/// outside the window and every edit count. The store and the reader share
-/// one real SQLite file in WAL mode, because the reader's snapshot is the
-/// subject.
-#[test]
-fn a_queued_report_ends_its_window_at_its_reads_snapshot() {
-    let database = Database::new();
-    let mut store = Store::open(&database.path()).unwrap();
-    let mut reader = langspan::store::ReportReader::open(&database.path()).unwrap();
-    let asked_ms = langspan::store::wall_now_ms();
-    std::thread::sleep(std::time::Duration::from_millis(5));
-    let written_ms = langspan::store::wall_now_ms();
-    register(&mut store);
-    let Outcome::Report { report } = reader.report("workspace", 0, asked_ms).unwrap() else {
-        panic!("no report");
-    };
-    assert!(
-        report.window.to_ms >= written_ms,
-        "the window ends at {} before the writes it read, at {written_ms}",
-        report.window.to_ms
-    );
-    assert_eq!(report.sessions.len(), 1, "{report:?}");
 }
 
 fn oldest_writer(database: &Database) -> String {

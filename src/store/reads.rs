@@ -1,44 +1,19 @@
 //! Reads answered from the event log: the dashboard's refusals, the daily
-//! account, a recap's catch-up, the report, the refusal count, a
-//! definition's history and a workspace's changes.
+//! account, a recap's catch-up, a definition's history and a workspace's changes.
 
 use super::fit::fits;
 use super::sql::{
-    ANCHOR_LOOKUP, ANCHORS, FORGETTING_LOOKUP, GRANTS_AFTER, HISTORY_BEFORE, HISTORY_FOLLOWING,
-    INTENT_EVENTS_BEFORE, MOVES_LOOKUP, REFUSAL_EARLIER, REFUSAL_ROWS, RETRACTION_LOOKUP,
+    ANCHOR_LOOKUP, ANCHORS, FORGETTING_LOOKUP, HISTORY_BEFORE, HISTORY_FOLLOWING, MOVES_LOOKUP,
+    RETRACTION_LOOKUP,
 };
-use super::{
-    HISTORY_BUDGET_BYTES, PAGE_BUDGET_BYTES, RETRY_LOOKAHEAD, Store, StoreResult, retention,
-    wall_now_ms,
-};
+use super::{HISTORY_BUDGET_BYTES, PAGE_BUDGET_BYTES, Store, StoreResult, retention, wall_now_ms};
 use langspan_core::{
     ClockAnchor, Command, DASHBOARD_ITEMS, DENIAL_WINDOW, DenialRecord, Denials, Event,
-    HISTORY_EVENTS, HISTORY_MOVES, HistoryQuery, LeaseStatus, Outcome, RecordedEvent, ReportQuery,
-    TodayQuery, TodayWindow, dashboard_denials, definition_history,
+    HISTORY_EVENTS, HISTORY_MOVES, HistoryQuery, LeaseStatus, Outcome, RecordedEvent, TodayQuery,
+    TodayWindow, dashboard_denials, definition_history,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
-
-/// Before the events a report reads: sessions holding an intent, each with
-/// its intent's workspace, each session's workspace, and what of these is
-/// known when only part of the older history was folded (`None`: all).
-type ReportHistory = (
-    BTreeMap<String, String>,
-    BTreeMap<String, String>,
-    Option<langspan_core::ReportKnown>,
-);
-
-/// The report's refusal window (H9): `REFUSAL_WINDOW_MS`, or for tests only
-/// `LANGSPAN_TEST_REFUSAL_WINDOW_MS`, between 100 ms and that, so a test can
-/// see a refusal abandoned without waiting 30 minutes. Not a setting: it is
-/// undocumented for users and can only shorten the window.
-fn refusal_window_ms() -> u64 {
-    std::env::var("LANGSPAN_TEST_REFUSAL_WINDOW_MS")
-        .ok()
-        .and_then(|text| text.parse::<u64>().ok())
-        .map(|ms| ms.clamp(100, langspan_core::REFUSAL_WINDOW_MS))
-        .unwrap_or(langspan_core::REFUSAL_WINDOW_MS)
-}
 
 /// What no account of the log reads, and most of an idle log is.
 const UNREAD: [&str; 2] = [
@@ -445,212 +420,6 @@ impl Store {
             _ => None,
         };
         Ok((anchor, earlier))
-    }
-
-    /// Just before sequence number `seq`: the sessions holding an intent,
-    /// each with its intent's workspace, and each session's workspace, from
-    /// the snapshot of the last compaction that removed events before it and
-    /// the intent events, session registrations and workspace removals
-    /// after it and before `seq`. At most `REPORT_HISTORY_EVENTS` of those
-    /// are read, the newest: when more exist, the snapshot is not used and
-    /// the third value says which sessions the events read made known, so a
-    /// report's cost stays bounded however long the log grows.
-    fn report_history_before(
-        connection: &Connection,
-        from: u64,
-        budget: usize,
-        seq: u64,
-    ) -> StoreResult<ReportHistory> {
-        let mut statement = connection.prepare_cached(INTENT_EVENTS_BEFORE)?;
-        let mut rows = statement.query(params![
-            i64::try_from(from)?,
-            i64::try_from(seq)?,
-            i64::try_from(budget + 1)?
-        ])?;
-        let mut newest_first = Vec::new();
-        while let Some(row) = rows.next()? {
-            let json: String = row.get(0)?;
-            newest_first.push(json);
-        }
-        let complete = newest_first.len() <= budget;
-        newest_first.truncate(budget);
-        let (mut open, mut members, mut known) = if !complete {
-            (
-                BTreeMap::new(),
-                BTreeMap::new(),
-                Some(langspan_core::ReportKnown::default()),
-            )
-        } else if from > 0 {
-            let (snapshot, _) = retention::snapshot_at(connection, from)?.unwrap_or_default();
-            (
-                snapshot
-                    .intents()
-                    .iter()
-                    .map(|(session, intent)| (session.clone(), intent.workspace_id.clone()))
-                    .collect(),
-                snapshot
-                    .sessions()
-                    .iter()
-                    .map(|(id, session)| (id.to_string(), session.workspace_id.clone()))
-                    .collect(),
-                None,
-            )
-        } else {
-            (BTreeMap::new(), BTreeMap::new(), None)
-        };
-        for json in newest_first.iter().rev() {
-            let event = serde_json::from_str(json)?;
-            langspan_core::open_intents(&mut open, &event);
-            langspan_core::session_workspaces(&mut members, &event);
-            if let Some(known) = known.as_mut() {
-                langspan_core::known_sessions(known, &event);
-            }
-        }
-        Ok((open, members, known))
-    }
-
-    /// The coordination report (roadmap H8, with H9's refusal outcomes):
-    /// the newest `TODAY_EVENTS` events at most, placed in wall time as
-    /// `today` places them, counted by the core. Reads only; it writes
-    /// nothing and acknowledges no message.
-    pub fn report(&self, workspace_id: &str, from_ms: u64, wall_ms: u64) -> StoreResult<Outcome> {
-        if let Some(refused) = self.report_refused(workspace_id, from_ms, wall_ms) {
-            return Ok(refused);
-        }
-        let limits = (self.today_events, self.report_history_events);
-        Self::read_report(
-            &self.connection,
-            self.compacted_seq,
-            limits,
-            workspace_id,
-            from_ms,
-            wall_ms,
-        )
-    }
-
-    /// Why a report of `workspace_id` from `from_ms` cannot be read, from
-    /// the state; the daemon asks this before a reader reads it.
-    pub(crate) fn report_refused(
-        &self,
-        workspace_id: &str,
-        from_ms: u64,
-        wall_ms: u64,
-    ) -> Option<Outcome> {
-        self.refused_window(Some(workspace_id), from_ms, wall_ms)
-    }
-
-    /// The report from the log on `connection`, compacted through
-    /// `snapshot_seq`, reading at most `limits` (`today_events`, then
-    /// the older history events folded): on the state owner's connection,
-    /// or a [`super::ReportReader`]'s own (issue #581).
-    pub(super) fn read_report(
-        connection: &Connection,
-        snapshot_seq: u64,
-        (today_events, history_events): (usize, usize),
-        workspace_id: &str,
-        from_ms: u64,
-        wall_ms: u64,
-    ) -> StoreResult<Outcome> {
-        let retained_from_ms = retention::since_ms(connection)?;
-        let (events, anchor, earlier) = Self::newest_events(connection, today_events)?;
-        let (open_intents, session_workspaces, known) = Self::report_history_before(
-            connection,
-            snapshot_seq,
-            history_events,
-            events.first().map_or(0, |first| first.seq),
-        )?;
-        let mut report = langspan_core::report(&ReportQuery {
-            workspace_id,
-            window: TodayWindow {
-                from_ms,
-                to_ms: wall_ms,
-            },
-            events: &events,
-            anchor,
-            earlier,
-            retained_from_ms,
-            open_intents: &open_intents,
-            session_workspaces: &session_workspaces,
-            known: known.as_ref(),
-            refusal_window_ms: refusal_window_ms(),
-        });
-        report.shrink_until(|report| fits(report, PAGE_BUDGET_BYTES));
-        Ok(Outcome::Report { report })
-    }
-
-    /// The refusal count (H5): the newest `COUNT_REFUSALS` refusals at
-    /// most, placed by their generation's anchor and counted by the core.
-    /// Reads only; it writes nothing.
-    pub fn count(&self, days: &[u64]) -> StoreResult<Outcome> {
-        if let Err(message) = langspan_core::validate_count_days(days) {
-            return Ok(Outcome::Error {
-                code: "invalid_window".into(),
-                message,
-            });
-        }
-        let mut statement = self.connection.prepare(REFUSAL_ROWS)?;
-        let mut rows = statement.query([i64::try_from(langspan_core::COUNT_REFUSALS)?])?;
-        let mut refusals = Vec::new();
-        while let Some(row) = rows.next()? {
-            let seq: i64 = row.get(0)?;
-            let json: String = row.get(1)?;
-            refusals.push(RecordedEvent {
-                seq: u64::try_from(seq)?,
-                event: serde_json::from_str(&json)?,
-            });
-        }
-        refusals.reverse();
-        let earlier: bool = match refusals.first() {
-            Some(first) => {
-                self.connection
-                    .query_row(REFUSAL_EARLIER, [i64::try_from(first.seq)?], |row| {
-                        row.get(0)
-                    })?
-            }
-            None => false,
-        };
-        let mut anchors = Vec::new();
-        let mut statement = self.connection.prepare_cached(ANCHORS)?;
-        let mut rows = statement.query([])?;
-        while let Some(row) = rows.next()? {
-            let json: String = row.get(0)?;
-            if let Event::ClockAnchored { anchor } = serde_json::from_str(&json)? {
-                anchors.push(anchor);
-            }
-        }
-        let mut grants = self.connection.prepare(GRANTS_AFTER)?;
-        let count = langspan_core::count_refusals(
-            &langspan_core::CountQuery {
-                days,
-                refusals: &refusals,
-                anchors: &anchors,
-                earlier,
-                retained_since_ms: retention::since_ms(&self.connection)?,
-            },
-            |session, workspace, after, paths| -> StoreResult<bool> {
-                let mut rows =
-                    grants.query(params![session, i64::try_from(after)?, RETRY_LOOKAHEAD])?;
-                while let Some(row) = rows.next()? {
-                    let json: String = row.get(0)?;
-                    if let Event::LeaseGranted { lease } = serde_json::from_str(&json)? {
-                        let mut granted: Vec<&String> = lease.paths.iter().collect();
-                        granted.sort();
-                        granted.dedup();
-                        if lease.workspace_id == workspace
-                            && granted
-                                .iter()
-                                .take(langspan_core::REFUSAL_PATHS)
-                                .copied()
-                                .eq(paths.iter())
-                        {
-                            return Ok(true);
-                        }
-                    }
-                }
-                Ok(false)
-            },
-        )?;
-        Ok(Outcome::Count { count })
     }
 
     /// A definition's history (roadmap D4): the newest `HISTORY_EVENTS`

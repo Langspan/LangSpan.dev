@@ -1,5 +1,34 @@
 //! Events for the items in a delivering briefing.
+use super::{PEER_LISTS, peer_paths};
 use crate::*;
+use std::collections::BTreeSet;
+
+/// The most paths one delivery records as briefed.
+const MAX_BRIEFED_PATHS: usize = 64;
+
+/// The distinct paths `briefing` showed, sorted, at most `MAX_BRIEFED_PATHS`
+/// (none when `shown` is false): what a peer works on, and the files this
+/// session read that a peer has since edited.
+pub(super) fn briefed_paths(briefing: &Briefing, shown: bool) -> Vec<String> {
+    if !shown {
+        return Vec::new();
+    }
+    let mut paths: BTreeSet<&str> = briefing
+        .stale_reads
+        .iter()
+        .map(|s| s.path.as_str())
+        .collect();
+    for peer in &briefing.peers {
+        for kind in PEER_LISTS {
+            paths.extend(peer_paths(peer, kind));
+        }
+    }
+    paths
+        .into_iter()
+        .take(MAX_BRIEFED_PATHS)
+        .map(String::from)
+        .collect()
+}
 
 pub(super) fn has_pending_items(briefing: &Briefing) -> bool {
     briefing
@@ -81,7 +110,7 @@ pub(crate) fn apply_briefing_delivered(state: &mut State, event: &Event) -> Resu
             "A briefing signature is at most 64 bytes, and a delivery names at most 256 item keys",
         ));
     }
-    if paths.len() > crate::briefing_stats::MAX_BRIEFED_PATHS {
+    if paths.len() > MAX_BRIEFED_PATHS {
         return Err(error(
             "invalid_event",
             "A delivery names at most 64 briefed paths",

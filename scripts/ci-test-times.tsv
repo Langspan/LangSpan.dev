@@ -24,7 +24,6 @@ linux	langspan-core::checkout_runs	*	0.2	11
 linux	langspan-core::checks	*	0.0	6
 linux	langspan-core::coordination	*	0.6	21
 linux	langspan-core::coordination_policy	*	0.1	5
-linux	langspan-core::count	*	0.1	12
 linux	langspan-core::dashboard	*	0.2	11
 linux	langspan-core::decision_golden	*	0.0	2
 linux	langspan-core::disk_observation	*	0.1	9
@@ -48,8 +47,6 @@ linux	langspan-core::regions	*	0.1	10
 linux	langspan-core::remote	*	0.1	14
 linux	langspan-core::renames	*	0.1	11
 linux	langspan-core::replay	*	0.1	4
-linux	langspan-core::report	*	0.1	19
-linux	langspan-core::report	settling_refusals_costs_each_event_a_lookup_not_a_scan_of_those_pending	4.8	1
 linux	langspan-core::source_versions	*	0.1	12
 linux	langspan-core::status	*	0.2	7
 linux	langspan-core::status_line	*	0.2	7
@@ -136,8 +133,6 @@ linux	langspan::coordinator_lifetime	*	5.1	8
 linux	langspan::coordinator_lifetime	a_coordinator_with_the_idle_exit_turned_off_keeps_running	2.0	1
 linux	langspan::coordinator_lifetime	a_test_coordinator_that_keeps_being_called_does_not_stop_for_idleness	4.1	1
 linux	langspan::coordinator_lifetime	doctor_names_a_coordinator_that_accepts_but_does_not_answer	5.0	1
-linux	langspan::count	*	1.8	6
-linux	langspan::count	a_truncated_month_says_so_wherever_its_count_is_shown	2.1	1
 linux	langspan::daemon	*	1.1	10
 linux	langspan::daemon	without_the_test_setting_scans_are_at_least_two_seconds_apart	3.1	1
 linux	langspan::daemon_contract	*	1.1	6
@@ -203,7 +198,6 @@ linux	langspan::ratchets	*	0.3	2
 linux	langspan::ratchets	no_ratchet_grows_past_its_baseline	3.1	1
 linux	langspan::readme_and_agent_docs	*	0.8	14
 linux	langspan::recall	*	1.2	4
-linux	langspan::refusal_outcomes	*	3.0	8
 linux	langspan::regions	*	0.5	4
 linux	langspan::remote	*	6.3	8
 linux	langspan::remote	a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_refuses_the_rest	3.8	1
@@ -213,9 +207,6 @@ linux	langspan::remote	two_developers_learn_of_each_others_work_through_the_shar
 linux	langspan::remote_backoff	a_background_remote_pass_never_prompts_and_a_successful_one_resets_the_back_off	6.0	1
 linux	langspan::remote_backoff	refused_credentials_back_off_and_a_failure_on_what_the_remote_sent_does_not	4.1	1
 linux	langspan::rename_holds	*	0.4	1
-linux	langspan::report	*	0.2	2
-linux	langspan::report	claude_code_and_codex_sessions_are_counted_per_session_and_per_host	2.6	1
-linux	langspan::report	slow_an_admission_completes_promptly_while_reports_read_a_long_history	20.2	1
 linux	langspan::repository_shapes	*	0.6	2
 linux	langspan::repository_shapes	a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file	4.4	1
 linux	langspan::repository_shapes	a_merge_conflict_is_scanned_and_an_edit_from_an_old_read_is_refused_once	2.2	1
@@ -286,7 +277,6 @@ macos	langspan-core::checkout_runs	*	0.3	11
 macos	langspan-core::checks	*	0.2	6
 macos	langspan-core::coordination	*	0.6	21
 macos	langspan-core::coordination_policy	*	0.2	5
-macos	langspan-core::count	*	0.2	12
 macos	langspan-core::dashboard	*	0.3	11
 macos	langspan-core::decision_golden	*	0.2	2
 macos	langspan-core::disk_observation	*	0.3	9
@@ -310,8 +300,6 @@ macos	langspan-core::regions	*	0.4	10
 macos	langspan-core::remote	*	0.4	14
 macos	langspan-core::renames	*	0.3	11
 macos	langspan-core::replay	*	0.3	4
-macos	langspan-core::report	*	0.5	19
-macos	langspan-core::report	settling_refusals_costs_each_event_a_lookup_not_a_scan_of_those_pending	7.8	1
 macos	langspan-core::source_versions	*	0.3	12
 macos	langspan-core::status	*	0.3	7
 macos	langspan-core::status_line	*	0.3	7
@@ -420,8 +408,6 @@ macos	langspan::coordinator_lifetime	*	5.5	8
 macos	langspan::coordinator_lifetime	a_coordinator_with_the_idle_exit_turned_off_keeps_running	2.1	1
 macos	langspan::coordinator_lifetime	a_test_coordinator_that_keeps_being_called_does_not_stop_for_idleness	4.4	1
 macos	langspan::coordinator_lifetime	doctor_names_a_coordinator_that_accepts_but_does_not_answer	5.1	1
-macos	langspan::count	*	3.4	6
-macos	langspan::count	a_truncated_month_says_so_wherever_its_count_is_shown	2.5	1
 macos	langspan::daemon	*	2.1	10
 macos	langspan::daemon	without_the_test_setting_scans_are_at_least_two_seconds_apart	3.3	1
 macos	langspan::daemon_contract	*	1.7	6
@@ -534,7 +520,6 @@ macos	langspan::ratchets	*	0.5	2
 macos	langspan::ratchets	no_ratchet_grows_past_its_baseline	3.4	1
 macos	langspan::readme_and_agent_docs	*	1.1	14
 macos	langspan::recall	*	1.6	4
-macos	langspan::refusal_outcomes	*	4.8	8
 macos	langspan::regions	*	0.8	4
 macos	langspan::remote	*	7.9	6
 macos	langspan::remote	a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_refuses_the_rest	6.1	1
@@ -546,9 +531,6 @@ macos	langspan::remote	two_developers_learn_of_each_others_work_through_the_shar
 macos	langspan::remote_backoff	a_background_remote_pass_never_prompts_and_a_successful_one_resets_the_back_off	6.9	1
 macos	langspan::remote_backoff	refused_credentials_back_off_and_a_failure_on_what_the_remote_sent_does_not	4.8	1
 macos	langspan::rename_holds	*	1.5	1
-macos	langspan::report	*	0.5	2
-macos	langspan::report	claude_code_and_codex_sessions_are_counted_per_session_and_per_host	4.0	1
-macos	langspan::report	slow_an_admission_completes_promptly_while_reports_read_a_long_history	22.8	1
 macos	langspan::repository_shapes	*	2.2	2
 macos	langspan::repository_shapes	a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file	5.1	1
 macos	langspan::repository_shapes	a_merge_conflict_is_scanned_and_an_edit_from_an_old_read_is_refused_once	2.6	1

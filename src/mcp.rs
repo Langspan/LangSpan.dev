@@ -955,7 +955,6 @@ mod tests {
             "langspan_recall",
             "langspan_history",
             "langspan_today",
-            "langspan_report",
             "langspan_policy",
         ] {
             assert_eq!(

@@ -220,9 +220,8 @@ fn session_lines(session: &TodaySession, offset: i32) -> [String; 2] {
     ]
 }
 
-/// The account as lines, in the order shown, before any cap. `month` is
-/// the month's refusal count line (`langspan count`), shown to people only.
-pub fn lines(today: &Today, since: &Since, month: Option<&str>) -> Vec<String> {
+/// The account as lines, in the order shown, before any cap.
+pub fn lines(today: &Today, since: &Since) -> Vec<String> {
     let offset = since.offset_minutes;
     let place = today
         .workspace_id
@@ -262,9 +261,6 @@ pub fn lines(today: &Today, since: &Since, month: Option<&str>) -> Vec<String> {
             .collect();
         format!("Refusals: {}", kinds.join(", "))
     });
-    if let Some(month) = month {
-        lines.push(month.to_owned());
-    }
     let checks = &today.checks;
     lines.push(format!(
         "Checks: passed {}, failed {}, inconclusive {}",
@@ -350,8 +346,8 @@ pub fn lines(today: &Today, since: &Since, month: Option<&str>) -> Vec<String> {
 }
 
 /// The text for a person: at most `TEXT_LINES` lines.
-pub fn text(today: &Today, since: &Since, month: Option<&str>) -> String {
-    let mut lines = lines(today, since, month);
+pub fn text(today: &Today, since: &Since) -> String {
+    let mut lines = lines(today, since);
     if lines.len() > TEXT_LINES {
         let left = lines.len() - (TEXT_LINES - 1);
         lines.truncate(TEXT_LINES - 1);

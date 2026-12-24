@@ -50,7 +50,6 @@ gen-docs`).
 | `confirmed_briefings` | `brief`'s `confirm`; the `confirm_told` command and its `told_confirmed` outcome (issue #531) |
 | `delta_briefings` | a briefing's `delta`: the session was told something earlier, so the fixed explanations are left off (issue #871) |
 | `exclusive_files` | the optional `exclusive_files` field on `admit_tool`, leases and conflict holders, which reserves each file for the duration of a tool write |
-| `git_trouble` | the `record_git_trouble` command, its `git_trouble_recorded` outcome and the `git_trouble_observed` event: a conflict, rejected push or revert a hook read from a Git command's result in an agent's shell (issue #83) |
 | `inflight_output` | hook briefings with `confirm_inflight`, offered signature keys and their acknowledgement after the hook writes its reply (issue #1015) |
 | `inflight_partial` | a briefing's `inflight_partial` (issue #262) |
 | `intent_contracts` | an intent's `changes` and `reads` contracts and its typed `parts` (a rename, signature change, removal or move of a symbol), the `intent_plan` command, the `contract` overlaps of an intent outcome (ADR 0047, issue #716), and a briefing peer's `predicted` and `prediction_unavailable` (ADR 0017, issue #33) |
@@ -72,7 +71,6 @@ gen-docs`).
 | `place_told` | a briefing peer's `place_told` (issue #624) |
 | `push_messages` | `send_message`'s `now`, a sent message's `pushed` and `reason`, `ack_message`'s `pushed`, the `push` delivery of a `message_acknowledged` event, and a held connection that listens for pushed messages ([ADR 0048](0048-push-a-message-into-an-open-session.md), issue #21) |
 | `recap_since` | a recap's `since`, and `recap`'s `since` (roadmap C10) |
-| `refusal_outcomes` | a report's `refusal_outcomes` (roadmap H9) |
 | `refused_roots` | the dashboard's `refused_roots` (issue #714) |
 | `remote_messages` | `send_message`'s `remote`, `brief`'s `remote_messages`, a briefing's `remote_messages`, and the `remote_message_delivered` event (issue #65) |
 | `rename_held` | the `rename_held` kind of a `write_refused` event and of `record_refusal`, with its `renamed` names: a write held once because it renames or removes a name other worktrees' uncommitted files still use (issue #810) |
@@ -149,6 +147,7 @@ and response vector must encode to its own bytes.
 - Every request is larger by the list of names, about 200 bytes. The
   64 KiB frame bound is unchanged.
 - Withdrawing a capability needs no version bump: a client that asks for it is
-  granted the rest and goes on. `wake` and `usage` were withdrawn on 23 December 2026.
+  granted the rest and goes on. `git_trouble`,
+  `refusal_outcomes`, `usage` and `wake` were withdrawn on 23 December 2026.
 - A client from before 0.5.0 is refused with one line that says to restart
   after upgrading.

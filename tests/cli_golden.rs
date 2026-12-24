@@ -257,8 +257,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
         "r1",
     ],
     &["today", "--since", "yesterday"],
-    &["report", "w", "--since", "yesterday"],
-    &["count", "--month", "May"],
     &["compact", "--keep-days", "99999999999"],
     &["notify", "maybe"],
     &["notify", "on", "--sound", "loud"],

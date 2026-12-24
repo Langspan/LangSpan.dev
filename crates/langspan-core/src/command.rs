@@ -770,11 +770,6 @@ pub enum Command {
         root: Option<String>,
         from_ms: u64,
     },
-    /// Read-only, answered from the event log: the Git trouble hooks saw in
-    /// one workspace's agents' shells (issue #83).
-    GitTrouble {
-        workspace_id: String,
-    },
     /// Read-only, answered from the event log: the collisions of one
     /// workspace, refusals still to reconcile first (roadmap B19, capability
     /// `collisions`). With `open_only`, the closed ones are left out.
@@ -791,19 +786,6 @@ pub enum Command {
         collision_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session_id: Option<String>,
-    },
-    /// Read-only, answered from the event log: the coordination report of
-    /// one workspace since `from_ms` (wall clock, Unix milliseconds), per
-    /// session and per host kind.
-    Report {
-        workspace_id: String,
-        from_ms: u64,
-    },
-    /// Read-only, answered from the event log: refusals in the local days
-    /// starting at each of `days` (wall clock, Unix milliseconds), the last
-    /// being the end, once per session, kind and path set per day (H5).
-    Count {
-        days: Vec<u64>,
     },
     /// Read-only: the person's status line for the directory `root`, with
     /// refusals counted from `from_ms` (wall clock, Unix milliseconds).
@@ -1085,14 +1067,6 @@ pub enum Command {
         workspace_id: String,
         repository_id: String,
         branch_ref: Option<String>,
-    },
-    /// A hook read a finished Git command's result in the session's shell
-    /// and found trouble (issue #83), recorded as `GitTroubleObserved`. The
-    /// kind and verb only: no command text or output.
-    RecordGitTrouble {
-        session_id: String,
-        kind: GitTroubleKind,
-        verb: GitVerb,
     },
     SessionPrompt {
         session_id: String,

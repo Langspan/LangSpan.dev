@@ -22,21 +22,6 @@ const fixture = (name: string) =>
 
 const version: Request = { version: PROTOCOL_VERSION, request_id: "version-1", command: { op: "version" } };
 
-test("a report counts observed unadmitted edits, zero included", async () => {
-  const transport: Transport = {
-    exchange: async (frame) => {
-      assert.ok(JSON.parse(frame).capabilities.includes("observed_unadmitted"));
-      return fixture("observed-unadmitted-response-v10.json");
-    },
-  };
-  const client = new Client(transport, { requestId: () => "read" });
-  const outcome = await client.request({ op: "report", workspace_id: "demo", from_ms: 0 });
-  assert.equal(outcome.type, "report");
-  for (const rows of [outcome.report.hosts, outcome.report.sessions]) {
-    assert.equal(rows[0]!.counts.edits_observed_unadmitted, 0);
-  }
-});
-
 test("a rebound event identifies the replacement session for attach", () => {
   const event: Event = JSON.parse(fixture("swarm-member-rebound-event-v10.json"));
   assert.equal(isSwarmEvent(event, "swarm_member_exited"), false);

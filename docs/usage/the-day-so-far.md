@@ -67,10 +67,6 @@ does decides whether the window may reach past them.
 | MCP `langspan_today` | `workspace_id` and `since`, both optional. Returns the same text, labeled as data, within 2,400 bytes. |
 | Daemon down | Exits 1 with "coordination unavailable". |
 
-The text also carries one line with this month's refusal count
-([refusals this month](refusals-this-month.md)); the JSON and the MCP answer do
-not, so nothing of it reaches a model.
-
 ## Check that it worked
 
 `langspan today demo` prints one block per session that was active in the
@@ -79,7 +75,6 @@ window, or says nothing is recorded.
 ## Next steps
 
 - [Recap, notes and messages](recap-notes-and-messages.md)
-- [The coordination report](the-coordination-report.md)
 
 ## Follow state changes
 

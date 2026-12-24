@@ -230,7 +230,6 @@ cases! {
     Observed => "observe",
     DiskObserved => "observe disk",
     BranchObserved => "observe branch",
-    GitTroubleRecorded => "record git trouble",
     Status => "status",
     StatusRecords => "status --all",
     Events => "events",
@@ -296,12 +295,9 @@ cases! {
     Recall => "recall",
     History => "graph history",
     Today => "today",
-    GitTrouble => "git trouble request",
     StateSummary => "state summary request",
     Collisions => "collisions request",
     CollisionResolved => "collision resolve",
-    Report => "report",
-    Count => "count request",
     StatusLine => "status line",
     RefusalRecorded => "record refusal",
     Policy => "policy",
@@ -721,8 +717,6 @@ fn transcript_of_the_coordination_commands() {
     t.case("recap --since-seq", &["recap", "w", "--since-seq", "0"]);
     t.case("trail", &["trail", "w"]);
     t.case("today", &["today", "w"]);
-    t.case("report", &["report", "w"]);
-    t.case("count", &["count"]);
     t.case("graph history", &["graph", "history", "w", "parse"]);
     t.case("compact", &["compact"]);
     t.case("workspace remove", &["workspace", "remove", "w"]);
@@ -1166,16 +1160,6 @@ fn transcript_of_the_remaining_outcomes() {
         "r-r3",
         json!({"op": "remote_disable", "workspace_id": "w"}),
     );
-    t.request(
-        "record git trouble",
-        "r-g1",
-        json!({"op": "record_git_trouble", "session_id": "s2", "kind": "conflict", "verb": "rebase"}),
-    );
-    t.request(
-        "git trouble request",
-        "read",
-        json!({"op": "git_trouble", "workspace_id": "w2"}),
-    );
     t.case(
         "state summary request",
         &["request", r#"{"version":10,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0},"capabilities":["state_summary"]}"#],
@@ -1197,11 +1181,6 @@ fn transcript_of_the_remaining_outcomes() {
     t.case(
         "collision resolve",
         &["collision", "resolve", "w", &id, "--request-id", "r-c1"],
-    );
-    t.request(
-        "count request",
-        "read",
-        json!({"op": "count", "days": [0, 86_400_000]}),
     );
     t.request("dashboard", "read", json!({"op": "dashboard"}));
 }
