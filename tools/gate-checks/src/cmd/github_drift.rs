@@ -1,6 +1,5 @@
-mod pyjson;
-
-use pyjson::Value;
+use crate::value::{dumps, show};
+use serde_json::{Map, Value, json};
 
 const USAGE: &str = "Compare the repository's GitHub settings with .github/desired-settings.json.
 
@@ -56,155 +55,102 @@ fn gh(path: &str, allow_missing: bool) -> Result<Option<Value>, String> {
         }
         return Err(format!("gh api {path} failed: {}", stderr.trim()));
     }
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    if stdout.trim().is_empty() {
-        return Ok(Some(Value::Dict(Vec::new())));
+    if out.stdout.trim_ascii().is_empty() {
+        return Ok(Some(json!({})));
     }
-    pyjson::parse(&stdout).map(Some)
+    let answer = serde_json::from_slice(&out.stdout);
+    answer
+        .map(Some)
+        .map_err(|e| format!("gh api {path} failed: {e}"))
 }
 
 fn get(path: &str) -> Result<Value, String> {
-    Ok(gh(path, false)?.unwrap_or(Value::Null))
+    Ok(gh(path, false)?.unwrap_or_default())
 }
 
-fn pick(from: &Value, fields: &[&str]) -> Vec<(String, Value)> {
+fn pick(from: &Value, fields: &[&str]) -> Map<String, Value> {
     fields
         .iter()
-        .map(|k| ((*k).to_string(), from.field(k)))
+        .map(|k| ((*k).to_string(), from[k].clone()))
         .collect()
 }
 
 fn observe(repo: &str) -> Result<Value, String> {
     let base = format!("repos/{repo}");
     let info = get(&base)?;
-    let mut security: Vec<(String, Value)> = match info.get("security_and_analysis") {
-        Some(Value::Dict(items)) => items
-            .iter()
-            .map(|(k, v)| (k.clone(), v.field("status")))
-            .collect(),
-        _ => Vec::new(),
-    };
-    security.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut rulesets = Vec::new();
-    let summaries = match get(&format!("{base}/rulesets"))? {
-        Value::List(items) => items,
-        _ => Vec::new(),
-    };
-    for summary in summaries {
-        let id = match summary.field("id") {
-            Value::Int(id) => id.to_string(),
-            Value::Str(id) => id,
-            other => pyjson::dumps(&other),
-        };
-        let full = get(&format!("{base}/rulesets/{id}"))?;
+    let security: Map<String, Value> = info["security_and_analysis"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(k, v)| (k.clone(), v["status"].clone()))
+        .collect();
+    let mut rulesets = Map::new();
+    for summary in get(&format!("{base}/rulesets"))?
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let full = get(&format!("{base}/rulesets/{}", show(&summary["id"])))?;
+        let rules: Map<String, Value> = full["rules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                let parameters = r.get("parameters").cloned();
+                (show(&r["type"]), parameters.unwrap_or_else(|| json!({})))
+            })
+            .collect();
         let mut entry = pick(&full, &RULESET_FIELDS);
-        let rules = match full.field("rules") {
-            Value::List(rules) => rules
-                .iter()
-                .map(|r| {
-                    let kind = match r.field("type") {
-                        Value::Str(kind) => kind,
-                        other => pyjson::dumps(&other),
-                    };
-                    let parameters = r
-                        .get("parameters")
-                        .cloned()
-                        .unwrap_or(Value::Dict(Vec::new()));
-                    (kind, parameters)
-                })
-                .fold(Vec::new(), |mut acc, (k, v)| {
-                    Value::set(&mut acc, k, v);
-                    acc
-                }),
-            _ => Vec::new(),
-        };
-        Value::set(&mut entry, "rules".into(), Value::Dict(rules));
-        let name = match full.field("name") {
-            Value::Str(name) => name,
-            other => pyjson::dumps(&other),
-        };
-        Value::set(&mut rulesets, name, Value::Dict(entry));
+        entry.insert("rules".into(), rules.into());
+        rulesets.insert(show(&full["name"]), entry.into());
     }
     let setup = get(&format!("{base}/code-scanning/default-setup"))?;
-    let alerts = gh(&format!("{base}/vulnerability-alerts"), true)?.is_some();
-    Ok(Value::Dict(vec![
-        ("repository".into(), Value::Str(repo.into())),
-        ("repo".into(), Value::Dict(pick(&info, &REPO_FIELDS))),
-        ("security_and_analysis".into(), Value::Dict(security)),
-        ("vulnerability_alerts".into(), Value::Bool(alerts)),
-        (
-            "automated_security_fixes".into(),
-            get(&format!("{base}/automated-security-fixes"))?,
-        ),
-        (
-            "private_vulnerability_reporting".into(),
-            get(&format!("{base}/private-vulnerability-reporting"))?,
-        ),
-        (
-            "code_scanning_default_setup".into(),
-            Value::Dict(vec![("state".into(), setup.field("state"))]),
-        ),
-        (
-            "actions_permissions".into(),
-            get(&format!("{base}/actions/permissions"))?,
-        ),
-        (
-            "workflow_permissions".into(),
-            get(&format!("{base}/actions/permissions/workflow"))?,
-        ),
-        ("rulesets".into(), Value::Dict(rulesets)),
-    ]))
+    Ok(json!({
+        "repository": repo,
+        "repo": pick(&info, &REPO_FIELDS),
+        "security_and_analysis": security,
+        "vulnerability_alerts": gh(&format!("{base}/vulnerability-alerts"), true)?.is_some(),
+        "automated_security_fixes": get(&format!("{base}/automated-security-fixes"))?,
+        "private_vulnerability_reporting": get(&format!("{base}/private-vulnerability-reporting"))?,
+        "code_scanning_default_setup": {"state": setup["state"]},
+        "actions_permissions": get(&format!("{base}/actions/permissions"))?,
+        "workflow_permissions": get(&format!("{base}/actions/permissions/workflow"))?,
+        "rulesets": rulesets,
+    }))
 }
 
 fn diff(want: &Value, have: &Value, path: &str, out: &mut Vec<String>) {
-    if let (Value::Dict(w), Value::Dict(h)) = (want, have) {
-        let mut keys: Vec<&String> = w.iter().chain(h).map(|(k, _)| k).collect();
-        keys.sort();
-        keys.dedup();
-        for key in keys {
-            if key.starts_with('_') {
-                continue;
-            }
-            let at = if path.is_empty() {
-                key.clone()
-            } else {
-                format!("{path}.{key}")
-            };
-            match (want.get(key), have.get(key)) {
-                (Some(w), None) => out.push(format!(
-                    "{at}: missing on GitHub (want {})",
-                    pyjson::dumps(w)
-                )),
-                (None, Some(h)) => out.push(format!(
-                    "{at}: not in the settings file (GitHub has {})",
-                    pyjson::dumps(h)
-                )),
-                (Some(w), Some(h)) => diff(w, h, &at, out),
-                (None, None) => {}
-            }
+    let (Value::Object(w), Value::Object(h)) = (want, have) else {
+        if want != have {
+            out.push(format!(
+                "{path}: want {}, GitHub has {}",
+                dumps(want),
+                dumps(have)
+            ));
         }
-    } else if want != have {
-        out.push(format!(
-            "{path}: want {}, GitHub has {}",
-            pyjson::dumps(want),
-            pyjson::dumps(have)
-        ));
+        return;
+    };
+    let keys: std::collections::BTreeSet<&String> = w.keys().chain(h.keys()).collect();
+    for key in keys.into_iter().filter(|key| !key.starts_with('_')) {
+        let at = if path.is_empty() {
+            key.clone()
+        } else {
+            format!("{path}.{key}")
+        };
+        match (w.get(key), h.get(key)) {
+            (Some(w), Some(h)) => diff(w, h, &at, out),
+            (Some(w), None) => out.push(format!("{at}: missing on GitHub (want {})", dumps(w))),
+            (None, have) => out.push(format!(
+                "{at}: not in the settings file (GitHub has {})",
+                have.map(dumps).unwrap_or_default()
+            )),
+        }
     }
 }
 
 fn read(path: &str) -> Result<Value, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| {
-        let text = e.to_string();
-        let text = text
-            .rsplit_once(" (os error ")
-            .map_or(text.as_str(), |(head, _)| head)
-            .to_string();
-        match e.raw_os_error() {
-            Some(code) => format!("[Errno {code}] {text}: '{path}'"),
-            None => format!("{text}: '{path}'"),
-        }
-    })?;
-    pyjson::parse(&text)
+    let text = crate::py::read_text(std::path::Path::new(path))?;
+    serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))
 }
 
 pub fn main(args: &[String]) -> i32 {
@@ -229,8 +175,7 @@ pub fn main(args: &[String]) -> i32 {
         let have = match &observed_path {
             Some(path) => read(path)?,
             None => match want.get("repository") {
-                Some(Value::Str(repo)) => observe(repo)?,
-                Some(other) => observe(&pyjson::dumps(other))?,
+                Some(repo) => observe(&show(repo))?,
                 None => return Err("'repository'".into()),
             },
         };
@@ -244,7 +189,7 @@ pub fn main(args: &[String]) -> i32 {
         }
     };
     if dump {
-        println!("{}", pyjson::dumps_sorted(&have));
+        println!("{have:#}");
         return 0;
     }
     let mut lines = Vec::new();
