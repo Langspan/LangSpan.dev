@@ -1,0 +1,1 @@
+{"version":10,"request_id":"recap-1","replayed":false,"generation":2,"lease_valid":null,"outcome":{"type":"recap","recap":{"workspace_id":"app","root":"/app","sessions":[{"session_id":"claude-code.alice","current":true,"ended":false,"editing":[],"recent":[]}],"omitted_sessions":0,"interface_changes":[],"checks":[],"landings":[],"notes":[],"teammates":[]}}}

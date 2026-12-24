@@ -140,7 +140,11 @@ and response vector must encode to its own bytes.
 - Every request is larger by the list of names, about 200 bytes. The
   64 KiB frame bound is unchanged.
 - Withdrawing a capability needs no version bump: a client that asks for it is
-  granted the rest and goes on. `briefing_outcomes`, `git_trouble`,
+  granted the rest. A request it withdraws is another matter: a client that
+  outlives the update may rest a guard on the answer, so
+  `REFUSED_OF_0_70_0` in `tests/protocol.rs` names each request of the last
+  release that is refused on purpose, and `recap` is still answered with the
+  live sessions for one release. `briefing_outcomes`, `git_trouble`,
   `notice_recipients`, `recap_since`, `refusal_outcomes`, `trails`, `usage` and
   `wake` were withdrawn on 23 December 2026.
 - A client from before 0.5.0 is refused with one line that says to restart

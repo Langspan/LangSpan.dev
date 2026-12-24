@@ -714,6 +714,10 @@ pub enum Command {
         path: Option<String>,
         limit: u32,
     },
+    /// Which sessions are live, as 0.70.0 asks. For one release.
+    Recap {
+        workspace_id: String,
+    },
     /// Read-only, answered from the event log: the recorded interface
     /// changes of definitions named `name`, newest first, in `path` or in
     /// any file, older than `before_seq` when given (roadmap D4). Never

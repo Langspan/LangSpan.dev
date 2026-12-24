@@ -364,6 +364,7 @@ fn decide_checked(
             path,
             limit,
         } => messages::decide_recall(state, workspace_id, query, path, limit),
+        Command::Recap { workspace_id } => removed::decide_recap(state, workspace_id),
         Command::RemoteEnable {
             workspace_id,
             remote,

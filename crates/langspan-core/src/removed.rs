@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CheckResult, LineRange, Stamp, UnitKey, is_false, is_zero};
+use crate::{CheckResult, CoreError, Decision, LineRange, LivenessStatus, Outcome, Stamp, State};
+use crate::{UnitKey, is_false, is_zero};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -176,4 +177,50 @@ pub struct RecordedKey {
     pub version: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<ChangeKind>,
+}
+
+/// The live sessions of a workspace, and what else 0.70.0 needs of a recap.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Recap {
+    pub workspace_id: String,
+    pub root: String,
+    pub sessions: Vec<RecapSession>,
+    pub omitted_sessions: u32,
+    pub interface_changes: [(); 0],
+    pub checks: [(); 0],
+    pub landings: [(); 0],
+    pub notes: [(); 0],
+    pub teammates: [(); 0],
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RecapSession {
+    pub session_id: String,
+    pub current: bool,
+    pub ended: bool,
+    pub editing: [(); 0],
+    pub recent: [(); 0],
+}
+
+pub(crate) fn decide_recap(state: &State, workspace_id: &str) -> Result<Decision, CoreError> {
+    crate::shared::validate_known_workspace(state, workspace_id)?;
+    let live = state.sessions.values().filter(|session| {
+        let id = &session.session_id;
+        let gone = state.activity.get(id).is_some_and(|a| a.ended)
+            || state.session_liveness.get(id).map(|l| l.status) == Some(LivenessStatus::Exited);
+        session.workspace_id == workspace_id && !gone
+    });
+    let sessions = live.map(|session| RecapSession {
+        session_id: session.session_id.clone(),
+        current: session.generation == state.generation,
+        ..RecapSession::default()
+    });
+    let recap = Recap {
+        workspace_id: workspace_id.into(),
+        root: state.workspaces[workspace_id].root.clone(),
+        sessions: sessions.collect(),
+        ..Recap::default()
+    };
+    let (events, outcome) = (Vec::new(), Outcome::Recap { recap });
+    Ok(Decision { events, outcome })
 }

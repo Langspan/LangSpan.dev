@@ -1,4 +1,4 @@
-use langspan::protocol::{CAPABILITIES, Request, Response, encode, read_frame};
+use langspan::protocol::{CAPABILITIES, Request, Response, encode, read_frame, read_request};
 use langspan_core::{Briefing, Command, Outcome};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -951,6 +951,22 @@ fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
         "0.70.0 does not declare {unknown:#?}: it refuses an answer with an unknown field in a \
          stored object; one that only answers carry belongs in NOT_DECLARED"
     );
+}
+
+const REFUSED_OF_0_70_0: &str = "between_steps count examples git_trouble observe_wake record_git_trouble \
+    record_usage report report_keys retire_example show_example today \
+    trails usage wake_answer wake_attach wake_disable wake_enable";
+
+/// `fixtures/requests/0.70.0.jsonl` holds a frame of each request a process
+/// of that release sends. One this build stops reading has to be named above.
+#[test]
+fn every_request_of_0_70_0_is_read_or_refused_on_purpose() {
+    let refused: BTreeSet<_> = include_str!("../fixtures/requests/0.70.0.jsonl")
+        .lines()
+        .filter(|frame| read_request(frame.as_bytes()).is_err())
+        .filter_map(|frame| frame.split(r#""op":""#).nth(1)?.split('"').next())
+        .collect();
+    assert_eq!(refused, REFUSED_OF_0_70_0.split(' ').collect());
 }
 
 /// Issue #283: two features each add a capability on a line of its own, in
