@@ -969,6 +969,17 @@ fn every_request_of_0_70_0_is_read_or_refused_on_purpose() {
     assert_eq!(refused, REFUSED_OF_0_70_0.split(' ').collect());
 }
 
+#[test]
+fn the_summary_of_a_coordinator_of_0_70_0_is_still_read() {
+    let answer: Response = read(
+        r#"{"version":10,"request_id":"summary-1","replayed":false,"generation":2,"lease_valid":null,"outcome":{"type":"state_summary","summary":{"active":2,"waiting":1,"needs_human":1,"total":4,"settled":3,"snoozed":1,"collisions_avoided_today":5,"shipped_today":2,"broken_builds_today":0}}}"#,
+    );
+    let Outcome::StateSummary { summary, .. } = answer.outcome else {
+        panic!("a summary");
+    };
+    assert_eq!((summary.total, summary.refusals_today), (4, 0));
+}
+
 /// Issue #283: two features each add a capability on a line of its own, in
 /// name order, and Git merges the two additions without a conflict.
 #[test]
