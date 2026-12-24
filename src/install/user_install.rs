@@ -102,8 +102,12 @@ impl McpServer {
         args
     }
 
-    /// The server `args` describe, if they are exactly what `args` writes.
+    /// The server `args` describe, if this or an earlier install wrote them.
     fn from_args(executable: PathBuf, args: &[String]) -> Option<(Self, bool)> {
+        let args = match args {
+            [rest @ .., option, on] if option == REMOVED_OPTION && on == "on" => rest,
+            _ => args,
+        };
         let (state_dir, args) = match args {
             [mcp, option, state_dir, rest @ ..] if mcp == "mcp" && option == "--state-dir" => {
                 (Some(PathBuf::from(state_dir)), rest)
@@ -723,6 +727,23 @@ fn status_line_naming(executable: &Path, state_dir: &Path, named: bool) -> Strin
         "{}{named} statusline{STATUS_LINE_MARKER}",
         quote(executable)
     )
+}
+
+const REMOVED_OPTION: &str = "--accept-push";
+
+pub(crate) fn mcp_has_removed_option(vendor: Vendor, mcp: &Path) -> bool {
+    vendor == Vendor::ClaudeCode
+        && super::read_mcp(vendor, mcp)
+            .ok()
+            .flatten()
+            .and_then(|config| config.get("mcpServers")?.get(SERVER_NAME).cloned())
+            .filter(|entry| parse_claude_entry(entry).is_some())
+            .is_some_and(|entry| {
+                entry
+                    .get("args")
+                    .and_then(Value::as_array)
+                    .is_some_and(|args| args.iter().any(|arg| arg == REMOVED_OPTION))
+            })
 }
 
 pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {

@@ -750,25 +750,6 @@ pub(crate) fn run_locking(
     run_fed(cwd, args, env, input, (deadline, limit), locks)
 }
 
-/// `/usr/bin/git` on a Mac only starts the Git of the chosen developer tools, which
-/// doubles the time of each call.
-fn behind_apples_git() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    let first = std::env::split_paths(&path)
-        .map(|dir| dir.join("git"))
-        .find(|git| git.is_file())?;
-    if first != Path::new("/usr/bin/git") || std::env::var_os("DEVELOPER_DIR").is_some() {
-        return None;
-    }
-    let tools = fs::read_link("/var/db/xcode_select_link").ok()?;
-    Some(tools.join("usr/bin/git")).filter(|git| git.is_file())
-}
-
-fn program() -> &'static Path {
-    static GIT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    GIT.get_or_init(|| behind_apples_git().unwrap_or_else(|| "git".into()))
-}
-
 fn run_fed(
     cwd: &Path,
     args: &[&str],
@@ -781,7 +762,7 @@ fn run_fed(
     if Instant::now() >= deadline {
         return Err(GitError::TimedOut);
     }
-    let mut command = Command::new(program());
+    let mut command = crate::process::git::command();
     command
         .args((locks == Locks::None).then_some("--no-optional-locks"))
         .arg("-C")

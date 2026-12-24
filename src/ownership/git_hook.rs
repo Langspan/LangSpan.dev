@@ -176,6 +176,7 @@ pub(crate) fn push_file(dir: &Path, until: Instant) -> PushFile {
 }
 
 /// Whether the hook file is, to the last byte, what LangSpan writes, with no work for Git LFS.
+/// macOS examines each new program file once, all in one queue: starting it took up to 12 s.
 pub(crate) fn is_only_ours(dir: &Path, until: Instant) -> bool {
     let Ok(Some((path, true))) = crate::git::hook_place(dir, PRE_PUSH, until) else {
         return false;
@@ -184,7 +185,6 @@ pub(crate) fn is_only_ours(dir: &Path, until: Instant) -> bool {
     !has_lfs && fs::read_to_string(&path).is_ok_and(|text| is_written_by_langspan(&text))
 }
 
-/// The two paths in it are taken from the text; all else is written again and compared.
 fn is_written_by_langspan(text: &str) -> bool {
     let between = |before: &str, after: &str| {
         let path = text.split_once(before)?.1.split_once(after)?.0;

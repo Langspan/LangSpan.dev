@@ -5,7 +5,7 @@ use crate::{
     own_folders::{World, said},
     support::{self, git},
 };
-use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
+use std::{fs, path::PathBuf};
 
 const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
 const TWO: &str = "0b0b0b0b-2222-4222-8222-000000000002";
@@ -141,9 +141,8 @@ fn a_key_program_that_would_ask_is_told_not_to() {
         program.clone(),
         "#!/bin/sh\necho \"$*\" >> \"$HOME/asked\"\necho 'no pinentry' >&2\nexit 2\n",
     );
-    // macOS examines a new program before its first start, and that can take long.
-    let first = world.command(&program, &world.base).output().unwrap();
-    assert_eq!(first.status.code(), Some(2));
+    let examined_by_macos = world.command(&program, &world.base).output().unwrap();
+    assert_eq!(examined_by_macos.status.code(), Some(2));
     fs::remove_file(world.base.join("asked")).unwrap();
     world.set(&[
         ("gpg.program", program.to_str().unwrap()),
@@ -163,7 +162,6 @@ fn a_piece_calls_the_lander_again_once_it_is_on_the_line() {
     let world = World::new();
     let program = world.base.join("gpg");
     let lines = world.base.join("state/line");
-    // It runs while the piece is put on the line, and does what a lander does that finds nothing.
     let text = format!(
         "#!/bin/sh\ncat >/dev/null\necho x >> \"$HOME/signed\"\nrm -f '{}'/*/waiting\nprintf '\\n[GNUPG:] SIG_CREATED D\\n' >&2\necho signature\n",
         lines.display()
@@ -658,8 +656,7 @@ fn a_persons_push_hook_runs_also_when_it_calls_langspans() {
         ran.display()
     );
     let file = hooks.join("pre-push");
-    fs::write(&file, hook).unwrap();
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(file, &hook);
     world.on();
     let agent = world.agent("0d0d0d0d-4444-4444-8444-000000000004");
     let folder = agent.sent_away();

@@ -119,18 +119,18 @@ pub(crate) fn is_one_place(root: &Path, remote: &str, deadline: Instant) -> bool
 
 /// Push `commit` to the remote's `onto` branch. Never forced: if the branch
 /// moved since `remote_tip`, the remote refuses. The owner's pre-push hooks
-/// run, as for any push of their code. A file with nothing but LangSpan's own is not started:
-/// macOS examines each new program file once, all in one queue, and that took up to 12 s.
+/// run, as for any push of their code; `no_hook_file` says that the file is LangSpan's own.
 pub(crate) fn push_candidate(
     root: &Path,
     remote: &str,
     onto: &str,
     commit: &str,
+    no_hook_file: bool,
     deadline: Instant,
 ) -> Result<Option<Refusal>, Error> {
     let destination = format!("refs/heads/{}", revision(onto)?);
     let target = format!("{commit}:{destination}");
-    let no_file = if crate::ownership::worktree::push_hook::is_only_ours(root, deadline) {
+    let no_file = if no_hook_file {
         ["-c", "core.hooksPath=/dev/null"].as_slice()
     } else {
         &[]
