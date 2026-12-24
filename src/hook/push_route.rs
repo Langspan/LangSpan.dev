@@ -149,6 +149,11 @@ fn for_a_person_too(reason: String) -> String {
 }
 
 fn judge(state_dir: &Path, root: &Path, (remote, url): (&str, &str), refs: &str) -> Option<String> {
+    if in_a_folder_for_temporary_files(root)
+        && in_a_folder_for_temporary_files(&root.join(url.strip_prefix("file://").unwrap_or(url)))
+    {
+        return None;
+    }
     let until = Instant::now() + LIMIT;
     let settings = settings(root, remote, until);
     if settings.as_ref().is_ok_and(|settings| settings.passes) {
@@ -185,6 +190,15 @@ fn judge(state_dir: &Path, root: &Path, (remote, url): (&str, &str), refs: &str)
         )),
         Err(why) => refused(&format!("LangSpan could not check where it goes: {why}")),
     })
+}
+
+fn in_a_folder_for_temporary_files(path: &Path) -> bool {
+    let Ok(path) = path.canonicalize() else {
+        return false;
+    };
+    [std::env::temp_dir(), "/tmp".into()]
+        .iter()
+        .any(|dir| dir.canonicalize().is_ok_and(|dir| path.starts_with(dir)))
 }
 
 /// The first reason in `updates`; one for the default branch comes first.

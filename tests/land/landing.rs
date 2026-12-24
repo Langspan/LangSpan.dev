@@ -1328,7 +1328,7 @@ fn a_target_that_moves_during_the_push_is_landed_only_on_a_new_passing_check() {
         let other = w.teammate(file);
         let marker = w.base.join(format!("moved-{file}"));
         w.pre_push(&format!(
-            "if [ ! -e {m} ]; then touch {m}; env -i PATH=\"$PATH\" HOME=\"$HOME\" git -C {o} push --quiet origin HEAD:main; fi",
+            "if [ ! -e {m} ]; then touch {m}; env -i PATH=\"$PATH\" HOME=\"$HOME\" GIT_CONFIG_GLOBAL=/dev/null git -C {o} push --quiet origin HEAD:main; fi",
             m = marker.display(),
             o = other.display()
         ));

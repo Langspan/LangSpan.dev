@@ -973,6 +973,7 @@ an agent started, such as an editor: push from a terminal instead.
 | From your own terminal | Goes out. |
 | To another branch, adding commits | Goes out. |
 | To a URL no remote has, or with no `REMOTE/HEAD` | Goes out, unless it updates a `main` or `master` the remote already has. Record another default branch with `git remote set-head origin --auto`. |
+| From a repository in a temporary folder to a remote in one, as a project's own tests make them | Goes out. Temporary folders are the system's (`TMPDIR`) and `/tmp`. |
 | With `git config langspan.defaultBranchPush direct` set in the repository | Nothing is refused; agents push the default branch directly. |
 
 A merge made on the server (`gh pr merge`) never reaches the hook. Use the
