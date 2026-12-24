@@ -497,6 +497,8 @@ pub(super) struct Command {
     pub(super) substituted: Vec<String>,
     /// The text its standard input is given: a heredoc or a here-string.
     pub(super) input: Option<String>,
+    pub(super) writes: Vec<Word>,
+    pub(super) ends_a_subshell: bool,
 }
 
 pub(super) struct Lexer {
@@ -601,9 +603,16 @@ impl Lexer {
                     self.at += 1;
                     end_word(&mut segments, &mut word);
                 }
+                '(' if word.is_none() && self.arithmetic().is_some() => {
+                    self.at = self.arithmetic().unwrap_or(self.at);
+                }
                 '\n' | ';' | '&' | '|' | '(' | ')' => {
                     self.at += 1;
                     end_word(&mut segments, &mut word);
+                    let mut said = segments.iter_mut().rev();
+                    if let Some(last) = said.find(|one| !one.words.is_empty()) {
+                        last.ends_a_subshell |= c == ')';
+                    }
                     if c == '\n' {
                         let bodies = self.skip_heredoc_bodies()?;
                         for (reader, body) in readers.drain(..).zip(bodies) {
@@ -638,8 +647,16 @@ impl Lexer {
                         word = None;
                     }
                     end_word(&mut segments, &mut word);
+                    let words = segments.iter().flat_map(|command| &command.words);
+                    let compares = words.fold(false, |inside, word| match &*word.text {
+                        "[[" => true,
+                        "]]" => false,
+                        _ => inside,
+                    });
                     self.at += 1;
+                    let mut copies = false;
                     while matches!(self.peek(0), Some('>' | '&' | '|' | '<')) {
+                        copies |= self.peek(0) == Some('&');
                         self.at += 1;
                     }
                     while matches!(self.peek(0), Some(' ' | '\t')) {
@@ -655,6 +672,16 @@ impl Lexer {
                     }) {
                         self.word_part(&mut target)?;
                     }
+                    let nowhere = target.as_ref().is_none_or(|to| {
+                        let digits = |c: char| c.is_ascii_digit() || c == '-';
+                        to.text == "/dev/null" || copies && to.text.trim_matches(digits).is_empty()
+                    });
+                    if c == '>'
+                        && !(nowhere || compares)
+                        && let Some(command) = segments.last_mut()
+                    {
+                        command.writes.extend(target.clone());
+                    }
                     if here_string && let Some(command) = segments.last_mut() {
                         command.input = target.and_then(|text| text.literal().map(str::to_owned));
                     }
@@ -669,8 +696,18 @@ impl Lexer {
                 command.substituted.push(text);
             }
         }
-        segments.retain(|command| !command.words.is_empty() || !command.substituted.is_empty());
+        segments.retain(|command| {
+            !(command.words.is_empty()
+                && command.substituted.is_empty()
+                && command.writes.is_empty())
+        });
         Ok(segments)
+    }
+
+    fn arithmetic(&self) -> Option<usize> {
+        let rest = self.chars.get(self.at..)?;
+        let end = rest.windows(2).position(|two| two == [')', ')']);
+        rest.starts_with(&['(', '(']).then_some(self.at + end? + 2)
     }
 
     /// Read one piece of a word (a character, a quoted string, an escape or

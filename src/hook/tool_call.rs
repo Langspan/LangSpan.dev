@@ -40,18 +40,36 @@ fn coordination_deadline(phase: Phase, deadline: Instant) -> Instant {
     }
 }
 
-pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Reply {
+fn not_here(
+    operation: &Operation,
+    config: &Config,
+    ids: &Identities,
+    deadline: Instant,
+) -> Option<Reply> {
     if !valid_host_id(&operation.host_session) || !valid_host_id(&operation.tool_use_id) {
-        return Reply::none("unsupported", "missing or unusable native tool identity");
+        return Some(Reply::none(
+            "unsupported",
+            "missing or unusable native tool identity",
+        ));
     }
     if Instant::now() >= deadline {
-        return Reply::none("timeout", "hook deadline elapsed before coordination");
+        return Some(Reply::none(
+            "timeout",
+            "hook deadline elapsed before coordination",
+        ));
     }
+    super::own_folder::before(operation, config, ids, deadline)
+}
+
+pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Reply {
     let ids = identities_for(
         &operation.source,
         &operation.host_session,
         &operation.tool_use_id,
     );
+    if let Some(reply) = not_here(&operation, config, &ids, deadline) {
+        return reply;
+    }
     let identity = langspan_core::ToolIdentity {
         operation_id: ids.operation_id.clone(),
         source: operation.source,

@@ -6,6 +6,10 @@ pub(crate) mod push_hook {
     };
 }
 pub(crate) use super::head_files::unchanged as unchanged_since;
+#[cfg(unix)]
+pub(crate) use super::own_folder::{
+    Own, Touch, folder_for, freshen, settle as settle_folder, touched,
+};
 pub(crate) use super::shell_credit::{Candidate, reformat_authors};
 use super::{liveness::live_in, uncommitted};
 pub(crate) use crate::ownership::formatter::notice as formatter_notice;

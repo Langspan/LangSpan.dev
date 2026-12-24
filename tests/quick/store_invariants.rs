@@ -2102,6 +2102,7 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
             .map(|i| format!("s{i}-{}", "\x01".repeat(509)))
             .collect(),
         skip_worktree: 1,
+        ..ScanCoverage::default()
     };
     let raw_coverage_len = serde_json::to_string(&Event::ScanCoverageObserved {
         workspace_id: "w1".into(),

@@ -1,5 +1,6 @@
-use super::pytext::{Failure, get, json, read, read_path, show, words};
-use super::{BEGIN, ROADMAP_DOC, regions, replace};
+use super::{BEGIN, ROADMAP_DOC, get, json, list, read, regions, replace};
+use crate::py::{read_text, words};
+use crate::value::{show, truthy};
 use regex::Regex;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -20,24 +21,21 @@ static PROBLEM: LazyLock<Regex> = LazyLock::new(|| {
 static SENTENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(.+?[.!?])(?:\s|$)").expect("pattern"));
 
-fn number(issue: &Value) -> Result<i64, Failure> {
+fn number(issue: &Value) -> Result<i64, String> {
     let number = get(issue, "number")?;
-    number.as_i64().ok_or_else(|| {
-        Failure::new(
-            "TypeError",
-            format!("issue number {} is not an integer", show(number)),
-        )
-    })
+    number
+        .as_i64()
+        .ok_or_else(|| format!("issue number {} is not an integer", show(number)))
 }
 
 fn summary(
     issue: &Value,
     indexed: &HashMap<i64, String>,
     warnings: &mut Vec<String>,
-) -> Result<String, Failure> {
+) -> Result<String, String> {
     let body = issue
         .get("body")
-        .filter(|body| super::pytext::truthy(Some(body)))
+        .filter(|body| truthy(body))
         .map(show)
         .unwrap_or_default();
     if let Some(found) = INDEX.captures(&body) {
@@ -48,9 +46,9 @@ fn summary(
         return Ok(known.clone());
     }
     let Some(found) = PROBLEM.captures(&body) else {
-        return Err(Failure::unusable(format!(
+        return Err(format!(
             "issue #{n} has neither an **Index.** nor a **Problem.** paragraph"
-        )));
+        ));
     };
     let problem = words(&found[1]).join(" ");
     warnings.push(format!(
@@ -64,8 +62,8 @@ fn summary(
 
 type Order = (u8, String, i64);
 
-pub fn run(root: &Path, issues: &Path, date: &str) -> Result<(String, Vec<String>), Failure> {
-    let issues = json(&read_path(issues)?)?;
+pub fn run(root: &Path, issues: &Path, date: &str) -> Result<(String, Vec<String>), String> {
+    let issues = json(&read_text(issues)?)?;
     let page = read(root, ROADMAP_DOC)?;
     let (_, inside, _) = regions(&page, ROADMAP_DOC)?;
     let mut indexed = HashMap::new();
@@ -80,9 +78,9 @@ pub fn run(root: &Path, issues: &Path, date: &str) -> Result<(String, Vec<String
     let mut warnings = Vec::new();
     let issues = issues
         .as_array()
-        .ok_or_else(|| Failure::new("TypeError", "the issue list is not a list"))?;
+        .ok_or_else(|| "the issue list is not a list".to_owned())?;
     for issue in issues {
-        let labels = super::pytext::list(issue, "labels")?;
+        let labels = list(issue, "labels")?;
         let mut area = Vec::new();
         for label in labels {
             if let Some(found) = AREA.captures(&show(get(label, "name")?)) {
@@ -90,10 +88,10 @@ pub fn run(root: &Path, issues: &Path, date: &str) -> Result<(String, Vec<String
             }
         }
         let [area] = <[(String, String); 1]>::try_from(area).map_err(|_| {
-            Failure::unusable(format!(
+            format!(
                 "issue #{} needs exactly one `area: X Name` label",
                 issue.get("number").map(show).unwrap_or_default()
-            ))
+            )
         })?;
         let title = show(get(issue, "title")?);
         let order = match ITEM_ID.captures(&title) {

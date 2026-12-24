@@ -145,8 +145,9 @@ impl Sim {
                 })
                 .unwrap();
             self.scan_pending = false;
-            let rest = rest_after(took, 50, Duration::from_millis(self.scan_every));
-            self.next_scan = self.scan_began + u64::try_from(rest.as_millis()).unwrap();
+            let turn = rest_after(took, 49, Duration::from_millis(self.scan_every));
+            let rest = turn.max((took * 4).min(Duration::from_secs(30)));
+            self.next_scan = now + u64::try_from(rest.as_millis()).unwrap();
         }
         let due = self.owner.next_liveness;
         let flow = self.owner.step(&self.clock, job);

@@ -4,7 +4,6 @@
 //! receipts, and published only after commit. Receipts retain original outcomes;
 //! replay validity is calculated from the current recovered state.
 
-use crate::time::clock::UnixMs;
 use faults::{FaultPoint, Faults, StoreEnv};
 fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> bool {
     decision.events.is_empty()
@@ -19,6 +18,7 @@ fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> b
         }
 }
 
+use crate::time::clock::UnixMs;
 use langspan_core::{
     ClockAnchor, Command, Event, Outcome, Route, State, apply, decide, expiry_events, shrink_status,
 };
@@ -54,6 +54,7 @@ pub const HISTORY_BUDGET_BYTES: usize = 28 * 1024;
 
 #[macro_use]
 mod sql;
+mod baseline;
 pub mod chain;
 mod collisions;
 mod event_reader;
@@ -76,10 +77,11 @@ mod sim_tests;
 #[cfg(test)]
 pub(crate) mod work;
 
+pub(crate) use baseline::{Previous, VerifiedBaseline};
 pub(crate) use event_reader::{Committed, EventReader};
 pub use paging::event_fits_page;
 use paging::workspace_page;
-pub(crate) use scan::{VerifiedBaseline, bound_scan_coverage};
+pub(crate) use scan::bound_scan_coverage;
 use sql::{FORGOTTEN_INDEX, GENERATION_MARKER_INDEX, HISTORY_INDEX, MOVES_INDEX, RETRACTED_INDEX};
 
 /// The SQLite schema marker this build writes.
@@ -358,6 +360,9 @@ pub struct Store {
     /// When each workspace was last found as its stored scan has it: its scan
     /// summary, newer than the stored one only in its time.
     rescans: std::collections::HashMap<String, String>,
+    scans: std::collections::HashMap<String, baseline::Previous>,
+    /// The files no scan got to since a switch of the checkout they are in.
+    behind: std::collections::HashMap<String, std::collections::BTreeSet<String>>,
     /// The daily compaction, while it is applied.
     deleting: Option<retention::Deleting>,
     /// The digest the next event chains from, or the rows still to chain
@@ -387,6 +392,11 @@ fn shown_event(mut event: Event, stored: String) -> StoreResult<(Event, String)>
 /// Error text when an event's shown JSON exceeds the event-page budget (S11).
 const EVENT_TOO_LARGE_MESSAGE: &str =
     "the resulting event exceeds the event-page transport budget; send a smaller request";
+
+/// The files of a large scan are in rows named after the workspace, a slash
+/// and a number: no workspace has a slash in its name.
+const FORGET_PARTS: &str = "DELETE FROM git_snapshots
+     WHERE workspace_id > ?1 || '/' AND workspace_id < ?1 || '0'";
 
 /// Returned by `Store::commit_with_snapshot` when any event's shown JSON
 /// exceeds `paging::event_fits_page` (S11).
@@ -496,6 +506,8 @@ impl Store {
             #[cfg(unix)]
             compaction_gate: configured_gate(path, "LANGSPAN_TEST_COMPACT_GATE", "compacting"),
             rescans: Default::default(),
+            scans: Default::default(),
+            behind: Default::default(),
             deleting: None,
             head,
         };
@@ -766,7 +778,7 @@ impl Store {
         &mut self,
         events: &[Event],
         receipt: Option<(&str, &Command, &Outcome)>,
-        snapshot: Option<(&str, &str, &str)>,
+        snapshot: Option<(&str, &baseline::Rows, &str)>,
     ) -> StoreResult<()> {
         self.commit_receipted(events, receipt, None, snapshot)
     }
@@ -776,7 +788,7 @@ impl Store {
         events: &[Event],
         receipt: Option<(&str, &Command, &Outcome)>,
         settlement: Option<replay::Settlement<'_>>,
-        snapshot: Option<(&str, &str, &str)>,
+        snapshot: Option<(&str, &baseline::Rows, &str)>,
     ) -> StoreResult<()> {
         let encoded = encode_events_for_commit(events)?;
         let mut next_state = Arc::clone(&self.state);
@@ -805,10 +817,13 @@ impl Store {
             | Event::WorkspaceRemoved { workspace_id } = event
             {
                 self.rescans.remove(workspace_id.as_str());
+                self.scans.remove(workspace_id.as_str());
+                self.behind.remove(workspace_id.as_str());
                 transaction.execute(
                     "DELETE FROM git_snapshots WHERE workspace_id = ?1",
                     [workspace_id],
                 )?;
+                transaction.execute(FORGET_PARTS, [workspace_id])?;
             }
         }
         if let Some((request_id, command, outcome)) = receipt {
@@ -839,13 +854,19 @@ impl Store {
                 ],
             )?;
         }
-        if let Some((workspace_id, snapshot_json, summary_json)) = snapshot {
+        if let Some((workspace_id, rows, summary_json)) = snapshot {
             self.rescans.remove(workspace_id);
-            transaction.execute(
+            if rows.afresh {
+                transaction.execute(FORGET_PARTS, [workspace_id])?;
+            }
+            let mut write = transaction.prepare_cached(
                 "INSERT INTO git_snapshots(workspace_id,snapshot_json,summary_json) VALUES (?1,?2,?3)
                  ON CONFLICT(workspace_id) DO UPDATE SET snapshot_json=excluded.snapshot_json,summary_json=excluded.summary_json",
-                params![workspace_id, snapshot_json, summary_json],
             )?;
+            write.execute(params![workspace_id, rows.row, summary_json])?;
+            for (part, files) in &rows.parts {
+                write.execute(params![format!("{workspace_id}/{part}"), files, ""])?;
+            }
         }
         transaction.commit()?;
         self.state = next_state;

@@ -41,8 +41,8 @@ use crate::regions::line_keys::line_keys;
 pub mod git_hook {
     pub use crate::ownership::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
     pub(crate) use crate::ownership::git_hook::{
-        git_is_installed, remove_push_entry, remove_push_files, runs_configured_hooks,
-        set_push_entry, settings_files,
+        HookChange, follow_file, git_is_installed, remove_push_entry, remove_push_files,
+        runs_configured_hooks, set_push_entry, settings_files,
     };
 }
 pub use super::check_mine::check_mine;

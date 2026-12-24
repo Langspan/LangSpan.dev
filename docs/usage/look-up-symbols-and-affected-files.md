@@ -65,7 +65,7 @@ code is affected.
 | File size parsed | files over 1 MiB are not parsed |
 | Syntax errors | can leave partial results |
 | Other languages | outside the index |
-| Observer's file limit | 4,096 files; a larger repository may not produce the complete scan needed for indexing |
+| First map | any number of files; a large repository is read over several scans, and answers say how many files are still unread |
 
 ### Find the files the index could not read
 
