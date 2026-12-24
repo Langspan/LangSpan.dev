@@ -40,7 +40,6 @@ pub const CAPABILITIES: &[&str] = &[
     "rename_holds",
     "sender_source",
     "sender_terminal",
-    "session_limits",
     "session_resume",
     "standing_decisions",
     "state_summary",

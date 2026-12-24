@@ -87,10 +87,6 @@ pub struct PeerWork {
     /// (issue #624), so its line can name it alone. Changes only; absent: untold.
     #[serde(default, skip_serializing_if = "is_false")]
     pub place_told: bool,
-    /// This peer's last reply ended on a usage or rate limit (issue #93) and
-    /// it has not prompted since. Its intent stays set; nothing is held.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limited: Option<crate::sessions::Limited>,
 }
 
 /// A peer that belongs to the same host conversation as the asking session.
@@ -470,14 +466,7 @@ fn peer_key(peer: &PeerWork) -> u64 {
         &peer.session_id,
         &peer.workspace_root,
         branch.unwrap_or(""),
-        // Equal to the old key for a peer that is not limited.
-        &format!(
-            "{}{}",
-            if peer.ended { "ended" } else { "" },
-            peer.limited
-                .as_ref()
-                .map_or(String::new(), |limited| format!("limited{}", limited.at_ms))
-        ),
+        if peer.ended { "ended" } else { "" },
         if peer.liveness == Some(LivenessStatus::Unknown) {
             "unknown"
         } else {

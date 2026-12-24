@@ -199,7 +199,6 @@ fn peer(id: &str, path: &str) -> PeerWork {
         relation: None,
         looking: Vec::new(),
         place_told: false,
-        limited: None,
     }
 }
 

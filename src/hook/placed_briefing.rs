@@ -26,7 +26,6 @@ pub(super) fn peer(id: &str, paths: &[String]) -> PeerWork {
         relation: None,
         looking: Vec::new(),
         place_told: false,
-        limited: None,
     }
 }
 
@@ -227,21 +226,4 @@ fn peer_lines_left_out_for_a_check_result_are_not_placed() {
         unplaced_keys(&delivered, Some(&placed)),
         unplaced_keys(&delivered, None)
     );
-}
-
-#[test]
-fn a_limited_peer_is_named_with_its_limit_and_its_task() {
-    let mut limited = peer("bob", &[]);
-    limited.limited = Some(langspan_core::Limited {
-        kind: langspan_core::LimitKind::UsageLimit,
-        resets_at_ms: Some(19 * 3_600_000),
-        at_ms: (14 * 60 + 10) * 60_000,
-    });
-    limited.intent = Some("Rename upload fields".into());
-    let (text, _) = render_briefing_placed(&briefing(vec![limited]), BRIEFING_LIMIT, None);
-    assert!(
-        text.contains("stopped on a usage limit at 14:10 UTC, resets 19:00 UTC"),
-        "{text}"
-    );
-    assert!(text.contains("Rename upload fields"), "{text}");
 }

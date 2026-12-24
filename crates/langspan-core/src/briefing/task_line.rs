@@ -85,7 +85,6 @@ mod tests {
             relation: None,
             looking: Vec::new(),
             place_told: false,
-            limited: None,
         };
         assert_eq!(task_key(&peer), Some(peer_task_key("bob", "Fix parser")));
         assert_eq!(

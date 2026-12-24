@@ -155,7 +155,6 @@ impl Work<'_> {
             relation,
             looking: self.looking,
             place_told: false,
-            limited: self.activity.and_then(|activity| activity.limited.clone()),
         }
     }
 }
