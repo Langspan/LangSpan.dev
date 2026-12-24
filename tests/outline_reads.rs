@@ -14,7 +14,6 @@ use support::{HookRun, World, git};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -164,69 +163,6 @@ fn a_large_definition_past_many_small_ones_is_in_the_outline() {
         )),
         "{reason}"
     );
-}
-
-/// Review comment 4714078108, through the real daemon: once a session was
-/// given an outline, a client of protocol version 9, 8 or 7 still reads
-/// status, state records and events, which carry neither `outlined` nor the
-/// `read_outlined` event; a version 10 client's carry both.
-#[test]
-fn a_version_7_client_reads_status_and_events_after_an_outline() {
-    use langspan::protocol::{
-        PROTOCOL_VERSION, PROTOCOL_VERSION_7, PROTOCOL_VERSION_8, PROTOCOL_VERSION_9, Request,
-    };
-    use langspan_core::Command;
-    use std::io::{BufRead, BufReader};
-    let world = World::new();
-    assert!(
-        world
-            .pre_read(ALICE, world.whole(), true)
-            .decision()
-            .is_some()
-    );
-    let socket = world.state_dir().join("daemon.sock");
-    let ask = |version: u16, id: &str, command: Command| -> String {
-        let request = Request::new(format!("{id}-{version}"), command).with_version(version);
-        let mut stream = std::os::unix::net::UnixStream::connect(&socket).unwrap();
-        stream.set_read_timeout(Some(WAIT)).unwrap();
-        stream
-            .write_all(&langspan::protocol::encode(&request).unwrap())
-            .unwrap();
-        let mut line = String::new();
-        BufReader::new(stream).read_line(&mut line).unwrap();
-        let reply: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(reply["version"], version, "{line}");
-        assert_ne!(reply["outcome"]["type"], "error", "{line}");
-        line
-    };
-    for version in [
-        PROTOCOL_VERSION_7,
-        PROTOCOL_VERSION_8,
-        PROTOCOL_VERSION_9,
-        PROTOCOL_VERSION,
-    ] {
-        let status = ask(version, "status", Command::Status);
-        let records = ask(
-            version,
-            "records",
-            Command::StatusRecords {
-                after: None,
-                page_bytes: None,
-            },
-        );
-        let events = ask(
-            version,
-            "events",
-            Command::Events {
-                after: 0,
-                limit: 1000,
-            },
-        );
-        let current = version == PROTOCOL_VERSION;
-        assert_eq!(status.contains("\"outlined\""), current, "{status}");
-        assert_eq!(records.contains("\"outlined\""), current, "{records}");
-        assert_eq!(events.contains("\"read_outlined\""), current, "{events}");
-    }
 }
 
 #[test]

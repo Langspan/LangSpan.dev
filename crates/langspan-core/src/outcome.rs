@@ -18,7 +18,7 @@ use crate::{
     Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck,
     WrittenLines, is_false, is_zero, is_zero_u64,
 };
-use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember, WakeWorkspace};
+use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
 use crate::Collision;
 use crate::CollisionList;
@@ -234,12 +234,6 @@ pub enum Outcome {
     /// The bounded roster after a swarm command, including observed panes for stop.
     Swarm {
         swarm: Box<Swarm>,
-    },
-    /// Wake in the workspace after `wake enable`, `wake disable` or a step
-    /// the wake worker reported (ADR 0049).
-    Wake {
-        workspace_id: String,
-        wake: Box<WakeWorkspace>,
     },
     Briefing {
         briefing: Briefing,

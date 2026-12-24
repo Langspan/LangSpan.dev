@@ -760,6 +760,9 @@ configuration, so `src/shell/kept_index.rs` keeps a copy of the index in
   makes Git look again. A later change then always has another change time.
   The times are those Git compared, so nothing can slip in between. Without a
   copy this hook's answer stands, and the next hook makes one.
+  When the copy was begun is told by the earlier of two clocks, this machine's
+  and that of the state directory, which can be on a network drive. An index
+  of a version other than 2 to 4, or one split in two files, is not kept.
 - The cache relies on directory times, so it is used only on APFS, HFS+, ext4,
   XFS, Btrfs and tmpfs. Elsewhere, with `GIT_DIR` or `GIT_INDEX_FILE` set, or
   when anything about the copy fails, Git is asked as before.

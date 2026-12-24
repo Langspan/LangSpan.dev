@@ -70,8 +70,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "check --mine -- true",
     "check status w",
     "check auto w",
-    "wake enable w --host claude-code --request-id r1",
-    "wake disable w --request-id r1",
     "check flaky w",
     "integrate check w --onto main --name n b -- true",
     "land w --onto main --name n b",

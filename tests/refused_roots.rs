@@ -8,7 +8,7 @@
 mod support;
 use support::{coordinator, git, hook_call};
 
-use langspan::protocol::{PROTOCOL_VERSION, Request};
+use langspan::protocol::Request;
 use langspan_core::{Command, Dashboard, Outcome};
 use serde_json::json;
 use std::{
@@ -64,22 +64,12 @@ fn scanned(state_dir: &Path, workspace_id: &str) {
     }
 }
 
-fn dashboard(state_dir: &Path, request: Request) -> (Dashboard, String) {
-    let response = langspan::ipc::client::call(state_dir, &request).unwrap();
-    let wire = String::from_utf8(
-        langspan::protocol::encode_with(
-            langspan::protocol::Capabilities::negotiate(
-                request.version,
-                request.capabilities.as_deref(),
-            ),
-            request.capabilities.as_deref(),
-            &response,
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    match response.outcome {
-        Outcome::Dashboard { dashboard } => (dashboard, wire),
+fn dashboard(state_dir: &Path, request: Request) -> Dashboard {
+    match langspan::ipc::client::call(state_dir, &request)
+        .unwrap()
+        .outcome
+    {
+        Outcome::Dashboard { dashboard } => dashboard,
         other => panic!("{other:?}"),
     }
 }
@@ -109,7 +99,7 @@ fn hooks_turned_away_are_shown_and_count_once_the_workspace_is_moved() {
     let stderr = read_file(&state_dir, &new, "toolu_1");
     assert!(stderr.contains("workspace_conflict"), "{stderr}");
     let read = || Request::new("read", Command::Dashboard);
-    let (view, _) = dashboard(&state_dir, read());
+    let view = dashboard(&state_dir, read());
     assert_eq!(view.active_agents, 0, "the session was never registered");
     let rows: Vec<_> = view
         .refused_roots
@@ -125,9 +115,6 @@ fn hooks_turned_away_are_shown_and_count_once_the_workspace_is_moved() {
         .collect();
     assert_eq!(rows, [("shared", new.as_path(), old.as_path(), 1)]);
 
-    let (_, wire) = dashboard(&state_dir, read().with_version(PROTOCOL_VERSION));
-    assert!(!wire.contains("refused_roots"), "{wire}");
-
     let moved = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["--state-dir"])
@@ -140,7 +127,7 @@ fn hooks_turned_away_are_shown_and_count_once_the_workspace_is_moved() {
     assert!(moved.status.success(), "{moved:?}");
     let stderr = read_file(&state_dir, &new, "toolu_2");
     assert!(!stderr.contains("workspace_conflict"), "{stderr}");
-    let (view, _) = dashboard(&state_dir, read());
+    let view = dashboard(&state_dir, read());
     assert_eq!(view.active_agents, 1, "{:?}", view.agents);
     assert!(view.refused_roots.is_empty(), "{:?}", view.refused_roots);
 }
@@ -173,7 +160,7 @@ fn a_new_worktree_of_the_same_repository_takes_over_a_gone_root() {
 
     let stderr = read_file(&state_dir, &new, "toolu_2");
     assert!(!stderr.contains("workspace_conflict"), "{stderr}");
-    let (view, _) = dashboard(&state_dir, Request::new("read", Command::Dashboard));
+    let view = dashboard(&state_dir, Request::new("read", Command::Dashboard));
     assert!(view.refused_roots.is_empty(), "{:?}", view.refused_roots);
     let (state, _) = langspan::ipc::client::status_from(&state_dir, &["workspaces"]).unwrap();
     assert_eq!(

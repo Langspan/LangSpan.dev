@@ -277,9 +277,6 @@ impl Session<'_> {
         pre_tool_context: bool,
     ) -> Reply {
         let mut routed = None;
-        if let Some(reply) = call.and_then(super::push_route::woken) {
-            return reply;
-        }
         if let Some(call) = call {
             match super::push_route::route(self.config, call, self.deadline) {
                 super::push_route::Routed::Denied(reply) => return reply,

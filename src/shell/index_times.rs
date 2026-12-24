@@ -3,6 +3,8 @@
 
 const STAT: usize = 36;
 const CACHE: &[u8] = b"UNTR";
+/// The rest is in another file. Git writes this part first.
+const SPLIT: &[u8] = b"link";
 
 /// Whether a later change to anything noted would show. Git compares change
 /// times by the second, so one in the second already noted would not, once
@@ -19,6 +21,7 @@ pub(super) fn settled(index: &[u8], hash: usize, started: u32) -> Option<bool> {
     let mut rest = Bytes(index);
     (rest.take(4)? == b"DIRC").then_some(())?;
     let version = rest.number()?;
+    (2..=4).contains(&version).then_some(())?;
     for _ in 0..rest.number()? {
         let mut entry = Bytes(rest.take(40)?);
         all &= noted(&mut entry)?;
@@ -38,6 +41,9 @@ pub(super) fn settled(index: &[u8], hash: usize, started: u32) -> Option<bool> {
         let kind = rest.take(4)?;
         let size = usize::try_from(rest.number()?).ok()?;
         let mut body = Bytes(rest.take(size)?);
+        if kind == SPLIT {
+            return None;
+        }
         if kind != CACHE {
             continue;
         }

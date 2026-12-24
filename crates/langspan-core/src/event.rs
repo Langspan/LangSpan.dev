@@ -532,42 +532,6 @@ pub enum Event {
         wait_source: Option<String>,
         at: crate::Stamp,
     },
-    /// The owner turned wake on, or changed it, for the workspace (ADR 0049).
-    WakeEnabled {
-        workspace_id: String,
-        setting: WakeSetting,
-    },
-    WakeDisabled {
-        workspace_id: String,
-    },
-    /// The coordinator started the host for an owner message nobody took.
-    WakeStarted {
-        workspace_id: String,
-        run: WakeRun,
-    },
-    /// The session the woken host started named its wake.
-    WakeBound {
-        workspace_id: String,
-        wake_id: String,
-        session_id: String,
-    },
-    /// The woken session's final reply, which the wake's handoff carries.
-    WakeAnswered {
-        workspace_id: String,
-        wake_id: String,
-        text: String,
-    },
-    /// A started wake ended: it exited, was stopped at its limit, or was
-    /// open when the coordinator stopped.
-    WakeFinished {
-        workspace_id: String,
-        ended: WakeEnded,
-    },
-    /// A wake could not start, or started and no session named it.
-    WakeFailed {
-        workspace_id: String,
-        ended: WakeEnded,
-    },
     /// An automatic check's result, to be delivered once to each of
     /// `session_ids`. Follows the `CheckRecorded` of the same record.
     CheckReported {
@@ -788,6 +752,37 @@ pub enum Event {
     ExampleRetired {
         workspace_id: String,
         example_id: String,
+    },
+    /// Wake is removed: this event and the next six are read from an earlier
+    /// build's log and change nothing.
+    WakeEnabled {
+        workspace_id: String,
+        setting: WakeSetting,
+    },
+    WakeDisabled {
+        workspace_id: String,
+    },
+    WakeStarted {
+        workspace_id: String,
+        run: WakeRun,
+    },
+    WakeBound {
+        workspace_id: String,
+        wake_id: String,
+        session_id: String,
+    },
+    WakeAnswered {
+        workspace_id: String,
+        wake_id: String,
+        text: String,
+    },
+    WakeFinished {
+        workspace_id: String,
+        ended: WakeEnded,
+    },
+    WakeFailed {
+        workspace_id: String,
+        ended: WakeEnded,
     },
     /// An event of a type this build cannot read, kept as its type name
     /// (issue #413, ADR 0015). Only a client reading a page of events makes

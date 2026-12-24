@@ -22,7 +22,6 @@ mod symbol_message;
 mod typed_mentions;
 #[cfg(unix)]
 mod upkeep;
-mod wake_worker;
 mod wcp;
 mod websocket;
 mod workspace_reader;
@@ -51,7 +50,7 @@ mod unix {
     use super::workspace_reader::{Completed, Inputs, Reader};
     use crate::{checks::auto_check, fs::local, person::notify};
     use crate::{
-        protocol::{self, PROTOCOL_VERSION, Request, Response, reads_event},
+        protocol::{self, PROTOCOL_VERSION, Request, Response},
         store::{Execution, Store},
     };
     use langspan_core::{Command, ErrorCode, Outcome, Route, State};
@@ -598,8 +597,6 @@ mod unix {
                     )
                 })?;
         }
-        let wakes =
-            super::wake_worker::start(sender.clone(), directory.clone(), check_runs.clone())?;
         let (notice_sender, notice_receiver) = mpsc::sync_channel::<notify::Notice>(notify::QUEUE);
         {
             let directory = directory.clone();
@@ -645,7 +642,6 @@ mod unix {
             scan_sender,
             scan_results,
             index_sender,
-            wakes,
             notice_sender,
             asked_to_stop,
             anchor,
@@ -831,8 +827,7 @@ mod unix {
     /// Why a request of another protocol version is refused.
     pub(super) fn unsupported_version() -> String {
         format!(
-            "expected protocol version {} to {PROTOCOL_VERSION}; restart the daemon after upgrading LangSpan",
-            protocol::OLDEST_PROTOCOL_VERSION
+            "expected protocol version {PROTOCOL_VERSION}; restart the daemon after upgrading LangSpan"
         )
     }
 
@@ -1068,21 +1063,11 @@ mod unix {
         }
         response(id, execution)
     }
-    /// An event page read again for its client: the types it cannot read must not fill it
-    /// (issue #259), nor the links it is sent with `chained_events` overflow the frame.
-    fn events_for_client(
-        store: &Store,
-        state_dir: &Path,
-        granted: protocol::Capabilities,
-        command: &Command,
-        outcome: &mut Outcome,
-    ) {
-        if granted == protocol::Capabilities::OWN || !matches!(outcome, Outcome::Events { .. }) {
-            return;
-        }
-        if let Command::Events { after, limit } = command {
-            let chained = granted.has("chained_events");
-            let page = store.event_page(*after, *limit, |e| reads_event(granted, e), chained);
+    /// An event page read again so that the links it is sent with
+    /// `chained_events` fit the frame.
+    fn chained_events(store: &Store, state_dir: &Path, command: &Command, outcome: &mut Outcome) {
+        if let (Command::Events { after, limit }, Outcome::Events { .. }) = (command, &outcome) {
+            let page = store.chained_events(*after, *limit);
             *outcome = page.unwrap_or_else(|e| Outcome::Error {
                 code: ErrorCode::StorageError.into(),
                 message: store_failed(state_dir, e),
@@ -1163,12 +1148,10 @@ mod unix {
         inputs: Inputs,
     ) -> Response {
         let version = request.version;
-        let granted = protocol::Capabilities::negotiate(version, request.capabilities.as_deref());
+        let granted = protocol::Capabilities::negotiate(request.capabilities.as_deref());
         let request_id = request.request_id;
         let command = request.command;
-        if let Err((code, message)) =
-            super::request_validation::validate(version, granted, &request_id, &command)
-        {
+        if let Err((code, message)) = super::request_validation::validate(version, &request_id) {
             return relayed(request_id, store.state().generation(), code, message);
         }
         if let Command::AutoCheckEnable {
@@ -1314,20 +1297,9 @@ mod unix {
                 {
                     super::repository::record(store, observation, now_ms());
                 }
-                // A record given in parts is cut from its JSON in the
-                // client's shape, which the reply's own reshaping cannot
-                // reach (review comment 4712860167).
-                if !granted.reads_every_field()
-                    && let Command::StatusRecords { after, page_bytes } = &command
-                    && matches!(execution.outcome, Outcome::StatusRecords { .. })
-                {
-                    execution.outcome =
-                        store.status_page(after.as_deref(), *page_bytes, |record| {
-                            protocol::encode_record_with(granted, record)
-                                .map_err(|error| error.to_string())
-                        });
+                if granted.has("chained_events") {
+                    chained_events(store, state_dir, &command, &mut execution.outcome);
                 }
-                events_for_client(store, state_dir, granted, &command, &mut execution.outcome);
                 if let Outcome::Dashboard { dashboard } = &mut execution.outcome {
                     complete_dashboard(dashboard, store.state(), graph);
                 }
@@ -1377,8 +1349,6 @@ mod unix {
     #[cfg(all(test, unix))]
     mod doctor_work_tests;
     #[cfg(test)]
-    mod event_paging_tests;
-    #[cfg(test)]
     mod frame_tests;
     #[cfg(all(test, unix))]
     mod liveness_tests;
@@ -1411,7 +1381,7 @@ mod unix {
 }
 
 pub use connection::with_owner_confirmation;
-pub use request_id::{coordinator_wire_id, internal_request_id, wake_step_request_id};
+pub use request_id::{coordinator_wire_id, internal_request_id};
 pub use unix::run;
 
 #[cfg(all(test, unix))]

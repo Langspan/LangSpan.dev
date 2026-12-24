@@ -118,9 +118,10 @@ mod unix {
         } else if copy == Copy::Find {
             return None;
         } else {
-            let making = Making::new(&folder, &checkout, &source)?;
+            let clock = UNIX_EPOCH + Duration::from_millis(crate::shell::now_ms());
+            let making = Making::new(&folder, &checkout, &source, clock)?;
             let printed = ask(&making.index(), &APART, Locks::Optional)?;
-            making.publish(&kept, hash_length(&printed).unwrap_or(0));
+            making.publish(&kept, hash_length(&printed));
             prune(&folder, &checkout, &kept);
             printed
         };
@@ -198,17 +199,22 @@ mod unix {
     }
 
     impl Making {
-        pub(super) fn new(folder: &Path, checkout: &str, source: &Source) -> Option<Self> {
+        pub(super) fn new(
+            folder: &Path,
+            checkout: &str,
+            source: &Source,
+            clock: SystemTime,
+        ) -> Option<Self> {
             private_directory(folder).ok()?;
             let number = MADE.fetch_add(1, Ordering::Relaxed);
             let name = format!("{checkout}.{}-{number}.new", std::process::id());
             let directory = folder.join(name);
             let _ = fs::remove_dir_all(&directory);
             new_private_directory(&directory).ok()?;
-            let started = fs::symlink_metadata(&directory).ok()?.modified().ok()?;
+            let stamped = fs::symlink_metadata(&directory).ok()?.modified().ok()?;
             let mut making = Self {
                 directory,
-                started,
+                started: stamped.min(clock),
                 copied: 0,
             };
             fs::copy(&source.index, making.index()).ok()?;
@@ -217,7 +223,7 @@ mod unix {
             source.unmoved().then_some(making)
         }
 
-        fn index(&self) -> PathBuf {
+        pub(super) fn index(&self) -> PathBuf {
             self.directory.join("index")
         }
 
@@ -231,7 +237,7 @@ mod unix {
 
         /// Git replaces an index it writes. One it left as it was copied must
         /// not get a later date: that would hide what changed before it.
-        pub(super) fn publish(&self, kept: &Path, hash: usize) {
+        pub(super) fn publish(&self, kept: &Path, hash: Option<usize>) {
             let written =
                 fs::symlink_metadata(self.index()).is_ok_and(|now| now.ino() != self.copied);
             if written && self.settled(hash) == Some(true) && self.date(self.started).is_some() {
@@ -239,10 +245,10 @@ mod unix {
             }
         }
 
-        fn settled(&self, hash: usize) -> Option<bool> {
+        fn settled(&self, hash: Option<usize>) -> Option<bool> {
             let started = self.started.duration_since(UNIX_EPOCH).ok()?.as_secs();
             let index = fs::read(self.index()).ok()?;
-            settled(&index, hash, u32::try_from(started).ok()?)
+            settled(&index, hash?, u32::try_from(started).ok()?)
         }
     }
 

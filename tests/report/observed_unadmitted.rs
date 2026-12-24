@@ -1,5 +1,4 @@
 use super::*;
-use langspan::protocol::{Capabilities, PROTOCOL_VERSION, Response, encode_with};
 use langspan_core::{LeaseRelation, SHELL_TOOL, ToolResult};
 
 fn world_with_observed_edit() -> World {
@@ -60,40 +59,28 @@ fn status_names_the_observed_edit() {
 }
 
 #[test]
-fn status_activity_reaches_only_clients_that_name_the_capability() {
+fn status_activity_counts_edits_observed_without_admission() {
     let w = world_with_observed_edit();
-    let all = Capabilities::ALL.names();
-    let older: Vec<_> = all
-        .iter()
-        .filter(|n| *n != "observed_unadmitted")
-        .cloned()
-        .collect();
     let session = format!("claude-code.{CLAUDE}");
-    for (names, expected) in [(all, Some(1)), (older, None)] {
-        for command in [
-            Command::Status,
-            Command::StatusRecords {
-                after: None,
-                page_bytes: None,
-            },
-        ] {
-            let mut request = Request::new("read", command);
-            request.capabilities = Some(names.clone());
-            let response = langspan::ipc::client::call(&w.state(), &request).unwrap();
-            let value = serde_json::to_value(response.outcome).unwrap();
-            let activity = if let Some(records) = value["records"].as_array() {
-                &records
-                    .iter()
-                    .find(|r| r["activity"]["session_id"] == session)
-                    .unwrap()["activity"]
-            } else {
-                &value["state"]["activity"][&session]
-            };
-            assert_eq!(
-                activity.get("edits_observed_unadmitted"),
-                expected.map(|n| json!(n)).as_ref()
-            );
-        }
+    for command in [
+        Command::Status,
+        Command::StatusRecords {
+            after: None,
+            page_bytes: None,
+        },
+    ] {
+        let request = Request::new("read", command);
+        let response = langspan::ipc::client::call(&w.state(), &request).unwrap();
+        let value = serde_json::to_value(response.outcome).unwrap();
+        let activity = if let Some(records) = value["records"].as_array() {
+            &records
+                .iter()
+                .find(|r| r["activity"]["session_id"] == session)
+                .unwrap()["activity"]
+        } else {
+            &value["state"]["activity"][&session]
+        };
+        assert_eq!(activity["edits_observed_unadmitted"], 1);
     }
 }
 
@@ -204,26 +191,4 @@ fn failed_edits_are_excluded_and_multi_path_edits_count_once() {
             0,
         );
     }
-}
-
-#[test]
-fn capability_controls_report_counts_in_both_rows() {
-    let with = include_bytes!("../../fixtures/capabilities/observed_unadmitted/with.json");
-    let without = include_bytes!("../../fixtures/capabilities/observed_unadmitted/without.json");
-    let response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    let others: Vec<_> = all
-        .iter()
-        .filter(|n| *n != "observed_unadmitted")
-        .cloned()
-        .collect();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        encode_with(granted, Some(&others), &response).unwrap(),
-        without
-    );
 }

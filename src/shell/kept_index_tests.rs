@@ -4,6 +4,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
+    sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -68,6 +69,13 @@ impl Checkout {
             1 << 20,
         )
         .unwrap()
+    }
+
+    fn answer_of_the_copy(&self) -> Option<Vec<u8>> {
+        let (state, root) = (self.0.join("state"), self.root());
+        let places = (&*state, &*root, &*root.join(".git"));
+        let deadline = Instant::now() + Duration::from_secs(30);
+        super::unix::status(super::Copy::Find, places, &STATUS, deadline, 1 << 20)
     }
 
     fn plain(&self) -> Vec<u8> {
@@ -256,9 +264,10 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    #[test]
-    fn a_kept_index_answers_as_the_users_own(steps in prop::collection::vec(step(), 1..20)) {
+    fn any_steps_are_answered_as_from_the_users_own(steps in prop::collection::vec(step(), 1..20)) {
         let checkout = Checkout::new("steps");
+        checkout.settle();
+        next_second();
         prop_assert_eq!(checkout.asked(), checkout.plain());
         for (at, step) in steps.iter().enumerate() {
             if at % 3 != 0 {
@@ -266,12 +275,24 @@ proptest! {
                 checkout.asked();
             }
             take(&checkout, step);
-            let (asked, plain) = (checkout.asked(), checkout.plain());
+            let copied = checkout.answer_of_the_copy();
+            FROM_COPIES.fetch_add(usize::from(copied.is_some()), Ordering::Relaxed);
+            let asked = copied.unwrap_or_else(|| checkout.asked());
+            let plain = checkout.plain();
             prop_assert_eq!(listed(&asked), listed(&plain),
                 "after {:?}", step
             );
         }
     }
+}
+
+static FROM_COPIES: AtomicUsize = AtomicUsize::new(0);
+
+#[test]
+fn a_kept_index_answers_as_the_users_own() {
+    any_steps_are_answered_as_from_the_users_own();
+    let from_copies = FROM_COPIES.load(Ordering::Relaxed);
+    assert!(from_copies >= 24, "{from_copies} answers from a copy");
 }
 
 #[test]
@@ -404,9 +425,65 @@ fn a_copy_git_did_not_write_is_not_kept() {
     let index = checkout.root().join(".git/index");
     let found = fs::symlink_metadata(&index).unwrap();
     let source = super::unix::Source { index, found };
-    let making = super::unix::Making::new(&folder, "c", &source).unwrap();
-    making.publish(&folder.join("kept"), 20);
+    let making = super::unix::Making::new(&folder, "c", &source, SystemTime::now()).unwrap();
+    making.publish(&folder.join("kept"), Some(20));
     assert!(!folder.join("kept").exists());
+}
+
+#[test]
+fn a_copy_is_judged_by_the_earlier_of_two_clocks() {
+    for (behind, expected) in [(true, false), (false, true)] {
+        let checkout = Checkout::new("clocks");
+        checkout.settle();
+        next_second();
+        let half = Duration::from_secs(1800);
+        let clock = if behind {
+            SystemTime::now() - half
+        } else {
+            SystemTime::now() + half
+        };
+        let folder = checkout.0.join("state/git-index");
+        let index = checkout.root().join(".git/index");
+        let found = fs::symlink_metadata(&index).unwrap();
+        let source = super::unix::Source { index, found };
+        let making = super::unix::Making::new(&folder, "c", &source, clock).unwrap();
+        let cached = ["-c", "core.untrackedCache=true"];
+        let show = ["-c", "status.showUntrackedFiles=all", "status"];
+        let asked = Command::new("git")
+            .args(cached.iter().chain(&show))
+            .current_dir(checkout.root())
+            .env("GIT_INDEX_FILE", making.index())
+            .output()
+            .unwrap();
+        assert!(asked.status.success(), "{asked:?}");
+        assert!(has_the_cache(&making.index()));
+        making.publish(&folder.join("kept"), Some(20));
+        assert_eq!(folder.join("kept").exists(), expected, "behind: {behind}");
+    }
+}
+
+#[test]
+fn an_index_of_an_unknown_version_or_in_two_parts_is_not_judged() {
+    use super::super::index_times::settled;
+    let checkout = Checkout::new("unknown");
+    let own = checkout.root().join(".git/index");
+    checkout.git(&["config", "core.untrackedCache", "true"]);
+    checkout.git(&["config", "status.showUntrackedFiles", "all"]);
+    checkout.git(&["status"]);
+    let index = fs::read(&own).unwrap();
+    assert_eq!(settled(&index, 20, u32::MAX), Some(true));
+    for version in [0, 1, 5, u32::MAX] {
+        let mut other = index.clone();
+        other[4..8].copy_from_slice(&version.to_be_bytes());
+        assert_eq!(settled(&other, 20, u32::MAX), None, "version {version}");
+    }
+    checkout.git(&["update-index", "--split-index"]);
+    checkout.git(&["status"]);
+    let split = fs::read(&own).unwrap();
+    for part in [b"link", b"UNTR"] {
+        assert!(split.windows(4).any(|word| word == part));
+    }
+    assert_eq!(settled(&split, 20, u32::MAX), None, "split");
 }
 
 const CHILD: &str = "LS_KEPT_INDEX_TEST_CHILD";

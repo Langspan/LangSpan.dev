@@ -1,7 +1,7 @@
 //! Reports read off the state owner on a dedicated connection (issue #581).
 
 use super::unix::{Job, error, store_failed, unsupported_version};
-use crate::protocol::{self, PROTOCOL_VERSION, Response};
+use crate::protocol::{PROTOCOL_VERSION, Response};
 use crate::store::{ReportReader, Store};
 use langspan_core::{Command, ErrorCode, Outcome, validate_request_id};
 use std::{path::Path, sync::mpsc};
@@ -47,7 +47,7 @@ pub(super) fn forward_report(store: &Store, reports: &mpsc::SyncSender<ReportJob
     let refuse =
         |code: ErrorCode, message: String| error(request_id.clone(), generation, code, message);
     let wall_ms = store.anchored_now_ms();
-    let refused = if !protocol::answers(job.request.version) {
+    let refused = if job.request.version != PROTOCOL_VERSION {
         Some(refuse(ErrorCode::UnsupportedVersion, unsupported_version()))
     } else if let Err(e) = validate_request_id(&request_id) {
         Some(refuse(ErrorCode::InvalidRequestId, e.message))

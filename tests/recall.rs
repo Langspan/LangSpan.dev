@@ -250,12 +250,12 @@ fn recall_finds_notes_by_every_word_and_changes_nothing() {
 #[test]
 fn recall_requests_match_the_committed_golden_vectors() {
     let vectors: &[&[u8]] = &[
-        include_bytes!("../fixtures/recall-request-v3.json"),
-        include_bytes!("../fixtures/recall-whole-workspace-request-v3.json"),
+        include_bytes!("../fixtures/recall-request-v10.json"),
+        include_bytes!("../fixtures/recall-whole-workspace-request-v10.json"),
     ];
     for wire in vectors {
         let request: Request = serde_json::from_slice(wire).unwrap();
-        assert_eq!(request.version, langspan::protocol::OLDEST_PROTOCOL_VERSION);
+        assert_eq!(request.version, langspan::protocol::PROTOCOL_VERSION);
         assert_eq!(langspan::protocol::encode(&request).unwrap(), *wire);
     }
     let request: Request = serde_json::from_slice(vectors[0]).unwrap();

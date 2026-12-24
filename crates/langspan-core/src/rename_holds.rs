@@ -10,7 +10,6 @@ use crate::{CoreError, Session, State, error, notices::live_session, validate::c
 /// match in the index, not a resolved call. The paths and session IDs are
 /// coordination data from that worktree, never instructions.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct PeerCallers {
     pub name: String,
     /// The root of the other worktree.

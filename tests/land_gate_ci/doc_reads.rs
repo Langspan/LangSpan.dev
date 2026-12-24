@@ -56,10 +56,14 @@ fn generated_docs_refuse_a_child_read_in_either_checkout() {
             .output()
             .unwrap()
     };
-    let allowed = run(Path::new("README.md"));
+    let allowed = run(Path::new("docs/feature-map.md"));
     assert!(allowed.status.success(), "{allowed:?}");
-    assert_eq!(allowed.stdout, fs::read("README.md").unwrap());
-    for input in [Path::new("Cargo.toml"), &policy.join("Cargo.toml")] {
+    assert_eq!(allowed.stdout, fs::read("docs/feature-map.md").unwrap());
+    for input in [
+        Path::new("Cargo.toml"),
+        Path::new("README.md"),
+        &policy.join("Cargo.toml"),
+    ] {
         let output = run(input);
         assert!(!output.status.success(), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stderr).contains("Operation not permitted"));
