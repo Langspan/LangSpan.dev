@@ -138,8 +138,7 @@ flowchart LR
 with its next briefing, until the worktree commits it.*
 
 A session in another worktree of the same repository is told one line per
-symbol when a file it edited or read mentions the name, or imports a path
-ending in the name or in the file's module name. The line comes with the next
+symbol when a file it edited or read mentions the name. The line comes with the next
 briefing at session start, at a prompt, or after a completed tool call where
 the host takes context then:
 

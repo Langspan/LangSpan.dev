@@ -14,5 +14,5 @@
 {"name":"acknowledge-bob","now_ms":2800,"command":{"op":"acknowledge_interface","session_id":"codex.bob","notice_ids":["interface-changed"]}}
 {"name":"acknowledge-unknown-session","now_ms":2900,"command":{"op":"acknowledge_interface","session_id":"codex.nobody","notice_ids":["interface-changed"]}}
 {"name":"graph-references","now_ms":3010,"command":{"op":"graph_references","workspace_id":"app","name":"refresh","limit":5}}
-{"name":"graph-context","now_ms":3060,"command":{"op":"graph_context","workspace_id":"app","names":["refresh"],"limit":5}}
+{"name":"graph-context","now_ms":3060,"command":{"op":"graph_context","workspace_id":"app","names":["refresh"],"limit":5,"session_id":"claude-code.alice"}}
 {"name":"check-calls","now_ms":3110,"command":{"op":"check_calls","session_id":"claude-code.alice","calls":[{"path":"src/login.rs","line":7,"name":"refresh","args":1,"member":false}]}}

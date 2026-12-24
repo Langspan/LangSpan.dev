@@ -1,6 +1,5 @@
 //! Runs a process group to a deadline, draining both pipes concurrently.
 
-use super::group::ProcessGroup;
 use std::{
     io::{self, Read},
     process::{Child, Command, ExitStatus, Stdio},
@@ -347,115 +346,6 @@ fn execute(
         stop(child, &group).map_err(RunError::Wait)?;
     }
     result
-}
-
-pub(super) struct OwnedChild {
-    child: Child,
-    group: Option<ProcessGroup>,
-    _parent_watch: parent_watch::ParentWatch,
-}
-
-impl OwnedChild {
-    pub(super) fn start(
-        program: impl AsRef<std::ffi::OsStr>,
-        configure: impl FnOnce(&mut Command),
-    ) -> io::Result<Self> {
-        let mut command = Command::new(program);
-        configure(&mut command);
-        let (child, group, watch) = parent_watch::ParentWatch::spawn(&mut command)?;
-        Ok(Self {
-            child,
-            group: Some(group),
-            _parent_watch: watch,
-        })
-    }
-
-    pub(super) fn has_exited(&mut self) -> io::Result<bool> {
-        use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
-        let observe = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-        Ok(waitid(WaitId::Pid(Pid::from_child(&self.child)), observe)?.is_some())
-    }
-
-    pub(super) fn stop_and_reap(&mut self) -> io::Result<std::process::ExitStatus> {
-        self.cancel();
-        self.child.wait()
-    }
-
-    pub(super) fn cancel(&mut self) {
-        if let Some(group) = self.group.take() {
-            let _ = group.kill();
-            let _ = self.child.kill();
-        }
-    }
-}
-
-impl Drop for OwnedChild {
-    fn drop(&mut self) {
-        let _ = self.stop_and_reap();
-    }
-}
-
-mod parent_watch {
-    use crate::process::group::{ProcessGroup, spawn};
-    use rustix::process::Pid;
-    use std::{
-        io,
-        os::unix::process::CommandExt,
-        process::{Child, Command, Stdio},
-    };
-
-    pub(super) struct ParentWatch {
-        monitor: Child,
-        group_leader: Child,
-    }
-
-    impl ParentWatch {
-        pub(super) fn spawn(command: &mut Command) -> io::Result<(Child, ProcessGroup, Self)> {
-            let (until_monitor_exits, keep_group_alive) = io::pipe()?;
-            let (mut group_leader, group) = spawn(
-                Command::new("/bin/cat")
-                    .env_clear()
-                    .stdin(until_monitor_exits)
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null()),
-            )?;
-            let monitor = Command::new("/bin/sh")
-                .env_clear()
-                .args([
-                    "-c",
-                    "read -r end; kill -9 \"-$1\"",
-                    "langspan-parent-watch",
-                ])
-                .arg(group_leader.id().to_string())
-                .stdin(Stdio::piped())
-                .stdout(keep_group_alive)
-                .stderr(Stdio::null())
-                .process_group(0)
-                .spawn();
-            let monitor = match monitor {
-                Ok(monitor) => monitor,
-                Err(error) => {
-                    let _ = group_leader.wait();
-                    return Err(error);
-                }
-            };
-            let watch = Self {
-                monitor,
-                group_leader,
-            };
-            let child = command
-                .process_group(Pid::from_child(&watch.group_leader).as_raw_pid())
-                .spawn()?;
-            Ok((child, group, watch))
-        }
-    }
-
-    impl Drop for ParentWatch {
-        fn drop(&mut self) {
-            let _ = self.monitor.wait();
-            let _ = self.group_leader.wait();
-        }
-    }
 }
 
 #[cfg(test)]

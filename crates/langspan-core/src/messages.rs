@@ -21,6 +21,20 @@ pub struct Stamp {
     pub generation: u64,
 }
 
+/// How a message reached a session's context (roadmap E12).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Delivery {
+    /// A briefing a hook placed at session start or at a prompt.
+    Briefing,
+    /// A briefing a hook placed after a completed tool call, mid-turn.
+    MidTurn,
+    /// The session's own call to the MCP tool `langspan_brief`.
+    McpBrief,
+    /// `langspan ack` or its operation: marked seen without a briefing.
+    Ack,
+}
+
 /// Something a person or an agent asked LangSpan to remember about a
 /// repository. It outlives sessions and daemon restarts until forgotten.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -70,10 +84,10 @@ pub enum Recipient {
         paths: Vec<String>,
         at_ms: u64,
         generation: u64,
-        /// Set when the files are where the index found this name when the
-        /// message was sent: it is for sessions working on the name.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        symbol: Option<String>,
+        /// Read from an earlier build's log and not kept: the name the files
+        /// were found by.
+        #[serde(default, skip_serializing)]
+        symbol: Removed,
     },
 }
 
@@ -500,17 +514,24 @@ pub(crate) fn message_cost(message: &Message) -> usize {
     (192 + 4 * raw).min(MESSAGE_LINE_LIMIT + 4)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn decide_send_message(
+pub(crate) fn decide_send(
     state: &State,
-    workspace_id: &String,
-    (from, sender_source): (&Option<String>, &Option<String>),
-    to: &Option<String>,
-    text: &str,
-    (paths, to_paths, to_symbol): (&[String], &[String], &Option<ToSymbol>),
+    command: &Command,
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
+    let Command::SendMessage {
+        workspace_id,
+        from,
+        to,
+        text,
+        paths,
+        to_paths,
+        sender_source,
+    } = command
+    else {
+        return Err(error("invalid_request", "expected send_message"));
+    };
     validate_known_workspace(state, workspace_id)?;
     let owner = sender_source.as_deref() == Some(OWN_TERMINAL);
     if let Some(source) = sender_source
@@ -522,12 +543,10 @@ pub(crate) fn decide_send_message(
             "The sender source is shell_hook, given or mcp, or terminal without a session",
         ));
     }
-    if (!to_paths.is_empty() || to_symbol.is_some())
-        && (to.is_some() || (!to_paths.is_empty() && to_symbol.is_some()))
-    {
+    if !to_paths.is_empty() && to.is_some() {
         return Err(error(
             "invalid_message",
-            "A message to the sessions concerned with files or a name cannot also name one session or give both; send one or the other",
+            "A message to the sessions concerned with files cannot also name one session; send one or the other",
         ));
     }
     if let Some(from) = from
@@ -543,12 +562,8 @@ pub(crate) fn decide_send_message(
             paths: normalized_paths(to_paths)?,
             at_ms: now_ms,
             generation: state.generation,
-            symbol: None,
+            symbol: Removed,
         },
-        None if to_symbol.is_some() => to_symbol
-            .clone()
-            .unwrap_or_default()
-            .recipient(state, now_ms)?,
         Some(to) => {
             validate_id(to, "session ID")?;
             let to =
@@ -565,11 +580,7 @@ pub(crate) fn decide_send_message(
         }
         None => Recipient::Everyone {},
     };
-    if let Recipient::Paths {
-        paths,
-        symbol: None,
-        ..
-    } = &to
+    if let Recipient::Paths { paths, .. } = &to
         && paths.len() > BRIEF_PATHS
     {
         return Err(error(
@@ -617,12 +628,18 @@ pub(crate) fn decide_handoff(
 
 // The body clones the matched `String`s, as the arm did.
 #[allow(clippy::ptr_arg)]
-pub(crate) fn decide_ack_message(
+pub(crate) fn decide_ack(
     state: &State,
-    (session_id, message_id): (&String, &String),
-    via: Delivery,
+    command: &Command,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
+    let Command::AckMessage {
+        session_id,
+        message_id,
+    } = command
+    else {
+        return Err(error("invalid_request", "expected ack_message"));
+    };
     let session = known_session(state, session_id)?;
     validate_request_id(message_id)?;
     let owed = (state.messages.owed(session)).find(|message| &message.message_id == message_id);
@@ -632,7 +649,7 @@ pub(crate) fn decide_ack_message(
                 workspace_id: message.workspace_id.clone(),
                 message_id: message_id.clone(),
                 session_id: session_id.clone(),
-                via: Some(via),
+                via: Some(Delivery::Ack),
                 at_ms: Some(now_ms),
                 generation: Some(state.generation),
             })

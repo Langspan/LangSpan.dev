@@ -97,6 +97,10 @@ fn remaining(deadline: Instant) -> Duration {
 }
 
 pub fn run(command: &mut Command, limit: Duration) -> Result<Ran, String> {
+    run_with(command, Stdio::null(), limit)
+}
+
+pub fn run_with(command: &mut Command, stdin: Stdio, limit: Duration) -> Result<Ran, String> {
     let shown = format!("{:?}", command.get_program()).replace('"', "")
         + &command
             .get_args()
@@ -105,7 +109,7 @@ pub fn run(command: &mut Command, limit: Duration) -> Result<Ran, String> {
     let started = Instant::now();
     let deadline = started + limit;
     command
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0);

@@ -2,8 +2,7 @@
 
 **For:** developers who want many agents to work in one checkout of a
 repository without overwriting each other.
-**Covers:** what `langspan setup` changes, its options and output, and the
-demo that shows a refusal without an agent.
+**Covers:** what `langspan setup` changes, its options and output.
 **Before you start:** install `langspan` from a
 [release](install-a-release.md#install-a-release) or a
 [source build](build-from-source.md#build-from-source). Close Claude Code
@@ -111,52 +110,6 @@ Next, Claude Code: start a new session in your repository.
 
 To give each agent its own worktree instead, see
 [when to use worktrees](../adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead).
-
-## See a refusal without an agent
-
-To see LangSpan refuse an overlapping edit before you open an agent, run:
-
-```sh
-langspan demo
-```
-
-The demo needs no agent CLI or sign-in, and it takes no options. It makes a
-temporary directory with a home, a state directory and a small workspace of
-its own, and starts a coordinator there. It then sends that coordinator two
-example Claude Code sessions, `alice` and `bob`, through the same hook code
-an installed hook runs.
-
-```mermaid
-sequenceDiagram
-    participant A as alice
-    participant C as Demo coordinator
-    participant B as bob
-    A->>C: edits src/session.rs
-    C-->>A: admitted, holds the file
-    B->>C: edits the same function
-    C-->>B: refused, with the reason
-    A->>C: edit written
-    C-->>A: hold ends
-    B->>C: reads alice's change, edits again
-    C-->>B: admitted
-```
-
-*Figure 2. In `langspan demo`, `bob`'s overlapping edit is refused while
-`alice` holds the file, and admitted once `bob` has read her change.*
-
-| Step | What happens |
-| --- | --- |
-| 1 | `alice` edits `src/session.rs` and holds the file. |
-| 2 | `bob` edits the same function. The hook refuses the edit and prints the exact reason that `bob`'s agent would receive. |
-| 3 | `alice`'s edit is written, and the hold ends. |
-| 4 | `bob` reads the file with `alice`'s change and edits it again. The hook admits that edit. |
-
-The demo then stops its coordinator and removes the temporary directory. It
-doesn't connect to your coordinator, read your state directory or host
-settings, or touch your repositories: its coordinator gets the temporary home
-as `HOME`. Killing the demo also stops the coordinator and any
-helpers in its process group. After an interruption, remove the temporary
-directory named on the demo's second line if it still exists.
 
 ## Check that it worked
 

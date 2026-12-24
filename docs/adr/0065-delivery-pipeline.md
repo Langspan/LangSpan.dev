@@ -17,7 +17,7 @@ Where the text below says trunk, read the integration branch. The "Promotion cut
 
 ## Amendment: no merge queue, 22 December 2026
 
-The owner retired GitHub's merge queue. A pull request is squash-merged directly into `main` once its checks pass ([process](../development-process.md#integration)). This replaces the last point above and the merge queue described below. On 23 December 2026 the queue was removed from `.github/desired-settings.json`, with the ruleset proposal, the workflows' `merge_group` triggers and the gate code that read a merge group. Turning a queue on again needs those first, or its required checks never report.
+The owner retired GitHub's merge queue. A pull request is squash-merged directly into `main` once its checks pass ([process](../development-process.md#integration)). This replaces the last point above and the merge queue described below. On 23 December 2026 the queue was removed, with the ruleset proposal, the workflows' `merge_group` triggers and the gate code that read a merge group. Turning a queue on again needs those first, or its required checks never report.
 
 ## Amendment: promotion removed, 23 December 2026
 

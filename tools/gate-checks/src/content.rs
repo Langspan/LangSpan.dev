@@ -34,30 +34,30 @@ fn patterns() -> [(&'static str, &'static Regex); 6] {
         ),
         (
             "earlier repository name",
-            re!(r"(?i)langspan/[l]angspan(?:\.git)?(?:[^.a-z0-9_-]|$)"),
+            re!(r"(?i)langspan/[l]angspan(?:\.g[iİı]t)?(?:[^.a-z0-9_İı-]|$)"),
         ),
         ("externally hosted report link", re!(r"(?i)grok\.bot")),
         (
             "restricted-access wording",
             re!(
-                r"(?i)repository access is [r]equired|private (?:core )?[r]epositor|requires? (?:source|repository) access"
+                r"(?i)repos[iİı]tory access [iİı]s [r]equ[iİı]red|pr[iİı]vate (?:core )?[r]epos[iİı]tor|requ[iİı]res? (?:source|repos[iİı]tory) access"
             ),
         ),
         (
             "literal live-key-shaped string",
             re!(
-                r"(?:sk|rk)_live_[0-9A-Za-z]{8,}|xox[abposr]-[0-9A-Za-z-]{8,}|ghp_[0-9A-Za-z]{8,}|github_pat_[0-9A-Za-z_]{8,}|\bsk-[0-9A-Za-z_-]{8,}|\bnpm_[0-9A-Za-z]{16,}\b"
+                r"(?:sk|rk)_live_[0-9A-Za-z]{8,}|xox[abposr]-[0-9A-Za-z-]{8,}|ghp_[0-9A-Za-z]{8,}|github_pat_[0-9A-Za-z_]{8,}|(?-u:\b)sk-[0-9A-Za-z_-]{8,}|(?-u:\b)npm_[0-9A-Za-z]{16,}(?-u:\b)"
             ),
         ),
     ]
 }
 
 fn session_link() -> &'static Regex {
-    re!(r"(?i)claude\.ai/code/session_")
+    re!(r"(?i)claude\.a[iİı]/code/sess[iİı]on_")
 }
 
 fn trailer() -> &'static Regex {
-    re!(r"(?i)^claude-session:")
+    re!(r"(?i)^claude-sess[iİı]on:")
 }
 
 fn fixes(label: &str) -> Option<&'static str> {

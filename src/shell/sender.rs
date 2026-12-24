@@ -182,9 +182,7 @@ pub(crate) fn message(
         text,
         paths,
         to_paths: Vec::new(),
-        to_symbol: None,
         sender_source: sender.source.map(str::to_owned),
-        now: false,
     }
 }
 
@@ -549,7 +547,6 @@ fn takes_value(flag: &str) -> bool {
             | "--from"
             | "--session"
             | "--to"
-            | "--to-symbol"
             | "--remote"
             | "--workspace"
             | "--root"

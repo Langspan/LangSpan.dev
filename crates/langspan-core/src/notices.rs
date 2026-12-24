@@ -406,10 +406,8 @@ pub struct NameContext {
     pub mentioned_in: Vec<String>,
     /// True when more definitions or mentioning files exist than are listed.
     pub truncated: bool,
-    /// In a ranked answer, how many definitions the name has: those listed
-    /// and those left out (roadmap C2).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub definition_count: Option<u32>,
+    /// How many definitions the name has, listed or left out.
+    pub definition_count: u32,
 }
 
 /// A file moved

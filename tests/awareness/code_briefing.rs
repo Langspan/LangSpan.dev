@@ -238,7 +238,8 @@ fn the_daemon_refuses_an_unbounded_code_context_query_and_records_none() {
     let w = Fixture::new();
     let ask = |names: Value, limit: u32| {
         let request = json!({"version": 10, "request_id": "read", "command":
-            {"op": "graph_context", "workspace_id": "work", "names": names, "limit": limit}});
+            {"op": "graph_context", "workspace_id": "work", "names": names, "limit": limit,
+                "session_id": "claude-code.alice"}});
         let (_, text, _) = w.cli(&["request", &request.to_string(), "--json"]);
         serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone()
     };
@@ -568,7 +569,7 @@ fn each_definition_is_used_by_at_most_five_ranked_files_then_counted() {
     w.indexed();
 
     let outcome = w.request(json!({"op": "graph_context", "workspace_id": "work",
-        "names": ["upload"], "limit": 3, "rank": true, "session_id": "claude-code.alice"}));
+        "names": ["upload"], "limit": 3, "session_id": "claude-code.alice"}));
     let definition = &outcome["outcome"]["matches"][0]["definitions"][0];
     let dependents: Vec<&str> = definition["dependents"]
         .as_array()
@@ -614,48 +615,6 @@ fn a_prompt_is_told_when_supported_files_are_not_read() {
 }
 
 #[test]
-fn without_rank_the_code_context_answer_is_unchanged() {
-    let w = Fixture::with(&THREE_UPLOADS);
-    w.indexed();
-    w.claude_writes(
-        "alice",
-        "edit-c",
-        "c/upload.rs",
-        "pub fn upload(c: u32) -> u64 {\n    c as u64\n}\n",
-    );
-    w.indexed();
-    let outcome = w.request(json!({"op": "graph_context", "workspace_id": "work",
-        "names": ["upload"], "limit": 3}));
-    let matched = &outcome["outcome"]["matches"][0];
-    let keys: Vec<&String> = matched.as_object().unwrap().keys().collect();
-    assert_eq!(
-        keys,
-        ["name", "definitions", "mentioned_in", "truncated"],
-        "{outcome:#}"
-    );
-    let paths: Vec<&str> = matched["definitions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|definition| {
-            let fields = definition.as_object().unwrap();
-            for added in ["rank_reasons", "dependents", "dependent_count"] {
-                assert!(!fields.contains_key(added), "{definition:#}");
-            }
-            definition["path"].as_str().unwrap()
-        })
-        .collect();
-    assert_eq!(paths, ["a/upload.rs", "b/upload.rs", "c/upload.rs"]);
-    assert_eq!(matched["truncated"], true, "src/upload.rs is left out");
-    let refused = w.request(json!({"op": "graph_context", "workspace_id": "work",
-        "names": ["upload"], "limit": 3, "session_id": "claude-code.alice"}));
-    assert_eq!(
-        refused["outcome"]["code"], "invalid_graph_context",
-        "{refused:#}"
-    );
-}
-
-#[test]
 fn a_ranked_code_context_query_records_nothing() {
     let w = Fixture::with(&THREE_UPLOADS);
     w.indexed();
@@ -664,7 +623,7 @@ fn a_ranked_code_context_query_records_nothing() {
     let (_, before, _) = w.cli(&["events", "--limit", "1000", "--json"]);
     let generation = w.status()["generation"].clone();
     let ranked = json!({"op": "graph_context", "workspace_id": "work",
-        "names": ["upload", "zebra_marker_name"], "limit": 3, "rank": true,
+        "names": ["upload", "zebra_marker_name"], "limit": 3,
         "session_id": "claude-code.alice", "qualifiers": ["zebra_qualifier"]});
     for _ in 0..2 {
         let answer = w.request(ranked.clone());
@@ -744,7 +703,7 @@ fn the_sessions_own_definition_ranks_first_past_a_peers_file_of_many_same_name_d
     w.claude_writes("alice", "edit-z", "z/upload.rs", own);
     w.indexed();
     let outcome = w.request(json!({"op": "graph_context", "workspace_id": "work",
-        "names": ["upload"], "limit": 3, "rank": true, "session_id": "claude-code.alice"}));
+        "names": ["upload"], "limit": 3, "session_id": "claude-code.alice"}));
     let matched = &outcome["outcome"]["matches"][0];
     let paths: Vec<&str> = matched["definitions"]
         .as_array()
@@ -776,7 +735,7 @@ fn an_exported_definition_past_many_private_ones_in_the_sessions_own_file_ranks_
     w.claude_writes("alice", "edit-gen", "a/gen.rs", &own);
     w.indexed();
     let outcome = w.request(json!({"op": "graph_context", "workspace_id": "work",
-        "names": ["upload"], "limit": 1, "rank": true, "session_id": "claude-code.alice"}));
+        "names": ["upload"], "limit": 1, "session_id": "claude-code.alice"}));
     let first = &outcome["outcome"]["matches"][0]["definitions"][0];
     assert_eq!(first["path"], "a/gen.rs", "{outcome:#}");
     assert_eq!(first["line"], 301, "{outcome:#}");
@@ -812,21 +771,17 @@ fn a_code_context_with_long_dependent_paths_fits_one_frame_and_counts_the_rest()
     let w = Fixture::with(&extra);
     w.indexed();
     let names: Vec<String> = (0..12).map(|n| format!("name_{n}")).collect();
-    for rank in [true, false] {
-        let outcome = w.request(json!({"op": "graph_context", "workspace_id": "work",
-            "names": names, "limit": 3, "rank": rank}));
-        assert_eq!(outcome["outcome"]["type"], "graph_context", "{outcome:#}");
-        let matches = outcome["outcome"]["matches"].as_array().unwrap();
-        assert_eq!(matches.len(), 12, "every name kept: {outcome:#}");
-        for matched in matches {
-            let definitions = matched["definitions"].as_array().unwrap();
-            assert!(!definitions.is_empty(), "{matched:#}");
-            if rank {
-                assert_eq!(matched["definition_count"], 3, "{matched:#}");
-                for definition in definitions {
-                    assert_eq!(definition["dependent_count"], 5, "{definition:#}");
-                }
-            }
+    let outcome = w.request(json!({"op": "graph_context", "workspace_id": "work",
+        "names": names, "limit": 3, "session_id": "claude-code.alice"}));
+    assert_eq!(outcome["outcome"]["type"], "graph_context", "{outcome:#}");
+    let matches = outcome["outcome"]["matches"].as_array().unwrap();
+    assert_eq!(matches.len(), 12, "every name kept: {outcome:#}");
+    for matched in matches {
+        let definitions = matched["definitions"].as_array().unwrap();
+        assert!(!definitions.is_empty(), "{matched:#}");
+        assert_eq!(matched["definition_count"], 3, "{matched:#}");
+        for definition in definitions {
+            assert_eq!(definition["dependent_count"], 5, "{definition:#}");
         }
     }
     let run = w.prompt("claude-code", "alice", &names.join(" "), &[]);
@@ -919,7 +874,7 @@ fn with_an_incomplete_index_a_grep_adds_nothing_and_says_why() {
 }
 
 #[test]
-fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a_later_one() {
+fn a_message_to_files_reaches_the_sessions_on_them_including_a_later_one() {
     let w = Fixture::new();
     w.indexed();
     for session in ["alice", "bob", "carol"] {
@@ -936,8 +891,9 @@ fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a
         "message",
         "work",
         "upload now takes a Path",
-        "--to-symbol",
-        "upload",
+        "src/main.rs",
+        "src/upload.rs",
+        "--to-path",
         "--from",
         "claude-code.alice",
         "--request-id",
@@ -953,7 +909,9 @@ fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a
     let bob = w.batch("bob", "b2");
     let context = bob.context().expect("bob is told");
     assert!(
-        context.contains(r#"to sessions working on "upload": "upload now takes a Path""#),
+        context.contains(
+            r#"to sessions working on "src/main.rs", "src/upload.rs": "upload now takes a Path""#
+        ),
         "{context}"
     );
     assert!(
@@ -982,8 +940,8 @@ fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a
         "message",
         "work",
         "x",
-        "--to-symbol",
-        "upload",
+        "src/main.rs",
+        "--to-path",
         "--to",
         "claude-code.bob",
         "--request-id",

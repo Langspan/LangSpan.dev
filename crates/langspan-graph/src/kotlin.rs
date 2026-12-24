@@ -1,32 +1,19 @@
 //! Kotlin (`.kt`, `.kts`, roadmap D6): definitions, the export rule,
-//! signatures, imports, call sites and parameter counts.
+//! signatures, call sites and parameter counts.
 
 use crate::calls::{
     Arity, Call, child_of_kinds, enclosing_hidden, first_non_meta, last_named_child, make_call,
-    make_symbol, named_child_of_kinds, push_import, valid_name,
+    make_symbol, named_child_of_kinds, valid_name,
 };
 use crate::{FileGraph, SymbolKind, between, text};
 use tree_sitter::Node;
 
-/// Kotlin's imports and definitions. `None` when `node` is neither, so the
+/// Kotlin's definitions. `None` when `node` is none, so the
 /// caller looks at it as a reference; otherwise what `visit` returns.
 pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option<usize>> {
     let kind = node.kind();
-    match kind {
-        "import" => {
-            if let Some(path) = named_child_of_kinds(node, &["qualified_identifier"]) {
-                let mut written = text(path, source).to_owned();
-                if has_keyword(node, "*") {
-                    written.push_str(".*");
-                }
-                push_import(graph, &written, node);
-            }
-            return None;
-        }
-        "package_header" => {
-            return Some(named_child_of_kinds(node, &["qualified_identifier"]).map(|n| n.id()));
-        }
-        _ => {}
+    if kind == "package_header" {
+        return Some(named_child_of_kinds(node, &["qualified_identifier"]).map(|n| n.id()));
     }
     let parent = node.parent().map_or("", |p| p.kind());
     let top = parent == "source_file";
