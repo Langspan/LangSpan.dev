@@ -12,7 +12,7 @@ only on a fast laptop.
 ## Load
 
 From the [catalog](../../../docs/engineering/catalog.md): DES-001 to DES-020,
-UX-001 to UX-008, TUI-006 Authentic demonstrations and STO-001.
+UX-001 to UX-004, UX-006 to UX-008, TUI-006 Authentic demonstrations and STO-001.
 
 ## Protect first
 
