@@ -233,6 +233,8 @@ Usage: langspan --help
   graph symbol WORKSPACE NAME    Where a name is defined (Rust, Python, TypeScript, Go, Java, C#, C, Ruby, PHP, C++, Kotlin, Swift)
                                  [--detail]: with its body digest, calls, callers
                                  by name, notes on its file and last check;
+                                 [--rank [--session SESSION]]: the most related
+                                 first, each with the files that mention it;
                                  [--renamed]: under the newest name a recorded
                                  rename of NAME leads to
   graph references WORKSPACE NAME  Where a name is mentioned

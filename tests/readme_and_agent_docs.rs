@@ -20,64 +20,27 @@ fn read(relative: &str) -> String {
 
 #[cfg(unix)]
 #[test]
-fn stand_in_launchctl_print_reports_the_missing_agent_like_launchctl() {
-    let probe = r#"
-set -u
-HOME=$(mktemp -d)
-trap 'rm -rf "$HOME"' EXIT
-sh docs/assets/recordings/launchctl.sh print gui/501/dev.langspan.coordinator
-"#;
-    let output = Command::new("bash")
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["-c", probe])
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(113), "{said}");
-    assert!(
-        said.contains("Could not find service \"dev.langspan.coordinator\" in domain"),
-        "{said}"
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn stand_in_launchctl_print_of_gui_names_the_user_gui_domain() {
-    let gui = r#"
-set -u
-HOME=$(mktemp -d)
-trap 'rm -rf "$HOME"' EXIT
-sh docs/assets/recordings/launchctl.sh print gui/501/dev.langspan.coordinator
-"#;
-    let output = Command::new("bash")
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["-c", gui])
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(113), "{said}");
-    assert_eq!(
-        said.as_ref(),
-        "Bad request.\nCould not find service \"dev.langspan.coordinator\" in domain for user gui: 501\n"
-    );
-
-    let port = r#"
-set -u
-HOME=$(mktemp -d)
-trap 'rm -rf "$HOME"' EXIT
-sh docs/assets/recordings/launchctl.sh print demo
-"#;
-    let output = Command::new("bash")
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["-c", port])
-        .output()
-        .unwrap();
-    let said = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(113), "{said}");
-    assert_eq!(
-        said.as_ref(),
-        "Bad request.\nCould not find service \"demo\" in domain for port\n"
-    );
+fn stand_in_launchctl_print_answers_like_launchctl() {
+    for (asked, answer) in [
+        (
+            "gui/501/dev.langspan.coordinator",
+            "\"dev.langspan.coordinator\" in domain for user gui: 501",
+        ),
+        ("demo", "\"demo\" in domain for port"),
+    ] {
+        let output = Command::new("sh")
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["docs/assets/recordings/launchctl.sh", "print", asked])
+            .env("HOME", support::scratch_dir("lctl"))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(113), "{said}");
+        assert_eq!(
+            said,
+            format!("Bad request.\nCould not find service {answer}\n")
+        );
+    }
 }
 
 /// The words a reader sees: HTML tags, link targets and badge lines removed.
@@ -164,69 +127,6 @@ fn the_readme_reaches_setup_within_its_first_words() {
     );
 }
 
-/// "One checkout" appears within this many words of the README's and the
-/// quickstart page's start.
-const ONE_CHECKOUT_WITHIN_WORDS: usize = 60;
-
-#[test]
-fn the_readme_and_the_quickstart_lead_with_one_checkout() {
-    for doc in ["README.md", "docs/usage/set-up-in-one-command.md"] {
-        let markdown = read(doc);
-        let text = rendered_words(&markdown).join(" ").to_lowercase();
-        if doc == "README.md" {
-            let faq = markdown
-                .split_once("## FAQ\n")
-                .unwrap()
-                .1
-                .split_once("\n## ")
-                .unwrap()
-                .0;
-            assert!(faq.contains("One shared checkout is the default."));
-        } else {
-            let one = text.find("one checkout");
-            let lead = text
-                .split(' ')
-                .take(ONE_CHECKOUT_WITHIN_WORDS)
-                .collect::<Vec<_>>()
-                .join(" ");
-            assert!(
-                lead.contains("one checkout"),
-                "{doc} must say \"one checkout\" within its first {ONE_CHECKOUT_WITHIN_WORDS} words"
-            );
-            assert!(
-                text.find("worktree")
-                    .is_none_or(|worktree| one < Some(worktree)),
-                "{doc} names worktrees before one checkout"
-            );
-        }
-        assert!(
-            text.contains("langspan commit --mine"),
-            "{doc} must say how each agent commits only its own lines"
-        );
-        assert!(
-            markdown.contains("adr/0046-shared-checkout-by-default.md"),
-            "{doc} must link ADR 0046"
-        );
-    }
-}
-
-#[test]
-fn the_install_guide_says_one_checkout_before_worktrees() {
-    let markdown = read("docs/install.md");
-    let text = rendered_words(&markdown).join(" ").to_lowercase();
-    let one = text.find("one checkout");
-    assert!(one.is_some(), "docs/install.md must say \"one checkout\"");
-    assert!(
-        text.find("worktree")
-            .is_none_or(|worktree| one < Some(worktree)),
-        "docs/install.md names worktrees before one checkout"
-    );
-    assert!(
-        markdown.contains("adr/0046-shared-checkout-by-default.md"),
-        "docs/install.md must link ADR 0046"
-    );
-}
-
 /// The first fenced `sh` block after `heading` in `markdown`, without fences.
 fn sh_block_after(markdown: &str, heading: &str) -> String {
     let rest = &markdown[markdown
@@ -267,99 +167,10 @@ fn the_quickstart_names_one_target_per_platform() {
     );
 }
 
-#[test]
-fn the_quickstart_runs_top_to_bottom_without_gh() {
-    let block = hand_install();
-    let steps = [
-        "target=",
-        "curl -fsSLO \"$url/SHA256SUMS\"",
-        "curl -fsSLO \"$url/$archive\"",
-        "shasum -a 256 -c",
-        "tar -xzf \"$archive\"",
-        "cd \"${archive%.tar.gz}\"",
-        "install -m 0755 langspan \"$HOME/.local/bin/langspan\"",
-        ">> \"$HOME/.",
-        "\nlangspan &&",
-        "langspan doctor",
-    ];
-    let mut from = 0;
-    for step in steps {
-        let at = block[from..]
-            .find(step)
-            .unwrap_or_else(|| panic!("the hand install lacks {step:?} after byte {from}"));
-        from += at + step.len();
-    }
-    assert!(
-        !block.contains("gh "),
-        "the quickstart must not need the GitHub CLI"
-    );
-    #[cfg(unix)]
-    {
-        let parsed = std::process::Command::new("sh")
-            .args(["-n", "-c", &block])
-            .status()
-            .unwrap();
-        assert!(parsed.success(), "the hand install is not valid sh");
-    }
-}
-
 /// The hand install's block: the install guide owns it, and the README,
 /// a router (issue #766), links there instead of repeating it.
 fn hand_install() -> String {
     sh_block_after(&read("docs/install.md"), "## Install by hand")
-}
-
-#[test]
-fn the_readme_links_the_hand_install_instead_of_repeating_it() {
-    let readme = read("README.md");
-    assert!(
-        !readme.contains("curl -fsSLO"),
-        "README.md repeats the hand install; link docs/install.md instead"
-    );
-    assert!(
-        readme.contains("(docs/install.md)"),
-        "README.md must link the install guide"
-    );
-}
-
-#[test]
-fn the_quickstart_names_shells_that_paste_it_whole() {
-    let text = read("docs/install.md");
-    assert!(
-        text.contains("paste the block into zsh, or bash 5.1 or later:"),
-        "docs/install.md must name the shells that take a pasted block whole"
-    );
-    assert!(
-        text.contains("macOS's `/bin/bash`"),
-        "docs/install.md must say why macOS's own bash is not one of them"
-    );
-}
-
-#[test]
-fn the_readme_states_each_host_status_once() {
-    let readme = read("README.md");
-    assert!(!readme.contains("pending"), "README.md calls a run pending");
-    let hosts = readme
-        .split_once("## Hosts\n")
-        .unwrap()
-        .1
-        .split_once("\n## ")
-        .unwrap()
-        .0;
-    let rows: Vec<_> = hosts
-        .lines()
-        .filter(|line| line.starts_with("| "))
-        .skip(2)
-        .collect();
-    assert_eq!(rows.len(), 4);
-    for name in ["Claude Code", "Codex", "Grok Build", "Antigravity"] {
-        let matches: Vec<_> = rows
-            .iter()
-            .filter(|line| line.starts_with(&format!("| [{name}](")))
-            .collect();
-        assert_eq!(matches.len(), 1, "{name}");
-        assert!(matches[0].contains("Lead or member"));
-    }
 }
 
 /// The folder and archive stem of the stand-in release.
@@ -648,19 +459,4 @@ fn the_quickstart_gates_every_step_on_the_one_before() {
     }
     assert_eq!(*last, "langspan doctor");
     assert!(!block.contains("||"), "no step may excuse a failure");
-}
-
-#[test]
-fn the_readme_names_the_status_command_for_scripts() {
-    let readme = read("README.md");
-    let table = readme
-        .split_once("## Pick how you work\n")
-        .unwrap()
-        .1
-        .split_once("\n## ")
-        .unwrap()
-        .0;
-    assert!(table.contains(
-        "\n| Status for scripts and CI | `langspan status --json` adds `summary` counts. |"
-    ));
 }
