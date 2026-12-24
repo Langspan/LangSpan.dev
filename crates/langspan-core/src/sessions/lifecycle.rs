@@ -121,7 +121,7 @@ fn end_dead_session(
             "The session has recent activity, a live lease, or a process whose exit has not been verified",
         ));
     }
-    let mut decision = super::decide_session_end(state, id, &None, now_ms)?;
+    let mut decision = super::decide_session_end(state, id, now_ms)?;
     for event in &mut decision.events {
         if let Event::SessionEnded {
             ended_by: actor, ..

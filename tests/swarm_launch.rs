@@ -197,6 +197,7 @@ impl Fixture {
             swarm: None,
             home: Some(self.home()),
             look: false,
+            signed_in: Vec::new(),
         }
     }
 
@@ -268,7 +269,7 @@ if [ "$1" = "--version" ]; then
   echo '2.1.337 (Claude Code)'
   exit 0
 fi
-[ "$1" = auth ] && exit
+if [ "$1" = auth ]; then cat "{base}/auth" 2>/dev/null; exit; fi
 log="{base}/claude-$$.log"
 {{
   printf 'cwd=%s\n' "$(pwd -P)"

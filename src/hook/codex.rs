@@ -175,7 +175,6 @@ fn parse_event(
             pre_tool_context: true,
         },
         config,
-        None,
     ))
 }
 

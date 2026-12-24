@@ -230,22 +230,6 @@ fn case_strategy() -> impl Strategy<Value = Case> {
                     with_summary,
                 }
             ),
-        2 => (
-            1_usize..=16,
-            100_usize..=1_800,
-            0_usize..=24,
-            60_usize..=360,
-            text_kind(),
-        )
-            .prop_map(
-                |(sessions, intent_bytes, notes, note_bytes, kind)| Case::Recap {
-                    sessions,
-                    intent_bytes,
-                    notes,
-                    note_bytes,
-                    kind,
-                }
-            ),
         1 => (text_kind(), 20_usize..=24_000)
             .prop_map(|(kind, bytes)| Case::NonCuttableError { kind, bytes }),
         1 => (text_kind(), 1_usize..=40, 20_usize..=900).prop_map(

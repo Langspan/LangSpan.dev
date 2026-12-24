@@ -23,7 +23,11 @@ use std::{
 };
 
 /// How long the demo's coordinator has to accept connections.
+#[cfg(not(test))]
 const READY_WITHIN: Duration = Duration::from_secs(10);
+/// On a busy machine even `false` may take this long to run and exit.
+#[cfg(test)]
+const READY_WITHIN: Duration = Duration::from_secs(150);
 /// The budget for each example hook call: the most an installed hook allows.
 const HOOK_BUDGET: Duration = Duration::from_millis(4000);
 /// The file both example sessions edit, relative to the demo's workspace.

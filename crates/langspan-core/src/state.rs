@@ -436,8 +436,8 @@ pub struct SnapshotRecord {
     /// Each workspace's remembered renames (roadmap D7).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     renames: BTreeMap<String, Vec<Rename>>,
-    #[serde(default, skip_serializing)]
-    trails: Removed,
+    #[serde(default, skip_serializing, rename = "trails")]
+    _trails: Removed,
     /// Versioned keys (ADR 0043).
     #[serde(default, skip_serializing_if = "Units::is_empty")]
     units: Units,
@@ -464,7 +464,7 @@ impl SnapshotRecord {
             conflict_waits: state.conflict_waits.clone(),
             unsettled: state.unsettled.clone(),
             renames: state.renames.clone(),
-            trails: Removed,
+            _trails: Removed,
             units: state.units.clone(),
             _examples: BTreeMap::new(),
             _example_offers: BTreeMap::new(),

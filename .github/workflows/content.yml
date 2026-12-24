@@ -68,7 +68,6 @@ jobs:
             scripts/demo-two-developers.sh
             scripts/ci-changes.sh
             scripts/install-ci-tools.sh
-            .github/workflows/typescript-client.yml
             .github/workflows/macos-postmerge.yml
             scripts/ci-shard-results.sh
             .github/workflows/test-integrity.yml

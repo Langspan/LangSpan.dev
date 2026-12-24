@@ -21,9 +21,6 @@ macro_rules! pred {
     (marker) => {
         event_type!("IN ('booted', 'clock_anchored')")
     };
-    (grant) => {
-        event_type!("= 'lease_granted'")
-    };
     (history) => {
         event_type!(
             "IN ('interface_changed', 'session_prompted', 'remembered', 'forgotten', 'message_sent')"
@@ -55,22 +52,6 @@ pub(super) const ANCHORS: &str = concat!(
     "SELECT event_json FROM events WHERE ",
     pred!(marker),
     " ORDER BY seq"
-);
-
-pub(super) const GRANT_INDEX: &str = concat!(
-    "CREATE INDEX IF NOT EXISTS events_grant_session ON events(",
-    json_field!("$.lease.session_id"),
-    ", seq) WHERE ",
-    pred!(grant)
-);
-
-/// The newest grant of session ?1's lease ?2, among that session's grants.
-pub(super) const GRANT_OF_LEASE: &str = concat!(
-    "SELECT seq FROM events WHERE ",
-    json_field!("$.lease.session_id"),
-    " = ?1 AND ",
-    pred!(grant),
-    " AND json_extract(event_json, '$.lease.lease_id') = ?2 ORDER BY seq DESC LIMIT 1"
 );
 
 pub(super) const HISTORY_INDEX: &str = concat!(

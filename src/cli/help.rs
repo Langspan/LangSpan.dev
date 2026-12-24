@@ -393,15 +393,22 @@ Usage: langspan --help
                                  ended session's process, so it holds as soon as that
                                  process exits. Recorded as an event.
                                  Session found as for commit --mine
-  git-hook install|remove [--root DIR] [--apply]
-                                 A Git pre-commit hook that holds a commit made in a
-                                 terminal or an IDE once when it takes a live
-                                 session's uncommitted lines. Without --apply, prints
-                                 the hook. Follows core.hooksPath; refuses to replace
-                                 a pre-commit hook LangSpan did not write
-  git-hook run pre-commit [--root DIR]
-                                 What the installed hook runs: exits 10 to hold the
-                                 commit, 0 otherwise (also when the check cannot run)
+  git-hook install|remove [pre-commit|pre-push] [--root DIR] [--apply]
+                                 pre-commit (when none is named) holds a commit made
+                                 in a terminal or an IDE once when it takes a live
+                                 session's uncommitted lines. pre-push stops an
+                                 agent's push to the default branch, or one that
+                                 deletes or overwrites; never a person's. It is an
+                                 entry in your Git settings, which `langspan install`
+                                 writes too; before Git 2.54 it is a file inside the
+                                 Git directory. Without --apply, prints the hook. A
+                                 hook LangSpan did not write is never replaced: where
+                                 it has to call the check, prints the lines to add and
+                                 exits 1
+  git-hook run pre-commit|pre-push [--root DIR]
+                                 What the installed hook runs: exits 10 to stop Git,
+                                 0 otherwise (for a commit, also when the check
+                                 cannot run)
   message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--remote on] [--now]
                                  Send one line to a session, or without --to to every
                                  other session of the workspace. Without --from it is

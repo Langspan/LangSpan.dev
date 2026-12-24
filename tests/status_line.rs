@@ -212,6 +212,18 @@ fn the_line_reads_the_zone_without_starting_date() {
     assert!(!calls.exists(), "`date` was started");
 }
 
+/// Nothing lists or clears such a record any more, so it must hold nobody.
+#[test]
+fn a_landing_record_of_an_earlier_version_keeps_no_session_waiting() {
+    let fixture = Fixture::new();
+    fixture.prompt(ALICE);
+    let queue = fixture.state().join("land-queue");
+    std::fs::create_dir_all(&queue).unwrap();
+    let held = json!({"session": format!("claude-code.{ALICE}"), "commits": [], "queued_ms": 1});
+    std::fs::write(queue.join("held.json"), held.to_string()).unwrap();
+    assert_eq!(fixture.line(), "◆ langspan  1 working · all clear");
+}
+
 #[test]
 fn the_line_counts_current_sessions_and_each_refusal_once() {
     let fixture = Fixture::new();

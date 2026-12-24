@@ -906,9 +906,9 @@ repository can do that in its gate, as this one's
 
 ## An agent's push to the default branch
 
-In a hooked session, an agent's `git push` that would update the remote's
-default branch (the branch `REMOTE/HEAD` names) does not run. The hook refuses
-it, every time, with the landing command to run instead:
+An agent's `git push` that would update the remote's default branch (the branch
+`REMOTE/HEAD` names) does not go out. Git's `pre-push` hook refuses it, every
+time, with the landing command to run instead:
 
 ```text
 LangSpan: push routed to landing. main is the default branch of the remote, and a push to it goes through landing: ...
@@ -917,55 +917,67 @@ Run `langspan --state-dir DIR land WORKSPACE --onto main --name CHECK refs/heads
 
 ```mermaid
 flowchart LR
-    Push["Agent's git push"] -->|"pre-tool hook"| Dry["git push --dry-run --porcelain,<br/>same arguments"]
-    Dry -->|"updates, forces or deletes<br/>the default branch"| Routed["Refused: run land instead"]
-    Dry -->|"other branches and tags"| Pass["Runs"]
-    Push -->|"cannot be checked"| Refused["Refused, naming the word"]
+    Push["git push"] -->|"pre-push hook"| Refs["The refs Git<br/>is about to update"]
+    Refs -->|"nothing to refuse,<br/>or a person's push"| Pass["Goes out"]
+    Refs -->|"an agent's, to the<br/>default branch"| Routed["Refused: run land instead"]
+    Refs -->|"an agent's, deletes<br/>or overwrites"| Refused["Refused, saying why"]
 ```
 
-*Figure 5. The hook dry-runs an agent's push; a push that would change the
-default branch is refused with the landing command, and a push it cannot check
-is refused too.*
+*Figure 5. Git tells LangSpan which refs a push would update, just before it
+sends anything. Only an agent's push is ever refused.*
 
 The agent fills in a check name and the project's test command. The branch is
 named in full (`refs/heads/feat`), so a tag of the same name is never landed in
 its place.
 
-To learn where a push goes, the hook runs it first as `git push --dry-run
---porcelain` with the same arguments. The push is routed when the dry run would
-update, force or delete the default branch, whether through a refspec, a mirror
-remote, `push.default`, `remote.pushDefault` or a configured
-`remote.origin.push`. Pushes to other branches and tags pass.
+### Set it up
 
-### What an agent's push may use
+`langspan install --apply` adds the hook to your Git settings (`~/.gitconfig`),
+where Git 2.54 and later runs it for every repository, beside a repository's own
+hooks. An older Git needs a file in each repository. Where that is needed, or the
+machine has more than one Git (a Mac with Homebrew's has two), the first agent
+session in a repository writes `.git/hooks/pre-push`. To write it yourself, or
+if you have not run `langspan install`:
 
-An agent's push may name remotes and refspecs and use only `-u`, `-q`, `-v`,
-`--tags`, `--[no-]follow-tags`, `--atomic` and `--[no-]progress`, spelled out.
-Force with `+SRC:DST` and delete with `:DST`, and set anything else with `git
-config` (not `git -c`).
+```sh
+langspan git-hook install pre-push --apply
+```
 
-You can mention `git push` in a worker brief, an echoed message or a heredoc
-you write to a file. The hook refuses push text piped into a shell or run
-through `source`, `.` or `builtin eval`. If the hook cannot check a push,
-its refusal names the word and says what to run instead.
+A hook of your own stays as it is, and so does a hooks folder outside `.git`
+(`core.hooksPath`). There, if an older Git may run, the command exits 1 and
+prints the lines to put first in your hook. Git LFS keeps working: LangSpan's
+file runs its hook too. `langspan uninstall --apply` removes all of it.
+
+### What an agent's push is refused for
 
 | Refused | Example |
 | --- | --- |
-| Combined with another command | `git add -A && git push` |
-| An expansion in its words | |
-| Any other option, `--` or `git -c` | |
-| A command that can run the push through an interpreter, wrapper or expanded command name | `bash -c 'git push'`, `xargs git push`, `g=git; $g push` |
-| A push in a substitution | `git log --format="$(git push)"`, a backquote, `<(…)` or an unquoted heredoc |
-| Its dry run fails, lists no refs or does not finish in the hook's time | |
-| It names no remote and goes to a URL that two remotes share once their logins are left out | `alice@host:repo.git`, `bob@host:repo.git`; name the remote. |
+| It updates the default branch | `git push origin main`, `git push origin feat:main`, also with `-n` |
+| It deletes a branch or tag | `git push --delete origin feat`, `git push origin :feat` |
+| It overwrites commits or a tag | `git push -f origin feat` after a rebase |
+| It pushes every branch | `--all`, `--branches`, `--mirror` |
+| It goes round the hook | `--no-verify`, `git -c core.hooksPath=…`, `GIT_CONFIG_…=…`, `HOME=…`, `env -i`, `sudo`, `git send-pack`, `jj git push`, `alias g=git; g push` |
+| It may run another Git, in a repository without LangSpan's hook file | `PATH=… git push`, `command -p git push`, `xcrun git push`, `/usr/bin/git push` |
+| Its remote is a mirror | `remote.origin.mirror=true`: the push would delete every branch you do not have |
+| It may, as an option is not in the text | `git push $X`, `git push origin "$BRANCH"`, `xargs git push`; write `git push -- origin "$BRANCH"` |
+| The hook is not set up | the reply names the command above |
+
+Words are never a push: mention `git push` in a commit message, a note, a
+heredoc, a search or a file name. A push you type with `!` inside an agent's
+session counts as the agent's. So does one from a program without a terminal that
+an agent started, such as an editor: push from a terminal instead.
 
 ### What is never refused
 
 | Push | Result |
 | --- | --- |
-| From another checkout, to a URL no remote has, or with no `REMOTE/HEAD` | Runs. Set the remote's HEAD with `git remote set-head origin --auto`. |
-| From your own terminal | Never touched. |
-| With `git config langspan.defaultBranchPush direct` set in the repository | The hook refuses none of these; agents push the default branch directly. |
+| From your own terminal | Goes out. |
+| To another branch, adding commits | Goes out. |
+| To a URL no remote has, or with no `REMOTE/HEAD` | Goes out, unless it updates a `main` or `master` the remote already has. Record another default branch with `git remote set-head origin --auto`. |
+| With `git config langspan.defaultBranchPush direct` set in the repository | Nothing is refused; agents push the default branch directly. |
+
+A merge made on the server (`gh pr merge`) never reaches the hook. Use the
+server's branch rules for it.
 
 See "Routing an agent's push" in
 [ADR 0007's decision](../adr/0007-check-evidence-integration-and-landing.md#decision).

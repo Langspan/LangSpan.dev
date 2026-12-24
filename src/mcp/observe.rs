@@ -1,12 +1,11 @@
-use langspan_core::{Command, Outcome};
+use langspan_core::Command;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{CallToolResult, ContentBlock};
+use rmcp::model::CallToolResult;
 use rmcp::schemars::{self, JsonSchema};
 use rmcp::{ErrorData, tool, tool_router};
 use serde::Deserialize;
-use serde_json::json;
 
-use super::frame::{bounded_result, within_one_frame};
+use super::frame::within_one_frame;
 use super::{McpAdapter, activity, args::args_structs, doctor};
 
 args_structs! {

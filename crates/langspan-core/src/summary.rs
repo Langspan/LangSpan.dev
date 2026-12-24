@@ -115,10 +115,10 @@ pub fn state_summary(
     }
     let absent = (state.swarms.values())
         .filter(|s| !s.stopped && s.ended.is_none() && ours(&s.workspace_id))
-        .flat_map(|s| &s.members)
-        .filter(|m| m.state == SwarmMemberState::Started);
-    for member in absent {
-        match member.wait(state, now_ms, true) {
+        .flat_map(|s| s.members.iter().map(move |m| (s, m)))
+        .filter(|(_, m)| m.state == SwarmMemberState::Started);
+    for (swarm, member) in absent {
+        match member.wait(state, now_ms, swarm) {
             Some(_) => summary.needs_human += 1,
             None => summary.waiting += 1,
         }

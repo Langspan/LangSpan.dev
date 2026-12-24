@@ -3,10 +3,11 @@
 //! `commit --mine` holds such a commit once per peer; repeated, it goes
 //! through. Short lines (braces, blanks) are ignored.
 
-use super::attribution::{is_live, lines_of};
+use super::attribution::lines_of;
 use super::commit::diff;
 use super::commit_diff::{FileDiff, Hunk, body_lines};
 use super::commit_mine::{Choice, git_bounded};
+use super::liveness::{Live, live_in};
 use crate::ids::is_own;
 use crate::ownership::journal::Entry;
 use serde::Serialize;
@@ -59,10 +60,11 @@ impl PeerLines {
         root: &Path,
         paths: &[String],
         entries: &[Entry],
-        live: &BTreeSet<String>,
+        commits: &[(String, String)],
+        live: &Live,
         deadline: Instant,
-    ) -> Result<Self, crate::Error> {
-        let peer = |session: &str| !is_own(me, session) && is_live(live, session);
+    ) -> Self {
+        let peer = |session: &str| !is_own(me, session) && live.has(session);
         let mut lines = Self::default();
         for entry in entries
             .iter()
@@ -72,30 +74,10 @@ impl PeerLines {
                 lines.add(&entry.path, key, &entry.session_id);
             }
         }
-        let limit = format!("-n{MAX_MOVES}");
-        let listed = git_bounded(
-            root,
-            &[
-                "log",
-                "--walk-reflogs",
-                "--format=%H %gs",
-                &limit,
-                "HEAD",
-                "--",
-            ],
-            None,
-            deadline,
-            1024 * 1024,
-        )?;
         let mut seen = BTreeSet::new();
         let literal: Vec<String> = paths.iter().map(|p| format!(":(literal){p}")).collect();
-        for line in String::from_utf8_lossy(&listed).lines() {
-            let Some((commit, session)) = line.split_once(' ').and_then(|(commit, msg)| {
-                Some((commit, super::commit_mine::mine_session_from_reflog(msg)?))
-            }) else {
-                continue;
-            };
-            if !peer(session) || !seen.insert(commit.to_owned()) {
+        for (commit, session) in commits {
+            if !peer(session) || !seen.insert(commit) {
                 continue;
             }
             let Ok(files) = diff(root, &[&format!("{commit}^"), commit], &literal, deadline) else {
@@ -114,8 +96,28 @@ impl PeerLines {
                 }
             }
         }
-        Ok(lines)
+        lines
     }
+}
+
+/// The latest `commit --mine` commits `HEAD` moved to, newest first, each
+/// with the session that made it.
+fn mine_commits(root: &Path, deadline: Instant) -> Result<Vec<(String, String)>, crate::Error> {
+    let limit = format!("-n{MAX_MOVES}");
+    let listed = git_bounded(
+        root,
+        &["log", "-g", "--format=%H %gs", &limit, "HEAD", "--"],
+        None,
+        deadline,
+        1024 * 1024,
+    )?;
+    let made = |line: &str| {
+        let (commit, message) = line.split_once(' ')?;
+        let session = super::commit_mine::mine_session_from_reflog(message)?;
+        Some((commit.to_owned(), session.to_owned()))
+    };
+    let listed = String::from_utf8_lossy(&listed);
+    Ok(listed.lines().filter_map(made).collect())
 }
 
 /// Hunks of `path` that remove a non-trivial line added by a peer: one `Revert` per hunk and peer.
@@ -160,12 +162,16 @@ pub(super) fn held(
     staged: &[(FileDiff, Choice)],
     deadline: Instant,
 ) -> Result<Vec<Revert>, crate::Error> {
-    let Some(live) = super::commit::live_at(state_dir, root, deadline)? else {
+    let Some(workspace) = super::commit::workspace_at(state_dir, root, deadline)? else {
         return Ok(Vec::new());
     };
     let paths: Vec<String> = staged.iter().map(|(file, _)| file.path.clone()).collect();
     let entries = crate::ownership::journal::entries_for(state_dir, root, &paths);
-    let peers = PeerLines::read(me, root, &paths, &entries, &live, deadline)?;
+    let commits = mine_commits(root, deadline)?;
+    let writers = entries.iter().map(|entry| entry.session_id.as_str());
+    let writers = writers.chain(commits.iter().map(|(_, session)| session.as_str()));
+    let live = live_in(state_dir, &workspace, writers, deadline)?;
+    let peers = PeerLines::read(me, root, &paths, &entries, &commits, &live, deadline);
     let found: Vec<Revert> = staged
         .iter()
         .flat_map(|(file, choice)| {

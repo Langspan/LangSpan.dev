@@ -381,7 +381,7 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
     ];
     let mine = f.status_mine(BOB, "bob-3");
     assert_eq!(owners(&mine), expected, "{mine}");
-    let shown = || {
+    let shown = |f: &Fixture| {
         let status = String::from_utf8(f.cli(&["status"]).stdout).unwrap();
         assert!(
             status.contains(&format!(
@@ -392,9 +392,9 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
             "{status}"
         );
     };
-    shown();
+    shown(&f);
     f.restart_daemon();
-    shown();
+    shown(&f);
     assert_eq!(owners(&f.status_mine(BOB, "bob-4")), expected);
     let again = f.langspan(BOB, "bob-5", &format!("adopt -- {}", id(ALICE)));
     assert!(again.status.success(), "{}", said(&again));

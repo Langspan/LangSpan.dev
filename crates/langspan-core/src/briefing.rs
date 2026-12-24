@@ -27,14 +27,13 @@ use crate::{
     CheckoutNotice, Command, CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS,
     InflightNotice, InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD,
     MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PRESENCE_PATHS, PresencePath,
-    REMOTE_HORIZON_MS, RecentChanges, Recipient, RemoteMessageView, RemotePeerWork, Reservation,
+    REMOTE_HORIZON_MS, RecentChanges, RemoteMessageView, RemotePeerWork, Reservation,
     RetractedMessage, Session, SessionActivity, SessionId, StaleRead, State,
     UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths, current_session,
     error, fingerprint, fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice,
-    inflight_told, interface_impacts, is_false, is_zero, known_session, known_versions,
-    last_peer_edit, left_work, message_cost, owed_to, own_paths, presence_setting, reaches, recent,
-    related_workspace, reservations, retracted_cost, takes_handoff, told_notices,
-    uncoordinated_owed, validate_known_workspace, work_paths,
+    inflight_told, interface_impacts, is_false, is_zero, known_versions, last_peer_edit, left_work,
+    message_cost, owed_to, own_paths, presence_setting, reaches, recent, related_workspace,
+    reservations, retracted_cost, takes_handoff, told_notices, uncoordinated_owed, work_paths,
 };
 
 /// The signature of a briefing with nothing in it.

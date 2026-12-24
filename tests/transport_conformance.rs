@@ -2,9 +2,9 @@
 //! sent over both transports (issues #628 and #653): each vector's requests
 //! go to a coordinator of their own over the owner-only socket, and to
 //! another over the loopback WebSocket. Every reply must meet the response
-//! schema, and the two transports must answer each step alike. A live
-//! coordinator reads the clock, so times are compared for presence, not
-//! value; the reference core's exact replies are `protocol_conformance`'s.
+//! schema and be the vector's reply, and the log must gain the vector's
+//! events. A live coordinator reads the clock, so times are compared for
+//! presence, not value.
 //! Real sockets and real processes: the transports are what is verified.
 #![cfg(unix)]
 
@@ -15,42 +15,83 @@ mod json_schema;
 #[path = "support/transports.rs"]
 mod transports;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use transports::{BOTH, Client, Coordinator, Transport, config_for};
+use transports::{BOTH, Client, Coordinator, Transport, config_for, request};
 
 fn protocol_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/protocol")
 }
 
-/// `value` with each time the coordinator read from its clock, and each
-/// root it was given, replaced by a marker.
-fn timeless(value: &mut Value) {
-    match value {
-        Value::Object(fields) => {
-            for (name, field) in fields.iter_mut() {
-                if name.ends_with("_ms") && field.is_u64() || name == "root" {
-                    *field = Value::String(format!("<{name}>"));
-                } else {
-                    timeless(field);
+/// `value` with each time, root and observed liveness replaced by a marker.
+/// A live coordinator has a wall clock and the vectors have none, so the wall
+/// time of a session's last contact is left out.
+fn timeless(mut value: Value) -> Value {
+    fn mask(value: &mut Value, within: &str) {
+        match value {
+            Value::Object(fields) => {
+                fields.retain(|name, field| name != "last_contact_wall_ms" || !field.is_u64());
+                for (name, field) in fields.iter_mut() {
+                    let time = name.starts_with("ms_") || name.ends_with("_ms");
+                    if time && field.is_u64()
+                        || name == "root"
+                        || within == "liveness" && name == "status"
+                    {
+                        *field = format!("<{name}>").into();
+                    } else {
+                        mask(field, name);
+                    }
                 }
             }
+            Value::Array(items) => items.iter_mut().for_each(|item| mask(item, within)),
+            _ => {}
         }
-        Value::Array(items) => items.iter_mut().for_each(timeless),
-        _ => {}
     }
+    mask(&mut value, "");
+    value
 }
 
-/// Each step's reply to `vector`'s requests over `transport`.
-fn replies(vector: &Value, transport: Transport) -> Vec<Value> {
+/// The log's events after `after`, and the seq of the last.
+fn events_after(coordinator: &Coordinator, after: u64) -> (Vec<Value>, u64) {
+    let page = coordinator.call(&request(
+        &format!("events-{after}"),
+        json!({"op":"events","after":after,"limit":1000}),
+    ));
+    let recorded = page["outcome"]["events"].as_array().unwrap();
+    let last = recorded
+        .last()
+        .map_or(after, |r| r["seq"].as_u64().unwrap());
+    (recorded.iter().map(|r| r["event"].clone()).collect(), last)
+}
+
+/// Sends `vector`'s requests over `transport`, and compares each reply and
+/// the events the log gained with the vector's. How far the index is decides
+/// a conflict's `semantic_status`, so only its presence is compared.
+fn replay(name: &str, vector: &Value, transport: Transport) {
     let coordinator = Coordinator::start(config_for(transport));
+    let (boot, booted) = events_after(&coordinator, 0);
+    assert_eq!(
+        boot[0], vector["log"][0]["event"],
+        "{name}: the first event"
+    );
     let root = coordinator.base.join("checkout");
     std::fs::create_dir_all(&root).unwrap();
     let root = std::fs::canonicalize(root).unwrap();
     let mut client = Client::open(&coordinator, transport);
     let schemas = json_schema::Schemas::at(&protocol_dir().join("schema"));
-    let mut replies = Vec::new();
-    for step in vector["steps"].as_array().unwrap() {
+    let steps = vector["steps"].as_array().unwrap();
+    let logged = |step: &Value| {
+        let log = step["log"].as_array().unwrap();
+        log.iter().map(|r| r["event"].clone()).collect::<Vec<_>>()
+    };
+    for (index, step) in steps.iter().enumerate() {
+        let what = format!("{name} step {} over {transport:?}", index + 1);
+        if logged(step)
+            .iter()
+            .any(|event| event["type"] == "lease_expired")
+        {
+            coordinator.set_clock_ahead(step["now_ms"].as_u64().unwrap());
+        }
         let mut request = step["request"].clone();
         if request["command"]["root"].is_string() {
             request["command"]["root"] = root.to_string_lossy().into_owned().into();
@@ -61,12 +102,31 @@ fn replies(vector: &Value, transport: Transport) -> Vec<Value> {
         client.send(&request);
         let mut reply = client.frame();
         if let Err(why) = schemas.check("response.schema.json", &reply) {
-            panic!("{transport:?}: {reply} does not meet the response schema: {why}");
+            panic!("{what}: {reply} does not meet the response schema: {why}");
         }
-        timeless(&mut reply);
-        replies.push(reply);
+        assert_eq!(reply["replayed"], false, "{what}");
+        let mut expected = step["reply"].clone();
+        if expected["type"] == "conflict" {
+            expected["semantic_status"] = reply["outcome"]["semantic_status"].clone();
+        }
+        assert_eq!(
+            timeless(reply["outcome"].take()),
+            timeless(expected),
+            "{what}"
+        );
     }
-    replies
+    let (mut gained, _) = events_after(&coordinator, booted);
+    gained.retain(|event| {
+        schemas
+            .check("event.schema.json#/$defs/extension", event)
+            .is_err()
+    });
+    let expected: Vec<Value> = steps.iter().flat_map(logged).collect();
+    assert_eq!(
+        timeless(gained.into()),
+        timeless(expected.into()),
+        "{name}: the log over {transport:?}"
+    );
 }
 
 /// The golden subscription frames meet their schema. In-process: these are
@@ -94,7 +154,7 @@ fn the_golden_subscription_frames_meet_the_schema() {
 }
 
 #[test]
-fn every_scenario_vector_is_answered_alike_over_the_socket_and_the_websocket() {
+fn every_scenario_vector_is_answered_and_logged_exactly_over_both_transports() {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(protocol_dir().join("vectors"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -104,11 +164,9 @@ fn every_scenario_vector_is_answered_alike_over_the_socket_and_the_websocket() {
     assert!(paths.len() >= 4, "the vectors are missing");
     for path in paths {
         let vector: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        let [socket, web] = BOTH.map(|transport| replies(&vector, transport));
         let name = path.file_name().unwrap().to_string_lossy();
-        assert_eq!(socket.len(), vector["steps"].as_array().unwrap().len());
-        for (index, (socket, web)) in socket.iter().zip(&web).enumerate() {
-            assert_eq!(socket, web, "{name} step {}", index + 1);
+        for transport in BOTH {
+            replay(&name, &vector, transport);
         }
     }
 }

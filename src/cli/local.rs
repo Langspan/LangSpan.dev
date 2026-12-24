@@ -212,9 +212,9 @@ pub(crate) fn git(
     }
 }
 
-/// `git-hook install|remove [--apply]` and `git-hook run pre-commit`: the Git
-/// `pre-commit` hook that holds a commit made outside an agent shell once
-/// (roadmap B8).
+/// `git-hook install|remove [pre-commit|pre-push] [--apply]` and `git-hook run`:
+/// the Git hooks that hold a commit made outside an agent shell once (roadmap
+/// B8) and judge an agent's push (ADR 0007).
 fn git_hook(
     state_dir: &Path,
     words: &[&str],
@@ -222,33 +222,48 @@ fn git_hook(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::ownership::commit::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
+    use langspan::ownership::commit::git_hook as hook;
     let root = root_dir(options)?;
     no_unused_options(options)?;
-    let (change, installed) = match words {
-        ["git-hook", "install"] => {
-            let binary = std::env::current_exe()?;
-            let state_dir = std::path::absolute(state_dir)?;
-            (install(&root, &binary, &state_dir, apply)?, true)
-        }
-        ["git-hook", "remove"] => (remove(&root, apply)?, false),
-        ["git-hook", "run", "pre-commit"] => {
-            return Ok(match pre_commit(state_dir, &root) {
-                Verdict::Pass(note) => {
+    let (action, name) = match words {
+        ["git-hook", action] => (*action, "pre-commit"),
+        ["git-hook", action, name @ ("pre-commit" | "pre-push"), ..] => (*action, *name),
+        _ => ("", ""),
+    };
+    let binary = langspan::install::installed_executable(&std::env::current_exe()?)?;
+    let absolute = std::path::absolute(state_dir)?;
+    let (change, installed) = match (action, words.get(3..).unwrap_or_default()) {
+        ("install", []) => (hook::install(&root, name, &binary, &absolute, apply)?, true),
+        ("remove", []) => (hook::remove(&root, name, apply)?, false),
+        ("run", []) if name == "pre-commit" => {
+            return Ok(match hook::pre_commit(state_dir, &root) {
+                hook::Verdict::Pass(note) => {
                     if let Some(note) = note {
                         eprintln!("{note}");
                     }
                     0
                 }
-                Verdict::Hold(message) => {
+                hook::Verdict::Hold(message) => {
                     eprintln!("{message}");
-                    HOLD_EXIT
+                    hook::HOLD_EXIT
                 }
+            });
+        }
+        ("run", [from @ .., remote, url]) if name == "pre-push" && from.len() < 2 => {
+            let refs = || std::io::read_to_string(std::io::stdin());
+            let from = from.first().copied().unwrap_or_default();
+            let refused = langspan::hook::pre_push(&absolute, &root, (remote, url), from, refs)?;
+            return Ok(match refused {
+                Some(reason) => {
+                    eprintln!("{reason}");
+                    hook::HOLD_EXIT
+                }
+                None => 0,
             });
         }
         _ => {
             return Err(
-                "usage: langspan git-hook install|remove [--root DIR] [--apply], or git-hook run pre-commit"
+                "usage: langspan git-hook install|remove [pre-commit|pre-push] [--root DIR] [--apply], or git-hook run pre-commit|pre-push"
                     .into(),
             );
         }
@@ -260,12 +275,13 @@ fn git_hook(
                 "path": change.path,
                 "applied": change.applied,
                 "content": change.content,
+                "advice": change.advice,
             })
         );
     } else {
         println!("{}", change.text(installed));
     }
-    Ok(0)
+    Ok(u8::from(change.advice.is_some()))
 }
 
 /// `statusline`: sessions here and refusals today, for the person (H2).

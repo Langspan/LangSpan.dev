@@ -231,16 +231,16 @@ fn the_owner_reaches_one_member_or_all_and_stops_after_a_yes(
     };
     for member in [holder, waiter] {
         let name = &member.reservation.name;
-        let mut attach = support::terminal::Session::lead_as(
-            "session",
-            &command(f, &["swarm", "attach", &swarm.swarm_id, "--member", name]),
-            true,
-            48,
-            160,
-        );
-        support::wait_until("attach to reach the named member", LIMIT, || {
+        let mut attach = command(f, &["swarm", "attach", &swarm.swarm_id, "--member", name]);
+        attach.env("TERM", "xterm-256color");
+        let mut attach = support::terminal::Session::lead_as("session", &attach, true, 48, 160);
+        let pane = &member.pane.as_ref().unwrap().pane_id;
+        support::wait_for("attach to reach the named member", LIMIT, || {
             attach.pump(Duration::from_millis(50));
-            active() == member.pane.as_ref().unwrap().pane_id
+            let printed = attach.flat();
+            assert!(!attach.exited(), "attach ended: {printed}");
+            let here = !client(f, "clients", &["list-clients"]).is_empty() && active() == *pane;
+            here.then_some(()).ok_or(printed)
         });
     }
 

@@ -205,6 +205,7 @@ fn apply_symbol_and_tag_are_valid_only_for_the_command_forms_that_read_them() {
             "--in FILE is required",
         ),
         (&["status", "--symbol", "a"], symbol),
+        (&["status", "--tag", "a"], tag),
         (&["check-write", "--symbol", "a", "--symbol", "b"], UNKNOWN),
         (
             &["remember", "--symbol", "a", "--symbol", "b"],

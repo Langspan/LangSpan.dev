@@ -684,6 +684,7 @@ mod tests {
     }
 
     /// `+HHMM` or `-HHMM` as minutes east of UTC.
+    #[cfg(target_os = "linux")]
     fn parse_offset(text: &str) -> Option<i32> {
         let (sign, digits) = match text.as_bytes().first()? {
             b'+' => (1, &text[1..]),

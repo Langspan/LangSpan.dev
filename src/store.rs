@@ -21,8 +21,6 @@ fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> b
         }
 }
 
-#[cfg(test)]
-use langspan_core::LeaseStatus;
 use langspan_core::{
     ClockAnchor, Command, Event, Outcome, Route, State, apply, decide, expiry_events, shrink_status,
 };
@@ -66,7 +64,6 @@ pub(crate) mod fixture_gate;
 use fit::fits;
 #[cfg(unix)]
 use fixture_gate::configured as configured_gate;
-pub(crate) mod land_queue;
 mod messages;
 mod paging;
 mod reads;
@@ -85,10 +82,7 @@ pub(crate) use event_reader::{Committed, EventReader};
 pub use paging::event_fits_page;
 use paging::workspace_page;
 pub(crate) use scan::{VerifiedBaseline, bound_scan_coverage};
-use sql::{
-    FORGOTTEN_INDEX, GENERATION_MARKER_INDEX, GRANT_INDEX, HISTORY_INDEX, MOVES_INDEX,
-    RETRACTED_INDEX,
-};
+use sql::{FORGOTTEN_INDEX, GENERATION_MARKER_INDEX, HISTORY_INDEX, MOVES_INDEX, RETRACTED_INDEX};
 
 /// The SQLite schema marker this build writes.
 const SCHEMA_VERSION: i64 = 4;
@@ -287,7 +281,6 @@ fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> Stor
         [build_version],
     )?;
     transaction.execute_batch(GENERATION_MARKER_INDEX)?;
-    transaction.execute_batch(GRANT_INDEX)?;
     transaction.execute_batch(collisions::COLLISION_INDEX)?;
     transaction.execute_batch(HISTORY_INDEX)?;
     transaction.execute_batch(FORGOTTEN_INDEX)?;
@@ -677,16 +670,7 @@ impl Store {
                         }
                     }
                     Outcome::Dashboard { mut dashboard } => {
-                        let mut denials = self.denials(now_ms)?;
-                        let deferred = self.deferred_landings();
-                        denials.deferred_landings = dashboard
-                            .agents
-                            .iter()
-                            .filter_map(|agent| agent.session_id.as_ref())
-                            .filter(|session| deferred.contains(*session))
-                            .cloned()
-                            .collect();
-                        dashboard.denials = Some(denials);
+                        dashboard.denials = Some(self.denials(now_ms)?);
                         dashboard.collisions = self.all_collisions(true)?;
                         Outcome::Dashboard { dashboard }
                     }
@@ -1074,8 +1058,8 @@ mod tests {
         std::fs::remove_dir_all(&directory).unwrap();
     }
 
-    /// The lookups of one session's grant and of one message, made in the
-    /// daemon's request handler, use their partial indexes.
+    /// The lookups of one message, made in the daemon's request handler,
+    /// use their partial indexes.
     #[test]
     fn the_request_lookups_read_their_indexes() {
         let directory = std::env::temp_dir().join(format!(
@@ -1095,16 +1079,11 @@ mod tests {
                 .collect::<Result<_, _>>()
                 .unwrap()
         };
-        let grant = plan(GRANT_OF_LEASE, &[&"session", &"lease"]);
         let sent = plan(SENT_MESSAGE, &[&"work", &"m-1"]);
         let retracted = plan(RETRACTED_AFTER, &[&1i64, &"work", &"m-1"]);
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
-        for (steps, index) in [
-            (&grant, "events_grant_session"),
-            (&sent, "events_history"),
-            (&retracted, "events_retracted"),
-        ] {
+        for (steps, index) in [(&sent, "events_history"), (&retracted, "events_retracted")] {
             assert!(steps.iter().any(|step| step.contains(index)), "{steps:?}");
         }
     }

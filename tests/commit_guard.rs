@@ -306,6 +306,32 @@ impl Drop for Fixture {
     }
 }
 
+/// The guard asks about the sessions whose lines a commit would take, not
+/// about a list of sessions made for display, which names the 16 seen last:
+/// with 17 live sessions, Bob, seen longest ago, keeps his protection.
+#[test]
+fn the_longest_unseen_of_seventeen_live_sessions_still_has_its_lines_protected() {
+    let f = Fixture::new();
+    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    for n in 1..=15 {
+        let session = format!("00000000-0000-4000-8000-0000000001{n:02}");
+        let read = f.hook(json!({
+            "session_id": session, "cwd": f.work(), "hook_event_name": "PostToolUse",
+            "tool_name": "Read", "tool_use_id": format!("read-{n}"),
+            "tool_input": {"file_path": f.work().join("shared.txt")},
+        }));
+        assert_eq!(read.coverage, "read_recorded", "{read:?}");
+    }
+
+    let (held, ran) = f.bash_call(ALICE, "alice-2", "git commit -a -m 'Alice: alpha'");
+    assert_eq!(held.coverage, "denied_commit", "{held:?}");
+    assert!(ran.is_none());
+    let reason = held.reason.unwrap();
+    assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
+    assert!(reason.contains("b.txt"), "{reason}");
+}
+
 #[test]
 fn a_commit_all_that_would_carry_another_live_sessions_file_is_held_once_naming_it() {
     let f = Fixture::new();

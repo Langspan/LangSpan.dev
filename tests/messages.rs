@@ -6,7 +6,6 @@
 #[path = "messages/output.rs"]
 mod output;
 mod support;
-use support::git;
 
 use serde_json::{Value, json};
 use std::{

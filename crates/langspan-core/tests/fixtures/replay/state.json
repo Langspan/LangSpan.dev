@@ -135,6 +135,7 @@
       },
       "bob": {
         "edits_observed_unadmitted": 0,
+        "failed": "rate_limit",
         "generation": 2,
         "known": [
           {

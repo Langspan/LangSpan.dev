@@ -1,7 +1,6 @@
 #![cfg(unix)]
 //! `gate-checks content` refuses a symbolic link to an absolute path: it
-//! names one machine's files, and v0.16.0 shipped one as
-//! `clients/typescript/node_modules`.
+//! names one machine's files, and v0.16.0 shipped one.
 //!
 //! The check runs on a real temporary tree, since what it reads is the file
 //! system's own links.

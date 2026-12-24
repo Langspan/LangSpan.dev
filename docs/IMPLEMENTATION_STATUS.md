@@ -100,14 +100,12 @@ issues #628 and #653: a subscribed session is pushed a peer's change, tested
 with two sessions on a real coordinator over both transports; no hook or host
 subscribes yet, and no browser run is retained);
 [protocol 1 versioning](adr/0043-coordination-protocol.md#versioning)
-(issue #639: wire version 10 plus four named capabilities; the TypeScript
-client's test names a capability a real coordinator
-lacks and is told what it was granted; the coordinator grants all four).
+(issue #639: wire version 10 plus four named capabilities; the coordinator
+grants all four).
 `chained_events` (issue #631) gives each event on a page and in a subscription
 frame its `digest`, `prev_digest` and stored JSON; tests against a real
 coordinator over its socket and the WebSocket recompute each link, and follow
-the chain across a page from one subscription frame to the next, and the
-TypeScript client's vector run recomputes every link with Node's own SHA-256.
+the chain across a page from one subscription frame to the next.
 LangSpan's own clients do not name it, so their pages stay full. The MCP server's tools are listed once, in `TOOL_NAMES` (`src/mcp.rs`,
 asserted in `tests/mcp.rs`). The repository has an Apache-2.0 `LICENSE`.
 

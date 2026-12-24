@@ -624,7 +624,6 @@ impl Store {
         }
         transaction.commit()?;
         self.compacted_seq = compacted_seq(&self.connection)?;
-        self.newest.take();
         Ok(())
     }
 
@@ -642,7 +641,6 @@ impl Store {
         plan.write(&transaction, created)?;
         transaction.commit()?;
         self.compacted_seq = compacted_seq(&self.connection)?;
-        self.newest.take();
         self.deleting = Some(Deleting {
             plan,
             after: 0,
@@ -662,7 +660,6 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let done = deleting.slice(&transaction)?;
         transaction.commit()?;
-        self.newest.take();
         if done {
             return Ok(Some(deleting.plan.report));
         }

@@ -27,6 +27,7 @@ mod message_output;
 use crate::hosts::port::OutputConfirmation;
 mod observe;
 mod prompt;
+mod push_history;
 mod push_route;
 mod reads;
 mod rename_hold;
@@ -82,6 +83,7 @@ pub use prompt::{
     prompt_target_paths,
 };
 pub(crate) use push_route::PUSH_ROUTED;
+pub use push_route::pre_push;
 pub use reads::*;
 pub use shell_hooks::SHELL_TOOL;
 use shell_hooks::shell_looked_at;

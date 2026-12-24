@@ -228,6 +228,10 @@ pub struct SessionActivity {
     /// session's next prompt clears it. Its intent stays set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limited: Option<Limited>,
+    /// The host's error type when the last reply ended on one; the next
+    /// reply and the next prompt clear it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
 }
 
 /// A file version a session was given an outline of (roadmap A11).
@@ -1391,31 +1395,7 @@ pub(crate) fn apply_session_prompted(
     activity.line_digests = line_digests.clone();
     activity.last_ms = activity.last_ms.max(*at_ms);
     activity.limited = None;
-    Ok(())
-}
-
-pub(crate) fn apply_session_limited(
-    state: &mut State,
-    session_id: &String,
-    kind: &LimitKind,
-    resets_at_ms: &Option<u64>,
-    at_ms: &u64,
-    generation: &u64,
-) -> Result<(), CoreError> {
-    current_session(state, session_id)?;
-    if *generation != state.generation {
-        return Err(error(
-            "invalid_event",
-            "A limit record must belong to the current daemon generation",
-        ));
-    }
-    let activity = activity_mut(state, session_id);
-    activity.limited = Some(Limited {
-        kind: *kind,
-        resets_at_ms: *resets_at_ms,
-        at_ms: *at_ms,
-    });
-    activity.last_ms = activity.last_ms.max(*at_ms);
+    activity.failed = None;
     Ok(())
 }
 
@@ -1547,8 +1527,12 @@ pub(crate) fn apply_session_stopped(
             "A stop record must belong to the current daemon generation",
         ));
     }
+    if failure.is_some() {
+        activity_mut(state, session_id);
+    }
     if let Some(activity) = state.activity.get_mut(session_id) {
         activity.wrote_since_boundary = false;
+        activity.failed = failure.clone();
         activity.stops = activity.stops.saturating_add(1);
         if let Some(prompt_id) = prompt_id {
             let stopped = &mut activity.stopped_prompts;

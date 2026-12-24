@@ -55,7 +55,7 @@ impl Mode {
 const SKILL: &str = "instructions for the agent on working with LangSpan";
 
 pub(super) struct FileOutput {
-    mode: Mode,
+    pub(super) mode: Mode,
     pub(super) lines: std::cell::RefCell<Vec<String>>,
 }
 
@@ -63,6 +63,13 @@ impl FileOutput {
     pub(super) fn new(mode: Mode) -> Self {
         let lines = Default::default();
         Self { mode, lines }
+    }
+
+    pub(super) fn say(&self, line: String) {
+        if self.mode != Mode::List {
+            println!("{line}");
+        }
+        self.lines.borrow_mut().push(line);
     }
 
     fn unchanged(&self, path: &Path) {
@@ -91,11 +98,10 @@ impl FileOutput {
         } else {
             format!(" It gets {holds}.")
         };
-        let line = format!("{} would be {action}.{what}", literal(path.display()));
-        if self.mode != Mode::List {
-            println!("{line}");
-        }
-        self.lines.borrow_mut().push(line);
+        self.say(format!(
+            "{} would be {action}.{what}",
+            literal(path.display())
+        ));
     }
 
     pub(super) fn host_files(

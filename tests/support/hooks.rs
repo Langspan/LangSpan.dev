@@ -20,8 +20,6 @@ pub fn hook_call(
     )
 }
 
-const CLEAR_TEST_HOST_ANCESTOR: &str = "";
-
 /// The command [`hook_call`] runs, for a test that changes its environment
 /// before [`hook_output`] runs it.
 pub fn hook_command(
@@ -33,9 +31,8 @@ pub fn hook_command(
 ) -> std::process::Command {
     let max_budget_ms = langspan::hook::MAX_BUDGET.as_millis().to_string();
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-    command
+    super::no_real_host(&mut command)
         .env("LANGSPAN_AUTOSTART", "off")
-        .env("LANGSPAN_TEST_HOST_PID", CLEAR_TEST_HOST_ANCESTOR)
         .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
         .args(["hook", vendor, "--state-dir"])
         .arg(state_dir)

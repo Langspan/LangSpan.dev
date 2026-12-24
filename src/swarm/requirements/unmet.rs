@@ -82,7 +82,7 @@ impl Requirement {
                     true => Some(command.clone()),
                     false => window(command, cwd),
                 };
-                json!({"tool": tool, "missing": why, "after_yes": false, "command": command, "open": open})
+                json!({"tool": tool, "missing": why, "after_yes": false, "sign_in": true, "command": command, "open": open})
             }
             Fix::Open(program, cwd) => {
                 let (command, open) = (at(program, cwd), window(program, cwd));
