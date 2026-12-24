@@ -104,7 +104,6 @@ fn briefed(
             confirm_messages: false,
             confirm_inflight: false,
             defer_messages: false,
-            remote_messages: false,
             inflight: Vec::new(),
             inflight_partial: false,
             mentioned: BTreeSet::new(),

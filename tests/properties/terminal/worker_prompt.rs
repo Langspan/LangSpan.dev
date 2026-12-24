@@ -6,7 +6,7 @@
 //!   (That a pane's environment names the launcher is
 //!   `tests/swarm_launch/workspace.rs`.)
 
-use super::{GROK, HOSTS, Host};
+use super::{HOSTS, Host};
 use crate::process::terminal_scratch::{self as scratch, Scratch};
 use langspan_core::SwarmReservation;
 use proptest::prelude::*;
@@ -25,7 +25,7 @@ fn config() -> ProptestConfig {
 fn worker_prompt(host: &Host, name: &str, goal: &str) -> String {
     let worker = SwarmReservation {
         name: name.into(),
-        host: host.records_as.into(),
+        host: host.id.into(),
         session_id: format!("{}abc", host.session_prefix),
         lead: false,
     };
@@ -49,12 +49,12 @@ fn a_worker_runs_the_launchers_langspan_whatever_its_path_finds() {
     fs::create_dir_all(&older).unwrap();
     symlink("/usr/bin/false", older.join("langspan")).unwrap();
     proptest!(config(), |(
-        host in 0..=HOSTS.len(),
+        host in 0..HOSTS.len(),
         name in "[a-z]{1,8}-[2-9]",
         goal in "[a-z][a-z `$\"']{0,20}",
         folder in "[a-zA-Z0-9 $'\"*;&-]{1,16}",
     )| {
-        let host = HOSTS.get(host).unwrap_or(&GROK);
+        let host = &HOSTS[host];
         let prompt = worker_prompt(host, &name, &goal);
         let commands: Vec<&str> = prompt.split('`').skip(1).step_by(2).collect();
         prop_assert_eq!(commands.len(), 1, "{}", prompt);

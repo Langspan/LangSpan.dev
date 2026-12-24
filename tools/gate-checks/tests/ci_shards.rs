@@ -189,7 +189,7 @@ fn events_other_than_a_pull_request_always_select_the_full_suite() {
         "",
         "unknown",
     ] {
-        let result = select(event, &["tests/windows_coordinator.rs"], Some(&root));
+        let result = select(event, &["tests/swarm_launch.rs"], Some(&root));
         assert_full(&result, event);
         let label = if event.is_empty() { "unknown" } else { event };
         assert_eq!(
@@ -213,7 +213,6 @@ fn fallback_paths_always_select_the_full_suite() {
         "crates/langspan-core/src/lib.rs",
         "crates/langspan-core/tests/core/briefing.rs",
         "crates/langspan-graph/src/lib.rs",
-        "crates/langspan-windows/src/lib.rs",
         "src/lib.rs",
         "src/main.rs",
         "src/cli/run.rs",
@@ -277,17 +276,13 @@ fn a_deleted_test_file_selects_the_full_suite() {
 #[test]
 fn one_integration_test_selects_its_target_the_readers_and_ratchets() {
     let root = repo_root();
-    let result = select(
-        "pull_request",
-        &["tests/windows_coordinator.rs"],
-        Some(&root),
-    );
+    let result = select("pull_request", &["tests/swarm_launch.rs"], Some(&root));
     assert_eq!(result.mode, "selected", "{result:?}");
     let readers = readers_of(&root);
     assert!(readers.contains(&"langspan::ci_workflows".to_string()));
     assert!(readers.contains(&"langspan::engineering_knowledge".to_string()));
     let mut expected: Vec<String> = readers;
-    expected.push("langspan::windows_coordinator".into());
+    expected.push("langspan::swarm_launch".into());
     expected.push("langspan::ratchets".into());
     expected.sort();
     expected.dedup();
@@ -303,11 +298,7 @@ fn one_integration_test_selects_its_target_the_readers_and_ratchets() {
         .map(|t| format!("binary_id(={t})"))
         .collect();
     assert_eq!(result.filter, filter.join(" | "));
-    assert!(
-        result
-            .filter
-            .contains("binary_id(=langspan::windows_coordinator)")
-    );
+    assert!(result.filter.contains("binary_id(=langspan::swarm_launch)"));
     assert!(result.filter.contains("binary_id(=langspan::ratchets)"));
     assert_eq!(
         result.reason,
@@ -320,7 +311,7 @@ fn one_integration_test_selects_its_target_the_readers_and_ratchets() {
 
 #[test]
 fn no_repository_root_selects_the_full_suite() {
-    let result = select("pull_request", &["tests/windows_coordinator.rs"], None);
+    let result = select("pull_request", &["tests/swarm_launch.rs"], None);
     assert_full(&result, "no root");
     assert_eq!(
         result.reason,
@@ -376,7 +367,7 @@ fn a_test_change_mixed_with_any_fallback_path_selects_the_full_suite() {
     for extra in ["src/lib.rs", "docs/roadmap.md"] {
         let result = select(
             "pull_request",
-            &["tests/windows_coordinator.rs", extra],
+            &["tests/swarm_launch.rs", extra],
             Some(&repo_root()),
         );
         assert_full(&result, extra);
@@ -720,11 +711,11 @@ fn changed_paths_can_come_from_stdin_or_a_file() {
             "--paths-file",
             "-",
         ],
-        Some("tests/windows_coordinator.rs\n\n  \n"),
+        Some("tests/swarm_launch.rs\n\n  \n"),
     ));
     let direct = select(
         "pull_request",
-        &["tests/windows_coordinator.rs"],
+        &["tests/swarm_launch.rs"],
         Some(Path::new(&*root)),
     );
     assert_eq!(
@@ -737,10 +728,7 @@ fn changed_paths_can_come_from_stdin_or_a_file() {
         )
     );
     let tree = Scratch::new("paths-file");
-    tree.write(
-        "paths.txt",
-        "./tests/windows_coordinator.rs\r\nsrc/lib.rs\n",
-    );
+    tree.write("paths.txt", "./tests/swarm_launch.rs\r\nsrc/lib.rs\n");
     let listed = tree.0.join("paths.txt");
     let from_file = parse(&stdout(&ci_shards(
         &[

@@ -10,11 +10,11 @@ use crate::{
     DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
     IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, MapArea, MapEdge, Message,
     MessageStatus, NameContext, NameRef, Note, Observation, OutlineEntry, PeerCallers, PlanEdge,
-    PlanLive, PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall, RecordedEvent,
-    RemoteLink, Rename, Reservation, ScanFailure, ScanSummary, SentPublication, Session,
-    SessionLiveness, ShownMessage, StaleFile, State, StatusLine, StatusRecord, StatusSummary,
-    SymbolPath, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept,
-    WorkspaceSummary, WriteCheck, WrittenLines, is_false, is_zero, is_zero_u64,
+    PlanLive, PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename,
+    Reservation, ScanFailure, ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile,
+    State, StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Turn, Workspace,
+    WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck, WrittenLines,
+    is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -246,38 +246,9 @@ pub enum Outcome {
         session_id: String,
         files: u32,
     },
-    RemoteLink {
-        link: RemoteLink,
-    },
-    RemoteDisabled {
-        workspace_id: String,
-    },
-    RemoteOutbox {
-        publication: Publication,
-        signature: String,
-        /// False when the content matches the last recorded publication.
-        changed: bool,
-    },
-    /// Newest first. `more` is true when older records were left out to
-    /// keep the answer within one frame.
-    RemoteSent {
-        sent: Vec<SentPublication>,
-        more: bool,
-        /// Wall-clock Unix milliseconds from which the list is complete:
-        /// publications recorded before it may have been removed by
-        /// retention. Absent when nothing has ever been removed.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        since_ms: Option<u64>,
-    },
     /// What a compaction removed, or with `applied` false would remove.
     Compaction {
         report: CompactionReport,
-    },
-    /// `accepted` is false for a publication that is not newer than the one
-    /// already held: a replay, or one that arrived out of order.
-    RemoteObserved {
-        participant: String,
-        accepted: bool,
     },
     CheckRecorded {
         check: CheckRecord,

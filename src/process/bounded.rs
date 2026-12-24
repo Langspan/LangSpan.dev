@@ -151,10 +151,7 @@ pub(crate) fn run_to_stderr(
     command: &mut Command,
     timeout: Duration,
 ) -> io::Result<Option<ExitStatus>> {
-    #[cfg(unix)]
     let stdout = std::os::fd::AsFd::as_fd(&io::stderr()).try_clone_to_owned()?;
-    #[cfg(windows)]
-    let stdout = std::os::windows::io::AsHandle::as_handle(&io::stderr()).try_clone_to_owned()?;
     command
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout))
@@ -202,7 +199,6 @@ fn stop_with(mut child: Child, kill: impl FnOnce(&mut Child)) -> io::Result<()> 
     Ok(())
 }
 
-#[cfg(unix)]
 pub(crate) fn exchange<T: Send + 'static>(
     program: &std::path::Path,
     configure: impl FnOnce(&mut Command),
@@ -408,7 +404,6 @@ fn execute(
 pub(super) struct OwnedChild {
     child: Child,
     group: Option<ProcessGroup>,
-    #[cfg(unix)]
     _parent_watch: parent_watch::ParentWatch,
 }
 
@@ -419,35 +414,18 @@ impl OwnedChild {
     ) -> io::Result<Self> {
         let mut command = Command::new(program);
         configure(&mut command);
-        #[cfg(unix)]
         let (child, group, watch) = parent_watch::ParentWatch::spawn(&mut command)?;
-        #[cfg(windows)]
-        let (child, group) = super::group::spawn(&mut command)?;
         Ok(Self {
             child,
             group: Some(group),
-            #[cfg(unix)]
             _parent_watch: watch,
         })
     }
 
-    pub(super) fn take_pipes(
-        &mut self,
-    ) -> Option<(std::process::ChildStdin, std::process::ChildStdout)> {
-        Some((self.child.stdin.take()?, self.child.stdout.take()?))
-    }
-
     pub(super) fn has_exited(&mut self) -> io::Result<bool> {
-        #[cfg(unix)]
-        {
-            use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
-            let observe = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-            Ok(waitid(WaitId::Pid(Pid::from_child(&self.child)), observe)?.is_some())
-        }
-        #[cfg(windows)]
-        {
-            Ok(self.child.try_wait()?.is_some())
-        }
+        use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+        let observe = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+        Ok(waitid(WaitId::Pid(Pid::from_child(&self.child)), observe)?.is_some())
     }
 
     pub(super) fn stop_and_reap(&mut self) -> io::Result<std::process::ExitStatus> {
@@ -469,7 +447,6 @@ impl Drop for OwnedChild {
     }
 }
 
-#[cfg(unix)]
 mod parent_watch {
     use crate::process::group::{ProcessGroup, spawn};
     use rustix::process::Pid;
@@ -533,7 +510,7 @@ mod parent_watch {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

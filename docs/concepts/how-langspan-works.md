@@ -128,9 +128,8 @@ lists what each briefing contains.
 ## What stays on your machine
 
 The coordinator, the state and the source index are local. Nothing leaves
-your machine unless you turn on
-[sharing through a Git remote](../usage/share-context-through-a-git-remote.md),
-which publishes work metadata, not source contents. Coordination is
+your machine unless you run a command that sends it
+([what leaves your machine](../reference/what-leaves-your-machine.md)). Coordination is
 cooperative: it covers edits that go through the hooks, and a write outside
 them can bypass it ([limits](limits.md)).
 

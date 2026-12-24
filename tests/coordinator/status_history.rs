@@ -890,7 +890,7 @@ fn doctor_reports_a_scanned_workspace_when_status_leaves_its_git_out() {
     );
     let home = f.root.join("home");
     fs::create_dir(&home).unwrap();
-    let (_, text) = f.cli(&["doctor", "--home", home.to_str().unwrap()]);
+    let (_, text) = f.cli(&["doctor", "--all", "--home", home.to_str().unwrap()]);
     assert!(
         text.contains("Workspace w: scanned; repository and branch known"),
         "{text}"

@@ -905,7 +905,7 @@ pub type Standings = BTreeMap<(String, String), Standing>;
 
 /// Notices of other worktrees whose standing one write check asks Git for,
 /// at most.
-pub const MAX_STANDING_QUESTIONS: usize = 8;
+pub(crate) const MAX_STANDING_QUESTIONS: usize = 8;
 
 /// A notice of another worktree whose standing a write check asks Git for.
 #[derive(Debug, Clone, PartialEq, Eq)]

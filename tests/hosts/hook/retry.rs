@@ -202,7 +202,7 @@ fn busy_reader_exhausts_the_original_hook_budget() {
             elapsed >= Duration::from_millis(BUDGET_MS - 100),
             "{elapsed:?}"
         );
-        assert!(reply.stdout.is_empty());
+        allowed_uncoordinated(&reply.stdout);
         assert!(matches!(reply.coverage, "unavailable" | "timeout"));
     });
     assert_eq!(granted(&f.events()), 0);
@@ -258,7 +258,7 @@ fn a_blocking_transport_read_after_busy_stops_at_the_hook_budget() {
         reply.detail
     );
     assert_eq!(reply.coverage, "timeout", "{}", reply.detail);
-    assert!(reply.stdout.is_empty());
+    allowed_uncoordinated(&reply.stdout);
 }
 
 #[test]
@@ -287,7 +287,7 @@ fn a_busy_hook_spaces_its_retries_and_exits_without_a_decision() {
         let late = *at - first;
         assert!(late <= budget + slack, "{late:?}");
     }
-    assert_eq!((run.code, run.stdout.as_str()), (0, ""));
+    allowed_uncoordinated(&run.stdout);
     assert!(matches!(run.coverage.as_str(), "unavailable" | "timeout"));
     assert_eq!(granted(&f.events()), 0);
     let delays_ms = [10, 20, 40].into_iter().chain(std::iter::repeat(50));

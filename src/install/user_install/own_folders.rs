@@ -1,5 +1,8 @@
-use super::detect::{UserHome, claude_hooks_installed};
-use crate::{hosts::vendor::Vendor, install::change_json};
+use super::detect::UserHome;
+use crate::{
+    hosts::vendor::Vendor,
+    install::{self, change_json},
+};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -39,6 +42,17 @@ fn plan(settings: &mut Value, folders: &str, allowed: bool) -> Result<(), crate:
         _ => {}
     }
     Ok(())
+}
+
+fn claude_hooks_installed(home: &UserHome) -> bool {
+    let settings = install::read(&home.files(Vendor::ClaudeCode).hooks);
+    let settings = settings.ok().flatten().unwrap_or_default();
+    let ours = |hook: &Value| {
+        let program = install::parse_user_hook(Vendor::ClaudeCode, hook);
+        let found = program.and_then(|hook| hook.executable.metadata().ok());
+        found.is_some_and(|found| crate::fs::local::is_executable(&found))
+    };
+    !install::managed_hooks(&settings, ours).is_empty()
 }
 
 pub(crate) fn allow(

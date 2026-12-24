@@ -172,7 +172,6 @@ impl From<AdapterInput> for Command {
                 confirm_messages: false,
                 confirm_inflight: false,
                 defer_messages: false,
-                remote_messages: false,
                 inflight,
                 inflight_partial,
                 mentioned,
@@ -395,10 +394,6 @@ cases! {
         SendMessage, AckMessage, ConfirmMessageOutput, Handoff, RetractMessage, ShowMessage, MessageStatus, Remember,
         RememberPrepared, ObserveNoteAnchors, NoteAnchorsPrepared, Recall, Recap, Forget,
         Decide, Decisions,
-    ],
-    "remote" => [
-        RemoteEnable, RemoteDisable, RemoteOutbox, RemotePublished, RemoteSent, ObserveRemote,
-        ForgetRemote, RemoteWithdrawn,
     ],
     "checks" => [
         RecordCheck, CheckStatus,

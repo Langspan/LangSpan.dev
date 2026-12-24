@@ -28,7 +28,7 @@ pub fn subagent_session(host_session: &str, agent_id: &str) -> Option<String> {
 }
 
 pub fn headless_host(source: &str) -> bool {
-    Vendor::from_name(source).is_some_and(Vendor::headless)
+    Vendor::of_source(source).is_some_and(Vendor::headless)
 }
 
 fn coordination_deadline(phase: Phase, deadline: Instant) -> Instant {
@@ -58,10 +58,7 @@ fn not_here(
             "hook deadline elapsed before coordination",
         ));
     }
-    #[cfg(unix)]
-    return super::own_folder::before(operation, config, ids, deadline);
-    #[cfg(not(unix))]
-    None
+    super::own_folder::before(operation, config, ids, deadline)
 }
 
 pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Reply {

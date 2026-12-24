@@ -19,14 +19,11 @@ pub(super) struct ScanResult {
 
 /// What the last scan of each checkout read. A checkout not scanned for
 /// `MEMO_FOR` was removed or retired.
-#[cfg(unix)]
 #[derive(Default)]
 struct Memos(std::collections::HashMap<std::path::PathBuf, (Instant, observer::memo::Memo)>);
 
-#[cfg(unix)]
 const MEMO_FOR: Duration = Duration::from_secs(60 * 60);
 
-#[cfg(unix)]
 impl Memos {
     fn scan(&mut self, root: &std::path::Path, deadline: Instant) -> StoreResult<Snapshot> {
         self.0.retain(|_, (used, _)| used.elapsed() < MEMO_FOR);
@@ -42,17 +39,6 @@ impl Memos {
             observer::Limits::default(),
             memo,
         )?)
-    }
-}
-
-#[cfg(not(unix))]
-#[derive(Default)]
-struct Memos;
-
-#[cfg(not(unix))]
-impl Memos {
-    fn scan(&mut self, root: &std::path::Path, deadline: Instant) -> StoreResult<Snapshot> {
-        Ok(observer::scan(root, deadline)?)
     }
 }
 

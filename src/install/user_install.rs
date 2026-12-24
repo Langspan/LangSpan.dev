@@ -184,14 +184,10 @@ impl McpServer {
     }
 }
 
-/// An absolute path to a file named `langspan`, or on Windows `langspan.exe`.
+/// An absolute path to a file named `langspan`.
 fn is_langspan_executable(command: &str) -> bool {
     let path = Path::new(command);
-    let name = path.file_name().and_then(|n| n.to_str());
-    path.is_absolute()
-        && name.is_some_and(|n| {
-            n.strip_suffix(std::env::consts::EXE_SUFFIX).unwrap_or(n) == "langspan"
-        })
+    path.is_absolute() && path.file_name().is_some_and(|name| name == "langspan")
 }
 
 /// The server a Claude Code entry runs, if it is exactly what LangSpan writes:
@@ -587,6 +583,8 @@ pub(crate) struct Leftover {
     /// The state directory, when it exists.
     state_dir: Option<PathBuf>,
     purge: bool,
+    script_program: Option<PathBuf>,
+    folders: [PathBuf; 3],
 }
 
 impl Leftover {
@@ -595,6 +593,7 @@ impl Leftover {
     /// still use the binary and the state directory. `--purge` needs one,
     /// and removes only an empty directory or one a coordinator used.
     pub(crate) fn check(
+        home: &Path,
         state_dir: &Path,
         purge: bool,
         install: bool,
@@ -623,11 +622,18 @@ impl Leftover {
                 return Err(format!("{} is not a LangSpan state directory (it has no daemon.lock), so --purge changed nothing. Remove it yourself, or run uninstall without --purge", dir.display()).into());
             }
         }
-        Ok(Some(Self { state_dir, purge }))
+        let script = home.join(".local/bin/langspan");
+        let regular = std::fs::symlink_metadata(&script).is_ok_and(|meta| meta.is_file());
+        Ok(Some(Self {
+            state_dir,
+            purge,
+            script_program: (purge && regular).then_some(script),
+            folders: FOLDERS.map(|name| home.join(name)),
+        }))
     }
 
-    /// With `--purge`, removes the state directory once `apply`; without it,
-    /// only the worker-commit grants in it. Returns
+    /// With `--purge`, removes the state directory and the install script's
+    /// program once `apply`; without it, only the worker-commit grants. Returns
     /// how many removals there are and the lines to print: after `apply`,
     /// what is left and the commands that remove it.
     pub(crate) fn finish(
@@ -637,17 +643,25 @@ impl Leftover {
     ) -> Result<(usize, Vec<String>), crate::Error> {
         use crate::hosts::vendor::quote;
         let mut left = self.state_dir.as_deref();
-        let mut removing = usize::from(self.purge && left.is_some());
         let mut lines = Vec::new();
-        if let (1, Some(dir)) = (removing, left) {
+        let purged = left.filter(|_| self.purge);
+        for path in purged.into_iter().chain(self.script_program.as_deref()) {
             if !apply {
-                return Ok((1, vec![format!("{} would be removed.", dir.display())]));
+                lines.push(format!("{} would be removed.", path.display()));
+                continue;
             }
-            std::fs::remove_dir_all(dir)
-                .map_err(|error| format!("remove {}: {error}", dir.display()))?;
-            lines.push(format!("Removed {}.", dir.display()));
-            left = None;
+            match path.is_dir() {
+                true => std::fs::remove_dir_all(path),
+                false => std::fs::remove_file(path),
+            }
+            .map_err(|error| format!("remove {}: {error}", path.display()))?;
+            lines.push(format!("Removed {}.", path.display()));
         }
+        let mut removing = lines.len();
+        for folder in self.folders.iter().filter(|_| self.purge && apply) {
+            let _ = std::fs::remove_dir(folder);
+        }
+        left = left.filter(|_| !self.purge);
         for file in left
             .iter()
             .flat_map(|dir| WORKER_COMMIT_GRANTS.map(|name| dir.join(name)))
@@ -662,7 +676,7 @@ impl Leftover {
                 lines.push(format!("{} would be removed.", file.display()));
             }
         }
-        if apply {
+        if apply && (left.is_some() || executable.exists()) {
             lines.push(match left {
                 Some(_) => {
                     "Left in place: the langspan binary and its state directory. To remove them:"
@@ -680,6 +694,9 @@ impl Leftover {
 /// Marks the `statusLine` LangSpan writes in Claude Code's user settings. The
 /// host runs the command through a shell, which ignores the comment.
 const STATUS_LINE_MARKER: &str = " # langspan-managed:claude-code:statusline:v1";
+
+/// Left empty, one would still look like a tool in use.
+const FOLDERS: [&str; 3] = [".grok/hooks", ".gemini/config/rules", ".gemini/config"];
 
 /// What `install --statusline` asks for Claude Code's `statusLine`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -782,11 +799,8 @@ pub fn plan_status_line(
 mod tests {
     use super::*;
 
-    /// `/opt/bin/langspan` as this platform installs it: on Windows with the
-    /// current drive and `.exe`.
     fn executable() -> PathBuf {
-        let name = format!("/opt/bin/langspan{}", std::env::consts::EXE_SUFFIX);
-        std::path::absolute(name).unwrap()
+        PathBuf::from("/opt/bin/langspan")
     }
 
     fn server(state: &str) -> McpServer {

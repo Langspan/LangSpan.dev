@@ -36,6 +36,7 @@ Setup writes these files:
 | `~/.gemini/config/hooks.json` | A hook definition named `langspan` for 4 events, beside your own |
 | `~/.gemini/config/mcp_config.json` | The MCP server `langspan` |
 | `~/.gemini/config/rules/langspan.md` | The LangSpan skill, as an always-on rule |
+| `~/.agents/skills/langspan-start/SKILL.md` | The skill that starts a swarm, shared with the other tools that read this folder |
 
 Antigravity's App, CLI and IDE all read these files.
 

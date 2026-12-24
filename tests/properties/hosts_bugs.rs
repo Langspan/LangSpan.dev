@@ -187,7 +187,6 @@ fn hook_brief(session: &str) -> Command {
         confirm: true,
         confirm_messages: true,
         confirm_inflight: true,
-        remote_messages: false,
     }
 }
 
@@ -407,7 +406,6 @@ proptest! {
                         paths: Vec::new(),
                         to_paths: Vec::new(),
                         to_symbol: None,
-                        remote: false,
                         sender_source: None,
                         now: false,
                     });
@@ -493,7 +491,6 @@ proptest! {
             defer_messages: false,
             confirm_messages: true,
             confirm_inflight: true,
-            remote_messages: false,
             inflight: symbols.clone(),
             inflight_partial: false,
             mentioned: BTreeSet::new(),

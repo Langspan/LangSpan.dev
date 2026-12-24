@@ -36,7 +36,7 @@ keeps its records.*
 
 `workspace list [--after ID] [--json]` shows every workspace with its root and
 whether it exists, its current sessions, notes, pending messages, check
-records, and whether its automatic check and remote sharing are on. It answers
+records, and whether its automatic check is on. It answers
 a page at a time, in workspace ID order: at most 100 workspaces, and fewer when
 long roots would not fit one frame. When more remain, the page ends with
 `More: langspan workspace list --after ID` (`next` in the JSON); run that for
@@ -81,10 +81,9 @@ coordinator records the move itself (`workspace_moved`), as long as no
 admission or landing is current there.
 
 A new clone, or a main checkout moved with its `.git` directory, is still
-refused as `workspace_conflict` until you run `workspace move`. The dashboard's
-**Hooks turned away** card, the Value page's coordination section and
-`langspan doctor`, run in that checkout, say which checkout was refused and
-give the command.
+refused as `workspace_conflict` until you run `workspace move`, and its sessions
+work without LangSpan. `langspan doctor`, run in that checkout, names both roots
+and gives the command.
 
 ### Symbolic links
 
@@ -115,7 +114,6 @@ history. A hook event from that root later registers it again, empty.
 | Refusal | Cause and what to do |
 | --- | --- |
 | `workspace_busy` | A session holds an admission there, or a landing holds or waits for its push turn. Wait until it ends. |
-| `remote_sharing_on` | Remote sharing is on. Run `langspan remote disable ID` first, so the published ref is removed, and wait until that ref is gone (`langspan doctor` shows its progress): the daemon removes it through the old checkout's remote. |
 
 A refusal is recorded under its request ID; retry with a new one.
 

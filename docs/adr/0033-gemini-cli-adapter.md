@@ -49,6 +49,9 @@ stdout, which Gemini CLI reports as a warning without blocking the tool.
 LangSpan no longer reads `GEMINI_CLI_HOME` or any Gemini CLI file, and
 `doctor` no longer reports leftovers.
 
+**Amended 23 December 2026.** The special refusal is gone too: `gemini-cli` is
+an unknown host like any other name.
+
 ## Context
 
 Gemini CLI has command hooks configured in `settings.json`, much like Claude

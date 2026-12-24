@@ -15,12 +15,9 @@
 //!   while the system is asleep". (`CLOCK_MONOTONIC_RAW` is described only as
 //!   "like CLOCK_MONOTONIC" but unadjusted, and rustix does not name it on
 //!   Apple targets, so the explicitly documented one is used.)
-//! - Windows: `QueryInterruptTime` includes time spent in sleep and
-//!   hibernation, and `QueryUnbiasedInterruptTime` leaves it out. It is called
-//!   through `langspan-windows`, which keeps this crate free of `unsafe`.
 //!
 //! So `Instant` stops during a laptop's sleep on Linux and macOS, and this clock does
-//! not: ages shown to people, the activity, teammate and briefing horizons,
+//! not: ages shown to people, the activity and briefing horizons,
 //! and lease expiry all count a night with the lid closed.
 
 use std::ops::Sub;
@@ -64,7 +61,6 @@ impl UnixMs {
     }
 }
 
-#[cfg(unix)]
 use rustix::time::{ClockId, clock_gettime};
 
 /// The sleep-inclusive monotonic clock this platform documents.
@@ -72,23 +68,11 @@ use rustix::time::{ClockId, clock_gettime};
 pub(crate) const SOURCE: ClockId = ClockId::Boottime;
 #[cfg(target_vendor = "apple")]
 pub(crate) const SOURCE: ClockId = ClockId::Monotonic;
-#[cfg(not(any(
-    target_os = "linux",
-    target_os = "android",
-    target_vendor = "apple",
-    windows
-)))]
+#[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
 compile_error!("no sleep-inclusive monotonic clock is known for this platform");
 
 impl BootMs {
-    /// Milliseconds since boot on the interrupt-time clock, sleep included.
-    #[cfg(windows)]
-    pub(crate) fn now() -> Self {
-        Self(langspan_windows::interrupt_time_ms())
-    }
-
     /// Milliseconds since boot on `SOURCE`, sleep included.
-    #[cfg(unix)]
     pub(crate) fn now() -> Self {
         let now = clock_gettime(SOURCE);
         let seconds = u64::try_from(now.tv_sec).unwrap_or(0);
@@ -102,13 +86,13 @@ impl BootMs {
     }
 }
 
-#[cfg(all(unix, debug_assertions))]
+#[cfg(debug_assertions)]
 fn test_ahead_ms() -> u64 {
     std::env::var_os("LANGSPAN_TEST_CLOCK_AHEAD")
         .and_then(|file| std::fs::read_to_string(file).ok())
         .map_or(0, |ms| ms.parse().unwrap_or(0))
 }
-#[cfg(all(unix, not(debug_assertions)))]
+#[cfg(not(debug_assertions))]
 const fn test_ahead_ms() -> u64 {
     0
 }

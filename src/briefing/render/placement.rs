@@ -12,7 +12,6 @@ pub(super) fn none_placed(briefing: &langspan_core::Briefing) -> langspan_core::
     placed.notes.clear();
     placed.interface_changes.clear();
     placed.peers.clear();
-    placed.remote.clear();
     placed.reserved.clear();
     placed.tasks.clear();
     placed

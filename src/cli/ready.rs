@@ -1,18 +1,12 @@
 //! Puts right what a tool still needs: asks once, does what LangSpan can do,
 //! and takes the person to what only they can do.
 use crate::install::user_install::detect::UserHome;
-#[cfg(unix)]
 use crate::swarm::requirements::codex_set::HookSet;
 use std::path::Path;
 
 pub(super) enum Codex {
-    #[cfg(unix)]
     Ready(Option<HookSet>),
-    #[cfg(not(unix))]
-    Ready,
-    #[cfg(unix)]
     Ask(Box<unix::Asked>),
-    #[cfg(unix)]
     Note(String, bool, Box<HookSet>),
 }
 
@@ -23,38 +17,21 @@ impl Codex {
         executable: &Path,
         planned: Option<serde_json::Value>,
     ) -> Self {
-        #[cfg(unix)]
-        {
-            unix::check(home, state_dir, executable, planned)
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = (home, state_dir, executable, planned);
-            Self::Ready
-        }
+        unix::check(home, state_dir, executable, planned)
     }
 
     /// Why a yes to `digest` is none to these hooks; approved ones count too.
     pub(super) fn refuses(&self, digest: &str) -> Option<String> {
-        #[cfg(unix)]
-        {
-            let (set, asks) = match self {
-                Self::Ask(asked) => (&asked.set, true),
-                Self::Ready(Some(set)) => (set, false),
-                Self::Note(_, _, set) => (&**set, false),
-                Self::Ready(None) => return None,
-            };
-            (set.digest() != digest).then(|| unix::another_set(digest, set, asks))
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = digest;
-            None
-        }
+        let (set, asks) = match self {
+            Self::Ask(asked) => (&asked.set, true),
+            Self::Ready(Some(set)) => (set, false),
+            Self::Note(_, _, set) => (&**set, false),
+            Self::Ready(None) => return None,
+        };
+        (set.digest() != digest).then(|| unix::another_set(digest, set, asks))
     }
 
     pub(super) fn show(&self) {
-        #[cfg(unix)]
         match self {
             Self::Ready(_) => {}
             Self::Ask(asked) => println!("\nCodex hooks:\n{}\n", asked.set.describe()),
@@ -63,7 +40,6 @@ impl Codex {
     }
 
     pub(super) fn waiting(&self) -> Option<String> {
-        #[cfg(unix)]
         if let Self::Ask(asked) = self {
             return Some(asked.set.digest());
         }
@@ -71,13 +47,11 @@ impl Codex {
     }
 
     pub(super) fn settle(self, digest: Option<&str>) -> Result<bool, crate::Error> {
-        #[cfg(unix)]
         match self {
             Self::Ask(asked) => return asked.settle(digest),
             Self::Note(_, trusted, _) => return Ok(trusted || digest.is_none()),
             Self::Ready(_) => {}
         }
-        let _ = digest;
         Ok(true)
     }
 }
@@ -88,7 +62,6 @@ pub(super) fn on_a_terminal() -> bool {
 }
 
 pub(super) fn needs_codex(digest: Option<&str>) -> Result<(), crate::Error> {
-    #[cfg(unix)]
     if digest.is_some() && unix::codex().is_none() {
         return Err("codex is not on PATH, so its hooks can't be approved. Nothing was changed. Install Codex or put it on PATH, then run this again.".into());
     }
@@ -96,7 +69,6 @@ pub(super) fn needs_codex(digest: Option<&str>) -> Result<(), crate::Error> {
     Ok(())
 }
 
-#[cfg(unix)]
 fn chosen(choices: &[&str]) -> Result<Option<usize>, crate::Error> {
     use std::io::{BufRead, Read, Write};
     let mut text = String::new();
@@ -116,19 +88,8 @@ fn chosen(choices: &[&str]) -> Result<Option<usize>, crate::Error> {
     Ok(number.filter(|n| (1..=choices.len()).contains(n)))
 }
 
-#[cfg(unix)]
 pub(super) use unix::{agreement, start};
 
-#[cfg(not(unix))]
-pub(super) fn start(
-    launch: &crate::swarm::launch::Launch,
-    _asks: bool,
-    _json: bool,
-) -> Result<crate::swarm::Launched, crate::Error> {
-    crate::swarm::launch::start(launch)
-}
-
-#[cfg(unix)]
 mod unix {
     use super::{Codex, chosen};
     use crate::install::{self, Vendor, user_install::detect::UserHome};
@@ -426,7 +387,7 @@ mod unix {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     #[test]
     fn codex_has_ten_seconds_to_answer_about_its_hooks() {

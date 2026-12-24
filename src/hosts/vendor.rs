@@ -104,6 +104,13 @@ impl Vendor {
         Self::ALL.into_iter().find(|vendor| vendor.name() == name)
     }
 
+    pub(crate) fn of_source(source: &str) -> Option<Self> {
+        match source {
+            GROK_BUILD => Some(Self::ClaudeCode),
+            name => Self::from_name(name),
+        }
+    }
+
     pub(crate) fn headless(self) -> bool {
         self == Self::ClaudeCode
             && std::env::var("CLAUDE_CODE_SESSION_ATTENDED").is_ok_and(|value| value == "0")

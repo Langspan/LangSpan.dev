@@ -51,12 +51,6 @@ agents share, with where you meet it and a check that shows it working.
 
 ### [Interface notices between a session's steps](usage/automatic-peer-briefings.md#interface-notices-between-a-sessions-steps)
 
-## [Share context through a Git remote](usage/share-context-through-a-git-remote.md)
-
-### [Messages to sessions on other machines](usage/share-context-through-a-git-remote.md#messages-to-sessions-on-other-machines)
-
-### [Hosts that accept pushes only to branches](usage/share-context-through-a-git-remote.md#hosts-that-accept-pushes-only-to-branches)
-
 ## [Try the coordination loop with the CLI](usage/try-the-coordination-loop-with-the-cli.md)
 
 ## [Notes and messages](usage/notes-and-messages.md)
@@ -66,8 +60,6 @@ agents share, with where you meet it and a check that shows it working.
 ## [The live dashboard](usage/the-live-dashboard.md)
 
 ## [Collisions to reconcile](usage/collisions.md)
-
-## [Desktop notices](usage/desktop-notices.md)
 
 ## [Start a swarm](usage/start-a-swarm.md)
 
@@ -134,7 +126,6 @@ time:
 | `adoption_chain` | No | Too many earlier adoptions or subagents lead to that session; commit part of the work first. |
 | `adoption_changed` | No | The adoption's record no longer matches the coordinator's state; adopt again with a new request ID. |
 | `already_adopted` | No | Another session already adopted that session's work. |
-| `already_published` | No | The repository already publishes through another workspace. |
 | `already_retracted` | No | The message was already withdrawn. |
 | `coordination_unavailable` | Same ID | The coordinator did not answer in time, or its queue is unavailable; the outcome is unknown. |
 | `different_repository` | No | The new root is a checkout of another repository. |
@@ -182,24 +173,19 @@ time:
 | `invalid_notice` | No | An interface notice or change is malformed. |
 | `invalid_number` | No | The number a reservation counts after is too large to count past. |
 | `invalid_overwrites` | No | A write's overwritten files are invalid. |
-| `invalid_participant` | No | A participant ID or name is invalid. |
 | `invalid_path` | No | A path is not a normalized relative path, is repeated, or is missing. |
 | `invalid_paths` | No | A request names too few or too many paths. |
-| `invalid_payload` | No | A publication record's payload is too large. |
 | `invalid_policy` | No | A coordination policy value is not allowed. |
 | `invalid_presence` | No | A read is recorded as presence instead of an observed version. |
 | `invalid_process_identity` | No | A process identity lacks a PID or start token. |
-| `invalid_publication` | No | A publication lists too many sessions or exceeds its bounds. |
 | `invalid_query` | No | A recall query is empty, too long or has too many words. |
 | `invalid_reason` | No | A landing leaves the queue for a reason the caller cannot give. |
 | `invalid_refusal` | No | Only a held commit is reported as a refusal. |
 | `invalid_regions` | No | An admission's line regions are invalid. |
-| `invalid_remote` | No | A Git remote name is invalid. |
 | `invalid_request` | No | The request does not parse as a typed request, or a field is out of bounds. |
 | `invalid_request_id` | No | A request ID is invalid. |
 | `invalid_retention` | No | The retention period is outside its range. |
 | `invalid_root` | No | A root is not a nonempty canonical absolute path. |
-| `invalid_sequence` | No | A publication record does not carry the next sequence. |
 | `invalid_session` | No | A session names itself as its parent. |
 | `invalid_subscription` | No | A `subscribe` request lacks the `subscriptions` capability, names no key or more than 64, a bad symbol key, `dependents` past 2, `after_seq` after the connection's first subscription, an `after_seq` the log cannot follow (past its newest event, before the events it still keeps, or more than 4,096 events behind), or a request ID the connection already uses. |
 | `invalid_summary` | No | A summary is too long or not one line. |
@@ -220,7 +206,6 @@ time:
 | `lease_not_active` | No | The lease is no longer active. |
 | `lease_not_found` | No | The lease does not exist. |
 | `message_not_kept` | No | The message is older than the oldest kept event. |
-| `message_secret_shape` | Same ID | A message for other machines holds text or a path that looks like a secret; remove it, or send without `--remote`. |
 | `no_current_evidence` | No | A landing has no passing check for exactly the landed tree. |
 | `not_checkout_top` | No | The root is not the top directory of its checkout. |
 | `not_holder` | No | Only the session holding the lease can do that. |
@@ -231,7 +216,6 @@ time:
 | `old_root_exists` | No | A move without `--switch` names an old root that still exists. |
 | `old_root_missing` | No | A move with `--switch` names an old root that no longer exists. |
 | `other_workspace` | No | That session worked in another workspace. |
-| `own_publication` | No | A workspace does not observe its own publication. |
 | `owner_grant_off` | No | The command needs the owner's own action: `"owner_grants": true` in the state directory's `config.json`. |
 | `policy_fixed` | No | That coordination policy is fixed. |
 | `presence_off` | No | This session's presence is off. |
@@ -239,12 +223,6 @@ time:
 | `read_timeout` | Same ID | The request was not received before the I/O deadline. |
 | `receipt_unreadable` | No | The request ID's earlier outcome cannot be read by this build or worked out again from the coordinator's log; the request was already recorded and is not run again. Check its effect in the current state before sending it again. |
 | `recipient_not_found` | No | The recipient is not a session of this workspace. |
-| `remote_messages_full` | Same ID | The messages already published leave no room for this one; send a shorter one or wait. |
-| `remote_messages_off` | Same ID | The workspace publishes without `--share-messages on`; send without `--remote` to keep it local. |
-| `remote_messages_quota` | Same ID | 8 messages went to other machines in the last 30 minutes; the error says when the next can go. |
-| `remote_messages_unsupported` | Same ID | The running coordinator cannot send messages to other machines; restart it with this version. |
-| `remote_not_enabled` | No | The workspace does not publish. |
-| `remote_sharing_on` | No | The workspace publishes, or its ref is not yet removed; disable it first. |
 | `request_id_conflict` | No | The request ID belongs to a different command; use a new ID. |
 | `response_too_large` | No | The response exceeds 64 KiB; page it or ask for less. |
 | `root_derived_id` | No | User-level hooks derive the workspace's ID from its old root, which still exists; move or delete that checkout first. |

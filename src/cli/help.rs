@@ -31,15 +31,13 @@ Usage: langspan --help
                                  with a coordinator of the demo's own. Removes
                                  everything it made
   daemon                         Run the local coordinator in the foreground
-  mcp [--tools all|wcp|hooked] [--host claude-code|codex] [--accept-push on]
+  mcp [--tools all|hooked] [--host claude-code|codex] [--accept-push on]
                                  Serve MCP over stdin/stdout using the coordinator.
-                                 --tools wcp lists the workspace coordination tools.
                                  --tools hooked leaves the four tools the hooks call
                                  out of the list while that host's hooks report here;
                                  each still answers when called. --accept-push on lets
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
-  wcp                            Negotiate WCP over stdio with the running coordinator
   swarm start --lead HOST [--with HOST,...] [--goal TEXT]
                                  Start up to four agents in tmux panes in this
                                  workspace. Choose claude-code, codex, antigravity or grok per pane.
@@ -93,8 +91,8 @@ Usage: langspan --help
                                  List the swarm's tasks with their state and owner
   workspace add ID ROOT          Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
-                                 sessions, notes, pending messages, check records,
-                                 automatic check and remote sharing; a page at a
+                                 sessions, notes, pending messages, check records
+                                 and automatic check; a page at a
                                  time, in ID order, naming the next page's command
   workspace move ID NEW_ROOT [--switch] --request-id ID
                                  Rebind a workspace to a checkout you moved (the old
@@ -104,16 +102,10 @@ Usage: langspan --help
                                  hook installs to rerun; edits no host configuration
   workspace remove ID [--apply] [--request-id ID]
                                  Dry run: what would end. With --apply, take the
-                                 workspace out of status, briefings and the
-                                 dashboard; its events stay. Refused while a session
-                                 holds an admission there, a landing holds or waits
-                                 for its push turn, or remote sharing is on
-  session list [--json]          List sessions, generation and live lease counts
-  session show ID [--json]       Show the session, its leases and intent
-  claim PATH... --session ID --request-id ID [--ttl-ms N] [--shared]
-                                 Request an exclusive lease. Shared claims are refused.
-  release PATH... --session ID   Complete each matching lease, including its other paths
-  gate status [OID] [--root DIR] Read check receipts for a commit tree (default HEAD)
+                                 workspace out of status and briefings; its
+                                 events stay. Refused while a session holds an
+                                 admission there or a landing holds or waits for
+                                 its push turn
   session start ID WORKSPACE [--headless]
                                  Register or reattach a logical session; --headless
                                  marks it headless for headless swarms and handoffs
@@ -131,24 +123,6 @@ Usage: langspan --help
                                  Look at the peer work a session would be told about;
                                  optional --max-peers N (1..16); --recent adds what changed
                                  recently, as told at a session's start. Does not count as delivery
-  remote enable WORKSPACE --name NAME [--remote origin] [--share-task on] [--root DIR]
-                [--publish-as-branch] [--share-messages on]
-                                 Publish this workspace's work summary to teammates
-                                 through the Git remote, and receive theirs. Off until
-                                 enabled. Task lines leave only with --share-task on,
-                                 messages sent with --remote on only with
-                                 --share-messages on; everyone who can fetch the
-                                 repository reads them.
-                                 --publish-as-branch publishes as the branch
-                                 langspan/peers/ID, visible to everyone in the
-                                 repository, for hosts that accept pushes only to
-                                 branches. Each enable states every choice again
-  remote disable WORKSPACE       Stop publishing and remove the published ref
-  remote outbox WORKSPACE        Show exactly what is, or would be, published
-  remote sent WORKSPACE [--limit N]
-                                 Every publication that left the machine for the
-                                 workspace, newest first (default 10, at most 100):
-                                 time, sequence and the exact payload pushed
   check run WORKSPACE --name NAME [--timeout-s N] -- COMMAND...
                                  Run a command and record its result for the exact
                                  working tree it ran on
@@ -409,7 +383,7 @@ Usage: langspan --help
                                  What the installed hook runs: exits 10 to stop Git,
                                  0 otherwise (for a commit, also when the check
                                  cannot run)
-  message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--remote on] [--now]
+  message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--now]
                                  Send one line to a session, or without --to to every
                                  other session of the workspace. Without --from it is
                                  from the owner, in a terminal of their own, or from
@@ -418,9 +392,7 @@ Usage: langspan --help
                                  --now with --to pushes it into that session at once
                                  when the session turned pushes on; the result says
                                  whether it was pushed.
-                                 --remote on also tells every session on other
-                                 machines, for 30 minutes, where the owner shares
-                                 messages. --to-symbol NAME tells the sessions working on a
+                                 --to-symbol NAME tells the sessions working on a
                                  file that mentions NAME. --to-path tells each session concerned
                                  with a PATH, decided at each briefing for 30 minutes
   handoff SESSION TEXT [PATH...] Leave one line for the next other session that starts
@@ -443,9 +415,12 @@ Usage: langspan --help
                                  --from it is the owner, in a terminal of their own,
                                  who may withdraw any message;
                                  a session may withdraw only its own
-  doctor [--root DIR] [--home DIR]
-                                 Say what is and is not working: coordinator, scans,
-                                 index, publication, working copies lacking lines
+  doctor [--root DIR] [--home DIR] [--all]
+                                 Say what is and is not working, first for the
+                                 workspace of DIR or of the current folder; the others
+                                 share one line, and --all checks every one of them.
+                                 Covers the coordinator, scans,
+                                 index, working copies lacking lines
                                  HEAD gained with no live owner, the hooks installed
                                  in DIR, and the user-level install under the home,
                                  each with whether the LangSpan skill is installed
@@ -486,25 +461,14 @@ Usage: langspan --help
                                  session's, no session's or not known; at most 200
                                  files. What commit --mine would commit and refuse;
                                  changes nothing. Session found as for commit --mine
-  notify on|off|status [--sound on|off]
-                                 Desktop notices for the person (off by default): a
-                                 refusal, a failed automatic check, a handoff not taken
-                                 up for 10 minutes. Shown by osascript (macOS) or
-                                 notify-send, at most one of a kind per 5 minutes and
-                                 10 an hour; workspace, session and paths only, at most
-                                 200 bytes. Sound off unless --sound on. Kept as notify
-                                 and notify_sound in config.json; status names the
-                                 notifier found on this PATH, or says none was
-  websocket token|revoke NAME    A client token for the opt-in loopback WebSocket
-                                 ("websocket" in config.json), printed once and kept
-                                 only as a digest; revoke stops it at once
   statusline [--root DIR] [--deadline-ms N] [--width N]
                                  Working sessions, prompts needing you and
                                  refusals since midnight, as
                                  Claude Code's statusLine (directory from its input
                                  on stdin) or a shell prompt (--root). Never starts
                                  the coordinator; within 200 ms (100-5000) or it
-                                 prints "paused · run langspan to restart", exit 0
+                                 prints "starting or busy · wait a moment", or with no
+                                 coordinator "paused · run langspan to restart", exit 0
   status --all [--after CURSOR]  Read every record, history included, one page at a
                                  time; pass the page's `next` as --after for the next
   events [--after SEQ] [--limit N] Read ordered events (default limit 100; maximum 1000)
@@ -518,16 +482,6 @@ Usage: langspan --help
                                  writing nothing; prints the peers, admissions,
                                  intents, notes and pending messages a session
                                  (--session) or every session would have been told
-  conformance run VECTORS -- ADAPTER [ARG...]
-                                 Replay each scenario vector (*.json) of the folder
-                                 VECTORS against a coordinator behind ADAPTER, a
-                                 program that reads a starting log and timed requests
-                                 on stdin and writes each answer and the events it
-                                 appended (docs/protocol/README.md, "Conformance
-                                 suite"); prints each vector's result and exits 1
-                                 when one fails. No coordinator needs to run
-  conformance adapter            The reference coordinator as such an adapter, on
-                                 stdin and stdout
   compact [--keep-days N] [--apply]
                                  Delete events and receipts older than N days (default
                                  90, 7..3650) after snapshotting the state they built.
@@ -547,9 +501,7 @@ Usage: langspan --help
                                  so --event NAME is required for it alone).
                                  Reads one event on stdin. Use claude-code with
                                  --caller grok for Grok Build. Shell commands are covered partly
-                                 (ADR 0011). `hook gemini-cli` is refused: Gemini CLI
-                                 support was removed, and the refusal names the files
-                                 to clean by hand.
+                                 (ADR 0011).
                                  Without --workspace and --root (the user-level form),
                                  the repository is the Git toplevel of the event's cwd;
                                  outside a repository, or where a project-level LangSpan
@@ -618,8 +570,8 @@ Usage: langspan --help
                                  Remove only what install and setup wrote, the skill
                                  and the coordinator's login service included, and
                                  stop the coordinator. The state directory stays
-                                 unless --purge. --hosts gemini-cli is refused and
-                                 names the Gemini CLI files to clean by hand
+                                 unless --purge, which also removes the program in
+                                 ~/.local/bin
 
 A hook or `mcp` that finds no coordinator, where no login service is installed for
 its state directory, starts `langspan daemon` in the background and logs it to
@@ -640,3 +592,31 @@ current evidence), 7 the landing pushed nothing: the turn was busy, the line was
 or stopped, or the wait timed out or was canceled, 8 pushed
 but the landing not recorded, 9 whether a push happened is not known (see its output).
 "#;
+
+pub(crate) fn of_command(words: &[&str]) -> Option<String> {
+    let mut parts = HELP.split("\n\n");
+    let (title, usage, commands) = (parts.next()?, parts.next()?, parts.next()?);
+    let mut entries: Vec<(usize, &str)> = Vec::new();
+    let mut wanted = 0;
+    for line in commands.lines() {
+        if line.starts_with("  ") && !line.starts_with("   ") {
+            let usage = line.split_whitespace();
+            let named = |(asked, shown): &(&&str, &str)| shown.split('|').any(|one| one == **asked);
+            wanted = words.iter().zip(usage).take_while(named).count();
+        }
+        entries.push((wanted, line));
+    }
+    let best = entries.iter().map(|(count, _)| *count).max()?;
+    if best == 0 {
+        return None;
+    }
+    let mut text = format!("{title}\n\n{usage}\n\n");
+    for (_, line) in entries.iter().filter(|(count, _)| *count == best) {
+        text.push_str(line);
+        text.push('\n');
+    }
+    text.push_str(
+        "\n`langspan --help` lists every command, the exit codes and the state directory.\n",
+    );
+    Some(text)
+}

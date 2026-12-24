@@ -40,8 +40,12 @@ impl World {
         command
     }
     fn start(&mut self) {
+        self.start_with(&[]);
+    }
+    fn start_with(&mut self, env: &[(&str, &str)]) {
         self.daemon = Some(
             self.langspan()
+                .envs(env.iter().copied())
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(self.base.join("state")))
                 .stdout(Stdio::null())
@@ -56,6 +60,10 @@ impl World {
         }
     }
     fn cli(&self, args: &[&str]) -> (i32, String) {
+        let (code, stdout, _) = self.cli_said(args);
+        (code, stdout)
+    }
+    fn cli_said(&self, args: &[&str]) -> (i32, String, String) {
         let output = self
             .langspan()
             .arg("--state-dir")
@@ -66,6 +74,7 @@ impl World {
         (
             output.status.code().unwrap(),
             String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
         )
     }
     fn hook(&self, event: Value) -> Option<String> {
@@ -110,6 +119,8 @@ impl World {
         let mut args = vec!["doctor"];
         if root {
             args.extend(["--root", work.to_str().unwrap()]);
+        } else {
+            args.push("--all");
         }
         self.cli(&args)
     }
@@ -136,6 +147,54 @@ impl Drop for World {
             let _ = child.wait();
         }
         let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+#[test]
+fn while_the_coordinator_starts_commands_say_to_wait_and_not_to_start_it() {
+    let w = World::new();
+    let _lock = support::held_daemon_lock(&w.base.join("state"));
+    for args in [["doctor"].as_slice(), &["status"], &["workspace", "list"]] {
+        let (code, stdout, stderr) = w.cli_said(args);
+        let said = format!("{stdout}{stderr}");
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains("starting or busy: wait"), "{args:?}: {said}");
+        for start in ["langspan setup", "langspan daemon"] {
+            assert!(!said.contains(start), "{args:?}: {said}");
+        }
+    }
+}
+
+#[test]
+fn a_coordinator_from_before_an_update_is_named_with_its_restart() {
+    let installed = env!("CARGO_PKG_VERSION");
+    for (running, older) in [("0.1.0", true), (installed, false)] {
+        let mut w = World::new();
+        w.start_with(&[("LANGSPAN_TEST_VERSION", running)]);
+        let restart = format!("`kill {}`", w.daemon.as_ref().unwrap().id());
+        let named = |text: &str| {
+            text.lines()
+                .filter(|line| {
+                    [running, installed, &restart]
+                        .iter()
+                        .all(|part| line.contains(part))
+                })
+                .inspect(|line| assert!(line.chars().count() <= 256, "{line}"))
+                .count()
+        };
+        let (code, stdout) = w.cli(&["status"]);
+        assert_eq!(code, 0, "{stdout}");
+        assert_eq!(named(&stdout), usize::from(older), "{stdout}");
+        for (event, times) in [("SessionStart", 1), ("UserPromptSubmit", 0)] {
+            let told = w.hook(json!({"session_id": "alice", "cwd": w.work(),
+                "hook_event_name": event, "source": "startup", "prompt": "work on the api"}));
+            let told = told.unwrap_or_default();
+            assert_eq!(
+                named(&told),
+                if older { times } else { 0 },
+                "{event}: {told}"
+            );
+        }
     }
 }
 

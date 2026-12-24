@@ -1408,7 +1408,7 @@ fn a_pull_request_still_decides_from_head_parent() {
 fn a_diff_touching_task_skills_selects_the_setup_binary() {
     for path in [
         "src/cli/task_skills.rs",
-        "src/cli/task_skills/wcp.md",
+        "src/cli/task_skills/land.md",
         "src/skill.md",
         "src/cli/skill.rs",
         "src/cli/setup/plan.rs",
@@ -5448,12 +5448,7 @@ fn the_settings_drift_audit_names_each_changed_setting() {
     assert_eq!(stdout.lines().count(), 2, "{stdout}");
 }
 
-const WORKSPACE_PACKAGES: [&str; 4] = [
-    "langspan",
-    "langspan-core",
-    "langspan-graph",
-    "langspan-windows",
-];
+const WORKSPACE_PACKAGES: [&str; 3] = ["langspan", "langspan-core", "langspan-graph"];
 
 /// The version of each workspace package that `lock` pins, from its
 /// `[[package]]` tables, sorted by name.

@@ -324,10 +324,7 @@ pub fn same_directory(a: &Path, b: &Path) -> bool {
     resolved(a) == resolved(b)
 }
 
-pub fn default_state_dir_from(
-    env: impl Fn(&str) -> Option<std::ffi::OsString>,
-    windows: bool,
-) -> Option<PathBuf> {
+pub fn default_state_dir_from(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
     let var = |name: &str| {
         env(name)
             .filter(|value| !value.is_empty())
@@ -336,8 +333,6 @@ pub fn default_state_dir_from(
     var("XDG_STATE_HOME")
         .map(|p| p.join("langspan"))
         .or_else(|| home_state_dir_from(&env))
-        .or_else(|| windows.then(|| var("LOCALAPPDATA").map(|p| p.join("langspan")))?)
-        .or_else(|| windows.then(|| var("USERPROFILE").map(|p| p.join(".local/state/langspan")))?)
 }
 
 fn home_state_dir_from(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
@@ -374,7 +369,7 @@ pub(crate) fn unnamed_state_dir() -> Option<PathBuf> {
     std::env::var_os("LANGSPAN_STATE_DIR")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .or_else(|| default_state_dir_from(|name| std::env::var_os(name), cfg!(windows)))
+        .or_else(|| default_state_dir_from(|name| std::env::var_os(name)))
 }
 
 pub(crate) fn resolved(path: &Path) -> PathBuf {
@@ -792,16 +787,6 @@ fn words(command: &str) -> Option<Vec<String>> {
     Some(words)
 }
 
-/// The executable a project-level command LangSpan wrote runs.
-pub fn executable_of(vendor: Vendor, command: &str) -> Option<PathBuf> {
-    let body = vendor.unmark(command, false).unwrap_or(command);
-    words(body)?.into_iter().next().map(PathBuf::from)
-}
-
-pub fn is_managed(hook: &Value) -> bool {
-    is_managed_for(Vendor::ClaudeCode, hook)
-}
-
 pub fn is_managed_for(vendor: Vendor, hook: &Value) -> bool {
     parse_project_hook(vendor, hook).is_some()
 }
@@ -862,7 +847,7 @@ pub fn project_registrations(
     Ok(found)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 #[path = "../tests/properties/terminal/state_dir.rs"]
 mod properties;
 
@@ -870,7 +855,10 @@ mod properties;
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
+    fn is_managed(hook: &Value) -> bool {
+        is_managed_for(Vendor::ClaudeCode, hook)
+    }
+
     #[test]
     fn only_a_state_dir_other_than_the_default_is_named() {
         let lookup = |pairs: &'static [(&'static str, &'static str)]| {
@@ -884,14 +872,14 @@ mod tests {
         let with_xdg: &[(&str, &str)] = &[("HOME", "/h"), ("XDG_STATE_HOME", "/x")];
         let without_xdg: &[(&str, &str)] = &[("HOME", "/h"), ("XDG_STATE_HOME", "")];
         assert_eq!(
-            default_state_dir_from(lookup(with_xdg), false),
+            default_state_dir_from(lookup(with_xdg)),
             Some(PathBuf::from("/x/langspan"))
         );
         assert_eq!(
-            default_state_dir_from(lookup(without_xdg), false),
+            default_state_dir_from(lookup(without_xdg)),
             Some(PathBuf::from("/h/.local/state/langspan"))
         );
-        assert_eq!(default_state_dir_from(lookup(&[]), false), None);
+        assert_eq!(default_state_dir_from(lookup(&[])), None);
         let home = unnamed_default_from(lookup(without_xdg));
         let xdg = unnamed_default_from(lookup(with_xdg));
         assert_eq!(home, Some(PathBuf::from("/h/.local/state/langspan")));
@@ -948,7 +936,6 @@ mod tests {
         assert!(always.contains("--state-dir"), "{always}");
     }
 
-    #[cfg(unix)]
     #[test]
     fn same_directory_sees_through_links_even_before_the_directory_exists() {
         let base = std::env::temp_dir().join(format!("ls-same-dir-{}", std::process::id()));
@@ -1374,7 +1361,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn text_files_share_the_symlink_and_size_refusals() {
         let base = std::env::temp_dir().join(format!("ls-text-{}", std::process::id()));
@@ -1677,10 +1663,6 @@ mod tests {
             &json!({"type": "command", "command": user_level})
         ));
         assert_eq!(
-            executable_of(vendor, &project),
-            Some(PathBuf::from("/opt/bin/langspan"))
-        );
-        assert_eq!(
             registration("/r").command_for_event(Vendor::Codex, Some("PreToolUse")),
             registration("/r").command_for(Vendor::Codex)
         );
@@ -1704,7 +1686,6 @@ mod tests {
         assert!(plan(Some(json!({"hooks": []})), None).is_err());
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_homebrew_keg_is_named_by_a_link_that_resolves_to_it_or_kept() {
         use std::os::unix::fs::symlink;

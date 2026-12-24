@@ -388,6 +388,10 @@ fn codex_socket_profile_pins_an_empty_network_domain_list() {
     assert_eq!(domains, Some(&toml::Table::new()), "{profile}");
 }
 
+fn program() -> PathBuf {
+    fs::canonicalize(env!("CARGO_BIN_EXE_langspan")).unwrap()
+}
+
 #[test]
 fn dry_run_writes_nothing_and_apply_then_uninstall_round_trips_every_file() {
     let home = Home::new();
@@ -1213,7 +1217,7 @@ fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly()
     let again = home.ok(&["install", "--skill", "--hosts", SKILL_HOSTS, "--apply"]);
     assert_eq!(
         again.matches("already matches").count(),
-        10 + CODEX_PROFILE_FILES,
+        11 + CODEX_PROFILE_FILES,
         "{again}"
     );
 
@@ -1249,6 +1253,36 @@ fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly()
     assert!(!home.langspan(&["uninstall", "--skill"]).status.success());
 }
 
+/// An agent that reads the skill of a removed feature runs commands that are
+/// gone, so an update must not leave it behind.
+#[test]
+fn every_install_takes_away_the_skill_of_a_removed_feature_and_doctor_names_it() {
+    let home = Home::new();
+    home.claude_and_codex();
+    let install = ["install", "--hosts", "claude-code", "--apply"];
+    home.ok(&install);
+    let write = |text: &str| home.write(".claude/skills/langspan-wcp/SKILL.md", text);
+    let doctor = || {
+        let told = home.langspan(&["doctor"]);
+        String::from_utf8_lossy(&told.stdout).into_owned()
+    };
+
+    let retired = write("<!-- langspan-managed:task-skill:v1 -->\nold\n");
+    let told = doctor();
+    let line = told.lines().find(|line| line.contains("langspan-wcp"));
+    let line = line.unwrap_or_else(|| panic!("{told}"));
+    assert!(line.contains(&install.join(" ")), "{line}");
+    let shown = home.ok(&install);
+    assert!(!retired.exists(), "{shown}");
+    assert!(!doctor().contains("langspan-wcp"));
+    assert!(!home.ok(&install).contains("langspan-wcp"));
+
+    let theirs = write("my own skill\n");
+    assert!(!doctor().contains("langspan-wcp"));
+    home.ok(&install);
+    assert_eq!(fs::read_to_string(theirs).unwrap(), "my own skill\n");
+}
+
 /// Issue #87 part 2. The operating system's files and the real executable are
 /// what is verified, so this runs the installer against a temporary home.
 #[test]
@@ -1268,7 +1302,7 @@ fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_ot
 
     let dry = home.ok(&["install", "--skill", "--hosts", "claude-code"]);
     for skill in &SKILLS {
-        let text = task_skills::render(skill);
+        let text = task_skills::render(skill, &program());
         assert!(
             dry.contains(&format!(
                 "{} would become ({} bytes).",
@@ -1284,7 +1318,7 @@ fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_ot
     for skill in &SKILLS {
         assert_eq!(
             fs::read_to_string(file(skill.name)).unwrap(),
-            task_skills::render(skill)
+            task_skills::render(skill, &program())
         );
         assert_eq!(
             fs::metadata(file(skill.name)).unwrap().permissions().mode() & 0o777,
@@ -1301,7 +1335,7 @@ fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_ot
     home.ok(&["install", "--skill", "--hosts", "claude-code", "--apply"]);
     assert_eq!(
         fs::read_to_string(file("langspan-land")).unwrap(),
-        task_skills::render(&SKILLS[0])
+        task_skills::render(&SKILLS[0], &program())
     );
     assert_eq!(fs::read_to_string(&theirs).unwrap(), "my own skill\n");
 
@@ -1323,6 +1357,108 @@ fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_ot
     );
     home.ok(&["uninstall", "--hosts", "claude-code", "--apply"]);
     assert_eq!(fs::read_to_string(&foreign).unwrap(), "not langspan's\n");
+}
+
+#[test]
+fn the_start_skill_is_written_once_for_claude_and_once_for_all_other_tools() {
+    use langspan::cli::task_skills::{self, SKILLS};
+    let home = Home::new();
+    home.claude_and_codex();
+    let start = (SKILLS.iter())
+        .find(|skill| skill.name == "langspan-start")
+        .expect("setup writes a start skill");
+    let own = home.home().join(".claude/skills/langspan-start/SKILL.md");
+    let shared = home.home().join(".agents/skills/langspan-start/SKILL.md");
+
+    home.ok(&["install", "--skill", "--hosts", "claude-code", "--apply"]);
+    assert!(own.is_file() && !shared.exists());
+    home.ok(&["install", "--skill", "--hosts", SKILL_HOSTS, "--apply"]);
+    for file in [&own, &shared] {
+        assert_eq!(
+            fs::read_to_string(file).unwrap(),
+            task_skills::render(start, &program())
+        );
+    }
+    let skills = shared.parent().unwrap().parent().unwrap();
+    assert_eq!(fs::read_dir(skills).unwrap().count(), 1);
+
+    home.ok(&["uninstall", "--hosts", "claude-code", "--apply"]);
+    assert!(!own.exists() && shared.is_file(), "Codex reads it");
+    home.ok(&["uninstall", "--hosts", "codex", "--apply"]);
+    assert!(!home.home().join(".agents").exists());
+}
+
+#[test]
+fn the_start_skill_calls_the_program_that_wrote_it_whatever_is_first_on_path() {
+    let home = Home::new();
+    home.claude_and_codex();
+    home.ok(&["install", "--skill", "--hosts", SKILL_HOSTS, "--apply"]);
+    for folder in [".claude", ".agents"] {
+        let file = home.home().join(folder);
+        let text = fs::read_to_string(file.join("skills/langspan-start/SKILL.md")).unwrap();
+        let check = format!("`'{}' swarm check --lead", program().display());
+        assert!(text.contains(&check), "{text}");
+        assert!(!text.contains("`langspan "), "{text}");
+    }
+}
+
+#[test]
+fn claude_code_that_was_never_started_gets_its_tools_too() {
+    let home = Home::new();
+    home.write(".claude/settings.json", "{}\n");
+    let file = home.home().join(".claude.json");
+    let hosts = ["--hosts", "claude-code", "--apply"];
+    home.ok(&[&["install"][..], &hosts].concat());
+    let mut written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(written.as_object().unwrap().len(), 1, "{written}");
+    assert!(written["mcpServers"]["langspan"]["command"].is_string());
+    assert_eq!(
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    home.ok(&[&["uninstall"][..], &hosts].concat());
+    assert!(!file.exists(), "nothing but the entry was in it");
+
+    home.ok(&[&["install"][..], &hosts].concat());
+    written["numStartups"] = 1.into();
+    fs::write(&file, written.to_string()).unwrap();
+    home.ok(&[&["uninstall"][..], &hosts].concat());
+    let kept: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(kept, json!({"numStartups": 1}));
+}
+
+#[test]
+fn one_skills_folder_for_all_tools_does_not_stop_the_uninstall() {
+    let home = Home::new();
+    home.claude_and_codex();
+    fs::create_dir_all(home.home().join(".agents/skills")).unwrap();
+    let link = home.home().join(".claude/skills");
+    std::os::unix::fs::symlink("../.agents/skills", link).unwrap();
+    home.ok(&["install", "--skill", "--hosts", SKILL_HOSTS, "--apply"]);
+    let shared = home.home().join(".agents/skills/langspan-start/SKILL.md");
+    assert!(shared.is_file());
+
+    home.ok(&["uninstall", "--apply"]);
+    assert!(!shared.exists());
+    let git = fs::read_to_string(home.home().join(".gitconfig")).unwrap_or_default();
+    assert!(!git.contains("langspan"), "it went on to the end: {git}");
+}
+
+#[test]
+fn an_uninstall_says_that_open_sessions_must_start_anew() {
+    let home = Home::new();
+    home.claude_and_codex();
+    home.ok(&["install", "--apply"]);
+    let told = "Start a new session in each coding tool that is open";
+    let dry = home.ok(&["uninstall"]);
+    assert!(!dry.contains(told), "{dry}");
+    let removed = home.ok(&["uninstall", "--apply"]);
+    assert!(
+        removed.trim_end().lines().last().unwrap().contains(told),
+        "{removed}"
+    );
+    let again = home.ok(&["uninstall", "--apply"]);
+    assert!(!again.contains(told), "{again}");
 }
 
 #[test]
@@ -2381,6 +2517,44 @@ fn uninstall_stops_the_coordinator_and_names_everything_it_leaves() {
     assert!(!purged.contains("rm -r"), "{purged}");
 }
 
+#[test]
+fn purge_removes_the_program_the_install_script_put_in_place() {
+    let home = Home::new();
+    fs::create_dir(home.home().join(".claude")).unwrap();
+    fs::create_dir(home.home().join(".gemini")).unwrap();
+    let bin = home.home().join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    let program = bin.join("langspan");
+    support::link_program(Path::new(env!("CARGO_BIN_EXE_langspan")), &program);
+    let run = |args: &[&str]| {
+        let output = support::in_home(&mut Process::new(&program), &home.home())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let hosts = "claude-code,antigravity";
+    run(&["install", "--hosts", hosts, "--skill", "--apply"]);
+    assert!(home.home().join(".gemini/config/rules").is_dir());
+    let shown = format!("{} would be removed.", program.display());
+    let dry = run(&["uninstall", "--purge"]);
+    assert!(dry.contains(&shown) && program.is_file(), "{dry}");
+    let kept = run(&["uninstall", "--apply"]);
+    assert!(program.is_file(), "only --purge takes it: {kept}");
+
+    let purged = run(&["uninstall", "--purge", "--apply"]);
+    assert!(!program.exists(), "{purged}");
+    assert!(!purged.contains("Left in place"), "{purged}");
+    let gemini = fs::read_dir(home.home().join(".gemini")).unwrap();
+    assert_eq!(gemini.count(), 0, "Antigravity would look in use");
+    assert!(
+        contents(&home.home()).is_empty(),
+        "{:?}",
+        contents(&home.home())
+    );
+}
+
 /// Worker-commit grants an older LangSpan wrote (ADR 0062) go with a whole
 /// uninstall, whatever they hold; the rest of the state directory stays, and
 /// one host's uninstall leaves them.
@@ -2547,6 +2721,28 @@ fn uninstall_purges_once_a_silent_coordinator_frees_the_lock() {
     release.join().unwrap();
     assert!(!state.exists(), "{purged}");
     assert!(!purged.contains("Stopped the coordinator."), "{purged}");
+}
+
+#[test]
+fn uninstall_purges_when_the_coordinator_ends_instead_of_answering() {
+    use std::io::{BufRead, BufReader};
+    let home = Home::new();
+    let (state, lock) = held_lock(&home);
+    let socket = state.join("daemon.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let ending = std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut line = String::new();
+            if BufReader::new(&stream).read_line(&mut line).unwrap_or(0) > 0 {
+                break;
+            }
+        }
+        drop(lock);
+    });
+    let purged = home.ok(&["uninstall", "--purge", "--apply"]);
+    ending.join().unwrap();
+    assert!(!state.exists(), "{purged}");
 }
 
 /// A state directory without `daemon.lock`, or none at all, has no

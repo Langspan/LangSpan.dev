@@ -41,10 +41,6 @@
 {"line": 84, "set": {"/turn_id": "no-such-turn"}}
 {"line": 47, "set": {"/keys": []}}
 {"line": 49, "set": {"/message/retracted": true}}
-{"line": 60, "set": {"/workspace_id": "tree"}}
-{"line": 60, "set": {"/sequence": 5}}
-{"line": 61, "set": {"/peer/generation": 2}}
-{"line": 63, "set": {"/workspace_id": "tree"}}
 {"line": 102, "set": {"/from_root": "/repos/elsewhere"}}
 {"line":142,"set":{"/session_id":"woken"}}
 {"line":142,"set":{"/workspace_id":"quiet"}}

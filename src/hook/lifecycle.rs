@@ -42,12 +42,11 @@ pub(crate) enum TurnKind {
 /// the vendor adapter parses it as a tool call.
 pub(crate) fn lifecycle_event(
     body: &[u8],
-    vendor: Vendor,
+    source: &str,
     parse_turn: impl FnOnce(&LifecycleEvent) -> Result<TurnKind, Reply>,
     config: &Config,
     deadline: Instant,
 ) -> Option<Reply> {
-    let source = vendor.name();
     let event: LifecycleEvent = serde_json::from_slice(body).ok()?;
     let kind = match event.hook_event_name.as_str() {
         "SessionStart" => LifecycleKind::Start,
@@ -182,10 +181,7 @@ fn subagent_started(
 fn prompt_parts(prompt: Option<&str>, config: &Config) -> (Option<PromptLines>, CodeAsk) {
     let code = prompt.filter(|_| config.code_briefing);
     (
-        prompt
-            .filter(|_| config.share_prompt)
-            .map(PromptLines::new)
-            .filter(|lines| lines.summary().is_some()),
+        prompt.filter(|_| config.share_prompt).map(PromptLines::new),
         CodeAsk {
             names: code.map(prompt_identifiers).unwrap_or_default(),
             qualifiers: code.map(prompt_qualifiers).unwrap_or_default(),
@@ -210,16 +206,18 @@ fn record_prompt(
     session_id: &str,
     lines: &PromptLines,
 ) -> Result<(), Failure> {
-    let Some(summary) = lines.summary() else {
-        return Ok(());
-    };
+    let summary = lines.summary().unwrap_or_default();
     let line_digests = lines.digests();
     let command = |summary: String| Command::SessionPrompt {
         session_id: session_id.to_owned(),
         summary,
         line_digests: line_digests.clone(),
     };
-    let response = step("prompt", command(summary.clone()))?;
+    let response = step("prompt", command(summary.clone()));
+    if summary.is_empty() {
+        return Ok(());
+    }
+    let response = response?;
     let Outcome::SessionPrompted { shared_lines, .. } = response.outcome else {
         return Ok(());
     };
@@ -366,7 +364,7 @@ fn lifecycle(
         }
         LifecycleKind::Prompt { prompt } => {
             let (lines, ask) = prompt_parts(prompt.as_deref(), config);
-            let recorded = lines.is_some();
+            let recorded = lines.as_ref().and_then(PromptLines::summary).is_some();
             if let Some(lines) = lines
                 && let Err(failure) = record_prompt(&step, &ids.session_id, &lines)
             {
@@ -377,7 +375,7 @@ fn lifecycle(
         LifecycleKind::Start => (CodeAsk::default(), false),
     };
     session.count_turn(&ids, event_name != "PostToolUse");
-    let (own_id, id_room) = own_id_line(starting, &ids.session_id);
+    let (own_id, id_room) = own_id_line(starting, &ids.session_id, (room, &session));
     let room = room.saturating_sub(id_room + swarm_room);
     let (upstream, room) = super::main_moved::section(config, &ids.session_id, room, upstream);
     // The code section is looked up before the briefing, so that the files
@@ -424,7 +422,6 @@ fn lifecycle(
             confirm: deliver,
             confirm_messages: deliver,
             confirm_inflight: deliver,
-            remote_messages: true,
         },
     ) {
         Ok(Response {
@@ -569,14 +566,25 @@ impl PendingReply<'_> {
 
 /// A starting context's first line, its own session ID, which `--session`
 /// and a reply to a message name (issue #687); and the room it takes.
-fn own_id_line(starting: bool, session_id: &str) -> (Option<String>, usize) {
+fn own_id_line(
+    starting: bool,
+    session_id: &str,
+    (room, session): (usize, &Session<'_>),
+) -> (Option<String>, usize) {
     if !starting {
         return (None, 0);
     }
-    let line = format!(
+    let mut line = format!(
         "Your LangSpan session ID is {}.",
         crate::text::clean(session_id, 160)
     );
+    if room > 0
+        && session.parent.is_none()
+        && let Some(older) =
+            super::coordinator_notice::older(&session.config.state_dir, session.deadline)
+    {
+        line = format!("{line}\n{older}");
+    }
     let room = line.len() + 2;
     (Some(line), room)
 }
@@ -947,7 +955,6 @@ impl Session<'_> {
                     confirm: true,
                     confirm_messages: true,
                     confirm_inflight: true,
-                    remote_messages: true,
                 },
             )
             .ok()?;

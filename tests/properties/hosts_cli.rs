@@ -50,19 +50,18 @@ proptest! {
         dir in "/[a-zA-Z0-9 ._-]{1,12}(/[a-z]{1,6}){0,2}",
         home in prop::option::of("/[a-z]{1,6}"),
         xdg in prop::option::of("/[a-z]{1,6}"),
-        windows in any::<bool>(),
     ) {
         let env = |named: Option<&str>| {
             let (named, home, xdg) = (named.map(OsString::from), home.clone(), xdg.clone());
             move |name: &str| match name {
                 "LANGSPAN_STATE_DIR" => named.clone(),
-                "HOME" | "USERPROFILE" => home.clone().map(OsString::from),
-                "XDG_STATE_HOME" | "LOCALAPPDATA" => xdg.clone().map(OsString::from),
+                "HOME" => home.clone().map(OsString::from),
+                "XDG_STATE_HOME" => xdg.clone().map(OsString::from),
                 _ => None,
             }
         };
-        let by_flag = state_dir_from(Some(dir.clone()), env(None), windows).unwrap();
-        let by_variable = state_dir_from(None, env(Some(&dir)), windows)
+        let by_flag = state_dir_from(Some(dir.clone()), env(None)).unwrap();
+        let by_variable = state_dir_from(None, env(Some(&dir)))
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
         prop_assert_eq!(&by_variable, &by_flag);
         prop_assert_eq!(by_flag, PathBuf::from(dir));

@@ -43,16 +43,10 @@ pub(crate) const COMMANDS: &[&str] = &[
     "demo",
     "daemon",
     "mcp",
-    "wcp",
     "workspace add w ROOT --request-id r1",
     "workspace list",
     "workspace move w ROOT --request-id r1",
     "workspace remove w",
-    "session list",
-    "session show s1",
-    "claim a.rs --session s1 --request-id r1",
-    "release a.rs --session s1",
-    "gate status",
     "session start s1 w --request-id r1",
     "session end s1 --request-id r1",
     "session attach-pid s1 PID --request-id r1",
@@ -62,10 +56,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "admit s1 a.rs --request-id r1",
     "complete s1 l1 --request-id r1",
     "brief s1 --request-id r1",
-    "remote enable w --name n --request-id r1",
-    "remote disable w --request-id r1",
-    "remote outbox w",
-    "remote sent w",
     "check run w --name n -- true",
     "check --mine -- true",
     "check status w",
@@ -120,14 +110,10 @@ pub(crate) const COMMANDS: &[&str] = &[
     "status",
     "status --mine",
     "status --all",
-    "notify status",
-    "websocket revoke web",
     "statusline",
     "events",
     "events verify",
     "replay",
-    "conformance run ROOT -- true",
-    "conformance adapter",
     "compact",
     "changes w",
     "request REQUEST",
@@ -164,7 +150,6 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--upstream-wins", None),
     ("--adapt-renames", None),
     ("--symbols", None),
-    ("--publish-as-branch", None),
     ("--mine", None),
     ("--same-task", None),
     ("--detail", None),
@@ -204,8 +189,6 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--max-peers", Some("4")),
     ("--remote", Some("origin")),
     ("--name", Some("n")),
-    ("--share-task", Some("on")),
-    ("--share-messages", Some("on")),
     ("--onto", Some("main")),
     ("--check", Some("verify")),
     ("--timeout-s", Some("5")),
@@ -238,7 +221,6 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--width", Some("40")),
     ("--deadline-ms", Some("200")),
     ("--forget", Some("t1")),
-    ("--sound", Some("on")),
     ("--depth", Some("1")),
     ("--path", Some("a.rs")),
     ("--out", Some("ROOT/out.jsonl")),
@@ -312,17 +294,12 @@ pub(crate) fn prepare(form: &str, dir: &Path) {
     if form == "daemon" || form == "setup" {
         std::fs::write(dir.join("state"), "").unwrap();
     } else {
-        #[cfg(unix)]
-        {
-            std::fs::create_dir(dir.join("state")).unwrap();
-            std::fs::set_permissions(
-                dir.join("state"),
-                std::os::unix::fs::PermissionsExt::from_mode(0o700),
-            )
-            .unwrap();
-        }
-        #[cfg(windows)]
-        langspan_windows::create_private_directory(&dir.join("state")).unwrap();
+        std::fs::create_dir(dir.join("state")).unwrap();
+        std::fs::set_permissions(
+            dir.join("state"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o700),
+        )
+        .unwrap();
     }
 }
 
@@ -361,14 +338,6 @@ pub(crate) fn broken(form: &str, option: Option<&str>, line: &Line) -> Option<St
             format!(
                 "help printed: {}, exit {}, asked for: {asked_for_help}",
                 line.help, line.code
-            )
-        });
-    }
-    if form.starts_with("claim ") && option == Some("--shared") {
-        return (!(line.code == 2 && line.printed && line.stderr.is_empty())).then(|| {
-            format!(
-                "expected a printed shared-claim refusal, exit {}",
-                line.code
             )
         });
     }

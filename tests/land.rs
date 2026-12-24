@@ -15,9 +15,5 @@ mod line_writer;
 mod moments_landed;
 #[path = "land/own_folders.rs"]
 mod own_folders;
-#[path = "land/remote.rs"]
-mod remote;
-#[path = "land/remote_backoff.rs"]
-mod remote_backoff;
 #[path = "land/ship.rs"]
 mod ship;

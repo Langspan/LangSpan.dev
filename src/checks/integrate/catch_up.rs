@@ -580,7 +580,6 @@ fn write(
 
 /// `full`'s mode, 0644 when it is missing, with the executable bits set as
 /// `entry`'s mode says.
-#[cfg(unix)]
 fn permissions(full: &Path, entry: Option<&Entry>) -> Option<fs::Permissions> {
     use std::os::unix::fs::PermissionsExt;
     let mut mode = fs::metadata(full)
@@ -592,13 +591,6 @@ fn permissions(full: &Path, entry: Option<&Entry>) -> Option<fs::Permissions> {
         mode &= !0o111;
     }
     Some(fs::Permissions::from_mode(mode))
-}
-
-/// Windows files have no executable bits, so the new file keeps the
-/// directory's defaults.
-#[cfg(windows)]
-fn permissions(_full: &Path, _entry: Option<&Entry>) -> Option<fs::Permissions> {
-    None
 }
 
 /// Point the index at the new version of every changed path. Retried for

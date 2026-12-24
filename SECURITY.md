@@ -35,8 +35,7 @@ are credited in the advisory.
 ## Scope
 
 In scope: the `langspan` binary, the hooks and MCP entries it installs, the
-local coordinator and its socket, the dashboard, remote publication through
-Git refs, and the release archives published on this repository's Releases
+local coordinator and its socket, the dashboard, and the release archives published on this repository's Releases
 page.
 
 Out of scope: Claude Code, Codex, Grok Build, Antigravity and other hosts

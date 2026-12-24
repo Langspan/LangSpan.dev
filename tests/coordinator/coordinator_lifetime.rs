@@ -517,12 +517,6 @@ fn a_panic_in_the_index_worker_stops_the_coordinator() {
 
 #[cfg(debug_assertions)]
 #[test]
-fn a_panic_in_the_remote_worker_stops_the_coordinator() {
-    a_panic_in_the_worker_stops_the_coordinator("langspan-remote");
-}
-
-#[cfg(debug_assertions)]
-#[test]
 fn a_panic_in_the_host_worker_stops_the_coordinator() {
     a_panic_in_the_worker_stops_the_coordinator("langspan-hosts");
 }

@@ -110,7 +110,6 @@ fn blobs(root: &Path, paths: &[&str], head: &str, deadline: Instant) -> Option<C
     Some(found)
 }
 
-#[cfg(unix)]
 fn read(
     root: &Path,
     wanted: Vec<(String, String)>,
@@ -157,16 +156,7 @@ fn read(
     .ok()
 }
 
-#[cfg(not(unix))]
-fn read(
-    _root: &Path,
-    _wanted: Vec<(String, String)>,
-    _deadline: Instant,
-) -> Option<Vec<(String, Vec<u8>)>> {
-    None
-}
-
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::{fs, time::Duration};

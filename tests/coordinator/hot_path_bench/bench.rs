@@ -167,9 +167,6 @@ pub fn version(langspan: &str) -> String {
 }
 
 pub fn validate_base(base: &Path, prefix: &str) -> Result<(), String> {
-    if cfg!(windows) {
-        return Ok(());
-    }
     let resolved = std::fs::canonicalize(base).unwrap_or_else(|_| base.to_path_buf());
     let sample = resolved
         .join(format!("{prefix}-XXXXXXXX"))

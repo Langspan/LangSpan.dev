@@ -128,13 +128,7 @@ fn identity(event: &str, group: &Value, hook: &Value) -> Value {
         "session_end" | "interrupt" => timeout.unwrap_or(1).clamp(1, 3),
         _ => timeout.unwrap_or(600).max(1),
     };
-    let command = if cfg!(windows) {
-        hook.get("commandWindows")
-            .or_else(|| hook.get("command_windows"))
-            .or_else(|| hook.get("command"))
-    } else {
-        hook.get("command")
-    };
+    let command = hook.get("command");
     let mut handler = Map::new();
     handler.insert("type".into(), "command".into());
     handler.insert("command".into(), command.cloned().unwrap_or(Value::Null));
