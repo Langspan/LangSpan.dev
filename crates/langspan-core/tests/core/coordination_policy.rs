@@ -307,7 +307,6 @@ fn a_file_changed_during_a_wait_is_refused_once_and_its_retry_is_admitted() {
             regions: Vec::new(),
             overwrites: Vec::new(),
             whole_file: Vec::new(),
-            keys: Vec::new(),
             ttl_ms: 30_000,
             called: Vec::new(),
             exclusive_files: false,

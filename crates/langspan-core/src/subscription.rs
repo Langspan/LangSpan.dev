@@ -4,15 +4,61 @@
 //! goes out; this decides which events it carries. Capability
 //! `subscriptions`. Tested in `tests/subscriptions.rs`.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CoreError, Event, Intent, MAX_KEYS, Region, UnitKey, error, valid_symbol_key, validate_id,
-    validate_relative_path,
+    CoreError, Event, Intent, Region, error, valid_symbol_key, validate_id, validate_relative_path,
 };
 
 /// How far through the source index a subscription follows dependents.
 pub const MAX_SUBSCRIPTION_DEPTH: u8 = 2;
+/// At most this many keys in one subscription.
+pub const MAX_KEYS: usize = 64;
+
+/// A coordinated thing. On the wire a structured value, never a string to split.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum UnitKey {
+    /// The whole file. It encloses every symbol of it.
+    File { path: String },
+    /// A definition: its name and the names enclosing it, outermost first.
+    Symbol { path: String, symbol: Vec<String> },
+}
+
+impl UnitKey {
+    pub fn path(&self) -> &str {
+        match self {
+            Self::File { path } | Self::Symbol { path, .. } => path,
+        }
+    }
+
+    /// Whether this key strictly encloses `other`.
+    pub(crate) fn encloses(&self, other: &UnitKey) -> bool {
+        match (self, other) {
+            (Self::File { path }, Self::Symbol { path: inner, .. }) => path == inner,
+            (
+                Self::Symbol { path, symbol },
+                Self::Symbol {
+                    path: inner,
+                    symbol: names,
+                },
+            ) => path == inner && names.len() > symbol.len() && names.starts_with(symbol),
+            _ => false,
+        }
+    }
+}
+
+/// The display form: `code:src/store.rs::Store::open`, `file:src/store.rs`.
+impl fmt::Display for UnitKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::File { path } => write!(f, "file:{path}"),
+            Self::Symbol { path, symbol } => write!(f, "code:{path}::{}", symbol.join("::")),
+        }
+    }
+}
 
 /// One key a subscription watches: the key itself and every key that
 /// encloses it, and with `below` every key it encloses too. A file key
@@ -98,12 +144,12 @@ impl Subscription {
 }
 
 /// The workspace, the session that made it (none for a change seen on
-/// disk) and the keys of a change a subscription can watch: an admission,
-/// a reported write, keys first seen and a file observed on disk.
+/// disk) and the keys of a change a subscription can watch: an admission
+/// and a file observed on disk.
 fn touched(event: &Event) -> Option<(&str, Option<&str>, Vec<UnitKey>)> {
     match event {
         Event::LeaseGranted { lease } => {
-            let mut keys = lease.renamed_to.clone();
+            let mut keys = Vec::new();
             for path in &lease.paths {
                 let symbols: Option<Vec<_>> = lease
                     .regions
@@ -128,16 +174,6 @@ fn touched(event: &Event) -> Option<(&str, Option<&str>, Vec<UnitKey>)> {
             }
             Some((&lease.workspace_id, Some(&lease.session_id), keys))
         }
-        Event::KeysRecorded {
-            workspace_id,
-            session_id,
-            keys,
-            refused: false,
-        } => Some((
-            workspace_id,
-            Some(session_id),
-            keys.iter().map(|recorded| recorded.key.clone()).collect(),
-        )),
         Event::DiskObserved { observation } => Some((
             &observation.workspace_id,
             None,

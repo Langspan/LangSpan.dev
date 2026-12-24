@@ -925,7 +925,6 @@ impl Tmux {
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 const START_OPTION: &str = "@langspan-start";
 
-/// [`START_TIMEOUT`], or for tests a shorter `LANGSPAN_TEST_PANE_START_MS`.
 fn start_timeout() -> Duration {
     crate::text::test_setting::at_most("LANGSPAN_TEST_PANE_START_MS", START_TIMEOUT)
 }

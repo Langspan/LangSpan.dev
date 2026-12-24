@@ -1,8 +1,8 @@
 use crate::records;
 
 use langspan_core::{
-    ChangeKind, Command, FileState, KeyedWrite, LineRange, ObservedFile, Outcome, PathRegions,
-    Region, State, SwarmReservation, UnitKey, WrittenLines,
+    Command, FileState, LineRange, ObservedFile, Outcome, PathRegions, Region, State,
+    SwarmReservation, WrittenLines,
 };
 use records::{AdmitTool, run};
 
@@ -82,80 +82,6 @@ fn a_peers_lines_written_29_minutes_ago_still_refuse_an_unread_edit() {
         matches!(outcome, Outcome::UnreadLines { .. }),
         "{outcome:?}"
     );
-}
-
-fn symbol_at(path: &str, names: &[&str]) -> PathRegions {
-    PathRegions {
-        path: path.into(),
-        digest: format!("{:064x}", 2),
-        regions: vec![Region::Symbol {
-            key: names.iter().map(|name| (*name).into()).collect(),
-            digest: format!("{:064x}", 3),
-            start_line: 1,
-            end_line: 9,
-        }],
-    }
-}
-
-fn admit_symbols(
-    state: &mut State,
-    session: &str,
-    regions: Vec<PathRegions>,
-    keys: Vec<KeyedWrite>,
-) -> Outcome {
-    let paths: Vec<String> = regions.iter().map(|r| r.path.clone()).collect();
-    run(
-        state,
-        &format!("{session}-s"),
-        AdmitTool {
-            base: paths
-                .iter()
-                .map(|path| ObservedFile {
-                    path: path.clone(),
-                    state: version(2),
-                })
-                .collect(),
-            regions,
-            keys,
-            ..AdmitTool::default()
-        }
-        .of(
-            session,
-            paths,
-            1_000,
-            records::tool(format!("op-{session}-s"), "test", "Edit", "a".repeat(64)),
-        ),
-        10,
-    )
-}
-
-#[test]
-fn a_rename_in_one_file_does_not_hold_its_new_name_in_another() {
-    let mut state = records::ready_with("work", "/repos/work", &["alice", "bob"]);
-    let held = admit_symbols(
-        &mut state,
-        "alice",
-        vec![symbol_at("a.rs", &["open"]), symbol_at("b.rs", &["close"])],
-        vec![KeyedWrite {
-            key: UnitKey::Symbol {
-                path: "a.rs".into(),
-                symbol: vec!["open".into()],
-            },
-            kind: ChangeKind::Rename,
-            base_version: 0,
-            base_hash: format!("{:064x}", 3),
-            observed_hash: format!("{:064x}", 3),
-            renamed_to: Some(vec!["start".into()]),
-        }],
-    );
-    assert!(matches!(held, Outcome::Admitted { .. }), "{held:?}");
-    let outcome = admit_symbols(
-        &mut state,
-        "bob",
-        vec![symbol_at("b.rs", &["start"])],
-        Vec::new(),
-    );
-    assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
 }
 
 #[test]

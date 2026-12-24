@@ -71,8 +71,6 @@ done
         self.setup_within(60_000, args)
     }
 
-    /// `setup` with at most `ms` for Codex to answer; more than its own limit
-    /// changes nothing.
     fn setup_within(&self, ms: u64, args: &[&str]) -> (bool, String) {
         let home = self.base.home().to_string_lossy().into_owned();
         let args = [&["setup", "--home", &home], args].concat();

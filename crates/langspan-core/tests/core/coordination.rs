@@ -138,7 +138,6 @@ fn all_or_none_admission_does_not_reserve_nonconflicting_subset() {
     assert_eq!(
         blocked.outcome,
         Outcome::Conflict {
-            semantic_status: None,
             holders: vec![Conflict {
                 exclusive_files: false,
                 lease_id: "lease-a".into(),
@@ -568,7 +567,6 @@ fn conflict_details_and_expiration_order_are_deterministic() {
     assert_eq!(
         decision.outcome,
         Outcome::Conflict {
-            semantic_status: None,
             holders: vec![
                 Conflict {
                     exclusive_files: false,
@@ -846,7 +844,6 @@ fn a_sessions_tool_call_is_never_denied_by_its_own_earlier_tool_call() {
                 regions: Vec::new(),
                 overwrites: Vec::new(),
                 whole_file: Vec::new(),
-                keys: Vec::new(),
                 called: Vec::new(),
                 exclusive_files: false,
                 revalidated_from: Vec::new(),
@@ -868,11 +865,7 @@ fn a_sessions_tool_call_is_never_denied_by_its_own_earlier_tool_call() {
         matches!(tool(&mut state, "alice", "a2"), Outcome::Admitted { .. }),
         "the same session's next tool call is admitted"
     );
-    let Outcome::Conflict {
-        holders,
-        semantic_status: None,
-    } = tool(&mut state, "bob", "b1")
-    else {
+    let Outcome::Conflict { holders } = tool(&mut state, "bob", "b1") else {
         panic!("another session is still held back");
     };
     assert_eq!(holders.len(), 2, "both of alice's admissions are reported");

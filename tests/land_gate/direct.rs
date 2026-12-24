@@ -65,9 +65,6 @@ fn recorded_landings(w: &World) -> Vec<String> {
         .collect()
 }
 
-/// Records landings of the newest one's commit, without landing anything,
-/// until the record holds `total`: a landing costs about a second, and these
-/// have no receipt to check.
 fn record_landings_up_to(w: &World, total: usize) {
     let recorded = landings_newest_first(w);
     let mut command = recorded[0].clone();

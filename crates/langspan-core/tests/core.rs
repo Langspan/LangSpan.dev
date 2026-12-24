@@ -1,7 +1,3 @@
-//! The tests of the core's rules, one program: a test file is a module here, so
-//! one link serves them all. `decision_golden` stays a program of its own:
-//! `scripts/frozen-decision-oracle.sh` puts back its older text and runs only it.
-
 #[path = "support/logged.rs"]
 mod logged;
 #[path = "support/records.rs"]
@@ -33,8 +29,6 @@ mod checkout_runs;
 mod checks;
 #[path = "core/collisions.rs"]
 mod collisions;
-#[path = "core/conflict_table.rs"]
-mod conflict_table;
 #[path = "core/coordination.rs"]
 mod coordination;
 #[path = "core/coordination_policy.rs"]
@@ -157,8 +151,6 @@ mod typed_intents;
 mod uncoordinated;
 #[path = "core/usage.rs"]
 mod usage;
-#[path = "core/versioned_keys.rs"]
-mod versioned_keys;
 #[path = "core/wcp_schema.rs"]
 mod wcp_schema;
 #[path = "core/whole_file_write.rs"]

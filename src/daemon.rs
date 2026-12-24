@@ -38,8 +38,8 @@ mod unix {
         graph_query, observe_elsewhere, outline_read, prepare_brief,
     };
     use super::index_worker::{
-        GraphFacts, IndexJob, IndexWork, PruneJob, PruneResult, Transfer, forward_transfer,
-        index_worker, is_transfer, open_index,
+        IndexJob, IndexWork, PruneJob, PruneResult, Transfer, forward_transfer, index_worker,
+        is_transfer, open_index,
     };
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
@@ -565,10 +565,6 @@ mod unix {
             let sender = sender.clone();
             let (index, index_ready) = open_index(&graph_path);
             phase("index_opened");
-            store.semantic_facts = Some(Box::new(GraphFacts::new(graph_path.clone())));
-            store.semantic_blocking =
-                crate::text::test_setting::var_os("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF").as_deref()
-                    != Some(std::ffi::OsStr::new("1"));
             std::thread::Builder::new()
                 .name("langspan-indexer".into())
                 .spawn(move || {
@@ -633,7 +629,6 @@ mod unix {
             _lock: lock,
             _index_ready: index_ready,
         };
-        let semantic_blocking = store.semantic_blocking;
         let parts = owner::Parts {
             store,
             database: database.clone(),
@@ -710,8 +705,7 @@ mod unix {
                 .spawn(move || host_worker(sender, directory, generation, every))?;
         }
         let websocket = super::websocket::bind(config.websocket.clone()).await?;
-        let mut context = Context::new(sender, config, directory, hub, (slots, held), activity);
-        context.semantic_blocking = semantic_blocking;
+        let context = Context::new(sender, config, directory, hub, (slots, held), activity);
         if let Some(websocket) = websocket {
             websocket.serve(&context);
         }

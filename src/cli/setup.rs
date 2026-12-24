@@ -1300,7 +1300,6 @@ fn install_service(
     Ok(())
 }
 
-/// How long a new login service may take to start the coordinator.
 fn service_starts() -> std::time::Duration {
     crate::text::test_setting::at_most(
         "LANGSPAN_TEST_SERVICE_START_MS",

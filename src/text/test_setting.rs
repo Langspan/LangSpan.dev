@@ -15,7 +15,6 @@ pub(crate) fn var(name: &str) -> Result<String, VarError> {
         .map_err(VarError::NotUnicode)
 }
 
-/// `real`, or for tests the milliseconds in `name` when they are fewer.
 pub(crate) fn at_most(name: &str, real: Duration) -> Duration {
     var(name)
         .ok()

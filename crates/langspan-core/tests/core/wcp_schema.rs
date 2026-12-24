@@ -71,14 +71,11 @@ fn discovery_wire_type_matches_published_schema() {
             .filter_map(|(i, &tool)| (mask & (1 << i) != 0).then_some(tool))
             .collect();
         for skills in [false, true] {
-            for semantic in [false, true] {
-                actual.insert(
-                    serde_json::to_value(langspan_core::wcp_discovery(&tools, skills, semantic))
-                        .unwrap(),
-                );
-            }
+            actual.insert(
+                serde_json::to_value(langspan_core::wcp_discovery(&tools, skills)).unwrap(),
+            );
         }
     }
-    assert_eq!(actual.len(), 64);
+    assert_eq!(actual.len(), 32);
     assert_eq!(actual, expected);
 }

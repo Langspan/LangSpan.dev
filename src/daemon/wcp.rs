@@ -26,7 +26,7 @@ fn invalid_request() -> Vec<u8> {
     format!("{response}\n").into_bytes()
 }
 
-pub(super) fn answer(frame: &Value, semantic_blocking: bool) -> Vec<u8> {
+pub(super) fn answer(frame: &Value) -> Vec<u8> {
     match parse(frame) {
         Frame::Invalid => return invalid_request(),
         Frame::Notification => return Vec::new(),
@@ -42,7 +42,6 @@ pub(super) fn answer(frame: &Value, semantic_blocking: bool) -> Vec<u8> {
             langspan_core::wcp_discovery(
                 crate::hosts::tool_names::TOOL_NAMES,
                 !crate::hosts::SKILL_SOURCE.trim().is_empty(),
-                semantic_blocking,
             ),
         )),
     }

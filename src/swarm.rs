@@ -232,7 +232,6 @@ mod unix {
         pub look: bool,
         /// Tools that said a moment ago that they are signed in.
         pub signed_in: Vec<String>,
-        /// How long a tool may take to say its version.
         pub version_answers: std::time::Duration,
     }
 

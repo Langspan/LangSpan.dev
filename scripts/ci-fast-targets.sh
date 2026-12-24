@@ -32,7 +32,7 @@ done
 changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
 bins= tests=
 if printf '%s\n' "$changed" | grep -q '^src/person/watch\.rs$'; then
-  bins=daemon tests='|binary_id(langspan::daemon)&test(/semantic::live::/)'
+  bins=daemon tests='|binary_id(langspan::daemon)&test(/waiting::/)'
 fi
 if printf '%s\n' "$changed" | grep -q '^src/cli/setup/overview\.rs$'; then
   bins="$bins setup" tests="$tests|binary_id(langspan::setup)"

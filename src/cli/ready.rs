@@ -153,7 +153,6 @@ mod unix {
         crate::tmux::resolve_program("codex", crate::tmux::search_path().as_deref())
     }
 
-    /// How long Codex may take to answer about its hooks.
     pub(super) fn codex_answers() -> Duration {
         crate::text::test_setting::at_most("LANGSPAN_TEST_CODEX_ANSWER_MS", Duration::from_secs(10))
     }

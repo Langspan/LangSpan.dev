@@ -276,6 +276,67 @@ fn restore_preserves_the_edit_when_it_cannot_check_the_coordinator() {
 }
 
 #[test]
+fn restore_leaves_a_held_file_alone_however_many_files_are_held() {
+    let h = Harness::new("crowded");
+    let file = h.repo.join("a.rs");
+    let leftover = fs::read(&file).unwrap();
+    fs::write(&file, "fn base_a() {}\nfn keep_a() {}\nfn gained() {}\n").unwrap();
+    support::git(&h.repo, &["commit", "-am", "gain line"]);
+    fs::write(&file, &leftover).unwrap();
+    let ask = |id: &str, command: langspan_core::Command| {
+        let request = langspan::protocol::Request::new(id, command);
+        langspan::ipc::client::call(&h.state, &request)
+            .unwrap()
+            .outcome
+    };
+    let register = langspan_core::Command::SessionRegister {
+        session_id: "holder".into(),
+        workspace_id: "w1".into(),
+        parent: None,
+        headless: false,
+    };
+    ask("register", register);
+    let admit = |id: &str, paths: Vec<String>| {
+        let outcome = ask(
+            id,
+            langspan_core::Command::Admit {
+                session_id: "holder".into(),
+                paths,
+                ttl_ms: 60_000,
+            },
+        );
+        assert!(
+            matches!(outcome, langspan_core::Outcome::Admitted { .. }),
+            "{outcome:?}"
+        );
+    };
+    for n in 0..8 {
+        let long = "d".repeat(200);
+        admit(
+            &format!("a-{n}"),
+            (0..64).map(|i| format!("{long}/{n}/{i}")).collect(),
+        );
+    }
+    admit("z", vec!["a.rs".into()]);
+    match ask("view", langspan_core::Command::Status) {
+        langspan_core::Outcome::Status { state, summary } => {
+            assert!(!state.leases().contains_key("z"), "the view has room");
+            assert!(summary.unwrap().omitted_open > 0);
+        }
+        other => panic!("{other:?}"),
+    }
+
+    let root = h.repo.to_str().unwrap();
+    let out = h.cli(&["doctor", "restore", "--root", root, "--apply", "a.rs"]);
+    assert_eq!(fs::read(&file).unwrap(), leftover, "{out:?}");
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("session holder holds an active admission"),
+        "{out:?}"
+    );
+}
+
+#[test]
 fn doctor_respects_live_owner_and_flags_live_writer_when_sync_moves_head() {
     let h = Harness::new("live");
     support::git(&h.repo, &["checkout", "-b", "upstream"]);
