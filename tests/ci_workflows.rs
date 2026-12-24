@@ -4619,6 +4619,11 @@ fn cache_size(paths: &str, limit_mb: &str) -> (String, String) {
 
 #[test]
 fn the_build_cache_is_saved_only_within_its_size_limit() {
+    let text = workflow("check.yml");
+    assert!(text.contains("\n  CACHE_LIMIT_MB: 3072\n"));
+    assert!(read("scripts/ci-cache-prune.sh").contains("\"$target/doc\""));
+    assert!(job(&text, "linux").contains("cached: ${{ steps.cache.outputs.cache-hit }}\n"));
+    assert!(job(&text, "linux-result").contains("needs.linux.outputs.cached != 'true'\n"));
     let dir = temp_dir("cache-tree");
     fs::create_dir_all(dir.join("target/debug")).unwrap();
     fs::write(dir.join("target/debug/big"), vec![7u8; 3 * 1024 * 1024]).unwrap();

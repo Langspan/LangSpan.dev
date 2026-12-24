@@ -98,7 +98,7 @@ env:
     ~/.cargo/git/db
     target
     ~/.cache/langspan-ci-tools/cargo-nextest
-  CACHE_LIMIT_MB: 2048
+  CACHE_LIMIT_MB: 3072
 # One group per event and commit (per pull request for a pull request), so
 # the push to main never waits for, or replaces, another event's run of the
 # same commit, nor the nightly run a push's. A newer push to a pull request
@@ -195,6 +195,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      cached: ${{ steps.cache.outputs.cache-hit }}
       code: ${{ steps.changes.outputs.code }}
       fast: ${{ env.FAST_LANE }}
     steps:
@@ -642,6 +643,9 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           RUN_HEAD: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/ci-shard-results.sh "$RUNNER_TEMP/junit"
+      - name: Fail the nightly run when main saved no build cache
+        if: github.event_name == 'schedule' && needs.linux.outputs.cached != 'true'
+        run: echo "::error::main saved no build cache for this lockfile; see its step 'Prune the build cache and check its size'" && exit 1
   # The same check on Apple silicon, in the full lane only. `macos-26` is
   # GitHub's current arm64 image (`macos-latest` points at it); a pinned
   # label, so an image change is a deliberate edit here. It starts with
