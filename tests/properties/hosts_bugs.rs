@@ -64,7 +64,6 @@ fn server(state: &str) -> McpServer {
         executable: "/opt/bin/langspan".into(),
         state_dir: state.into(),
         hooked_host: None,
-        accept_push: false,
     }
 }
 
@@ -407,7 +406,6 @@ proptest! {
                         to_paths: Vec::new(),
                         to_symbol: None,
                         sender_source: None,
-                        now: false,
                     });
                     for reader in to.map_or(0..3, |n| n..n + 1) {
                         owed.entry(reader).or_default().insert(id.clone());

@@ -1570,7 +1570,7 @@ fn changed_binary_without_an_executed_test_fails_the_fast_lane() {
 #[test]
 fn changed_owner_run_test_is_reported_as_all_ignored() {
     let repo = Repo::new();
-    let path = "tests/live/claude_push.rs";
+    let path = "tests/live/claude_headless.rs";
     repo.commit("tests/live.rs");
     repo.commit(path);
     fs::copy(root().join(path), repo.0.join(path)).unwrap();

@@ -160,8 +160,6 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--reason", Some("text")),
     ("--to", Some("s2")),
     ("--to-path", None),
-    ("--now", None),
-    ("--accept-push", Some("on")),
     ("--to-symbol", Some("Name")),
     ("--from", Some("s1")),
     ("--adopt", Some("s2")),

@@ -3,8 +3,7 @@
 **For:** developers and agents who leave notes, decisions and messages for
 other sessions.
 **Covers:** notes and standing decisions, notes about a definition,
-`recall`, messages and handoffs (sending, showing, status and withdrawal), and
-pushed messages.
+`recall`, messages and handoffs (sending, showing, status and withdrawal).
 **Before you start:** a running coordinator
 ([start the coordinator](start-the-coordinator.md)) and the workspace and
 sessions from the
@@ -200,13 +199,10 @@ flowchart LR
     Send["langspan message<br/>or MCP send"] -->|"pending"| Coord["Coordinator"]
     Coord -->|"next session-start<br/>or prompt hook"| Recipient["Recipient's context"]
     Coord -->|"Claude Code: after a<br/>completed tool call"| Recipient
-    Coord -->|"--now, push turned on"| Push["Pushed at once"]
-    Push -->|"via push"| Recipient
 ```
 
 *Figure 3. A message waits in the coordinator until the recipient's next hook
-delivers it, or is pushed at once into a Claude Code session that accepts
-pushes.*
+delivers it.*
 
 ### How long a message waits
 
@@ -410,46 +406,6 @@ The result lists both groups:
 | Refused | An unknown message, or one already withdrawn, saying which. |
 | Retry | A retry with the same request ID returns the first result. |
 | Record | The original `message_sent` event stays in the log, and withdrawal is local only. |
-
-## A message pushed into a running session
-
-A message usually waits for the recipient's next hook. With `--now` (MCP
-`langspan_send_message` with `now: true`) and one recipient named with `--to`,
-it is pushed into that Claude Code session at once, between tool calls or
-while the session waits for its owner
-([ADR 0048](../adr/0048-push-a-message-into-an-open-session.md)):
-
-```sh
-langspan message demo "Stop editing src/schema.rs; the migration is changing." src/schema.rs --to claude-code.b1 --now --request-id m-7 --json
-```
-
-The result says `"pushed": true`, or `"pushed": false` and a `reason`, in which
-case the message waits for the next hook as before:
-
-| `reason` | Cause |
-| --- | --- |
-| `not_accepting` | The session did not turn pushes on. |
-| `no_listener` | Its `langspan mcp` process is gone. |
-| `timeout` | That process did not confirm within 1 second. |
-| `rate_limited` | It was pushed a message less than 30 seconds ago. |
-
-A pushed message is recorded as delivered with `via: push` and is not repeated
-in the next briefing. Delivery shows receipt, not that the model acted on it.
-
-### Turn pushes on
-
-Pushes are off by default. The recipient turns them on with `langspan install
---hosts claude-code --accept-push on --apply`, which writes `mcp --accept-push
-on` into Claude Code's entry for LangSpan, and starts Claude Code with its
-channel enabled.
-
-Channels are a Claude Code research preview. A server that is not on its
-allowlist is shown only when Claude Code starts with
-`--dangerously-load-development-channels server:langspan`, which asks the
-person to confirm and which `claude -p` ignores. Started without it, Claude
-Code drops the notification without an error, so the message is recorded as
-delivered while the model saw nothing. Turn pushes on only for sessions
-started that way.
 
 ## Check that it worked
 

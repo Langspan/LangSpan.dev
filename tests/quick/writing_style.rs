@@ -42,7 +42,7 @@ const STYLE: &[(&str, &str, usize)] = &[
     ("analyse", "analyze (American English)", 0),
     ("licence", "license (American English)", 0),
     ("cancelled", "canceled (American English)", 0),
-    ("labelled", "labeled (American English)", 2),
+    ("labelled", "labeled (American English)", 1),
     ("modelled", "modeled (American English)", 0),
     ("artefact", "artifact (American English)", 0),
     ("very", "nothing: cut the intensifier or give the number", 3),

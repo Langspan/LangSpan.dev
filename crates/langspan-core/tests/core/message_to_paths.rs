@@ -203,7 +203,6 @@ fn send_to_symbol(files: &[&str]) -> Command {
             files: files.iter().map(|file| (*file).into()).collect(),
         }),
         sender_source: None,
-        now: false,
     }
 }
 

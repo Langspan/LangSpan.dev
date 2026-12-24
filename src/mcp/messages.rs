@@ -35,10 +35,6 @@ args_structs! {
         /// this name in the index, decided at each of their briefings until your
         /// session ends. Not with `to` or `to_paths`.
         to_symbol: Option<String> = default,
-        /// Push it into the receiving session at once, when that session turned
-        /// pushes on; needs `to`. The result says whether it was pushed, and if
-        /// not why; a message not pushed waits for the next hook.
-        now: bool = default,
     }
 }
 
@@ -54,7 +50,6 @@ impl SendMessageArgs {
             to_paths: self.to_paths,
             to_symbol: self.to_symbol.map(langspan_core::ToSymbol::named),
             sender_source: None,
-            now: self.now,
         }
     }
 }

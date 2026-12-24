@@ -719,7 +719,6 @@ pub struct SendMessage {
     pub to_paths: Vec<String>,
     pub to_symbol: Option<ToSymbol>,
     pub sender_source: Option<String>,
-    pub now: bool,
 }
 
 #[allow(dead_code)]
@@ -733,7 +732,6 @@ impl SendMessage {
             to_paths,
             to_symbol,
             sender_source,
-            now,
         } = self;
         Command::SendMessage {
             workspace_id: workspace.into(),
@@ -744,7 +742,6 @@ impl SendMessage {
             to_paths,
             to_symbol,
             sender_source,
-            now,
         }
     }
 }
