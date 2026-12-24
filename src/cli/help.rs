@@ -242,7 +242,7 @@ Usage: langspan --help
                                  writing nothing; prints the peers, admissions,
                                  intents, notes and pending messages a session
                                  (--session) or every session would have been told
-  request JSON                   Send a complete version 3 request envelope
+  request JSON                   Send one complete request envelope
   hook claude-code|codex|antigravity [--event NAME] [--caller grok]
        [--workspace ID --root DIR] [--ttl-ms N] [--budget-ms N]
        [--prompt-summary off] [--code-briefing off] [--presence off]
