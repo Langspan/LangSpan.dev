@@ -16,6 +16,17 @@ pub(super) fn none_placed(briefing: &langspan_core::Briefing) -> langspan_core::
     placed
 }
 
+pub(crate) fn messages_of(briefing: &langspan_core::Briefing) -> langspan_core::Briefing {
+    langspan_core::Briefing {
+        messages: briefing.messages.clone(),
+        interface_notice_ids: Vec::new(),
+        omitted_peers: 0,
+        omitted_inflight: 0,
+        unchanged: 0,
+        ..none_placed(briefing)
+    }
+}
+
 /// Keep the items of `items` whose entry in `placed` is true.
 pub(super) fn keep_placed<T>(items: &mut Vec<T>, placed: &[bool]) {
     let mut index = 0;

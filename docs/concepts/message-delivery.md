@@ -52,7 +52,8 @@ A hook carries a message at these moments:
 
 - At session start, in the full briefing.
 - At a new prompt, in the briefing of what changed since the last one.
-- On Claude Code, after a completed tool call during a turn (`mid_turn`).
+- During a turn, after the next tool call (`mid_turn`): of any kind on Claude
+  Code and Grok Build, a shell command or a completed patch on Codex.
 
 A session that is thinking, or waiting for its owner, hears the message at
 the next of these moments. In a real run, a message about `src/login.rs` sent

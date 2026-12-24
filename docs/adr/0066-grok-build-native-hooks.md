@@ -99,7 +99,8 @@ result and as a subagent starts, and that the text of `SessionStart` and of an
 allowed `UserPromptSubmit` is thrown away. So those two record the session and
 its prompt but deliver nothing. The start briefing, with a handoff and the
 messages that wait, comes with the session's first tool result, and later
-messages with the next one. A subagent is briefed at `SubagentStart`. A message
+messages with the next one, of any tool, also when the call failed: the hooks
+after a tool are installed without a matcher. A subagent is briefed at `SubagentStart`. A message
 counts as delivered only then. A session that uses no tool is told nothing, and
 its messages stay pending. LangSpan says nothing at `Stop`, where Grok would
 show it, because it would keep the agent going.
