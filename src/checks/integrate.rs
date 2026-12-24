@@ -128,9 +128,7 @@ impl Drop for OwnTempDir {
     }
 }
 
-/// The most changed paths named in a reason; the rest are counted.
 const MAX_CHANGED_SHOWN: usize = 20;
-/// The most characters of one named path.
 const MAX_CHANGED_PATH: usize = 256;
 
 /// One file that differs between two trees of a checkout. The path is
@@ -138,15 +136,12 @@ const MAX_CHANGED_PATH: usize = 256;
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Changed {
     pub path: String,
-    /// `added`, `modified`, `deleted` or `type_changed`.
     pub change: &'static str,
     /// The checkout's index does not track it: a file the command created
     /// that is neither committed nor ignored.
     pub untracked: bool,
 }
 
-/// The files that differ from tree `from` to tree `to`, as the checkout at
-/// `dir` has them: at most `MAX_CHANGED_SHOWN`, with the total count.
 pub(crate) fn changed_files(
     dir: &Path,
     from: &str,
@@ -222,8 +217,6 @@ pub struct Merged {
     pub notes: crate::checks::rewrite::Notes,
 }
 
-/// How branches are combined (roadmap F5). The default merges each branch
-/// unchanged.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Shape {
     /// Replay each branch's commits onto the result so far instead of
@@ -235,7 +228,6 @@ pub struct Shape {
     pub adapt_renames: bool,
 }
 
-/// A rename that had already landed, followed while combining `branch`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Rename {
     pub branch: String,
@@ -243,17 +235,11 @@ pub struct Rename {
     pub to: String,
 }
 
-/// Paths reported per conflict, at most.
 const CONFLICT_PATHS: usize = 64;
-/// Files whose conflicting hunks are shown, at most.
 const CONFLICT_FILES: usize = 8;
-/// Hunks shown per file, at most.
 const CONFLICT_HUNKS: usize = 4;
-/// Lines shown of each side of a hunk, at most.
 const CONFLICT_LINES: usize = 6;
-/// Characters shown of one line, at most.
 const CONFLICT_LINE_CHARS: usize = 200;
-/// A conflicted file larger than this is named, not read.
 const CONFLICT_FILE_BYTES: usize = 1024 * 1024;
 
 /// One side of a conflicting hunk, as repository text: data, not
@@ -286,7 +272,6 @@ pub struct ConflictFile {
     /// `modify/delete`.
     pub kinds: Vec<String>,
     pub hunks: Vec<Hunk>,
-    /// Conflicting hunks in this file that are not shown.
     pub more_hunks: u32,
     /// Why no hunk could be shown, when none could: a binary file, a large
     /// one, or a conflict about the file rather than its lines.
@@ -554,7 +539,6 @@ fn raw_merge_tree(
     }
 }
 
-/// The largest listing [`upstream_wins`] reads from Git.
 const SIDE_WINS_LISTING: usize = 4 * 1024 * 1024;
 
 /// The merge of `theirs`, the incoming upstream, into `head` where it wins
@@ -800,7 +784,6 @@ fn replay(
     Ok(Ok(tip))
 }
 
-/// The renames between the merge base and `ours` of files `theirs` changed.
 fn renames_followed(
     root: &Path,
     ours: &str,
@@ -895,7 +878,6 @@ fn read_blob(
     )?))
 }
 
-/// The conflicting hunks of `path` in the conflicted `tree`.
 fn conflict_file(
     root: &Path,
     tree: &str,
@@ -945,8 +927,6 @@ fn conflict_file(
     Ok(file)
 }
 
-/// One line of repository text as it is shown: no control characters, at
-/// most `CONFLICT_LINE_CHARS` characters.
 fn shown(line: &str) -> String {
     line.chars()
         .take(CONFLICT_LINE_CHARS)
@@ -963,7 +943,6 @@ fn shown(line: &str) -> String {
 /// One `-U0` diff hunk: `(side start, side count, resolved start, resolved count)`.
 type DiffHunk = (u32, u32, u32, u32);
 
-/// The side's line for line `n` of a resolved file.
 fn map_line(hunks: &[DiffHunk], n: u32) -> u32 {
     let mut shift = 0_i64;
     for &(old, old_count, new, new_count) in hunks {

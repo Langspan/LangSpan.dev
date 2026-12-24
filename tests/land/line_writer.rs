@@ -1,5 +1,3 @@
-//! `git::line_writer`: finished pieces share one write, a bad one leaves by
-//! making the line again, and a killed writer loses none and lands none twice.
 #![cfg(unix)]
 
 use crate::support;
@@ -20,13 +18,10 @@ const LINE: &str = "refs/langspan/line";
 const MAIN: &str = "refs/heads/main";
 const OUT: &str = "refs/langspan/out/";
 
-/// A commit to make: its author, its parent, and its files, one without text
-/// deleted.
 type Work<'a> = (&'a str, &'a str, Vec<(&'a str, Option<&'a str>)>);
 
 struct Repo {
     base: PathBuf,
-    /// Main, the commit that everybody begins on.
     start: String,
 }
 
@@ -47,7 +42,7 @@ impl Repo {
             fs::write(work.join(file), text).unwrap();
         }
         git(&work, &["add", "."]);
-        git(&work, &["commit", "-q", "-m", "base"]);
+        git(&work, &["commit", "-q", "--allow-empty", "-m", "base"]);
         Self::at(base)
     }
 
@@ -61,7 +56,7 @@ impl Repo {
         self.base.join("work")
     }
 
-    fn git(&self, args: &[&str]) -> String {
+    fn run(&self, args: &[&str]) -> String {
         git(&self.work(), args).trim().to_owned()
     }
 
@@ -69,11 +64,10 @@ impl Repo {
         LineWriter::open(&self.work(), MAIN, &self.base.join("state")).unwrap()
     }
 
-    /// The commits of `works`, as agents in folders of their own make them.
     fn commits(&self, works: &[Work]) -> Vec<String> {
         let mut stream = Vec::new();
         for (author, parent, files) in works {
-            let who = format!("{author} <{author}@example.invalid> 1700000000 +0100");
+            let who = format!("{author} <{author}@example.invalid> now");
             let message = format!("work of {author}\n");
             let size = message.len();
             write!(stream, "commit refs/tmp/agents\nmark :1\nauthor {who}\n").unwrap();
@@ -93,7 +87,7 @@ impl Repo {
         fs::write(self.base.join("stream"), stream).unwrap();
         let mut import = Command::new("git");
         import.args(["-c", "core.ignorecase=false"]);
-        import.args(["fast-import", "--quiet", "--force"]);
+        import.args(["fast-import", "--quiet", "--force", "--date-format=now"]);
         import.stdin(fs::File::open(self.base.join("stream")).unwrap());
         let made = import.current_dir(self.work()).output().unwrap();
         assert!(made.status.success(), "{made:?}");
@@ -101,13 +95,11 @@ impl Repo {
         made.lines().map(str::to_owned).collect()
     }
 
-    /// Work on main for each of `names`, in a file of that name.
     fn apart<'a>(&'a self, names: &'a [String]) -> Vec<Work<'a>> {
         let own = |name: &'a String| (&**name, &*self.start, vec![(&**name, Some("work\n"))]);
         names.iter().map(own).collect()
     }
 
-    /// `author`'s commit on main.
     fn commit(&self, author: &str, files: &[(&str, Option<&str>)]) -> String {
         self.commits(&[(author, &self.start, files.to_vec())])
             .remove(0)
@@ -118,25 +110,22 @@ impl Repo {
         found.then_some(text)
     }
 
-    /// The authors on the line since main, oldest first.
     fn authors(&self) -> Vec<String> {
         let range = format!("{MAIN}..{LINE}");
-        let log = self.git(&["log", "--reverse", "--format=%an", &range]);
+        let log = self.run(&["log", "--reverse", "--format=%an", &range]);
         log.lines().map(str::to_owned).collect()
     }
 
-    /// The pieces that wait for their authors.
     fn out(&self) -> BTreeSet<String> {
-        let refs = self.git(&["for-each-ref", "--format=%(refname:lstrip=3)", OUT]);
+        let refs = self.run(&["for-each-ref", "--format=%(refname:lstrip=3)", OUT]);
         refs.lines().map(str::to_owned).collect()
     }
 
-    /// Whether Git's upkeep runs here, or finds that something else is busy.
     fn upkeep(&self) -> bool {
         let run = "-c maintenance.commit-graph.enabled=true \
                    -c maintenance.commit-graph.auto=-1 \
                    -c maintenance.autoDetach=false maintenance run --auto";
-        self.git(&run.split_whitespace().collect::<Vec<_>>());
+        self.run(&run.split_whitespace().collect::<Vec<_>>());
         let graphs = self.work().join(".git/objects/info/commit-graphs");
         graphs.exists()
     }
@@ -159,7 +148,6 @@ fn piece(commit: &str) -> Piece {
     Piece { commit, base }
 }
 
-/// Lands `commits` all at once, each from its own thread.
 fn finish(writer: &LineWriter, commits: &[String]) -> Vec<Answer> {
     std::thread::scope(|scope| {
         let call = |commit: &String| {
@@ -175,8 +163,6 @@ fn is_landed(answer: &Answer) -> bool {
     matches!(answer, Answer::Landed(_))
 }
 
-/// 20 agents' commits: number 12 sits on the lines of number 7, the others on
-/// main, each with a file of its own.
 fn twenty(repo: &Repo) -> Vec<String> {
     let names: Vec<_> = (0..20).map(|n| format!("a{n}")).collect();
     let mut works = repo.apart(&names);
@@ -186,8 +172,6 @@ fn twenty(repo: &Repo) -> Vec<String> {
     repo.commits(&works)
 }
 
-/// Waits until `writer` has begun with a first piece, which Git's upkeep holds
-/// up, and `rest` more wait behind it.
 fn first_and_rest(repo: &Repo, writer: &LineWriter, first: &[String], rest: &[String]) {
     let store = repo.work().join(".git/objects");
     fs::write(store.join("maintenance.lock"), "").unwrap();
@@ -210,11 +194,11 @@ fn twenty_pieces_move_the_line_twice_and_nothing_of_the_persons() {
     let repo = Repo::new(&[("shared", "one\ntwo\n")]);
     let work = repo.work();
     fs::write(work.join("shared"), "one\nstaged\n").unwrap();
-    repo.git(&["add", "shared"]);
+    repo.run(&["add", "shared"]);
     fs::write(work.join("shared"), "half\n").unwrap();
     let persons = || {
         let of = |file: &str| fs::read(work.join(file)).unwrap();
-        let branch = repo.git(&["rev-parse", MAIN]);
+        let branch = repo.run(&["rev-parse", MAIN]);
         (of(".git/index"), of("shared"), of(".git/HEAD"), branch)
     };
     let before = persons();
@@ -223,13 +207,12 @@ fn twenty_pieces_move_the_line_twice_and_nothing_of_the_persons() {
     first_and_rest(&repo, &repo.writer(), &seven, &commits);
     let authors: BTreeSet<_> = repo.authors().into_iter().collect();
     assert_eq!((repo.authors().len(), authors.len()), (20, 20));
-    let moves = repo.git(&["reflog", "show", "--format=%H", LINE]);
+    let moves = repo.run(&["reflog", "show", "--format=%H", LINE]);
     assert_eq!(moves.lines().count(), 2, "{moves}");
     assert_eq!(persons(), before);
     repo.whole();
 }
 
-/// Number 7 is bad and number 12 sits on its lines.
 #[test]
 fn a_bad_piece_leaves_the_line_and_comes_back_repaired() {
     let repo = Repo::new(&[("shared", "one\ntwo\n")]);
@@ -285,8 +268,6 @@ fn a_piece_taken_out_can_come_back_as_it_was() {
     );
 }
 
-/// Pieces before the bad one keep their commits, so what was checked stays
-/// checked. When somebody else has moved main, all are made again on it.
 #[test]
 fn the_line_is_made_again_only_from_where_it_changes() {
     let repo = Repo::new(&[("a", "a\n")]);
@@ -296,12 +277,12 @@ fn the_line_is_made_again_only_from_where_it_changes() {
     let lands = commits.iter().map(|one| writer.finish(piece(one)));
     let first = lands.collect::<Vec<_>>().remove(0);
     writer.remake(&commits[1..2]).unwrap();
-    let kept = repo.git(&["rev-parse", &format!("{LINE}~1")]);
+    let kept = repo.run(&["rev-parse", &format!("{LINE}~1")]);
     assert_eq!(first, Answer::Landed(kept.clone()));
     let moved = commit("main");
-    repo.git(&["update-ref", MAIN, &moved]);
+    repo.run(&["update-ref", MAIN, &moved]);
     writer.remake(&[]).unwrap();
-    assert_eq!(repo.git(&["rev-parse", &format!("{LINE}~2")]), moved);
+    assert_eq!(repo.run(&["rev-parse", &format!("{LINE}~2")]), moved);
     assert_eq!(repo.authors(), ["one", "three"]);
     repo.whole();
 }
@@ -315,7 +296,7 @@ fn a_file_where_another_adds_a_folder_is_a_clash_and_stays() {
     assert!(is_landed(&writer.finish(piece(&one))));
     assert_eq!(writer.finish(piece(&two)), Answer::Clash(vec!["x".into()]));
     assert_eq!(repo.show("x").as_deref(), Some("file"));
-    assert_eq!(repo.git(&["show", &format!("{OUT}{two}:x/y")]), "inside");
+    assert_eq!(repo.run(&["show", &format!("{OUT}{two}:x/y")]), "inside");
     assert_eq!(repo.authors(), ["one"]);
     repo.whole();
 }
@@ -324,16 +305,14 @@ fn a_file_where_another_adds_a_folder_is_a_clash_and_stays() {
 fn a_file_renamed_only_in_its_letters_stays_with_either_kind_of_id() {
     for format in ["sha1", "sha256"] {
         let repo = Repo::with_ids(format, &[("readme", "text\n")]);
-        repo.git(&["config", "core.ignorecase", "true"]);
+        repo.run(&["config", "core.ignorecase", "true"]);
         let renamed = [("readme", None), ("README", Some("text\n"))];
         let answer = repo.writer().finish(piece(&repo.commit("one", &renamed)));
         assert!(is_landed(&answer), "{answer:?}");
-        assert_eq!(repo.git(&["ls-tree", "--name-only", LINE]), "README");
+        assert_eq!(repo.run(&["ls-tree", "--name-only", LINE]), "README");
     }
 }
 
-/// One is a merge, which is seen at once. The other lacks a file's content,
-/// which only Git finds, in the middle of the group.
 #[test]
 fn a_bad_piece_among_fifty_comes_back_alone() {
     let repo = Repo::new(&[("a", "a\n")]);
@@ -342,13 +321,13 @@ fn a_bad_piece_among_fifty_comes_back_alone() {
     let mut commits = repo.commits(&repo.apart(&names));
     let tree = format!("{}^{{tree}}", commits[30]);
     let two = ["commit-tree", &tree, "-p", &commits[1], "-p", &commits[2]];
-    commits[20] = repo.git(&[&two[..], &["-m", "merge"]].concat());
-    let blob = repo.git(&["rev-parse", &format!("{}:p30", commits[30])]);
+    commits[20] = repo.run(&[&two[..], &["-m", "merge"]].concat());
+    let blob = repo.run(&["rev-parse", &format!("{}:p30", commits[30])]);
     let other = repo.commit("p30", &[("p30", Some("lost\n"))]);
-    let lost = repo.git(&["rev-parse", &format!("{other}:p30")]);
+    let lost = repo.run(&["rev-parse", &format!("{other}:p30")]);
     assert_ne!(blob, lost);
     commits[30] = other;
-    repo.git(&["update-ref", "-d", "refs/tmp/agents"]);
+    repo.run(&["update-ref", "-d", "refs/tmp/agents"]);
     fs::remove_file(
         repo.work()
             .join(".git/objects")
@@ -389,7 +368,6 @@ fn a_piece_that_landed_and_was_deleted_since_does_not_return() {
     );
 }
 
-/// After `git commit --amend` in a folder that stands on the line.
 #[test]
 fn an_amended_commit_adds_only_the_difference() {
     let repo = Repo::new(&[("a", "a\n")]);
@@ -399,19 +377,18 @@ fn an_amended_commit_adds_only_the_difference() {
         panic!("not landed");
     };
     let tree = repo.commit("one", &[("x", Some("1\n2\n"))]) + "^{tree}";
-    let message = repo.git(&["log", "-1", "--format=%B", &at]);
-    let commit = repo.git(&["commit-tree", &tree, "-p", &repo.start, "-m", &message]);
+    let message = repo.run(&["log", "-1", "--format=%B", &at]);
+    let commit = repo.run(&["commit-tree", &tree, "-p", &repo.start, "-m", &message]);
     let base = Some(at);
     assert!(is_landed(&writer.finish(Piece {
         commit: commit.clone(),
         base
     })));
     assert_eq!(repo.show("x").as_deref(), Some("1\n2"));
-    let message = repo.git(&["log", "-1", "--format=%B", LINE]);
+    let message = repo.run(&["log", "-1", "--format=%B", LINE]);
     assert_eq!(message, format!("work of one\n\nLangSpan-Piece: {commit}"));
 }
 
-/// The lock is Git's own: empty, and never ours to remove.
 #[test]
 fn a_piece_waits_for_gits_upkeep_but_not_for_ever() {
     let repo = Repo::new(&[("a", "a\n")]);
@@ -432,22 +409,20 @@ fn hooks_are_not_asked_and_a_signature_is_not_left_out() {
     let repo = Repo::new(&[("a", "a\n")]);
     let (work, writer) = (repo.work(), repo.writer());
     let one = repo.commit("one", &[("x", Some("1\n"))]);
-    let text = repo.git(&["cat-file", "commit", &one]);
+    let text = repo.run(&["cat-file", "commit", &one]);
     let signed = text.replacen("\n\n", "\ngpgsig a signature\n\n", 1);
     fs::write(work.join("signed"), signed).unwrap();
-    let signed = repo.git(&["hash-object", "-t", "commit", "-w", "signed"]);
+    let signed = repo.run(&["hash-object", "-t", "commit", "-w", "signed"]);
     let hook = work.join(".git/hooks/reference-transaction");
     fs::create_dir_all(hook.parent().unwrap()).unwrap();
     write_executable(hook, "#!/bin/sh\nexit 1\n");
-    repo.git(&["config", "hook.no.command", "false"]);
-    repo.git(&["config", "hook.no.event", "reference-transaction"]);
+    repo.run(&["config", "hook.no.command", "false"]);
+    repo.run(&["config", "hook.no.event", "reference-transaction"]);
     assert!(is_landed(&writer.finish(piece(&one))));
     let answer = writer.finish(piece(&signed));
     assert!(matches!(&answer, Answer::Refused(why) if why.contains("signs its commits")));
 }
 
-/// Not a test: the process that dies in the next ones. It lands number 7, then
-/// the others, and takes number 7 out.
 #[test]
 #[ignore = "started by the tests that kill the writer"]
 fn stands_in_for_the_daemon() {
@@ -467,8 +442,8 @@ fn stands_in_for_the_daemon() {
     writer.remake(&seven).unwrap();
 }
 
-/// How the writer dies at one of its calls of Git: before it, while Git goes on
-/// alone, after it, or a moment into what comes next.
+const LATE: &str =
+    "sleep 0.1; kill -9 $PPID; sleep 0.3; git \"$@\"; touch \"$LINE_WRITER_BASE/late\"; exit 1";
 const DEATHS: [&str; 4] = [
     "kill -9 $PPID; exit 1",
     "kill -9 $PPID; exec git \"$@\"",
@@ -476,9 +451,7 @@ const DEATHS: [&str; 4] = [
     "(sleep 0.012; kill -9 $PPID) < /dev/null > /dev/null 2>&1 & exec git \"$@\"",
 ];
 
-/// The writer dies at its call `nth`, and everybody calls again. Returns how
-/// often it called Git.
-fn killed(nth: usize, death: &str) -> usize {
+fn killed(nth: usize, death: &str) -> Vec<String> {
     let repo = Repo::new(&[("shared", "one\ntwo\n")]);
     let commits = twenty(&repo);
     fs::write(repo.base.join("commits"), commits.join("\n")).unwrap();
@@ -487,7 +460,7 @@ fn killed(nth: usize, death: &str) -> usize {
     let path = std::env::var("PATH").unwrap();
     let calls = repo.base.join("calls");
     let script = format!(
-        "#!/bin/sh\nPATH='{path}'\necho >> '{0}'\n[ $(wc -l < '{0}') -eq {nth} ] && {{ {death}; }}\nexec git \"$@\"\n",
+        "#!/bin/sh\nPATH='{path}'\necho \"$*\" >> '{0}'\n[ $(wc -l < '{0}') -eq {nth} ] && {{ {death}; }}\nexec git \"$@\"\n",
         calls.display()
     );
     write_executable(bin.join("git"), script);
@@ -497,13 +470,16 @@ fn killed(nth: usize, death: &str) -> usize {
     daemon.env("LINE_WRITER_BASE", &repo.base);
     daemon.env("PATH", format!("{}:{path}", bin.display()));
     let died = daemon.output().unwrap();
-    let calls = fs::read_to_string(calls).unwrap().lines().count();
-    assert_eq!(died.status.success(), nth > calls, "{died:?}");
+    let calls = fs::read_to_string(calls).unwrap();
+    let calls: Vec<_> = calls.lines().map(str::to_owned).collect();
+    assert_eq!(died.status.success(), nth > calls.len(), "{died:?}");
 
     let writer = repo.writer();
+    let ended = repo.base.join("late").exists();
+    assert_eq!(ended, death == LATE, "a killed writer's Git still works");
     repo.whole();
     let ids = || -> Vec<String> {
-        let log = repo.git(&[
+        let log = repo.run(&[
             "log",
             "--format=%B",
             "--all",
@@ -541,23 +517,24 @@ fn killed(nth: usize, death: &str) -> usize {
     calls
 }
 
-/// The moments that matter most: the line has moved and nobody has heard.
 #[test]
 fn a_killed_writer_loses_nothing_and_lands_nothing_twice() {
     let calls = killed(9_999, "true");
+    let merge = calls.iter().position(|call| call.contains("merge-tree"));
+    let (merge, calls) = (merge.unwrap() + 1, calls.len());
     std::thread::scope(|scope| {
         for death in DEATHS {
             scope.spawn(move || killed(calls, death));
         }
         scope.spawn(|| killed(calls * 2 / 3, DEATHS[2]));
+        scope.spawn(|| killed(merge, LATE));
     });
 }
 
-/// 200 kills, at every call and in every way.
 #[test]
 #[ignore = "takes minutes"]
 fn a_writer_killed_at_every_step_loses_nothing() {
-    let calls = killed(9_999, "true");
+    let calls = killed(9_999, "true").len();
     std::thread::scope(|scope| {
         for (way, death) in DEATHS.into_iter().enumerate() {
             scope.spawn(move || {
@@ -570,54 +547,65 @@ fn a_writer_killed_at_every_step_loses_nothing() {
     });
 }
 
-/// Not a test: how long the writer takes.
 #[test]
 #[ignore = "a measurement"]
 fn pieces_at_one_instant() {
-    let files: Vec<_> = (0..5_000).map(|n| format!("f{n}")).collect();
-    let files: Vec<_> = files.iter().map(|file| (&**file, "text\n")).collect();
+    let repo = Repo::new(&[]);
+    let paths: Vec<_> = (0..5_000).map(|n| format!("d{}/f{n}", n / 50)).collect();
+    let all = paths.iter().map(|path| (&**path, Some("text\n"))).collect();
+    let main = repo.commits(&[("all", &repo.start, all)]).remove(0);
+    repo.run(&["update-ref", MAIN, &main]);
+    let writer = repo.writer();
     let timed = |what: &str, call: &dyn Fn()| {
         let begin = Instant::now();
         call();
         eprintln!("{what}: {} ms", begin.elapsed().as_millis());
     };
-    let repo = Repo::new(&files);
-    let writer = repo.writer();
-    let land = |kind: &str, count: usize| {
-        let names: Vec<_> = (0..count).map(|n| format!("{kind}n{n}")).collect();
-        let tip = repo.git(&["for-each-ref", "--format=%(objectname)", LINE, MAIN]);
-        let tip = tip.lines().last().unwrap();
-        let mut works = repo.apart(&names);
-        works.iter_mut().for_each(|work| work.1 = tip);
+    let land = |run: usize, count: usize, kept: &str| {
+        let tip = repo.run(&["for-each-ref", "--format=%(objectname)", LINE, MAIN]);
+        let (tip, text) = (
+            tip.lines().last().unwrap(),
+            format!("run {run} of {count}{kept}\n"),
+        );
+        let work = paths.iter().take(count);
+        let work = work.map(|path| ("a", tip, vec![(&**path, Some(&*text))]));
+        let works: Vec<Work> = work.collect();
         let commits = repo.commits(&works);
-        timed(&format!("{kind} {count}"), &|| {
+        timed(&format!("{count} at once{kept}"), &|| {
             assert!(finish(&writer, &commits).iter().all(is_landed));
         });
         commits
     };
     for run in 0..5 {
         for count in [1, 20, 100, 1_000] {
-            writer.finish(piece(&repo.commit("first", &[("first", Some("1\n"))])));
-            let commits = land(&format!("r{run}c{count}"), count);
+            let commits = land(run, count, "");
             if count == 100 {
                 timed("one of 100 out", &|| {
                     assert_eq!(writer.remake(&commits[1..2]).unwrap(), []);
                 });
             }
-            repo.git(&["update-ref", MAIN, LINE]);
+            repo.run(&["update-ref", MAIN, LINE]);
         }
     }
-    (0..10).for_each(|n| drop(land(&format!("kept{n}"), 1_000)));
-    let commits = repo.git(&["rev-list", "--max-count=10000", LINE]);
-    let kept = commits
-        .lines()
-        .map(|one| format!("create {OUT}{one} {one}\n"));
+    for run in 5..14 {
+        land(run, 1, "");
+    }
+    for run in 5..15 {
+        land(run, 1_000, "");
+    }
+    let kept = repo.run(&["rev-list", "--max-count=10000", LINE]);
+    let kept = kept.lines().map(|one| format!("create {OUT}{one} {one}\n"));
     fs::write(repo.base.join("refs"), kept.collect::<String>()).unwrap();
     let mut refs = Command::new("git");
     refs.args(["update-ref", "--stdin"])
         .current_dir(repo.work());
     refs.stdin(fs::File::open(repo.base.join("refs")).unwrap());
     assert!(refs.status().unwrap().success());
-    (0..5).for_each(|n| drop(land(&format!("beside 10,000 kept, run {n}, "), 1)));
+    for kept in [", 10,000 kept", ", 10,000 kept, after git gc"] {
+        for run in 0..9 {
+            land(run, 1, kept);
+        }
+        repo.run(&["gc", "-q"]);
+    }
     repo.whole();
 }

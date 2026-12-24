@@ -1,16 +1,10 @@
 //! The one writer of `refs/langspan/line`: main plus every finished piece that
 //! waits to go there. A piece is the change that one commit makes to its
-//! parent, merged as whole trees with that parent as the base, so nothing else
-//! from an agent's branch comes along. Whoever waits while the writer is busy
-//! shares its next write: each piece stays a commit of its own, the line moves
-//! once, and only then does anybody hear that the work is done.
+//! parent. Whoever waits while the writer is busy shares its next write: each
+//! piece stays a commit, the line moves once, and only then is anybody told. A
+//! bad piece leaves by making the line again without it. What waits for its
+//! author is under `refs/langspan/out`, moved in the same step as the line.
 //!
-//! A bad piece leaves by making the line again without it. What is not on the
-//! line and waits for its author is under `refs/langspan/out`, moved in the
-//! same step as the line. No branch, index, working file or remote is touched.
-//!
-//! Git writes into a temporary folder of its own kind. What is whole moves into
-//! the repository's store, so what a killed writer leaves is never in there.
 //! Git's own tidying waits meanwhile, but only on this computer: that of
 //! another one with the same folder is not seen.
 
@@ -29,44 +23,33 @@ use std::{
 
 const LINE: &str = "refs/langspan/line";
 const OUT: &str = "refs/langspan/out";
-/// Exists only inside one `fast-import`.
 const IMPORT: &str = "refs/langspan/import";
-/// The last line of each commit on the line, before the ID of the commit that
-/// its author made.
 const ID: &str = "LangSpan-Piece: ";
 const OUTPUT_LIMIT: usize = 256 << 20;
 const GIT_LIMIT: Duration = Duration::from_secs(120);
 const BUSY_LIMIT: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(20);
-/// On a Mac Git's `fsync` empties the whole drive's memory, which once is
-/// enough: `update-ref` does it when all objects are out of ours, before it
-/// moves a ref.
+/// On a Mac Git's `fsync` empties the whole drive's memory, so once is enough:
+/// `update-ref` does it when all objects are in place, before it moves a ref.
 const FLUSH: &str = match cfg!(target_os = "macos") {
     true => "core.fsyncMethod=writeout-only",
     false => "core.fsyncMethod=fsync",
 };
 
-/// Finished work: what `commit` changes.
 #[derive(Debug, Clone)]
 pub struct Piece {
-    /// Its full ID is the piece's name.
     pub commit: String,
-    /// What it changes, if not its parent: after `git commit --amend` that is
+    /// What the commit changes, if not its parent: after `git commit --amend`,
     /// the commit of the line that the author's folder stood on.
     pub base: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
-    /// On the line as this commit.
     Landed(String),
-    /// It was on the line already, as this commit.
     Already(String),
-    /// It does not fit in these files, and is kept for its author.
     Clash(Vec<String>),
-    /// It is not on the line, and this is what is wrong with it.
     Refused(String),
-    /// Nobody can write at the moment. The same call may work later.
     NotNow(String),
 }
 
@@ -75,31 +58,26 @@ struct Waiting {
     tell: mpsc::Sender<Answer>,
 }
 
-/// One commit to put on the line.
+type Found = Option<(String, Vec<u8>)>;
+
 struct Change {
     id: String,
     base: String,
     commit: String,
-    /// Its author, committer and encoding, as Git keeps them.
     who: Vec<u8>,
     message: Vec<u8>,
 }
 
-/// A change's new commit, or the files where it does not fit.
 type Put = Result<String, Vec<String>>;
 
 pub struct LineWriter {
-    /// The repository's common Git directory.
     git: PathBuf,
-    /// The ref of the branch that the line is on top of.
     main: String,
-    /// What is in our locks of Git's: the folder of this writer.
     mark: String,
-    /// Where Git writes new objects. It prunes such a folder if we never do.
     objects: PathBuf,
     waiting: Mutex<Vec<Waiting>>,
-    /// Whose turn it is to write. The file stays locked while the writer lives
-    /// or a Git process of its, which has it as its input or for its errors.
+    /// Locked while the writer lives or a Git process of its, which has it as
+    /// its input or for its errors.
     turn: Mutex<File>,
 }
 
@@ -108,9 +86,6 @@ fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl LineWriter {
-    /// The writer for the repository at `root`, whose line is on top of the ref
-    /// `main`. `state` is a folder of its own, always the same. Waits a moment
-    /// for what is left of a killed writer, and clears it away.
     pub fn open(root: &Path, main: &str, state: &Path) -> Result<Self, crate::Error> {
         let git = identity(root, Instant::now() + GIT_LIMIT)?.common_dir;
         fs::create_dir_all(state)?;
@@ -147,12 +122,10 @@ impl LineWriter {
         Ok(writer)
     }
 
-    /// How many pieces nobody has begun to write.
     pub fn waiting(&self) -> usize {
         lock(&self.waiting).len()
     }
 
-    /// Puts `piece` on the line, with all others that wait when it is its turn.
     pub fn finish(&self, piece: Piece) -> Answer {
         let (tell, told) = mpsc::channel();
         lock(&self.waiting).push(Waiting { piece, tell });
@@ -176,10 +149,8 @@ impl LineWriter {
         }
     }
 
-    /// Makes the line again from main and its pieces, without those in `bad`:
-    /// also what to do when main has moved. Returns each other piece that no
-    /// longer fits, with the files. If the caller dies before it hears that,
-    /// all of them are still under `refs/langspan/out`.
+    /// Without the pieces in `bad`, and on main as it is now. Returns each other
+    /// piece that no longer fits, with the files.
     pub fn remake(&self, bad: &[String]) -> Result<Vec<(String, Vec<String>)>, crate::Error> {
         let mut turn = lock(&self.turn);
         let _held = self.pause_upkeep()?;
@@ -226,8 +197,6 @@ impl LineWriter {
             .collect())
     }
 
-    /// Answers everybody in `group`. One that fails is halved, unless nobody
-    /// can write, so that a bad piece stops no other.
     fn write(&self, turn: &mut File, group: &[Waiting]) {
         let made = self.land(turn, group);
         self.tidy();
@@ -304,8 +273,6 @@ impl LineWriter {
         Ok(answers)
     }
 
-    /// Moves what Git wrote into the repository's store. A pack counts once its
-    /// index is there, so that goes last.
     fn keep(&self) -> io::Result<()> {
         let store = self.git.join("objects");
         for folder in fs::read_dir(&self.objects)? {
@@ -328,8 +295,7 @@ impl LineWriter {
         fs::remove_dir_all(&self.objects)
     }
 
-    /// Everything that `objects` names is on the disk, also what the author's
-    /// Git wrote: that flushes no single object unless it is told.
+    /// Git flushes no single object that an author's commit wrote unless told.
     fn flush(&self, objects: &[String]) -> io::Result<()> {
         let store = self.git.join("objects");
         let mut folders = BTreeSet::from([store.join("pack"), store.clone()]);
@@ -346,8 +312,6 @@ impl LineWriter {
         Ok(())
     }
 
-    /// Clears away what an attempt has left: objects, and Git's reports of our
-    /// own failed imports.
     fn tidy(&self) {
         let _ = fs::remove_dir_all(&self.objects);
         for entry in fs::read_dir(&self.git).into_iter().flatten().flatten() {
@@ -360,9 +324,8 @@ impl LineWriter {
         }
     }
 
-    /// Keeps Git from deleting objects until the result is dropped. `git gc`
-    /// asks for the process in `gc.pid`; since 2.54 `git maintenance` deletes
-    /// without that, but not beside its own lock.
+    /// `git gc` asks for the process in `gc.pid`; since 2.54 `git maintenance`
+    /// deletes without that, but not beside its own lock.
     fn pause_upkeep(&self) -> Result<Held, crate::Error> {
         let [maintenance, draft, gc] =
             ["objects/maintenance.lock", "gc.pid.lock", "gc.pid"].map(|name| self.git.join(name));
@@ -407,7 +370,6 @@ fn tell_all(group: &[Waiting], answer: &Answer) {
     }
 }
 
-/// Locks of Git's, removed when dropped.
 struct Held(Vec<PathBuf>);
 
 impl Drop for Held {
@@ -418,7 +380,6 @@ impl Drop for Held {
     }
 }
 
-/// The piece that a commit of the line is, from its message.
 fn piece_id(message: &[u8]) -> Option<String> {
     let last = message
         .trim_ascii_end()
@@ -429,8 +390,6 @@ fn piece_id(message: &[u8]) -> Option<String> {
 }
 
 impl Change {
-    /// An author's `commit`, whose own ID names the piece. An ID in its message
-    /// comes from a commit of the line that was amended.
     fn new(commit: String, text: &[u8], base: Option<&str>) -> Result<Self, crate::Error> {
         let id = commit.clone();
         Ok(Self {
@@ -439,7 +398,6 @@ impl Change {
         })
     }
 
-    /// A commit of the line, whose message names the piece.
     fn read(commit: String, text: &[u8], base: Option<&str>) -> Result<Self, crate::Error> {
         let end = text.windows(2).position(|two| two == b"\n\n");
         let (head, message) = text.split_at(end.unwrap_or(text.len()));
@@ -449,7 +407,7 @@ impl Change {
                 parents.push(String::from_utf8_lossy(parent).into_owned());
             } else if line.starts_with(b"gpgsig") {
                 return Err("not possible here: this repository signs its commits".into());
-            } else if [&b"author "[..], b"committer ", b"encoding "]
+            } else if [b"author ".as_slice(), b"committer ", b"encoding "]
                 .iter()
                 .any(|name| line.starts_with(name))
             {
@@ -477,7 +435,6 @@ impl Change {
         })
     }
 
-    /// Its commit on `from` for `fast-import`, with the whole `tree`.
     fn import(&self, stream: &mut Vec<u8>, from: &str, tree: &str) -> io::Result<()> {
         let last = self.message.rsplit(|byte| *byte == b'\n').next();
         let last = String::from_utf8_lossy(last.unwrap_or_default());
@@ -497,8 +454,6 @@ impl Change {
     }
 }
 
-/// Runs Git for one group. New objects go into the writer's own folder for as
-/// long as that is there.
 struct Git<'a> {
     settings: Vec<String>,
     writer: &'a LineWriter,
@@ -506,12 +461,9 @@ struct Git<'a> {
 }
 
 impl<'a> Git<'a> {
-    /// None of the person's hooks run: those in the configuration do whatever
-    /// `core.hooksPath` says, so each is switched off by name.
     fn new(writer: &'a LineWriter, turn: &'a mut File) -> Result<Self, crate::Error> {
         fs::create_dir_all(&writer.objects)?;
         let settings = [
-            "core.ignorecase=false",
             "core.hooksPath=/dev/null",
             "core.fsync=all",
             FLUSH,
@@ -593,11 +545,7 @@ impl<'a> Git<'a> {
         Ok(output.lines().map(str::to_owned).collect())
     }
 
-    /// The ID and text of each commit in `names`, if there is one.
-    fn commits(
-        &mut self,
-        names: &[String],
-    ) -> Result<Vec<Option<(String, Vec<u8>)>>, crate::Error> {
+    fn commits(&mut self, names: &[String]) -> Result<Vec<Found>, crate::Error> {
         let output = self.output(&["cat-file", "--batch"], names.join("\n") + "\n")?;
         let mut rest = &*output;
         let mut found = Vec::new();
@@ -618,8 +566,6 @@ impl<'a> Git<'a> {
         Ok(found)
     }
 
-    /// Those of `new` that are on `line` since any of them was begun, each with
-    /// its commit there.
     fn on_the_line(
         &mut self,
         line: &str,
@@ -646,9 +592,6 @@ impl<'a> Git<'a> {
         Ok(found.collect())
     }
 
-    /// Puts `changes` on `start`, one on the other, and moves the line there
-    /// from `old`, with the `moves` of other refs: all of it, or nothing. An ID
-    /// of zeros, as long as this repository's are, stands for no ref.
     fn put(
         &mut self,
         old: Option<&str>,
@@ -702,8 +645,6 @@ impl<'a> Git<'a> {
         Ok(put)
     }
 
-    /// Whole trees merged one after the other: what the line is with each
-    /// change, or the files where that does not fit.
     fn merge(&mut self, start: &str, changes: &[Change]) -> Result<Vec<Put>, crate::Error> {
         self.turn.set_len(0)?;
         self.turn.rewind()?;
