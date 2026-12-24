@@ -107,6 +107,7 @@ impl World {
             .env("PATH", &self.path)
             .env_remove("CLAUDE_CONFIG_DIR")
             .env("LANGSPAN_STATE_DIR", self.base.join("state"))
+            .env("LANGSPAN_AUTOSTART", "off")
             .env("LANGSPAN_STATE_FLOOR_BYTES", "0")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")

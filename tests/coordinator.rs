@@ -4,7 +4,6 @@ mod golden;
 #[cfg(unix)]
 #[path = "support/json_schema.rs"]
 mod json_schema;
-#[allow(dead_code)]
 mod support;
 #[cfg(unix)]
 #[path = "support/transports.rs"]

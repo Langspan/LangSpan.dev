@@ -392,10 +392,7 @@ A notice that comes after the last tool call of a turn waits for the next
 prompt. A write that uses the changed name, from a session not yet told, is
 refused once with the notice.
 
-LangSpan runs no process that waits beside a session. An install by an earlier
-version may have left a second `UserPromptSubmit` entry with
-`--mode between-steps` in Claude Code's settings: it does nothing, and the
-next `install --apply` takes it out.
+LangSpan runs no process that waits beside a session.
 
 ### Delivery is advisory and recorded
 

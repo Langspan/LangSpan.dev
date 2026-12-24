@@ -339,14 +339,12 @@ mod unix {
 
     /// Starts a coordinator where none runs, as a hook does; false when it
     /// started none.
-    fn started_coordinator(state_dir: &Path, exe: &Path, env: &Env) -> Result<bool, crate::Error> {
+    fn started_coordinator(state_dir: &Path, exe: &Path) -> Result<bool, crate::Error> {
         use crate::ipc::autostart::{Outcome::Started, ensure};
-        let home = UserHome::new(env.home.clone())?;
-        let service = install::service::installed_for(&home, state_dir);
         let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let exe = install::installed_executable(exe)?;
         Ok(matches!(
-            ensure(state_dir, &exe, None, service, until),
+            ensure(state_dir, &exe, None, until),
             Started { .. }
         ))
     }
@@ -425,7 +423,7 @@ mod unix {
             )
         };
         if let Err(error) = register() {
-            if !started_coordinator(&state_dir, &exe, env)? {
+            if !started_coordinator(&state_dir, &exe)? {
                 return Err(error);
             }
             register()?;

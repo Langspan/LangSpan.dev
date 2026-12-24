@@ -766,6 +766,36 @@ fn a_scan_out_of_time_goes_on_where_it_stopped() {
 }
 
 #[test]
+fn a_first_map_stamps_a_file_again_only_once_all_are_read() {
+    let repo = Repo::new("stamps");
+    for n in 0..60 {
+        repo.write(&format!("many/f{n:02}.rs"), "fn f() {}\n");
+    }
+    repo.git(&["add", "."]);
+    repo.commit("many");
+    let mut memo = Memo {
+        slice: Some(Duration::ZERO),
+        ..repo.quick()
+    };
+    let files = repo.fresh().files.len();
+    let mut scans = 1;
+    while repo.remembering(&mut memo).coverage.omitted > 0 {
+        scans += 1;
+        if scans == 20 {
+            repo.write(".gitignore", "*.log\n");
+            repo.write("many/f59.rs", "fn new() {}\n");
+        }
+        if scans == 40 {
+            repo.git(&["add", ".gitignore"]);
+        }
+    }
+    assert!(scans > 40, "{scans} scans");
+    let stamped = memo.stamped.get();
+    assert!(stamped < 4 * files, "{stamped} stamps for {files} files");
+    assert_eq!(repo.remembering(&mut memo), repo.fresh());
+}
+
+#[test]
 fn an_odd_file_is_left_out_and_named_while_the_rest_is_scanned() {
     let repo = Repo::new("odd");
     for path in ["linked.rs", "piped.rs", "closed.rs"] {

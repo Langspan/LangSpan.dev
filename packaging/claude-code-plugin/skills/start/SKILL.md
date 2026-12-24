@@ -13,7 +13,7 @@ The steps are in the skill that LangSpan's setup writes. Read them and follow th
 cat "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/langspan-start/SKILL.md"
 ```
 
-If that file is missing, LangSpan isn't set up here. Tell the person that you can install it now, and that this puts the program in `~/.local/bin`, connects it to every supported coding tool it finds, and adds a login service and a status line. The installer checks that the download is intact; it can't prove who made it. After their yes run this, which Claude Code asks them to approve, then read the file above:
+If that file is missing, LangSpan isn't set up here. Tell the person that you can install it now, and that this puts the program in `~/.local/bin`, connects it to every supported coding tool it finds, and adds a status line. The installer checks that the download is intact; it can't prove who made it. After their yes run this, which Claude Code asks them to approve, then read the file above:
 
 ```sh
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- --yes

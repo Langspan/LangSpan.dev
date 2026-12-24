@@ -498,7 +498,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             paths.join(", ")
         ),
         Outcome::Recall { recall } => print_recall(recall)?,
-        Outcome::Recap { recap } => println!("{}", serde_json::to_string(recap)?),
         Outcome::History { history } => print_history(history)?,
         Outcome::StateSummary { summary, .. } => println!("{} working", summary.total),
         Outcome::StatusLine { line } => println!("{}", line.text()),

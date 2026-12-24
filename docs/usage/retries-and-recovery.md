@@ -96,10 +96,8 @@ aside, or start the later build again.
 
 A store last written by a release before `0.70.0`, or that names no release, is
 refused at startup with one line naming the version that last wrote it and the
-store file path; `state.sqlite3` and `state.sqlite3-wal` stay untouched. Start
-`0.70.0` once on it, then this build: nothing is lost. `0.70.0` opens stores of
-`0.53.0` or later. To begin again instead, stop the daemon,
-move only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if
+store file path; `state.sqlite3` and `state.sqlite3-wal` stay untouched. To
+begin again, stop the daemon, move only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if
 present, out of the state directory, keeping `config.json`, `graph.sqlite3`,
 and landing state intact, and restart.
 
@@ -117,12 +115,11 @@ installed hook or MCP entry names, without running it:
 ```text
 $ langspan doctor --root /work/app
 ok Coordinator version 0.4.0, process 4242.
-FIX Hooks (claude-code) in /work/app, MCP server (claude-code) in /work/app/.mcp.json: /opt/homebrew/opt/langspan/bin/langspan, version 0.5.0; the coordinator, version 0.4.0, is older than this binary; restart it: `launchctl kickstart -k gui/501/dev.langspan.coordinator` (do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts).
+FIX Hooks (claude-code) in /work/app, MCP server (claude-code) in /work/app/.mcp.json: /opt/homebrew/opt/langspan/bin/langspan, version 0.5.0; the coordinator, version 0.4.0, is older than this binary; restart it: `kill 4242`, and the next agent step starts it again (do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts).
 ```
 
 A version difference, or an executable that records no version (a build from
 before this check, or not LangSpan), needs attention and makes `doctor` exit 1.
-Without a login service the fix names `kill PID` and `langspan daemon`;
 `doctor` restarts nothing itself.
 
 ## Before restarting a stuck coordinator

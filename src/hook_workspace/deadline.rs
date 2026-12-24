@@ -3,8 +3,28 @@ use crate::protocol::{Request, Response};
 use langspan_core::{Command, ErrorCode, Outcome};
 use std::{
     path::Path,
+    sync::OnceLock,
     time::{Duration, Instant},
 };
+
+/// A coordinator still accepts connections in the moment it ends, so one
+/// start may find it, and the call after it nobody.
+const MOST_STARTS: u32 = 5;
+const BEFORE_A_START: Duration = Duration::from_millis(10);
+
+/// Set by `langspan hook` and `mcp`; unset elsewhere: a test has no program to start.
+pub(crate) static START: OnceLock<fn(&Path, Instant) -> bool> = OnceLock::new();
+
+fn start_again(state: &Path, by: Instant) -> bool {
+    let wait = crate::process::bounded::wait_for_deadline;
+    START.get().is_some_and(|start| {
+        wait_to_retry(by, BEFORE_A_START, Instant::now, wait)
+            && start(
+                state,
+                Instant::now() + by.saturating_duration_since(Instant::now()) / 2,
+            )
+    })
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct HookDeadline {
@@ -24,12 +44,20 @@ impl HookDeadline {
     }
 
     pub(crate) fn call(self, state: &Path, request: &Request) -> Result<Response, ClientError> {
-        self.call_with(
-            matches!(request.command, Command::AdmitTool { .. }),
-            |by| call_until(state, request, by),
-            Instant::now,
-            crate::process::bounded::wait_for_deadline,
-        )
+        let mut starts = 0;
+        loop {
+            let reply = self.call_with(
+                matches!(request.command, Command::AdmitTool { .. }),
+                |by| call_until(state, request, by),
+                Instant::now,
+                crate::process::bounded::wait_for_deadline,
+            );
+            let is_gone = matches!(reply, Err(ClientError::Unavailable(_)));
+            if !is_gone || starts == MOST_STARTS || !start_again(state, self.by) {
+                return reply;
+            }
+            starts += 1;
+        }
     }
 
     fn call_with(

@@ -4,7 +4,7 @@ const LIMIT: Duration = Duration::from_secs(20);
 const BINARY: &str = env!("CARGO_BIN_EXE_langspan");
 
 fn standins(f: &Fixture) {
-    support::fake_services(&f.base.join("bin"));
+    fs::create_dir_all(f.base.join("bin")).unwrap();
     fs::create_dir(f.home().join(".claude")).unwrap();
     fs::write(f.home().join(".claude.json"), "{}").unwrap();
     fs::create_dir(f.home().join(".grok")).unwrap();

@@ -38,11 +38,7 @@ fn rt_grok_path() {
     fs::create_dir(&home).unwrap();
     fs::create_dir(&repo).unwrap();
     support::git(&repo, &["init", "--quiet"]);
-    support::fake_services(&bin);
-    support::write_executable(
-        bin.join("launchctl"),
-        include_str!("../../docs/assets/recordings/launchctl.sh"),
-    );
+    fs::create_dir(&bin).unwrap();
     for host in ["claude", "codex", "grok", "agy"] {
         support::write_executable(bin.join(host), "#!/bin/sh\nexit 0\n");
     }
@@ -111,11 +107,7 @@ impl Scene {
         for dir in [&scene.home, &scene.repo, &scene.state] {
             support::private_dir(dir);
         }
-        support::fake_services(&scene.bin);
-        support::write_executable(
-            scene.bin.join("launchctl"),
-            include_str!("../../docs/assets/recordings/launchctl.sh"),
-        );
+        fs::create_dir(&scene.bin).unwrap();
         for host in hosts {
             support::write_executable(scene.bin.join(host), "#!/bin/sh\necho 1.0.0\n");
         }

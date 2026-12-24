@@ -131,7 +131,18 @@ impl McpAdapter {
         // the async protocol loop; the daemon alone serializes state changes.
         let call = move || {
             crate::shell::sender::sign(&state_dir, None, &mut request)?;
-            Ok::<_, crate::Error>(client::call(&state_dir, &request)?)
+            let answer = client::call(&state_dir, &request);
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            Ok::<_, crate::Error>(match answer {
+                Err(client::ClientError::Unavailable(_))
+                    if crate::hook_workspace::START
+                        .get()
+                        .is_some_and(|start| start(&state_dir, until)) =>
+                {
+                    client::call(&state_dir, &request)
+                }
+                answer => answer,
+            }?)
         };
         match tokio::task::spawn_blocking(call).await {
             Ok(Ok(response)) => Ok(response),

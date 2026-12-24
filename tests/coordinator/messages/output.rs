@@ -36,7 +36,7 @@ fn overlapping_prompts_place_a_pending_message_in_one_reply() {
     reader
         .set_read_timeout(Some(Duration::from_secs(8)))
         .unwrap();
-    let prompt = lifecycle("UserPromptSubmit", BOB, &f.root());
+    let prompt = lifecycle("UserPromptSubmit", BOB, &f.work());
     let hook = start_prompt(&f, &prompt, Stdio::from(OwnedFd::from(writer)));
     let db = rusqlite::Connection::open_with_flags(
         f.state_dir().join("state.sqlite3"),
@@ -59,7 +59,7 @@ fn overlapping_prompts_place_a_pending_message_in_one_reply() {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
-    let second = f.run_with("codex", &prompt, false, &["--budget-ms", "1000"]);
+    let second = f.hook_with("codex", &["--budget-ms", "1000"], &prompt);
     let legacy = wire(
         &f,
         "older-reader",
@@ -148,10 +148,7 @@ fn a_lost_coordinator_reply_survives_restart_and_broadcast_reaches_both_readers(
         rejected.outcome,
         langspan_core::Outcome::Error { .. }
     ));
-    let mut daemon = f.child.take().unwrap();
-    daemon.kill().unwrap();
-    daemon.wait().unwrap();
-    f.start();
+    f.world.start(&[]);
     for (session, register) in [(&bob, "resume-b"), (&alice, "resume-a")] {
         let registered = wire(
             &f,
@@ -196,11 +193,11 @@ fn replaying_the_same_numbered_prompt_omits_an_already_written_message() {
         "--request-id",
         "numbered-message",
     ]);
-    let mut prompt = lifecycle("UserPromptSubmit", BOB, &f.root());
+    let mut prompt = lifecycle("UserPromptSubmit", BOB, &f.work());
     prompt["turn_id"] = json!("same-turn");
-    assert!(mentions(&f.run("codex", &prompt), marker));
+    assert!(mentions(&f.hook("codex", &prompt), marker));
     assert_eq!(f.status("numbered-message")["state"], "done");
-    assert!(!mentions(&f.run("codex", &prompt), marker));
+    assert!(!mentions(&f.hook("codex", &prompt), marker));
 }
 
 #[test]
@@ -295,7 +292,7 @@ fn start_prompt(f: &Fixture, prompt: &Value, stdout: Stdio) -> Child {
         .args(["hook", "codex", "--state-dir"])
         .arg(f.state_dir())
         .args(["--workspace", "work", "--root"])
-        .arg(f.root())
+        .arg(f.work())
         .args(["--budget-ms", "4000"])
         .stdin(Stdio::piped())
         .stdout(stdout)
@@ -324,12 +321,7 @@ fn fail_output(f: &Fixture, prompt: &Value) {
 fn a_message_stays_pending_when_the_hook_cannot_write_its_reply() {
     let f = Fixture::new();
     let options = ["--budget-ms", "4000"];
-    f.run_with(
-        "codex",
-        &lifecycle("SessionStart", BOB, &f.root()),
-        false,
-        &options,
-    );
+    f.hook_with("codex", &options, lifecycle("SessionStart", BOB, &f.work()));
     let recipient = format!("codex.{BOB}");
     let send = |id, text| {
         f.send(&[
@@ -342,23 +334,24 @@ fn a_message_stays_pending_when_the_hook_cannot_write_its_reply() {
             id,
         ]);
     };
-    let prompt = lifecycle("UserPromptSubmit", BOB, &f.root());
+    let prompt = lifecycle("UserPromptSubmit", BOB, &f.work());
     send("control", "control message");
-    let received = f.run_with("codex", &prompt, false, &options);
-    assert!(received.context.unwrap().contains("control message"));
+    let received = f.hook_with("codex", &options, &prompt);
+    assert!(received.context().unwrap().contains("control message"));
     assert_eq!(f.status("control")["state"], "done");
 
     send("undelivered", "keep the owner message");
     assert_eq!(f.status("undelivered")["state"], "pending");
     fail_output(&f, &prompt);
     let after = f.status("undelivered");
-    let retry = f.run_with("codex", &prompt, false, &options);
+    let retry = f.hook_with("codex", &options, &prompt);
     assert_eq!(
-        after["state"], "pending",
+        after["state"],
+        "pending",
         "{after}; retry: {:?}",
-        retry.context
+        retry.context()
     );
-    assert!(retry.context.unwrap().contains("keep the owner message"));
+    assert!(retry.context().unwrap().contains("keep the owner message"));
     assert_eq!(f.status("undelivered")["state"], "done");
 }
 
@@ -371,12 +364,9 @@ fn a_failed_handoff_stays_with_its_first_reader_after_restart() {
     let sender = format!("codex.{ALICE}");
     let marker = "resume the pending handoff";
     f.send(&["handoff", &sender, marker, "--request-id", "reserved"]);
-    fail_output(&f, &lifecycle("UserPromptSubmit", BOB, &f.root()));
+    fail_output(&f, &lifecycle("UserPromptSubmit", BOB, &f.work()));
     assert_eq!(f.status("reserved")["state"], "pending");
-    let mut daemon = f.child.take().unwrap();
-    daemon.kill().unwrap();
-    daemon.wait().unwrap();
-    f.start();
+    f.world.start(&[]);
     assert!(!mentions(&f.prompt("codex", CAROL), marker));
     assert_eq!(f.status("reserved")["state"], "pending");
     assert!(mentions(&f.prompt("codex", BOB), marker));
@@ -392,7 +382,7 @@ fn a_failed_handoff_stays_with_its_first_reader_after_restart() {
 fn a_message_to_everyone_waits_for_a_session_in_another_folder_of_the_repository() {
     let mut f = Fixture::new();
     let folder = f.base.join("folder");
-    let git = |arguments: &[&str]| support::git(&f.root(), arguments);
+    let git = |arguments: &[&str]| support::git(&f.work(), arguments);
     git(&["init", "--quiet"]);
     git(&["add", "."]);
     git(&["commit", "--quiet", "-m", "one"]);
@@ -407,7 +397,7 @@ fn a_message_to_everyone_waits_for_a_session_in_another_folder_of_the_repository
     let alice = format!("claude-code.{ALICE}");
     let limit = Duration::from_secs(30);
     support::wait_until("both folders are one repository", limit, || {
-        let (_, status) = f.cli(&["status", "--all", "--json"]);
+        let (_, status, _) = f.cli(&["status", "--all", "--json"]);
         status.matches("\"repository_id\"").count() >= 2
     });
     f.send(&[
@@ -419,10 +409,7 @@ fn a_message_to_everyone_waits_for_a_session_in_another_folder_of_the_repository
         "--request-id",
         "m1",
     ]);
-    let mut daemon = f.child.take().unwrap();
-    daemon.kill().unwrap();
-    daemon.wait().unwrap();
-    f.start();
+    f.world.restart();
     assert_eq!(f.status("m1")["state"], "pending");
     assert!(there(&f, "UserPromptSubmit").contains("main has moved"));
     assert!(!there(&f, "UserPromptSubmit").contains("main has moved"));

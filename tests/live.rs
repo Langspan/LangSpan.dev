@@ -2,7 +2,6 @@
 
 #[path = "support/claude_pty.rs"]
 mod claude_pty;
-#[allow(dead_code)]
 mod support;
 
 #[path = "live/antigravity_whole_file_write.rs"]

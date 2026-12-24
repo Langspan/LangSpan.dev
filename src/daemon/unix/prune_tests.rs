@@ -17,7 +17,7 @@ use std::{
 };
 use tokio::sync::{Semaphore, oneshot};
 
-struct ManualClock {
+pub(super) struct ManualClock {
     base: Instant,
     ms: AtomicU64,
 }
@@ -30,7 +30,7 @@ impl ManualClock {
         }
     }
 
-    fn advance(&self, ms: u64) {
+    pub(super) fn advance(&self, ms: u64) {
         self.ms.fetch_add(ms, Ordering::SeqCst);
     }
 }
@@ -53,11 +53,11 @@ impl ProcessTable for AliveTable {
     }
 }
 
-struct Harness {
+pub(super) struct Harness {
     root: PathBuf,
     graph_path: PathBuf,
-    clock: ManualClock,
-    owner: Option<Owner>,
+    pub(super) clock: ManualClock,
+    pub(super) owner: Option<Owner>,
     owner_rx: mpsc::Receiver<Job>,
     scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
     scan_results: mpsc::SyncSender<ScanResult>,
@@ -66,7 +66,7 @@ struct Harness {
 }
 
 impl Harness {
-    fn new(tag: &str, workspaces: &[(&str, &str)]) -> (Self, BTreeMap<String, PathBuf>) {
+    pub(super) fn new(tag: &str, workspaces: &[(&str, &str)]) -> (Self, BTreeMap<String, PathBuf>) {
         let root = std::env::temp_dir().join(format!("ls-p-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let directory = local::prepare_directory(&root).unwrap();

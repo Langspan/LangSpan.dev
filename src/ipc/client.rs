@@ -630,7 +630,11 @@ mod ipc {
                 let error = result.unwrap_err();
                 for part in [
                     "cannot read the request \"dashboard\"",
-                    "different versions",
+                    concat!(
+                        "version ",
+                        env!("CARGO_PKG_VERSION"),
+                        ", are different versions"
+                    ),
                     "restart the daemon",
                 ] {
                     assert!(error.contains(part), "{name}: {error}");

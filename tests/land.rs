@@ -1,4 +1,3 @@
-#[allow(dead_code)]
 mod support;
 
 #[path = "land/any_repository.rs"]

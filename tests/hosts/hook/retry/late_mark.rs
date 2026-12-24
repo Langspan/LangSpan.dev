@@ -15,7 +15,7 @@ fn slow_shell_record(shell: &std::path::Path) -> PathBuf {
 #[test]
 fn a_late_admission_reply_leaves_time_for_the_shell_edit_mark() {
     let mut f = Fixture::new();
-    f.start();
+    f.start(&[]);
     let event = f.event("PreToolUse", ALICE, "edit", "a.txt").to_string();
     let state = f.base.join("proxy");
     support::private_dir(&state);
@@ -27,8 +27,8 @@ fn a_late_admission_reply_leaves_time_for_the_shell_edit_mark() {
     ));
     let config = langspan::hook::Config::new(
         state.clone(),
-        "demo",
-        f.root(),
+        "work",
+        f.work(),
         langspan::install::Vendor::ClaudeCode,
     );
     let (returned, resume) = std::sync::mpsc::channel::<()>();
@@ -83,15 +83,15 @@ fn a_late_admission_reply_leaves_time_for_the_shell_edit_mark() {
 #[test]
 fn a_stalled_edit_mark_returns_before_admission() {
     let mut f = Fixture::new();
-    f.start();
+    f.start(&[]);
     let event = f.event("PreToolUse", ALICE, "stalled", "a.txt").to_string();
     let shell = f.state_dir().join("shell");
     support::private_dir(&shell);
     let fifo = slow_shell_record(&shell);
     let config = langspan::hook::Config::new(
         f.state_dir(),
-        "demo",
-        f.root(),
+        "work",
+        f.work(),
         langspan::install::Vendor::ClaudeCode,
     );
     thread::scope(|scope| {

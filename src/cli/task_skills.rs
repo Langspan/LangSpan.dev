@@ -176,21 +176,6 @@ fn plan_file(
     })
 }
 
-/// A skill earlier versions installed: every install takes its file away.
-const RETIRED: TaskSkill = TaskSkill {
-    name: "langspan-wcp",
-    description: "",
-    body: "",
-};
-
-/// The plan that takes the retired skill's file from Claude Code's
-/// configuration directory `dir`, when LangSpan's is there.
-pub(crate) fn plan_retired(dir: &Path) -> Result<Option<Plan>, crate::Error> {
-    let path = dir.join("skills").join(RETIRED.name).join("SKILL.md");
-    let plan = plan_file(&RETIRED, path, None)?;
-    Ok((!plan.unchanged()).then_some(plan))
-}
-
 /// Every task skill's plan in `dir`, or in `SHARED` only the start skill's:
 /// written to call `program`, or removed without one.
 pub(crate) fn plan_all(dir: &Path, program: Option<&Path>) -> Result<Vec<Plan>, crate::Error> {

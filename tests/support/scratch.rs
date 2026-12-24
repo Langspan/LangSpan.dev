@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 /// Creates `path` as a directory only this user can use, as the coordinator
 /// requires of its state directory: mode 0700.
 pub fn private_dir(path: &std::path::Path) {
