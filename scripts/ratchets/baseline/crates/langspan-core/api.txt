@@ -379,7 +379,6 @@ disjoint_holders
 expiry_events
 in_flight_delivered
 inflight_cost
-inflight_notice
 inflight_told
 is_graph_name
 is_qualifier
