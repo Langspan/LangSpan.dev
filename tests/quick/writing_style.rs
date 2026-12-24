@@ -14,7 +14,7 @@ const STYLE: &[(&str, &str, usize)] = &[
     ("i.e.", "that is", 0),
     ("etc.", "including, or name the items", 0),
     ("utilize", "use", 0),
-    ("leverage", "use", 5),
+    ("leverage", "use", 4),
     ("sanity check", "final check", 0),
     ("click here", "link text that says where the link goes", 0),
     ("simply", "nothing: cut the filler", 4),
