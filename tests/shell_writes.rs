@@ -989,7 +989,6 @@ fn a_background_launch_of_a_registered_agent_contests_only_what_it_names() {
     let (_, carol) = f.bash_call(CAROL, "carol-1", &unnamed(2));
     assert_eq!(carol.unwrap().coverage, "shell_observed");
     assert_eq!(credited(&f, CAROL), ["agent2.txt*"]);
-    // So is she however many sessions were seen after the launched one.
     crowd(&f, BOB, 400);
     let (_, carol) = f.bash_call(CAROL, "carol-crowd", &unnamed(4));
     assert_eq!(carol.unwrap().coverage, "shell_observed");

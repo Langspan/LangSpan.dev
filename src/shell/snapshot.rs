@@ -306,39 +306,34 @@ pub fn checkout_left(
 }
 
 /// The files whose content differs between two snapshots of one workspace.
-///
-/// - Listed in both: their content versions are compared.
-/// - Listed only before: the file is now as in `HEAD`, and `current` (the
-///   file on disk now) is compared with the version before.
-/// - Listed only after: it was as in the `HEAD` of before. When Git says that
-///   the file on disk now differs from it (untracked, or one status column
-///   clean), it changed. When `HEAD` moved or both columns changed, it is
-///   compared with `committed`, the file in the `HEAD` of before.
-///
-/// A file listed in neither is as committed, before and after. Where `HEAD`
-/// moved, Git may have brought it: the checkout's change tells of those.
+/// One listed only before is compared as it is now. One listed only after
+/// changed when Git tells so, and else when it differs from `committed`, the
+/// files asked for in the `HEAD` of before. One listed in neither is as
+/// committed: the checkout's change tells of what Git brought.
 pub fn changed(
     before: &Snapshot,
     after: &Snapshot,
     current: impl Fn(&str) -> Option<FileState>,
-    committed: impl Fn(&str) -> Option<FileState>,
+    committed: impl Fn(&[&str]) -> BTreeMap<String, FileState>,
 ) -> Result<Vec<String>, String> {
     const NOT_READ: &str = "a changed file could not be compared with the commit of before";
     let stayed = before.head == after.head;
+    let told = |entry: &Entry| match entry.codes.as_slice() {
+        [code] => stayed && (code == "??" || code.starts_with(' ') || code.ends_with(' ')),
+        _ => false,
+    };
+    let new = after
+        .files
+        .iter()
+        .filter(|(path, entry)| !before.files.contains_key(*path) && !told(entry));
+    let committed = committed(&new.map(|(path, _)| path.as_str()).collect::<Vec<_>>());
     let paths: BTreeSet<&String> = before.files.keys().chain(after.files.keys()).collect();
     let mut changed = Vec::new();
     for path in paths {
         let differs = match (before.files.get(path), after.files.get(path)) {
             (Some(old), Some(new)) => old.state != new.state,
             (Some(old), None) => current(path).ok_or(UNVERSIONED)? != old.state,
-            (None, Some(new)) => match new.codes.as_slice() {
-                [code]
-                    if stayed && (code == "??" || code.starts_with(' ') || code.ends_with(' ')) =>
-                {
-                    true
-                }
-                _ => committed(path).ok_or(NOT_READ)? != new.state,
-            },
+            (None, Some(new)) => told(new) || *committed.get(path).ok_or(NOT_READ)? != new.state,
             (None, None) => false,
         };
         if differs {

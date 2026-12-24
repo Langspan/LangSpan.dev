@@ -65,7 +65,7 @@ pub struct Record {
     pub finished_ms: Option<u64>,
     /// What the run changed, once finished; `None` when that is unknown.
     pub changed: Option<Vec<String>>,
-    /// Once finished: why the change set is unknown, when it is.
+    /// Once finished: why the change set is unknown, or may lack files.
     #[serde(default)]
     pub unobserved: Option<String>,
     /// Once finished: of `changed`, the paths attributed to no session.
@@ -529,8 +529,9 @@ pub(crate) fn contested(
                 running::Running::Writing => {}
             }
         }
+        let all_known = !other.background && other.unobserved.is_none();
         match (&other.finished_ms, &other.changed) {
-            (Some(_), Some(theirs)) if !other.background => contested.extend(
+            (Some(_), Some(theirs)) if all_known => contested.extend(
                 changed
                     .iter()
                     .filter(|path| theirs.contains(path))
@@ -1564,7 +1565,7 @@ mod diff {
         ]);
         let disk = |_: &str| None;
         assert_eq!(
-            changed(&before, &after, disk, |_| None).unwrap(),
+            changed(&before, &after, disk, |_| BTreeMap::new()).unwrap(),
             [
                 "added.txt",
                 "dirty.txt",
@@ -1574,7 +1575,7 @@ mod diff {
             ]
         );
         assert!(
-            changed(&before, &before, disk, |_| None)
+            changed(&before, &before, disk, |_| BTreeMap::new())
                 .unwrap()
                 .is_empty()
         );
@@ -1595,11 +1596,11 @@ mod diff {
             })
         };
         assert_eq!(
-            changed(&before, &after, disk, |_| None).unwrap(),
+            changed(&before, &after, disk, |_| BTreeMap::new()).unwrap(),
             ["reverted.txt"]
         );
         assert!(
-            changed(&before, &after, |_| None, |_| None).is_err(),
+            changed(&before, &after, |_| None, |_| BTreeMap::new()).is_err(),
             "unreadable now: unknown"
         );
     }
@@ -1691,16 +1692,25 @@ mod diff {
             entry.codes.push("??".into());
         }
         let both = snap(&[("new.txt", "MM", present("1"))]);
+        let given = |state: &FileState| ("new.txt".to_owned(), state.clone());
         for after in [&moved, &kept, &both] {
             let with = |committed: Option<FileState>| {
-                changed(&before, after, |_| None, |_| committed.clone())
+                changed(
+                    &before,
+                    after,
+                    |_| None,
+                    |_| committed.iter().map(given).collect(),
+                )
             };
             assert!(with(None).is_err(), "not read: unknown");
             assert!(with(Some(present("1"))).unwrap().is_empty());
             assert_eq!(with(Some(FileState::Missing)).unwrap(), ["new.txt"]);
         }
         moved.files.clear();
-        assert_eq!(changed(&before, &moved, |_| None, |_| None), Ok(vec![]));
+        assert_eq!(
+            changed(&before, &moved, |_| None, |_| BTreeMap::new()),
+            Ok(vec![])
+        );
     }
 
     /// What a power loss can leave of files that are not synced: nothing,

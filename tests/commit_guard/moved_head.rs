@@ -52,3 +52,62 @@ fn what_a_command_that_moved_head_left_uncommitted_is_its_sessions() {
         assert!(reason.contains("\"shared.txt\" (line"), "{reason}");
     }
 }
+
+const BUILD: &str = "make all";
+
+#[test]
+fn what_another_wrote_and_committed_during_a_command_is_not_credited_to_it() {
+    let cases = [(false, false), (true, false), (false, true)];
+    let said = cases.map(|(by_a_person, taken_back)| {
+        let f = Fixture::new();
+        let commit = "make check && git commit -qam x";
+        if !by_a_person {
+            f.bash(ALICE, "PreToolUse", "alice", commit);
+        }
+        if !taken_back {
+            f.write_as_a_person("a.txt", "one\n");
+        }
+        let pre = f.bash(BOB, "PreToolUse", "bob", BUILD);
+        assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
+        f.write_as_a_person("a.txt", "two\n");
+        git(&f.work(), &["commit", "-qam", "x"]);
+        if !by_a_person {
+            f.bash(ALICE, "PostToolUse", "alice", commit);
+        }
+        if taken_back {
+            git(&f.work(), &["reset", "-q", "--soft", "HEAD~1"]);
+        }
+        let post = f.bash(BOB, "PostToolUse", "bob", BUILD);
+        let (credited, _) = post.detail.split_once(", because").unwrap_or_default();
+        (post.coverage, credited.to_owned())
+    });
+    let nobody = "0 changed file(s) attributed to this session; 1 attributed to no session";
+    assert_eq!(said, [(); 3].map(|()| ("contested".into(), nobody.into())));
+}
+
+#[test]
+fn the_git_processes_after_a_moved_head_do_not_grow_with_the_files() {
+    let started = |count: usize| {
+        let f = Fixture::new();
+        for n in 0..count {
+            fs::write(f.work().join(format!("{n}.txt")), format!("{n}\n")).unwrap();
+        }
+        git(&f.work(), &["add", "."]);
+        git(&f.work(), &["commit", "-qm", "many"]);
+        let command = "git reset --soft HEAD~1";
+        f.bash(ALICE, "PreToolUse", "back", command);
+        git(&f.work(), &["reset", "-q", "--soft", "HEAD~1"]);
+        let trace = f.base.join("trace");
+        let mut hook = support::hook_command(&f.state(), "claude-code", "work", &f.work(), &[]);
+        let event = json!({
+            "session_id": ALICE, "cwd": f.work(), "hook_event_name": "PostToolUse",
+            "tool_name": "Bash", "tool_use_id": "back", "tool_input": {"command": command},
+        });
+        let post = support::hook_output(hook.env("GIT_TRACE2_EVENT", &trace), &event);
+        let said = String::from_utf8(post.stderr).unwrap();
+        assert!(said.contains("\"shell_unchanged\""), "{count}: {said}");
+        let trace = fs::read_to_string(trace).unwrap();
+        trace.matches("\"event\":\"start\"").count()
+    };
+    assert_eq!(started(1), started(300));
+}

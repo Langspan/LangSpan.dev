@@ -373,8 +373,7 @@ impl Session<'_> {
         reply
     }
 
-    /// The files the command changed.
-    fn compared(&self, run: &mut crate::shell::Record) -> Result<Vec<String>, String> {
+    fn compared(&self, run: &mut crate::shell::Record) -> Result<Vec<String>, crate::Error> {
         let before = run.before.as_ref().map_err(Clone::clone)?;
         let after = self.snapshot(self.deadline)?;
         let head = before.head.as_deref();
@@ -382,13 +381,19 @@ impl Session<'_> {
             before,
             &after,
             |path| file_state(self.root, path),
-            |path| worktree::head_state(self.root, path, head, self.deadline),
+            |paths| worktree::head_states(self.root, paths, head, self.deadline),
         );
+        if before.head != after.head {
+            run.unobserved = Some("HEAD moved".into());
+            let mut gone = changed.clone().unwrap_or_default();
+            gone.retain(|path| !after.files.contains_key(path));
+            run.contested = gone;
+        }
         if run.moves_checkout {
             let any = changed.as_ref().is_ok_and(|files| !files.is_empty());
             run.checkout = crate::shell::checkout_left(before, &after, any);
         }
-        changed
+        Ok(changed?)
     }
 
     fn shell_decided(
@@ -448,6 +453,7 @@ impl Session<'_> {
                 run.finished_clock_ms = Some(crate::time::clock::now_ms());
                 match result {
                     Ok(changed) => {
+                        let gone = std::mem::take(&mut run.contested);
                         let mut running = live_runs(state_dir, self.deadline);
                         run.contested = crate::shell::contested(
                             state_dir,
@@ -458,7 +464,7 @@ impl Session<'_> {
                         );
                         if let Ok(before) = &run.before {
                             let edits = crate::shell::overlapping_edits(state_dir, &run);
-                            let (theirs, unknown) = crate::shell::classify_edits(
+                            let (theirs, mut unknown) = crate::shell::classify_edits(
                                 &edits.marks,
                                 &changed,
                                 |path| match before.files.get(path) {
@@ -472,6 +478,7 @@ impl Session<'_> {
                                 },
                                 |path| file_state(self.root, path),
                             );
+                            unknown.extend(gone);
                             run.edited_elsewhere = theirs;
                             let overlapped: Vec<String> = run
                                 .contested
@@ -559,7 +566,7 @@ impl Session<'_> {
                         }
                         run.changed = Some(changed);
                     }
-                    Err(reason) => run.unobserved = Some(reason),
+                    Err(reason) => run.unobserved = Some(reason.to_string()),
                 }
                 let kept = crate::shell::computed(state_dir, &ids.operation_id, &run);
                 (run, kept)
@@ -752,7 +759,7 @@ impl Session<'_> {
             Reply::none(
                 "contested",
                 format!(
-                    "{} changed file(s) attributed to this session{elsewhere}; {} attributed to no session{partly}, because another session's shell run or edit overlapped and could have written them, or the command rewrote another session's uncommitted lines{relation}",
+                    "{} changed file(s) attributed to this session{elsewhere}; {} attributed to no session{partly}, because another session's shell run or edit overlapped and could have written them, HEAD moved and they are committed, or the command rewrote another session's uncommitted lines{relation}",
                     attributed.len(),
                     run.contested.len()
                 ),

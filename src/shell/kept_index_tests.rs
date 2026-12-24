@@ -255,7 +255,6 @@ fn listed(printed: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// What random steps found before.
 fn found() -> Vec<Vec<Step>> {
     vec![
         vec![
@@ -339,7 +338,6 @@ fn follow(checkout: &Checkout, steps: &[Step]) -> Result<usize, String> {
     Ok(from_copies)
 }
 
-/// Eight at a time.
 fn each<T: Sync, R: Send>(all: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = AtomicUsize::new(0);
     let run = || {
