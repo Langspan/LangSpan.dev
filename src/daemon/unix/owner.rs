@@ -64,6 +64,7 @@ const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
 /// very large repository takes long enough that a turn every two seconds
 /// would keep a good part of a core busy.
 const LONGEST_REST: Duration = Duration::from_secs(30);
+const STIRS: Duration = Duration::from_secs(120);
 
 pub(super) struct Owner {
     parts: Parts,
@@ -81,6 +82,8 @@ pub(super) struct Owner {
     next_urgent: Instant,
     /// The files each checkout has that no scan got to yet.
     unread: BTreeMap<String, u64>,
+    /// When a scan last found something, or a session last asked for one.
+    stirred: Instant,
     /// What a scan of each checkout takes when nothing changed and the machine
     /// is not busy, which makes one take many times longer.
     usual: BTreeMap<String, Duration>,
@@ -105,14 +108,15 @@ pub(super) struct Owner {
     prune_results_rx: mpsc::Receiver<PruneResult>,
 }
 
-/// Looking at a large idle repository so takes about half a percent of a core.
+/// Turns share a fiftieth of a core while something stirs in any checkout, or
+/// a tenth where one scan takes long, and half a percent once nothing does.
 /// A `most` shortened for a test stays the longest.
-fn rest_unchanged(took: Duration, most: Duration) -> Duration {
-    if took * 200 <= most || most < Duration::from_secs(2) {
-        rest_after(took, 50, most)
-    } else {
-        (took * 200).min(LONGEST_REST)
+fn rest_of_turn(took: Duration, most: Duration, stirs: bool) -> Duration {
+    if most < Duration::from_secs(2) {
+        return rest_after(took, 50, most);
     }
+    let (times, least) = if stirs { (50, 10) } else { (200, 200) };
+    rest_after(took, times, most).max((took * least).min(LONGEST_REST))
 }
 
 fn raise(notice_sender: &mpsc::SyncSender<notify::Notice>, notice: notify::Notice) {
@@ -149,6 +153,7 @@ impl Owner {
             next_scan,
             next_urgent: next_scan,
             unread: BTreeMap::new(),
+            stirred: next_scan,
             usual: BTreeMap::new(),
             unindexed: BTreeMap::new(),
             next_liveness,
@@ -388,12 +393,13 @@ impl Owner {
     }
 
     fn rest(&mut self, workspace_id: &str, took: Duration, nothing: bool) -> Duration {
+        let stirs = self.scan_began.duration_since(self.stirred) < STIRS;
         if !nothing {
-            return rest_after(took, 50, self.scan_every);
+            return rest_of_turn(took, self.scan_every, stirs);
         }
         let usual = self.usual.entry(workspace_id.to_owned()).or_insert(took);
         *usual = took.min(*usual * 2);
-        rest_unchanged(*usual, self.scan_every)
+        rest_of_turn(*usual, self.scan_every, stirs)
     }
 
     fn index_waiting(&mut self) {
@@ -415,12 +421,15 @@ impl Owner {
         let found = snapshot.as_ref().ok();
         let goes_on =
             found.is_some_and(|found| self.goes_on(&workspace_id, found.snapshot.coverage.omitted));
+        let nothing = found.is_none_or(|found| found.checked.found_nothing());
+        if self.was_urgent || !nothing {
+            self.stirred = self.scan_began;
+        }
         if self.was_urgent {
             let others_wait = self.urgent.iter().any(|id| *id != workspace_id);
             let times = if others_wait || goes_on { 2 } else { 5 };
             self.next_urgent = self.scan_began + rest_after(took, times, self.urgent_after);
         } else {
-            let nothing = found.is_some_and(|found| found.checked.found_nothing());
             self.next_scan = self.scan_began + self.rest(&workspace_id, took, nothing);
         }
         if goes_on && !self.urgent.contains(&workspace_id) {

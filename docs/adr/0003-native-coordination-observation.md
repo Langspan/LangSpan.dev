@@ -205,10 +205,11 @@ also keeps a session current where no process is bound (row J12).
 ### Bounded, passive Git observations
 
 One background worker reads Git metadata and file contents outside the state
-owner. Every checkout has its turn. After a turn that found nothing the worker
-rests fifty times what the scan took, or two hundred times once that is over
-two seconds, and at most 30 s, so that looking at a large idle repository takes
-about half a percent of one core. One that is not read whole yet goes on out of
+owner. Every checkout has its turn. After a turn the worker rests fifty times
+what the scan took and at most two seconds, or ten times what it took where that
+is longer. Once no scan has found anything and no session has asked for one for
+two minutes, it rests two hundred times as long, at most 30 s, so that looking
+at idle repositories takes about half a percent of one core. One that is not read whole yet goes on out of
 its turn, at half of a core at most, for as long as each scan leaves less
 unread. A checkout an agent works in never takes two scans while another's turn
 is due. No global freshness guarantee is implied: an edit made

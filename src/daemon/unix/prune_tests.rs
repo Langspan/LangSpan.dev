@@ -179,13 +179,21 @@ impl Harness {
     }
 
     fn deliver_scan(&mut self, of: Registration, snapshot: Snapshot) {
-        let scanned =
-            scan_worker::Scanned::of(&of.root, crate::store::Previous::None, Arc::new(snapshot));
+        self.deliver_after(crate::store::Previous::None, of, snapshot);
+    }
+
+    fn deliver_after(
+        &mut self,
+        previous: crate::store::Previous,
+        of: Registration,
+        snapshot: Snapshot,
+    ) {
+        let scanned = scan_worker::Scanned::of(&of.root, previous, Arc::new(snapshot));
         self.scan_results
             .send(ScanResult {
                 of,
                 snapshot: scanned,
-                took: Duration::from_millis(5),
+                took: Duration::from_millis(20),
             })
             .unwrap();
         self.step(None);
@@ -607,4 +615,39 @@ fn a_first_scan_goes_on_before_its_turn_while_it_gets_further() {
         }
         assert_eq!(others <= 4, tag == "on", "{tag}: {others} scans of others");
     }
+}
+
+#[test]
+fn turns_come_as_often_as_before_until_nothing_stirs_for_two_minutes() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids = ["busy", "two", "three", "four"];
+    let (mut h, dirs) = Harness::new("stirs", &ids.map(|id| (id, body)));
+    let mut scans = |h: &mut Harness, seconds: u64, edits: bool| {
+        let mut turns = 0;
+        for step in 0..seconds * 20 {
+            h.clock.advance(50);
+            let asked = h.owner_rx.try_recv().ok();
+            h.step(asked);
+            if let Ok((of, previous)) = h.scan_jobs.try_recv() {
+                let id = of.workspace_id.clone();
+                let edit = format!("edit {step}");
+                let text = if edits && id == "busy" { &edit } else { body };
+                h.deliver_after(previous.unwrap(), of, snapshot_of(&dirs[&id], text));
+                turns += 1;
+            }
+        }
+        turns
+    };
+    let stirring = scans(&mut h, 20, true);
+    scans(&mut h, 130, false);
+    let quiet = scans(&mut h, 20, false);
+    assert!(
+        stirring >= 15,
+        "{stirring} turns while one checkout changes"
+    );
+    assert!(quiet <= 8, "{quiet} turns in quiet");
 }
