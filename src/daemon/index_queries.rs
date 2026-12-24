@@ -358,7 +358,7 @@ fn anchor_index(
                     workspace_id,
                     Some(path),
                     name,
-                    langspan_graph::MAX_SYMBOLS as u32,
+                    u32::MAX - 1,
                 )?);
                 asked.insert(path.clone());
             }

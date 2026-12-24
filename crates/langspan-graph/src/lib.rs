@@ -17,12 +17,12 @@ mod php;
 mod ruby;
 mod rust_scope;
 mod swift;
-pub use calls::{Arity, Call, MAX_CALLS, arity, calls};
+pub use calls::{Arity, Call, arity, calls};
 
 /// Larger inputs are refused rather than partly parsed.
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
-pub const MAX_SYMBOLS: usize = 2_000;
-pub const MAX_REFERENCES: usize = 20_000;
+/// Each symbol's bytes are hashed, so nested ones are as often as they nest.
+const MAX_NESTING: usize = 64;
 /// Signatures longer than this are cut and end with `…`.
 pub const SIGNATURE_BYTES: usize = 240;
 /// Longer names are not recorded.
@@ -248,6 +248,7 @@ fn structure(language: Language, tree: &tree_sitter::Tree, source: &[u8]) -> Fil
     // An explicit stack: source nesting depth is attacker-controlled.
     let mut stack = vec![(tree.root_node(), false, false)];
     let mut names = std::collections::HashSet::new();
+    let mut hashed = 0;
     while let Some((node, in_type, in_python_function)) = stack.pop() {
         if language == Language::Rust
             && node.kind() == "mod_item"
@@ -257,6 +258,7 @@ fn structure(language: Language, tree: &tree_sitter::Tree, source: &[u8]) -> Fil
                 .rust_module_paths
                 .insert(node.start_byte(), path.to_owned());
         }
+        let known = graph.symbols.len();
         names.extend(visit(
             language,
             node,
@@ -276,7 +278,13 @@ fn structure(language: Language, tree: &tree_sitter::Tree, source: &[u8]) -> Fil
             }
             stack.push((child, child_in_type, child_in_python_function));
         }
-        if graph.symbols.len() >= MAX_SYMBOLS || graph.references.len() >= MAX_REFERENCES {
+        hashed += graph
+            .symbols
+            .iter()
+            .skip(known)
+            .map(|s| s.bytes.len())
+            .sum::<usize>();
+        if hashed > MAX_NESTING * source.len() {
             graph.partial = true;
             break;
         }

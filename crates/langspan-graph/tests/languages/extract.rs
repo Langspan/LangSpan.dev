@@ -958,6 +958,18 @@ fn a_second_same_named_definition_is_an_addition_and_losing_one_is_a_removal() {
 }
 
 #[test]
+fn a_long_generated_file_is_read_to_its_last_line() {
+    let line = |n| format!("export function f{n}() {{ g{n}(); }}\n");
+    let many: String = (0..22_000).map(line).collect();
+    let graph = extract(Language::TypeScript, many.as_bytes()).unwrap();
+    assert!(!graph.partial);
+    assert_eq!(graph.symbols.len(), 22_000);
+    assert!(graph.references.len() >= 22_000);
+    let calls = langspan_graph::calls(Language::TypeScript, many.as_bytes()).unwrap();
+    assert_eq!(calls.len(), 22_000);
+}
+
+#[test]
 fn broken_oversized_and_hostile_input_is_bounded_and_never_panics() {
     let broken = extract(Language::Rust, b"pub fn ok() {}\npub fn broken( {{{ \n").unwrap();
     assert!(broken.partial, "a syntax error is reported");
@@ -971,9 +983,15 @@ fn broken_oversized_and_hostile_input_is_bounded_and_never_panics() {
     );
     let deep = format!("fn f() {{ {} {} }}", "(".repeat(20_000), ")".repeat(20_000));
     extract(Language::Rust, deep.as_bytes()).unwrap();
-    let many: String = (0..30_000).map(|n| format!("a{n};")).collect();
-    let graph = extract(Language::TypeScript, many.as_bytes()).unwrap();
-    assert!(graph.partial && graph.references.len() <= langspan_graph::MAX_REFERENCES + 16);
+    let nested = format!(
+        "{}{}{}",
+        "function f() {".repeat(5_000),
+        "a;".repeat(100_000),
+        "}".repeat(5_000)
+    );
+    let graph = extract(Language::TypeScript, nested.as_bytes()).unwrap();
+    let hashed: usize = graph.symbols.iter().map(|symbol| symbol.bytes.len()).sum();
+    assert!(graph.partial && hashed <= 65 * nested.len(), "{hashed}");
     for language in Language::ALL {
         extract(language, &[0xff, 0xfe, 0x00, b'{', 0x80]).unwrap();
         extract(language, b"").unwrap();

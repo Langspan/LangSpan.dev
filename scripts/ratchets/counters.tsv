@@ -24,7 +24,7 @@ process	langspan	1
 program-time	tests	21
 pub	langspan	469
 pub	langspan-core	337
-pub	langspan-graph	28
+pub	langspan-graph	25
 sleep	langspan	2
 slice	langspan	71
 slice	langspan-core	1
