@@ -567,7 +567,12 @@ fn reading_has_its_slice_after_every_file_was_looked_at() {
     }
     let read = 4005 - left;
     assert!(read > 2 * scans, "{read} files in {scans} scans");
-    memo.files.clear();
+}
+
+#[test]
+fn a_scan_that_had_no_time_to_read_is_not_a_success() {
+    let repo = Repo::new("no-time");
+    let mut memo = quick();
     memo.begin(crate::store::wall_now_ms());
     assert!(memo.look(&repo.root, far()).unwrap());
     let nothing = memo.read(Instant::now() + Duration::from_micros(1));
@@ -733,7 +738,7 @@ fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
 #[test]
 fn a_remembering_scan_equals_a_fresh_one_through_a_random_history() {
     let given = std::env::var("LANGSPAN_SCAN_SEED").ok();
-    let seed = given.map_or(0x5ca9_0001, |seed| seed.parse().unwrap());
+    let seed = given.map_or(2, |seed| seed.parse().unwrap());
     let repo = Repo::new(&format!("history-{seed}"));
     let mut dice = Dice(seed);
     let mut memo = quick();
