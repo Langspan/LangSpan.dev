@@ -321,6 +321,16 @@ pub(crate) fn installed_for(home: &UserHome, state_dir: &Path) -> bool {
 }
 
 /// As `read`, for the hook's hot path: one bounded read, no other checks.
+pub(crate) fn restart_command(home: &UserHome, state_dir: &Path) -> Option<String> {
+    if !installed_for(home, state_dir) {
+        return None;
+    }
+    Some(match Manager::current()? {
+        Manager::Launchd => format!("`launchctl kickstart -k {}/{LABEL}`", launchd_domain()),
+        Manager::Systemd => format!("`systemctl --user restart {UNIT}`"),
+    })
+}
+
 fn read_bounded(path: &Path) -> std::io::Result<Option<String>> {
     match std::fs::File::open(path) {
         Ok(file) => {

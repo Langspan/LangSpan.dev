@@ -1227,7 +1227,7 @@ fn wait_bounded(
         if let Some(state_dir) = coordinator
             && started.elapsed() >= next_probe
         {
-            if matches!(crate::ipc::autostart::running(state_dir), Ok(false)) {
+            if matches!(crate::ipc::client::running(state_dir), Ok(false)) {
                 let _ = group.kill();
                 let _ = child.kill();
                 let _ = child.wait();

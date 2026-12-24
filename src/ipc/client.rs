@@ -1,8 +1,43 @@
 //! Synchronous local IPC used by the CLI and MCP adapter.
 
+use std::{fs, path::Path};
+
 /// The coordinator's log for `state_dir`.
 pub fn log_path(state_dir: &std::path::Path) -> std::path::PathBuf {
     state_dir.join("daemon.log")
+}
+
+/// Whether a coordinator runs for `state_dir`: one holds `daemon.lock` from
+/// before it binds its socket until its process ends, so a coordinator that
+/// is starting, or too busy to accept a connection, counts too.
+pub fn running(state_dir: &Path) -> Result<bool, crate::Error> {
+    match open_lock(state_dir)? {
+        Some(lock) => held(&lock),
+        None => Ok(false),
+    }
+}
+
+/// `daemon.lock` in `state_dir`, or none when it or the directory is absent,
+/// so no coordinator ever ran there.
+pub(crate) fn open_lock(state_dir: &Path) -> Result<Option<fs::File>, crate::Error> {
+    let path = state_dir.join("daemon.lock");
+    match fs::symlink_metadata(&path) {
+        Ok(_) => Ok(Some(crate::fs::local::private_file(&path, false)?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("cannot read {}: {error}", path.display()).into()),
+    }
+}
+
+/// Whether another process holds `lock`. Taking it to find out keeps it
+/// only until `lock` is dropped.
+pub(crate) fn held(lock: &fs::File) -> Result<bool, crate::Error> {
+    match lock.try_lock() {
+        Ok(()) => Ok(false),
+        Err(fs::TryLockError::WouldBlock) => Ok(true),
+        Err(fs::TryLockError::Error(error)) => {
+            Err(format!("cannot tell whether a coordinator holds daemon.lock: {error}").into())
+        }
+    }
 }
 
 /// Why a call to the coordinator failed, in the classes a caller acts on.
@@ -136,15 +171,24 @@ mod ipc {
         bytes: &[u8],
         deadline: Instant,
     ) -> Result<Vec<u8>, ClientError> {
+        let next = |down| match super::running(state_dir) {
+            Ok(true) => {
+                "the coordinator is starting or busy: wait a few seconds, then repeat the same call"
+            }
+            _ => down,
+        };
+        let start = "start `langspan daemon --state-dir <dir>`";
         crate::fs::local::check_endpoint(state_dir).map_err(|error| {
             ClientError::Unavailable(format!(
-                "coordination unavailable: {error}; start `langspan daemon --state-dir <dir>`"
+                "coordination unavailable: {error}; {}",
+                next(start)
             ))
         })?;
         let (endpoint, stream) = connect_endpoint(state_dir, deadline);
         let stream = stream.map_err(|error| {
             let message = format!(
-                "coordination unavailable at {endpoint}: {error}; start `langspan daemon --state-dir <dir>`"
+                "coordination unavailable at {endpoint}: {error}; {}",
+                next(start)
             );
             lost(&error, message)
         })?;
@@ -155,7 +199,8 @@ mod ipc {
             })
             .map_err(|error| {
                 let message = format!(
-                    "coordination unavailable at {endpoint}: {error}; once `langspan daemon --state-dir <dir>` is running, retry with the same request_id"
+                    "coordination unavailable at {endpoint}: {error}; {}",
+                    next("once `langspan daemon --state-dir <dir>` is running, retry with the same request_id")
                 );
                 lost(&error, message)
             })

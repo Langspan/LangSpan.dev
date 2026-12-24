@@ -12,7 +12,11 @@
 //! coordinator that cannot start (a damaged store, a full disk) costs each
 //! hook a lock and a file read, not a process and a wait.
 
-use crate::{fs::local, process::bounded::wait_for_deadline};
+use crate::{
+    fs::local,
+    ipc::client::{held, open_lock},
+    process::bounded::wait_for_deadline,
+};
 use std::{
     ffi::OsString,
     fs,
@@ -179,39 +183,6 @@ pub fn ensure(
     }
 }
 
-/// Whether a coordinator runs for `state_dir`: one holds `daemon.lock` from
-/// before it binds its socket until its process ends, so a coordinator that
-/// is starting, or too busy to accept a connection, counts too.
-pub fn running(state_dir: &Path) -> Result<bool, crate::Error> {
-    match open_lock(state_dir)? {
-        Some(lock) => held(&lock),
-        None => Ok(false),
-    }
-}
-
-/// `daemon.lock` in `state_dir`, or none when it or the directory is absent,
-/// so no coordinator ever ran there.
-fn open_lock(state_dir: &Path) -> Result<Option<fs::File>, crate::Error> {
-    let path = state_dir.join("daemon.lock");
-    match fs::symlink_metadata(&path) {
-        Ok(_) => Ok(Some(local::private_file(&path, false)?)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("cannot read {}: {error}", path.display()).into()),
-    }
-}
-
-/// Whether another process holds `lock`. Taking it to find out keeps it
-/// only until `lock` is dropped.
-fn held(lock: &fs::File) -> Result<bool, crate::Error> {
-    match lock.try_lock() {
-        Ok(()) => Ok(false),
-        Err(fs::TryLockError::WouldBlock) => Ok(true),
-        Err(fs::TryLockError::Error(error)) => {
-            Err(format!("cannot tell whether a coordinator holds daemon.lock: {error}").into())
-        }
-    }
-}
-
 /// Stops the coordinator for `state_dir`, for `uninstall` (issue #292):
 /// while one holds `daemon.lock`, waits until `deadline` for it to answer,
 /// asks it for its process id, sends that process SIGTERM, and waits for it
@@ -281,24 +252,25 @@ fn terminate(pid: u32) -> std::io::Result<()> {
 /// `daemon.lock`, which it holds until its process ends. A connect that
 /// fails is no such proof: one bounded by a deadline already past fails too.
 fn wait_for_exit(lock: &fs::File, pid: u32, deadline: Instant) -> Result<(), crate::Error> {
+    take(lock, deadline).map_err(|error| match error {
+        fs::TryLockError::WouldBlock => format!(
+            "the coordinator, process {pid}, did not stop in time; run `kill {pid}` and run this again"
+        ),
+        fs::TryLockError::Error(error) => {
+            format!("cannot tell whether the coordinator, process {pid}, stopped: {error}")
+        }
+    })?;
+    Ok(())
+}
+
+pub(crate) fn take(lock: &fs::File, deadline: Instant) -> Result<(), fs::TryLockError> {
     loop {
         match lock.try_lock() {
-            Ok(()) => return Ok(()),
-            Err(fs::TryLockError::WouldBlock) => {}
-            Err(fs::TryLockError::Error(error)) => {
-                return Err(format!(
-                    "cannot tell whether the coordinator, process {pid}, stopped: {error}"
-                )
-                .into());
+            Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                wait_for_deadline(Instant::now() + Duration::from_millis(20));
             }
+            taken => return taken,
         }
-        if Instant::now() >= deadline {
-            return Err(format!(
-                "the coordinator, process {pid}, did not stop in time; run `kill {pid}` and run this again"
-            )
-            .into());
-        }
-        wait_for_deadline(Instant::now() + Duration::from_millis(20));
     }
 }
 
@@ -460,7 +432,14 @@ mod tests {
             assert!(error.contains("kill 42"), "{error}");
         }
         assert!(start.elapsed() >= Duration::from_millis(300));
-        held.unlock().unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                wait_for_deadline(Instant::now() + Duration::from_millis(50));
+                held.unlock().unwrap();
+            });
+            take(&waiting, Instant::now() + Duration::from_secs(10)).unwrap();
+        });
+        waiting.unlock().unwrap();
         wait_for_exit(&waiting, 42, start).unwrap();
         fs::remove_dir_all(&directory).unwrap();
     }

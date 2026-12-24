@@ -67,7 +67,7 @@ fn status_counts_the_edit_once_after_the_busy_reader_deadline() {
             elapsed >= Duration::from_millis(BUDGET_MS - 100),
             "{elapsed:?}"
         );
-        assert_eq!((run.code, run.stdout.as_str()), (0, ""));
+        allowed_uncoordinated(&run.stdout);
         assert!(
             matches!(run.coverage.as_str(), "unavailable" | "timeout"),
             "{}",

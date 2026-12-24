@@ -73,7 +73,7 @@ fn a_late_admission_reply_leaves_time_for_the_shell_edit_mark() {
         },
     );
     assert_eq!(reply.coverage, "timeout", "{}", reply.detail);
-    assert!(reply.stdout.is_empty());
+    allowed_uncoordinated(&reply.stdout);
     let edit: langspan::shell::EditMark = serde_json::from_slice(&published.unwrap()).unwrap();
     assert!(edit.files["a.txt"].before.is_some());
     assert!(edit.finished_ms.is_none());
@@ -125,7 +125,7 @@ fn a_stalled_edit_mark_returns_before_admission() {
             "{}",
             reply.detail
         );
-        assert!(reply.stdout.is_empty());
+        allowed_uncoordinated(&reply.stdout);
     });
     assert_eq!(granted(&f.events()), 0);
 }

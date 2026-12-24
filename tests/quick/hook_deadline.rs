@@ -113,8 +113,10 @@ fn a_coordinator_whose_backlog_is_full_does_not_hold_a_hook_past_its_budget() {
     let _ = std::fs::remove_dir_all(&base);
     let output = child.wait_with_output();
     assert!(output.status.success());
+    let told = String::from_utf8(output.stdout).unwrap();
+    assert!(told.contains("your edits are not coordinated"), "{told}");
     assert!(
-        output.stdout.is_empty(),
-        "no decision without the coordinator"
+        !told.contains("permissionDecision"),
+        "no decision without the coordinator: {told}"
     );
 }

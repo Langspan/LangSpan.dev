@@ -344,7 +344,7 @@ is not published through the remote setup.
 | `--presence-minutes N` | How old a peer's presence that session is shown: 1 to 30, default 10. |
 
 When the coordinator is down, nothing is recorded and the host's call is
-unchanged.
+unchanged; the session is told once that its edits are not coordinated.
 
 ## What changed recently, at session start
 

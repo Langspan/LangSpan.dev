@@ -471,6 +471,11 @@ mod unix {
     #[cfg(not(debug_assertions))]
     fn panic_for_test(_: &str) {}
 
+    fn running_version() -> String {
+        crate::text::test_setting::var("LANGSPAN_TEST_VERSION")
+            .unwrap_or_else(|_| crate::install::binary_version::VERSION.into())
+    }
+
     /// Opens, or creates, an owner-only file in the state directory for
     /// writing. Refused for its permissions, it names the file and what to
     /// do (issue #339); other refusals, such as a wrong owner, keep their own.
@@ -521,7 +526,7 @@ mod unix {
         let idle_limit = idle_limit();
         let activity = Activity::new();
         let lock = open_private(&directory.join("daemon.lock"))?;
-        lock.try_lock()
+        crate::ipc::autostart::take(&lock, starting + Duration::from_millis(100))
             .map_err(|error| format!("another daemon may own this state directory: {error}"))?;
         let config =
             Config::read(&directory).map_err(|e| format!("read daemon configuration: {e}"))?;
@@ -1180,7 +1185,7 @@ mod unix {
                     generation: store.state().generation(),
                     lease_valid: None,
                     outcome: Outcome::Version {
-                        version: crate::install::binary_version::VERSION.into(),
+                        version: running_version(),
                         pid: std::process::id(),
                     },
                 };
