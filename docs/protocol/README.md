@@ -6,8 +6,8 @@ that decides admissions for a coordination domain. A client is a hook, the
 command line, the MCP adapter, an editor or any other program that sends it
 requests. [ADR 0043](../adr/0043-coordination-protocol.md) records the
 decisions behind this document; where the two disagree, the ADR wins and this
-document is a bug. [Embedding the protocol](embedding.md) covers the
-TypeScript client and linking the reference engine.
+document is a bug. [Embedding the protocol](embedding.md) covers
+linking the reference engine.
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
 "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY" and "OPTIONAL" in this
@@ -750,13 +750,6 @@ tests (`tests/daemon_contract.rs`) cover it through a real socket.
 coordinator, with their times, and checks the envelope's `replayed`,
 `generation` and `lease_valid`.
 
-The TypeScript client's tests (`clients/typescript/test/conformance.test.ts`)
-replay each vector through the client against a running reference
-coordinator. They compare each outcome with `reply`, and the protocol 1
-events the steps appended, read with `events`, with each step's `log`.
-[The embedding guide](embedding.md#what-a-running-coordinator-changes) lists
-what that run compares by presence.
-
 ## Conformance suite
 
 `langspan conformance run VECTORS -- ADAPTER [ARG...]` replays every vector
@@ -823,8 +816,7 @@ registration and liveness only: it passes `sessions.json` and fails
 
 The suite does not open the socket or the WebSocket, and so checks none of
 [Transport](#transport), nor [subscriptions](#subscriptions) and the
-`events` command. For a coordinator that serves the socket, the TypeScript
-client's run above checks those against the same vectors.
+`events` command.
 
 ## Schemas
 
