@@ -712,21 +712,8 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
             )
         };
         let id = crate::ids::wire_id("catch-up-told", &[&text, session]);
-        let request = crate::protocol::Request::new(
-            id,
-            langspan_core::Command::SendMessage {
-                workspace_id: workspace_id.clone(),
-                from: None,
-                to: Some(session.to_owned()),
-                text,
-                paths,
-                to_paths: Vec::new(),
-                to_symbol: None,
-                remote: false,
-                sender_source: None,
-                now: false,
-            },
-        );
+        let command = crate::protocol::message_to(&workspace_id, None, session, text, paths);
+        let request = crate::protocol::Request::new(id, command);
         match crate::ipc::client::call_until(state_dir, &request, deadline).map(|r| r.outcome) {
             Ok(langspan_core::Outcome::MessageSent { .. }) => told.push(session.to_owned()),
             Ok(langspan_core::Outcome::Error { message, .. }) => {

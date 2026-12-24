@@ -744,18 +744,7 @@ mod tests {
 fn tell(state_dir: &Path, workspace_id: &str, session: &str, text: String, id: &str) {
     let request = crate::protocol::Request::new(
         crate::ids::wire_id("queued-landing-told", &[id]),
-        langspan_core::Command::SendMessage {
-            workspace_id: workspace_id.to_owned(),
-            from: None,
-            to: Some(session.to_owned()),
-            text,
-            paths: Vec::new(),
-            to_paths: Vec::new(),
-            to_symbol: None,
-            remote: false,
-            sender_source: None,
-            now: false,
-        },
+        crate::protocol::message_to(workspace_id, None, session, text, Vec::new()),
     );
     let deadline = Instant::now() + TELL_BUDGET;
     let answer = crate::ipc::client::call_until(state_dir, &request, deadline).map(|r| r.outcome);

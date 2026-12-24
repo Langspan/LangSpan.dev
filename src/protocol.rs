@@ -14,6 +14,28 @@ pub(crate) use subscribe::{
 
 pub use langspan_core::{CAPABILITIES, Capabilities, PROTOCOL_VERSION, Request, Response};
 
+/// A message to the session `to`, from `from`: a session and how it is known.
+pub(crate) fn message_to(
+    workspace_id: &str,
+    from: Option<(&str, &str)>,
+    to: &str,
+    text: String,
+    paths: Vec<String>,
+) -> langspan_core::Command {
+    langspan_core::Command::SendMessage {
+        workspace_id: workspace_id.to_owned(),
+        from: from.map(|(session, _)| session.to_owned()),
+        to: Some(to.to_owned()),
+        text,
+        paths,
+        to_paths: Vec::new(),
+        to_symbol: None,
+        remote: false,
+        sender_source: from.map(|(_, source)| source.to_owned()),
+        now: false,
+    }
+}
+
 /// `tags` of a note, with the tag that makes it a tripwire (roadmap B12)
 /// when asked. The coordinator reads the tag by name.
 pub fn with_tripwire(tags: &[String], tripwire: bool) -> Vec<String> {

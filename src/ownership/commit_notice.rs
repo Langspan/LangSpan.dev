@@ -2,8 +2,8 @@ use super::commit::workspace_at;
 use super::commit_mine::MineReport;
 use super::liveness::live_in;
 use crate::ids::is_own;
-use crate::protocol::Request;
-use langspan_core::{Command, Outcome};
+use crate::protocol::{Request, message_to};
+use langspan_core::Outcome;
 use std::{collections::BTreeSet, path::Path, time::Instant};
 
 pub(super) fn notify_writers(
@@ -95,18 +95,8 @@ fn queue_notice(
         .checked_sub(recovery.len() + 1)
         .ok_or("session ID is too long for a commit notice")?;
     let prefix = crate::text::clean(&prefix, available);
-    let command = Command::SendMessage {
-        workspace_id: workspace.into(),
-        from: Some(from.into()),
-        to: Some(to.into()),
-        text: format!("{prefix} {recovery}"),
-        paths: Vec::new(),
-        to_paths: Vec::new(),
-        to_symbol: None,
-        sender_source: Some(sender_source.into()),
-        remote: false,
-        now: false,
-    };
+    let (from, text) = (Some((from, sender_source)), format!("{prefix} {recovery}"));
+    let command = message_to(workspace, from, to, text, Vec::new());
     let reply = crate::ipc::client::call_until(state_dir, &Request::new(id, command), deadline)?;
     match reply.outcome {
         Outcome::MessageSent { .. } => Ok(()),
@@ -173,18 +163,7 @@ pub fn hand_off(
             &text,
         ],
     );
-    let command = Command::SendMessage {
-        workspace_id: workspace,
-        from: Some(me.into()),
-        to: Some(to.into()),
-        text,
-        paths,
-        to_paths: Vec::new(),
-        to_symbol: None,
-        sender_source: Some(sender_source.into()),
-        remote: false,
-        now: false,
-    };
+    let command = message_to(&workspace, Some((me, sender_source)), to, text, paths);
     let reply = crate::ipc::client::call_until(state_dir, &Request::new(id, command), deadline)?;
     match reply.outcome {
         Outcome::MessageSent { .. } => Ok(format!("Handed off to {to}.")),

@@ -450,18 +450,8 @@ fn tell(
             langspan_core::MESSAGE_BYTES,
         );
         let id = crate::ids::wire_id("commit-shared", &[workspace, &commit, to]);
-        let command = Command::SendMessage {
-            workspace_id: workspace.into(),
-            from: Some(report.session_id.clone()),
-            to: Some(to.to_owned()),
-            text,
-            paths: Vec::new(),
-            to_paths: Vec::new(),
-            to_symbol: None,
-            sender_source: Some(sender_source.into()),
-            remote: false,
-            now: false,
-        };
+        let from = Some((report.session_id.as_str(), sender_source));
+        let command = crate::protocol::message_to(workspace, from, to, text, Vec::new());
         let sent = crate::ipc::client::call_until(state_dir, &Request::new(id, command), deadline);
         report.notices.push(match sent.map(|reply| reply.outcome) {
             Ok(Outcome::MessageSent { .. }) => format!("Told {to}."),
