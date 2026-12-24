@@ -306,14 +306,10 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             }
         ),
         Outcome::InterfaceObserved { notice } => println!(
-            "Interface change in {:?}: {} symbol(s), {} file(s) mention them.",
+            "Interface change in {:?}: {} symbol(s).",
             notice.path,
-            notice.changes.len(),
-            notice.dependents.len()
+            notice.changes.len()
         ),
-        Outcome::InterfaceDependentsObserved { notice_id, added } => {
-            println!("Interface notice {notice_id}: {added} file(s) of another worktree added.")
-        }
         Outcome::Remembered { note } => println!(
             "Remembered as {}. Forget it with `langspan forget {} {}`.",
             note.note_id, note.workspace_id, note.note_id

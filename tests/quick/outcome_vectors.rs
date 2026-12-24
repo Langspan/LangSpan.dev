@@ -68,7 +68,6 @@ vectors! {
     TurnQueueLeft => "turn-queue-left-outcome-v10.json",
     TurnReleased => "turn-released-outcome-v10.json",
     InterfaceObserved => "interface-observed-outcome-v10.json",
-    InterfaceDependentsObserved => "interface-dependents-observed-outcome-v10.json",
     Remembered => "remembered-outcome-v10.json",
     NoteAnchorsObserved => "note-anchors-observed-outcome-v10.json",
     Forgotten => "forgotten-outcome-v10.json",

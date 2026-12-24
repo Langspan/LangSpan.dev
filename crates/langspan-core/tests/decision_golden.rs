@@ -71,7 +71,7 @@ enum AdapterInput {
         #[serde(default)]
         inflight: Vec<InflightSymbol>,
         #[serde(default)]
-        mentioned: BTreeSet<String>,
+        mentioned: langspan_core::Mentioned,
     },
     RememberPrepared {
         workspace_id: String,
@@ -391,7 +391,7 @@ cases! {
         LeaveTurnQueue,
     ],
     "graph" => [
-        ObserveInterface, ObserveInterfaceDependents, InterfaceShown,
+        ObserveInterface, InterfaceShown,
         AcknowledgeInterface, GraphReferences,
         GraphContext,
         CheckCalls,

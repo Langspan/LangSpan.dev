@@ -234,8 +234,8 @@ pub struct ToldNotice {
     pub via: NoticeVia,
 }
 
-/// An exported symbol of a file changed between two indexed versions, with
-/// the files that mention the name. A rename shows as a removal.
+/// An exported symbol of a file changed between two indexed versions.
+/// A rename shows as a removal.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct InterfaceNotice {
@@ -243,28 +243,11 @@ pub struct InterfaceNotice {
     pub workspace_id: String,
     pub path: String,
     pub changes: Vec<InterfaceChange>,
-    /// Other files in the workspace that mention a changed name.
-    pub dependents: Vec<String>,
-    /// Files of other worktrees of the repository that mention a changed
-    /// name, as their indexes find them after the notice, at most
-    /// `NOTICE_DEPENDENTS` (issue #194). Absent from notices recorded
-    /// before it was kept.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub elsewhere: Vec<WorktreeFile>,
     /// The session that most recently reported editing `path`. A
     /// correlation, not proof of who made the change.
     pub by_session: Option<String>,
     pub at_ms: u64,
     pub generation: u64,
-}
-
-/// A file of one workspace, named by its path relative to that workspace's
-/// root.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(deny_unknown_fields)]
-pub struct WorktreeFile {
-    pub workspace_id: String,
-    pub path: String,
 }
 
 /// An interface change that touches the asking session's own files.
@@ -384,7 +367,7 @@ pub fn inflight_notice(state: &State, item: &InflightSymbol) -> Option<InflightN
 /// Interface notices kept per workspace once no briefing can name them.
 const SPARE_NOTICES: usize = 32;
 pub const NOTICE_CHANGES: usize = 16;
-pub const NOTICE_DEPENDENTS: usize = 32;
+pub const NAMED_CALLERS: usize = 32;
 
 /// A code-context query names at most this many identifiers.
 pub const CONTEXT_NAMES: usize = 12;
@@ -915,7 +898,6 @@ pub(crate) fn decide_observe_interface(
     workspace_id: &String,
     path: &String,
     changes: &Vec<InterfaceChange>,
-    dependents: &Vec<String>,
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
@@ -925,8 +907,6 @@ pub(crate) fn decide_observe_interface(
         workspace_id: workspace_id.clone(),
         path: path.clone(),
         changes: changes.clone(),
-        dependents: dependents.clone(),
-        elsewhere: Vec::new(),
         by_session: delivery::interface_change_author(
             state,
             &WorkspaceId::from(workspace_id.as_str()),
@@ -942,71 +922,6 @@ pub(crate) fn decide_observe_interface(
             notice: notice.clone(),
         }],
         outcome: Outcome::InterfaceObserved { notice },
-    })
-}
-
-pub(crate) fn decide_observe_interface_dependents(
-    state: &State,
-    notice_workspace_id: &String,
-    notice_id: &String,
-    workspace_id: &String,
-    paths: &Vec<String>,
-) -> Result<Decision, CoreError> {
-    validate_known_workspace(state, notice_workspace_id)?;
-    validate_known_workspace(state, workspace_id)?;
-    if workspace_id == notice_workspace_id
-        || !related_workspace(state, notice_workspace_id, workspace_id)
-    {
-        return Err(error(
-            "invalid_notice",
-            "Dependents found elsewhere are files of another worktree of the notice's repository",
-        ));
-    }
-    if paths.len() > NOTICE_DEPENDENTS {
-        return Err(error(
-            "invalid_notice",
-            "At most 32 dependent files are reported at once",
-        ));
-    }
-    for path in paths {
-        validate_relative_path(path)?;
-    }
-    let notice = state
-        .interface_notices
-        .get(notice_workspace_id)
-        .and_then(|notices| notices.iter().find(|n| n.notice_id == *notice_id))
-        .ok_or_else(|| {
-            error(
-                "unknown_notice",
-                "The interface notice is not held: a newer one for its file replaced it, or it was never recorded",
-            )
-        })?;
-    let room = NOTICE_DEPENDENTS.saturating_sub(notice.elsewhere.len());
-    let files: Vec<WorktreeFile> = paths
-        .iter()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .map(|path| WorktreeFile {
-            workspace_id: workspace_id.clone(),
-            path: path.clone(),
-        })
-        .filter(|file| !notice.elsewhere.contains(file))
-        .take(room)
-        .collect();
-    Ok(Decision {
-        outcome: Outcome::InterfaceDependentsObserved {
-            notice_id: notice_id.clone(),
-            added: files.len() as u32,
-        },
-        events: if files.is_empty() {
-            Vec::new()
-        } else {
-            vec![Event::InterfaceDependentsFound {
-                notice_workspace_id: notice_workspace_id.clone(),
-                notice_id: notice_id.clone(),
-                files,
-            }]
-        },
     })
 }
 
@@ -1041,53 +956,14 @@ pub(crate) fn apply_interface_changed(
                 older
                     .changes
                     .retain(|c| held.changes.iter().all(|n| n.name != c.name));
-                older
-                    .dependents
-                    .retain(|path| !held.dependents.contains(path));
-                older
-                    .elsewhere
-                    .retain(|file| !held.elsewhere.contains(file));
                 held.changes.extend(older.changes);
-                held.dependents.extend(older.dependents);
-                held.elsewhere.extend(older.elsewhere);
                 held.changes.truncate(NOTICE_CHANGES);
-                held.dependents.truncate(NOTICE_DEPENDENTS);
-                held.elsewhere.truncate(NOTICE_DEPENDENTS);
             }
         }
         notices.insert(0, held);
         drop_unowed(notices, SPARE_NOTICES, |notice| {
             (notice.generation, notice.at_ms)
         });
-    }
-    Ok(())
-}
-
-pub(crate) fn apply_interface_dependents_found(
-    state: &mut State,
-    notice_workspace_id: &String,
-    notice_id: &String,
-    files: &Vec<WorktreeFile>,
-) -> Result<(), CoreError> {
-    if files.len() > NOTICE_DEPENDENTS {
-        return Err(error(
-            "invalid_event",
-            "At most 32 dependent files are found at once",
-        ));
-    }
-    for file in files {
-        validate_relative_path(&file.path)?;
-    }
-    if let Some(notice) = state
-        .interface_notices
-        .get_mut(notice_workspace_id)
-        .and_then(|notices| notices.iter_mut().find(|n| n.notice_id == *notice_id))
-    {
-        for file in files {
-            if notice.elsewhere.len() < NOTICE_DEPENDENTS && !notice.elsewhere.contains(file) {
-                notice.elsewhere.push(file.clone());
-            }
-        }
     }
     Ok(())
 }

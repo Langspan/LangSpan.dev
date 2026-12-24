@@ -67,7 +67,6 @@ vectors! {
     TurnQueueSeen => "turn-queue-seen-event-v10.json",
     TurnQueueLeft => "turn-queue-left-event-v10.json",
     InterfaceChanged => "interface-changed-event-v10.json",
-    InterfaceDependentsFound => "interface-dependents-found-event-v10.json",
     Remembered => "remembered-event-v10.json",
     Forgotten => "forgotten-event-v10.json",
     Decided => "decided-event-v10.json",

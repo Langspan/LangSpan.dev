@@ -1,8 +1,8 @@
 use super::{
     Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, PruneJob,
     PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, WATCH_EVERY, handle,
-    indexed_workspaces, next_workspace, observe_elsewhere, panic_for_test, rest_after, retired,
-    scan_due, scan_timing_of, stale_report, touched_workspace,
+    indexed_workspaces, next_workspace, panic_for_test, rest_after, retired, scan_due,
+    scan_timing_of, stale_report, touched_workspace,
 };
 use super::{AskedToStop, Inputs};
 use crate::daemon::scan_worker::{MOST_PATIENCE, PATIENCE};
@@ -416,7 +416,6 @@ impl Owner {
                     &serde_json::json!({"level":"warn","event":"scan_outcome_not_recorded","workspace_id":workspace_id,"detail":detail}),
                 );
             }
-            observe_elsewhere(store, self.graph_reader.as_ref(), &workspace_id, now);
         }
         let scan_failed = recorded.is_err();
         match recorded {

@@ -256,12 +256,6 @@ pub enum Outcome {
     InterfaceObserved {
         notice: InterfaceNotice,
     },
-    /// How many files of another worktree were added to the notice's
-    /// `elsewhere`; zero when every one was already listed or it is full.
-    InterfaceDependentsObserved {
-        notice_id: String,
-        added: u32,
-    },
     Remembered {
         note: Note,
     },

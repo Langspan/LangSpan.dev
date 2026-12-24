@@ -138,9 +138,6 @@
             "after": "fn refresh(session: &mut Session) -> Result<()>"
           }
         ],
-        "dependents": [
-          "src/login.rs"
-        ],
         "by_session": null,
         "at_ms": 2000,
         "generation": 1
@@ -162,9 +159,6 @@
           "after": "fn refresh(session: &mut Session) -> Result<()>"
         }
       ],
-      "dependents": [
-        "src/login.rs"
-      ],
       "by_session": null,
       "at_ms": 2000,
       "generation": 1
@@ -178,45 +172,6 @@
     "type": "error",
     "code": "workspace_not_found",
     "message": "Workspace is not registered; register it first"
-  }
-}
-## interface-dependents-elsewhere
-{
-  "events": [
-    {
-      "type": "interface_dependents_found",
-      "notice_workspace_id": "app",
-      "notice_id": "interface-changed",
-      "files": [
-        {
-          "workspace_id": "app-wt",
-          "path": "tests/login.rs"
-        }
-      ]
-    }
-  ],
-  "outcome": {
-    "type": "interface_dependents_observed",
-    "notice_id": "interface-changed",
-    "added": 1
-  }
-}
-## interface-dependents-same-worktree
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "invalid_notice",
-    "message": "Dependents found elsewhere are files of another worktree of the notice's repository"
-  }
-}
-## interface-dependents-unknown-notice
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "unknown_notice",
-    "message": "The interface notice is not held: a newer one for its file replaced it, or it was never recorded"
   }
 }
 ## interface-shown-bob

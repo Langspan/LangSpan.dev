@@ -3,8 +3,6 @@
 //! here and not in every test that never sets it (issue #375). Include with
 //! `#[path = "support/records.rs"] mod records;`.
 
-use std::collections::BTreeSet;
-
 use langspan_core::{
     AnchorState, Arity, CheckResult, Command, Event, FileKind, FileState, InflightSymbol,
     LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, State, SymbolFindings,
@@ -514,6 +512,15 @@ impl Brief {
     }
 }
 
+/// What an index finds: each name of `uses` in the files beside it.
+#[allow(dead_code)]
+pub fn mentioned(uses: &[(&str, &[&str])]) -> langspan_core::Mentioned {
+    let owned = |files: &[&str]| files.iter().map(|file| (*file).into()).collect();
+    uses.iter()
+        .map(|(name, files)| ((*name).to_owned(), owned(files)))
+        .collect()
+}
+
 /// The settings of a `Command::BriefPrepared` other than the session.
 #[derive(Default)]
 #[allow(dead_code)]
@@ -527,7 +534,7 @@ pub struct BriefPrepared {
     pub changes_only: bool,
     pub confirm: bool,
     pub inflight: Vec<InflightSymbol>,
-    pub mentioned: BTreeSet<String>,
+    pub mentioned: langspan_core::Mentioned,
 }
 
 #[allow(dead_code)]

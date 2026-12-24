@@ -7,7 +7,7 @@ use langspan_core::{
     Briefing, Command, ContextUse, Event, InterfaceChange, MAX_TOLD, Outcome, State, ToolResult,
     apply, briefing_keys, decide,
 };
-use records::{Brief, ok, run};
+use records::{Brief, BriefPrepared, ok, run};
 
 /// One checkout with three sessions in it.
 fn ready() -> State {
@@ -32,6 +32,17 @@ fn edited(state: &mut State, session: &str, path: &str, now: u64) {
     ));
 }
 
+/// What the files of these tests use of what others change.
+fn used() -> langspan_core::Mentioned {
+    let api: &[&str] = &["src/api.rs"];
+    records::mentioned(&[
+        ("save", api),
+        ("load", api),
+        ("new", api),
+        ("open", &["src/cli.rs"]),
+    ])
+}
+
 fn brief_as(
     state: &mut State,
     session: &str,
@@ -42,12 +53,13 @@ fn brief_as(
     match ok(run(
         state,
         &format!("b-{session}-{now}-{changes_only}-{mid_turn}"),
-        Brief {
+        BriefPrepared {
             max_peers: 8,
             deliver: true,
             mid_turn,
             changes_only,
-            ..Brief::default()
+            mentioned: used(),
+            ..BriefPrepared::default()
         }
         .of(session),
         now,
@@ -63,12 +75,13 @@ fn hook_brief(state: &mut State, session: &str, now: u64, changes_only: bool) ->
     match ok(run(
         state,
         &format!("hb-{session}-{now}-{changes_only}"),
-        Brief {
+        BriefPrepared {
             max_peers: 8,
             deliver: true,
             changes_only,
             confirm: true,
-            ..Brief::default()
+            mentioned: used(),
+            ..BriefPrepared::default()
         }
         .of(session),
         now,
@@ -171,7 +184,6 @@ fn an_interface_change_repeats_only_after_the_session_edits_an_affected_file_aga
             workspace_id: "main".into(),
             path: "src/store.rs".into(),
             changes: vec![signature_change("save")],
-            dependents: vec!["src/api.rs".into()],
         },
         1_001,
     ));
@@ -490,7 +502,6 @@ fn every_kind_of_item_the_hook_could_not_place_is_told_again() {
             workspace_id: "main".into(),
             path: "src/store.rs".into(),
             changes: vec![signature_change("save")],
-            dependents: vec!["src/api.rs".into()],
         },
         1_001,
     ));
@@ -578,7 +589,6 @@ fn a_notice_a_timed_out_hook_never_returned_is_told_at_the_next_prompt() {
             workspace_id: "main".into(),
             path: "src/store.rs".into(),
             changes: vec![signature_change("save")],
-            dependents: vec!["src/api.rs".into()],
         },
         1_001,
     ));
@@ -594,7 +604,6 @@ fn a_notice_a_timed_out_hook_never_returned_is_told_at_the_next_prompt() {
             workspace_id: "main".into(),
             path: "src/store.rs".into(),
             changes: vec![signature_change("load")],
-            dependents: vec!["src/api.rs".into()],
         },
         1_600,
     ));
@@ -714,7 +723,6 @@ fn a_change_differing_only_in_a_removed_signature_or_its_counts_is_told() {
                 workspace_id: "main".into(),
                 path: "src/store.rs".into(),
                 changes: vec![next],
-                dependents: vec!["src/api.rs".into()],
             },
             now,
         ));
@@ -735,21 +743,20 @@ fn a_briefing_of_changes_only_names_only_the_notices_it_keeps() {
     edited(&mut state, "alice", "src/api.rs", 1_000);
     edited(&mut state, "bob", "src/store.rs", 1_000);
     edited(&mut state, "bob", "src/queue.rs", 1_000);
-    let observe = |state: &mut State, id: &str, path: &str, dependent: &str, now: u64| {
+    let observe = |state: &mut State, id: &str, path: &str, name: &str, now: u64| {
         ok(run(
             state,
             id,
             Command::ObserveInterface {
                 workspace_id: "main".into(),
                 path: path.into(),
-                changes: vec![signature_change("save")],
-                dependents: vec![dependent.into()],
+                changes: vec![signature_change(name)],
             },
             now,
         ));
     };
-    observe(&mut state, "n1", "src/store.rs", "src/cli.rs", 1_001);
-    observe(&mut state, "n2", "src/queue.rs", "src/api.rs", 1_002);
+    observe(&mut state, "n1", "src/store.rs", "open", 1_001);
+    observe(&mut state, "n2", "src/queue.rs", "save", 1_002);
     assert_eq!(
         prompt(&mut state, "alice", 2_000).interface_notice_ids,
         ["n2"]

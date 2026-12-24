@@ -24,7 +24,7 @@ mod unix {
     use super::connection::{Context, accept_socket};
     use super::host_worker::host_worker;
     use super::index_queries::{
-        checked_calls, graph_context, graph_query, observe_elsewhere, prepare_brief,
+        checked_calls, graph_context, graph_query, prepare_admit, prepare_brief,
     };
     use super::index_worker::{
         IndexJob, IndexWork, PruneJob, PruneResult, index_worker, open_index,
@@ -756,7 +756,7 @@ mod unix {
             }
         }
         let mut repository = None;
-        let prepared = if let Inputs::Prepared(command) = inputs {
+        let mut prepared = if let Inputs::Prepared(command) = inputs {
             *command
         } else if let Inputs::Workspace(read) = inputs {
             repository = read.repository;
@@ -791,6 +791,7 @@ mod unix {
                 }
             }
         };
+        prepare_admit(store.state(), graph, &mut prepared);
         match store.execute(&request_id, &command, &prepared, now_ms()) {
             Ok(mut execution) => {
                 if !execution.replayed

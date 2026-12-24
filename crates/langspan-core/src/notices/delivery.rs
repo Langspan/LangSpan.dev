@@ -1,6 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::*;
+
+/// Names the index was asked about, each with the asked files that mention it.
+pub type Mentioned = BTreeMap<String, BTreeSet<String>>;
 
 /// One in-flight signature, as remembered once told to a session: a change
 /// of signature is a new key, so it is told again.
@@ -68,22 +71,11 @@ pub fn in_flight_delivered(state: &State, session_id: &SessionId, keys: Vec<Stri
 pub(crate) fn validate_notice(notice: &InterfaceNotice) -> Result<(), CoreError> {
     validate_request_id(&notice.notice_id)?;
     validate_relative_path(&notice.path)?;
-    if notice.changes.is_empty()
-        || notice.changes.len() > NOTICE_CHANGES
-        || notice.dependents.len() > NOTICE_DEPENDENTS
-        || notice.elsewhere.len() > NOTICE_DEPENDENTS
-    {
+    if notice.changes.is_empty() || notice.changes.len() > NOTICE_CHANGES {
         return Err(error(
             "invalid_notice",
-            "An interface notice names 1 to 16 changes and at most 32 dependent files in its own worktree and 32 in others",
+            "An interface notice names 1 to 16 changes",
         ));
-    }
-    for path in notice
-        .dependents
-        .iter()
-        .chain(notice.elsewhere.iter().map(|file| &file.path))
-    {
-        validate_relative_path(path)?;
     }
     for change in &notice.changes {
         change
@@ -182,19 +174,14 @@ pub(crate) fn interface_change_author(
         .map(|(session, _)| session.to_owned())
 }
 
-/// The interface notices of `me`'s workspace, in the order they are held, that touch
-/// `concerned` (the files `me` works on or has read), within the briefing
-/// horizon and not of `me`'s own making: each notice's ID and what a
-/// briefing shows of it. One rule for the briefing and for the hold
-/// (issue #214). A notice that changed one of the `called` names
-/// touches all of `concerned`, listed or not (issue #917).
-pub(crate) fn interface_impacts<'a>(
+/// The interface notices other sessions caused in `me`'s workspace and in
+/// the other worktrees of its repository, within the briefing horizon, in the
+/// order they are held.
+fn notices_for<'a>(
     state: &'a State,
     me: &'a Session,
-    concerned: &'a BTreeSet<String>,
-    called: &'a [String],
     now_ms: u64,
-) -> impl Iterator<Item = (String, InterfaceImpact)> + 'a {
+) -> impl Iterator<Item = &'a InterfaceNotice> {
     let own = state.interface_notices.get(&me.workspace_id);
     let others = state
         .interface_notices
@@ -212,39 +199,63 @@ pub(crate) fn interface_impacts<'a>(
                 && now_ms.saturating_sub(notice.at_ms) <= BRIEF_HORIZON_MS
                 && notice.by_session.as_deref() != Some(me.session_id.as_str())
         })
-        .filter_map(move |notice| {
-            let here: Vec<&String> = if notice.workspace_id == me.workspace_id {
-                notice.dependents.iter().collect()
-            } else {
-                notice
-                    .elsewhere
-                    .iter()
-                    .filter(|file| file.workspace_id == me.workspace_id)
-                    .map(|file| &file.path)
-                    .collect()
-            };
-            let mut affected: Vec<String> = here
-                .into_iter()
-                .filter(|path| concerned.contains(*path))
-                .take(BRIEF_PATHS)
-                .cloned()
-                .collect();
-            if affected.is_empty() && notice.changes.iter().any(|c| called.contains(&c.name)) {
-                affected = concerned.iter().take(BRIEF_PATHS).cloned().collect();
-            }
-            (!affected.is_empty()).then(|| {
-                (
-                    notice.notice_id.clone(),
-                    InterfaceImpact {
-                        path: notice.path.clone(),
-                        by_session: notice.by_session.clone(),
-                        changes: notice.changes.clone(),
-                        affected,
-                        age_ms: now_ms.saturating_sub(notice.at_ms),
-                    },
-                )
-            })
+}
+
+/// The names other sessions changed that may be used in `files`, for the
+/// index to look up there: not one changed only in the one file asked about.
+pub fn names_changed_for<'a>(
+    state: &State,
+    session_id: &str,
+    files: impl Iterator<Item = &'a String> + Clone,
+    now_ms: u64,
+) -> BTreeSet<String> {
+    let Ok(me) = current_session(state, session_id) else {
+        return BTreeSet::new();
+    };
+    notices_for(state, me, now_ms)
+        .filter(|notice| files.clone().any(|file| *file != notice.path))
+        .flat_map(|notice| &notice.changes)
+        .map(|change| change.name.clone())
+        .collect()
+}
+
+/// The interface notices that touch `concerned` (the files `me` works on or
+/// has read), by what the index finds each name `mentioned` in: each
+/// notice's ID and what a briefing shows of it. One rule for the briefing
+/// and for the hold (issue #214). A notice that changed one of the `called`
+/// names touches all of `concerned` (issue #917).
+pub(crate) fn interface_impacts<'a>(
+    state: &'a State,
+    me: &'a Session,
+    concerned: &'a BTreeSet<String>,
+    mentioned: &'a Mentioned,
+    called: &'a [String],
+    now_ms: u64,
+) -> impl Iterator<Item = (String, InterfaceImpact)> + 'a {
+    notices_for(state, me, now_ms).filter_map(move |notice| {
+        let names = || notice.changes.iter().map(|change| &change.name);
+        let affected: BTreeSet<&String> = if names().any(|name| called.contains(name)) {
+            concerned.iter().collect()
+        } else {
+            names()
+                .filter_map(|name| mentioned.get(name))
+                .flatten()
+                .filter(|path| **path != notice.path && concerned.contains(*path))
+                .collect()
+        };
+        (!affected.is_empty()).then(|| {
+            (
+                notice.notice_id.clone(),
+                InterfaceImpact {
+                    path: notice.path.clone(),
+                    by_session: notice.by_session.clone(),
+                    changes: notice.changes.clone(),
+                    affected: affected.into_iter().take(BRIEF_PATHS).cloned().collect(),
+                    age_ms: now_ms.saturating_sub(notice.at_ms),
+                },
+            )
         })
+    })
 }
 
 /// The interface notices told to `session_id` in this generation (issue
@@ -273,8 +284,8 @@ pub(crate) fn told_of(state: &State, session_id: &str, notice_id: &str) -> bool 
 }
 
 /// The interface hold (issue #881): a host's write to a file that mentions a
-/// name another session changed, or whose text calls that name (`called`,
-/// issue #917), from a session not yet told of that change, is refused, and
+/// name another session changed, or whose text calls that name (both in
+/// `called`, issue #917), from a session not yet told of that change, is refused, and
 /// the refusal tells it. So no such write is admitted before its session was
 /// told; the retry is admitted.
 pub(crate) fn interface_hold(
@@ -287,7 +298,7 @@ pub(crate) fn interface_hold(
     let called = called?;
     let written: BTreeSet<String> = paths.iter().cloned().collect();
     let (notice_ids, changes): (Vec<String>, Vec<InterfaceImpact>) =
-        interface_impacts(state, me, &written, called, now_ms)
+        interface_impacts(state, me, &written, &Mentioned::new(), called, now_ms)
             .filter(|(id, _)| !told_of(state, &me.session_id, id))
             .take(BRIEF_INTERFACE_NOTICES)
             .unzip();

@@ -127,7 +127,11 @@ fn answers(index: &Index, workspace: &str) -> Vec<String> {
         all.push(format!(
             "{:?}",
             index
-                .dependents(workspace, Some("a.rs"), &[name, "f0"])
+                .mentioned_among(
+                    workspace,
+                    &[name.to_owned(), "f0".to_owned()].into(),
+                    &PATHS.map(str::to_owned),
+                )
                 .unwrap()
         ));
         all.push(format!(

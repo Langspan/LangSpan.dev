@@ -1,5 +1,5 @@
 //! A bounded model check of the interface hold (issue #895, part of #881):
-//! no admitted write to a file that depends on a changed symbol, from a
+//! no admitted write to a file that uses a changed symbol, from a
 //! session not yet told of that change.
 //!
 //! It runs every sequence of up to `DEPTH` actions by three sessions in two
@@ -30,10 +30,10 @@ const WORKSPACES: [&str; 2] = ["main", "tree"];
 /// The worktree of each session: s0 and s1 share `main`, s2 works in `tree`.
 const HOME: [usize; 3] = [0, 0, 1];
 const FILES: [&str; 3] = ["src/a.rs", "src/b.rs", "src/c.rs"];
-/// The name each file calls: a change listing a file changes that name.
+/// The name each file calls, as the index finds it at a write.
 const CALLS: [&str; 3] = ["open", "save", "load"];
 /// Long enough for every counterexample of three steps, such as a second
-/// change to a file dropping the first one's dependents before they write;
+/// change to a file dropping the first one's names before their callers write;
 /// within 10 s on a CI runner.
 const DEPTH: usize = 3;
 /// The time of command 0; IDs are `x0000x` up.
@@ -42,16 +42,11 @@ const T0: u64 = 1_000_000;
 #[derive(Debug, Clone, Copy)]
 enum Action {
     /// `by` edits `path`, changing the names `deps` (bits 0 and 1: the next
-    /// two files) call; the notice lists those files of its worktree.
+    /// two files) call.
     Change {
         by: usize,
         path: usize,
         deps: usize,
-    },
-    /// The indexer finds `path` of the other worktree calling the newest
-    /// notice's names.
-    Found {
-        path: usize,
     },
     Read {
         by: usize,
@@ -72,7 +67,7 @@ enum Action {
 }
 
 fn actions(node: &Node) -> Vec<Action> {
-    let mut all: Vec<Action> = (1..3).map(|path| Action::Found { path }).collect();
+    let mut all = Vec::new();
     for by in (0..3).filter(|by| !node.ended[*by]) {
         for path in 0..3 {
             if path < 2 {
@@ -89,7 +84,7 @@ fn actions(node: &Node) -> Vec<Action> {
 }
 
 /// A change as the checker records it from its event, or a held notice as
-/// the core shows it: the names changed and the (worktree, file) pairs listed.
+/// the core shows it: the names changed.
 #[derive(Clone, Serialize)]
 struct Change {
     id: String,
@@ -97,39 +92,25 @@ struct Change {
     workspace: String,
     path: String,
     names: BTreeSet<String>,
-    listed: BTreeSet<(String, String)>,
 }
 
 impl Change {
     fn of(notice: &InterfaceNotice) -> Self {
-        let here = notice
-            .dependents
-            .iter()
-            .map(|path| (&notice.workspace_id, path));
-        let there = notice
-            .elsewhere
-            .iter()
-            .map(|file| (&file.workspace_id, &file.path));
         Change {
             id: notice.notice_id.clone(),
             author: notice.by_session.clone(),
             workspace: notice.workspace_id.clone(),
             path: notice.path.clone(),
             names: notice.changes.iter().map(|c| c.name.clone()).collect(),
-            listed: here
-                .chain(there)
-                .map(|(ws, path)| (ws.clone(), path.clone()))
-                .collect(),
         }
     }
 
     /// Whether being told `self` tells `older`: the same author's notice for
-    /// the same file, with all its names and files.
+    /// the same file, with all its names.
     fn covers(&self, older: &Change) -> bool {
         (&self.author, &self.workspace, &self.path)
             == (&older.author, &older.workspace, &older.path)
             && self.names.is_superset(&older.names)
-            && self.listed.is_superset(&older.listed)
     }
 }
 
@@ -186,15 +167,6 @@ impl Node {
             apply(&mut self.state, event).unwrap();
             match event {
                 Event::InterfaceChanged { notice } => self.ledger.push(Change::of(notice)),
-                Event::InterfaceDependentsFound {
-                    notice_id, files, ..
-                } => {
-                    let change = self.ledger.iter_mut().find(|c| c.id == *notice_id).unwrap();
-                    let found = files
-                        .iter()
-                        .map(|f| (f.workspace_id.clone(), f.path.clone()));
-                    change.listed.extend(found);
-                }
                 Event::InterfaceNoticesTold {
                     session_id,
                     notice_ids,
@@ -257,7 +229,7 @@ impl Node {
             regions: Vec::new(),
             overwrites: Vec::new(),
             whole_file: Vec::new(),
-            called: Vec::new(),
+            called: vec![CALLS[path].into()],
             exclusive_files: false,
             revalidated_from: Vec::new(),
         })
@@ -284,7 +256,7 @@ impl Node {
                     .enumerate()
                     .filter(|(bit, _)| deps & (1 << bit) != 0)
                     .map(|(_, file)| file);
-                let changes = called.clone().map(|file| {
+                let changes = called.map(|file| {
                     records::Change {
                         before: Some(format!("fn {}(x: &Item)", CALLS[file])),
                         after: Some(format!("fn {}(x: &Item, sync: bool)", CALLS[file])),
@@ -296,19 +268,6 @@ impl Node {
                     workspace_id: WORKSPACES[HOME[by]].into(),
                     path: FILES[path].into(),
                     changes: changes.collect(),
-                    dependents: called.map(|file| FILES[file].into()).collect(),
-                }
-            }
-            Action::Found { path } => {
-                let Some((notice_workspace_id, notice_id)) = self.newest() else {
-                    return Ok(());
-                };
-                let other = WORKSPACES.into_iter().find(|ws| *ws != notice_workspace_id);
-                Command::ObserveInterfaceDependents {
-                    notice_workspace_id,
-                    notice_id,
-                    workspace_id: other.unwrap().into(),
-                    paths: vec![FILES[path].into()],
                 }
             }
             Action::Read { by, path } => Command::ObserveSource {
@@ -355,7 +314,7 @@ impl Node {
         };
         let untold = self.ledger.iter().find(|c| {
             c.author.as_deref() != Some(me)
-                && c.listed.contains(&at)
+                && c.names.contains(CALLS[path])
                 && !self.told.contains(&(me.to_owned(), c.id.clone()))
         });
         if let Some(change) = untold {
@@ -414,7 +373,7 @@ fn stamps(value: &mut Value, f: &mut impl FnMut(u64) -> u64) {
 }
 
 #[test]
-fn no_write_to_a_dependent_is_admitted_before_its_session_is_told_in_any_reachable_state() {
+fn no_write_to_a_caller_is_admitted_before_its_session_is_told_in_any_reachable_state() {
     let root = Node::start();
     let mut seen = HashSet::from([root.key()]);
     let mut frontier = vec![root];

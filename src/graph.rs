@@ -60,7 +60,6 @@ pub struct Notice {
     /// of one.
     pub pass: i64,
     pub changes: Vec<InterfaceChange>,
-    pub dependents: Vec<String>,
 }
 
 pub(crate) type Failure = Box<dyn std::error::Error + Send + Sync>;

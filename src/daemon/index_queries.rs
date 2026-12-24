@@ -282,122 +282,6 @@ fn inflight_worktrees<'a>(state: &'a State, workspace_id: &str) -> Vec<(&'a Stri
         .collect()
 }
 
-/// After a scan of `workspace_id`: its files that the index finds
-/// mention a name changed by a held notice of another worktree of its
-/// repository are added to that notice's `elsewhere` (issue #194). Only
-/// notices of this generation within the briefing horizon are read, and
-/// the notice's own file is left out, as in its own worktree. The index
-/// lags the scan by a pass, so a file is found at a later scan than the
-/// one that saw it change. Nothing is found while the workspace's index
-/// has no complete scan; a failure is logged and the next scan tries
-/// again.
-pub(super) fn observe_elsewhere(
-    store: &mut Store,
-    graph: Option<&crate::graph::Index>,
-    workspace_id: &str,
-    now: u64,
-) {
-    let state = store.state();
-    let (Some(graph), Some(of), Some(git)) = (
-        graph,
-        Registration::of(state, workspace_id),
-        state.workspace_git().get(workspace_id),
-    ) else {
-        return;
-    };
-    let wanted: Vec<&langspan_core::InterfaceNotice> = state
-        .interface_notices()
-        .iter()
-        .filter(|(other, _)| {
-            *other != workspace_id
-                && state
-                    .workspace_git()
-                    .get(*other)
-                    .is_some_and(|other| other.repository_id == git.repository_id)
-        })
-        .flat_map(|(_, notices)| notices)
-        .filter(|notice| {
-            notice.generation == state.generation()
-                && now.saturating_sub(notice.at_ms) <= langspan_core::BRIEF_HORIZON_MS
-                && notice.elsewhere.len() < langspan_core::NOTICE_DEPENDENTS
-        })
-        .collect();
-    if wanted.is_empty() {
-        return;
-    }
-    let looked_up = graph.with_coverage(&of, |graph| {
-        let mut found = Vec::new();
-        for notice in &wanted {
-            let names: Vec<&str> = notice
-                .changes
-                .iter()
-                .filter(|change| change.change != "added")
-                .map(|change| change.name.as_str())
-                .collect();
-            let paths: Vec<String> = graph
-                .dependents(workspace_id, Some(&notice.path), &names)?
-                .into_iter()
-                .filter(|path| {
-                    !notice
-                        .elsewhere
-                        .iter()
-                        .any(|file| file.workspace_id == workspace_id && file.path == *path)
-                })
-                .collect();
-            if !paths.is_empty() {
-                found.push(Command::ObserveInterfaceDependents {
-                    notice_workspace_id: notice.workspace_id.clone(),
-                    notice_id: notice.notice_id.clone(),
-                    workspace_id: workspace_id.to_owned(),
-                    paths,
-                });
-            }
-        }
-        Ok(found)
-    });
-    let commands = match looked_up {
-        Ok((commands, coverage)) if coverage.scanned => commands,
-        Ok(_) => return,
-        Err(failure) => {
-            elsewhere_failed(
-                &mut std::io::stderr().lock(),
-                "elsewhere_dependents_unavailable",
-                workspace_id,
-                &failure.to_string(),
-            );
-            return;
-        }
-    };
-    for command in commands {
-        let Command::ObserveInterfaceDependents {
-            notice_id, paths, ..
-        } = &command
-        else {
-            continue;
-        };
-        let generation_text = store.state().generation().to_string();
-        let mut parts = vec![notice_id.as_str(), workspace_id, generation_text.as_str()];
-        parts.extend(paths.iter().map(String::as_str));
-        let id = super::coordinator_wire_id("interface-elsewhere", &parts);
-        let failure = match store.execute(&id, &command, &command, now) {
-            Ok(Execution {
-                outcome: Outcome::Error { message, .. },
-                ..
-            }) => Some(message),
-            Ok(_) => None,
-            Err(failure) => Some(failure.to_string()),
-        };
-        if let Some(detail) = failure {
-            elsewhere_failed(
-                &mut std::io::stderr().lock(),
-                "elsewhere_dependents_not_recorded",
-                workspace_id,
-                &detail,
-            );
-        }
-    }
-}
-
 /// Up to `budget` in-flight rows of other worktrees after `after`, in
 /// order, and whether they run to the last row. A worktree without a
 /// complete scan has none.
@@ -492,33 +376,7 @@ fn brief_inflight(
 }
 
 mod brief;
-pub(super) use brief::prepare_brief;
-
-/// The names of the workspace's anchored notes that one of `concerned`
-/// mentions, as the index finds them (roadmap E1). A name match, as
-/// `graph references`. Empty without a scan of the current
-/// registration; at most `MAX_NOTES` names are looked up.
-fn mentioned_anchors(
-    graph: &crate::graph::Index,
-    state: &State,
-    workspace_id: &str,
-    concerned: &std::collections::BTreeSet<String>,
-) -> Result<std::collections::BTreeSet<String>, Box<dyn std::error::Error + Send + Sync>> {
-    let lookups = langspan_core::anchored(state, workspace_id);
-    let Some(of) = Registration::of(state, workspace_id).filter(|_| !lookups.is_empty()) else {
-        return Ok(Default::default());
-    };
-    let (found, _) = graph.with_coverage(&of, |graph| {
-        let mut found = std::collections::BTreeSet::new();
-        for name in lookups.keys() {
-            if !graph.mentioning(workspace_id, name, concerned)?.is_empty() {
-                found.insert(name.clone());
-            }
-        }
-        Ok(found)
-    })?;
-    Ok(found)
-}
+pub(super) use brief::{prepare_admit, prepare_brief};
 
 /// What the index holds of anchored names where `lookups` says to look,
 /// from one snapshot (roadmap E1). Each named file is read in full
@@ -862,27 +720,6 @@ fn check_calls(
         return failure;
     }
     answer(checked.outcome(breaks, coverage, true))
-}
-
-fn elsewhere_failed(out: &mut impl std::io::Write, event: &str, workspace_id: &str, detail: &str) {
-    let _ = crate::text::log_line::write_json_line(
-        out,
-        &serde_json::json!({"level":"warn","event":event,"workspace_id":workspace_id,"detail":detail}),
-    );
-}
-
-#[cfg(test)]
-mod log_line_tests {
-    #[test]
-    fn an_elsewhere_dependents_record_reaches_stderr_in_one_write() {
-        let mut out = crate::text::log_line::recorder::WriteRecorder::default();
-        let detail = "the source index has no scan of the other worktree yet; ".repeat(5);
-        super::elsewhere_failed(&mut out, "elsewhere_dependents_unavailable", "app", &detail);
-        assert_eq!(
-            out.single_line(),
-            serde_json::json!({"level":"warn","event":"elsewhere_dependents_unavailable","workspace_id":"app","detail":detail})
-        );
-    }
 }
 
 #[cfg(test)]

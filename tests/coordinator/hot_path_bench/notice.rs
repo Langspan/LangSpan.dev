@@ -117,12 +117,17 @@ fn measure(langspan: &str, base: &Path, flags: &Flags) -> Result<Value, String> 
             "before_arity": {"min": 1, "max": 1, "receiver": false},
             "after_arity": {"min": 2, "max": 2, "receiver": false},
         }],
-        "dependents": ["src/main.rs"],
     });
+    let edited = json!({
+        "op": "observe", "session_id": "changer", "operation_id": "e", "source": "bench",
+        "tool": "Edit", "paths": ["src/api.rs"], "result": "succeeded", "lease_id": null,
+    });
+    outcome(&call(&socket, "edited", &edited)?, "edit")?;
     let samples = flags.number("samples", 1000);
     for i in 0..samples {
         let admit = json!({
             "op": "admit_tool", "session_id": "dependent", "paths": ["src/main.rs"],
+            "called": ["resize"],
             "ttl_ms": 30000,
             "operation": {"operation_id": format!("w{i}"), "source": "bench", "tool": "Write",
                           "input_digest": format!("{i:064x}")},
