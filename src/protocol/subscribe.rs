@@ -24,23 +24,16 @@ pub(crate) struct SubscribeRequest {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum SubscribeCommand {
     /// Keep the connection open and push each committed event that touches
-    /// `keys`, or a file that depends on them up to `dependents` edges
-    /// through the source index. The first subscription of a connection
+    /// `keys`. The first subscription of a connection
     /// may name `after_seq`, the last event the client has; without it the
     /// stream starts at the newest event.
     Subscribe {
         workspace_id: String,
         session_id: String,
         keys: Vec<KeyPattern>,
-        #[serde(default, skip_serializing_if = "is_zero")]
-        dependents: u8,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after_seq: Option<u64>,
     },
-}
-
-fn is_zero(depth: &u8) -> bool {
-    *depth == 0
 }
 
 /// What the coordinator writes on a connection that subscribed.
@@ -48,16 +41,11 @@ fn is_zero(depth: &u8) -> bool {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Frame {
     /// The subscription `request_id` is open. Events after `after_seq`
-    /// follow. `dependents` are the files watched for it through the source
-    /// index, `truncated` when a bound cut them.
+    /// follow.
     Subscribed {
         version: u16,
         request_id: String,
         after_seq: u64,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        dependents: Vec<String>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        truncated: bool,
     },
     /// A committed event, in log order, for the subscriptions it touches,
     /// with its digest in the event log's chain; to a stream granted
@@ -98,12 +86,8 @@ mod tests {
     fn a_subscribe_request_reads_with_its_defaults_and_refuses_an_unknown_field() {
         let text = r#"{"version":10,"request_id":"s-1","command":{"op":"subscribe","workspace_id":"app","session_id":"bob","keys":[{"key":{"type":"file","path":"src/a.rs"},"below":true}]},"capabilities":["subscriptions"]}"#;
         let request: SubscribeRequest = serde_json::from_str(text).unwrap();
-        let SubscribeCommand::Subscribe {
-            dependents,
-            after_seq,
-            ..
-        } = &request.command;
-        assert_eq!((*dependents, *after_seq), (0, None));
+        let SubscribeCommand::Subscribe { after_seq, .. } = &request.command;
+        assert_eq!(*after_seq, None);
         assert_eq!(serde_json::to_string(&request).unwrap(), text);
         let unknown = text.replace(r#""below":true"#, r#""below":true,"x":1"#);
         assert!(serde_json::from_str::<SubscribeRequest>(&unknown).is_err());

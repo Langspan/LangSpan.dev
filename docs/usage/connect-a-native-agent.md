@@ -439,7 +439,7 @@ Each fits in 4 KiB.
 | `langspan-land` | Check, land, read the queue when the push turn is busy, cancel a waiting landing. |
 | `langspan-recover` | After a coordinator restart: reattach the session, refresh the intent, read what peers did. |
 | `langspan-shared-commit` | When a commit is held, commit only your own lines. |
-| `langspan-start` | Start a swarm: check what is missing, ask once, do it, watch. |
+| `langspan-start` | Start a team: split the goal, start the agents, pass on what they report. |
 
 For Codex, Grok Build and Antigravity, `langspan-start` alone goes to
 `~/.agents/skills`, which all three read.

@@ -88,7 +88,7 @@ it, for the reason its definition gives.
 | PAR-001 | [Useful parallelism](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review |
 | PAR-002 | [Critical path](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review |
 | PAR-003 | [Role separation](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review |
-| PAR-004 | [Externalized shared state](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/swarm/swarm_control.rs` |
+| PAR-004 | [Externalized shared state](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `crates/langspan-core/tests/core.rs` |
 | PAR-005 | [Contention-aware coordination](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/land/landing.rs` |
 | PAR-006 | [Isolation and integration](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/land/landing.rs` |
 | PAR-007 | [Partitioned diagnosis](../engineering-standard.md#multi-agent-execution) | defect-diagnosis, multi-agent-scaling | review |
@@ -109,7 +109,7 @@ it, for the reason its definition gives.
 | ORG-006 | [Code over comments](../engineering-standard.md#organic-engineering) | engineering-review, regression-elimination, software-architecture | test: `tests/ratchets.rs` |
 | ORG-007 | [Actionable diagnostics](../engineering-standard.md#organic-engineering) | engineering-review, regression-elimination | review |
 | ORG-008 | [Review by evidence](../engineering-standard.md#organic-engineering) | engineering-review | review |
-| ORG-009 | [Runtime verification](../engineering-standard.md#organic-engineering) | engineering-review | test: `tests/swarm/tmux.rs` |
+| ORG-009 | [Runtime verification](../engineering-standard.md#organic-engineering) | engineering-review | test: `tests/critical_flows/session.rs` |
 | ORG-010 | [Feature map](../engineering-standard.md#organic-engineering) | usability-research | test: `tests/tool_count_in_docs.rs` |
 | ORG-011 | [Executable knowledge](../engineering-standard.md#organic-engineering) | test-integrity | test: `tests/engineering_knowledge.rs` |
 | ORG-012 | [Formal models for key flows](../engineering-standard.md#organic-engineering) | invariants-and-concurrency | review |

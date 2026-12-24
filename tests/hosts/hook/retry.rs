@@ -89,15 +89,10 @@ fn with_full_reader(f: &Fixture, test: impl FnOnce(&mut (dyn FnMut() + Send))) {
     let fill = |index| {
         f.call(
             &format!("fill-{index}"),
-            Command::GraphSymbol {
-                workspace_id: "demo".into(),
-                name: "a".into(),
-                limit: 1,
-                detail: true,
-                blind_in_scope: false,
-                rank: false,
-                session_id: None,
-                renamed: false,
+            Command::CheckCalls {
+                session_id: ALICE.into(),
+                calls: Vec::new(),
+                renamed: vec!["a".into()],
             },
         )
     };

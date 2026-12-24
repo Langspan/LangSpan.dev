@@ -90,13 +90,6 @@ fn help() -> String {
 }
 
 #[test]
-fn help_names_the_swarm_controls() {
-    let text = help();
-    assert!(text.contains("swarm view [SWARM] [--follow | --wait | --member NAME]"));
-    assert!(text.contains("swarm end [SWARM] [--yes]"));
-}
-
-#[test]
 fn help_reads_the_same_however_asked_and_names_every_command() {
     let text = help();
     assert!(
@@ -170,7 +163,6 @@ fn help_on_one_command_prints_only_that_command() {
     ] {
         assert_eq!(shown(line), land, "{line}");
     }
-    assert_eq!(usages(&shown("help swarm stop")), ["swarm stop"]);
     assert_eq!(
         usages(&shown("hooks install codex --help")),
         ["hooks install"]
@@ -193,25 +185,6 @@ fn help_on_one_command_prints_only_that_command() {
 const USAGE_ERRORS: &[&[&str]] = &[
     &["frobnicate"],
     &["help", "frobnicate"],
-    &["swarm", "start"],
-    &["swarm", "start", "--headless"],
-    &[
-        "swarm",
-        "start",
-        "--headless",
-        "--lead",
-        "s1",
-        "--with",
-        "codex",
-    ],
-    &["swarm", "join"],
-    &["swarm", "join", "--session", "s1"],
-    &["swarm", "add"],
-    &["swarm", "add", "--session", "s1"],
-    &["swarm", "add", "--session", "s1", "--host", "claude-code"],
-    &["swarm", "attach", "--json"],
-    &["swarm", "attach", "s1", "s2"],
-    &["swarm", "view", "--json"],
     &["task", "add", "title", "--session", "s1"],
     &["task", "list"],
     &["task", "block", "t1", "--session", "s1"],
@@ -257,8 +230,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["events", "--after", "start"],
     &["events", "--limit", "all"],
     &["changes", "w", "--after", "start"],
-    &["graph", "history", "w", "name", "--before", "then"],
-    &["graph", "impact", "w", "a.rs", "--depth", "99999999999"],
     &["graph", "export", "w"],
     &["graph", "import", "w"],
     &["remote", "enable", "w", "--name", "n", "--request-id", "r1"],
@@ -390,15 +361,6 @@ fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
 
 /// One command form for each driver `main` and `run` dispatch to.
 const FAMILIES: &[&str] = &[
-    "swarm start --lead claude-code",
-    "swarm start --headless --lead s1",
-    "swarm join --session s1 --request-id r1",
-    "swarm end --session s1 --summary text --request-id r1",
-    "swarm add --session s1 --host claude-code --request-id r1",
-    "swarm attach",
-    "swarm stop",
-    "swarm stop s1",
-    "swarm view",
     "task add title --session s1 --request-id r1",
     "task list --session s1",
     "setup",

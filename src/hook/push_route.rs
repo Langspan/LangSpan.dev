@@ -185,7 +185,7 @@ fn judge(state_dir: &Path, root: &Path, (remote, url): (&str, &str), refs: &str)
     Some(match judged {
         Ok(None) => return None,
         Ok(Some(Hit::Default(hit))) => {
-            let named = crate::hook_workspace::resolve_swarm_workspace_at(state_dir, root);
+            let named = crate::hook_workspace::resolve_folder_workspace(state_dir, root);
             let workspace = named.map_or_else(|_| "WORKSPACE".into(), |named| named.workspace_id);
             denied((state_dir, &workspace, root), &hit, until)
         }

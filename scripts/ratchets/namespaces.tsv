@@ -35,7 +35,6 @@ role	ipc::client	module
 namespace	store	infrastructure
 namespace	graph	infrastructure
 namespace	shell	infrastructure
-namespace	tmux	infrastructure
 namespace	install	infrastructure
 role	install::guidance	module
 role	install::setup_connection	module
@@ -55,7 +54,6 @@ allow	shell	fs
 allow	shell	git
 allow	shell	process
 allow	shell	ipc::client
-allow	tmux	process
 allow	store	git::observer
 allow	graph	git
 allow	graph	git::observer
@@ -95,7 +93,6 @@ role	hook::codex	adapter
 role	hook::antigravity	adapter
 role	hook::spool	module
 role	hook::wait	module
-namespace	swarm	application
 allow	ownership	ownership::journal
 allow	ownership	ownership::lines
 allow	ownership	ownership::formatter
@@ -112,7 +109,6 @@ allow	checks::landing	checks::definitions
 allow	checks::landing	checks::integrate
 allow	checks::landing	ownership
 allow	checks::landing	checks::rewrite
-allow	swarm	hook_workspace
 allow	hook	hook_workspace
 allow	hook	ownership
 allow	hook	briefing

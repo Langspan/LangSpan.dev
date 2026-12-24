@@ -1404,7 +1404,7 @@ fn the_start_skill_calls_the_program_that_wrote_it_whatever_is_first_on_path() {
     for folder in [".claude", ".agents"] {
         let file = home.home().join(folder);
         let text = fs::read_to_string(file.join("skills/langspan-start/SKILL.md")).unwrap();
-        let check = format!("`'{}' swarm check --lead", program().display());
+        let check = format!("`'{}' status`", program().display());
         assert!(text.contains(&check), "{text}");
         assert!(!text.contains("`langspan "), "{text}");
     }

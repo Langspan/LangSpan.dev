@@ -288,7 +288,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(10);
         for _ in 0..2 {
             index
-                .update(workspace_id, root, 0, &scan, 1_000, deadline)
+                .update(workspace_id, root, 0, &scan, deadline)
                 .unwrap();
         }
     }

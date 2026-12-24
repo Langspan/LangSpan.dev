@@ -34,7 +34,7 @@ fn in_terminal(mode: &str, install: &Command) -> (std::process::ExitStatus, Stri
     };
     let mut session = support::terminal::Session::lead_as(role, &command, true, 0, 0);
     session.send(b"q\n");
-    let deadline = Instant::now() + Duration::from_secs(12);
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         assert!(

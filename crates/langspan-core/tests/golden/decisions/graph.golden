@@ -276,52 +276,7 @@
     "message": "Session is not registered; attach it to a workspace first"
   }
 }
-## graph-symbol
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
 ## graph-references
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
-## graph-impact
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
-## graph-blind-spots
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
-## graph-path
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
-## graph-map
 {
   "events": [],
   "outcome": {
@@ -339,34 +294,7 @@
     "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
   }
 }
-## graph-inflight
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
-## plan-work-empty
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
 ## check-calls
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
-## plan-work
 {
   "events": [],
   "outcome": {

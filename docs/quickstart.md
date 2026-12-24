@@ -1,16 +1,13 @@
 # Quickstart
 
 **For:** a developer who has Claude Code, Codex, Grok Build or the Antigravity CLI and
-wants to see LangSpan coordinate several agents on one task, in a swarm or in
+wants to see LangSpan coordinate several agents on one task, in a team or in
 [two sessions you open yourself](#two-sessions-you-open-yourself).
-**Covers:** installing LangSpan, connecting your agent, starting a swarm,
+**Covers:** installing LangSpan, connecting your agent, starting a team,
 seeing a refused edit and landing the result. It is the long version of the
 README's quickstart.
-**Before you start:** you need macOS or Linux, Git, `tmux` 3.2 or later, and
-one agent host that you have started once and signed in to. Work from a Git
-checkout. Without `tmux`, follow
-[two sessions you open yourself](#two-sessions-you-open-yourself) instead of
-step 3.
+**Before you start:** you need macOS or Linux, Git, and one agent host
+that you have started once and signed in to. Work from a Git checkout.
 
 ## 1. Install
 
@@ -61,30 +58,20 @@ On a new install, `doctor` reports that no workspace is registered yet; your
 first agent session registers one. [Troubleshooting](troubleshooting.md)
 explains each problem.
 
-## 3. Start a swarm
+## 3. Start a team
 
-A swarm is a group of agents working on one task in `tmux` panes. The lead
-plans the work and hands parts to the other members.
-
-1. In your checkout, run
-   `langspan swarm start --lead claude-code --with codex --goal "Fix the failing parser test and run the parser suite"`.
-2. Answer each agent in its own pane.
-
-The top pane shows who works and who is waiting for you. Closing the outer
-terminal leaves the swarm running; `langspan swarm attach` returns to it, at
-the agent that is waiting for you. `langspan swarm view` prints the same
-from any terminal.
-[Start a swarm](usage/start-a-swarm.md) covers layouts, each host's limits
-as a lead, and recovery.
+In your checkout, tell your coding tool: "Start a team on this: Fix the failing
+parser test and run the parser suite." Your conversation leads: it splits the
+work and starts the other agents. You stay where you are, and it passes on who
+is done, stuck or refused. `langspan status` lists the agents.
+[Start a team](usage/start-a-team.md) says how it works in each tool.
 
 ## 4. See a refused edit
 
 When one agent edits a function, LangSpan holds it until that edit ends. If
 another agent tries to change the same function meanwhile, its hook refuses
 the edit and tells it which session holds the function. The agent can choose
-other work or retry after it rereads the file. A lead's own edits to files
-the repository keeps are refused too, with the name of a member to hand them
-to.
+other work or retry after it rereads the file.
 
 `langspan` names the newest refusals. To see a refusal without waiting for one, run the [demo](#optional-example-without-an-agent).
 
@@ -100,13 +87,13 @@ landing prints a line that starts with `LANDED`.
 
 ## Check that it worked
 
-1. Run `langspan status`. It lists the workspace and the swarm's sessions.
+1. Run `langspan status`. It lists the workspace and the team's sessions.
 2. Run `git log --stat`. Each agent's commit holds only its own lines.
-3. Run `langspan` to see how many agents are working and which one needs you.
+3. Run `langspan` to see who is working and what was refused.
 
 ## Two sessions you open yourself
 
-Without `tmux`, open two agent sessions yourself in one checkout of a Git
+Open two agent sessions yourself in one checkout of a Git
 repository.
 
 1. Ask the first session to change a function, and leave its edit waiting at
@@ -155,7 +142,7 @@ draws the exchange.
 - Connect your host in detail: [Claude Code](hosts/claude-code.md),
   [Codex](hosts/codex.md), [Grok Build](hosts/grok-build.md) or
   [Antigravity](hosts/antigravity.md).
-- [Common tasks](common-tasks.md): swarms, commit, land, message and look up
+- [Common tasks](common-tasks.md): a team, commit, land, message and look up
   names.
 - [How LangSpan works](concepts/how-langspan-works.md): the parts and one hook
   call.

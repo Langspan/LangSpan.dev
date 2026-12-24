@@ -372,7 +372,7 @@ fn with_yes_it_says_what_it_will_do_and_sets_up_without_a_question() {
             "setup is quiet: {stdout}"
         );
         let last = stdout.lines().last().unwrap_or_default();
-        assert!(last.contains("start a swarm on "), "{stdout}");
+        assert!(last.contains("start a team on "), "{stdout}");
         assert!(!stdout.contains("export PATH"), "{stdout}");
     }
 }
@@ -386,7 +386,7 @@ fn with_yes_a_setup_that_fails_is_said_and_fails_the_install() {
         assert_eq!(output.status.code(), Some(1), "{stderr}");
         assert!(stderr.contains(why), "{status}: {stderr}");
         assert!(stderr.contains("installed, but not set up"), "{stderr}");
-        assert!(!String::from_utf8_lossy(&output.stdout).contains("start a swarm"));
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("start a team"));
     }
 }
 

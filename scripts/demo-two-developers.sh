@@ -131,7 +131,7 @@ expect "after reading again it is admitted" admitted "${r%%$'\t'*}"
 hook alice claude-code "$(claude_event alice claude-1 PostToolUse Write c4 src/upload.rs)" >/dev/null
 
 step "5. A shared interface changes; the session whose file calls it is told"
-until_seen "the source index covers the checkout" 'function upload' cli alice graph symbol app upload
+until_seen "the source index covers the checkout" 'function upload' cli alice graph references app upload
 claude_edit alice claude-1 c5 src/main.rs 'mod upload;
 fn main() {
     upload::upload("b.txt");

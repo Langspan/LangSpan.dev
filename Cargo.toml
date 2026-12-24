@@ -37,7 +37,6 @@ rustix = { version = "=1.1.6", features = ["fs", "process", "net", "event", "tim
 signal-hook = "=0.3.18"
 
 [dev-dependencies]
-release-smoke = { path = "tools/release-smoke" }
 rmcp = { version = "=3.11.0", default-features = false, features = ["client", "transport-child-process"] }
 rusqlite = { version = "=0.43.0", features = ["trace"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }

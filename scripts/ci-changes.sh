@@ -41,7 +41,7 @@ except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
     sys.exit(0)
 one_way = [
     *paths, ".github", ".langspan", "SECURITY.md", "src/security",
-    "crates/langspan-core/src/authority.rs", "src/swarm/codex_sandbox.rs",
+    "crates/langspan-core/src/authority.rs",
     "src/install/settings.rs", "src/fs/settings_file.rs",
 ]
 diff = subprocess.run(["git", "--literal-pathspecs", "diff", "--quiet", "--no-renames",
