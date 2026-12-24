@@ -136,9 +136,10 @@ LangSpan hook installed in the checkout names another one, that one.
 
 A file that one of the session's subagents changed is left out whole while
 that subagent runs, and the result names the subagent (`partial`, exit 3).
-Commit it with the subagent's own session ID. To take the file anyway, name
+Wait until the subagent ends, then commit again. To take the file anyway, name
 it: `langspan commit --mine -m "..." PATH`. The result then says whose lines
-went along. A plain `git commit` that would take the file is held once.
+went along. A plain `git commit` is held once if it would take uncommitted
+lines of a subagent known to run, and again only after the subagent writes.
 
 | Subagent of | Once it has ended |
 | --- | --- |

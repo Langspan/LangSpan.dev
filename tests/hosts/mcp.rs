@@ -177,7 +177,11 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
     for (name, words) in [
         (
             "langspan_commit_mine",
-            &["`running`", "wait until it ends", "langspan_adopt"][..],
+            &[
+                "`running`",
+                "wait until it ends and call again, or name it in `paths` to take it anyway",
+                "langspan_adopt",
+            ][..],
         ),
         ("langspan_my_changes", &["subagent that may still run"][..]),
     ] {

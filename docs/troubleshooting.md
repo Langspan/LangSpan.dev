@@ -69,8 +69,9 @@ ok warning: calls LangSpan could not read were not checked, 2 in the last day (e
 
 **Cause:** the agent's program sent LangSpan a change it could not read,
 because the tool or the fields of its input are new. The change went through
-without a check. The agent was told once in its session; Antigravity takes no
-text there, so only this line shows it. A tool the hooks are not installed for
+without a check. The agent was told each time, or once a session for a tool
+LangSpan does not know; Antigravity takes no text there, so only this line
+shows it. A tool the hooks are not installed for
 never reaches LangSpan and is not counted.
 
 **Fix:** update LangSpan. If the line stays, report the tool's name.

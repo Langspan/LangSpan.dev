@@ -370,8 +370,9 @@ impl Session<'_> {
         run: &mut crate::shell::Record,
         (background, ran): (bool, bool),
     ) -> Result<(Vec<String>, usize), crate::Error> {
-        run.background |= background;
+        run.background = ran && (run.background || background);
         if !ran {
+            run.named.clear();
             return Ok((Vec::new(), 0));
         }
         let before = run.before.as_ref().map_err(Clone::clone)?;

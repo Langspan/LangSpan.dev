@@ -326,7 +326,8 @@ fn tool_call(
         (Some("AskUserQuestion"), _) => return Err(unsupported("a question changes no file")),
         (Some(tool), phase) if SUPPORTED_TOOLS.contains(&tool) => (tool, phase),
         _ => {
-            return Err(Reply::not_read(
+            return Err(Reply::none(
+                "unknown_tool",
                 "supported tools are Edit, Write, MultiEdit, NotebookEdit, Read, Grep and Bash",
             ));
         }

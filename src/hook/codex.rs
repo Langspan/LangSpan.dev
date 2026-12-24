@@ -71,7 +71,8 @@ fn parse_event(
         Some(hook::SHELL_TOOL) => true,
         Some("apply_patch") => false,
         _ => {
-            return Err(Reply::not_read(
+            return Err(Reply::none(
+                "unknown_tool",
                 "Codex adapter supports only native apply_patch and Bash calls",
             ));
         }
@@ -462,8 +463,8 @@ mod tests {
             assert_eq!(reply.coverage, "unsupported", "{}", reply.detail);
             assert!(reply.stdout.is_empty());
         }
-        for event in [shell, unknown_input] {
-            assert_eq!(f.run_json(&event).coverage, "not_read");
+        for (event, coverage) in [(shell, "unknown_tool"), (unknown_input, "not_read")] {
+            assert_eq!(f.run_json(&event).coverage, coverage);
         }
     }
 

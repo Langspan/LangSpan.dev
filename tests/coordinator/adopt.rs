@@ -820,7 +820,9 @@ fn a_parents_commit_leaves_out_the_files_a_running_subagent_changed_unless_named
     let left = "Nothing was committed: the files below are left out.\n";
     assert!(none.starts_with(left), "{none}");
     for file in ["b.txt", "shared.txt"] {
-        let left = format!("{file} is left out: {worker}, a subagent that may still run");
+        let left = format!(
+            "{file} is left out: {worker}, a subagent that may still run, changed it too. Wait until it ends and commit again, or name the file to take it anyway."
+        );
         assert!(text.contains(&left), "{text}");
     }
 
@@ -855,6 +857,81 @@ fn a_parents_plain_commit_of_a_running_subagents_file_is_held_once() {
         "stop_hook_active": false, "transcript_path": "/dev/null",
     }));
     assert_ne!(commit("ended").coverage, "denied_commit");
+}
+
+#[test]
+fn a_parents_plain_commit_is_not_held_for_a_subagent_nobody_knows_to_be_live() {
+    for forgotten in [false, true] {
+        let mut f = Fixture::new();
+        f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+        let sub = Some("worker-1");
+        f.edit_as(ALICE, sub, "sub-1", "b.txt", "beta", "beta, done");
+        f.daemon = None;
+        if forgotten {
+            for file in fs::read_dir(f.state()).unwrap().flatten() {
+                if file.file_name().to_string_lossy().contains(".sqlite3") {
+                    fs::remove_file(file.path()).unwrap();
+                }
+            }
+            f.restart_daemon();
+        }
+        let commit = f.bash(ALICE, "PreToolUse", "all", "git commit -am work");
+        assert_ne!(commit.coverage, "denied_commit", "{forgotten}: {commit:?}");
+    }
+}
+
+#[test]
+fn a_parents_plain_commit_is_held_for_a_subagents_uncommitted_lines_alone() {
+    let f = Fixture::new();
+    let sub = Some("worker-1");
+    let commit = |call: &str| {
+        let command = format!("git commit -am {call}");
+        f.bash(ALICE, "PreToolUse", call, &command)
+    };
+    let line = |by: &str| format!("line 18{by}\n");
+    f.edit_as(
+        ALICE,
+        sub,
+        "sub-1",
+        "shared.txt",
+        &line(""),
+        &line(", done"),
+    );
+    git(&f.work(), &["commit", "-qam", "the subagent's"]);
+    f.edit(ALICE, "alice-1", "shared.txt", "line 2\n", "line 2, mine\n");
+    let run = commit("committed");
+    assert_ne!(run.coverage, "denied_commit", "{run:?}");
+
+    f.hook(json!({
+        "session_id": ALICE, "agent_id": sub, "agent_type": "general-purpose",
+        "cwd": f.work(), "hook_event_name": "PostToolUse", "tool_name": "Read",
+        "tool_use_id": "sub-read", "tool_input": {"file_path": f.work().join("shared.txt")},
+    }));
+    f.edit_as(
+        ALICE,
+        sub,
+        "sub-2",
+        "shared.txt",
+        &line(", done"),
+        &line(", half"),
+    );
+    let run = commit("half");
+    assert_eq!(run.coverage, "denied_commit", "{run:?}");
+    let named = format!("session {}.worker-1: \"shared.txt\" (line 18)", id(ALICE));
+    let reason = run.reason.unwrap();
+    assert!(reason.contains(&named), "{reason}");
+    let run = commit("reworded");
+    assert_ne!(run.coverage, "denied_commit", "{run:?}");
+    f.edit_as(
+        ALICE,
+        sub,
+        "sub-3",
+        "shared.txt",
+        &line(", half"),
+        &line(", more"),
+    );
+    let run = commit("changed");
+    assert_eq!(run.coverage, "denied_commit", "{run:?}");
 }
 
 #[test]

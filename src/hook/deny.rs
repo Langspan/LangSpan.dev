@@ -96,7 +96,7 @@ fn deny_stale_whole(
         match start.map_or(&file.changed_by, |(_, peer)| peer) {
             Some(session) => changed.push_str(&format!(
                 " (last reported edit by session {})",
-                clean(session, 64)
+                clean(session, 128)
             )),
             None if since_start => {
                 changed.push_str(
@@ -172,7 +172,7 @@ pub(super) fn written_text(unread: &[langspan_core::WrittenLines], limit: usize)
     let mut written = String::new();
     for (shown, entry) in unread.iter().enumerate() {
         let lines = if entry.lines.is_empty() {
-            "lines that could not be placed in its current version".to_owned()
+            "lines that could not be placed".to_owned()
         } else {
             let ranges: Vec<String> = entry
                 .lines
@@ -192,7 +192,7 @@ pub(super) fn written_text(unread: &[langspan_core::WrittenLines], limit: usize)
         let one = format!(
             "{:?}: {lines}, written by session {} {}; ",
             clean(&entry.path, SUMMARY_LIMIT),
-            clean(&entry.session_id, 64),
+            clean(&entry.session_id, 128),
             age(entry.age_ms),
         );
         if shown > 0 && written.len() + one.len() > room {
@@ -395,8 +395,9 @@ mod tests {
             affected: vec![path.clone()],
             age_ms: 1,
         };
+        let renamed = super::super::rename_hold::renamed("parse_config", Some("load_config"));
         let caller = langspan_core::PeerCallers {
-            name: "total".into(),
+            name: "parse_config".into(),
             worktree: path.clone(),
             sessions: vec![session.clone()],
             paths: vec![path.clone()],
@@ -444,7 +445,7 @@ mod tests {
             (deny_unread(&[written]), "Read the file, then make the edit"),
             (deny_interface(&[changed]), "Check the write against"),
             (
-                super::super::rename_hold::hold(&[], &[caller]),
+                super::super::rename_hold::hold(&[&renamed], &[caller]),
                 "Keep the old name for its callers",
             ),
             (
@@ -466,12 +467,22 @@ mod tests {
     fn a_refusal_cut_at_256_characters_shows_the_step_the_file_and_the_session() {
         let long = "deeply_nested_folder/".repeat(12);
         let uuid = "00000000-0000-4000-8000-00000000000a";
-        for (path, session) in [
-            ("src/cart.rs", uuid.to_owned()),
-            (&*long, "long-session-name-".repeat(6)),
-            (&*"\u{1f980}é".repeat(200), "\u{1f980}".repeat(80)),
+        for (path, host, session) in [
+            ("src/cart.rs", "claude-code", uuid.to_owned()),
+            (
+                "src/cart.rs",
+                "claude-code",
+                format!("{uuid}.a8830b110c1d1bfdf"),
+            ),
+            ("src/cart.rs", "codex", format!("{uuid}.{uuid}")),
+            (&*long, "claude-code", "long-session-name-".repeat(6)),
+            (
+                &*"\u{1f980}é".repeat(200),
+                "claude-code",
+                "\u{1f980}".repeat(80),
+            ),
         ] {
-            let replies = refusals(path.into(), format!("claude-code.{session}"));
+            let replies = refusals(path.into(), format!("{host}.{session}"));
             let coverages = replies.each_ref().map(|(reply, _)| reply.coverage);
             let edits = ["denied", "denied", "denied_stale", "denied_stale"];
             assert_eq!(coverages[..4], edits);

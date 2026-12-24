@@ -79,7 +79,8 @@ it holds `FileContent`. A result over 128 KiB comes as the text the model
 reads: an edit then counts when that text says the file was updated, created or
 written. `PermissionDenied` ends the call it names, so an edit that Grok's own
 permissions deny holds nothing. A denied command never ran, so its call is
-closed without a comparison: a change made meanwhile is not the agent's.
+closed without a comparison: a change made meanwhile is not the agent's, and
+the call contests no other session's change.
 
 A command that started with `block_until_ms: 0`, or that Grok reports with
 `isBackgrounded`, may still run after its call returned. LangSpan treats it as

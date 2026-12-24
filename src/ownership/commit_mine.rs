@@ -195,7 +195,7 @@ impl MineReport {
             let whose = Vec::from_iter(sessions.iter().map(String::as_str)).join(", ");
             out.push(match self.paths.contains(path) {
                 true => format!("{path} was taken because you named it, with the lines of {whose}, a subagent that may still run."),
-                false => format!("{path} is left out: {whose}, a subagent that may still run, changed it too. Commit it with that session ID, or name the file to take it anyway."),
+                false => format!("{path} is left out: {whose}, a subagent that may still run, changed it too. Wait until it ends and commit again, or name the file to take it anyway."),
             });
         }
         if !self.left.is_empty() || !self.refused.is_empty() {
@@ -1139,14 +1139,17 @@ pub(super) fn changed_files(
     Ok(files)
 }
 
-pub(super) fn running_below(
+pub(super) fn is_below(me: &str, session: &str) -> bool {
+    session != me && is_own(me, session) && derived_from(session) != Some(me)
+}
+
+fn running_below(
     (state_dir, root): (&Path, &Path),
     me: &str,
     entries: &[Entry],
     deadline: Instant,
 ) -> BTreeMap<String, BTreeSet<String>> {
-    let below = |s: &str| s != me && is_own(me, s) && derived_from(s) != Some(me);
-    let theirs = || entries.iter().filter(|e| below(&e.session_id));
+    let theirs = || entries.iter().filter(|e| is_below(me, &e.session_id));
     let asked = theirs().map(|entry| entry.session_id.as_str());
     let live = theirs()
         .next()

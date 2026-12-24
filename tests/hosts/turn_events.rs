@@ -511,10 +511,10 @@ fn a_grok_edit_or_read_counts_only_when_its_result_says_it_worked() {
 }
 
 #[test]
-fn a_grok_edit_whose_result_has_an_unknown_form_is_told_once_and_holds_nothing() {
+fn a_grok_edit_whose_result_has_an_unknown_form_is_told_each_time_and_holds_nothing() {
     let f = World::in_a_plain_directory();
-    for (result, told) in [(Value::Null, 1), (json!({"EditsMade": {}}), 0)] {
-        let call = json!(format!("call-{told}"));
+    for result in [Value::Null, json!({"EditsMade": {}})] {
+        let call = json!(f.call_id());
         let [mut edit, mut done] = [9, 10].map(|number| f.grok_captured(number));
         (edit["tool_use_id"], done["tool_use_id"]) = (call.clone(), call);
         assert_eq!(f.grok(&edit).coverage, "admitted");
@@ -522,7 +522,7 @@ fn a_grok_edit_whose_result_has_an_unknown_form_is_told_once_and_holds_nothing()
         let done = f.grok(&done);
         assert_eq!(done.coverage, "not_read", "{done:?}");
         let says = "LangSpan could not read this search_replace call";
-        assert_eq!(done.stdout.matches(says).count(), told, "{done:?}");
+        assert_eq!(done.stdout.matches(says).count(), 1, "{done:?}");
     }
     let peer = f.claude_tool(BOB, None, "PreToolUse", "call-b", "cart.py");
     assert_eq!(peer.coverage, "admitted", "{peer:?}");
@@ -535,7 +535,8 @@ fn a_grok_read_by_hash_lines_is_not_called_a_change() {
         let mut read = f.grok_captured(8);
         read["tool_name"] = json!(tool);
         let read = f.grok(&read);
-        assert_ne!(read.coverage, "not_read", "{tool}: {read:?}");
+        let unread = ["not_read", "unknown_tool"].contains(&read.coverage.as_str());
+        assert!(!unread, "{tool}: {read:?}");
         assert_eq!(read.stdout, "", "{tool}: {read:?}");
     }
 }
@@ -1154,6 +1155,30 @@ fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
 }
 
 #[test]
+fn a_call_of_a_tool_that_changes_files_is_told_each_time_it_cannot_be_read() {
+    let f = World::in_a_plain_directory();
+    let (state, work) = (f.state_dir(), f.work());
+    let claude = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"];
+    let grok = ["search_replace", "write", "run_terminal_command"];
+    for (vendor, extra, tools) in [
+        ("claude-code", &[][..], &claude[..]),
+        ("claude-code", &["--caller", "grok"], &grok),
+        ("codex", &[], &["apply_patch", "Bash"]),
+    ] {
+        for (tool, time) in tools.iter().flat_map(|tool| [(tool, 1), (tool, 2)]) {
+            let event = json!({"session_id": "s1", "hook_event_name": "PreToolUse", "cwd": work,
+                "tool_name": tool, "tool_use_id": f.call_id(), "tool_input": {}});
+            let run = support::hook_run(&state, vendor, "work", &work, extra, &event);
+            let says = format!("LangSpan could not read this {tool} call");
+            assert!(
+                run.stdout.contains(&says),
+                "{vendor} {tool} {time}: {run:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_tool_langspan_does_not_know_is_told_once_a_session_and_counted() {
     let f = World::in_a_plain_directory();
     let (state, work) = (f.state_dir(), f.work());
@@ -1162,7 +1187,7 @@ fn a_tool_langspan_does_not_know_is_told_once_a_session_and_counted() {
         let event = json!({"session_id": session, "hook_event_name": "PreToolUse", "cwd": work,
             "tool_name": "rewrite_all", "tool_use_id": f.call_id(), "tool_input": {}});
         let run = support::hook_run(&state, vendor, "work", &work, extra, &event);
-        assert_eq!(run.coverage, "not_read", "{run:?}");
+        assert_eq!(run.coverage, "unknown_tool", "{run:?}");
         assert_eq!(run.decision(), None, "{run:?}");
         run.stdout.matches(says).count()
     };

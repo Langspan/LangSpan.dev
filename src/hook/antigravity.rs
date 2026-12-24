@@ -369,7 +369,8 @@ fn tool_call(
     let tool = call.name.as_deref().unwrap_or_default();
     let reads = READ_TOOLS.contains(&tool);
     if !(EDIT_TOOLS.contains(&tool) || tool == SHELL_TOOL || reads) {
-        return Err(Reply::not_read(
+        return Err(Reply::none(
+            "unknown_tool",
             "supported Antigravity tools are edit_file, write_file, write_to_file, replace_file_content, multi_replace_file_content, run_command, read_file and view_file",
         ));
     }
@@ -795,7 +796,10 @@ mod tests {
         }
         let unknown = serde_json::to_vec(&other_tool).unwrap();
         let reply = run(unknown.as_slice(), &s.config(), "PreToolUse");
-        assert_eq!((reply.coverage, reply.stdout.as_str()), ("not_read", ALLOW));
+        assert_eq!(
+            (reply.coverage, reply.stdout.as_str()),
+            ("unknown_tool", ALLOW)
+        );
         let malformed = run(&b"{broken"[..], &s.config(), "PreToolUse");
         assert_eq!(
             (malformed.coverage, malformed.stdout.as_str()),

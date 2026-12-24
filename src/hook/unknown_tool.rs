@@ -3,9 +3,11 @@ use std::{collections::BTreeSet, fs, io, path::Path};
 
 pub fn told(mut reply: Reply, event: &io::Result<Vec<u8>>, config: &Config) -> Reply {
     let bytes = event.as_deref().unwrap_or_default();
-    if reply.coverage != "not_read" {
-        return reply;
-    }
+    let changes_files = match reply.coverage {
+        "not_read" => true,
+        "unknown_tool" => false,
+        _ => return reply,
+    };
     let event: serde_json::Value = serde_json::from_slice(bytes).unwrap_or_default();
     let text = |at| event.pointer(at).and_then(|value| value.as_str());
     let tool = text("/tool_name").or(text("/toolCall/name"));
@@ -13,8 +15,7 @@ pub fn told(mut reply: Reply, event: &io::Result<Vec<u8>>, config: &Config) -> R
     let session = ["/session_id", "/conversationId", "/agent_id"].map(text);
     let dir = config.state_dir.join("unknown-tools");
     let key = format!("{tool} {session:?}");
-    let each = ["apply_patch", "Bash", "Edit", "Write"].contains(&tool.as_str());
-    let new = |_: &&str| each || held_once::unheld(&dir, &key, "");
+    let new = |_: &&str| changes_files || held_once::unheld(&dir, &key, "");
     if let Some(name) = text("/hook_event_name").filter(new) {
         let said = format!(
             "LangSpan could not read this {tool} call, so this change was not checked: read the file again before you write it."

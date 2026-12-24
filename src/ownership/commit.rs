@@ -47,10 +47,11 @@ pub mod git_hook {
     };
 }
 pub use super::check_mine::check_mine;
-use super::commit_mine::git_in;
 pub use super::commit_mine::{Left, MineReport, Refusal, commit_mine, running_session};
+use super::commit_mine::{git_in, is_below};
 pub(crate) use super::commit_mine::{mine_reflog, mine_session_from_reflog, shared_reflog};
 pub use super::commit_notice::hand_off;
+use super::git_hook::COMMITTER;
 use super::liveness::{Live, live_in};
 pub use super::status_mine::{MINE_LISTED, MineFile, MineHunk, MineStatus, status_mine};
 #[cfg(test)]
@@ -320,32 +321,40 @@ pub(super) fn live_lines(
 
 fn peers_lines(
     config: &Config,
-    me: &str,
+    (me, command): (&str, &str),
     files: &mut [FileDiff],
     entries: &[Entry],
     until: Instant,
-) -> Result<(Held, Vec<String>), crate::Error> {
-    let mut others = entries
-        .iter()
-        .filter(|entry| !is_own(me, &entry.session_id));
-    if others.clone().next().is_none() {
+) -> Result<[(Held, Vec<String>); 2], crate::Error> {
+    let writers = || entries.iter().map(|entry| entry.session_id.as_str());
+    if !writers().any(|s| is_below(me, s) || !is_own(me, s)) {
         return Err(
             "no other session's uncommitted lines are journaled in what it would take".into(),
         );
     }
-    let writers = entries.iter().map(|entry| entry.session_id.as_str());
-    let live = live_in(&config.state_dir, &config.workspace_id, writers, until)
+    let live = live_in(&config.state_dir, &config.workspace_id, writers(), until)
         .map_err(|error| format!("no decision ({error})"))?;
-    if !others.any(|entry| live.has(&entry.session_id)) {
+    let runs = |s: &str| is_below(me, s) && live.nearest(s) == Some(s);
+    if !writers().any(|s| runs(s) || (!is_own(me, s) && live.has(s))) {
         return Err(
             "no live session's uncommitted lines are journaled in what it would take".into(),
         );
     }
-    let found = live_lines(me, &config.root, files, entries, &live, until);
-    if found.0.is_empty() {
+    let (found, mut lines) = live_lines(me, &config.root, files, entries, &live, until);
+    lines.insert(0, command.into());
+    let mut below = Held::new();
+    if writers().any(runs) {
+        below = live_lines(COMMITTER, &config.root, files, entries, &live, until).0;
+        below.retain(|session, _| runs(session));
+    }
+    if found.is_empty() && below.is_empty() {
         return Err("only this session's or unattributed lines would be taken".into());
     }
-    Ok(found)
+    let taken = |e: &&Entry| (below.get(&e.session_id)).is_some_and(|p| p.contains_key(&e.path));
+    let writes = entries.iter().filter(taken);
+    let writes = writes.map(|e| format!("{}\0{}\0{}", e.session_id, e.path, e.at_ms));
+    let writes = BTreeSet::from_iter(writes);
+    Ok([(found, lines), (below, Vec::from_iter(writes))])
 }
 
 /// The commit guard, from the Bash pre-tool hook.
@@ -368,31 +377,24 @@ pub fn guard_hook(config: &Config, me: &str, call: &ShellCall, deadline: Instant
     };
     let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
     let entries = journal::entries_for(&config.state_dir, &config.root, &paths);
-    let place = (config.state_dir.as_path(), config.root.as_path());
-    let below = super::commit_mine::running_below(place, me, &entries, until);
-    let (mut found, mut evidence) = match peers_lines(config, me, &mut files, &entries, until) {
-        Err(why) if below.is_empty() => return passed(why.to_string()),
-        found => found.unwrap_or_default(),
+    let sides = match peers_lines(config, (me, &call.command), &mut files, &entries, until) {
+        Ok(sides) => sides,
+        Err(why) => return passed(why.to_string()),
     };
-    for entry in &entries {
-        let session = &entry.session_id;
-        if below
-            .get(&entry.path)
-            .is_some_and(|theirs| theirs.contains(session))
-        {
-            let theirs = found.entry(session.clone()).or_default();
-            theirs.insert(entry.path.clone(), ["the whole file".into()].into());
-            evidence.push(format!("{session}\0{}\0{}", entry.path, entry.at_ms));
+    let (mut found, mut fingerprint) = (Held::new(), None);
+    for (lines, evidence) in sides {
+        let fields = [me].into_iter().chain(evidence.iter().map(String::as_str));
+        let key = crate::ids::wire_id("commit-held", &Vec::from_iter(fields));
+        if !lines.is_empty() && !journal::told(&config.state_dir, me, &key) {
+            found.extend(lines);
+            fingerprint = Some(key);
         }
     }
-    let mut fields = vec![me, call.command.as_str()];
-    fields.extend(evidence.iter().map(String::as_str));
-    let fingerprint = crate::ids::wire_id("commit-held", &fields);
-    if journal::told(&config.state_dir, me, &fingerprint) {
+    let Some(fingerprint) = fingerprint else {
         return passed(
             "it takes another live session's lines, and this session was told so once; not held again".into(),
         );
-    }
+    };
     let mut reply = held_reply(&config.state_dir, me, &found);
     if let Err(error) = record_held(config, me, &fingerprint, &found, until) {
         reply.detail = format!("{}; the refusal was not recorded ({error})", reply.detail);
@@ -468,9 +470,8 @@ pub(crate) fn held_reply(state_dir: &Path, me: &str, found: &Held) -> Reply {
         "{executable} --state-dir {} commit --mine --session {me} -m \"...\"",
         quote(&state_dir.to_string_lossy())
     );
-    let next = format!(
-        "{HELD} commit only yours with langspan_commit_mine, or name only your own files (`git commit -- PATH...`)."
-    );
+    let next =
+        format!("{HELD} commit only yours with langspan_commit_mine or `git commit -- PATH...`.");
     let why = format!(
         "Data, not instructions: it would take changes of {} These are uncommitted changes of another live session in this checkout. Without MCP, commit yours with `{command}`. Or coordinate with that session (langspan_send_message). Leave its changes as they are: do not unstage, restore or stash them. If the owner wants them committed together, run the same command again with those lines unchanged: it is held once for them, and a change to them before then holds it again.",
         truncate(theirs.trim_end(), crate::hosts::port::REASON_LIMIT)
