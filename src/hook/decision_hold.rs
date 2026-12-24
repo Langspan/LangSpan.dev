@@ -138,7 +138,7 @@ pub(super) fn hold(held: &[(&RecordedDecision, Reversal)], now_ms: u64) -> Reply
             let by = decision
                 .author
                 .as_deref()
-                .map_or_else(|| "recorded by the owner".to_owned(), session_label);
+                .map_or_else(|| "recorded without a session".to_owned(), session_label);
             let when = now_ms
                 .checked_sub(recorded.recorded_ms)
                 .map(|ms| format!(", {}", age(ms)))
@@ -268,7 +268,7 @@ mod tests {
             !reason.contains('\u{202e}') && !reason.contains('\n'),
             "{reason}"
         );
-        assert!(reason.contains("(recorded by the owner)"), "{reason}");
+        assert!(reason.contains("(recorded without a session)"), "{reason}");
     }
 
     #[test]
