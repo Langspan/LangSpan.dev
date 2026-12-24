@@ -7,7 +7,10 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
 
@@ -113,18 +116,45 @@ impl Status {
     }
 }
 
+/// Whether this Git is older than 2.41 and refuses `--attr-source`.
+static OLDER: AtomicBool = AtomicBool::new(false);
+
 pub(super) fn ask(place: &Place, at: &Path, deadline: Instant) -> Result<Status, GitError> {
+    let root = &place.identity.root;
     let empty = if place.object_length == 64 {
         "--attr-source=6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
     } else {
         "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904"
     };
+    if !OLDER.load(Ordering::Relaxed) {
+        let told = ask_with(root, &[empty], at, deadline);
+        let refuses = || {
+            let probe = crate::git::run_with_env(root, &[empty, "version"], &[], deadline, 4096);
+            probe.is_ok_and(|(status, _)| status.code() == Some(129))
+        };
+        if told.is_ok() || !refuses() {
+            return told;
+        }
+        OLDER.store(true, Ordering::Relaxed);
+    }
+    let filters = crate::git::filter_overrides(root, deadline)?;
+    let filters: Vec<&str> = filters.iter().map(String::as_str).collect();
+    ask_with(root, &filters, at, deadline)
+}
+
+fn ask_with(
+    root: &Path,
+    options: &[&str],
+    at: &Path,
+    deadline: Instant,
+) -> Result<Status, GitError> {
     let untracked = "core.untrackedCache=false";
-    let mut arguments = raw(&["-c", untracked, "-c", "core.preloadIndex=true", empty]);
+    let mut arguments = raw(&["-c", untracked, "-c", "core.preloadIndex=true"]);
+    arguments.extend(options);
     arguments.extend(STATUS.split_whitespace());
     let mut status = Status::default();
     let at = [("GIT_INDEX_FILE", at.as_os_str())];
-    crate::git::records(&place.identity.root, &arguments, &at, deadline, |record| {
+    crate::git::records(root, &arguments, &at, deadline, |record| {
         status.note(record)
     })?;
     Ok(status)

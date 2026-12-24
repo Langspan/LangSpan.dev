@@ -673,3 +673,64 @@ fn stalled_git_child() {
         observer::scan(Path::new(&root), Instant::now() + Duration::from_millis(40)).unwrap_err();
     assert!(error.contains("deadline"), "{error}");
 }
+
+/// `--attr-source` came with Git 2.41. The stand-in refuses it as older ones do.
+#[test]
+fn a_git_older_than_attr_source_is_asked_without_it() {
+    let repo = Repo::new();
+    let (bin, ran) = (repo.base.join("bin"), repo.base.join("filter-ran"));
+    fs::create_dir(&bin).unwrap();
+    let path = std::env::var_os("PATH").unwrap();
+    let real = std::env::split_paths(&path)
+        .map(|folder| folder.join("git"))
+        .find(|git| git.is_file())
+        .unwrap();
+    let script = format!(
+        "#!/bin/sh\nfor word; do case $word in --attr-source=*)\n\
+         echo refused >> '{}'; echo \"unknown option: $word\" >&2; exit 129;; esac; done\n\
+         exec '{}' \"$@\"\n",
+        repo.base.join("refused").display(),
+        real.display()
+    );
+    support::write_executable(bin.join("git"), &script);
+    let filter = bin.join("filter");
+    let script = format!("#!/bin/sh\necho ran > '{}'\nexec cat\n", ran.display());
+    support::write_executable(&filter, &script);
+    repo.write("a.rs", b"fn a() {}\n");
+    repo.write(".gitattributes", b"*.rs filter=probe\n");
+    repo.commit();
+    let filter = filter.to_str().unwrap();
+    git(&repo.root, &["config", "filter.probe.clean", filter]);
+    repo.write("a.rs", b"fn b() {}\n");
+    repo.write("new.rs", b"fn new() {}\n");
+    let paths = std::iter::once(bin).chain(std::env::split_paths(&path));
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact"])
+        .arg(fixture_name::exact(module_path!(), "older_git_child"))
+        .env("LANGSPAN_OBSERVER_TEST_ROOT", &repo.root)
+        .env("PATH", std::env::join_paths(paths).unwrap())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("test result: ok. 1 passed; 0 failed;"),
+        "{output:?}"
+    );
+    assert!(!ran.exists(), "a program of the repository ran");
+}
+
+#[test]
+#[ignore = "subprocess fixture for an older Git"]
+fn older_git_child() {
+    let Some(root) = std::env::var_os("LANGSPAN_OBSERVER_TEST_ROOT") else {
+        return;
+    };
+    let root = Path::new(&root);
+    let refused = || fs::read_to_string(root.with_file_name("refused")).unwrap();
+    let scan = || observer::scan(root, Instant::now() + Duration::from_secs(10)).unwrap();
+    let first = scan();
+    assert!(first.files["a.rs"].dirty && first.files["new.rs"].dirty);
+    let before = refused();
+    assert_eq!(scan(), first);
+    assert_eq!(refused(), before, "what Git refused was asked again");
+}
