@@ -289,6 +289,57 @@ fn doctor_leads_with_its_own_workspace_and_counts_the_others() {
 }
 
 #[test]
+fn doctor_in_a_renamed_checkout_says_how_to_move_its_workspace() {
+    let f = Registered::start();
+    let old = f.add("app");
+    support::git(&old, &["init", "--quiet"]);
+    let install = ["hooks", "install", "claude-code", "--workspace", "app"];
+    let at = ["--root", old.to_str().unwrap(), "--apply"];
+    f.base.stdout(&[&install[..], &at].concat());
+    fs::remove_dir(f.add("elsewhere")).unwrap();
+    let new = old.with_file_name("renamed");
+    fs::rename(&old, &new).unwrap();
+    fs::create_dir(new.join("src")).unwrap();
+
+    let (code, text) = f.doctor_in(&new.join("src"));
+    assert_eq!(code, Some(1), "{text}");
+    let first = text.lines().next().unwrap();
+    assert!(first.starts_with("FIX "), "{text}");
+    let command = format!(
+        "langspan workspace move 'app' '{}' --request-id ",
+        new.display()
+    );
+    assert!(first.contains(&command), "{first}");
+
+    let plain = old.with_file_name("plain");
+    fs::create_dir(&plain).unwrap();
+    let (code, text) = f.doctor_in(&plain);
+    assert_eq!(code, Some(1), "{text}");
+    let command = format!(
+        "langspan workspace move ID '{}' --request-id ",
+        plain.display()
+    );
+    let first = text.lines().next().unwrap();
+    assert!(
+        first.contains(&command),
+        "one of two, not known which: {first}"
+    );
+
+    let (_, text) = f.doctor_in(&new);
+    let words: Vec<&str> = line_with(&text, "workspace move 'app'")
+        .split('`')
+        .find(|part| part.starts_with("langspan workspace move"))
+        .unwrap()
+        .split(' ')
+        .skip(1)
+        .map(|word| word.trim_matches('\''))
+        .collect();
+    f.base.stdout(&words);
+    let (_, text) = f.doctor_in(&new);
+    assert!(text.contains("Workspace app: "), "{text}");
+}
+
+#[test]
 fn doctor_suggests_request_ids_within_the_cap_for_a_128_character_workspace_id() {
     let base = Base::new();
     let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));

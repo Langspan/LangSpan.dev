@@ -168,7 +168,7 @@ pub(crate) fn findings(
                 first.push((ok, text));
             });
             first.extend(stale_copy::workspace_findings(state_dir, &state, &shown));
-            first.extend(others::finding(&state, &shown));
+            first.extend(others::findings(&state, &shown, root));
             Some(state)
         }
     };
