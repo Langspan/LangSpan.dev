@@ -123,8 +123,13 @@ directory, starts `langspan daemon --state-dir DIR` itself:
   is moved to `daemon.log.1` before a start.
 - **Off switch.** `LANGSPAN_AUTOSTART=off` turns it off.
 
-A coordinator started on demand runs until it is stopped or the machine
-restarts; it does not exit when idle.
+**The end.** A coordinator nobody needs ends by itself, five minutes after
+the last of these was true: an agent's process lives, a client is connected
+or listens, an automatic check runs, a command holds a file, a lander works,
+or a piece waits to land. The next hook starts one. With
+`LANGSPAN_AUTOSTART=off` in its environment it stays, as no hook would. A hook
+whose call finds the coordinator gone, also in the moment it ends, starts one
+and repeats the call with the same request ID, within the same time limit.
 
 ## Consequences
 

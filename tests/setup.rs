@@ -794,11 +794,10 @@ fn a_hook_starts_the_coordinator_with_the_search_path_of_setup_and_never_from_in
             let pid = rustix::process::Pid::from_raw(pid).unwrap();
             let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
         }
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while client::accepts(&state_dir, deadline) {
-            assert!(Instant::now() < deadline, "the coordinator did not end");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        let limit = Duration::from_secs(10);
+        support::wait_until("the coordinator to end", limit, || {
+            !client::accepts(&state_dir, Instant::now() + Duration::from_secs(1))
+        });
     };
     end();
     for sandbox in [
@@ -828,6 +827,36 @@ fn a_hook_starts_the_coordinator_with_the_search_path_of_setup_and_never_from_in
     let path = path.unwrap_or_else(|| panic!("{shown}"));
     assert!(path.contains("/setup-bin:"), "{path}");
     assert!(!path.contains("/hook-bin"), "{path}");
+}
+
+/// Stands in for a coordinator at the moment it ends: it takes the hook's
+/// request, then is gone without an answer.
+#[test]
+fn an_edit_that_meets_an_ending_coordinator_is_checked_by_the_next_one() {
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+    let base = Base::new();
+    let root = base.0.canonicalize().unwrap();
+    support::git(&root, &["init", "--quiet"]);
+    fs::write(root.join("a.txt"), "one\n").unwrap();
+    let state_dir = root.join("state");
+    langspan::ipc::autostart::prepare_state_dir(&state_dir).unwrap();
+    let socket = state_dir.join("daemon.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let ending = std::thread::spawn(move || {
+        loop {
+            let mut asked = [0; 1];
+            let (mut client, _) = listener.accept().unwrap();
+            if client.read(&mut asked).unwrap() == 1 {
+                return;
+            }
+        }
+    });
+    let said = run_hook(&root, &state_dir, 4000, &root.join("bin")).1;
+    ending.join().unwrap();
+    assert!(said.contains("coordinator_started"), "{said}");
+    assert!(said.contains(r#""coverage":"admitted""#), "{said}");
 }
 
 #[test]

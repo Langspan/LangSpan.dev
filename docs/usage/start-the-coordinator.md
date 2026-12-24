@@ -119,13 +119,11 @@ its command's process group first, waiting up to two seconds for it. A check
 still running then is logged as `auto_check_not_stopped`. SIGKILL can't be
 caught, so a running check outlives a daemon killed that way.
 
-### Idle exit in a debug build
+### It ends when nobody needs it
 
-A debug build of the daemon also exits after five minutes with no client and
-no automatic check running (reason `idle`), so a coordinator left by a test
-that was killed ends by itself. The test-only variable
-`LANGSPAN_TEST_IDLE_EXIT_MS` changes that limit (`0` turns it off). A release
-build has no idle exit and ignores the variable.
+The daemon exits (reason `idle`) five minutes after the last agent has ended,
+no client is connected, no check runs and nothing waits to land. The next
+hook starts it again. A daemon started with `LANGSPAN_AUTOSTART=off` stays.
 
 ## Check that it worked
 

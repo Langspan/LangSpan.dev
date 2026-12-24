@@ -1,5 +1,6 @@
 mod deadline;
 pub(crate) use deadline::HookDeadline;
+pub(crate) use deadline::START;
 #[cfg(test)]
 mod tests;
 

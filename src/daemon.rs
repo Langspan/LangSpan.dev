@@ -222,30 +222,16 @@ mod unix {
         }
     }
 
-    /// How long a debug-build daemon may go without a client before it
-    /// exits, so a coordinator left by a test that was killed ends by itself
-    /// (issue #239). Five minutes, or `LANGSPAN_TEST_IDLE_EXIT_MS` (at least
-    /// 100 ms; `0` turns it off). Not a setting: a release build has no idle
-    /// exit and never reads the variable.
-    #[cfg(debug_assertions)]
+    /// How long nobody needs a coordinator before it ends (ADR 0040).
+    const IDLE_LIMIT: Duration = Duration::from_secs(300);
     fn idle_limit() -> Option<Duration> {
-        idle_limit_of(
-            crate::text::test_setting::var("LANGSPAN_TEST_IDLE_EXIT_MS")
-                .ok()
-                .as_deref(),
-        )
+        let set = crate::text::test_setting::var("LANGSPAN_TEST_IDLE_EXIT_MS").ok();
+        let is_started_by_hand = crate::ipc::autostart::disabled() && !cfg!(debug_assertions);
+        idle_limit_of(set.as_deref(), is_started_by_hand)
     }
-    #[cfg(not(debug_assertions))]
-    fn idle_limit() -> Option<Duration> {
-        None
-    }
-    #[cfg(debug_assertions)]
-    const DEBUG_IDLE_LIMIT: Duration = Duration::from_secs(300);
-    /// A value that is not a number keeps the default.
-    #[cfg(debug_assertions)]
-    fn idle_limit_of(value: Option<&str>) -> Option<Duration> {
+    fn idle_limit_of(value: Option<&str>, is_started_by_hand: bool) -> Option<Duration> {
         match value.and_then(|text| text.trim().parse::<u64>().ok()) {
-            None => Some(DEBUG_IDLE_LIMIT),
+            None => (!is_started_by_hand).then_some(IDLE_LIMIT),
             Some(0) => None,
             Some(ms) => Some(Duration::from_millis(ms.max(100))),
         }
@@ -291,7 +277,10 @@ mod unix {
             Self(Arc::new(std::sync::Mutex::new(Instant::now())))
         }
         pub(super) fn touch(&self) {
-            *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+            self.touch_at(Instant::now());
+        }
+        fn touch_at(&self, now: Instant) {
+            *self.0.lock().unwrap_or_else(|e| e.into_inner()) = now;
         }
         fn idle_at(&self, now: Instant) -> Duration {
             now.saturating_duration_since(*self.0.lock().unwrap_or_else(|e| e.into_inner()))
@@ -591,7 +580,7 @@ mod unix {
         {
             let (sender, directory) = (sender.clone(), directory.clone());
             let every = Duration::from_millis(config.host_check_ms);
-            start_line_worker(sender.clone(), directory.clone())?;
+            start_line_worker(sender.clone(), directory.clone(), activity.clone())?;
             std::thread::Builder::new()
                 .name("langspan-hosts".into())
                 .spawn(move || host_worker(sender, directory, generation, every))?;
@@ -1149,6 +1138,8 @@ mod unix {
     mod doctor_work_tests;
     #[cfg(test)]
     mod frame_tests;
+    #[cfg(test)]
+    mod idle_tests;
     #[cfg(test)]
     mod liveness_tests;
     #[cfg(test)]

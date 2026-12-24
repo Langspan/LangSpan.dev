@@ -57,7 +57,7 @@ const INITIAL_PRUNE_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
 
 pub(super) struct Owner {
-    parts: Parts,
+    pub(super) parts: Parts,
     scan_pending: bool,
     /// When the last scan began, and whether it was an urgent one.
     scan_began: Instant,
@@ -86,6 +86,16 @@ pub(super) struct Owner {
     prune_backoff: Duration,
     prune_results_tx: mpsc::SyncSender<PruneResult>,
     prune_results_rx: mpsc::Receiver<PruneResult>,
+}
+
+fn is_needed(parts: &Parts, now: u64) -> bool {
+    let state = parts.store.state();
+    parts.slots.available_permits() < parts.max_clients
+        || parts.held.available_permits() < MAX_HELD
+        || parts.check_runs.any()
+        || (state.session_liveness().values())
+            .any(|agent| agent.status != langspan_core::LivenessStatus::Exited)
+        || (state.leases().values()).any(|hold| langspan_core::live_lease(state, hold, now))
 }
 
 impl Owner {
@@ -199,10 +209,10 @@ impl Owner {
                     code: 1,
                 };
             }
+            if is_needed(parts, now) {
+                parts.activity.touch_at(clock.instant());
+            }
             if let Some(limit) = parts.idle_limit
-                && parts.slots.available_permits() == parts.max_clients
-                && parts.held.available_permits() == MAX_HELD
-                && !parts.check_runs.any()
                 && parts.activity.idle_at(clock.instant()) >= limit
             {
                 return Flow::Stop {

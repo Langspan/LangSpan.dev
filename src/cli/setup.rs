@@ -933,24 +933,30 @@ fn show_grok_import(home: &UserHome) {
 }
 
 /// Starts a coordinator for `state_dir` if none runs and no login service is
-/// installed for it, waiting at most until `until`. Never fails: what
-/// happened goes to stderr as one structured line.
-pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant) {
-    start_for(UserHome::new(None).ok().as_ref(), state_dir, until);
+/// installed for it, waiting at most until `until`. Says whether one accepts
+/// connections; what happened goes to stderr as one structured line.
+pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant) -> bool {
+    let _ = crate::hook_workspace::START.set(start_coordinator);
+    start_for(UserHome::new(None).ok().as_ref(), state_dir, until)
 }
 
-fn start_for(home: Option<&UserHome>, state_dir: &std::path::Path, until: std::time::Instant) {
+fn start_for(
+    home: Option<&UserHome>,
+    state_dir: &std::path::Path,
+    until: std::time::Instant,
+) -> bool {
+    use crate::ipc::autostart::Outcome;
     if crate::ipc::autostart::disabled() {
-        return;
+        return false;
     }
     let Ok(state_dir) = std::path::absolute(state_dir) else {
-        return;
+        return false;
     };
     if crate::ipc::client::accepts(
         &state_dir,
         until.min(std::time::Instant::now() + std::time::Duration::from_millis(100)),
     ) {
-        return;
+        return true;
     }
     let executable = std::env::current_exe()
         .map_err(crate::Error::from)
@@ -964,13 +970,15 @@ fn start_for(home: Option<&UserHome>, state_dir: &std::path::Path, until: std::t
                 .map(|home| home.home.as_path());
             crate::ipc::autostart::ensure(&state_dir, &executable, explicit, service, until)
         }
-        Err(error) => {
-            crate::ipc::autostart::Outcome::Failed(format!("cannot find this executable: {error}"))
-        }
+        Err(error) => Outcome::Failed(format!("cannot find this executable: {error}")),
     };
     if let Some(line) = outcome.log_line(&state_dir) {
         crate::text::log_line::log_json(&line);
     }
+    matches!(
+        outcome,
+        Outcome::Running | Outcome::Started { ready: true, .. }
+    )
 }
 
 /// The login service `setup` would install, as planned.
