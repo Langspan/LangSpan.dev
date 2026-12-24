@@ -607,6 +607,7 @@ fn a_headless_claude_code_or_grok_session_ends_when_its_host_exits() {
     for (name, extra) in [
         ("claude", &[][..]),
         ("grok-1.0.104", &["--caller", "grok"][..]),
+        ("grok-native", &["--caller", "grok"][..]),
     ] {
         a_headless_session_ends_with_its_host(name, "claude-code", extra, |root, phase| {
             let path = format!("{root}/a.txt");

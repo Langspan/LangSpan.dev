@@ -151,22 +151,25 @@ fn live_runs(
     deadline: Instant,
 ) -> impl FnMut(&crate::shell::Record) -> crate::shell::running::Running {
     use crate::shell::running::{Running, classify};
-    type Tables = (Vec<(u32, u32, String)>, Vec<(String, u32)>);
+    use langspan_core::{LivenessStatus, SessionLiveness};
+    type Tables = (Vec<(u32, u32, String)>, Vec<SessionLiveness>);
     let mut read: Option<Option<Tables>> = None;
     move |run| {
         let tables = read.get_or_insert_with(|| {
             let left = deadline.saturating_duration_since(Instant::now());
             let table =
                 crate::process::own_command_lines(left.min(crate::process::LISTING_TIMEOUT))?;
-            Some((table, worktree::processes(state_dir, deadline).ok()?))
+            let agents = crate::ipc::client::session_processes(state_dir, deadline);
+            Some((table, agents.ok()?))
         });
         match tables {
             None => Running::Writing,
             Some((table, agents)) => {
                 let others = agents
                     .iter()
-                    .filter(|(session, _)| *session != run.session_id)
-                    .map(|(_, pid)| *pid)
+                    .filter(|seen| seen.status != LivenessStatus::Exited)
+                    .filter(|seen| seen.session_id != run.session_id)
+                    .map(|seen| seen.process.pid)
                     .collect();
                 classify(run, table, &others)
             }
@@ -202,7 +205,6 @@ fn new_shell_record(
         writes_only_named: false,
         process_unseen: false,
         background,
-        commit_mine: call.is_some_and(|call| crate::shell::runs_commit_mine(&call.command)),
         names_sender,
         caller: names_sender.then(crate::process::caller_host).flatten(),
         sender_calls,
@@ -334,7 +336,7 @@ impl Session<'_> {
                 Some(reply)
             }
         };
-        if record.commit_mine && !self.reached.get() {
+        if record.names_sender && !self.reached.get() {
             let _ = self.attach(ids);
         }
         let started = crate::shell::start(&self.config.state_dir, &ids.operation_id, &record);

@@ -66,7 +66,7 @@ Usage: langspan --help
   swarm attach [SWARM] [--member NAME]
                                  Return to the recorded swarm in this workspace, at the
                                  named member, else at the agent waiting on you
-  swarm message TEXT [SWARM] [--to NAME]
+  swarm message TEXT [SWARM] [--to NAME] [--from SESSION]
                                  Tell every joined member, or the one named, by member
                                  name or session ID. Each reads it at its next step
   swarm stop [SWARM] [--yes]     Stop the current swarm or a named run and close its panes.
@@ -412,7 +412,8 @@ Usage: langspan --help
   message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--remote on] [--now]
                                  Send one line to a session, or without --to to every
                                  other session of the workspace. Without --from it is
-                                 from the owner. Each recipient is told once, at its
+                                 from the owner, in a terminal of their own, or from
+                                 an unknown sender. Each recipient is told once, at its
                                  next prompt or start (Claude Code: also mid-turn).
                                  --now with --to pushes it into that session at once
                                  when the session turned pushes on; the result says
@@ -439,7 +440,8 @@ Usage: langspan --help
                                  delivered are removed, and each session that received
                                  it is told once, at its next briefing, to disregard
                                  it. `last` is the sender's newest message. Without
-                                 --from it is the owner, who may withdraw any message;
+                                 --from it is the owner, in a terminal of their own,
+                                 who may withdraw any message;
                                  a session may withdraw only its own
   doctor [--root DIR] [--home DIR]
                                  Say what is and is not working: coordinator, scans,

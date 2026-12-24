@@ -209,7 +209,7 @@ impl Home {
     }
     /// Run a hook command as the host does, in `cwd`. Stdout and coverage.
     fn hook(&self, command: &str, cwd: &Path, event: &Value) -> (String, String) {
-        let mut child = Process::new("/bin/sh")
+        let mut child = support::no_real_host(&mut Process::new("/bin/sh"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["-c", command])
             .current_dir(cwd)

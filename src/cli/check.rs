@@ -471,8 +471,8 @@ pub(crate) fn mine(input: &[String]) -> Result<u8, langspan::Error> {
     let root = crate::local::root_dir(&mut options)?;
     let session = options.remove("--session");
     langspan::cli::options::no_unused_options(&options)?;
-    let session = crate::local::resolve_session(&state, &root, session)?;
-    langspan::ownership::commit::check_mine(&state, &root, &session, &command)
+    let session = langspan::ownership::commit::running_session(&state, &root, session)?;
+    langspan::ownership::commit::check_mine(&state, &root, session.named()?.0, &command)
 }
 
 fn mine_positionals(args: &[String], command: &[String]) -> Result<(), langspan::Error> {

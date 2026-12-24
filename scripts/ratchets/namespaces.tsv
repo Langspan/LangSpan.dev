@@ -60,6 +60,7 @@ allow	ipc::autostart	process
 allow	shell	fs
 allow	shell	git
 allow	shell	process
+allow	shell	ipc::client
 allow	tmux	process
 allow	store	git::observer
 allow	graph	git
@@ -67,7 +68,6 @@ allow	graph	git::observer
 allow	install	fs::settings_file
 allow	install::guidance	fs::settings_file
 allow	install::user_install	fs
-allow	install::setup_connection	ipc::client
 allow	install::setup_connection	fs
 allow	install::service	ipc::client
 allow	install::service	install::user_install

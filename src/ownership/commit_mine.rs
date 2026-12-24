@@ -976,20 +976,16 @@ fn publish_commit(
     )))
 }
 
-/// The session `langspan commit --mine` (or `status --mine`) was run by,
-/// when not given: the one
-/// whose shell call running it now was recorded by the pre-tool hook.
-pub fn running_session(state_dir: &Path, root: &Path) -> Result<String, crate::Error> {
-    let root = fs::canonicalize(root)?;
-    let sessions = crate::shell::committing_sessions(state_dir, &root);
-    match sessions.len() {
-        1 => Ok(sessions.into_iter().next().unwrap_or_default()),
-        0 => Err(no_running_session(state_dir, &root).into()),
-        _ => Err(format!(
-            "several sessions are running `commit --mine`, `status --mine` or `check --mine` here now ({}); pass --session ID",
-            sessions.into_iter().collect::<Vec<_>>().join(", ")
-        )
-        .into()),
+/// The session a command that only a session can run acts for.
+pub fn running_session(
+    state_dir: &Path,
+    root: &Path,
+    given: Option<String>,
+) -> Result<crate::shell::sender::Sender, crate::Error> {
+    let sender = crate::shell::sender::Sender::running(state_dir, root, given, "--session")?;
+    match sender.session() {
+        Some(_) => Ok(sender),
+        None => Err(no_running_session(state_dir, root).into()),
     }
 }
 
@@ -1163,17 +1159,18 @@ fn running_below(
     files
 }
 
-/// Commit only `session_id`'s changes in the checkout at `root`. With
+/// Commit only the `sender`'s changes in the checkout at `root`. With
 /// `names` (relative to `root`), only those files' changes, and lines no
 /// session wrote in them as this session's where no other session has
 /// uncommitted changes (issue #685).
 pub fn commit_mine(
     state_dir: &Path,
     root: &Path,
-    (session_id, sender_source): (&str, &str),
+    sender: &crate::shell::sender::Sender,
     message: &str,
     names: &[String],
 ) -> Result<MineReport, crate::Error> {
+    let (session_id, _) = sender.named()?;
     if message.trim().is_empty() {
         return Err("a commit message is required (-m MESSAGE)".into());
     }
@@ -1230,7 +1227,7 @@ pub fn commit_mine(
             &head,
             &entries,
             &mut report,
-            sender_source,
+            sender,
             deadline,
         );
         if planned.staged.is_empty() {

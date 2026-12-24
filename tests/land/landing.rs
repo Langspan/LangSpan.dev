@@ -950,7 +950,7 @@ fn a_waiting_landing_stops_at_its_wait_limit_or_when_cancelled_and_pushes_nothin
     let (code, text) = w.cli(&[&land_args("feature-b", &["--wait-s", "0"])[..], &again].concat());
     assert_eq!(code, 7, "{text}");
     assert!(
-        text.contains("another landing is in progress") && text.contains("a terminal"),
+        text.contains("another landing is in progress by no known session"),
         "{text}"
     );
 
@@ -1494,6 +1494,7 @@ async fn an_mcp_landing_whose_record_fails_reports_the_push_and_commit() {
         serde_json::json!({
             "request_id": "agent-land-1", "workspace_id": "app", "onto": "main",
             "name": "unit", "branches": ["feature-a"], "apply": true,
+            "session_id": "agent-1",
         }),
     )
     .await;
@@ -2004,6 +2005,7 @@ async fn agents_see_the_landing_queue_and_conflict_hunks_and_cancel_a_wait_throu
         serde_json::json!({
             "request_id": "agent-land-busy", "workspace_id": "app", "onto": "main",
             "name": "unit", "branches": ["feature-b"], "apply": true, "wait_s": 0,
+            "session_id": "agent-1",
         }),
     )
     .await;

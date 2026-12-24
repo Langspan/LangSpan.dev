@@ -253,7 +253,7 @@ pub struct PushTurnRow {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MessageRow {
     pub workspace_id: String,
-    /// Absent for the owner.
+    /// The sending session, when one sent it.
     pub from: Option<String>,
     pub to: Recipient,
     pub text: String,

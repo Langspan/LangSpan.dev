@@ -997,23 +997,7 @@ mod unix {
         env: &Env,
     ) -> Result<Stopped, crate::Error> {
         let swarm_id = get_swarm(state_dir, workspace_id, id)?.swarm_id;
-        if std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
-            return Err("Only the owner can stop a swarm. Use your own terminal.".into());
-        }
-        let caller = crate::process::ancestors(64, crate::process::STOP_LISTING_TIMEOUT)
-            .ok_or("Cannot verify the caller's process identity for swarm stop.")?;
-        let bindings = crate::ipc::client::full_state(state_dir)?;
-        if let Some(binding) = bindings
-            .session_liveness()
-            .values()
-            .find(|b| caller.contains(&b.process))
-        {
-            let session = &binding.session_id;
-            return Err(format!(
-                "Only the owner can stop a swarm. Session {session} cannot stop it."
-            )
-            .into());
-        }
+        let caller = crate::shell::sender::check_owner(state_dir, "stop")?;
         let wait = super::stop::stop_lock_wait();
         let _panes = super::stop::lock_panes(state_dir, &swarm_id, "stop", wait)?;
         let swarm = get_swarm(state_dir, workspace_id, Some(&swarm_id))?;
@@ -1025,7 +1009,7 @@ mod unix {
                     &pane.pane_id,
                     &member.reservation.name,
                 )?
-                .is_some_and(|identity| caller.contains(&identity))
+                .is_some_and(|identity| caller.iter().any(|(above, _)| *above == identity))
             {
                 return Err(
                     "Only the owner can stop a swarm. Run Stop outside the agent pane.".into(),

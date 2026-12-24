@@ -639,6 +639,8 @@ fn transcript_of_the_coordination_commands() {
             "  uploadId: string,",
             "--keep",
             "  upload_id: string,",
+            "--session",
+            "s1",
             "--request-id",
             "r-d1",
         ],

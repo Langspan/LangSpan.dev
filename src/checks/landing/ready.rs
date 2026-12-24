@@ -15,6 +15,7 @@
 //! so the turn's holder gates them all in one run.
 
 use super::gate::{self, GatedLanding};
+use crate::shell::sender::Sender;
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -137,7 +138,7 @@ pub fn land_ready(
                         root,
                         &id,
                         commits,
-                        session.as_deref(),
+                        &Sender::recorded(session.clone(), "given"),
                         wait_s,
                     );
                     super::batch::leave(state_dir, workspace, key);

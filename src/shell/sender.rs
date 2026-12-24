@@ -1,23 +1,345 @@
-//! Who sent a message from a shell: the session whose shell tool is running
-//! the command, found from the run record the pre-tool hook wrote (issues #64,
-//! #1013).
+//! Who asks for something others see or that acts for a session: the
+//! session whose shell tool is running the command, found from the run record
+//! the pre-tool hook wrote (issues #64, #1013), the session given by name, or
+//! the owner in a terminal of their own.
 //!
 //! This names a sender; it does not authenticate one. Any local process that
 //! can reach the owner-only socket can still send under any registered
 //! session (ADR 0009).
 
-use crate::shell::Record;
-use langspan_core::ProcessIdentity;
+use crate::shell::{
+    Record,
+    git_commands::{Lexer, Word, command_words},
+};
+use langspan_core::{Command, LivenessStatus, OWN_TERMINAL, ProcessIdentity, SessionLiveness};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, path::Path};
+use std::{collections::BTreeSet, io::IsTerminal, path::Path, sync::OnceLock, time::Instant};
 
 /// Where a message's sender came from, as recorded on the message.
 const SHELL_HOOK: &str = "shell_hook";
-/// The sender was typed with `--from` outside any session's shell tool.
 const GIVEN: &str = "given";
-/// How many parent processes to walk when checking whether a CLI invocation
-/// runs inside a recorded host process tree.
-const ANCESTOR_DEPTH: usize = 16;
+const OPERATOR: &str = "operator";
+const NEEDS_SESSION: &str =
+    "Name your own session: `--session ID` on the command line, `session_id` in MCP.";
+
+/// Who asks. The fields are private, so a command that takes one has asked
+/// here: without a session it is the owner's or an unknown sender's.
+#[derive(Debug, Clone)]
+pub struct Sender {
+    session: Option<String>,
+    source: Option<&'static str>,
+}
+
+impl Sender {
+    /// Who runs this command in `root`. `given` is the value of `flag`, which
+    /// a process below a known session must give when no hook named it.
+    pub fn of(
+        state_dir: &Path,
+        root: &Path,
+        given: Option<String>,
+        flag: &str,
+    ) -> Result<Self, crate::Error> {
+        let mut sender = Self::running(state_dir, root, given, flag)?;
+        if sender.session.is_some() {
+            return Ok(sender);
+        }
+        let around = Around::read(state_dir);
+        let host = around.as_ref().and_then(Around::host);
+        if host.is_some() || std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
+            let ours = around.and_then(|around| around.live_sessions_in(state_dir, root));
+            let id = match ours.unwrap_or_default().as_slice() {
+                [] => "; `langspan status` lists them".to_owned(),
+                [only] => format!(": {only}, or your own if you are its subagent"),
+                several => format!(", one of these: {}", several.join(", ")),
+            };
+            return Err(format!(
+                "Only the owner can act in this workspace without a session, and an agent cannot write as the owner. Add `{flag}` with your session ID{id}. If you are a person, use a terminal of your own."
+            )
+            .into());
+        }
+        let person = around.is_some_and(|around| around.person());
+        sender.source = person.then_some(OWN_TERMINAL);
+        Ok(sender)
+    }
+
+    pub(crate) fn running(
+        state_dir: &Path,
+        root: &Path,
+        given: Option<String>,
+        flag: &str,
+    ) -> Result<Self, crate::Error> {
+        let (session, source) = resolve(state_dir, root, given, flag)?;
+        if let (Some(session), Some(GIVEN)) = (&session, source) {
+            not_another(state_dir, session)?;
+        }
+        Ok(Self { session, source })
+    }
+
+    pub(crate) fn mcp(state_dir: &Path, session: String) -> Result<Self, crate::Error> {
+        not_another(state_dir, &session)?;
+        Ok(Self::recorded(Some(session), "mcp"))
+    }
+
+    pub(crate) fn recorded(session: Option<String>, source: &'static str) -> Self {
+        let source = session.is_some().then_some(source);
+        Self { session, source }
+    }
+
+    pub fn session(&self) -> Option<&str> {
+        self.session.as_deref()
+    }
+
+    pub fn is_owner(&self) -> bool {
+        self.source == Some(OWN_TERMINAL)
+    }
+
+    pub fn named(&self) -> Result<(&str, &'static str), crate::Error> {
+        (self.session().zip(self.source)).ok_or_else(|| NEEDS_SESSION.into())
+    }
+}
+
+/// Names who asks: every request from the command line, which runs in `root`,
+/// and from MCP, which has none, passes here.
+pub fn sign(
+    state_dir: &Path,
+    root: Option<&Path>,
+    request: &mut crate::protocol::Request,
+) -> Result<(), crate::Error> {
+    let mut unsaid = None;
+    let ours = is_notice(&request.request_id);
+    let (flag, session, source) = match &mut request.command {
+        Command::SendMessage {
+            from,
+            sender_source,
+            ..
+        }
+        | Command::RetractMessage {
+            from,
+            sender_source,
+            ..
+        } => ("--from", from, sender_source),
+        Command::Decide {
+            author,
+            sender_source,
+            ..
+        } => ("--session", author, sender_source),
+        Command::Remember { author, .. }
+        | Command::CollisionResolve {
+            session_id: author, ..
+        } => ("--session", author, &mut unsaid),
+        Command::EndDeadSession { ended_by, .. } => {
+            let given = Some(std::mem::take(ended_by));
+            let given = given.filter(|by| !["", OPERATOR].contains(&by.as_str()));
+            let sender = Sender::of(state_dir, root.ok_or(NEEDS_SESSION)?, given, "--session")?;
+            let unnamed = if sender.is_owner() {
+                OPERATOR
+            } else {
+                "unknown-sender"
+            };
+            *ended_by = sender.session.unwrap_or_else(|| unnamed.to_owned());
+            return Ok(());
+        }
+        Command::SwarmEnd { by: None, .. } | Command::SwarmStop { .. } => {
+            return check_owner(state_dir, "end or stop").map(drop);
+        }
+        acting => {
+            let session = match acting {
+                Command::TaskAdd { session_id, .. }
+                | Command::TaskUpdate { session_id, .. }
+                | Command::Reserve { session_id, .. } => Some(session_id.as_str()),
+                other => langspan_core::acting_session(other),
+            };
+            return match (session.map(str::to_owned), root) {
+                (None, _) => Ok(()),
+                (Some(session), None) => not_another(state_dir, &session),
+                (session, Some(root)) => {
+                    Sender::running(state_dir, root, session, "the command").map(drop)
+                }
+            };
+        }
+    };
+    let sender = match (session.take(), root) {
+        (Some(session), None) => Sender::mcp(state_dir, session)?,
+        (None, None) => return Err(NEEDS_SESSION.into()),
+        (given, Some(root)) => Sender::of(state_dir, root, given, flag)?,
+    };
+    if ours && sender.session.is_none() {
+        return Err("request ID lsh1-notice-... is for LangSpan's own messages".into());
+    }
+    *session = sender.session;
+    *source = sender.source.map(str::to_owned);
+    Ok(())
+}
+
+pub(crate) fn message(
+    workspace_id: &str,
+    sender: &Sender,
+    to: &str,
+    text: String,
+    paths: Vec<String>,
+) -> Command {
+    Command::SendMessage {
+        workspace_id: workspace_id.to_owned(),
+        from: sender.session.clone(),
+        to: Some(to.to_owned()),
+        text,
+        paths,
+        to_paths: Vec::new(),
+        to_symbol: None,
+        remote: false,
+        sender_source: sender.source.map(str::to_owned),
+        now: false,
+    }
+}
+
+pub(crate) fn notice(
+    (kind, fields): (&str, &[&str]),
+    (workspace_id, to): (&str, &str),
+    text: String,
+    paths: Vec<String>,
+) -> crate::protocol::Request {
+    let id = crate::ids::wire_id(&format!("notice-{kind}"), fields);
+    let nobody = Sender::recorded(None, "");
+    crate::protocol::Request::new(id, message(workspace_id, &nobody, to, text, paths))
+}
+
+fn is_notice(message_id: &str) -> bool {
+    message_id.starts_with("lsh1-notice-")
+}
+
+pub(crate) fn unnamed(message_id: &str, source: &Option<String>) -> &'static str {
+    match source.as_deref() {
+        _ if is_notice(message_id) => "LangSpan",
+        Some(OWN_TERMINAL) => "the owner",
+        _ => "unknown sender",
+    }
+}
+
+/// The processes above this one and those of the known sessions.
+pub(crate) struct Around {
+    above: &'static [(ProcessIdentity, String)],
+    known: Vec<SessionLiveness>,
+}
+
+fn above() -> Option<&'static [(ProcessIdentity, String)]> {
+    use crate::process::{STOP_LISTING_TIMEOUT, ancestors};
+    static ABOVE: OnceLock<Option<Vec<(ProcessIdentity, String)>>> = OnceLock::new();
+    ABOVE
+        .get_or_init(|| ancestors(64, STOP_LISTING_TIMEOUT))
+        .as_deref()
+}
+
+impl Around {
+    fn read(state_dir: &Path) -> Option<Self> {
+        let above = above()?;
+        let deadline = Instant::now() + crate::process::STOP_LISTING_TIMEOUT;
+        let known = crate::ipc::client::session_processes(state_dir, deadline).ok()?;
+        Some(Self { above, known })
+    }
+
+    fn holds(&self, process: &ProcessIdentity) -> bool {
+        self.above.iter().any(|(above, _)| above == process)
+    }
+
+    fn host(&self) -> Option<&SessionLiveness> {
+        (self.above.iter())
+            .find_map(|(process, _)| self.known.iter().find(|seen| seen.process == *process))
+    }
+
+    fn live_sessions_in(&self, state_dir: &Path, root: &Path) -> Option<Vec<String>> {
+        let host = &self.host()?.process;
+        let state = crate::ipc::client::full_state(state_dir).ok()?;
+        let live = |id: &&String| {
+            let own = state.sessions().get(*id);
+            let place = own.and_then(|own| state.workspaces().get(&own.workspace_id));
+            place.is_some_and(|place| root.starts_with(&place.root))
+                && !state.activity().get(*id).is_some_and(|seen| seen.ended)
+        };
+        let here = self.known.iter().filter(|seen| seen.process == *host);
+        let ids = here.map(|seen| &seen.session_id);
+        Some(ids.filter(live).cloned().collect())
+    }
+
+    /// The one rule for who is no person: a known session or an agent's
+    /// program above, an agent's marker in the environment, or nothing above.
+    fn agent(&self) -> bool {
+        self.above.is_empty()
+            || crate::process::marker()
+            || self.host().is_some()
+            || (self.above.iter()).any(|(_, name)| crate::process::is_agent(name))
+    }
+
+    fn person(&self) -> bool {
+        let terminal = std::io::stdin().is_terminal() || std::io::stderr().is_terminal();
+        let in_tmux = self.above.iter().any(|(_, name)| name.starts_with("tmux"));
+        terminal
+            && !self.agent()
+            && std::env::var_os("STY").is_none()
+            && (!in_tmux || watched_shell_pane())
+    }
+}
+
+fn watched_shell_pane() -> bool {
+    use crate::process::bounded::{BoundedOutput, Capture, Environment, run_program};
+    let [Some(_), Some(pane)] = ["TMUX", "TMUX_PANE"].map(std::env::var_os) else {
+        return false;
+    };
+    let format = "#{session_attached}#{pane_start_command}".into();
+    let [show, print, target] = ["display-message", "-p", "-t"].map(Into::into);
+    let ask: [std::ffi::OsString; 5] = [show, print, target, pane, format];
+    let deadline = Instant::now() + crate::process::LISTING_TIMEOUT;
+    let (said, nothing) = (Capture::Prefix(4096), Capture::Prefix(0));
+    let seen = run_program(
+        "tmux",
+        &ask,
+        Environment::default(),
+        deadline,
+        said,
+        nothing,
+    );
+    let Ok(BoundedOutput::Exited { status, stdout, .. }) = seen else {
+        return false;
+    };
+    let viewers = String::from_utf8_lossy(&stdout).trim().parse::<u32>();
+    status.success() && viewers.is_ok_and(|viewers| viewers > 0)
+}
+
+/// The processes above the owner, or a refusal when an agent asks.
+pub(crate) fn check_owner(
+    state_dir: &Path,
+    action: &str,
+) -> Result<&'static [(ProcessIdentity, String)], crate::Error> {
+    let why = match Around::read(state_dir) {
+        Some(around) if !around.agent() => return Ok(around.above),
+        Some(around) => around
+            .host()
+            .map_or("An agent started this.".to_owned(), |host| {
+                format!("Session {} cannot {action} it.", host.session_id)
+            }),
+        None => "The programs above this one cannot be read.".to_owned(),
+    };
+    Err(format!("Only the owner can {action} a swarm. {why} Use your own terminal.").into())
+}
+
+/// Refuses `session` when it runs in a live process elsewhere and this one
+/// runs below another known session. What cannot be read is let be.
+pub(crate) fn not_another(state_dir: &Path, session: &str) -> Result<(), crate::Error> {
+    let Some(around) = Around::read(state_dir) else {
+        return Ok(());
+    };
+    let there = (around.known.iter())
+        .find(|seen| crate::ids::is_own(&seen.session_id, session))
+        .filter(|there| !around.holds(&there.process))
+        .filter(|there| crate::process::probe(&there.process) == LivenessStatus::Alive);
+    match (around.host(), there) {
+        (Some(here), Some(_)) => Err(format!(
+            "sender_differs: name your own session. This runs below session {}, and {session} is another live session",
+            here.session_id
+        )
+        .into()),
+        _ => Ok(()),
+    }
+}
 
 /// A sender-taking `langspan` invocation parsed from a shell command line.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -33,25 +355,29 @@ pub(crate) struct SenderCall {
 ///   sender (`shell_hook`); `--from` may repeat it, never name another.
 /// - Several are: `--from` must pick one of them.
 /// - None (a terminal, or open records belonging only to other independent
-///   host processes in the same checkout): `--from` as given, or the owner
-///   (`None`).
+///   host processes in the same checkout): `--from` as given, or nobody.
 /// - An open record in the checkout could neither be matched to this caller
-///   nor ruled out: refuse explaining that the caller cannot be determined
-///   rather than attributing the command to another host's session.
-pub fn resolve(
+///   nor ruled out: `--from` as given, or refuse explaining that the caller
+///   cannot be determined rather than attributing it to another's session.
+fn resolve(
     state_dir: &Path,
     root: &Path,
     from: Option<String>,
+    flag: &str,
 ) -> Result<(Option<String>, Option<&'static str>), crate::Error> {
+    let Some(invocation) = current_invocation() else {
+        return decide(from, vec![], vec![], flag);
+    };
     let workspace = crate::shell::workspace_identity(root);
     let records = crate::shell::sending_records(state_dir, &workspace);
-    let ancestors = crate::process::ancestors(ANCESTOR_DEPTH, crate::process::LISTING_TIMEOUT);
-    let invocation = current_invocation();
-    let (matched, unverified) = classify(&records, ancestors.as_deref(), invocation.as_ref());
+    let above: Option<Vec<_>> =
+        above().map(|above| above.iter().map(|(id, _)| id.clone()).collect());
+    let (matched, unverified) = classify(&records, above.as_deref(), Some(&invocation));
     decide(
         from,
         matched.into_iter().collect(),
         unverified.into_iter().collect(),
+        flag,
     )
 }
 
@@ -63,50 +389,28 @@ fn classify(
     let mut matched = BTreeSet::new();
     let mut unverified = BTreeSet::new();
     for record in records {
-        if let (Some(chain), Some(caller)) = (ancestors, record.caller.as_ref()) {
-            if !chain.contains(caller) {
-                continue;
-            }
-            if let (Some(mine), false) = (invocation, record.sender_calls.is_empty())
-                && !record
-                    .sender_calls
-                    .iter()
-                    .any(|recorded| call_compatible(recorded, mine))
-            {
-                continue;
-            }
-            matched.insert(record.session_id.clone());
-            continue;
-        }
-        if let (Some(mine), false) = (invocation, record.sender_calls.is_empty()) {
-            if record
-                .sender_calls
-                .iter()
-                .any(|recorded| call_matches_request(recorded, mine))
-            {
-                matched.insert(record.session_id.clone());
-            } else if record
-                .sender_calls
-                .iter()
-                .any(|recorded| call_compatible(recorded, mine))
-            {
-                unverified.insert(record.session_id.clone());
-            }
-        } else {
-            unverified.insert(record.session_id.clone());
+        let known = invocation.filter(|_| !record.sender_calls.is_empty());
+        let any = |same: fn(&SenderCall, &SenderCall) -> bool| {
+            known.map(|mine| record.sender_calls.iter().any(|call| same(call, mine)))
+        };
+        let seen = match (ancestors, &record.caller) {
+            (Some(chain), Some(caller)) if !chain.contains(caller) => continue,
+            (Some(_), Some(_)) => true,
+            _ => any(call_matches_request) == Some(true),
+        };
+        if any(call_compatible) != Some(false) {
+            let found = if seen { &mut matched } else { &mut unverified };
+            found.insert(record.session_id.clone());
         }
     }
     (matched, unverified)
 }
 
 fn call_compatible(recorded: &SenderCall, mine: &SenderCall) -> bool {
-    if recorded.subcommand != mine.subcommand {
-        return false;
-    }
-    match (&recorded.request_digest, &mine.request_digest) {
-        (Some(recorded), Some(mine)) => recorded == mine,
-        _ => true,
-    }
+    recorded.subcommand == mine.subcommand
+        && (recorded.request_digest.is_none()
+            || mine.request_digest.is_none()
+            || recorded.request_digest == mine.request_digest)
 }
 
 fn call_matches_request(recorded: &SenderCall, mine: &SenderCall) -> bool {
@@ -119,24 +423,25 @@ fn decide(
     from: Option<String>,
     matched: Vec<String>,
     unverified: Vec<String>,
+    flag: &str,
 ) -> Result<(Option<String>, Option<&'static str>), crate::Error> {
     if !matched.is_empty() {
         return match (from, matched.as_slice()) {
             (None, [only]) => Ok((Some(only.clone()), Some(SHELL_HOOK))),
             (None, several) => Err(format!(
-                "sessions {} are running this command through their shell tools at once, so the sender is not clear; pass --from SESSION naming one of them",
+                "sessions {} are running this command through their shell tools at once, so the sender is not clear; pass {flag} SESSION naming one of them",
                 several.join(", ")
             )
             .into()),
             (Some(from), running) if running.contains(&from) => Ok((Some(from), Some(SHELL_HOOK))),
             (Some(from), running) => Err(format!(
-                "sender_differs: --from names session {from}, but this command is running through the shell tool of {}; leave out --from to send as that session",
+                "sender_differs: {flag} names session {from}, but this command is running through the shell tool of {}; name that session or none",
                 running.join(", ")
             )
             .into()),
         };
     }
-    if unverified.is_empty() {
+    if unverified.is_empty() || from.is_some() {
         let source = from.is_some().then_some(GIVEN);
         return Ok((from, source));
     }
@@ -149,77 +454,13 @@ fn decide(
 
 /// Parse sender-taking `langspan` invocations from a shell command string.
 pub(crate) fn sender_calls(command: &str) -> Vec<SenderCall> {
-    let mut calls = Vec::new();
     if command.len() > crate::shell::MAX_COMMAND_BYTES {
-        return calls;
+        return Vec::new();
     }
-    for segment in split_segments(command) {
-        if let Some(call) = parse_segment(&segment) {
-            calls.push(call);
-        }
-    }
-    calls
-}
-
-pub(super) fn runs_commit_mine(command: &str) -> bool {
-    if command.len() > crate::shell::MAX_COMMAND_BYTES {
-        return false;
-    }
-    split_segments(command)
-        .iter()
-        .filter_map(|segment| langspan_args(segment))
-        .any(is_commit_mine_args)
-}
-
-fn is_commit_mine_args(args: &[String]) -> bool {
-    let mut subcommand: Option<&str> = None;
-    let mut mine = false;
-    let mut shared = false;
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        if arg == "--" {
-            break;
-        }
-        if arg == "--mine" {
-            mine = true;
-            continue;
-        }
-        if arg == "--shared" {
-            shared = true;
-            continue;
-        }
-        if arg.contains('=') && arg.starts_with("--") {
-            continue;
-        }
-        if matches!(
-            arg.as_str(),
-            "--state-dir"
-                | "--request-id"
-                | "--root"
-                | "--session"
-                | "--adopt"
-                | "--handoff"
-                | "--report"
-                | "--wait-s"
-                | "--message"
-                | "-m"
-                | "--after"
-                | "--symbol"
-                | "--tag"
-        ) {
-            let _ = iter.next();
-            continue;
-        }
-        if arg.starts_with('-') {
-            continue;
-        }
-        if subcommand.is_none() {
-            subcommand = Some(arg.as_str());
-        }
-    }
-    matches!(subcommand, Some("adopt"))
-        || (matches!(subcommand, Some("commit" | "status" | "check")) && mine)
-        || (matches!(subcommand, Some("commit")) && shared)
+    let command = command.replace("${LANGSPAN_SWARM_CLI}", "langspan");
+    let command = command.replace("$LANGSPAN_SWARM_CLI", "langspan");
+    let segments = Lexer::new(&command).segments().unwrap_or_default();
+    segments.iter().filter_map(|it| parse_segment(it)).collect()
 }
 
 fn current_invocation() -> Option<SenderCall> {
@@ -227,56 +468,27 @@ fn current_invocation() -> Option<SenderCall> {
     parse_invocation(&args)
 }
 
-fn langspan_args(words: &[String]) -> Option<&[String]> {
-    let mut index = 0;
-    while let Some(word) = words.get(index) {
-        if is_env_assignment(word) {
-            index += 1;
-            continue;
-        }
-        match word.as_str() {
-            "env" => {
-                index += 1;
-                while let Some(arg) = words.get(index) {
-                    if arg == "-u" || arg == "-C" {
-                        index += 2;
-                    } else if arg.starts_with('-') || is_env_assignment(arg) {
-                        index += 1;
-                    } else {
-                        break;
-                    }
-                }
-            }
-            "command" | "exec" | "nohup" | "time" => {
-                index += 1;
-                while words.get(index).is_some_and(|arg| arg.starts_with('-')) {
-                    index += 1;
-                }
-            }
-            _ => break,
-        }
+fn parse_segment(words: &[Word]) -> Option<SenderCall> {
+    let mut words = command_words(words);
+    while let [option, rest @ ..] = words
+        && option.text.starts_with('-')
+    {
+        let value = usize::from(matches!(option.text.as_str(), "-u" | "-C"));
+        words = command_words(rest.get(value..)?);
     }
-    let program = words.get(index)?;
-    let base = program
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(program.as_str());
-    if !matches!(
-        base,
-        "langspan" | "langspan.exe" | "$LANGSPAN_SWARM_CLI" | "${LANGSPAN_SWARM_CLI}"
-    ) {
-        return None;
-    }
-    words.get(index + 1..)
-}
-
-fn parse_segment(words: &[String]) -> Option<SenderCall> {
-    parse_invocation(langspan_args(words)?)
+    let (program, args) = words.split_first()?;
+    let base = program.text.rsplit(['/', '\\']).next()?;
+    let args = args
+        .iter()
+        .map(|arg| arg.literal().unwrap_or("$").to_owned());
+    matches!(base, "langspan" | "langspan.exe")
+        .then(|| parse_invocation(&args.collect::<Vec<_>>()))?
 }
 
 fn parse_invocation(args: &[String]) -> Option<SenderCall> {
     let mut positional: Vec<&str> = Vec::new();
     let mut request_digest = None;
+    let (mut mine, mut shared) = (false, false);
     let mut iter = args.iter();
     let mut literal = false;
     while let Some(arg) = iter.next() {
@@ -305,15 +517,21 @@ fn parse_invocation(args: &[String]) -> Option<SenderCall> {
             continue;
         }
         if arg.starts_with('-') {
+            mine |= arg == "--mine";
+            shared |= arg == "--shared";
             continue;
         }
         positional.push(arg.as_str());
     }
     let first = *positional.first()?;
-    let subcommand = match first {
-        "message" | "remember" | "decide" | "handoff" => first,
-        "collision" if positional.get(1) == Some(&"resolve") => "collision",
-        "swarm" if positional.get(1) == Some(&"message") => "swarm message",
+    let subcommand = match (first, positional.get(1).copied()) {
+        ("message" | "remember" | "decide" | "handoff" | "land" | "adopt", _) => first,
+        ("commit", _) if mine || shared => first,
+        ("status" | "check", _) if mine => first,
+        ("collision", Some("resolve")) => first,
+        ("messages", Some("retract")) => "messages retract",
+        ("session", Some("end")) => "session end",
+        ("swarm", Some("message")) => "swarm message",
         _ => return None,
     };
     Some(SenderCall {
@@ -347,90 +565,14 @@ fn takes_value(flag: &str) -> bool {
             | "--ttl-ms"
             | "--budget-ms"
             | "--max-peers"
+            | "--adopt"
+            | "--handoff"
+            | "--report"
+            | "--wait-s"
+            | "--message"
+            | "-m"
+            | "--after"
     )
-}
-
-fn is_env_assignment(word: &str) -> bool {
-    let Some((name, _)) = word.split_once('=') else {
-        return false;
-    };
-    let mut chars = name.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    (first.is_ascii_alphabetic() || first == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-/// Split a shell command into unquoted simple-command word lists on `;`, `&`,
-/// `|`, and newlines, honoring single quotes, double quotes, and backslashes.
-fn split_segments(command: &str) -> Vec<Vec<String>> {
-    let mut segments: Vec<Vec<String>> = Vec::new();
-    let mut words: Vec<String> = Vec::new();
-    let mut current = String::new();
-    let mut in_word = false;
-    let mut quote: Option<char> = None;
-    let mut chars = command.chars().peekable();
-    while let Some(ch) = chars.next() {
-        match quote {
-            Some('\'') => {
-                if ch == '\'' {
-                    quote = None;
-                } else {
-                    current.push(ch);
-                }
-            }
-            Some('"') => {
-                if ch == '"' {
-                    quote = None;
-                } else if ch == '\\' {
-                    if let Some(next) = chars.next() {
-                        current.push(next);
-                    }
-                } else {
-                    current.push(ch);
-                }
-            }
-            Some(_) | None => match ch {
-                '\'' | '"' => {
-                    quote = Some(ch);
-                    in_word = true;
-                }
-                '\\' => {
-                    in_word = true;
-                    if let Some(next) = chars.next() {
-                        current.push(next);
-                    }
-                }
-                ';' | '&' | '|' | '\n' => {
-                    if in_word {
-                        words.push(std::mem::take(&mut current));
-                        in_word = false;
-                    }
-                    if !words.is_empty() {
-                        segments.push(std::mem::take(&mut words));
-                    }
-                }
-                c if c.is_whitespace() => {
-                    if in_word {
-                        words.push(std::mem::take(&mut current));
-                        in_word = false;
-                    }
-                }
-                _ => {
-                    current.push(ch);
-                    in_word = true;
-                }
-            },
-        }
-    }
-    if in_word {
-        words.push(current);
-    }
-    if !words.is_empty() {
-        segments.push(words);
-    }
-    segments
 }
 
 #[cfg(test)]
@@ -464,7 +606,6 @@ mod tests {
             writes_only_named: false,
             process_unseen: false,
             background: false,
-            commit_mine: false,
             names_sender: true,
             caller,
             sender_calls: calls,
@@ -481,46 +622,42 @@ mod tests {
     #[test]
     fn the_running_session_is_the_sender_and_a_terminal_keeps_what_was_given() {
         assert_eq!(
-            decide(None, ids(&["bob"]), vec![]).unwrap(),
+            decide(None, ids(&["bob"]), vec![], "--from").unwrap(),
             (Some("bob".into()), Some(SHELL_HOOK))
         );
         assert_eq!(
-            decide(Some("bob".into()), ids(&["bob"]), vec![]).unwrap(),
+            decide(Some("bob".into()), ids(&["bob"]), vec![], "--from").unwrap(),
             (Some("bob".into()), Some(SHELL_HOOK))
         );
-        assert_eq!(decide(None, vec![], vec![]).unwrap(), (None, None));
         assert_eq!(
-            decide(Some("amy".into()), vec![], vec![]).unwrap(),
+            decide(None, vec![], vec![], "--from").unwrap(),
+            (None, None)
+        );
+        assert_eq!(
+            decide(Some("amy".into()), vec![], vec![], "--from").unwrap(),
             (Some("amy".into()), Some(GIVEN))
         );
     }
 
     #[test]
     fn another_session_or_an_unclear_one_is_refused_naming_them() {
-        let other = decide(Some("amy".into()), ids(&["bob"]), vec![])
+        let other = decide(Some("amy".into()), ids(&["bob"]), vec![], "--from")
             .unwrap_err()
             .to_string();
         assert!(other.contains("sender_differs") && other.contains("amy") && other.contains("bob"));
-        let several = decide(None, ids(&["amy", "bob"]), vec![])
+        let several = decide(None, ids(&["amy", "bob"]), vec![], "--from")
             .unwrap_err()
             .to_string();
         assert!(several.contains("--from") && several.contains("amy, bob"));
         assert_eq!(
-            decide(Some("amy".into()), ids(&["amy", "bob"]), vec![])
+            decide(Some("amy".into()), ids(&["amy", "bob"]), vec![], "--from")
                 .unwrap()
                 .1,
             Some(SHELL_HOOK)
         );
-        let unclear = decide(Some("codex.a".into()), vec![], ids(&["antigravity.b"]))
-            .unwrap_err()
-            .to_string();
-        assert!(
-            unclear.contains("sender_unclear")
-                && !unclear.contains("sender_differs")
-                && unclear.contains("could not determine the caller"),
-            "{unclear}"
-        );
-        let unclear_omitted = decide(None, vec![], ids(&["antigravity.b"]))
+        let given = decide(Some("codex.a".into()), vec![], ids(&["agy.b"]), "--from");
+        assert_eq!(given.unwrap(), (Some("codex.a".into()), Some(GIVEN)));
+        let unclear_omitted = decide(None, vec![], ids(&["antigravity.b"]), "--from")
             .unwrap_err()
             .to_string();
         assert!(
@@ -591,6 +728,7 @@ mod tests {
             "langspan --json --to lead swarm message hi s1",
             "langspan swarm --to lead message hi",
             "langspan swarm message -- -hi",
+            "FOO=1 env -u BAR -C /x command -p langspan swarm message hi",
             "cd /repo && FOO=1 '/opt/my bin/langspan' --state-dir '/s' swarm \"message\" hi",
             "\"$LANGSPAN_SWARM_CLI\" swarm message hi",
             "${LANGSPAN_SWARM_CLI} swarm message hi",
@@ -599,7 +737,11 @@ mod tests {
             assert_eq!(calls.len(), 1, "{command:?}");
             assert_eq!(calls[0].subcommand, "swarm message", "{command:?}");
         }
-        for command in ["langspan swarm view", "langspan swarm attach message"] {
+        for command in [
+            "langspan swarm view",
+            "langspan swarm attach message",
+            "cat <<'E'\nlangspan swarm message hi\nE",
+        ] {
             assert!(sender_calls(command).is_empty(), "{command:?}");
         }
     }
@@ -648,7 +790,8 @@ mod tests {
             decide(
                 Some("codex.b".into()),
                 matched.into_iter().collect(),
-                unverified.into_iter().collect()
+                unverified.into_iter().collect(),
+                "--from",
             )
             .unwrap(),
             (Some("codex.b".into()), Some(GIVEN))
@@ -691,6 +834,7 @@ mod tests {
                 Some("codex.b".into()),
                 matched.into_iter().collect(),
                 unverified.into_iter().collect(),
+                "--from",
             )
             .unwrap(),
             (Some("codex.b".into()), Some(GIVEN))
@@ -741,6 +885,7 @@ mod tests {
                 Some("codex.b".into()),
                 matched.into_iter().collect(),
                 unverified.into_iter().collect(),
+                "--from",
             )
             .unwrap_err()
             .to_string();
@@ -770,6 +915,7 @@ mod tests {
             Some("codex.b".into()),
             matched.into_iter().collect(),
             unverified.into_iter().collect(),
+            "--from",
         )
         .unwrap_err()
         .to_string();
@@ -790,6 +936,7 @@ mod tests {
             None,
             matched.into_iter().collect(),
             unverified.into_iter().collect(),
+            "--from",
         )
         .unwrap_err()
         .to_string();
@@ -815,6 +962,7 @@ mod tests {
                 None,
                 matched.into_iter().collect(),
                 unverified.into_iter().collect(),
+                "--from",
             )
             .unwrap(),
             (Some("codex.b".into()), Some(SHELL_HOOK))
@@ -822,7 +970,7 @@ mod tests {
     }
 
     #[test]
-    fn commit_mine_matches_only_actual_langspan_invocations() {
+    fn commands_that_act_for_a_session_match_only_actual_langspan_invocations() {
         for matched in [
             "langspan commit --mine -m 'fix'",
             "cd /repo && '/opt/bin/langspan' --state-dir '/s' commit --mine --adopt claude-code.alice -m 'fix' --json",
@@ -834,14 +982,21 @@ mod tests {
             "langspan --state-dir /s check --mine --session claude-code.alice -- true",
             "langspan commit --shared -m 'both' --wait-s 5 a.txt",
             "langspan commit --mine --handoff claude-code.lead --report r.md -m done",
+            "langspan land 1234abcd --session claude-code.alice",
+            "cd /repo && langspan --json land",
+            "langspan messages retract work last",
+            "langspan session end claude-code.bob",
         ] {
-            assert!(runs_commit_mine(matched), "expected match for {matched:?}");
+            assert_eq!(
+                sender_calls(matched).len(),
+                1,
+                "expected match for {matched:?}"
+            );
         }
         for ignored in [
             "codex exec \"Commit with langspan commit --mine -m msg --adopt claude-code.alice\"",
             "cargo nextest run -p langspan-core --test adoption",
             "git commit -m 'fix langspan commit --mine'",
-            "langspan message work 'run langspan commit --mine'",
             "langspan status --json",
             "langspan commit -m '--mine'",
             "langspan commit -- --mine",
@@ -850,7 +1005,7 @@ mod tests {
             "langspan status --shared",
         ] {
             assert!(
-                !runs_commit_mine(ignored),
+                sender_calls(ignored).is_empty(),
                 "unexpected match for {ignored:?}"
             );
         }

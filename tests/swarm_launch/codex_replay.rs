@@ -439,7 +439,8 @@ fn attach_focuses_codex_permission() {
         replay.capture(&control).contains(WAITING)
     });
     replay.tmux(&["select-pane", "-t", &control]);
-    replay.run(&[BINARY, "swarm", "attach"], false);
+    let person = ["/usr/bin/env", "LANGSPAN_TEST_HOST_PID="];
+    replay.run(&[&person[..], &[BINARY, "swarm", "attach"]].concat(), false);
     let window = replay.launch["window_id"].as_str().unwrap().to_owned();
     let target = replay.target();
     support::wait_for("attach to focus the waiting member", LIMIT, || {

@@ -143,17 +143,18 @@ fn plural(count: usize) -> String {
     }
 }
 
-/// Commit the files `names` whole as they are on disk, for `session_id`,
+/// Commit the files `names` whole as they are on disk, for `sender`,
 /// once no other session is writing one of them (waiting up to `wait`), and
 /// only if `gate` passes on exactly the commit.
 pub fn commit_shared(
     state_dir: &Path,
     root: &Path,
-    (session_id, sender_source): (&str, &str),
+    sender: &crate::shell::sender::Sender,
     (message, names): (&str, &[String]),
     wait: Duration,
     run_gate: Gate<'_>,
 ) -> Result<SharedReport, crate::Error> {
+    let (session_id, _) = sender.named()?;
     if message.trim().is_empty() {
         return Err("a commit message is required (-m MESSAGE)".into());
     }
@@ -241,7 +242,7 @@ pub fn commit_shared(
         match made {
             Ok(commit) => {
                 finish(state_dir, &top, &mut report, &commit, &entries, fresh());
-                tell(state_dir, &workspace, &mut report, sender_source, fresh());
+                tell(state_dir, &workspace, &mut report, sender, fresh());
                 return Ok(report);
             }
             Err(Attempt::Failed(why)) if why == GATE_REFUSED => {
@@ -423,7 +424,7 @@ fn tell(
     state_dir: &Path,
     workspace: &str,
     report: &mut SharedReport,
-    sender_source: &str,
+    sender: &crate::shell::sender::Sender,
     deadline: Instant,
 ) {
     let commit = report.commit.clone().unwrap_or_default();
@@ -450,18 +451,7 @@ fn tell(
             langspan_core::MESSAGE_BYTES,
         );
         let id = crate::ids::wire_id("commit-shared", &[workspace, &commit, to]);
-        let command = Command::SendMessage {
-            workspace_id: workspace.into(),
-            from: Some(report.session_id.clone()),
-            to: Some(to.to_owned()),
-            text,
-            paths: Vec::new(),
-            to_paths: Vec::new(),
-            to_symbol: None,
-            sender_source: Some(sender_source.into()),
-            remote: false,
-            now: false,
-        };
+        let command = crate::shell::sender::message(workspace, sender, to, text, Vec::new());
         let sent = crate::ipc::client::call_until(state_dir, &Request::new(id, command), deadline);
         report.notices.push(match sent.map(|reply| reply.outcome) {
             Ok(Outcome::MessageSent { .. }) => format!("Told {to}."),

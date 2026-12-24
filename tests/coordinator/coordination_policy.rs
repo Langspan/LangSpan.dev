@@ -85,7 +85,7 @@ impl Fixture {
     }
     fn hook(&self, vendor: &str, budget_ms: Option<u64>, event: &Value) -> Run {
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
-        command
+        support::no_real_host(&mut command)
             .env("LANGSPAN_AUTOSTART", "off")
             .env_remove("LANGSPAN_TEST_CONFLICT_WAIT_MS")
             .args(["hook", vendor, "--state-dir"])

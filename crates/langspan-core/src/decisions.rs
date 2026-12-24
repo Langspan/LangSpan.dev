@@ -193,15 +193,13 @@ pub struct RecordedDecision {
 pub(crate) fn decide_decide(
     state: &State,
     workspace_id: &String,
-    author: &Option<String>,
-    text: &str,
-    paths: &[String],
-    keep: &[String],
-    avoid: &[String],
+    (author, source): (&Option<String>, &Option<String>),
+    (text, paths, keep, avoid): (&str, &[String], &[String], &[String]),
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     validate_known_workspace(state, workspace_id)?;
+    crate::messages::someone_asks(author, source)?;
     if let Some(author) = author {
         known_session(state, author)?;
     }

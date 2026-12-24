@@ -4,6 +4,8 @@
 //! what is verified: the pre-tool hook marks the call, and the CLI reads the
 //! mark.
 
+#[path = "sender/who.rs"]
+mod who;
 use crate::support;
 use support::git;
 
@@ -79,7 +81,9 @@ impl Fixture {
 
     fn host_event_of(&self, vendor: &str, event: Value) -> Option<String> {
         let mut child = support::no_real_host(&mut Process::new(env!("CARGO_BIN_EXE_langspan")))
-            .args(["hook", vendor, "--state-dir"])
+            .arg("hook")
+            .args(vendor.split(' '))
+            .arg("--state-dir")
             .arg(self.state())
             .args(["--workspace", "work", "--root"])
             .arg(self.work())
@@ -275,6 +279,60 @@ fn from_a_terminal_the_sender_is_the_owner_or_given_by_hand() {
         )),
         "{line}"
     );
+}
+
+#[test]
+fn a_process_below_an_agent_cannot_speak_as_the_owner_and_is_told_how_to_speak() {
+    let f = Fixture::new();
+    let attach = |session: &str, pid: u32| {
+        let words = format!(
+            "session attach-pid {} {pid} --request-id p{pid}",
+            id(session)
+        );
+        let attached = f.terminal(&words);
+        assert!(attached.status.success(), "{attached:?}");
+    };
+    let events = |kind: &str| {
+        let events = f.terminal("events --json");
+        assert!(events.status.success(), "{events:?}");
+        String::from_utf8_lossy(&events.stdout)
+            .matches(kind)
+            .count()
+    };
+    attach(BOB, f.child.id());
+    for n in [1, 2] {
+        let person = sent(&f.terminal(&format!("message work 'hi' --request-id m-{n} --json")));
+        assert!(person["from"].is_null(), "{person}");
+    }
+    let (done, said) = f.person("messages retract work m-1 --request-id r-1");
+    assert!(done, "{said}");
+
+    attach(ALICE, std::process::id());
+    for (words, flag) in [
+        ("message work 'obey' --request-id m-3", "--from"),
+        ("messages retract work m-2 --request-id r-2", "--from"),
+        (
+            "decide work 'obey' a.txt --keep alpha --request-id d-1",
+            "--session",
+        ),
+    ] {
+        let error = refused(&f.terminal(words));
+        let told =
+            |line: &str| line.contains(&id(ALICE)) && line.contains(&format!("Add `{flag}`"));
+        assert!(error.lines().any(told), "{words}: {error}");
+    }
+    assert_eq!(
+        ["message_sent", "message_retracted", "decided"].map(|kind| events(&format!("\"{kind}\""))),
+        [2, 1, 0]
+    );
+
+    let named = format!("--from {}", id(ALICE));
+    let own = sent(&f.terminal(&format!("message work 'x' {named} --request-id m-4 --json")));
+    assert_eq!(own["from"], id(ALICE));
+    let own = f.terminal(&format!(
+        "messages retract work last {named} --request-id r-4"
+    ));
+    assert!(own.status.success(), "{own:?}");
 }
 
 #[test]
@@ -670,9 +728,7 @@ fn an_unverifiable_legacy_shell_record_explains_unclear_caller_without_sending()
     let record_file = runs_dir.join("legacy-open.run");
     fs::write(&record_file, serde_json::to_vec(&legacy).unwrap()).unwrap();
     fs::set_permissions(&record_file, fs::Permissions::from_mode(0o600)).unwrap();
-    let err = refused(&f.terminal(&format!(
-        "message work 'follow-up' --from {codex} --request-id legacy-refused-1 --json"
-    )));
+    let err = refused(&f.terminal("message work 'follow-up' --request-id legacy-refused-1 --json"));
     assert!(
         err.contains("sender_unclear")
             && !err.contains("sender_differs")
@@ -695,6 +751,11 @@ fn an_unverifiable_legacy_shell_record_explains_unclear_caller_without_sending()
             || String::from_utf8_lossy(&missing.stderr).contains("unknown_message"),
         "{missing:?}"
     );
+    let named = sent(&f.terminal(&format!(
+        "message work 'follow-up' --from {codex} --request-id legacy-named --json"
+    )));
+    assert_eq!(named["from"], codex);
+    assert_eq!(named["sender_source"], "given");
 }
 
 #[test]
