@@ -1901,7 +1901,7 @@ fn in_flight_lines_keep_to_their_share_and_the_rest_are_counted_and_told_later()
         let left = 7 - told.len() - batch.len();
         if left > 0 {
             assert!(
-                context.contains(&format!("({left} more notice(s) not shown.)")),
+                context.contains(&format!("({left} other change(s): `langspan brief`)")),
                 "{context}"
             );
         }

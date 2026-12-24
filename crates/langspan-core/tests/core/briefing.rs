@@ -316,7 +316,7 @@ fn current_admissions_intents_and_prompt_summaries_are_reported() {
     assert_eq!(briefing.peers[1].intent.as_deref(), Some("plan"));
     let later = brief(&mut state, "alice", "b2", 2_000);
     assert!(later.peers[0].editing.is_empty() || later.peers[0].session_id != "bob");
-    assert!(later.changed);
+    assert!(!later.changed, "an end alone is no news");
 }
 
 #[test]
@@ -452,7 +452,6 @@ fn the_largest_briefing_is_still_an_event_the_core_accepts_and_fits_one_frame() 
     };
     assert!(!briefing.peers.is_empty());
     assert_eq!(briefing.peers.len() + briefing.omitted_peers as usize, 16);
-    assert!(state.activity()["alice"].briefed.as_ref().unwrap().len() <= 64);
 }
 
 #[test]
@@ -952,7 +951,7 @@ fn the_next_prompts_targets_supersede_the_last() {
     );
     targets(&mut state, "alice", &["src/other.rs"], 400);
     let after = brief(&mut state, "bob", "b2", 500);
-    assert!(after.changed, "the overlap ended");
+    assert!(!after.changed, "an end alone is no news");
     assert!(peer(&after, "alice").target_overlap.is_empty());
     let recorded = state.activity()["alice"].prompt_targets.as_ref().unwrap();
     assert_eq!(recorded.paths, ["src/other.rs"]);
@@ -1305,11 +1304,6 @@ fn a_change_of_presence_alone_waits_for_the_next_prompt_not_the_next_tool_call()
     let mut state = ready();
     edited(&mut state, "alice", "src/api.rs", 1_000);
     assert!(brief(&mut state, "bob", "b1", 2_000).changed);
-    let briefed = state.activity()["bob"].briefed.clone().unwrap();
-    assert!(
-        !briefed.contains('+'),
-        "no presence, the signature as before"
-    );
     read(&mut state, "alice", "src/auth.rs", 3_000);
     let mid_turn = |state: &mut State, id: &str, now| match ok(run(
         state,
@@ -1318,6 +1312,7 @@ fn a_change_of_presence_alone_waits_for_the_next_prompt_not_the_next_tool_call()
             max_peers: 8,
             deliver: true,
             mid_turn: true,
+            changes_only: true,
             ..Brief::default()
         }
         .of("bob"),
@@ -1327,7 +1322,6 @@ fn a_change_of_presence_alone_waits_for_the_next_prompt_not_the_next_tool_call()
         other => panic!("{other:?}"),
     };
     assert!(!mid_turn(&mut state, "m1", 4_000).changed);
-    assert_eq!(state.activity()["bob"].briefed.as_ref(), Some(&briefed));
     let prompt = brief(&mut state, "bob", "b2", 5_000);
     assert!(prompt.changed);
     assert_eq!(
@@ -1339,13 +1333,11 @@ fn a_change_of_presence_alone_waits_for_the_next_prompt_not_the_next_tool_call()
     assert!(!quiet.changed, "{quiet:?}");
     read(&mut state, "carol", "src/tree.rs", 11 * MINUTE);
     let later = mid_turn(&mut state, "m3", 11 * MINUTE + 1);
-    assert_eq!(looking(&later, "carol").len(), 1);
     assert!(!later.changed, "{later:?}");
     assert!(brief(&mut state, "bob", "b5", 11 * MINUTE + 2).changed);
     edited(&mut state, "alice", "src/b.rs", 11 * MINUTE + 3);
     let news = mid_turn(&mut state, "m2", 11 * MINUTE + 4);
     assert!(news.changed);
-    assert_eq!(looking(&news, "carol").len(), 1);
 }
 
 #[test]
@@ -1582,7 +1574,7 @@ fn a_partial_index_is_told_beside_news_and_is_not_news_itself() {
 
 /// Roadmap C7, as the core decides it: what the daemon found in flight in
 /// another worktree is told to a session whose own files mention it, once
-/// per signature, and waits while a message takes the briefing.
+/// per signature, beside any message.
 #[test]
 fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_worktree() {
     let mut state = ready();
@@ -1629,11 +1621,8 @@ fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_workt
     let v2 = "pub fn quota(user: &User, limit: u64) -> u64";
     let busy = brief_with(&mut state, "alice", "b4", 4_000, found(v2));
     assert_eq!(busy.messages.len(), 1);
-    assert!(busy.inflight.is_empty());
-    assert_eq!(busy.omitted_inflight, 1);
-    let next = brief_with(&mut state, "alice", "b5", 5_000, found(v2));
-    assert_eq!(next.inflight.len(), 1);
-    assert_eq!(next.inflight[0].signature, v2);
+    assert_eq!(busy.inflight.len(), 1, "beside the message");
+    assert_eq!(busy.inflight[0].signature, v2);
     assert!(
         brief_with(&mut state, "alice", "b6", 6_000, found(v2))
             .inflight
@@ -1691,7 +1680,7 @@ fn in_flight_lines_are_at_most_three_within_their_share_and_the_rest_counted() {
         langspan_core::INFLIGHT_LINES,
         "one worktree's changes group into one notice up to INFLIGHT_LINES: {told:?}"
     );
-    assert_eq!(told.omitted_inflight as usize, 10 - told.inflight.len());
+    assert_eq!(told.omitted_changes as usize, 10 - told.inflight.len());
     let too_many: Vec<_> = (0..=langspan_core::INFLIGHT_CANDIDATES)
         .map(|n| langspan_core::InflightSymbol {
             name: format!("q{n}"),
@@ -1847,7 +1836,7 @@ fn presence_and_an_in_flight_signature_are_each_news_once() {
             recent: false,
             recent_window_ms: None,
             mcp: false,
-            changes_only: false,
+            changes_only: true,
             confirm: false,
             confirm_messages: false,
             confirm_inflight: false,

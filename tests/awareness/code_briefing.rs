@@ -180,7 +180,7 @@ fn the_code_section_and_a_long_peer_briefing_share_the_cap() {
         "{context}"
     );
     assert!(context.contains("claude-code session peer"), "{context}");
-    assert!(context.contains("more session(s) not shown"), "{context}");
+    assert!(context.contains("other session(s)"), "{context}");
     assert_upload_section(&context);
 
     let shown = peers_in(&context);
@@ -221,7 +221,7 @@ fn a_changes_only_briefing_and_the_code_section_share_the_cap() {
     let context = again.context().unwrap();
     assert!(context.len() <= 2400, "{}: {context}", context.len());
     assert!(context.contains("LangSpan changes"), "{context}");
-    assert!(context.contains("more session(s) not shown"), "{context}");
+    assert!(context.contains("other session(s)"), "{context}");
     assert_upload_section(&context);
 }
 

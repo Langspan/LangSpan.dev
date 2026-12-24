@@ -107,7 +107,6 @@ second column identifies a domain skill or the original playbook from the
 | UX-002 | Hitstop | [engineering standard](../engineering-standard.md#engineering-and-product-principles) | SRC-003 |
 | UX-003 | Impact frame | [engineering standard](../engineering-standard.md#engineering-and-product-principles) | SRC-003 |
 | UX-004 | Perceived latency | [engineering standard](../engineering-standard.md#engineering-and-product-principles) | SRC-003 |
-| UX-005 | Optimistic UI | [engineering standard](../engineering-standard.md#engineering-and-product-principles) | SRC-003 |
 | UX-006 | Graceful degradation | [engineering standard](../engineering-standard.md#engineering-and-product-principles) | SRC-003 |
 | UX-007 | Progressive disclosure | [engineering standard](../engineering-standard.md#engineering-and-product-principles) | SRC-003 |
 | UX-008 | Information scent | [engineering standard](../engineering-standard.md#engineering-and-product-principles) | SRC-003 |
