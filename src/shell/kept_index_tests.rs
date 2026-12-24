@@ -4,7 +4,6 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -16,8 +15,6 @@ const STATUS: [&str; 6] = [
     "--untracked-files=all",
     "--no-renames",
 ];
-
-static SETTLED: AtomicU64 = AtomicU64::new(0);
 
 struct Checkout(PathBuf);
 
@@ -84,10 +81,8 @@ impl Checkout {
         }
     }
 
-    /// Time passes: each directory changed since the last call gets an old
-    /// time that no other has had.
     fn settle(&self) {
-        let recent = SystemTime::now() - Duration::from_secs(1800);
+        let then = SystemTime::now() - Duration::from_secs(3600);
         let mut waiting = vec![self.root()];
         while let Some(folder) = waiting.pop() {
             for entry in fs::read_dir(&folder).unwrap().flatten() {
@@ -95,10 +90,7 @@ impl Checkout {
                     waiting.push(entry.path());
                 }
             }
-            if fs::metadata(&folder).unwrap().modified().unwrap() > recent {
-                let back = 3600 + SETTLED.fetch_add(1, Ordering::Relaxed);
-                times(&folder, SystemTime::now() - Duration::from_secs(2 * back));
-            }
+            times(&folder, then);
         }
     }
 
@@ -113,6 +105,17 @@ impl Checkout {
 fn plain_at(root: &Path) -> Vec<u8> {
     let deadline = Instant::now() + Duration::from_secs(30);
     crate::git::output(root, &STATUS, deadline, 1 << 20).unwrap()
+}
+
+fn second() -> u64 {
+    SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs()
+}
+
+fn next_second() {
+    let now = second();
+    while second() == now {
+        std::thread::yield_now();
+    }
 }
 
 fn has_the_cache(copy: &Path) -> bool {
@@ -150,6 +153,7 @@ enum Step {
     Absorb(&'static str),
     Git(&'static [&'static str]),
     Commit,
+    Wait,
 }
 
 fn step() -> impl Strategy<Value = Step> {
@@ -181,6 +185,7 @@ fn step() -> impl Strategy<Value = Step> {
         2 => of(&FOLDERS).prop_map(Step::Absorb),
         3 => prop::sample::select(commands).prop_map(Step::Git),
         1 => Just(Step::Commit),
+        1 => Just(Step::Wait),
     ]
 }
 
@@ -212,9 +217,7 @@ fn take(checkout: &Checkout, step: &Step) {
             let folder = root.join(path);
             if let Some(then) = modified(&folder) {
                 fs::write(folder.join(format!("new{n}")), "n").unwrap();
-                if cfg!(target_os = "macos") {
-                    times(&folder, then);
-                }
+                times(&folder, then);
             }
         }
         Step::Move(path) => {
@@ -230,6 +233,7 @@ fn take(checkout: &Checkout, step: &Step) {
         }
         Step::Git(args) => checkout.git(args),
         Step::Commit => checkout.commit(),
+        Step::Wait => next_second(),
     }
 }
 
@@ -333,14 +337,18 @@ fn a_directory_that_becomes_a_repository_or_stops_being_one_is_seen() {
     }
     checkout.git(&["init", "-q", "three/four"]);
     checkout.settle();
+    next_second();
     checkout.asked();
+    assert_eq!(checkout.copies().len(), 1);
     checkout.settle();
     let nested = checkout.asked();
     assert!(listed(&nested).iter().all(|entry| !entry.contains("three")));
     fs::remove_dir_all(inner.join(".git")).unwrap();
     assert_eq!(listed(&checkout.asked()), listed(&checkout.plain()));
     checkout.settle();
+    next_second();
     checkout.asked();
+    assert_eq!(checkout.copies().len(), 1);
     checkout.git(&["init", "-q", "three/four"]);
     assert_eq!(listed(&checkout.asked()), listed(&checkout.plain()));
 }
@@ -397,7 +405,7 @@ fn a_copy_git_did_not_write_is_not_kept() {
     let found = fs::symlink_metadata(&index).unwrap();
     let source = super::unix::Source { index, found };
     let making = super::unix::Making::new(&folder, "c", &source).unwrap();
-    making.publish(&folder.join("kept"));
+    making.publish(&folder.join("kept"), 20);
     assert!(!folder.join("kept").exists());
 }
 
@@ -444,14 +452,12 @@ fn a_time_put_back_hides_nothing_when_the_user_ignores_change_times() {
     checkout.git(&["config", "core.checkStat", "minimal"]);
     fs::write(checkout.root().join("one/old1"), "n").unwrap();
     checkout.settle();
+    next_second();
     checkout.asked();
+    assert_eq!(checkout.copies().len(), 1);
     let folder = checkout.root().join("one");
     let then = fs::metadata(&folder).unwrap().modified().unwrap();
-    let second = || SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs();
-    let asked = second();
-    while second() == asked {
-        std::thread::yield_now();
-    }
+    next_second();
     fs::rename(folder.join("old1"), folder.join("new1")).unwrap();
     times(&folder, then);
     let seen = String::from_utf8(checkout.asked()).unwrap();
@@ -557,4 +563,96 @@ fn a_moved_worktree_is_listed_where_it_is() {
     let pointer = fs::read_to_string(first.join(".git")).unwrap();
     let again = PathBuf::from(pointer.trim_end().strip_prefix("gitdir: ").unwrap());
     agrees(&first, &again);
+}
+
+/// `change` in the second in which a first hook asked, once `before` was done
+/// in it too; what the next hook is told, and what Git says.
+fn in_one_second(before: fn(&Path), change: fn(&Path)) -> (Vec<u8>, Vec<u8>) {
+    loop {
+        let checkout = Checkout::new("one-second");
+        let root = checkout.root();
+        fs::write(root.join("one/old1"), "n").unwrap();
+        next_second();
+        let started = second();
+        before(&root);
+        checkout.asked();
+        change(&root);
+        if second() == started {
+            next_second();
+            return (checkout.asked(), checkout.plain());
+        }
+    }
+}
+
+const LONG_AGO: Duration = Duration::from_secs(1_700_000_000);
+
+#[test]
+fn an_entry_renamed_in_the_second_of_the_copy_is_seen_with_the_time_put_back() {
+    let (asked, plain) = in_one_second(
+        |root| times(&root.join("one"), SystemTime::UNIX_EPOCH + LONG_AGO),
+        |root| {
+            fs::rename(root.join("one/old1"), root.join("one/new1")).unwrap();
+            times(&root.join("one"), SystemTime::UNIX_EPOCH + LONG_AGO);
+        },
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&asked),
+        String::from_utf8_lossy(&plain)
+    );
+}
+
+#[test]
+fn an_edit_in_the_second_of_the_copy_is_seen_with_the_time_put_back() {
+    let (asked, plain) = in_one_second(
+        |root| times(&root.join("one/a.txt"), SystemTime::UNIX_EPOCH + LONG_AGO),
+        |root| {
+            fs::write(root.join("one/a.txt"), "z\n").unwrap();
+            times(&root.join("one/a.txt"), SystemTime::UNIX_EPOCH + LONG_AGO);
+        },
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&asked),
+        String::from_utf8_lossy(&plain)
+    );
+}
+
+#[test]
+fn every_index_format_tells_whether_what_it_noted_is_settled() {
+    use super::super::index_times::settled;
+    for (format, version, hash) in [("sha1", "2", 20), ("sha1", "4", 20), ("sha256", "2", 32)] {
+        let checkout = Checkout::new("formats");
+        let root = checkout.root();
+        fs::remove_dir_all(root.join(".git")).unwrap();
+        checkout.git(&["init", "-q", "--object-format", format]);
+        checkout.git(&["config", "core.untrackedCache", "true"]);
+        checkout.git(&["config", "status.showUntrackedFiles", "all"]);
+        fs::write(root.join("one/later"), "n").unwrap();
+        checkout.git(&["add", "one/two", "a.txt", "one/a.txt", "one/c.txt"]);
+        checkout.git(&["add", "-N", "one/later"]);
+        checkout.git(&["update-index", "--index-version", version]);
+        let started = u32::try_from(LONG_AGO.as_secs()).unwrap() + 1;
+        let noted = || {
+            checkout.git(&["status"]);
+            let index = fs::read(root.join(".git/index")).unwrap();
+            assert!(index.windows(4).any(|word| word == b"UNTR"));
+            for end in 0..index.len() - hash {
+                assert_eq!(settled(&index[..end], hash, started), None, "{end}");
+            }
+            assert_eq!(settled(&index, hash, u32::MAX), Some(true));
+            settled(&index, hash, started)
+        };
+        assert_eq!(noted(), Some(true), "{format} {version}");
+        for path in ["one/two", ".git/info/exclude", "one/c.txt"] {
+            for (time, expected) in [
+                (SystemTime::UNIX_EPOCH + LONG_AGO, false),
+                (SystemTime::now(), true),
+            ] {
+                if path.ends_with("exclude") {
+                    fs::write(root.join(path), format!("{expected}\n")).unwrap();
+                }
+                times(&root.join(path), time);
+                assert_eq!(noted(), Some(expected), "{format} {version} {path}");
+            }
+        }
+    }
 }

@@ -30,8 +30,9 @@ mod unix {
     use super::Copy;
     use crate::{
         fs::local::{new_private_directory, private_directory},
-        git::{Locks, run_locking},
+        git::{Locks, oid::Oid, run_locking},
         ids::wire_id,
+        shell::index_times::settled,
     };
     use std::{
         collections::BTreeSet,
@@ -43,7 +44,7 @@ mod unix {
         },
         path::{Path, PathBuf},
         sync::atomic::{AtomicU64, Ordering},
-        time::{Duration, Instant, SystemTime},
+        time::{Duration, Instant, SystemTime, UNIX_EPOCH},
     };
 
     const RENEW: Duration = Duration::from_secs(10 * 60);
@@ -119,7 +120,7 @@ mod unix {
         } else {
             let making = Making::new(&folder, &checkout, &source)?;
             let printed = ask(&making.index(), &APART, Locks::Optional)?;
-            making.publish(&kept);
+            making.publish(&kept, hash_length(&printed).unwrap_or(0));
             prune(&folder, &checkout, &kept);
             printed
         };
@@ -142,6 +143,13 @@ mod unix {
                     .take_while(|folder| !folder.as_os_str().is_empty() && plain.insert(*folder))
                     .all(|folder| !is_repository(&root.join(folder)))
             })
+    }
+
+    fn hash_length(printed: &[u8]) -> Option<usize> {
+        let mut entries = printed.split(|byte| *byte == 0);
+        let head = entries.find_map(|entry| entry.strip_prefix(b"# branch.oid "))?;
+        let head = std::str::from_utf8(head).ok()?;
+        Oid::is_valid(head).then_some(head.len() / 2)
     }
 
     fn is_repository(folder: &Path) -> bool {
@@ -223,12 +231,18 @@ mod unix {
 
         /// Git replaces an index it writes. One it left as it was copied must
         /// not get a later date: that would hide what changed before it.
-        pub(super) fn publish(&self, kept: &Path) {
+        pub(super) fn publish(&self, kept: &Path, hash: usize) {
             let written =
                 fs::symlink_metadata(self.index()).is_ok_and(|now| now.ino() != self.copied);
-            if written && self.date(self.started).is_some() {
+            if written && self.settled(hash) == Some(true) && self.date(self.started).is_some() {
                 let _ = fs::rename(self.index(), kept);
             }
+        }
+
+        fn settled(&self, hash: usize) -> Option<bool> {
+            let started = self.started.duration_since(UNIX_EPOCH).ok()?.as_secs();
+            let index = fs::read(self.index()).ok()?;
+            settled(&index, hash, u32::try_from(started).ok()?)
         }
     }
 

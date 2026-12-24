@@ -751,9 +751,15 @@ configuration, so `src/shell/kept_index.rs` keeps a copy of the index in
   minutes.
 - The cache does not see an untracked directory become a repository of its own
   or stop being one. When what is listed shows either, Git is asked as before.
-- Git compares change times by the second. It misses a change to a directory
-  that kept its size and had its old time put back in the second in which Git
-  last looked at it. Git has that limit for files, with or without the cache.
+- Git compares change times by the second. When a file or directory changes in
+  the second Git noted for it and its modification time is put back (`rsync
+  -a`, `tar`, `cp -Rp`, `touch -r`), Git could not tell. So after Git has
+  written a copy, `src/shell/index_times.rs` reads the times it noted in it.
+  The copy is kept only if every change time is from a second before the copy
+  was begun, or the modification time is no earlier than that second, which
+  makes Git look again. A later change then always has another change time.
+  The times are those Git compared, so nothing can slip in between. Without a
+  copy this hook's answer stands, and the next hook makes one.
 - The cache relies on directory times, so it is used only on APFS, HFS+, ext4,
   XFS, Btrfs and tmpfs. Elsewhere, with `GIT_DIR` or `GIT_INDEX_FILE` set, or
   when anything about the copy fails, Git is asked as before.
