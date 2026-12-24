@@ -12,13 +12,20 @@ pub mod stand_in;
 #[path = "terminal.rs"]
 pub mod terminal;
 
+/// Cuts `command` off from the tool the tests may run in: without this a hook
+/// binds the session of a test to the real `claude` above it, and then takes
+/// what the test does as the person for that session.
+pub fn no_real_host(command: &mut std::process::Command) -> &mut std::process::Command {
+    command.env("LANGSPAN_TEST_HOST_PID", "")
+}
+
 /// Points `command` at `home` for every host location LangSpan reads, so a
 /// test never sees the machine's own install or agents (issue #108).
 pub fn in_home<'a>(
     command: &'a mut std::process::Command,
     home: &std::path::Path,
 ) -> &'a mut std::process::Command {
-    command
+    no_real_host(command)
         .env("PATH", path_without_agents())
         .env("HOME", home)
         .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
