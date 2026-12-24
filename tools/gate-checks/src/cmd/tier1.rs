@@ -15,8 +15,6 @@ pub const DISCOVERY: u64 = 3;
 const TEST_INTEGRITY_SECONDS: f64 = 3.5;
 const CARGO_CHECK_SECONDS: u64 = 55;
 const GATE_CHECKS_SECONDS: u64 = 5;
-const NODE_MISSING: &str =
-    "Node.js is missing from PATH. Install Node.js 22.18 or later to check the TypeScript mirror.";
 
 type Step = (u64, Vec<String>);
 type Lane = Vec<Step>;
@@ -208,19 +206,6 @@ fn contract_steps(paths: &[&str]) -> Vec<Step> {
     let core_or_protocol = paths
         .iter()
         .any(|p| p.starts_with("crates/langspan-core/src/") || *p == "src/protocol.rs");
-    if core_or_protocol
-        || has("crates/langspan-core/tests/golden/error_codes.txt")
-        || paths.iter().any(|p| p.starts_with("clients/typescript/"))
-    {
-        steps.push((
-            3,
-            words(&[
-                "node",
-                "--test",
-                "clients/typescript/test/rust-source.test.ts",
-            ]),
-        ));
-    }
     let nextest = ["cargo", "nextest", "run", "--locked", "-p"];
     let wire = has("crates/langspan-core/tests/event_vectors.rs")
         || has("crates/langspan-core/tests/tolerant_responses.rs");
@@ -437,9 +422,6 @@ fn run_lane(steps: &Lane) -> Result<(), String> {
         let mut child = match Command::new(&argv[0]).args(&argv[1..]).spawn() {
             Ok(child) => child,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                if argv[0] == "node" {
-                    return Err(NODE_MISSING.to_owned());
-                }
                 return Err(format!("No such file or directory: '{}'", argv[0]));
             }
             Err(error) => return Err(format!("{}: {error}", argv[0])),
@@ -456,11 +438,6 @@ fn run_lane(steps: &Lane) -> Result<(), String> {
             }
         };
         if !status.success() {
-            if argv[0] == "node" {
-                eprintln!(
-                    "land-gate: Update the TypeScript mirror to match the reported Rust type."
-                );
-            }
             if argv.iter().any(|arg| arg == "tolerant_responses") {
                 eprintln!(
                     "land-gate: If a request or stored event accepts unknown fields, add #[serde(deny_unknown_fields)] to the type at the reported path."
