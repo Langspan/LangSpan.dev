@@ -42,7 +42,7 @@ mod unix {
     };
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
-    use super::remote_worker::{LinkEpochs, host_worker, remote_worker};
+    use super::remote_worker::{LinkEpochs, remote_worker};
     use super::scan_worker::{self, ScanResult};
     use super::subscriptions::Hub;
     use super::workspace_reader::{Completed, Inputs, Reader};
@@ -692,14 +692,14 @@ mod unix {
                     )
                 })?;
         }
-        {
-            let sender = sender.clone();
-            let directory = directory.clone();
-            let every = Duration::from_millis(config.host_check_ms);
-            std::thread::Builder::new()
-                .name("langspan-hosts".into())
-                .spawn(move || host_worker(sender, directory, generation, every))?;
-        }
+        #[cfg(unix)]
+        super::remote_worker::start_line_worker(sender.clone(), directory.clone())?;
+        super::remote_worker::start_host_worker(
+            sender.clone(),
+            directory.clone(),
+            generation,
+            Duration::from_millis(config.host_check_ms),
+        )?;
         let websocket = super::websocket::bind(config.websocket.clone()).await?;
         let context = Context::new(sender, config, directory, hub, (slots, held), activity);
         if let Some(websocket) = websocket {

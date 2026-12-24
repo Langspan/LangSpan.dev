@@ -18,8 +18,8 @@ use support::git;
 const AGENTS: usize = 5;
 const PIECES: usize = 4;
 
-struct World {
-    base: PathBuf,
+pub(crate) struct World {
+    pub(crate) base: PathBuf,
 }
 
 impl Drop for World {
@@ -29,7 +29,7 @@ impl Drop for World {
 }
 
 impl World {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let base = support::scratch_dir("ls-own-folders");
         support::private_dir(&base.join("state"));
         let world = Self { base };
@@ -58,15 +58,16 @@ impl World {
         world
     }
 
-    fn person(&self) -> PathBuf {
+    pub(crate) fn person(&self) -> PathBuf {
         self.base.join("person")
     }
 
-    fn command(&self, program: impl AsRef<std::ffi::OsStr>, at: &Path) -> Command {
+    pub(crate) fn command(&self, program: impl AsRef<std::ffi::OsStr>, at: &Path) -> Command {
         let mut command = Command::new(program);
         support::no_real_host(&mut command)
             .current_dir(at)
             .env("HOME", &self.base)
+            .env_remove("CLAUDE_CONFIG_DIR")
             .env("LANGSPAN_STATE_DIR", self.base.join("state"))
             .env("LANGSPAN_STATE_FLOOR_BYTES", "0")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -75,19 +76,19 @@ impl World {
         command
     }
 
-    fn line(&self, at: &Path, words: &[&str]) -> (bool, String) {
+    pub(crate) fn line(&self, at: &Path, words: &[&str]) -> (bool, String) {
         let mut command = self.command(support::langspan_executable(), at);
         said(command.arg("line").args(words))
     }
 
-    fn folder(&self, name: &str) -> PathBuf {
+    pub(crate) fn folder(&self, name: &str) -> PathBuf {
         let path = self.base.join(name);
         let (made, text) = self.line(&self.person(), &["folder", path.to_str().unwrap()]);
         assert!(made, "{text}");
         path
     }
 
-    fn commit(&self, at: &Path, file: &str, message: &str) -> String {
+    pub(crate) fn commit(&self, at: &Path, file: &str, message: &str) -> String {
         git(at, &["add", file]);
         let mut command = self.command("git", at);
         let (made, text) = said(command.args(["commit", "-m", message]));
@@ -95,13 +96,13 @@ impl World {
         text
     }
 
-    fn on_main(&self) -> Vec<String> {
+    pub(crate) fn on_main(&self) -> Vec<String> {
         let subjects = git(&self.base.join("hub"), &["log", "--format=%s", "main"]);
         subjects.lines().map(str::to_owned).collect()
     }
 }
 
-fn said(command: &mut Command) -> (bool, String) {
+pub(crate) fn said(command: &mut Command) -> (bool, String) {
     let ran = command.output().unwrap();
     let text = [ran.stdout, ran.stderr].concat();
     (ran.status.success(), String::from_utf8(text).unwrap())
@@ -147,7 +148,7 @@ fn work(world: &World, agent: usize, both_wrote: &Barrier) -> Vec<String> {
     texts
 }
 
-fn held(at: &Path) -> String {
+pub(crate) fn held(at: &Path) -> String {
     let ask = ["status", "--porcelain=v2", "--branch"];
     git(at, &ask) + &git(at, &["diff", "HEAD"])
 }
@@ -303,18 +304,18 @@ fn a_folder_that_cannot_move_stays_and_a_moved_main_is_checked_again() {
 }
 
 impl World {
-    fn has(&self, file: &str) -> bool {
+    pub(crate) fn has(&self, file: &str) -> bool {
         let at = format!("refs/langspan/line^1:{file}");
         support::try_git(&self.person(), &["cat-file", "-e", &at]).0
     }
 
-    fn piece(&self, at: &Path, file: &str) {
+    pub(crate) fn piece(&self, at: &Path, file: &str) {
         fs::write(at.join(file), format!("{file}\n")).unwrap();
         let text = self.commit(at, file, file);
         assert!(text.contains("is on the line."), "{text}");
     }
 
-    fn during(&self, script: &str) {
+    pub(crate) fn during(&self, script: &str) {
         fs::write(self.base.join("during"), script).unwrap();
     }
 

@@ -25,6 +25,8 @@ mod main_moved;
 mod message_output;
 use crate::hosts::port::OutputConfirmation;
 mod observe;
+#[cfg(unix)]
+mod own_folder;
 mod prompt;
 mod push_history;
 mod push_route;

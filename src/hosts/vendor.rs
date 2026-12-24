@@ -109,6 +109,10 @@ impl Vendor {
             && std::env::var("CLAUDE_CODE_SESSION_ATTENDED").is_ok_and(|value| value == "0")
     }
 
+    pub(crate) fn writes_only_in_its_checkout(self) -> bool {
+        self == Self::Codex
+    }
+
     pub(crate) fn reports_resume(self, start: Option<&str>) -> bool {
         self == Self::ClaudeCode && start == Some("resume")
     }

@@ -93,6 +93,24 @@ impl ProcessGroup {
     }
 }
 
+pub(crate) fn note(child: &Child, file: &Path) -> Result<(), crate::Error> {
+    let leader = crate::process::identify(child.id())?;
+    Ok(std::fs::write(file, serde_json::to_vec(&leader)?)?)
+}
+
+#[cfg(unix)]
+pub(crate) fn end_noted(file: &Path) {
+    let noted = std::fs::read(file).unwrap_or_default();
+    let Ok(leader) = serde_json::from_slice::<langspan_core::ProcessIdentity>(&noted) else {
+        return;
+    };
+    if crate::process::probe(&leader) == langspan_core::LivenessStatus::Alive
+        && let Some(leader) = i32::try_from(leader.pid).ok().and_then(Pid::from_raw)
+    {
+        let _ = ProcessGroup { leader }.kill();
+    }
+}
+
 /// Starts `command` to outlive this process: on Unix in its own process
 /// group, so a signal to the host's (Ctrl-C in its terminal) does not stop
 /// it. On Windows with no console, in its own console process group, and
