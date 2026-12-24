@@ -615,8 +615,11 @@ pub(crate) fn validate_session_liveness(
         )?;
     }
     if let Some(current) = current {
+        let replaces_exited = exited.is_none()
+            && current.status == crate::LivenessStatus::Exited
+            && liveness.status == crate::LivenessStatus::Alive;
         ensure(
-            &current.process == exited.unwrap_or(&liveness.process),
+            replaces_exited || &current.process == exited.unwrap_or(&liveness.process),
             "process_identity_mismatch",
             "This session already names a different process incarnation in this generation; do not reuse its process identity",
         )?;

@@ -30,10 +30,12 @@ const START_HANG: Duration = Duration::from_secs(150);
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
+const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
 
 struct Fixture {
     base: PathBuf,
     child: Option<Child>,
+    host_pid: String,
 }
 
 #[derive(Debug)]
@@ -63,7 +65,11 @@ impl Fixture {
         git(&work, &["config", "user.email", "owner@example.invalid"]);
         git(&work, &["add", "."]);
         git(&work, &["commit", "-q", "-m", "start"]);
-        let mut fixture = Self { base, child: None };
+        let mut fixture = Self {
+            base,
+            child: None,
+            host_pid: String::new(),
+        };
         fixture.start_daemon();
         fixture
     }
@@ -110,7 +116,7 @@ impl Fixture {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .stdin(Stdio::piped())
-            .env("LANGSPAN_TEST_HOST_PID", "")
+            .env("LANGSPAN_TEST_HOST_PID", &self.host_pid)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -2445,6 +2451,7 @@ impl Fixture {
     fn host(&self, vendor: &str, event: &Value) -> HostRun {
         let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
+            .env("LANGSPAN_TEST_HOST_PID", &self.host_pid)
             .args(["hook", vendor, "--state-dir"])
             .arg(self.state())
             .args(["--workspace", "work", "--root"])
@@ -2599,6 +2606,52 @@ fn a_codex_shell_commit_mine_commits_only_its_hunk_of_a_file_both_changed() {
     let left = git(&f.work(), &["diff", "-U0"]);
     assert!(left.contains("+line 2, by Alice"), "{left}");
     assert!(!left.contains("Codex"), "{left}");
+}
+
+#[test]
+fn a_session_resumed_in_a_second_process_keeps_its_lines_from_anothers_commit() {
+    use langspan_core::LivenessStatus::{Alive, Exited};
+    let mut f = Fixture::new();
+    let sessions = [CODEX, BOB, CAROL].map(|id| match id {
+        CODEX => format!("codex.{id}"),
+        _ => format!("claude-code.{id}"),
+    });
+    let host = |f: &mut Fixture| {
+        let host = Process::new("sleep").arg("600").spawn().unwrap();
+        f.host_pid = host.id().to_string();
+        host
+    };
+    let statuses = |f: &Fixture| {
+        let state = langspan::ipc::client::full_state(&f.state()).unwrap();
+        sessions
+            .clone()
+            .map(|id| state.session_liveness()[&id].status)
+    };
+    let mut first = host(&mut f);
+    f.codex_patch("codex-1", "line 2", "line 2, by Codex");
+    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    f.edit(CAROL, "carol-1", "a.txt", "alpha", "alpha, by Carol");
+    assert_eq!(statuses(&f), [Alive; 3]);
+    first.kill().unwrap();
+    first.wait().unwrap();
+    support::wait_until("the exits are seen", Duration::from_secs(20), || {
+        statuses(&f) == [Exited; 3]
+    });
+
+    let mut second = host(&mut f);
+    f.codex_patch("codex-2", "line 18", "line 18, by Codex");
+    f.edit(BOB, "bob-2", "b.txt", "by Bob", "by Bob again");
+    f.host_pid.clear();
+    let (held, ran) = f.bash_call(ALICE, "alice-1", "git commit -am all");
+    let seen = statuses(&f);
+    second.kill().unwrap();
+    second.wait().unwrap();
+    assert_eq!(held.coverage, "denied_commit", "{seen:?} {held:?}");
+    assert!(ran.is_none());
+    let reason = held.reason.unwrap();
+    let named = sessions.clone().map(|id| reason.contains(&id));
+    assert_eq!(named, [true, true, false], "{reason}");
+    assert_eq!(seen, [Alive, Alive, Exited]);
 }
 
 /// The text output lists what was left and points to `status --mine` for
