@@ -38,9 +38,8 @@ pub const EVENTS: [&str; 3] = ["PreToolUse", "PostToolUse", "PostToolUseFailure"
 /// literal and compared before and after ([ADR 0011](../docs/adr/0011-shell-writes.md)).
 pub const MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash";
 /// After the tool ran, a completed Read is also reported, so the version a
-/// session saw can be compared when it later edits the file, and a Read or
-/// Grep shows peers where the session is looking (roadmap A13).
-pub const POST_MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash|Read|Grep";
+/// session saw can be compared when it later edits the file.
+pub const POST_MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash|Read";
 pub const CODEX_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
 pub const CODEX_MATCHER: &str = "^(apply_patch|Bash)$";
 /// Antigravity's tool hooks (<https://antigravity.google/docs/hooks/>), matched

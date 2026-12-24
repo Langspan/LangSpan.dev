@@ -58,7 +58,7 @@ Claude Code runs `langspan hook claude-code` at these events:
 | `SessionStart` | | Registers the session and adds the full briefing. |
 | `UserPromptSubmit` | | Adds what changed since the last briefing, messages, and where the names in the prompt are defined. |
 | `PreToolUse` | `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash` | Admits or refuses the edit; holds a commit that would take another session's work; routes a push to the default branch to landing. |
-| `PostToolUse` | the same, and `Read`, `Grep` | Records the version read or written and a shell command's changes; tells interface notices and messages. |
+| `PostToolUse` | the same, and `Read` | Records the version read or written and a shell command's changes; tells interface notices and messages. |
 | `PostToolUseFailure` | `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash` | Ends the hold of a tool call that failed. |
 | `PostToolBatch` | | Tells what changed around the session, interface notices included; runs the automatic check after a batch of writes, when it is on. |
 | `Stop`, `StopFailure`, `Interrupt` | | Ends the holds the reply still has open. |

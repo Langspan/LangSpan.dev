@@ -7,7 +7,6 @@ use crate::{
 use langspan_core::{Command, Conflict, ErrorCode, Outcome, ToolResult};
 use serde_json::{Value, json};
 use std::{
-    fs, io,
     path::Path,
     time::{Duration, Instant},
 };
@@ -32,7 +31,6 @@ mod push_history;
 mod push_route;
 mod reads;
 mod rename_hold;
-mod search_context;
 mod shell_hooks;
 mod shell_overwrite;
 mod spool;
@@ -82,7 +80,7 @@ use prompt::PROMPT_SCAN_BYTES;
 pub use prompt::{PromptLines, prompt_identifiers, prompt_qualifiers, prompt_target_paths};
 pub(crate) use push_route::PUSH_ROUTED;
 pub use push_route::pre_push;
-pub use reads::*;
+use reads::looked_key;
 pub use shell_hooks::SHELL_TOOL;
 use shell_hooks::shell_looked_at;
 pub(crate) use shell_hooks::{ShellContext, shell_operation};

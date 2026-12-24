@@ -304,7 +304,7 @@ Usage: langspan --help
   hook claude-code|codex|antigravity [--event NAME] [--caller grok]
        [--workspace ID --root DIR]
                                  PreToolUse/PostToolUse(Failure) adapter for Edit,
-                                 Write, MultiEdit, NotebookEdit, Read, Grep and Bash
+                                 Write, MultiEdit, NotebookEdit, Read and Bash
                                  (Codex: apply_patch and Bash; Antigravity:
                                  PreToolUse and PostToolUse for edit_file,
                                  write_to_file, replace_file_content,

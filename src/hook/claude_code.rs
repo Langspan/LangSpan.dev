@@ -20,8 +20,6 @@ use std::{io::Read, time::Instant};
 pub const SUPPORTED_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 /// A completed `Read` is recorded as the version the session saw; never admitted or denied.
 const READ_TOOL: &str = "Read";
-/// A completed `Grep` shows peers the path it searched (roadmap A13); pattern is never read.
-const SEARCH_TOOL: &str = "Grep";
 
 pub fn identities(host_session: &str, tool_use_id: &str) -> Identities {
     crate::hook::identities_for(SOURCE, host_session, tool_use_id)
@@ -57,7 +55,7 @@ fn from_grok(event: &mut HostEvent) {
         Some("search_replace") => "Edit",
         Some("write") => "Write",
         Some("read_file" | "hashline_read") => READ_TOOL,
-        Some("grep" | "hashline_grep") => SEARCH_TOOL,
+        Some("grep" | "hashline_grep") => "Grep",
         Some("run_terminal_command") => crate::hook::SHELL_TOOL,
         _ => return,
     };
@@ -139,7 +137,7 @@ fn resolve_file<'a>(
         .iter()
         .find_map(|key| input.get(key).and_then(Value::as_str))
         .ok_or_else(|| match event.tool_name.as_deref() {
-            Some(READ_TOOL | SEARCH_TOOL) => unsupported("the read names no file"),
+            Some(READ_TOOL) => unsupported("the read names no file"),
             _ => Reply::not_read("tool input names no file"),
         })?;
     let (config, host_session, parent) = crate::hook::resolve_and_enter(
@@ -311,15 +309,15 @@ fn tool_call(
         (Some(crate::hook::SHELL_TOOL), phase) => {
             return shell(event, phase, config, deadline, started);
         }
-        (Some(SEARCH_TOOL), phase) => return grep(event, phase, config, deadline, started),
         (Some(READ_TOOL), Phase::Post(ToolResult::Succeeded)) => (READ_TOOL, Phase::Read),
         (Some(READ_TOOL), _) => return Err(unsupported("only a completed Read is recorded")),
         (Some("AskUserQuestion"), _) => return Err(unsupported("a question changes no file")),
+        (Some("Grep"), _) => return Err(unsupported("a search changes no file")),
         (Some(tool), phase) if SUPPORTED_TOOLS.contains(&tool) => (tool, phase),
         _ => {
             return Err(Reply::none(
                 "unknown_tool",
-                "supported tools are Edit, Write, MultiEdit, NotebookEdit, Read, Grep and Bash",
+                "supported tools are Edit, Write, MultiEdit, NotebookEdit, Read and Bash",
             ));
         }
     };
@@ -355,31 +353,6 @@ fn tool_call(
             pre_tool_context: true,
         },
         &config,
-        deadline,
-    )
-    .timed(started))
-}
-
-/// Records a completed `Grep`'s searched path as presence.
-fn grep(
-    event: &HostEvent,
-    phase: Phase,
-    config: &Config,
-    deadline: Instant,
-    started: Instant,
-) -> Result<Reply, Reply> {
-    if !matches!(phase, Phase::Post(ToolResult::Succeeded)) {
-        return Err(unsupported("only a completed Grep is recorded"));
-    }
-    let (host_session, parent, tool_use_id) = event_identity(event, config.source(), false)?;
-    Ok(crate::hook::search(
-        config.source(),
-        &host_session,
-        parent.as_deref(),
-        tool_use_id,
-        crate::hook::search_inputs(event.tool_input.as_ref()),
-        event.cwd.as_deref(),
-        config,
         deadline,
     )
     .timed(started))
