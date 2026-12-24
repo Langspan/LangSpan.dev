@@ -151,8 +151,8 @@ pub struct SessionActivity {
     /// it may have changed any.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub wrote_symbols: BTreeMap<String, BTreeSet<String>>,
-    /// File versions this session last read or wrote, newest first, at most
-    /// `MAX_KNOWN`. A path that falls off the end is unknown again.
+    /// File versions this session last read or wrote, newest first: all of
+    /// the last half hour, and `SPARE_KNOWN`. Any other path is unknown again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub known: Vec<KnownVersion>,
     /// A removed signature: read past, not kept.

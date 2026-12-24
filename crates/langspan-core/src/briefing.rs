@@ -11,7 +11,7 @@ mod same_task;
 pub(crate) use delivery::apply_briefing_delivered;
 
 use std::borrow::Borrow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -24,14 +24,13 @@ use crate::{
     Session, SessionId, StaleRead, State, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors,
     concerned_paths, current_session, error, fingerprint_u64, in_flight_delivered, inflight_key,
     inflight_notice, inflight_told, interface_impacts, is_false, is_zero, known_versions,
-    last_peer_edit, left_work, message_cost, reaches, recent, related_workspace, takes_handoff,
-    told_notices, uncoordinated_owed,
+    left_work, message_cost, reaches, recent, related_workspace, takes_handoff, told_notices,
+    uncoordinated_owed,
 };
 
 /// A briefing outcome stays well inside one 64 KiB transport frame.
 const BRIEF_BYTES: usize = 40 * 1024;
 
-pub const MAX_KNOWN: usize = 128;
 const MAX_BRIEF_PEERS: u32 = 16;
 /// Moves of the checkout one briefing tells.
 const BRIEF_CHECKOUTS: usize = 2;
@@ -225,6 +224,37 @@ pub(crate) fn smallest_id_first(id: &str) -> core::cmp::Reverse<&str> {
     core::cmp::Reverse(id)
 }
 
+fn stale_reads(state: &State, me: &Session, now_ms: u64) -> Vec<StaleRead> {
+    let read: BTreeMap<&str, u64> = (known_versions(state, &me.session_id).iter())
+        .map(|version| (version.path.as_str(), version.at_ms))
+        .collect();
+    let oldest = read.values().copied().min().unwrap_or(u64::MAX);
+    let mut last: BTreeMap<&str, (u64, core::cmp::Reverse<&str>)> = BTreeMap::new();
+    for peer in state.activity.values() {
+        let here = (state.sessions.get(&peer.session_id))
+            .is_some_and(|session| session.workspace_id == me.workspace_id);
+        if !here || peer.session_id == me.session_id || peer.generation != state.generation {
+            continue;
+        }
+        for touch in peer.touched.iter().filter(|touch| touch.at_ms >= oldest) {
+            if (read.get(touch.path.as_str())).is_some_and(|read_ms| touch.at_ms >= *read_ms) {
+                let edit = (touch.at_ms, smallest_id_first(&peer.session_id));
+                let held = last.entry(&touch.path).or_insert(edit);
+                *held = edit.max(*held);
+            }
+        }
+    }
+    let mut stale: Vec<StaleRead> = (last.into_iter())
+        .map(|(path, (at_ms, core::cmp::Reverse(peer)))| StaleRead {
+            path: path.to_owned(),
+            session_id: peer.to_owned(),
+            age_ms: now_ms.saturating_sub(at_ms),
+        })
+        .collect();
+    stale.sort_by_key(|stale| stale.age_ms);
+    stale
+}
+
 struct BriefInputs<'a> {
     inflight: &'a [InflightSymbol],
     inflight_partial: bool,
@@ -279,24 +309,7 @@ fn brief(
         named: peers,
         omitted,
     } = peers::peers(state, me, max_peers, changes_only, now_ms);
-    let mut stale_reads: Vec<StaleRead> = known_versions(state, session_id)
-        .iter()
-        .filter_map(|version| {
-            let (peer, at_ms) = last_peer_edit(
-                state,
-                &crate::SessionId::from(session_id),
-                &crate::WorkspaceId::from(me.workspace_id.as_str()),
-                &version.path,
-                version.at_ms,
-            )?;
-            Some(StaleRead {
-                path: version.path.clone(),
-                session_id: peer.to_owned(),
-                age_ms: now_ms.saturating_sub(at_ms),
-            })
-        })
-        .collect();
-    stale_reads.sort_by(|a, b| (a.age_ms, &a.path).cmp(&(b.age_ms, &b.path)));
+    let stale_reads = stale_reads(state, me, now_ms);
     let concerned = concerned_paths(state, me, now_ms);
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
         interface_impacts(state, me, &concerned, &[], now_ms)
