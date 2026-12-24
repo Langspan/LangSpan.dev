@@ -287,7 +287,7 @@ fn git_variables_in_the_environment_are_followed() {
     let main_git = main.join(".git");
     let main_git = main_git.to_str().unwrap();
     let tree = main.to_str().unwrap();
-    let cases: [(&Path, &[(&str, &str)]); 9] = [
+    let cases: [(&Path, &[(&str, &str)]); 21] = [
         (&other, &[("GIT_DIR", main_git)]),
         (&other, &[("GIT_DIR", main_git), ("GIT_WORK_TREE", tree)]),
         (&other, &[("GIT_WORK_TREE", tree)]),
@@ -300,6 +300,18 @@ fn git_variables_in_the_environment_are_followed() {
             &main,
             &[(HARMLESS, "1"), ("GIT_ASKPASS", "/vscode/askpass.sh")],
         ),
+        (&main, &[(HARMLESS, "1"), ("GIT_AUTHOR_NAME", "a")]),
+        (&main, &[(HARMLESS, "1"), ("GIT_AUTHOR_EMAIL", "a@b.c")]),
+        (&main, &[(HARMLESS, "1"), ("GIT_AUTHOR_DATE", "1 +0000")]),
+        (&main, &[(HARMLESS, "1"), ("GIT_COMMITTER_NAME", "a")]),
+        (&main, &[(HARMLESS, "1"), ("GIT_COMMITTER_EMAIL", "a@b.c")]),
+        (&main, &[(HARMLESS, "1"), ("GIT_COMMITTER_DATE", "1 +0000")]),
+        (&main, &[("GIT_CONFIG_GLOBAL", "/dev/null")]),
+        (&main, &[("GIT_CONFIG_COUNT", "0")]),
+        (&main, &[("GIT_CONFIG_PARAMETERS", "'core.bare=false'")]),
+        (&main, &[("GIT_INDEX_FILE", "other-index")]),
+        (&main, &[("GIT_COMMON_DIR", main_git)]),
+        (&main, &[("GIT_OBJECT_DIRECTORY", "other-objects")]),
     ];
     for (cwd, variables) in cases {
         let out = clean(std::env::current_exe().unwrap())

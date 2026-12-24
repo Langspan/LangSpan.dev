@@ -94,12 +94,11 @@ impl Read {
                     && workspace_id.starts_with("lsh1-root-")
                     && let Ok(canonical) = std::fs::canonicalize(root)
                     && let Some(existing) = state.workspaces().values().find(|existing| {
-                        existing.workspace_id != *workspace_id
-                            && (Path::new(&existing.root) == canonical
-                                || crate::git::observer::same_root(
-                                    Path::new(&existing.root),
-                                    &canonical,
-                                ))
+                        Path::new(&existing.root) == canonical
+                            || crate::git::observer::same_root(
+                                Path::new(&existing.root),
+                                &canonical,
+                            )
                     })
                 {
                     return Inputs::Answer(Box::new(Response {

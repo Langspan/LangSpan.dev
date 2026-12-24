@@ -39,6 +39,9 @@ pub(crate) fn unchanged(
     head: Option<&str>,
     deadline: Instant,
 ) -> Option<BTreeMap<String, bool>> {
+    if files.is_empty() {
+        return Some(BTreeMap::new());
+    }
     let index = state_dir.join(format!("git-index/{}.compare", crate::shell::run_nonce()));
     let by = deadline - deadline.saturating_duration_since(Instant::now()) / 4;
     let git = |args: Vec<&str>| {
@@ -160,6 +163,14 @@ fn read(
 mod tests {
     use super::*;
     use std::{fs, time::Duration};
+
+    #[test]
+    fn git_is_not_started_to_compare_no_files() {
+        let nowhere = Path::new("/nonexistent/langspan");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let compared = unchanged((nowhere, nowhere), &[], Some("HEAD"), deadline);
+        assert_eq!(compared, Some(BTreeMap::new()));
+    }
 
     #[test]
     fn files_read_together_are_what_git_gives_for_each_alone() {

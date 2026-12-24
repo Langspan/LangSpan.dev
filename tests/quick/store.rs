@@ -936,6 +936,65 @@ fn a_refused_liveness_reading_keeps_its_receipt_and_an_unchanged_one_does_not() 
 }
 
 #[test]
+fn a_registration_is_written_only_when_it_changes_the_session() {
+    let database = Database::new();
+    let mut store = Store::open(&database.path()).unwrap();
+    register(&mut store);
+    execute(
+        &mut store,
+        "other-workspace",
+        Command::WorkspaceRegister {
+            workspace_id: "other".into(),
+            root: "/other-workspace".into(),
+        },
+        0,
+    );
+    let again = |workspace: &str, parent: Option<&str>, headless| Command::SessionRegister {
+        session_id: "session".into(),
+        workspace_id: workspace.into(),
+        parent: parent.map(str::to_owned),
+        headless,
+    };
+    let written = |id: &str| -> bool {
+        let count: i64 = database
+            .connection()
+            .query_row(
+                "SELECT count(*) FROM receipts WHERE request_id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        count == 1
+    };
+    let same = execute(&mut store, "same", again("workspace", None, false), 1);
+    assert!(matches!(same, Outcome::Session { .. }), "{same:?}");
+    assert!(!written("same"));
+    let conflict = execute(&mut store, "elsewhere", again("other", None, false), 1);
+    assert!(
+        matches!(&conflict, Outcome::Error { code, .. } if code == "session_conflict"),
+        "{conflict:?}"
+    );
+    assert!(!written("elsewhere"));
+    execute(&mut store, "headless", again("workspace", None, true), 2);
+    assert!(written("headless"));
+    let parent = again("workspace", Some("parent"), true);
+    execute(&mut store, "parent", parent.clone(), 3);
+    assert!(written("parent"));
+    drop(store);
+
+    let mut store = Store::open(&database.path()).unwrap();
+    let kept = &store.state().sessions()["session"];
+    assert_eq!(
+        (kept.parent.as_deref(), kept.headless),
+        (Some("parent"), true)
+    );
+    let restarted = execute(&mut store, "restarted", parent, 4);
+    let generation = store.state().generation();
+    assert!(matches!(restarted, Outcome::Session { session } if session.generation == generation));
+    assert!(written("restarted"));
+}
+
+#[test]
 fn a_retry_whose_events_a_compaction_removed_is_refused() {
     const DAY_MS: u64 = 86_400_000;
     let start = 1_767_225_600_000;
