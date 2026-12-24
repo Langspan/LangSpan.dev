@@ -9,7 +9,7 @@ fn	crates/langspan-core/src/briefing.rs decide_brief	215
 fn	crates/langspan-core/src/checks.rs decide_record_check	161
 fn	crates/langspan-core/src/lib.rs apply	332
 fn	crates/langspan-core/src/lib.rs decide_checked	536
-fn	src/briefing/render.rs render_peers_placed	303
+fn	src/briefing/render.rs render_peers_placed	260
 fn	src/checks/auto_check.rs worker	229
 fn	src/cli/doctor.rs findings	293
 fn	src/cli/doctor.rs user_level_findings	193

@@ -737,6 +737,19 @@ fn rest_line(sessions: usize, changes: usize) -> String {
     format!("({}: `langspan brief`)\n", rest.join(", "))
 }
 
+/// Adds `full` as one line of at most `PEER_LINE_LIMIT` bytes if it fits
+/// `room`, and says how many bytes of it are shown.
+fn place(text: &mut String, skipped: &mut usize, room: usize, full: &str) -> usize {
+    let line = truncate(full, PEER_LINE_LIMIT);
+    if text.len() + line.len() >= room {
+        *skipped += 1;
+        return 0;
+    }
+    text.push_str(&line);
+    text.push('\n');
+    kept_bytes(full, PEER_LINE_LIMIT)
+}
+
 /// The peer briefing's text within `limit`, and the briefing cut to the
 /// items that text shows in full (review comment 4711375989): a line left
 /// out or cut short and a path past a cut are not in it, so the hook can
@@ -759,24 +772,13 @@ pub(crate) fn render_peers_placed(
     let (footer, command) = super::closing::lines(briefing);
     let (footer, whole_limit) = (footer.as_str(), limit);
     let unshown = messages::place(briefing, &mut placed, &mut text, footer);
+    let room = limit.saturating_sub(footer.len() + 96);
     for work in &briefing.left_work {
-        let line = left_work_line(work);
-        if text.len() + line.len() + 1 + footer.len() + 96 > limit {
-            skipped += 1;
-        } else {
-            text.push_str(&line);
-            text.push('\n');
-        }
+        place(&mut text, &mut skipped, room, &left_work_line(work));
     }
     skipped += placement::swarm_items(briefing, &mut placed, &mut text, footer.len() + 96, limit);
     if let Some(recent) = &briefing.recent {
-        let line = recent_line(recent);
-        if text.len() + line.len() + 1 + footer.len() + 96 > limit {
-            skipped += 1;
-        } else {
-            text.push_str(&line);
-            text.push('\n');
-        }
+        place(&mut text, &mut skipped, room, &recent_line(recent));
     }
     let mut inflight_bytes = 0;
     for (worktree, mut line) in inflight_group_lines(&briefing.inflight, own_root) {
@@ -810,25 +812,17 @@ pub(crate) fn render_peers_placed(
             "Files you read have since been edited by another session; read them again before changing them: {}",
             stale.join(", ")
         );
-        let line = truncate(&full, PEER_LINE_LIMIT);
-        if text.len() + line.len() + footer.len() + 96 > limit {
-            skipped += 1;
-            placed.stale_reads.clear();
-        } else {
-            text.push_str(&line);
-            text.push('\n');
-            let kept = kept_bytes(&full, PEER_LINE_LIMIT);
-            let mut end = full.len() - stale.join(", ").len();
-            let shown: Vec<bool> = stale
-                .iter()
-                .enumerate()
-                .map(|(index, part)| {
-                    end += part.len() + if index == 0 { 0 } else { 2 };
-                    end <= kept
-                })
-                .collect();
-            keep_placed(&mut placed.stale_reads, &shown);
-        }
+        let kept = place(&mut text, &mut skipped, room, &full);
+        let mut end = full.len() - stale.join(", ").len();
+        let shown: Vec<bool> = stale
+            .iter()
+            .enumerate()
+            .map(|(index, part)| {
+                end += part.len() + if index == 0 { 0 } else { 2 };
+                end <= kept
+            })
+            .collect();
+        keep_placed(&mut placed.stale_reads, &shown);
     }
     let mut shown = Vec::new();
     for change in &briefing.checkout_changes {
@@ -854,15 +848,7 @@ pub(crate) fn render_peers_placed(
                 change.files
             )
         );
-        let line = truncate(&full, PEER_LINE_LIMIT);
-        if text.len() + line.len() + footer.len() + 96 > limit {
-            skipped += 1;
-            shown.push(false);
-        } else {
-            text.push_str(&line);
-            text.push('\n');
-            shown.push(line.len() == full.len());
-        }
+        shown.push(place(&mut text, &mut skipped, room, &full) == full.len());
     }
     keep_placed(&mut placed.checkout_changes, &shown);
     let mut shown = Vec::new();
@@ -872,29 +858,13 @@ pub(crate) fn render_peers_placed(
             "Remembered for this repository{about}: {:?}",
             clean(&note.text, langspan_core::NOTE_BYTES)
         );
-        let line = truncate(&full, PEER_LINE_LIMIT);
-        if text.len() + line.len() + footer.len() + 96 > limit {
-            skipped += 1;
-            shown.push(false);
-        } else {
-            text.push_str(&line);
-            text.push('\n');
-            shown.push(line.len() == full.len());
-        }
+        shown.push(place(&mut text, &mut skipped, room, &full) == full.len());
     }
     keep_placed(&mut placed.notes, &shown);
     let mut shown = Vec::new();
     for impact in &briefing.interface_changes {
         let full = interface_impact_text(impact);
-        let line = truncate(&full, PEER_LINE_LIMIT);
-        if text.len() + line.len() + footer.len() + 96 > limit {
-            skipped += 1;
-            shown.push(false);
-        } else {
-            text.push_str(&line);
-            text.push('\n');
-            shown.push(line.len() == full.len());
-        }
+        shown.push(place(&mut text, &mut skipped, room, &full) == full.len());
     }
     keep_placed(&mut placed.interface_changes, &shown);
     let mut omitted = briefing.omitted_peers as usize;
