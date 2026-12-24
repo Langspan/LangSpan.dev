@@ -14,6 +14,12 @@ fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> b
             Command::ObserveSessionLiveness { .. } | Command::ObserveScan { .. } => {
                 !matches!(decision.outcome, Outcome::Error { .. })
             }
+            Command::SessionRegister { .. } => match &decision.outcome {
+                Outcome::Error { code, .. } => {
+                    code == langspan_core::ErrorCode::SessionConflict.as_str()
+                }
+                _ => true,
+            },
             _ => matches!(&decision.outcome, Outcome::Error { code, .. }
                 if code == langspan_core::ErrorCode::StaleSession.as_str()),
         }

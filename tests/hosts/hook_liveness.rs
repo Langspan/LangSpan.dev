@@ -704,6 +704,67 @@ fn status_shows_the_last_hook_age_and_the_probe_per_session() {
     );
 }
 
+/// Commits are counted, not timed: each is one flush to the disk, and hooks
+/// of other agents wait for it.
+#[test]
+fn a_hook_of_a_known_session_commits_only_what_it_reports() {
+    let f = Fixture::new();
+    support::git(&f.root(), &["init", "-q"]);
+    let alice = format!("claude-code.{ALICE}");
+    let hook = |event: &str, tool: &str, call: &str| {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        support::in_home(&mut command, &f.base)
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .args(["hook", "claude-code", "--state-dir"])
+            .arg(f.state_dir())
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("LANGSPAN_TEST_HOST_PID", "");
+        let event = json!({
+            "session_id": ALICE, "cwd": f.root(), "hook_event_name": event,
+            "tool_name": tool, "tool_use_id": call,
+            "tool_input": {"file_path": f.root().join("a.txt"), "old_string": "hello", "new_string": "hello"},
+            "tool_response": {"type": "text"},
+        });
+        let output = support::hook_output(&mut command, &event);
+        let told = String::from_utf8(output.stderr).unwrap();
+        let told: Value = serde_json::from_str(told.lines().last().unwrap()).unwrap();
+        told["coverage"].as_str().unwrap().to_owned()
+    };
+    let written = || -> Vec<String> {
+        let database = rusqlite::Connection::open(f.state_dir().join("state.sqlite3")).unwrap();
+        let mut receipts = database
+            .prepare(
+                "SELECT json_extract(command_json, '$.op') FROM receipts
+                 WHERE json_extract(command_json, '$.op') NOT IN ('observe_scan', 'session_seen')
+                 ORDER BY rowid",
+            )
+            .unwrap();
+        let ops = receipts.query_map([], |row| row.get(0)).unwrap();
+        ops.map(Result::unwrap).collect()
+    };
+    hook("PostToolUse", "Read", "first");
+    let before = written().len();
+    hook("PostToolUse", "Read", "second");
+    assert_eq!(written()[before..], ["observe_source"]);
+    let before = written().len();
+    assert_eq!(hook("PreToolUse", "Edit", "edit"), "admitted");
+    hook("PostToolUse", "Edit", "edit");
+    assert_eq!(
+        written()[before..],
+        ["admit_tool", "observe_tool", "observe_source", "complete"]
+    );
+
+    f.call(
+        "end",
+        Command::SessionEnd {
+            session_id: alice.clone(),
+        },
+    );
+    assert!(f.status().0.activity()[&alice].ended);
+    hook("PostToolUse", "Read", "resumed");
+    assert!(!f.status().0.activity()[&alice].ended);
+}
+
 /// A hook looks its host up only for a session the coordinator sees no
 /// running process for. A session first seen in the middle of its work is
 /// bound by that hook; the next ones add nothing, and the coordinator alone
