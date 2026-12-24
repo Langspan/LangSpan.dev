@@ -825,6 +825,11 @@ pub fn user_install(
     if install && matches!(mode, Mode::DryRun | Mode::Apply) {
         show_grok_import(&home);
     }
+    if !install && apply && changed > 0 {
+        println!(
+            "Start a new session in each coding tool that is open: until then it still calls LangSpan."
+        );
+    }
     let codex_hooks = changed_json(plans, &host_files, &home.files(Vendor::Codex).hooks);
     Ok((changed, codex_hooks, output.lines.into_inner()))
 }

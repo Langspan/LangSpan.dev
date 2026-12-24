@@ -1415,6 +1415,23 @@ fn one_skills_folder_for_all_tools_does_not_stop_the_uninstall() {
 }
 
 #[test]
+fn an_uninstall_says_that_open_sessions_must_start_anew() {
+    let home = Home::new();
+    home.claude_and_codex();
+    home.ok(&["install", "--apply"]);
+    let told = "Start a new session in each coding tool that is open";
+    let dry = home.ok(&["uninstall"]);
+    assert!(!dry.contains(told), "{dry}");
+    let removed = home.ok(&["uninstall", "--apply"]);
+    assert!(
+        removed.trim_end().lines().last().unwrap().contains(told),
+        "{removed}"
+    );
+    let again = home.ok(&["uninstall", "--apply"]);
+    assert!(!again.contains(told), "{again}");
+}
+
+#[test]
 fn an_uninstall_dry_run_shows_each_section_file_with_its_own_remaining_text() {
     use langspan::cli::skill;
     let home = Home::new();
