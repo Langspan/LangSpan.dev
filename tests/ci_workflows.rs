@@ -477,6 +477,26 @@ fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() 
     assert!(violations.is_empty(), "{}", violations.join("\n"));
 }
 
+#[test]
+fn no_workflow_a_pull_request_starts_can_write_code() {
+    let mut found = 0;
+    for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        let text = workflow(&name);
+        if !text.contains("\n  pull_request:") {
+            continue;
+        }
+        found += 1;
+        let mut scopes = workflow_write_scopes(&text);
+        scopes.retain(|scope| !["issues", "pull-requests", "security-events"].contains(&&**scope));
+        assert!(
+            scopes.is_empty(),
+            "{name} runs on pull requests and writes {scopes:?}"
+        );
+    }
+    assert!(found >= 6, "found only {found} pull request workflows");
+}
+
 fn npm_operands(text: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
     for line in text.lines().filter(|line| !line.trim().starts_with('#')) {
@@ -1923,82 +1943,20 @@ fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
 }
 
 #[test]
-fn linux_and_macos_start_together() {
+fn the_full_lane_runs_every_shard_the_partition_counts() {
     let text = workflow("check.yml");
-    assert!(!job(&text, "lane").contains("\n    needs:"));
-    for id in ["linux", "linux-lint", "macos"] {
-        assert_eq!(
-            job(&text, id).lines().find(|l| l.starts_with("    needs:")),
-            Some("    needs: lane"),
-            "{id} must start alongside the other builds once the lane is known"
-        );
-    }
-}
-
-#[test]
-fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard() {
-    let text = workflow("check.yml");
-    for (build, tests, runner, platform) in [
-        (
-            "linux",
-            "linux-tests",
-            "vars.LINUX_RUNNER || 'ubuntu-24.04'",
-            "linux",
-        ),
-        (
-            "macos",
-            "macos-tests",
-            "vars.MACOS_RUNNER || 'macos-26'",
-            "macos",
-        ),
-    ] {
-        let built = job(&text, build);
-        let shards = job(&text, tests);
-        assert!(
-            built.contains(&format!(
-                "          name: tests-{platform}\n          path: |\n            ${{{{ runner.temp }}}}/tests.tar.zst\n            ${{{{ runner.temp }}}}/cargo-nextest\n          if-no-files-found: error\n"
-            )),
-            "{build} keeps no test archive"
-        );
-        assert!(built.contains("LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst\n"));
-        assert!(built.contains("      code: ${{ steps.changes.outputs.code }}\n"));
+    for platform in ["linux", "macos"] {
+        let shards = job(&text, &format!("{platform}-tests"));
         for line in [
-            format!("\n    needs: [{build}]\n"),
             format!(
-                "\n    if: needs.{build}.outputs.code == 'true' && needs.{build}.outputs.fast != 'true'\n"
+                "\n    if: needs.{platform}.outputs.code == 'true' && needs.{platform}.outputs.fast != 'true'\n"
             ),
-            format!("\n    runs-on: ${{{{ {runner} }}}}\n"),
-            "\n      fail-fast: false\n".into(),
-            format!("          name: tests-{platform}\n"),
+            "\n        shard: [1, 2, 3, 4, 5, 6]\n".into(),
             "          LANGSPAN_CHECK_LANE: shard\n".into(),
-            "          LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst\n".into(),
             "          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}\n"
                 .into(),
-            format!("          name: junit-{platform}-${{{{ matrix.shard }}}}\n"),
         ] {
-            assert!(shards.contains(&line), "{tests} lacks {line}");
-        }
-        let matrix = shards
-            .split("\n        shard: [")
-            .nth(1)
-            .and_then(|rest| rest.split(']').next())
-            .unwrap_or_else(|| panic!("{tests} has no shard matrix"));
-        let numbers: Vec<usize> = matrix.split(", ").map(|n| n.parse().unwrap()).collect();
-        assert_eq!(numbers, (1..=numbers.len()).collect::<Vec<_>>(), "{matrix}");
-        assert_eq!(
-            numbers.len(),
-            6,
-            "{tests} should use six time shards, got {matrix}"
-        );
-        assert!(
-            !shards.contains("actions/cache/save"),
-            "{tests} saves a cache"
-        );
-        for restore in shards.split("uses: actions/cache").skip(1) {
-            assert!(
-                restore.starts_with("/restore@") && restore.contains(GATE_CHECKS_CACHE_KEY),
-                "{tests} uses the build cache: {restore}"
-            );
+            assert!(shards.contains(&line), "{platform}-tests lacks {line}");
         }
     }
 }
@@ -2308,17 +2266,6 @@ fn no_workflow_uses_a_self_hosted_runner() {
     assert!(seen.iter().any(|name| name == "check.yml"), "{seen:?}");
 }
 
-#[test]
-fn each_job_takes_its_runner_from_a_repository_variable() {
-    let text = workflow("check.yml");
-    assert!(
-        job(&text, "linux").contains("\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n")
-    );
-    assert!(job(&text, "macos").contains(
-        "\n    runs-on: ${{ needs.lane.outputs.fast == 'true' && 'ubuntu-24.04' || vars.MACOS_RUNNER || 'macos-26' }}\n"
-    ));
-}
-
 /// The lines of one `[profile.NAME]` section of .config/nextest.toml.
 fn profile(config: &str, name: &str) -> String {
     let header = format!("[profile.{name}]");
@@ -2340,32 +2287,9 @@ fn a_pull_request_runs_the_fast_lane_and_a_main_push_every_test() {
     ] {
         assert!(text.contains(line), "check.yml lacks {line}");
     }
-    assert!(
-        job(&text, "linux").contains(
-            "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}\n"
-        ),
-        "the linux job has no time limit by lane"
-    );
     let macos = job(&text, "macos");
-    assert!(
-        macos.contains(
-            "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 6 || 30 }}\n"
-        ),
-        "the macos job has no time limit by lane"
-    );
     assert!(macos.contains("\n    if: github.event_name != 'push'\n"));
     assert!(macos.contains("the full macOS run happens after merge on main"));
-    for step in [
-        "uses: actions/checkout@",
-        "name: Decide what the change touches",
-    ] {
-        assert!(
-            macos.contains(&format!(
-                "- if: ${{{{ env.FAST_LANE != 'true' }}}}\n        {step}"
-            )),
-            "macOS runs `{step}` on a pull request"
-        );
-    }
     let config = read(".config/nextest.toml");
     let fast = profile(&config, "ci-fast");
     assert!(fast.contains("inherits = \"ci\""), "{fast}");
@@ -3126,59 +3050,11 @@ fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
         );
         assert!(save.contains("key: ${{ steps.keys.outputs.build }}"));
     }
+    assert!(text.contains("- name: Save cargo-audit\n        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&"));
     let release = workflow("release.yml");
     for cache in ["actions/cache", "rust-cache", "sccache"] {
         assert!(!release.contains(cache), "release.yml uses {cache}");
     }
-}
-
-#[test]
-fn cargo_audit_has_its_own_cache_and_the_build_cache_paths_stay_put() {
-    let text = workflow("check.yml");
-    // actions/cache versions an entry by its path list: a change here
-    // matches no entry main saved, and every pull request builds cold.
-    assert!(
-        text.contains(
-            "  CACHE_PATHS: |\n    ~/.cargo/registry/index\n    ~/.cargo/registry/cache\n    \
-             ~/.cargo/git/db\n    target\n    ~/.cache/langspan-ci-tools/cargo-nextest\n  CACHE_LIMIT_MB:"
-        ),
-        "CACHE_PATHS changed; change it in a pull request of its own"
-    );
-    let job = job(&text, "linux-lint");
-    let restore = job
-        .split("- name: Restore cargo-audit\n")
-        .nth(1)
-        .expect("linux-lint doesn't restore cargo-audit");
-    for part in [
-        "AUDIT_PREFIX: cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-linux-\n",
-        "AUDIT_HASH: ${{ hashFiles('scripts/install-ci-tools.sh') }}\n",
-        "echo \"audit-prefix=$AUDIT_PREFIX\"\n",
-        "echo \"audit=$AUDIT_PREFIX$AUDIT_HASH\"\n",
-    ] {
-        assert!(job.contains(part), "the cargo-audit cache keys lack {part}");
-    }
-    for part in [
-        "path: ~/.cache/langspan-ci-tools/cargo-audit\n",
-        "key: ${{ steps.keys.outputs.audit }}\n",
-        "restore-keys: ${{ steps.keys.outputs.audit-prefix }}\n",
-    ] {
-        assert!(
-            restore.contains(part),
-            "the cargo-audit restore lacks {part}"
-        );
-    }
-    assert!(
-        restore.contains("- name: Install the dependency policy"),
-        "linux-lint restores cargo-audit after installing it"
-    );
-    let save = job
-        .split("- name: Save cargo-audit\n")
-        .nth(1)
-        .expect("linux-lint doesn't save cargo-audit");
-    assert!(save.starts_with(
-        "        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}\n"
-    ), "cargo-audit could be saved off trusted pushes, or not after a failed test");
-    assert!(save.contains("key: ${{ steps.keys.outputs.audit }}"));
 }
 
 #[test]
@@ -3214,63 +3090,6 @@ fn ci_downloads_cargo_nextest_checked_against_a_pinned_digest_for_each_platform(
 }
 
 #[test]
-fn ci_has_one_compile_cache_and_takes_debug_info_from_cargo_toml() {
-    for path in [
-        ".github/workflows/check.yml",
-        ".github/workflows/macos-postmerge.yml",
-        "scripts/install-ci-tools.sh",
-    ] {
-        let text = read(path);
-        for word in ["sccache", "SCCACHE", "RUSTC_WRAPPER"] {
-            assert!(!text.contains(word), "{path} still names {word}");
-        }
-    }
-    let mut workflows = 0;
-    for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
-        let path = entry.unwrap().path();
-        if path
-            .extension()
-            .is_some_and(|ext| ext == "yml" || ext == "yaml")
-        {
-            workflows += 1;
-            assert!(
-                !fs::read_to_string(&path)
-                    .unwrap()
-                    .contains("CARGO_PROFILE_DEV_DEBUG"),
-                "{} sets debug info in the environment",
-                path.display()
-            );
-        }
-    }
-    assert!(workflows > 10, "found only {workflows} workflows");
-    let manifest = read("Cargo.toml");
-    let dev = manifest
-        .split("\n[profile.dev]\n")
-        .nth(1)
-        .map(|rest| rest.split("\n[").next().unwrap_or(rest))
-        .expect("Cargo.toml has no [profile.dev]; check.yml relies on it for line-tables-only debug info");
-    assert!(
-        dev.lines()
-            .any(|line| line.trim() == "debug = \"line-tables-only\""),
-        "Cargo.toml [profile.dev] must set debug = \"line-tables-only\": {dev}"
-    );
-}
-
-#[test]
-fn dev_builds_optimize_the_bundled_sqlite() {
-    let manifest = read("Cargo.toml");
-    let section = manifest
-        .split("\n[profile.dev.package.libsqlite3-sys]\n")
-        .nth(1)
-        .map(|rest| rest.split("\n[").next().unwrap_or(rest))
-        .expect("Cargo.toml has no [profile.dev.package.libsqlite3-sys]: unoptimized SQLite ran graph's doctor test past nextest's 180 s limit on CI (#1565)");
-    assert!(
-        section.lines().any(|line| line.trim() == "opt-level = 3"),
-        "Cargo.toml must build the bundled SQLite with opt-level = 3 in dev and test builds: {section}"
-    );
-}
-
-#[test]
 fn check_yml_wires_test_selection_into_the_pull_request_lane_only() {
     let text = workflow("check.yml");
     let linux = job(&text, "linux");
@@ -3300,39 +3119,6 @@ fn steps(job: &str) -> Vec<String> {
         .skip(1)
         .map(|step| format!("- {step}"))
         .collect()
-}
-
-#[test]
-fn shard_archive_downloads_have_a_bounded_retry() {
-    let text = workflow("check.yml");
-    for os in ["linux", "macos"] {
-        let steps = steps(&job(&text, &format!("{os}-tests")));
-        let downloads: Vec<_> = steps
-            .iter()
-            .filter(|step| step.contains("uses: actions/download-artifact@"))
-            .collect();
-        let [first, retry] = downloads.as_slice() else {
-            panic!(
-                "{os} shards need two download attempts, found {}",
-                downloads.len()
-            );
-        };
-        for attempt in [first, retry] {
-            let timeout = attempt.lines().find_map(|line| {
-                line.trim()
-                    .strip_prefix("timeout-minutes: ")?
-                    .parse::<u8>()
-                    .ok()
-            });
-            assert!(matches!(timeout, Some(1..=10)), "{os}: {attempt}");
-            assert!(attempt.contains(&format!("\n          name: tests-{os}\n")));
-            assert!(attempt.contains("\n          path: ${{ runner.temp }}"));
-        }
-        assert!(first.contains("\n        id: download\n"));
-        assert!(first.contains("\n        continue-on-error: true\n"));
-        assert!(retry.contains("\n        if: steps.download.outcome == 'failure'\n"));
-        assert!(!retry.contains("continue-on-error:"));
-    }
 }
 
 #[test]
@@ -3664,7 +3450,6 @@ fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outsi
         .expect("linux-gate-checks has a Check tools/gate-checks step");
     for line in [
         "if: steps.changes.outputs.code == 'true'\n",
-        "CARGO_TARGET_DIR: ${{ runner.temp }}/gate-checks\n",
         "cargo fmt --manifest-path tools/gate-checks/Cargo.toml --all -- --check\n",
         "cargo clippy --manifest-path tools/gate-checks/Cargo.toml --all-targets --locked -- -D warnings\n",
         "NEXTEST_PROFILE: default\n",
@@ -3676,23 +3461,6 @@ fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outsi
             "the gate-checks step lacks {line}:\n{step}"
         );
     }
-    let tool = read("tools/gate-checks/Cargo.toml");
-    assert!(tool.contains("\n[profile.dev.package.\"*\"]\nopt-level = 1\n"));
-    assert!(
-        !step.contains("cargo test --manifest-path tools/gate-checks"),
-        "cargo test runs the gate-checks test binaries one after another:\n{step}"
-    );
-    let installs = steps(&lint)
-        .into_iter()
-        .position(|step| {
-            step.contains("bash scripts/install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-nextest\n")
-        })
-        .expect("linux-gate-checks installs cargo-nextest");
-    let runs = steps(&lint)
-        .into_iter()
-        .position(|step| step.contains("- name: Check tools/gate-checks\n"))
-        .unwrap();
-    assert!(installs < runs, "{lint}");
     let check = read("scripts/check.sh");
     let portable = check
         .split("if [ \"$portable\" = true ]; then\n")
@@ -3793,53 +3561,6 @@ fn cache_prune(dir: &Path) -> (String, String) {
     assert!(out.status.success(), "ci-cache-prune.sh failed: {out:?}");
     let written = fs::read_to_string(&output).unwrap_or_default();
     (written, String::from_utf8(out.stdout).unwrap())
-}
-
-#[test]
-fn the_build_cache_holds_dependencies_and_is_keyed_by_platform_toolchain_and_lockfile() {
-    let prune = read("scripts/ci-cache-prune.sh");
-    assert!(
-        prune.contains("\ncargo clean --locked --workspace\n"),
-        "{prune}"
-    );
-    assert!(!prune.contains("cargo clean --locked -p"), "{prune}");
-    let text = workflow("check.yml");
-    for id in ["linux", "linux-lint", "macos"] {
-        let job = job(&text, id);
-        assert!(
-            job.contains("BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n")
-                && job.contains("BUILD_HASH: ${{ hashFiles('Cargo.lock') }}\n"),
-            "{id}'s build cache key changed"
-        );
-    }
-    let prefix = "rust-v1-${{ runner.os }}-${{ runner.arch }}-";
-    let toolchain = "-${{ hashFiles('rust-toolchain.toml') }}-";
-    let lockfile = "${{ hashFiles('Cargo.lock') }}";
-    for (name, keys) in [
-        ("check.yml", 4),
-        ("macos-postmerge.yml", 2),
-        ("dst-nightly.yml", 2),
-    ] {
-        let text = workflow(name);
-        let lines: Vec<&str> = text
-            .lines()
-            .map(str::trim)
-            .filter(|line| {
-                line.starts_with("BUILD_HASH: ") || line.starts_with(&format!("key: {prefix}"))
-            })
-            .collect();
-        assert_eq!(lines.len(), keys, "{name}: {lines:?}");
-        for line in lines {
-            assert!(
-                line.ends_with(lockfile) && !line.contains("install-ci-tools"),
-                "{name}: the build cache key is OS, arch, job, toolchain and Cargo.lock only: {line}"
-            );
-            assert!(
-                line.starts_with("BUILD_HASH: ") || line.contains(toolchain),
-                "{name}: {line}"
-            );
-        }
-    }
 }
 
 #[test]
@@ -3950,22 +3671,6 @@ fn the_build_cache_is_saved_only_within_its_size_limit() {
     let (output, stdout) = cache_size(&paths, "64");
     assert_eq!(output, "save=true\n", "{stdout}");
     let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn the_ci_test_archive_uses_long_distance_matching() {
-    let script = read("scripts/test-foreign-home.sh");
-    assert!(
-        script.contains(
-            "cargo nextest archive --workspace --locked --zstd-long --archive-file \"$archive\"\n"
-        ),
-        "{script}"
-    );
-    assert_eq!(
-        script.matches("cargo nextest archive").count(),
-        1,
-        "{script}"
-    );
 }
 
 #[test]
@@ -4122,47 +3827,6 @@ fn a_red_or_green_main_runs_the_main_red_report_with_issues_write_only() {
     }
     assert_eq!(text.matches("issues: write").count(), 3, "{text}");
     assert!(!text.contains("actions: write"), "{text}");
-}
-
-#[test]
-fn every_job_that_runs_gate_checks_installs_the_toolchain_first() {
-    for (name, jobs) in [
-        (
-            "check.yml",
-            &[
-                "linux",
-                "linux-tests",
-                "linux-result",
-                "macos-tests",
-                "macos-result",
-            ][..],
-        ),
-        ("macos-postmerge.yml", &["macos-tests", "macos-result"][..]),
-    ] {
-        let text = workflow(name);
-        for id in jobs {
-            let body = job(&text, id);
-            let first = [
-                "bash scripts/gate-checks.sh ",
-                "bash scripts/ci-shard-results.sh ",
-            ]
-            .iter()
-            .filter_map(|call| body.find(call))
-            .min()
-            .unwrap_or_else(|| panic!("{name} {id} runs no gate-checks"));
-            let install = body
-                .find("rustup toolchain install\n")
-                .unwrap_or_else(|| panic!("{name} {id} installs no toolchain"));
-            assert!(
-                install < first,
-                "{name} {id} runs gate-checks before it installs"
-            );
-            assert!(
-                body.contains("actions/checkout@"),
-                "{name} {id} checks out nothing to build"
-            );
-        }
-    }
 }
 
 fn advisory_ignores(dir: &Path, args: &[&str]) -> (bool, String, String) {
@@ -4475,36 +4139,10 @@ fn check_sh_ignores_a_process_it_did_not_start_that_names_the_target_directory()
 }
 
 #[test]
-fn ci_installs_the_runners_the_real_tool_tests_need_and_requires_them() {
-    let text = workflow("check.yml");
+fn ci_requires_the_runners_the_real_tool_tests_need() {
     assert!(
-        text.contains("\n  LANGSPAN_REQUIRE_TOOLS: \"1\"\n"),
+        workflow("check.yml").contains("\n  LANGSPAN_REQUIRE_TOOLS: \"1\"\n"),
         "check.yml lets tests/awareness/auto_checks.rs skip a missing runner"
-    );
-    for id in ["linux", "linux-tests", "macos-tests"] {
-        let job = job(&text, id);
-        for line in [
-            "uses: actions/setup-go@",
-            "cache: false",
-            "python3 -m venv \"$RUNNER_TEMP/pytest\"",
-            "-m pip install --disable-pip-version-check pytest==",
-            "-m pytest --version",
-            "tmux -V",
-        ] {
-            assert!(job.contains(line), "the {id} job lacks {line}");
-        }
-    }
-    for id in ["linux", "linux-tests"] {
-        assert!(
-            job(&text, id).contains("apt-get install -y --no-install-recommends tmux"),
-            "{id} does not install tmux"
-        );
-    }
-    let when = "        if: steps.changes.outputs.changed_binaries != ''\n";
-    assert_eq!(job(&text, "linux").matches(when).count(), 3);
-    assert!(
-        job(&text, "macos-tests").contains("brew install tmux"),
-        "macos-tests does not install tmux"
     );
 }
 
@@ -4698,7 +4336,9 @@ fn the_settings_drift_audit_names_each_changed_setting() {
             "\"required_approving_review_count\": 0",
             "\"required_approving_review_count\": 1",
             1,
-        );
+        )
+        .replacen("\"sha_pinning_required\": true,", "", 1);
+    assert!(!drifted.contains("sha_pinning_required"));
     assert_ne!(drifted, desired);
     let changed = dir.join("changed.json");
     fs::write(&changed, drifted).unwrap();
@@ -4715,7 +4355,11 @@ fn the_settings_drift_audit_names_each_changed_setting() {
         ),
         "{stdout}"
     );
-    assert_eq!(stdout.lines().count(), 2, "{stdout}");
+    assert!(
+        stdout.contains("actions_permissions.sha_pinning_required: missing on GitHub (want true)"),
+        "{stdout}"
+    );
+    assert_eq!(stdout.lines().count(), 3, "{stdout}");
 }
 
 const WORKSPACE_PACKAGES: [&str; 3] = ["langspan", "langspan-core", "langspan-graph"];

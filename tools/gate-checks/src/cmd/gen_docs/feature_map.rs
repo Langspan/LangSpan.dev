@@ -1,9 +1,13 @@
-use super::pytext::{Failure, get, json, list, read, show, text, truthy};
-use super::{FEATURE_MAP, ISSUES};
+use super::{FEATURE_MAP, ISSUES, get, json, list, read};
+use crate::value::{show, truthy};
 use serde_json::Value;
 use std::path::Path;
 
 type Listed = (&'static str, &'static str, fn(&str) -> String);
+
+fn text(value: &Value, key: &str) -> Result<String, String> {
+    get(value, key).map(show)
+}
 
 fn anchor(heading: &str) -> String {
     heading
@@ -35,7 +39,7 @@ fn items(feature: &Value, key: &str) -> Vec<String> {
     }
 }
 
-pub fn feature_map(root: &Path) -> Result<Vec<String>, Failure> {
+pub fn feature_map(root: &Path) -> Result<Vec<String>, String> {
     let map = json(&read(root, FEATURE_MAP)?)?;
     let areas = list(&map, "areas")?;
     let mut body = vec![
@@ -69,7 +73,7 @@ pub fn feature_map(root: &Path) -> Result<Vec<String>, Failure> {
         ]);
         for feature in list(area, "features")? {
             let mut status = text(feature, "status")?;
-            if truthy(feature.get("issue")) {
+            if feature.get("issue").is_some_and(truthy) {
                 let issue = show(get(feature, "issue")?);
                 status.push_str(&format!(" ([#{issue}]({ISSUES}/{issue}))"));
             }
@@ -87,7 +91,7 @@ pub fn feature_map(root: &Path) -> Result<Vec<String>, Failure> {
                     rows.push((label.to_owned(), shown.join(", ")));
                 }
             }
-            if truthy(feature.get("verify")) {
+            if feature.get("verify").is_some_and(truthy) {
                 rows.push(("Verify".to_owned(), text(feature, "verify")?));
             }
             body.extend([

@@ -1,9 +1,9 @@
 mod feature_map;
-pub mod pytext;
 mod roadmap;
 
-use pytext::{Failure, read, repr, strip};
+use crate::py::{os_error, read_text, repr, splitlines, strip};
 use regex::Regex;
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -37,7 +37,25 @@ options:
 static CAPABILITY_LINE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"^\s*"(\w+)",\s*$"#).expect("pattern"));
 
-fn entries(root: &Path, directory: &str) -> Result<BTreeMap<String, String>, Failure> {
+fn read(root: &Path, relative: &str) -> Result<String, String> {
+    read_text(&root.join(relative))
+}
+
+fn json(text: &str) -> Result<Value, String> {
+    serde_json::from_str(text).map_err(|error| error.to_string())
+}
+
+fn get<'v>(value: &'v Value, key: &str) -> Result<&'v Value, String> {
+    value.get(key).ok_or_else(|| format!("no {}", repr(key)))
+}
+
+fn list<'v>(value: &'v Value, key: &str) -> Result<&'v Vec<Value>, String> {
+    get(value, key)?
+        .as_array()
+        .ok_or_else(|| format!("{} is not a list", repr(key)))
+}
+
+fn entries(root: &Path, directory: &str) -> Result<BTreeMap<String, String>, String> {
     let mut found = BTreeMap::new();
     for file in listdir(root, directory)? {
         let Some(name) = file.strip_suffix(".txt") else {
@@ -47,27 +65,27 @@ fn entries(root: &Path, directory: &str) -> Result<BTreeMap<String, String>, Fai
         let text = read(root, &relative)?;
         let cell = strip(&text);
         if cell.is_empty() || cell.contains('\n') || cell.contains('|') {
-            return Err(Failure::unusable(format!(
+            return Err(format!(
                 "{relative}: write the row's text as one non-empty line without '|'"
-            )));
+            ));
         }
         found.insert(name.to_owned(), cell.to_owned());
     }
     Ok(found)
 }
 
-fn listdir(root: &Path, directory: &str) -> Result<Vec<String>, Failure> {
+fn listdir(root: &Path, directory: &str) -> Result<Vec<String>, String> {
     let path = root.join(directory);
     let mut names = Vec::new();
-    for entry in std::fs::read_dir(&path).map_err(|error| Failure::os(&error, &path))? {
-        let entry = entry.map_err(|error| Failure::os(&error, &path))?;
+    for entry in std::fs::read_dir(&path).map_err(|error| os_error(&error, &path))? {
+        let entry = entry.map_err(|error| os_error(&error, &path))?;
         names.push(entry.file_name().to_string_lossy().into_owned());
     }
     names.sort();
     Ok(names)
 }
 
-fn capabilities(root: &Path) -> Result<BTreeSet<String>, Failure> {
+fn capabilities(root: &Path) -> Result<BTreeSet<String>, String> {
     let text = read(root, PROTOCOL)?;
     let span = text.find("pub const CAPABILITIES").and_then(|start| {
         text[start..]
@@ -75,24 +93,22 @@ fn capabilities(root: &Path) -> Result<BTreeSet<String>, Failure> {
             .map(|length| &text[start..start + length])
     });
     let Some(span) = span else {
-        return Err(Failure::unusable(format!(
-            "{PROTOCOL}: no `pub const CAPABILITIES` array"
-        )));
+        return Err(format!("{PROTOCOL}: no `pub const CAPABILITIES` array"));
     };
     let mut found = BTreeSet::new();
-    for line in pytext::splitlines(span).into_iter().skip(1) {
+    for line in splitlines(span).into_iter().skip(1) {
         let Some(found_line) = CAPABILITY_LINE.captures(line) else {
-            return Err(Failure::unusable(format!(
+            return Err(format!(
                 "{PROTOCOL}: can't read the CAPABILITIES line {}",
                 repr(strip(line))
-            )));
+            ));
         };
         found.insert(found_line[1].to_owned());
     }
     Ok(found)
 }
 
-fn mcp_table(root: &Path) -> Result<Vec<String>, Failure> {
+fn mcp_table(root: &Path) -> Result<Vec<String>, String> {
     let mut body = vec![
         "| Tool | Operation |".to_owned(),
         "| --- | --- |".to_owned(),
@@ -103,18 +119,18 @@ fn mcp_table(root: &Path) -> Result<Vec<String>, Failure> {
     Ok(body)
 }
 
-fn capability_table(root: &Path) -> Result<Vec<String>, Failure> {
+fn capability_table(root: &Path) -> Result<Vec<String>, String> {
     let cells = entries(root, CAPABILITIES_DIR)?;
     let known = capabilities(root)?;
     if let Some(missing) = known.iter().find(|name| !cells.contains_key(*name)) {
-        return Err(Failure::unusable(format!(
+        return Err(format!(
             "capability {missing} has no {CAPABILITIES_DIR}/{missing}.txt; write the fields it adds there"
-        )));
+        ));
     }
     if let Some(extra) = cells.keys().find(|name| !known.contains(*name)) {
-        return Err(Failure::unusable(format!(
+        return Err(format!(
             "{CAPABILITIES_DIR}/{extra}.txt names no capability in {PROTOCOL}; remove it"
-        )));
+        ));
     }
     let mut body = vec![
         "| Capability | Fields it adds |".to_owned(),
@@ -128,7 +144,7 @@ fn capability_table(root: &Path) -> Result<Vec<String>, Failure> {
 
 pub type Regions<'a> = (Vec<&'a str>, Vec<&'a str>, Vec<&'a str>);
 
-pub fn regions<'a>(page: &'a str, relative: &str) -> Result<Regions<'a>, Failure> {
+pub fn regions<'a>(page: &'a str, relative: &str) -> Result<Regions<'a>, String> {
     let lines: Vec<&str> = page.split('\n').collect();
     let begin: Vec<usize> = (0..lines.len())
         .filter(|&i| lines[i].starts_with(BEGIN))
@@ -140,11 +156,11 @@ pub fn regions<'a>(page: &'a str, relative: &str) -> Result<Regions<'a>, Failure
             lines[begin + 1..*end].to_vec(),
             lines[end + 1..].to_vec(),
         )),
-        _ => Err(Failure::unusable(format!(
+        _ => Err(format!(
             "{relative}: needs one line starting {} and, after it, one {}",
             repr(BEGIN),
             repr(END)
-        ))),
+        )),
     }
 }
 
@@ -153,7 +169,7 @@ pub fn replace(
     relative: &str,
     header: &str,
     body: &[String],
-) -> Result<String, Failure> {
+) -> Result<String, String> {
     let (before, _, after) = regions(page, relative)?;
     let mut lines: Vec<&str> = before;
     lines.push(header);
@@ -165,7 +181,7 @@ pub fn replace(
     Ok(lines.join("\n"))
 }
 
-fn tables(root: &Path) -> Result<Vec<(&'static str, String)>, Failure> {
+fn tables(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
     let bodies = [
         (MCP_DOC, TOOLS_DIR, mcp_table(root)?),
         (CAPABILITY_DOC, CAPABILITIES_DIR, capability_table(root)?),
@@ -263,7 +279,7 @@ pub fn main(args: &[String]) -> i32 {
     let built = match built {
         Ok(built) => built,
         Err(problem) => {
-            eprintln!("gen-docs: {}", problem.message);
+            eprintln!("gen-docs: {}", problem);
             return 2;
         }
     };
@@ -273,7 +289,7 @@ pub fn main(args: &[String]) -> i32 {
             Ok(current) if current == *text => {}
             Ok(_) => stale.push((*relative, text)),
             Err(problem) => {
-                eprintln!("gen-docs: {}", problem.message);
+                eprintln!("gen-docs: {}", problem);
                 return 2;
             }
         }
@@ -287,7 +303,7 @@ pub fn main(args: &[String]) -> i32 {
     for (relative, text) in stale {
         let path = root.join(relative);
         if let Err(error) = std::fs::write(&path, text) {
-            eprintln!("gen-docs: {}", Failure::os(&error, &path).message);
+            eprintln!("gen-docs: {}", os_error(&error, &path));
             return 1;
         }
         eprintln!("gen-docs: wrote {relative}");

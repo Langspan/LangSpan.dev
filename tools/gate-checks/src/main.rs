@@ -6,11 +6,11 @@ mod nextest;
 mod paths;
 mod proc;
 mod py;
-mod pylex;
 mod ratchets;
 mod rules;
 mod source;
 mod tables;
+mod value;
 mod ws;
 
 const USAGE: &str = "usage: gate-checks (ratchets ARGS... | content ARGS... | comment-lines FILE... | tier1 | land-target | gen-docs ARGS... | claims | knowledge-check ARGS... | model-refs | skill-size | advisory-ignores ARGS... | doc-read-set ARGS... | experiment-ledger ARGS... | github-drift ARGS... | pr-title ARGS...)";
@@ -19,7 +19,7 @@ fn comment_lines(files: &[String]) -> i32 {
     let mut out = String::new();
     for path in files {
         let listed = py::read_text(std::path::Path::new(path))
-            .and_then(|text| rules::comments::comment_lines(path, &text));
+            .map(|text| rules::comments::comment_lines(path, &text));
         match listed {
             Ok(lines) => {
                 for (line, kind) in lines {
