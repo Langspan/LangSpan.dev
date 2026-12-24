@@ -1,7 +1,9 @@
 use super::{Answer, Git, LineWriter, Seen};
 use std::{ffi::OsString, fs, io, os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
-const LIMIT: Duration = Duration::from_secs(20);
+fn limit() -> Duration {
+    crate::text::test_setting::at_most("LANGSPAN_TEST_SIGN_LIMIT_MS", Duration::from_secs(20))
+}
 
 #[derive(Default)]
 pub(super) struct Signing {
@@ -91,7 +93,7 @@ impl Git<'_> {
             }
         }
         ask += &format!("commit-tree {tree} -S -p {parent} -F -");
-        let ran = self.run_within(LIMIT, &ask, one.named(id));
+        let ran = self.run_within(limit(), &ask, one.named(id));
         self.environment.truncate(before);
         let why = match ran {
             Ok((status, made, _)) if status.success() => {
@@ -120,7 +122,7 @@ impl LineWriter {
             let (line, _) = git.line()?;
             let wanted = git.signing.wanted;
             let ask = format!("commit-tree {}^{{tree}} -S -m try", line.base);
-            Ok((wanted, wanted.then(|| git.run_within(LIMIT, &ask, ""))))
+            Ok((wanted, wanted.then(|| git.run_within(limit(), &ask, ""))))
         });
         match tried {
             Ok((false, _)) => None,

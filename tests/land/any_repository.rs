@@ -516,3 +516,23 @@ fn a_project_without_a_check_is_shown_what_to_write() {
         assert!(text.contains(part), "{part}: {text}");
     }
 }
+
+#[test]
+fn a_signing_program_that_hangs_holds_nobody_up() {
+    let world = World::new();
+    world.key("");
+    let program = world.script(
+        "sign",
+        "#!/bin/sh\necho $$ > \"$HOME/signs\"\nexec sleep 300\n",
+    );
+    world.set(&[("gpg.ssh.program", program.to_str().unwrap())]);
+    let mut on = world.command(support::langspan_executable(), &world.person());
+    on.env("LANGSPAN_TEST_SIGN_LIMIT_MS", "500");
+    let (on, text) = said(on.args(["line", "on"]));
+    assert!(!on && !world.is_on(), "{text}");
+    assert!(
+        text.contains("could not sign one without asking you"),
+        "{text}"
+    );
+    support::process_gone(crate::line_by_itself::number(&world.base.join("signs")));
+}
