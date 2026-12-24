@@ -59,33 +59,13 @@ agents share, with where you meet it and a check that shows it working.
 
 ## [Try the coordination loop with the CLI](usage/try-the-coordination-loop-with-the-cli.md)
 
-## [Recap, notes and messages](usage/recap-notes-and-messages.md)
+## [Notes and messages](usage/notes-and-messages.md)
 
-### [What happened since the last session](usage/recap-notes-and-messages.md#what-happened-since-the-last-session)
-
-### [Notes about a definition](usage/recap-notes-and-messages.md#notes-about-a-definition)
-
-### [The trail a session leaves when it ends](usage/recap-notes-and-messages.md#the-trail-a-session-leaves-when-it-ends)
-
-## [The day so far](usage/the-day-so-far.md)
+### [Notes about a definition](usage/notes-and-messages.md#notes-about-a-definition)
 
 ## [The live dashboard](usage/the-live-dashboard.md)
 
-## [Refusals this month](usage/refusals-this-month.md)
-
 ## [Collisions to reconcile](usage/collisions.md)
-
-## [Git trouble before and after](usage/git-trouble.md)
-
-## [Tokens per merged change](usage/tokens-per-merged-change.md)
-
-## [Tokens per session](usage/tokens-per-session.md)
-
-## [The coordination report](usage/the-coordination-report.md)
-
-### [What a session did after a refusal](usage/the-coordination-report.md#what-a-session-did-after-a-refusal)
-
-## [Person-touches per merged change](usage/person-touches-per-merged-change.md)
 
 ## [Desktop notices](usage/desktop-notices.md)
 
@@ -167,7 +147,6 @@ time:
 | `internal` | No | A request reached a part of the coordinator that does not answer it; report it as a bug. |
 | `invalid_adoption` | No | A session cannot adopt its own work. |
 | `invalid_alert` | No | An interface alert names 1 to 8 notices. |
-| `invalid_away` | No | The away gap is outside 1 ms to 30 days. |
 | `invalid_base` | No | A base version or changed file names a path the request does not cover. |
 | `invalid_batch` | No | A tool batch names too few or too many operations. |
 | `invalid_branch_oids` | No | A branch's head and tree are supplied together, or not at all. |
@@ -235,7 +214,6 @@ time:
 | `invalid_ttl` | No | A lease or push-turn duration is out of range. |
 | `invalid_turn` | No | A landing both renews and waits for a turn. |
 | `invalid_wait` | No | A wait is out of range or given where it does not apply. |
-| `invalid_window` | No | A time window starts after now or is out of range. |
 | `invalid_workspace_verification` | No | A verified overlap names an unknown workspace or the same root. |
 | `lease_expired` | No | The lease has expired; request a new admission. |
 | `lease_id_reused` | No | The lease ID already exists; use a new request ID. |
@@ -267,8 +245,6 @@ time:
 | `remote_messages_unsupported` | Same ID | The running coordinator cannot send messages to other machines; restart it with this version. |
 | `remote_not_enabled` | No | The workspace does not publish. |
 | `remote_sharing_on` | No | The workspace publishes, or its ref is not yet removed; disable it first. |
-| `report_busy` | Same ID | Other reports are being read; ask again when they finish. |
-| `report_unavailable` | No | The report reader has stopped; restart the coordinator with `langspan daemon`. |
 | `request_id_conflict` | No | The request ID belongs to a different command; use a new ID. |
 | `response_too_large` | No | The response exceeds 64 KiB; page it or ask for less. |
 | `root_derived_id` | No | User-level hooks derive the workspace's ID from its old root, which still exists; move or delete that checkout first. |

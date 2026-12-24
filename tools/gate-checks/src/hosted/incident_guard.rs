@@ -89,7 +89,7 @@ fn run(args: &[String]) -> Result<(), &'static str> {
         return Err(invalid);
     }
     if title.starts_with("main-red:")
-        || title.starts_with("@latest train paused")
+        || title.starts_with("@latest paused")
         || labels
             .iter()
             .any(|s| matches!(s.as_str(), ACTIVE | FOLLOWUP))

@@ -5,7 +5,6 @@ use crate::flags::{absolute_option, number, plan_units};
 use langspan::cli::ask;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
-use langspan::person::{count, today};
 use langspan::{
     ipc::client,
     protocol::{Request, with_tripwire},
@@ -215,7 +214,8 @@ pub(crate) fn request(
             },
             ["session", "end", session] => Command::EndDeadSession {
                 session_id: (*session).into(),
-                ended_by: sender(&state_dir, options.remove("--session"))?.unwrap_or_else(|| "operator".into()),
+                ended_by: sender(&state_dir, options.remove("--session"))?
+                    .unwrap_or_else(|| "operator".into()),
             },
             ["session", "attach-pid", session, pid] => Command::ObserveSessionLiveness {
                 session_id: (*session).into(),
@@ -240,14 +240,23 @@ pub(crate) fn request(
                     .map_err(|_| "AFTER must be an unsigned integer, the highest number you see")?
                     .unwrap_or(0),
             },
-            ["admit", session, paths @ ..] if !paths.is_empty() => admit(session, paths, &mut options)?,
+            ["admit", session, paths @ ..] if !paths.is_empty() => {
+                admit(session, paths, &mut options)?
+            }
             ["claim", paths @ ..] if !paths.is_empty() => {
                 if options.remove("--shared").is_some() {
-                    let message = "shared claims are not supported yet: LangSpan leases are exclusive";
-                    if json { println!("{}", serde_json::json!({"message":message})); } else { println!("{message}"); }
+                    let message =
+                        "shared claims are not supported yet: LangSpan leases are exclusive";
+                    if json {
+                        println!("{}", serde_json::json!({"message":message}));
+                    } else {
+                        println!("{message}");
+                    }
                     return Ok(2);
                 }
-                let session = options.remove("--session").ok_or("claim requires --session ID")?;
+                let session = options
+                    .remove("--session")
+                    .ok_or("claim requires --session ID")?;
                 admit(&session, paths, &mut options)?
             }
             ["complete", session, lease] => Command::Complete {
@@ -394,20 +403,6 @@ pub(crate) fn request(
                 limit: u32::try_from(number(&mut options, "--limit", 50)?)
                     .map_err(|_| "--limit is too large")?,
             },
-            ["recap", workspace] => Command::Recap {
-                workspace_id: (*workspace).into(),
-                tag: tags.first().cloned(),
-                since: langspan::briefing::since::asked(
-                    options
-                        .remove("--since-seq")
-                        .map(|seq| {
-                            seq.parse()
-                                .map_err(|_| "--since-seq must be a whole event sequence number, as `langspan events` lists them")
-                        })
-                        .transpose()?,
-                    options.remove("--since-away").is_some(),
-                )?,
-            },
             ["collisions", workspace] => Command::Collisions {
                 workspace_id: (*workspace).into(),
                 open_only: options.remove("--open").is_some(),
@@ -416,13 +411,6 @@ pub(crate) fn request(
                 workspace_id: (*workspace).into(),
                 collision_id: (*id).into(),
                 session_id: sender(&state_dir, options.remove("--session"))?,
-            },
-            ["trail", workspace] => Command::Trails {
-                workspace_id: (*workspace).into(),
-                limit: Some(
-                    u32::try_from(number(&mut options, "--limit", 4)?)
-                        .map_err(|_| "--limit is too large")?,
-                ),
             },
             ["recall", workspace, query @ ..] if !query.is_empty() => {
                 let path = options.remove("--path");
@@ -434,18 +422,6 @@ pub(crate) fn request(
                         .map_err(|_| "--limit is too large")?,
                 }
             }
-            ["today", workspace @ ..] if workspace.len() <= 1 => Command::Today {
-                workspace_id: workspace.first().map(|id| (*id).into()),
-                from_ms: today::window_start(
-                    options.remove("--since").as_deref(),
-                    langspan::store::wall_now_ms(),
-                )?,
-            },
-            ["usage", workspace @ ..] if workspace.len() <= 1 => usage(workspace, &mut options)?,
-            ["report", workspace] => Command::Report {
-                workspace_id: (*workspace).into(),
-                from_ms: since(&mut options)?.unwrap_or(0),
-            },
             ["policy", workspace] => Command::Policy {
                 workspace_id: (*workspace).into(),
             },
@@ -572,16 +548,11 @@ pub(crate) fn request(
                 | Command::GraphExport { .. }
                 | Command::GraphImport { .. }
                 | Command::CheckWrite { .. }
-                | Command::Recap { .. }
-                | Command::Trails { .. }
                 | Command::ShowMessage { .. }
                 | Command::MessageStatus { .. }
                 | Command::Recall { .. }
                 | Command::Decisions { .. }
                 | Command::Collisions { .. }
-                | Command::Today { .. }
-                | Command::Usage { .. }
-                | Command::Report { .. }
                 | Command::Compact { .. }
                 | Command::History { .. }
                 | Command::Policy { .. }
@@ -655,21 +626,11 @@ pub(crate) fn request(
     }
     if json {
         let output = if words == ["status"] && matches!(request.command, Command::Status) {
-            langspan::person::watch::status_json(&state_dir, &response)?
+            langspan::person::status_line::status_json(&state_dir, &response)?
         } else {
             response_json(&response)?
         };
         println!("{output}");
-    } else if let Outcome::Today { today } = &response.outcome {
-        let month = count::today_line(
-            &state_dir,
-            today.workspace_id.as_deref(),
-            langspan::store::wall_now_ms(),
-        );
-        println!(
-            "{}",
-            today::text(today, &today::shown(&today.window), Some(&month))
-        );
     } else {
         print_human(&response, &state_dir)?;
         if let Outcome::WorkspaceMoved {
@@ -801,25 +762,6 @@ fn decide_command(
         keep,
         avoid,
     })
-}
-
-/// `usage [WORKSPACE] [--since RFC3339]` (issue #92).
-fn usage(
-    workspace: &[&str],
-    options: &mut BTreeMap<String, String>,
-) -> Result<Command, langspan::Error> {
-    Ok(Command::Usage {
-        workspace_id: workspace.first().map(|id| (*id).into()),
-        from_ms: since(options)?,
-    })
-}
-
-/// `--since RFC3339`, as wall-clock Unix milliseconds, when given.
-fn since(options: &mut BTreeMap<String, String>) -> Result<Option<u64>, langspan::Error> {
-    let parsed = options
-        .remove("--since")
-        .map(|time| today::parse_rfc3339(&time));
-    Ok(parsed.transpose()?)
 }
 
 fn intent_command(

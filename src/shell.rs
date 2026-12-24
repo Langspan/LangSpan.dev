@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 
 mod formatters;
 mod git_commands;
-mod git_trouble;
 mod index_times;
 mod kept_index;
 mod parse;
@@ -23,7 +22,6 @@ mod snapshot;
 pub(crate) use formatters::GOLDEN;
 pub use formatters::{Formatting, Reach, formatters};
 pub use git_commands::{GitStep, git_steps, moves_checkout};
-pub(crate) use git_trouble::git_trouble;
 pub use parse::{
     MAX_COMMAND_BYTES, MAX_LOOKED_WORDS, MAX_TARGETS, heredoc_write, looked_at, write_targets,
 };
@@ -84,6 +82,8 @@ pub struct Record {
     /// Another session's change to any other file is not this run's.
     #[serde(default)]
     pub writes_only_named: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub process_unseen: bool,
     /// Started in the background (Claude Code's `run_in_background`): it
     /// may still be running after its call returns, so until
     /// `RUN_LIFETIME_MS` after it started it contests other sessions' changes
@@ -1850,6 +1850,7 @@ mod diff {
             pending: false,
             named: Vec::new(),
             writes_only_named: false,
+            process_unseen: false,
             background: false,
             commit_mine: false,
             names_sender: false,

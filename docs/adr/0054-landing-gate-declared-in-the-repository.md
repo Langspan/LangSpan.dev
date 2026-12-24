@@ -119,7 +119,7 @@ under the gate the repository declares in `.langspan/land.json`.**
   fails safe when ignored: without `quarantine` no flaky test is excused,
   and the promotion keys only change what `promote` does. Releases up to
   0.56.0 still refuse a key they don't know. Tests:
-  `tests/land_gate/land_json.rs`.
+  `tests/land/land_gate/land_json.rs`.
 - **Read from the integration branch.** `onto` and `remote` are read from
   the checkout's `HEAD` commit. The gate is read from the integration branch
   as fetched, never from the commits being landed, so a commit can't change
@@ -346,7 +346,7 @@ work, an omitted test reaches `main`, or a landing can narrow its own checks.
   the commits not declared and both ways forward: a passing promotion, or
   the line. With a session, it is recorded as a `landing_held` refusal of
   the files the held commits change, so it shows in that session's lane in
-  the Live view, in `today` and in `count`, and the dashboard's records show
+  the Live view and in `today`, and the dashboard's records show
   the promotion's verdict. A frozen protocol version reads no such refusal
   (capability `landing_held`).
 

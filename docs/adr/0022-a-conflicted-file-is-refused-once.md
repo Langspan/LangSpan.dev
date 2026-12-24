@@ -76,7 +76,7 @@ the old refusal held their first real write back for nothing.
   a conflict from a copy that has no markers.
 - Tests: `a_file_in_conflict_is_refused_at_most_once_and_never_without_an_earlier_read`
   and `a_merge_conflict_is_scanned_and_an_edit_from_an_old_read_is_refused_once`
-  (`tests/repository_shapes.rs`), with real Git merges.
+  (`tests/ownership/repository_shapes.rs`), with real Git merges.
 - Not observed on a real host yet.
 - This is a deliberate design choice; row B15 of the
   [roadmap](../roadmap.md) points here.

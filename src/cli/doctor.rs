@@ -1022,16 +1022,14 @@ fn grok_findings(home: &UserHome) -> Vec<(bool, String)> {
     let path = grok::hooks_path(&dir);
     let location = path.display();
     let native = match install::read(&path) {
-        Ok(Some(settings))
-            if install::missing_events(Vendor::ClaudeCode, &settings, grok::managed)
-                .into_iter()
-                .all(|event| !grok::supports_event(event)) =>
-        {
+        Ok(Some(settings)) if grok::complete(&settings, grok::managed) => {
             (true, format!("grok: LangSpan's hooks are in {location}"))
         }
         Ok(_) => (
             false,
-            format!("grok: LangSpan's hooks are not in {location}; run langspan install --apply"),
+            format!(
+                "grok: LangSpan's hooks are missing or out of date in {location}; run langspan install --apply"
+            ),
         ),
         Err(error) => (false, format!("grok: {error}")),
     };
@@ -1100,7 +1098,7 @@ fn user_level_findings(
     binaries: &mut Vec<(String, PathBuf)>,
 ) -> Result<Vec<(bool, String)>, crate::Error> {
     use crate::{install, install::Vendor, install::user_install};
-    let mut findings = Vec::new();
+    let mut findings = Vec::from_iter(crate::hook::unknown_tool::finding(state_dir));
     let check = |executable: &std::path::Path, dir: &std::path::Path| -> String {
         let mut problems = String::new();
         if !executable.is_file() {
@@ -1143,9 +1141,8 @@ fn user_level_findings(
                     {
                         findings.push((false, problem));
                     }
-                    if let Some(problem) = switched_off_finding(vendor, &files.hooks, &settings) {
-                        findings.push((false, problem));
-                    }
+                    let problems = settings_problems(vendor, &files.hooks, &settings);
+                    findings.extend(problems.map(|problem| (false, problem)));
                     (
                         install::managed_hooks(&settings, ours)
                             .iter()
@@ -1305,23 +1302,29 @@ fn project_hook_findings(
             |hook| install::is_managed_for(vendor, hook),
         ));
     }
-    findings.extend(switched_off_finding(vendor, path, settings));
+    findings.extend(settings_problems(vendor, path, settings));
     findings
 }
 
 /// What `doctor` says when the host is told not to run LangSpan's hooks in
-/// the file at `path` at all.
-fn switched_off_finding(
+/// the file at `path` at all, or when they have options no install of this
+/// version writes, which the hook ignores.
+fn settings_problems(
     vendor: crate::install::Vendor,
     path: &std::path::Path,
     settings: &serde_json::Value,
-) -> Option<String> {
-    crate::install::switched_off(vendor, settings).then(|| format!(
-        "{}: the `{}` hook definition in {} has \"enabled\": false, so none of LangSpan's hooks there run; remove that line or set it to true.",
-        vendor.name(),
+) -> impl Iterator<Item = String> {
+    use crate::install;
+    let (name, path) = (vendor.name(), path.display());
+    let off = install::switched_off(vendor, settings).then(|| format!(
+        "{name}: the `{}` hook definition in {path} has \"enabled\": false, so none of LangSpan's hooks there run; remove that line or set it to true.",
         vendor.installed_table(settings),
-        path.display()
-    ))
+    ));
+    let unwritten = install::unwritten_option(settings, |hook| {
+        install::is_managed_for(vendor, hook) || install::is_user_managed_for(vendor, hook)
+    })
+    .map(|option| format!("{name}: LangSpan's hooks in {path} have {option}, which this version does not write: run the install again."));
+    off.into_iter().chain(unwritten)
 }
 
 /// What `doctor` says about the LangSpan skill in the file at `path`. Not

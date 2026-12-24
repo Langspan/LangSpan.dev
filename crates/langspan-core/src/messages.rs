@@ -1,6 +1,5 @@
-//! Messages and notes: messages, handoff, retraction, notes, anchors and
-//! recaps: their records, rules, decisions and state changes. `decide` and
-//! `apply` in `lib.rs` call the `decide_*` and `apply_*` functions here.
+//! Messages, handoff, retraction, notes and anchors: their records, rules,
+//! decisions and state changes, which `decide` and `apply` in `lib.rs` call.
 
 use crate::*;
 mod output;
@@ -415,91 +414,8 @@ pub fn message_status(
     })
 }
 
-/// One session in a recap: what it is and what it last did.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct RecapSession {
-    pub session_id: String,
-    /// Registered since the daemon last started.
-    pub current: bool,
-    pub ended: bool,
-    pub liveness: Option<LivenessStatus>,
-    pub summary: Option<String>,
-    pub intent: Option<String>,
-    pub editing: Vec<String>,
-    pub recent: Vec<RecentPath>,
-    /// The session that took over this ended session's uncommitted work.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub adopted_by: Option<String>,
-    /// Ended sessions whose uncommitted work this session took over, at
-    /// most `RECAP_ITEMS`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub adopted: Vec<String>,
-    /// The last reply ended on a usage or rate limit and the session has not
-    /// prompted since (issue #93). Capability `session_limits`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limited: Option<Limited>,
-    /// Token counts the session's hook recorded (issue #62); absent while
-    /// usage is off or nothing was recorded. Counts and a model name only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub usage: Option<SessionUsage>,
-}
-
-/// A bounded account of one workspace: who is here, what changed, what is
-/// remembered, what evidence exists and what LangSpan cannot currently see.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Recap {
-    pub workspace_id: String,
-    pub root: String,
-    pub branch_ref: Option<String>,
-    pub sessions: Vec<RecapSession>,
-    pub omitted_sessions: u32,
-    /// Items left out after the per-list caps so the whole recap fits one
-    /// transport frame. Counted, never silently dropped.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub omitted_items: u32,
-    pub interface_changes: Vec<InterfaceNotice>,
-    /// Which sessions were told each of `interface_changes`, and how (issue
-    /// #489), at most `RECAP_RECIPIENTS`. A session the coordinator no longer
-    /// remembers telling is absent. Capability `notice_recipients`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub notice_recipients: Vec<NoticeRecipient>,
-    pub checks: Vec<CheckRecord>,
-    pub landings: Vec<Landing>,
-    pub notes: Vec<Note>,
-    /// Messages still owed to at least one session, newest first, then
-    /// recently withdrawn ones (`retracted`), newest first.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub messages: Vec<Message>,
-    /// The newest trails ended sessions left here, at most `RECAP_TRAILS`
-    /// (roadmap C9), whether or not a session was told them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub trails: Vec<TrailView>,
-    pub teammates: Vec<RemotePeer>,
-    pub publishing: Option<RemoteLink>,
-    /// Present when the last scan attempt failed.
-    pub scan_failure: Option<ScanFailure>,
-    /// Present when the last completed scan left something unversioned.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scan_coverage: Option<ScanCoverage>,
-    /// Asked for with `since` (roadmap C10): what happened after that point.
-    /// Absent when asked for "since away" and no such gap was found.
-    /// Capability `recap_since`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub since: Option<Since>,
-    /// The workspace's open collisions, newest first, as `langspan
-    /// collisions --open` lists them (roadmap B19). Filled by the store.
-    /// Capability `collisions`.
-    #[serde(default, skip_serializing_if = "CollisionList::is_empty")]
-    pub collisions: CollisionList,
-}
-
 pub const MAX_NOTES: usize = 64;
 pub const NOTE_BYTES: usize = 400;
-pub const RECAP_SESSIONS: usize = 16;
-const RECAP_ITEMS: usize = 8;
-const RECAP_RECIPIENTS: usize = 64;
-/// Trails in a recap; `langspan trail` lists up to `MAX_TRAILS`.
-pub const RECAP_TRAILS: usize = 4;
 
 /// Unacknowledged messages held per workspace; the oldest go first.
 pub const MAX_MESSAGES: usize = 64;
@@ -625,7 +541,7 @@ pub(crate) fn retract(
             "unknown_message",
             match message_id {
                 Some(_) => {
-                    "No such message in this workspace: unknown, or dropped as the oldest of more than 64; `langspan recap WORKSPACE` lists those held"
+                    "No such message in this workspace: unknown, or dropped as the oldest of more than 64"
                 }
                 None => {
                     "This sender has none of the latest 64 messages sent in this workspace; withdraw an older one still held by its ID"
@@ -748,205 +664,6 @@ pub(crate) fn message_cost(message: &Message) -> usize {
             .map(|path| path.len() + 4)
             .sum::<usize>();
     (192 + 4 * raw).min(MESSAGE_LINE_LIMIT + 4)
-}
-
-/// A bounded account of one workspace, from projected state only.
-fn recap(state: &State, workspace_id: &str, tag: Option<&str>, now_ms: u64) -> Recap {
-    let held = crate::shared::held_paths(state, now_ms);
-    let mut sessions: Vec<(u64, RecapSession)> = state
-        .sessions
-        .values()
-        .filter(|session| session.workspace_id == workspace_id)
-        .map(|session| {
-            let activity = state.activity.get(&session.session_id);
-            let in_generation = activity.filter(|activity| activity.generation == state.generation);
-            let editing: Vec<String> = held
-                .get(session.session_id.as_str())
-                .into_iter()
-                .flatten()
-                .take(RECAP_ITEMS)
-                .map(|path| (*path).to_owned())
-                .collect();
-            (
-                in_generation
-                    .map(SessionActivity::last_seen_ms)
-                    .unwrap_or(0),
-                RecapSession {
-                    session_id: session.session_id.clone(),
-                    current: session.generation == state.generation,
-                    ended: activity.is_some_and(|activity| activity.ended),
-                    liveness: state
-                        .session_liveness
-                        .get(&session.session_id)
-                        .map(|liveness| liveness.status),
-                    summary: activity.and_then(|activity| activity.summary.clone()),
-                    intent: state
-                        .intents
-                        .get(&session.session_id)
-                        .map(|intent| intent.summary.clone()),
-                    editing,
-                    recent: in_generation
-                        .map(|activity| {
-                            activity
-                                .touched
-                                .iter()
-                                .take(RECAP_ITEMS)
-                                .map(|touch| RecentPath {
-                                    path: touch.path.clone(),
-                                    age_ms: now_ms.saturating_sub(touch.at_ms),
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                    adopted_by: state
-                        .adoptions
-                        .get(&session.session_id)
-                        .map(|adoption| adoption.session_id.clone()),
-                    adopted: state
-                        .adoptions
-                        .values()
-                        .filter(|adoption| adoption.session_id == session.session_id)
-                        .take(RECAP_ITEMS)
-                        .map(|adoption| adoption.from.clone())
-                        .collect(),
-                    limited: in_generation.and_then(|activity| activity.limited.clone()),
-                    usage: None,
-                },
-            )
-        })
-        .collect();
-    sessions.sort_by(|a, b| {
-        (!a.1.current, a.1.ended, u64::MAX - a.0, &a.1.session_id).cmp(&(
-            !b.1.current,
-            b.1.ended,
-            u64::MAX - b.0,
-            &b.1.session_id,
-        ))
-    });
-    let total = sessions.len();
-    let first = |items: Option<&Vec<_>>| -> Vec<_> {
-        items
-            .map(|items| items.iter().take(RECAP_ITEMS).cloned().collect())
-            .unwrap_or_default()
-    };
-    let interface_changes: Vec<InterfaceNotice> = state
-        .interface_notices
-        .get(workspace_id)
-        .map(|notices| notices.iter().take(RECAP_ITEMS).cloned().collect())
-        .unwrap_or_default();
-    let notice_recipients = interface_changes
-        .iter()
-        .flat_map(|notice| {
-            state
-                .sessions
-                .values()
-                .filter(|session| session.workspace_id == workspace_id)
-                .flat_map(|session| {
-                    told_notices(state, &session.session_id)
-                        .filter(|told| told.notice_id == notice.notice_id)
-                        .map(|told| NoticeRecipient {
-                            notice_id: notice.notice_id.clone(),
-                            session_id: session.session_id.clone(),
-                            via: told.via,
-                        })
-                })
-        })
-        .take(RECAP_RECIPIENTS)
-        .collect();
-    Recap {
-        workspace_id: workspace_id.into(),
-        root: state
-            .workspaces
-            .get(workspace_id)
-            .map(|workspace| workspace.root.clone())
-            .unwrap_or_default(),
-        branch_ref: state
-            .workspace_git
-            .get(workspace_id)
-            .and_then(|git| git.branch_ref.clone()),
-        omitted_sessions: u32::try_from(total.saturating_sub(RECAP_SESSIONS)).unwrap_or(u32::MAX),
-        omitted_items: 0,
-        sessions: sessions
-            .into_iter()
-            .take(RECAP_SESSIONS)
-            .map(|(_, session)| session)
-            .collect(),
-        interface_changes,
-        notice_recipients,
-        checks: first(state.checks.get(workspace_id)),
-        landings: state
-            .landings
-            .get(workspace_id)
-            .map(|landings| landings.iter().take(RECAP_ITEMS).cloned().collect())
-            .unwrap_or_default(),
-        notes: state
-            .notes
-            .get(workspace_id)
-            .map(|notes| {
-                notes
-                    .iter()
-                    .filter(|note| tag.is_none_or(|tag| note.tags.iter().any(|held| held == tag)))
-                    .take(RECAP_SESSIONS)
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default(),
-        messages: state
-            .messages
-            .get(workspace_id)
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-            .iter()
-            .take(RECAP_SESSIONS)
-            .chain(
-                state
-                    .message_history
-                    .get(workspace_id)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[])
-                    .iter()
-                    .filter(|message| message.retracted)
-                    .take(RECAP_ITEMS),
-            )
-            .cloned()
-            .collect(),
-        trails: trail::listed(state, workspace_id, RECAP_TRAILS, now_ms),
-        teammates: state
-            .remote_peers
-            .values()
-            .filter(|peer| peer.workspace_id == workspace_id)
-            .take(RECAP_ITEMS)
-            .cloned()
-            .collect(),
-        publishing: state.remote_links.get(workspace_id).cloned(),
-        scan_failure: state.scan_failures.get(workspace_id).cloned(),
-        scan_coverage: state.scan_coverage.get(workspace_id).cloned(),
-        since: None,
-        collisions: CollisionList::default(),
-    }
-}
-
-impl Recap {
-    /// Drop items, newest-last lists first, until `fits` says the recap is
-    /// small enough. Each drop is counted in `omitted_items`; what was
-    /// asked for with `since` goes last, counted in its own `omitted`.
-    pub fn shrink_until(&mut self, mut fits: impl FnMut(&Recap) -> bool) {
-        while !fits(self) {
-            let dropped = self.notes.pop().is_some()
-                || self.trails.pop().is_some()
-                || self.teammates.pop().is_some()
-                || self.checks.pop().is_some()
-                || self.landings.pop().is_some()
-                || self.notice_recipients.pop().is_some()
-                || self.interface_changes.pop().is_some()
-                || self.sessions.pop().is_some();
-            if dropped {
-                self.omitted_items = self.omitted_items.saturating_add(1);
-            } else if !self.since.as_mut().is_some_and(Since::pop) {
-                return;
-            }
-        }
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1232,26 +949,6 @@ pub(crate) fn decide_forget(
         outcome: Outcome::Forgotten {
             note_id: note_id.clone(),
             removed,
-        },
-    })
-}
-
-pub(crate) fn decide_recap(
-    state: &State,
-    workspace_id: &str,
-    tag: &Option<String>,
-    since: &Option<SinceFrom>,
-    now_ms: u64,
-) -> Result<Decision, CoreError> {
-    validate_known_workspace(state, workspace_id)?;
-    if let Some(tag) = tag {
-        anchors::validate_tag(tag)?;
-    }
-    since::validate(since.as_ref())?;
-    Ok(Decision {
-        events: Vec::new(),
-        outcome: Outcome::Recap {
-            recap: recap(state, workspace_id, tag.as_deref(), now_ms),
         },
     })
 }

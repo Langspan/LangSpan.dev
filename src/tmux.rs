@@ -48,7 +48,11 @@ fn parse_call_timeout_override(value: Option<&str>) -> Option<Duration> {
 
 #[cfg(debug_assertions)]
 fn call_timeout_from_env() -> Option<Duration> {
-    parse_call_timeout_override(std::env::var(CALL_TIMEOUT_OVERRIDE_ENV).ok().as_deref())
+    parse_call_timeout_override(
+        crate::text::test_setting::var(CALL_TIMEOUT_OVERRIDE_ENV)
+            .ok()
+            .as_deref(),
+    )
 }
 
 /// Maximum bytes kept from stdout or stderr of one tmux invocation (4 KiB).
@@ -921,6 +925,10 @@ impl Tmux {
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 const START_OPTION: &str = "@langspan-start";
 
+fn start_timeout() -> Duration {
+    crate::text::test_setting::at_most("LANGSPAN_TEST_PANE_START_MS", START_TIMEOUT)
+}
+
 pub(crate) struct HeldPane {
     pub(crate) pane: CreatedPane,
     permit: String,
@@ -951,7 +959,7 @@ impl Tmux {
                 attempt.into(),
             ],
         );
-        let deadline = Instant::now() + START_TIMEOUT;
+        let deadline = Instant::now() + start_timeout();
         let pane = self.split_pane(target, swarm, state, &spec)?;
         let permit = start_permit(attempt, &pane.pane_id, pane.pid);
         Ok(HeldPane {
@@ -987,7 +995,7 @@ pub fn wait_for_start(mut args: impl Iterator<Item = OsString>) -> crate::Error 
         return io::Error::other("missing swarm pane startup arguments or TMUX_PANE").into();
     };
     let permit = start_permit(&attempt, &pane, std::process::id());
-    let deadline = Instant::now() + START_TIMEOUT;
+    let deadline = Instant::now() + start_timeout();
     eprintln!("Waiting for LangSpan to record this pane.");
     #[cfg(debug_assertions)]
     let call_timeout = call_timeout_from_env().unwrap_or(CALL_TIMEOUT);
@@ -1114,7 +1122,7 @@ const TOOL_DIRS: &str = "/opt/homebrew/bin:/usr/local/bin";
 pub(crate) fn search_path() -> Option<OsString> {
     let dirs = TOOL_DIRS.to_owned();
     #[cfg(debug_assertions)]
-    let dirs = std::env::var("LANGSPAN_TEST_TOOL_DIRS").unwrap_or(dirs);
+    let dirs = crate::text::test_setting::var("LANGSPAN_TEST_TOOL_DIRS").unwrap_or(dirs);
     with_dirs(std::env::var_os("PATH").as_deref(), &dirs)
 }
 
@@ -1468,6 +1476,7 @@ mod tests {
     #[test]
     fn call_timeout_default_and_debug_override_are_pinned_and_bounded() {
         assert_eq!(CALL_TIMEOUT, Duration::from_secs(3));
+        assert_eq!(start_timeout(), Duration::from_secs(15));
         #[cfg(debug_assertions)]
         {
             for invalid in [None, Some(""), Some("0"), Some("30001"), Some("abc")] {

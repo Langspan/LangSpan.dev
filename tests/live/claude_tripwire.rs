@@ -7,7 +7,7 @@
 //! suite:
 //!
 //! ```text
-//! LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_tripwire --run-ignored only
+//! LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_tripwire::
 //! ```
 //!
 //! It uses the `claude` on `PATH` and that CLI's own sign-in. The writing
@@ -17,8 +17,7 @@
 use serde_json::Value;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use support::git;
 

@@ -41,7 +41,7 @@ open coordination store: this store was last written by LangSpan 0.6.0 and holds
 
 Without a newer build named, the error is the existing one naming the
 sequence that failed: the store is damaged, not newer. No event is appended
-and nothing is reset in either case. Tests (`tests/store.rs`):
+and nothing is reset in either case. Tests (`tests/quick/store.rs`):
 `an_earlier_build_refuses_a_newer_store_with_one_line_naming_the_build_needed`
 (a recorded 99.1.0 and an event kind this build has no variant for),
 `the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one`,
@@ -178,7 +178,6 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 | `swarm/choice.json` | Ignored | None to meet |
 | `rename-continuations/…`, `rename-receipts/…`, `waited-refused/…`, `setup-connections/…` | Skipped | Skipped |
 | `config.json` | Refused, naming the key to remove | None to meet |
-| `prices.json` | Hand-edited: the parse error, with the newer-build advice added | Same |
 | `.langspan/land.json` (repository) | Hand-edited: the parse error, with the revision advice added | Refused, naming the revision |
 | A source index export (`langspan graph import`) | Header refused: "the export was written by a newer LangSpan (…); upgrade, or export it again with this build"; a file record with a new field is counted as malformed | Header schema refused the same way |
 

@@ -15,8 +15,8 @@
           "commands": ["claim", "release", "gate"],
           "modules": ["src/cli/wcp.rs", "src/cli/request.rs"],
           "docs": ["docs/reference/cli.md#wcp-commands"],
-          "tests": ["tests/cli_transcript/wcp_verbs.rs"],
-          "verify": "cargo nextest run --test cli_transcript -E 'test(wcp_verbs::)'"
+          "tests": ["tests/shipped/cli_transcript/wcp_verbs.rs"],
+          "verify": "cargo nextest run --test shipped -E 'test(wcp_verbs::)'"
         },
         {
           "id": "wcp-discovery",
@@ -27,8 +27,8 @@
           "commands": ["wcp"],
           "modules": ["src/daemon/wcp.rs", "src/daemon/wcp/dispatch.rs", "src/daemon/wcp/listen.rs", "src/protocol/wcp.rs"],
           "docs": ["docs/wcp.md#conformance"],
-          "tests": ["tests/daemon/wcp.rs", "tests/wcp_jsonrpc.rs"],
-          "verify": "cargo nextest run --test daemon -E 'test(/^wcp::/)'"
+          "tests": ["tests/coordinator/daemon/wcp.rs", "tests/coordinator/wcp_jsonrpc.rs"],
+          "verify": "cargo nextest run --test coordinator -E 'test(/^daemon::wcp::/)'"
         },
         {
           "id": "install-a-release",
@@ -39,7 +39,7 @@
           "commands": [],
           "modules": ["scripts/install.sh", "release-please-config.json"],
           "docs": ["docs/install.md"],
-          "tests": ["tests/install_script.rs", "tests/homebrew_formula.rs"],
+          "tests": ["tests/install_script.rs", "tests/quick/homebrew_formula.rs"],
           "verify": "langspan --version"
         },
         {
@@ -63,7 +63,7 @@
           "commands": ["install", "uninstall", "hosts", "hooks", "hook"],
           "modules": ["src/install.rs", "src/install", "src/install/user_install.rs", "src/hosts.rs", "src/hook.rs", "src/hook/claude_code.rs", "src/hook/codex.rs", "src/hook/antigravity.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md"],
-          "tests": ["tests/user_install.rs", "tests/hook.rs", "tests/codex.rs", "tests/antigravity.rs", "tests/cursor_events.rs"],
+          "tests": ["tests/hosts/user_install.rs", "tests/hosts/hook.rs", "tests/hosts/codex.rs", "tests/hosts/antigravity.rs", "tests/quick/cursor_events.rs"],
           "verify": "langspan hosts; then langspan install --home \"$(mktemp -d)\" shows the dry run"
         },
         {
@@ -75,43 +75,31 @@
           "commands": ["guidance"],
           "modules": ["src/install/guidance.rs", "src/install/guidance.md"],
           "docs": ["docs/usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd"],
-          "tests": ["tests/guidance.rs"],
+          "tests": ["tests/awareness/guidance.rs"],
           "verify": "langspan guidance prints the block between its langspan:begin and langspan:end markers"
         },
         {
           "id": "state-summary",
           "name": "State summary",
           "status": "released",
-          "summary": "Current session buckets across workspaces and recorded checks, collisions and landings since local midnight.",
+          "summary": "Current session buckets across workspaces and the refusals since local midnight.",
           "where": ["`langspan status --json`"],
           "commands": ["status"],
           "modules": ["crates/langspan-core/src/summary.rs", "src/store/reads.rs"],
-          "docs": ["docs/usage/the-day-so-far.md#follow-state-changes"],
-          "tests": ["crates/langspan-core/tests/state_summary.rs", "tests/status_line.rs", "tests/swarm_launch/steps.rs"],
-          "verify": "cargo nextest run -p langspan-core --test state_summary -E 'test(summary_partitions_local_dashboard_sessions)'"
-        },
-        {
-          "id": "watch-ndjson",
-          "name": "Watch persisted events",
-          "status": "released",
-          "summary": "Stream a snapshot and subsequent event sequence numbers with a state summary for each page.",
-          "where": ["`langspan watch --ndjson`"],
-          "commands": ["watch"],
-          "modules": ["src/person/watch.rs"],
-          "docs": ["docs/usage/the-day-so-far.md#follow-state-changes"],
-          "tests": ["tests/status_line.rs"],
-          "verify": "cargo nextest run --test status_line -E 'test(headless_status_and_watch_share_the_snapshot_and_stream_persisted_events)'"
+          "docs": ["docs/usage/the-live-dashboard.md#read-it-from-a-script"],
+          "tests": ["crates/langspan-core/tests/core/state_summary.rs", "tests/hosts/status_line.rs", "tests/swarm_launch/steps.rs"],
+          "verify": "cargo nextest run -p langspan-core --test core -E 'test(summary_partitions_local_dashboard_sessions)'"
         },
         {
           "id": "status-line",
           "name": "Status line",
           "status": "released",
-          "summary": "One line in Claude Code's status line or your shell prompt: working sessions, human waits, prevented conflicts and failed checks.",
+          "summary": "One line in Claude Code's status line or your shell prompt: working sessions, human waits and today's refusals.",
           "where": ["`langspan statusline`", "Claude Code's status line after `install --statusline on`"],
           "commands": ["statusline"],
           "modules": ["src/person/status_line.rs", "crates/langspan-core/src/status_line.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code"],
-          "tests": ["tests/status_line.rs"],
+          "tests": ["tests/hosts/status_line.rs"],
           "verify": "langspan statusline --root . prints one line, or \"paused · run langspan to restart\" within 200 ms"
         },
         {
@@ -123,7 +111,7 @@
           "commands": ["doctor"],
           "modules": ["src/cli/doctor.rs", "src/cli/doctor"],
           "docs": ["docs/troubleshooting.md"],
-          "tests": ["tests/doctor_library.rs", "tests/doctor_stale_copy.rs", "tests/mcp_doctor.rs"],
+          "tests": ["tests/quick/doctor_library.rs", "tests/coordinator/doctor_stale_copy.rs", "tests/hosts/mcp_doctor.rs"],
           "verify": "langspan doctor; exit 0 when every line is ok"
         },
         {
@@ -147,7 +135,7 @@
           "commands": ["daemon"],
           "modules": ["src/daemon.rs", "src/daemon", "src/ipc/autostart.rs", "src/install/service.rs"],
           "docs": ["docs/usage/start-the-coordinator.md"],
-          "tests": ["tests/daemon.rs", "tests/coordinator_lifetime.rs"],
+          "tests": ["tests/coordinator/daemon.rs", "tests/coordinator/coordinator_lifetime.rs"],
           "verify": "langspan status answers; langspan doctor reports the coordinator ok"
         }
       ]
@@ -165,7 +153,7 @@
           "commands": ["brief", "intent"],
           "modules": ["src/briefing.rs", "src/briefing", "crates/langspan-core/src/briefing.rs", "src/hook/prompt.rs"],
           "docs": ["docs/usage/automatic-peer-briefings.md"],
-          "tests": ["tests/briefing.rs", "tests/briefing_delta.rs", "tests/code_briefing.rs", "tests/typed_intents.rs", "tests/swarm_launch/steps.rs"],
+          "tests": ["tests/awareness/briefing.rs", "tests/awareness/briefing_delta.rs", "tests/awareness/code_briefing.rs", "tests/coordinator/typed_intents.rs", "tests/swarm_launch/steps.rs"],
           "verify": "with two sessions in one workspace, langspan brief SESSION names the other session's files"
         },
         {
@@ -177,7 +165,7 @@
           "commands": ["admit", "complete", "policy"],
           "modules": ["crates/langspan-core/src/admission.rs", "crates/langspan-core/src/policy.rs", "crates/langspan-core/src/lines.rs", "src/hook/admit.rs", "src/hook/deny.rs"],
           "docs": ["docs/usage/coordination-policies.md", "docs/usage/source-versions.md", "docs/usage/try-the-coordination-loop-with-the-cli.md"],
-          "tests": ["tests/coordination_policy.rs", "tests/stale_source.rs", "tests/line_ownership.rs", "tests/refusal_outcomes.rs"],
+          "tests": ["tests/coordinator/coordination_policy.rs", "tests/hosts/stale_source.rs", "tests/ownership/line_ownership.rs"],
           "verify": "langspan demo; or two sessions: admit one path from the first, then the second's admit of it is refused"
         },
         {
@@ -189,7 +177,7 @@
           "commands": ["collisions", "collision"],
           "modules": ["src/person/collisions.rs", "crates/langspan-core/src/collisions.rs"],
           "docs": ["docs/usage/collisions.md"],
-          "tests": ["tests/line_ownership.rs", "tests/landing.rs"],
+          "tests": ["tests/ownership/line_ownership.rs", "tests/land/landing.rs"],
           "verify": "after a refusal, langspan collisions WORKSPACE --open lists it with both sessions"
         },
         {
@@ -201,8 +189,8 @@
           "commands": [],
           "modules": ["src/regions/breaks.rs", "crates/langspan-core/src/notices.rs", "src/hook/rename_hold.rs"],
           "docs": ["docs/usage/automatic-peer-briefings.md", "docs/adr/0029-break-alerts-at-write-time.md"],
-          "tests": ["tests/break_alerts.rs", "tests/rename_holds.rs"],
-          "verify": "cargo nextest run --locked --test break_alerts"
+          "tests": ["tests/awareness/break_alerts.rs", "tests/ownership/rename_holds.rs"],
+          "verify": "cargo nextest run --locked --test awareness -E 'test(/^break_alerts::/)'"
         },
         {
           "id": "check-before-write",
@@ -213,7 +201,7 @@
           "commands": ["check-write"],
           "modules": ["crates/langspan-core/src/write_check.rs"],
           "docs": ["docs/usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks"],
-          "tests": ["tests/cli.rs", "tests/mcp.rs"],
+          "tests": ["tests/quick/cli.rs", "tests/hosts/mcp.rs"],
           "verify": "langspan check-write SESSION PATH prints each path's holder and recent lines; records nothing"
         },
         {
@@ -224,8 +212,8 @@
           "where": ["`langspan message WORKSPACE TEXT`", "`langspan handoff SESSION TEXT`", "`langspan messages status|show|retract`", "`langspan ack SESSION MESSAGE`", "`langspan swarm message TEXT [--to NAME]`"],
           "commands": ["message", "handoff", "ack", "messages"],
           "modules": ["crates/langspan-core/src/messages.rs", "crates/langspan-core/src/messages", "src/hook/message_output.rs"],
-          "docs": ["docs/concepts/message-delivery.md", "docs/usage/recap-notes-and-messages.md"],
-          "tests": ["tests/messages.rs", "tests/sender.rs"],
+          "docs": ["docs/concepts/message-delivery.md", "docs/usage/notes-and-messages.md"],
+          "tests": ["tests/coordinator/messages.rs", "tests/coordinator/sender.rs"],
           "verify": "langspan message WORKSPACE \"text\" --request-id ID; then langspan messages status WORKSPACE last"
         },
         {
@@ -236,21 +224,9 @@
           "where": ["`langspan remember`", "`langspan forget`", "`langspan recall`", "`langspan decide`", "`langspan decisions`"],
           "commands": ["remember", "forget", "recall", "decide", "decisions"],
           "modules": ["crates/langspan-core/src/recall.rs", "crates/langspan-core/src/decisions.rs", "crates/langspan-core/src/anchors.rs"],
-          "docs": ["docs/usage/recap-notes-and-messages.md#notes-about-a-definition", "docs/usage/recap-notes-and-messages.md#standing-decisions"],
-          "tests": ["tests/recall.rs", "tests/decisions.rs", "tests/anchored_notes.rs"],
+          "docs": ["docs/usage/notes-and-messages.md#notes-about-a-definition", "docs/usage/notes-and-messages.md#standing-decisions"],
+          "tests": ["tests/coordinator/recall.rs", "tests/coordinator/decisions.rs", "tests/coordinator/anchored_notes.rs"],
           "verify": "langspan remember WORKSPACE \"text\" --request-id ID; then langspan recall WORKSPACE text finds it"
-        },
-        {
-          "id": "recap-and-trails",
-          "name": "Recap and trails",
-          "status": "released",
-          "summary": "A bounded account of one workspace, and the trail each ended session left: what it read, edited, checked and left uncommitted.",
-          "where": ["`langspan recap WORKSPACE`", "`langspan recap WORKSPACE --since-away`", "`langspan trail WORKSPACE`"],
-          "commands": ["recap", "trail"],
-          "modules": ["crates/langspan-core/src/since.rs", "crates/langspan-core/src/trail.rs", "src/briefing/trail.rs"],
-          "docs": ["docs/usage/recap-notes-and-messages.md#what-happened-since-the-last-session", "docs/usage/recap-notes-and-messages.md#the-trail-a-session-leaves-when-it-ends"],
-          "tests": ["tests/messages.rs", "tests/cli_transcript.rs"],
-          "verify": "langspan recap WORKSPACE prints sessions, edits, checks, notes and messages"
         },
         {
           "id": "reserved-numbers",
@@ -261,7 +237,7 @@
           "commands": ["reserve"],
           "modules": ["crates/langspan-core/src/reservations.rs"],
           "docs": ["docs/adr/0044-reserved-numbers.md"],
-          "tests": ["crates/langspan-core/tests/reservations.rs", "tests/cli_transcript.rs"],
+          "tests": ["crates/langspan-core/tests/core/reservations.rs", "tests/shipped/cli_transcript.rs"],
           "verify": "langspan reserve SESSION adr --request-id ID prints a number above every one given out"
         },
         {
@@ -273,7 +249,7 @@
           "commands": ["remote"],
           "modules": ["src/git/remote.rs", "crates/langspan-core/src/remote.rs"],
           "docs": ["docs/usage/share-context-through-a-git-remote.md"],
-          "tests": ["tests/remote.rs", "tests/remote_backoff.rs"],
+          "tests": ["tests/land/remote.rs", "tests/land/remote_backoff.rs"],
           "verify": "langspan remote outbox WORKSPACE shows exactly what would be published"
         },
         {
@@ -285,7 +261,7 @@
           "commands": ["graph", "plan"],
           "modules": ["src/graph.rs", "src/graph", "crates/langspan-graph", "crates/langspan-core/src/plan.rs"],
           "docs": ["docs/usage/look-up-symbols-and-affected-files.md"],
-          "tests": ["tests/graph.rs", "tests/graph_golden.rs", "tests/graph_arrival.rs"],
+          "tests": ["tests/awareness/graph.rs", "tests/awareness/graph_golden.rs", "tests/awareness/graph_arrival.rs"],
           "verify": "langspan graph symbol WORKSPACE NAME names its file and line, with index coverage"
         },
         {
@@ -297,7 +273,7 @@
           "commands": ["notify"],
           "modules": ["src/person/notify.rs"],
           "docs": ["docs/usage/desktop-notices.md"],
-          "tests": ["tests/notify.rs"],
+          "tests": ["tests/coordinator/notify.rs"],
           "verify": "langspan notify status says whether notices and sound are on"
         }
       ]
@@ -316,7 +292,7 @@
           "commands": ["swarm"],
           "modules": ["src/swarm.rs", "src/cli/swarm.rs", "src/tmux.rs", "src/cli/swarm_view.rs", "crates/langspan-core/src/swarm.rs", "crates/langspan-core/src/swarm/headless.rs"],
           "docs": ["docs/usage/start-a-swarm.md", "docs/usage/start-a-swarm.md#headless-swarms", "docs/usage/the-live-dashboard.md#swarm-control-pane", "docs/adr/0063-start-a-crew-from-langspan.md"],
-          "tests": ["crates/langspan-core/tests/swarms/rebind.rs", "crates/langspan-core/tests/swarms/headless.rs", "tests/cli_transcript/headless_swarm.rs", "tests/swarm_launch.rs", "tests/swarm_control.rs", "src/cli/swarm_view/tests.rs", "tests/tmux.rs", "tests/live/claude_swarm.rs", "tests/swarm_launch/steps.rs"],
+          "tests": ["crates/langspan-core/tests/core/swarms/rebind.rs", "crates/langspan-core/tests/core/swarms/headless.rs", "tests/shipped/cli_transcript/headless_swarm.rs", "tests/swarm_launch.rs", "tests/swarm/swarm_control.rs", "src/cli/swarm_view/tests.rs", "tests/swarm/tmux.rs", "tests/live/claude_swarm.rs", "tests/swarm_launch/steps.rs"],
           "verify": "langspan swarm start --lead claude-code --json prints the panes; langspan swarm view shows them; langspan swarm stop"
         },
         {
@@ -329,7 +305,7 @@
           "commands": ["task"],
           "modules": ["src/cli/task.rs", "crates/langspan-core/src/ledger.rs", "src/hook/swarm.rs"],
           "docs": ["docs/usage/start-a-swarm.md", "docs/reference/cli.md#swarms-and-their-tasks"],
-          "tests": ["tests/swarm_control.rs", "tests/swarm_hook.rs"],
+          "tests": ["tests/swarm/swarm_control.rs", "tests/swarm/swarm_hook.rs"],
           "verify": "inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S"
         },
         {
@@ -386,7 +362,7 @@
           "commands": [],
           "modules": ["src/cli/setup/overview.rs", "src/person/status_line.rs", "src/cli/run.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
-          "tests": ["tests/setup/guide.rs", "tests/redteam_cli.rs"],
+          "tests": ["tests/setup/guide.rs", "tests/coordinator/redteam_cli.rs"],
           "verify": "cargo nextest run -p langspan --test setup -E 'test(bare_langspan)'"
         },
         {
@@ -398,20 +374,8 @@
           "commands": ["status", "workspace", "session"],
           "modules": ["crates/langspan-core/src/status.rs", "crates/langspan-core/src/workspaces.rs", "crates/langspan-core/src/sessions.rs"],
           "docs": ["docs/usage/move-switch-and-remove-a-workspace.md", "docs/usage/try-the-coordination-loop-with-the-cli.md"],
-          "tests": ["tests/workspace_lifecycle.rs", "tests/status_history.rs", "tests/cli.rs"],
+          "tests": ["tests/coordinator/workspace_lifecycle.rs", "tests/coordinator/status_history.rs", "tests/quick/cli.rs"],
           "verify": "langspan status --json"
-        },
-        {
-          "id": "today",
-          "name": "The day so far",
-          "status": "released",
-          "summary": "What each session did since local midnight, refusals by kind, checks, landings and what is still open.",
-          "where": ["`langspan today [WORKSPACE]`", "MCP `langspan_today`"],
-          "commands": ["today"],
-          "modules": ["src/person/today.rs", "crates/langspan-core/src/today.rs"],
-          "docs": ["docs/usage/the-day-so-far.md"],
-          "tests": ["tests/today.rs"],
-          "verify": "langspan today"
         }
       ]
     },
@@ -428,7 +392,7 @@
           "commands": ["commit", "adopt", "git-hook"],
           "modules": ["src/ownership.rs", "src/ownership/commit_mine.rs", "src/ownership/adopt.rs", "src/cli/local.rs"],
           "docs": ["docs/concepts/commit-mine.md", "docs/usage/commits-in-a-shared-checkout.md"],
-          "tests": ["tests/commit_guard.rs", "tests/adopt.rs", "tests/git_hook.rs"],
+          "tests": ["tests/ownership/commit_guard.rs", "tests/coordinator/adopt.rs", "tests/ownership/git_hook.rs"],
           "verify": "langspan status --mine shows what commit --mine would commit; it changes nothing"
         },
         {
@@ -440,7 +404,7 @@
           "commands": ["check"],
           "modules": ["src/ownership/check_mine.rs"],
           "docs": ["docs/usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines", "docs/reference/cli.md"],
-          "tests": ["tests/check_mine.rs"],
+          "tests": ["tests/ownership/check_mine.rs"],
           "verify": "langspan check --mine -- cat FILE prints this session's lines and leaves the checkout unchanged"
         },
         {
@@ -452,7 +416,7 @@
           "commands": ["check"],
           "modules": ["src/cli/check.rs", "src/checks/auto_check.rs", "src/checks/auto_check", "crates/langspan-core/src/checks.rs", "crates/langspan-core/src/flaky.rs"],
           "docs": ["docs/usage/checks-and-landing.md"],
-          "tests": ["tests/auto_checks.rs", "tests/wider_checks.rs"],
+          "tests": ["tests/awareness/auto_checks.rs", "tests/awareness/wider_checks.rs"],
           "verify": "langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies"
         },
         {
@@ -464,7 +428,7 @@
           "commands": ["integrate"],
           "modules": ["src/checks/integrate.rs", "src/checks/integrate/pick.rs"],
           "docs": ["docs/usage/checks-and-landing.md"],
-          "tests": ["tests/landing.rs"],
+          "tests": ["tests/land/landing.rs"],
           "verify": "langspan integrate check WORKSPACE --onto main --name n BRANCH -- true reports the combined tree and its result"
         },
         {
@@ -476,7 +440,7 @@
           "commands": ["land", "land-queue", "land-cancel"],
           "modules": ["src/checks/landing.rs", "src/checks/landing", "src/cli/land.rs"],
           "docs": ["docs/concepts/land-and-promote.md", "docs/usage/checks-and-landing.md"],
-          "tests": ["tests/landing.rs", "tests/land_gate.rs"],
+          "tests": ["tests/land/landing.rs", "tests/land/land_gate.rs"],
           "verify": "langspan land WORKSPACE --onto main --name n BRANCH (a dry run) says whether it would push"
         },
         {
@@ -488,7 +452,7 @@
           "commands": ["ship", "catch-up"],
           "modules": ["src/checks/integrate/ship.rs", "src/checks/integrate/ship_pr.rs", "src/checks/integrate/catch_up.rs"],
           "docs": ["docs/usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch", "docs/usage/checks-and-landing.md#ship-commits-and-open-a-pull-request", "docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch"],
-          "tests": ["tests/ship.rs", "tests/catch_up.rs"],
+          "tests": ["tests/land/ship.rs", "tests/ownership/catch_up.rs"],
           "verify": "langspan catch-up reports each file taken or merged, or the conflict, and exits 1 on a conflict"
         },
         {
@@ -500,7 +464,7 @@
           "commands": [],
           "modules": ["release-please-config.json", ".github/workflows/release.yml"],
           "docs": ["docs/install.md", "docs/adr/0031-releases.md"],
-          "tests": ["tests/homebrew_formula.rs"],
+          "tests": ["tests/quick/homebrew_formula.rs"],
           "verify": "gh release list --limit 1 names the version langspan --version prints"
         }
       ]
@@ -509,66 +473,6 @@
       "name": "Product value",
       "summary": "Measure throughput, rework and cost, and keep the delivery evidence.",
       "features": [
-        {
-          "id": "coordination-report",
-          "name": "Coordination report",
-          "status": "released",
-          "summary": "Per session and host: edits admitted, refusals, retries and briefings, and which briefed files sessions then used.",
-          "where": ["`langspan report WORKSPACE`", "`langspan briefing stats WORKSPACE`"],
-          "commands": ["report", "briefing"],
-          "modules": ["src/person/report.rs", "crates/langspan-core/src/report.rs", "src/person/briefing_stats.rs", "crates/langspan-core/src/briefing_stats.rs"],
-          "docs": ["docs/usage/the-coordination-report.md"],
-          "tests": ["tests/report.rs"],
-          "verify": "langspan report WORKSPACE"
-        },
-        {
-          "id": "refusal-count",
-          "name": "Refusals this month",
-          "status": "released",
-          "summary": "Refusals in one month by kind and workspace, and how many were retried and let through.",
-          "where": ["`langspan count [--month YYYY-MM]`"],
-          "commands": ["count"],
-          "modules": ["src/person/count.rs", "crates/langspan-core/src/count.rs"],
-          "docs": ["docs/usage/refusals-this-month.md"],
-          "tests": ["tests/count.rs"],
-          "verify": "langspan count"
-        },
-        {
-          "id": "token-cost",
-          "name": "Tokens per session and per merged change",
-          "status": "released",
-          "summary": "Tokens per session, host and model from the hooks, and Claude Code tokens per merged change by day.",
-          "where": ["`langspan usage [WORKSPACE]`", "`langspan tokens --onto BRANCH`"],
-          "commands": ["usage", "tokens"],
-          "modules": ["src/usage.rs", "src/usage", "src/person/tokens.rs", "crates/langspan-core/src/usage.rs"],
-          "docs": ["docs/usage/tokens-per-session.md", "docs/usage/tokens-per-merged-change.md"],
-          "tests": ["tests/usage.rs", "tests/usage_hook.rs", "tests/tokens.rs"],
-          "verify": "langspan tokens --onto main --days 7"
-        },
-        {
-          "id": "git-trouble",
-          "name": "Git trouble",
-          "status": "released",
-          "summary": "Conflicts, reverts and rejected pushes per week, from the history and from what hooks saw in agents' shells.",
-          "where": ["`langspan git-trouble WORKSPACE`"],
-          "commands": ["git-trouble"],
-          "modules": ["src/person/git_trouble.rs", "crates/langspan-core/src/git_trouble.rs", "src/hook/git_trouble.rs"],
-          "docs": ["docs/usage/git-trouble.md"],
-          "tests": ["tests/git_trouble_cli.rs", "tests/git_trouble_hook.rs"],
-          "verify": "langspan git-trouble WORKSPACE --weeks 4"
-        },
-        {
-          "id": "person-touches",
-          "name": "Person-touches per merged change",
-          "status": "released",
-          "summary": "How often a person stepped in on each merged pull request, from GitHub.",
-          "where": ["`langspan report touches`"],
-          "commands": [],
-          "modules": ["src/cli/touches.rs", "src/cli/report.rs"],
-          "docs": ["docs/usage/person-touches-per-merged-change.md"],
-          "tests": ["tests/report_touches.rs"],
-          "verify": "langspan report touches --from FILE --person LOGIN"
-        },
         {
           "id": "cache-hit-rate",
           "name": "Prompt-cache effect of briefings",
@@ -597,7 +501,7 @@
           "commands": ["mcp"],
           "modules": ["src/mcp.rs", "src/mcp"],
           "docs": ["docs/usage/mcp.md"],
-          "tests": ["tests/mcp.rs", "tests/mcp_frame.rs", "tests/mcp_hooked.rs"],
+          "tests": ["tests/hosts/mcp.rs", "tests/shipped/mcp_frame.rs", "tests/hosts/mcp_hooked.rs"],
           "verify": "an MCP client's tools/list on langspan mcp lists every tool in docs/usage/mcp.md"
         },
         {
@@ -609,7 +513,7 @@
           "commands": ["events", "replay", "changes", "compact"],
           "modules": ["src/store.rs", "src/store", "src/cli/replay.rs", "crates/langspan-core/src/event.rs", "src/git/observer.rs"],
           "docs": ["docs/usage/retries-and-recovery.md"],
-          "tests": ["tests/event_chain.rs", "tests/event_replay.rs", "tests/retention.rs", "tests/git_observer.rs"],
+          "tests": ["tests/quick/event_chain.rs", "tests/quick/event_replay.rs", "tests/coordinator/retention.rs", "tests/ownership/git_observer.rs"],
           "verify": "langspan events verify prints ok and the head digest"
         },
         {
@@ -621,7 +525,7 @@
           "commands": ["request", "conformance", "websocket"],
           "modules": ["src/protocol.rs", "src/protocol", "src/cli/conformance.rs", "src/cli/request.rs"],
           "docs": ["docs/protocol/README.md"],
-          "tests": ["tests/protocol.rs", "tests/protocol_conformance.rs", "tests/conformance_suite.rs", "tests/websocket.rs", "docs/protocol/vectors"],
+          "tests": ["tests/quick/protocol.rs", "tests/protocol_conformance.rs", "tests/coordinator/conformance_suite.rs", "tests/quick/websocket.rs", "docs/protocol/vectors"],
           "verify": "langspan conformance run docs/protocol/vectors -- langspan conformance adapter reports every vector passed"
         }
       ]

@@ -50,8 +50,6 @@ pub fn overview(home_option: Option<&String>) -> Result<u8, crate::Error> {
     }
     lines.push(
         "\nlangspan status      Sessions, tasks and open edits
-langspan watch       What happens, as it happens
-langspan today       What LangSpan did today
 langspan swarm start --lead claude-code --with codex --goal TEXT
 langspan --help      Every command\n"
             .to_owned(),
@@ -121,9 +119,7 @@ fn grok_connected(dir: &Path, state_dir: &Path) -> bool {
             install::same_directory(&hook.state_dir, state_dir) && hook.executable.is_file()
         })
     };
-    install::missing_events(Vendor::ClaudeCode, &settings, ours)
-        .into_iter()
-        .all(|event| !grok::supports_event(event))
+    grok::complete(&settings, ours)
 }
 
 #[cfg(unix)]

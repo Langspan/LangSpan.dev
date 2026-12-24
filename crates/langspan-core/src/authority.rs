@@ -98,24 +98,17 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveCheckoutRun { .. }
         | Command::ObserveUncoordinated { .. }
         | Command::ObserveHosts { .. }
-        | Command::Recap { .. }
-        | Command::Trails { .. }
         | Command::Recall { .. }
+        | Command::Recap { .. }
         | Command::History { .. }
-        | Command::Today { .. }
-        | Command::GitTrouble { .. }
         | Command::StateSummary { .. }
         | Command::Collisions { .. }
         | Command::CollisionResolve { .. }
-        | Command::Report { .. }
-        | Command::Count { .. }
-        | Command::Usage { .. }
         | Command::StatusLine { .. }
         | Command::RecordRefusal { .. }
         | Command::Policy { .. }
         | Command::Holders { .. }
         | Command::RecordWait { .. }
-        | Command::RecordUsage { .. }
         | Command::GraphSymbol { .. }
         | Command::GraphReferences { .. }
         | Command::GraphImpact { .. }
@@ -136,7 +129,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveDisk { .. }
         | Command::ObserveBranch { .. }
         | Command::ObserveWorkspaceGit { .. }
-        | Command::RecordGitTrouble { .. }
         | Command::SessionPrompt { .. }
         | Command::SetPromptTargets { .. }
         | Command::ObservePresence { .. }

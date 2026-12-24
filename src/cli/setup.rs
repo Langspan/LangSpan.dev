@@ -9,7 +9,7 @@ pub use repository::setup_repository;
 mod plan;
 
 use super::doctor::doctor;
-use super::options::{no_unused_options, outline_reads, presence, switch, usage};
+use super::options::{no_unused_options, outline_reads, presence, switch};
 use crate::install::user_install::{McpServer, detect::UserHome};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -171,7 +171,6 @@ fn project_registration(
         code_briefing: switch(options, "--code-briefing")?,
         presence: presence(options)?,
         outline_reads: outline_reads(options)?,
-        usage: usage(options)?,
     })
 }
 
@@ -187,7 +186,6 @@ fn user_hook_options(
         share_prompt: switch(options, "--prompt-summary")?,
         presence: presence(options)?,
         outline_reads: outline_reads(options)?,
-        usage: usage(options)?,
     })
 }
 
@@ -1279,7 +1277,7 @@ fn install_service(
             .into());
         }
     }
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + service_starts();
     let mut ready = false;
     while Instant::now() < deadline {
         if crate::ipc::client::accepts(state_dir, deadline) {
@@ -1298,6 +1296,13 @@ fn install_service(
         );
     }
     Ok(())
+}
+
+fn service_starts() -> std::time::Duration {
+    crate::text::test_setting::at_most(
+        "LANGSPAN_TEST_SERVICE_START_MS",
+        std::time::Duration::from_secs(5),
+    )
 }
 
 /// What every host shares: Git's push check. An uninstall of the `named` hosts
@@ -1435,6 +1440,11 @@ fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, c
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_login_service_has_five_seconds_to_start_the_coordinator() {
+        assert_eq!(service_starts().as_secs(), 5);
+    }
 
     #[test]
     fn remove_policy_never_keeps_empty_files() {

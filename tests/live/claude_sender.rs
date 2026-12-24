@@ -8,7 +8,7 @@
 //! suite:
 //!
 //! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_sender --run-ignored only
+//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_sender::
 //! ```
 //!
 //! It uses the `claude` on `PATH` and that CLI's own sign-in. It runs with
@@ -19,8 +19,7 @@
 use serde_json::Value;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use support::git;
 

@@ -73,7 +73,7 @@ pub(super) fn is_transfer(command: &Command) -> bool {
 /// test can show what an import loads without a parse. Not a setting:
 /// it is undocumented for users.
 fn files_per_pass() -> usize {
-    std::env::var("LANGSPAN_TEST_INDEX_FILES_PER_PASS")
+    crate::text::test_setting::var("LANGSPAN_TEST_INDEX_FILES_PER_PASS")
         .ok()
         .and_then(|text| text.parse::<usize>().ok())
         .map_or(crate::graph::FILES_PER_PASS, |files| {
@@ -415,7 +415,7 @@ pub(super) fn index_worker(
         }
     };
     index.set_files_per_pass(files_per_pass());
-    let report_gate = std::env::var_os("LANGSPAN_TEST_INDEX_REPORT_GATE");
+    let report_gate = crate::text::test_setting::var_os("LANGSPAN_TEST_INDEX_REPORT_GATE");
     let report_gate = report_gate.as_deref().map(Path::new);
     let mut last_failure: Option<String> = None;
     let mut next_retain = Instant::now();

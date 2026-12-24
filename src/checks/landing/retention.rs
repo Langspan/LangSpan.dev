@@ -21,7 +21,7 @@ fn limit(name: &str, default: u64) -> Result<u64, Error> {
 
 fn volume_bytes(state: &Path) -> Result<(u64, u64), Error> {
     #[cfg(debug_assertions)]
-    if let Ok(value) = std::env::var("LANGSPAN_TEST_STATE_VOLUME") {
+    if let Ok(value) = crate::text::test_setting::var("LANGSPAN_TEST_STATE_VOLUME") {
         let (free, total) = value.split_once('/').ok_or("expected free/total bytes")?;
         return Ok((free.parse()?, total.parse()?));
     }

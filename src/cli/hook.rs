@@ -1,7 +1,7 @@
 //! `langspan hook`: the driver each host's hook runs, one event per process.
 
-use crate::flags::{ParsedOptions, number, parse_options, state_dir};
-use langspan::cli::options::{no_unused_options, outline_reads, presence, switch, usage};
+use crate::flags::{ParsedOptions, number, parse_options, state_dir, without_unknown};
+use langspan::cli::options::{outline_reads, presence, switch};
 use langspan::cli::setup::start_coordinator;
 use langspan::hook::{antigravity, claude_code, codex};
 use langspan::install::{
@@ -62,7 +62,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     let result = (|| -> Result<u8, langspan::Error> {
         let ParsedOptions {
             args, mut options, ..
-        } = parse_options(input)?;
+        } = parse_options(without_unknown(input))?;
         let vendor = match args.as_slice() {
             [hook, name] if hook == "hook" => Vendor::from_name(name),
             _ => None,
@@ -123,10 +123,8 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             presence: presence.shown,
             presence_window_ms: presence.window_ms(),
             outline_reads: outline_reads(&mut options)?,
-            usage: usage(&mut options)?,
             ..langspan::hook::Config::new(state_dir(&mut options)?, workspace_id, root, vendor)
         };
-        no_unused_options(&options)?;
         let deadline = hook_deadline(&mut config)?;
         let input = langspan::hook::read_stdin_until(deadline);
         let now = std::time::Instant::now();
@@ -137,7 +135,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         if let Ok(bytes) = &input {
             capture(bytes, &args[1]);
         }
-        let reply = match input {
+        let reply = match &input {
             Ok(bytes) => match vendor {
                 Vendor::Codex => codex::run_until(bytes.as_slice(), &config, deadline),
                 Vendor::Antigravity => antigravity::run_until(
@@ -160,7 +158,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 )
             },
         };
-        Ok(write_reply(reply, &config.state_dir, deadline))
+        Ok(write_reply(reply, &input, &config, deadline))
     })();
     match result {
         Ok(code) => ExitCode::from(code),
@@ -179,9 +177,11 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
 
 fn write_reply(
     reply: langspan::hook::Reply,
-    state_dir: &std::path::Path,
+    event: &std::io::Result<Vec<u8>>,
+    config: &langspan::hook::Config,
     deadline: std::time::Instant,
 ) -> u8 {
+    let reply = langspan::hook::unknown_tool::told(reply, event, config);
     if let Err(error) = write_output(reply.stdout.as_bytes()) {
         crate::log_line(
             &serde_json::json!({"level":"error","event":"langspan_hook","coverage":"output_failed","detail":format!("could not write the complete hook reply: {error}")}),
@@ -193,7 +193,7 @@ fn write_reply(
             drop(lock);
             let id = crate::check::unique("waiting", &[session_id]);
             let request = langspan::protocol::Request::new(id, command);
-            let _ = langspan::ipc::client::call_until(state_dir, &request, deadline);
+            let _ = langspan::ipc::client::call_until(&config.state_dir, &request, deadline);
             continue;
         }
         let langspan_core::Command::ConfirmMessageOutput {
@@ -218,7 +218,7 @@ fn write_reply(
             langspan::hook::wire_id(prefix, &ids),
             command.clone(),
         );
-        match langspan::ipc::client::call_until(state_dir, &request, deadline) {
+        match langspan::ipc::client::call_until(&config.state_dir, &request, deadline) {
             Ok(answer)
                 if matches!(
                     answer.outcome,
@@ -399,7 +399,6 @@ mod tests {
             presence: false,
             presence_window_ms: 0,
             outline_reads: false,
-            usage: false,
         }
     }
 

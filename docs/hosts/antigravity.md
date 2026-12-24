@@ -11,7 +11,9 @@ check it, how to remove it, and its limits.
 Status: verified on a real host, Antigravity CLI `agy` 1.5.14, for edit
 admission, conflict and stale-source refusals, and the install
 ([evidence](https://github.com/Langspan/LangSpan.dev/issues/110#issuecomment-7182408496)).
-Linked worktrees, subagents and mixed-host runs aren't observed yet.
+In a 1.5.25 session, two subagents edited one function: LangSpan stopped the
+second once because the file had changed, it read the file again, and both
+changes were kept. Linked worktrees and mixed-host runs aren't observed yet.
 
 ## Install
 

@@ -1,0 +1,368 @@
+use std::path::Path;
+use std::process::Command;
+
+const INTERNAL: &[&str] = &["docs/mission.md", "docs/evidence/", "docs/positioning.md"];
+
+const ALLOWED_ADR_REFERENCES: &[(&str, &str, usize)] = &[
+    (
+        "docs/adr/0063-start-a-crew-from-langspan.md",
+        "hive mind",
+        1,
+    ),
+    (
+        "docs/adr/0016-hosted-service-features-out-of-scope.md",
+        "hosted service",
+        2,
+    ),
+    (
+        "docs/adr/0019-person-facing-surfaces-and-usage-accounting.md",
+        "hosted service",
+        1,
+    ),
+    (
+        "docs/adr/0043-coordination-protocol.md",
+        "hosted service",
+        1,
+    ),
+    (
+        "docs/adr/0057-open-core-and-an-optional-team-layer.md",
+        "hosted service",
+        2,
+    ),
+];
+
+const REFUSED: &[(&str, &str)] = &[
+    (
+        "| as a |",
+        "the internal planning form (docs/mission.md); write ordinary prose with an example",
+    ),
+    (
+        "| i want |",
+        "the internal planning form (docs/mission.md); write ordinary prose with an example",
+    ),
+    ("jira integration", "a Jira integration, which is not built"),
+    (
+        "integrates with jira",
+        "a Jira integration, which is not built",
+    ),
+    ("jira support", "a Jira integration, which is not built"),
+    (
+        "github issues integration",
+        "a GitHub issues integration, which is not built",
+    ),
+    (
+        "integrates with github issues",
+        "a GitHub issues integration, which is not built",
+    ),
+    (
+        "github issues support",
+        "a GitHub issues integration, which is not built",
+    ),
+    (
+        "your agents. on the same page",
+        "a retired headline (docs/positioning.md); use the current tagline",
+    ),
+    (
+        "run agents in parallel. build as a team",
+        "a retired headline (docs/positioning.md); use the current tagline",
+    ),
+    (
+        "the open-source coordination layer",
+        "a retired headline (docs/positioning.md); use the current tagline",
+    ),
+    (
+        "hive mind",
+        "an avoided metaphor (docs/positioning.md); describe each agent keeping its own harness and context",
+    ),
+    (
+        "hive-mind",
+        "an avoided metaphor (docs/positioning.md); describe each agent keeping its own harness and context",
+    ),
+    (
+        "langspan is an orchestrator",
+        "an inaccurate category (docs/positioning.md); say the lead orchestrates and LangSpan coordinates",
+    ),
+    (
+        "langspan orchestrates",
+        "an inaccurate category (docs/positioning.md); say the lead orchestrates and LangSpan coordinates",
+    ),
+    (
+        "saves tokens",
+        "an unsupported token-savings claim (docs/positioning.md); say that it costs tokens instead",
+    ),
+    (
+        "token savings",
+        "an unsupported token-savings claim (docs/positioning.md); say that it costs tokens instead",
+    ),
+    (
+        "reduces token usage",
+        "an unsupported token-savings claim (docs/positioning.md); say that it costs tokens instead",
+    ),
+    (
+        "cuts token",
+        "an unsupported token-savings claim (docs/positioning.md); say that it costs tokens instead",
+    ),
+    (
+        "enterprise features",
+        "an unbuilt enterprise offering (docs/positioning.md); describe only the Apache-2.0 local product",
+    ),
+    (
+        "enterprise tier",
+        "an unbuilt enterprise offering (docs/positioning.md); describe only the Apache-2.0 local product",
+    ),
+    (
+        "enterprise plan",
+        "an unbuilt enterprise offering (docs/positioning.md); describe only the Apache-2.0 local product",
+    ),
+    (
+        "enterprise edition",
+        "an unbuilt enterprise offering (docs/positioning.md); describe only the Apache-2.0 local product",
+    ),
+    (
+        "hosted tier",
+        "an unbuilt hosted service (docs/positioning.md); describe only the local coordinator",
+    ),
+    (
+        "hosted service",
+        "an unbuilt hosted service (docs/positioning.md); describe only the local coordinator",
+    ),
+    (
+        "hosted cloud",
+        "an unbuilt hosted service (docs/positioning.md); describe only the local coordinator",
+    ),
+    (
+        "cloud tier",
+        "an unbuilt hosted service (docs/positioning.md); describe only the local coordinator",
+    ),
+    (
+        "langspan cloud",
+        "an unbuilt hosted service (docs/positioning.md); describe only the local coordinator",
+    ),
+];
+
+fn public_markdown(root: &Path) -> Vec<String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["ls-files", "-z", "--", "*.md"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git ls-files failed");
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .split('\0')
+        .filter(|path| !path.is_empty() && !INTERNAL.iter().any(|skip| path.starts_with(skip)))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn refusal_hits(file: &str, text: &str) -> Vec<(String, &'static str, String)> {
+    let mut found = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let lower = line.to_lowercase();
+        for (phrase, why) in REFUSED {
+            if lower.contains(phrase) {
+                found.push((
+                    file.to_owned(),
+                    *phrase,
+                    format!("{file}:{}: \"{phrase}\" states {why}", index + 1),
+                ));
+            }
+        }
+    }
+    found
+}
+
+fn refusals(file: &str, text: &str) -> Vec<String> {
+    refusal_hits(file, text)
+        .into_iter()
+        .map(|(_, _, message)| message)
+        .collect()
+}
+
+#[test]
+fn a_planted_planning_form_or_jira_claim_is_refused() {
+    let planted = "Intro\n| As a | developer |\nLangSpan integrates with Jira.\n";
+    assert_eq!(refusals("x.md", planted).len(), 2);
+    assert!(refusals("x.md", "Jira epics describe the intended workflow.\n").is_empty());
+    assert_eq!(
+        refusals("x.md", "LangSpan integrates with GitHub issues.\n").len(),
+        1
+    );
+}
+
+#[test]
+fn planted_positioning_violations_are_refused() {
+    for (line, expected) in [
+        ("Your agents. On the same page.", "retired headline"),
+        (
+            "Run agents in parallel. Build as a team.",
+            "retired headline",
+        ),
+        ("The open-source coordination layer.", "retired headline"),
+        ("Agents act as a hive mind.", "avoided metaphor"),
+        (
+            "LangSpan is an orchestrator for agents.",
+            "inaccurate category",
+        ),
+        ("LangSpan saves tokens on every run.", "token-savings claim"),
+        ("Measured token savings across runs.", "token-savings claim"),
+        (
+            "Coming soon: enterprise features and a hosted tier.",
+            "unbuilt enterprise offering",
+        ),
+        ("Sign up for our hosted service.", "unbuilt hosted service"),
+    ] {
+        let hits = refusals("x.md", line);
+        assert!(
+            hits.iter().any(|hit| hit.contains(expected)),
+            "{line}: {hits:?}"
+        );
+    }
+    assert!(
+        refusals(
+            "x.md",
+            "Put several coding agents on one feature. Get one working change.\n"
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn public_markdown_keeps_the_planning_form_and_unbuilt_integrations_out() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let files = public_markdown(root);
+    assert!(
+        files.len() > 50,
+        "public_markdown found only {} files; the scan is broken",
+        files.len()
+    );
+    let mut allowed_counts = vec![0usize; ALLOWED_ADR_REFERENCES.len()];
+    let mut found = Vec::new();
+    for file in &files {
+        let text = std::fs::read_to_string(root.join(file))
+            .unwrap_or_else(|e| panic!("cannot read {file}: {e}"));
+        for (hit_file, phrase, message) in refusal_hits(file, &text) {
+            if let Some(slot) =
+                ALLOWED_ADR_REFERENCES
+                    .iter()
+                    .position(|(allowed_file, allowed_phrase, _)| {
+                        *allowed_file == hit_file && *allowed_phrase == phrase
+                    })
+            {
+                allowed_counts[slot] += 1;
+                if allowed_counts[slot] > ALLOWED_ADR_REFERENCES[slot].2 {
+                    found.push(message);
+                }
+            } else {
+                found.push(message);
+            }
+        }
+    }
+    for ((file, phrase, limit), count) in ALLOWED_ADR_REFERENCES.iter().zip(allowed_counts) {
+        if count < *limit {
+            found.push(format!(
+                "{file}: \"{phrase}\" now appears {count} times; lower its allowance from {limit} to {count} in tests/quick/public_claims.rs"
+            ));
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "public docs keep out the internal planning form, retired positioning claims and unbuilt offerings; \
+         reword each line to match docs/positioning.md:\n{}",
+        found.join("\n")
+    );
+}
+
+const HEADLESS_SENTENCES: &[&str] = &[
+    "`langspan status --json` adds `summary` counts.",
+    "`langspan session list`, `langspan claim`, `langspan release` and `langspan gate status` script sessions, leases and check receipts.",
+    "Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`.",
+    "A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.",
+];
+
+#[test]
+fn readme_gives_the_headless_commands() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
+    let table = readme
+        .split_once("## Pick how you work\n")
+        .unwrap()
+        .1
+        .split_once("\n## ")
+        .unwrap()
+        .0;
+    let bar = table
+        .lines()
+        .find(|row| row.contains("status bar"))
+        .unwrap();
+    assert!(
+        bar.contains("Claude Code")
+            && bar.contains("`langspan install --hosts claude-code --statusline on --apply`")
+    );
+    for name in ["Codex", "Antigravity", "Cursor", "Grok", "Hermes"] {
+        assert!(!bar.contains(name), "status bar names {name}");
+    }
+    for &sentence in HEADLESS_SENTENCES {
+        assert!(table.contains(sentence), "README lacks {sentence}");
+        assert!(
+            refusals("README.md", sentence).is_empty(),
+            "public claims refuse {sentence}: {:?}",
+            refusals("README.md", sentence)
+        );
+    }
+}
+
+const STORY_SENTENCES: &[&str] = &[
+    "**Put several coding agents on one feature. Get one working change.**",
+    "Tools that give each agent its own worktree avoid conflicts until the merge, where they break your build.",
+    "docs/assets/recordings/claude-code-statusline.gif",
+];
+
+#[test]
+fn readme_opens_with_the_four_part_story() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
+    let opening = readme.split_once("\n## ").unwrap().0;
+    for sentence in STORY_SENTENCES {
+        assert!(
+            opening.contains(sentence),
+            "README opening lacks {sentence}"
+        );
+        assert!(
+            refusals("README.md", sentence).is_empty(),
+            "public claims refuse {sentence}"
+        );
+    }
+    for pair in STORY_SENTENCES.windows(2) {
+        assert!(opening.find(pair[0]).unwrap() < opening.find(pair[1]).unwrap());
+    }
+    let protocol = std::fs::read_to_string(root.join("docs/wcp.md")).unwrap();
+    assert!(
+        protocol.contains("(../spec/wcp/v0.1/spec.md)"),
+        "docs/wcp.md does not point at spec/wcp/v0.1"
+    );
+}
+
+#[test]
+fn readme_wcp_link_names_the_protocol() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let protocol = std::fs::read_to_string(root.join("docs/wcp.md")).unwrap();
+    assert!(
+        protocol.contains("# Workspace coordination protocol (WCP)"),
+        "docs/wcp.md does not name the protocol"
+    );
+    assert!(
+        protocol.contains("**WCP (Workspace Coordination Protocol)**"),
+        "docs/wcp.md does not define WCP"
+    );
+    let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
+    let docs = readme
+        .split_once("## Documentation\n")
+        .unwrap()
+        .1
+        .split_once("\n## ")
+        .unwrap()
+        .0;
+    assert!(docs.contains("[WCP protocol](docs/wcp.md)"));
+}

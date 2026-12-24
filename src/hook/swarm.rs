@@ -177,7 +177,7 @@ pub(super) fn join_event<'a>(
     event_name: &'a str,
 ) -> Option<&'a str> {
     match kind {
-        LifecycleKind::Start => Some("SessionStart"),
+        LifecycleKind::Start => (event_name != "SubagentStart").then_some("SessionStart"),
         LifecycleKind::Prompt {
             prompt: Some(_prompt_text_comes_only_with_its_first_model_call),
         } if Vendor::from_name(source).is_some_and(Vendor::joins_swarm_at_first_prompt) => {

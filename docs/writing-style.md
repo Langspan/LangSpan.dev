@@ -63,7 +63,7 @@ Put the information in a name, a type, a test or a check's diagnostic instead.
 ### CLI output and error messages
 
 [Engineering practice](engineering.md#design) owns the error rule and the
-output streams. `tests/writing_style.rs` refuses "successfully", exclamation
+output streams. `tests/quick/writing_style.rs` refuses "successfully", exclamation
 marks and "an error occurred" in Rust messages.
 
 - Name what failed and the value involved, then the cause: "cannot create a
@@ -127,7 +127,7 @@ When you move text out of the root file, move it intact and leave a link.
 
 ## Word choices
 
-`tests/writing_style.rs` refuses its listed words. Judge these yourself:
+`tests/quick/writing_style.rs` refuses its listed words. Judge these yourself:
 
 | Use | Instead of |
 | --- | --- |

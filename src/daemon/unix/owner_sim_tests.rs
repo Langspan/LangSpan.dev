@@ -275,7 +275,6 @@ fn run_seed(seed: u64) -> Reach {
     let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
     let (scan_result_tx, scan_results) = mpsc::sync_channel(1);
     let (transfer_sender, _transfers) = mpsc::sync_channel(1);
-    let (report_sender, _reports) = mpsc::sync_channel(1);
     let (check_sender, _checks) = mpsc::sync_channel(256);
     let (index_sender, _indexes) = mpsc::sync_channel(1);
     let (notice_sender, _notices) = mpsc::sync_channel(notify::QUEUE);
@@ -293,7 +292,6 @@ fn run_seed(seed: u64) -> Reach {
         graph_path: directory.join("graph.sqlite3"),
         directory: directory.clone(),
         transfer_sender,
-        report_sender,
         check_sender,
         scan_sender,
         scan_results,
@@ -326,9 +324,13 @@ fn run_seed(seed: u64) -> Reach {
         next_watch: WATCH_EVERY.as_millis() as u64,
         scan_pending: false,
         scan_began: 0,
-        scan_every: scan_timing_of(std::env::var("LANGSPAN_TEST_SCAN_EVERY_MS").ok().as_deref())
-            .0
-            .as_millis() as u64,
+        scan_every: scan_timing_of(
+            crate::text::test_setting::var("LANGSPAN_TEST_SCAN_EVERY_MS")
+                .ok()
+                .as_deref(),
+        )
+        .0
+        .as_millis() as u64,
         scans: 0,
     };
 

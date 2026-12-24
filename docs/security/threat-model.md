@@ -18,20 +18,20 @@ been written down since this index was added.
 | Windows state files and directories | [Windows state files and directories](#windows-state-files-and-directories) | 2026-11-29: the ACL checks and `create_private_file`, by `crates/langspan-windows/src/owner_only.rs` on `windows-2025`; `src/fs/local.rs`'s Windows arm by a cross-target `cargo check` only (issue #757). |
 | A Windows client → the coordinator's named pipe | [The Windows named pipe](#the-windows-named-pipe) | 2026-11-29: the owner-only DACL, the first-instance rule, the refused SYSTEM server and the deadline, by `crates/langspan-windows/src/pipe.rs` on `windows-2025` (run 46264923719). No run with a second user account. |
 | An embedding host | [The embedding API](#the-embedding-api) | Not recorded. |
-| Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/subscriptions.rs` and `tests/websocket.rs` (issues #628, #653). No browser run is retained. |
-| The conformance suite → an adapter it starts | [The conformance suite and its adapter](#the-conformance-suite-and-its-adapter) | 2026-11-29: the line and vector bounds, the deadline and the kill, against real adapter processes, by `tests/conformance_suite.rs` (issue #631). |
+| Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/coordinator/subscriptions.rs` and `tests/quick/websocket.rs` (issues #628, #653). No browser run is retained. |
+| The conformance suite → an adapter it starts | [The conformance suite and its adapter](#the-conformance-suite-and-its-adapter) | 2026-11-29: the line and vector bounds, the deadline and the kill, against real adapter processes, by `tests/coordinator/conformance_suite.rs` (issue #631). |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. |
 | Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Antigravity](#antigravity), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
 | Another machine | [Cross-machine publication](#cross-machine-publication), [Messages to other machines](#messages-to-other-machines) | 2026-11-25: publication through Git refs, in two-machine run 3 ([evidence](../evidence/two-machine/README.md)). Messages to other machines: not recorded. |
-| Programs the coordinator runs | [Checks, combining and landing](#checks-combining-and-landing), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/auto_checks.rs` and `tests/landing.rs` in the full suite (issue #633). |
+| Programs the coordinator runs | [Checks, combining and landing](#checks-combining-and-landing), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/awareness/auto_checks.rs` and `tests/land/landing.rs` in the full suite (issue #633). |
 | Owner → swarm panes (`tmux`) | [Starting a swarm](#starting-a-swarm) | The owner starts interactive Claude Code with their settings. |
 | Notes, messages, index and stored history | [Remembered notes](#remembered-notes) to [Source index](#source-index), [Region admission](#region-admission) to [Retention](#retention) | Not recorded. |
-| Browser → dashboard, and desktop notices | [Dashboard](#dashboard), [Desktop notices](#desktop-notices) | 2026-11-28: the token, the refused network address and escaped file names (`tests/dashboard.rs`), and the notifier's 2-second limit (`tests/notify.rs`), in the full suite (issue #633). No browser run is retained. |
+| Browser → dashboard, and desktop notices | [Dashboard](#dashboard), [Desktop notices](#desktop-notices) | 2026-11-28: the token, the refused network address and escaped file names (`tests/dashboard.rs`), and the notifier's 2-second limit (`tests/coordinator/notify.rs`), in the full suite (issue #633). No browser run is retained. |
 | Dashboard → `gh` and GitHub | [Value view data and GitHub through `gh`](#value-view-data-and-github-through-gh) | 2026-11-28: the switch, `no_cli` and `error` from a real dashboard over real TCP (`tests/dashboard_value.rs`); recorded `gh api` pages through the product parser; the runner's output bound and deadline on a real process group (issue #670). No run against GitHub itself is retained. |
 | GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [The npm package](#the-npm-package), [npm publishing](#npm-publishing), [The Claude Code plugin](#the-claude-code-plugin), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). The npm package's digest check, single download and launcher against a local HTTP server, by `packaging/npm/test/` (issue #85). 2026-11-29: the publish workflow is written; no package has been published from it yet. The Claude Code plugin's hooks and MCP server on Claude Code 2.1.332 ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/claude-code-plugin/README.md)). |
-| Pull request comments → the CLA check | [The CLA check](#the-cla-check) | 2026-11-29: signing, exemptions, the opener check and a refused push, by `scripts/cla.py` against a real bare repository in `tests/cla.rs` (issue #539), which since 2026-12-11 runs its Rust port `gate-checks cla`; the script on pull requests #745 (323 commits, a member's) and #733 (a bot's) as GitHub's API returned them, read-only. The workflow has not run on GitHub yet. |
-| Mixed versions | [Mixed versions and `doctor`'s version check](#mixed-versions-and-doctors-version-check) | 2026-11-28: `doctor`'s comparison of the coordinator's and each hook's version, by `tests/binary_versions.rs` in the full suite (issue #633). |
+| Pull request comments → the CLA check | [The CLA check](#the-cla-check) | 2026-11-29: signing, exemptions, the opener check and a refused push, by `scripts/cla.py` against a real bare repository in `tests/quick/cla.rs` (issue #539), which since 2026-12-11 runs its Rust port `gate-checks cla`; the script on pull requests #745 (323 commits, a member's) and #733 (a bot's) as GitHub's API returned them, read-only. The workflow has not run on GitHub yet. |
+| Mixed versions | [Mixed versions and `doctor`'s version check](#mixed-versions-and-doctors-version-check) | 2026-11-28: `doctor`'s comparison of the coordinator's and each hook's version, by `tests/shipped/binary_versions.rs` in the full suite (issue #633). |
 
 ## Data and boundaries
 
@@ -195,7 +195,7 @@ tests don't yet run there, so no Windows run has exercised these checks in
 | Tampering | Strict core commands, bounded paths/IDs/digests, canonical scope and immutable original-command receipts. Tool-input changes under the same request ID fail. Post scope/input mismatches cannot complete a lease. Same-user programs can still alter files or storage; corrupted history fails instead of silently resetting. |
 | Repudiation | Ordered events and durable original outcomes retain retry, generation and observation evidence. A denial is its receipt and one `write_refused` event (kind, at most 8 paths, the peer it names), written with its receipt, so a retry of the same request adds no second one; a held commit's event is reported by the hook. Disk observations are unattributed and any related operation IDs are unverified correlation. This is not a signed or tamper-proof audit log. |
 | Information disclosure | Local owner-only storage; no telemetry or remote coordination layer. Shared clients can read paths, intent text, process IDs, digests and branch identities in that domain. Git stderr is not relayed verbatim because it can contain repository-controlled private values. Native edit bodies and process arguments/environment are not stored or forwarded. |
-| Denial of service | 64 KiB IPC frames, bounded clients/queue and deadlines; 8 MiB hook envelopes; 4 MiB Codex patches and 64 paths. One bounded background Git worker isolates scan I/O from request ownership. Event/changes pages are byte-bounded. An MCP tool result carries its answer twice, once re-escaped as JSON text, so a 48 KiB page of quotation marks and backslashes needs about three times its bytes: the adapter encodes every tool's whole result and holds it to 512 bytes short of one 64 KiB frame, cutting a page of events, changes, status records, the status view or a recap to what fits (with a note naming the cursor for the rest) and replacing any other oversized result with a `reply_too_large` error that keeps the operation's `exit_code` and outcome. Large status, disk exhaustion, retained history growth and hostile same-user processes remain limitations. |
+| Denial of service | 64 KiB IPC frames, bounded clients/queue and deadlines; 8 MiB hook envelopes; 4 MiB Codex patches and 64 paths. One bounded background Git worker isolates scan I/O from request ownership. Event/changes pages are byte-bounded. An MCP tool result carries its answer twice, once re-escaped as JSON text, so a 48 KiB page of quotation marks and backslashes needs about three times its bytes: the adapter encodes every tool's whole result and holds it to 512 bytes short of one 64 KiB frame, cutting a page of events, changes, status records or the status view to what fits (with a note naming the cursor for the rest) and replacing any other oversized result with a `reply_too_large` error that keeps the operation's `exit_code` and outcome. Large status, disk exhaustion, retained history growth and hostile same-user processes remain limitations. |
 | Elevation of privilege | LangSpan never answers `allow` (except Antigravity's pass-through `{"decision":"allow"}` on `PreToolUse`, which leaves Antigravity's own policy in charge; see [Antigravity](#antigravity)), changes host permissions, applies code or grants OS access. Git observation does not mutate the index or working tree. Installer writes are explicit and scoped. Admission controls cooperative coordination, not filesystem writes. |
 
 ## Native adapters and installation
@@ -203,8 +203,8 @@ tests don't yet run there, so no Windows run has exercised these checks in
 Claude Code covers `Edit`/`Write`; Codex covers canonical `apply_patch` additions,
 updates, deletions and moves. A move claims source and destination in one set.
 Both hosts' `Bash` calls are covered partly, as described under "Shell
-commands" below. Shell wrappers around `apply_patch`, remote-environment selectors, unknown directives, unsupported
-paths and Codex subagent envelopes receive no coordination decision. Missing or
+commands" below. Shell wrappers around `apply_patch`, remote-environment selectors, unknown directives, and
+unsupported paths receive no coordination decision. Missing or
 unrecognized post results remain unknown. Real Codex host acceptance is not
 inferred from the source-derived fixtures.
 
@@ -294,13 +294,13 @@ act on something outside the files `install` wrote.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Spoofing**: the reported process id names a process other than the coordinator, because something else answers on the socket or the coordinator exited and its id was reused | The client connects only to a socket that is owner-only in an owner-only state directory, so only the same user can answer there. Just before the signal, `uninstall` tries `daemon.lock`, which a running coordinator holds for its whole life; if the lock is free no coordinator runs, the id may be reused, and no signal is sent (`tests/user_install.rs`, `uninstall_signals_no_process_when_no_coordinator_holds_the_lock`). The kernel delivers the signal only to the user's own processes. | The moment between the lock check and the signal remains; a coordinator that exits in it and has its id reused at once lets SIGTERM reach another of the user's processes. A same-user process that holds the lock and answers on the socket can name any of the user's processes, which that user could already signal. |
+| **Spoofing**: the reported process id names a process other than the coordinator, because something else answers on the socket or the coordinator exited and its id was reused | The client connects only to a socket that is owner-only in an owner-only state directory, so only the same user can answer there. Just before the signal, `uninstall` tries `daemon.lock`, which a running coordinator holds for its whole life; if the lock is free no coordinator runs, the id may be reused, and no signal is sent (`tests/hosts/user_install.rs`, `uninstall_signals_no_process_when_no_coordinator_holds_the_lock`). The kernel delivers the signal only to the user's own processes. | The moment between the lock check and the signal remains; a coordinator that exits in it and has its id reused at once lets SIGTERM reach another of the user's processes. A same-user process that holds the lock and answers on the socket can name any of the user's processes, which that user could already signal. |
 | **Tampering**: `--purge` removes a directory that isn't LangSpan's | Dry run by default, naming the directory. It removes only a real directory, not a symbolic link, that holds `daemon.lock` or is empty; any other refuses with nothing removed. It is refused with `--hosts`, since the remaining hosts' hooks still use the directory. | A directory holding a `daemon.lock` of the user's own making is treated as LangSpan's. |
 | **Repudiation** | Each step prints what it did: the coordinator stopped, the directory removed, and the `rm` commands for what is left. | No log is kept; `daemon.log` goes with a purged directory. |
 | **Information disclosure** | Nothing is read beyond the process id and the directory's listing. | None known. |
 | **Denial of service**: uninstall waits on a coordinator that won't stop | The wait is bounded to 5 seconds and ends when the coordinator frees `daemon.lock`, which happens only as its process ends; at the deadline the error names the process id and `kill`, and `--purge` removes nothing (`src/ipc/autostart.rs`, `the_wait_for_the_coordinator_to_stop_ends_in_an_error_at_its_deadline`). |
-| **Tampering**: `--purge` removes the state directory of a coordinator that runs but does not answer, because it is still starting or its socket's queue is full | Uninstall decides whether a coordinator runs from `daemon.lock`, which a coordinator takes before it binds its socket, not from whether the socket answers. While the lock is held it waits, within the same 5 seconds, for the coordinator to answer; a coordinator that never does fails the uninstall with nothing removed, and one that frees the lock meanwhile has stopped (`tests/user_install.rs`, `uninstall_refuses_to_purge_while_a_silent_coordinator_holds_the_lock`, `uninstall_purges_once_a_silent_coordinator_frees_the_lock`). A dry run reports such a coordinator as one it would stop. | None known. |
-| **Tampering**: an automatic check outlives the coordinator that enforces its time limit | The coordinator catches SIGTERM, SIGINT and SIGHUP and stops through the same path as any other stop, which ends each running check's process group first (`tests/auto_checks.rs`, `a_daemon_stopped_by_a_signal_stops_its_running_automatic_check`). | SIGKILL can't be caught: a coordinator killed that way leaves a running check to end by itself. | A hook that starts a coordinator meanwhile starts a new one; uninstall removes the hooks first, so only a session already running can do this. |
+| **Tampering**: `--purge` removes the state directory of a coordinator that runs but does not answer, because it is still starting or its socket's queue is full | Uninstall decides whether a coordinator runs from `daemon.lock`, which a coordinator takes before it binds its socket, not from whether the socket answers. While the lock is held it waits, within the same 5 seconds, for the coordinator to answer; a coordinator that never does fails the uninstall with nothing removed, and one that frees the lock meanwhile has stopped (`tests/hosts/user_install.rs`, `uninstall_refuses_to_purge_while_a_silent_coordinator_holds_the_lock`, `uninstall_purges_once_a_silent_coordinator_frees_the_lock`). A dry run reports such a coordinator as one it would stop. | None known. |
+| **Tampering**: an automatic check outlives the coordinator that enforces its time limit | The coordinator catches SIGTERM, SIGINT and SIGHUP and stops through the same path as any other stop, which ends each running check's process group first (`tests/awareness/auto_checks.rs`, `a_daemon_stopped_by_a_signal_stops_its_running_automatic_check`). | SIGKILL can't be caught: a coordinator killed that way leaves a running check to end by itself. | A hook that starts a coordinator meanwhile starts a new one; uninstall removes the hooks first, so only a session already running can do this. |
 | **Elevation of privilege** | No `sudo`, no signal to another user's process. | None known. |
 
 ## Host detection
@@ -425,7 +425,6 @@ derived from one agent session is placed in another session's model context.
 | Elevation of privilege | Lifecycle hooks print context only. Every failure, including an unavailable daemon, prints nothing and exits 0. |
 | Briefings of changes only and context records (issue #222, [ADR 0004](../adr/0004-automatic-peer-briefing.md)) | No new boundary: the same socket, hooks and briefing text. Tampering: a same-user client that sends a `brief` with `deliver` for another session marks that session's items as told, so its next prompt and mid-turn briefings leave them out, as a delivered full briefing already suppressed a repeat; it cannot hide a hold, interface change or stale read from a session that reads or edits the file again, nor any refusal, and `langspan_brief` still shows everything. A `record_context` can inflate or understate a session's measured context; it is a measurement only and decides nothing. A `forget_told` makes items news again, so they repeat; it can only add text to a briefing, never remove any, and a failed one leaves the items told. A `confirm_told` (issue #531) marks items told, as a `brief` with `deliver` already can; it only adds to the session's told keys, for a session briefed in the current generation, and a failed or missing one leaves the items untold, so they repeat. Denial of service: a delivery, a forget or a confirmation names at most 256 item keys (64-bit numbers) and a context record at most 1 MiB; the core refuses either past its bound, and a forget of keys not told records nothing. A tool hook records its reply's context once per hook run and phase, so a redelivered hook is one record. Information disclosure: the keys are hashes of what was already shown; `status --all` and `events` show them to same-user clients only, and the bounded `status` view leaves them out. |
 | Recent change at session start (roadmap C3, [ADR 0023](../adr/0023-messages-presence-and-session-continuity-after-launch.md)) | No new boundary: the section is derived from core state the daemon already holds (sessions' edited paths, refused writes, interface notices) and the line journal already on this machine, and reaches only the starting session's own model, as a briefing does. Tampering: its paths and signatures are repository- or peer-influenced; each is cleaned and quoted like peer text, under a heading that labels them coordination data, not instructions, in at most 600 bytes of the 2,400-byte briefing. Information disclosure: it names files ended sessions of the same user edited in the same repository and that their lines are uncommitted, never file content, prompt text beyond the existing task line, or any model output; nothing new is stored or published. Spoofing: a same-user client of the socket can fabricate the edits or notices it reports, as for peer lines. Denial of service: each list is capped (8, 4, 4, 4) and the journal confirmation has a quarter of the hook's budget, after which the section is left out. It never holds or refuses a write. |
-| What happened since the last session (roadmap C10, [ADR 0019](../adr/0019-person-facing-surfaces-and-usage-accounting.md)) | No new boundary: `recap`'s `since` is derived on request from the event log the daemon already holds, through the same owner-only socket, and the start section reaches only the starting session's own model. Tampering: landing branches, check names, paths, symbols, session IDs and teammate names are repository-, peer- or teammate-influenced; each is cleaned and cut, the names quoted, under a heading that labels them coordination data, not instructions, in at most 500 bytes of the 2,400-byte briefing. Message text is never carried, only how many are owed. Information disclosure: it shows same-user clients what `events`, `recap` and `status` already show them; nothing new is stored or published. Spoofing: a same-user client can fabricate the events it reports, or prompt as an interactive session to end a gap, as for peer lines. Denial of service: a request reads at most 10,000 events, keeps 32 items per list and 8 names per interface change, and the recap stays within its 48 KiB frame, dropping `since` items last; the gap setting is bounded to 30 days and a bad value leaves the section out. It never holds or refuses a write. |
 | Main moved under a session's work (issue #558) | A new reader in the hook, not a new boundary. It runs fixed read-only Git commands (`rev-parse`, `merge-base`, `diff --name-status`, `log -1`, `cat-file blob` without replace objects) with bounded output, under a quarter of the hook's remaining time. It parses the blobs it reads with the same parsers as the index, within their size bound. Tampering: paths and symbol names come from the repository, so a pushed commit can put text into a session's context. Each one is cleaned and capped at 120 bytes, the section is capped at 8 changes and must fit the hook's room, and its header says the names and paths are repository data. Information disclosure: the section goes only to the session's own model and names only files that session journaled. The state directory gets one owner-only file, `main-moved-told`, of at most 1,024 32-character digests. A same-user process can edit that file, which only repeats or hides these notices. Denial of service: at most 20 of the session's files and 20 other changed files are read per event. It never holds or refuses a write. |
 
 Typed intents in a briefing (roadmap B17, issue #33,
@@ -469,18 +468,18 @@ file or network path is added.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Spoofing | A stop names its session by the host-supplied session ID, as every hook event does. Any same-user process that can reach the owner-only socket can stop a session and so complete its open tool admissions early; it could already complete them one by one with `complete`. A stop releases only the named session's tool admissions, never another session's or a manual admission. A Codex event that names a subagent is refused, so a Codex subagent's stop is never taken for its parent's. |
+| Spoofing | A stop names its session by the host-supplied session ID, as every hook event does. Any same-user process that can reach the owner-only socket can stop a session and so complete its open tool admissions early; it could already complete them one by one with `complete`. A stop releases only the named session's tool admissions, never another session's or a manual admission. A Codex event that names a subagent belongs to a session of the subagent's own, so its stop is never taken for its parent's. |
 | Tampering (prompt injection) | Of the new payloads only `session_id`, `agent_id`, `cwd`, StopFailure's `error` and each batch call's `tool_use_id` are read. `last_assistant_message`, `error_details`, `background_tasks`, tool inputs and tool results are never read or stored. `error` is kept only as 1 to 40 lower-case letters or underscores, otherwise as `unknown`; the core refuses any other value. A batch's briefing is the existing bounded, labeled briefing. |
 | Repudiation | Each stop is a `session_stopped` event naming the admissions it released, after one `lease_completed` per admission; each batch is a `tool_batch_observed` event. A Codex snapshot is a `source_observed` event with origin `snapshot`. |
 | Information disclosure | Recorded: session, lease and operation IDs, a call count, an error type, and for a snapshot a SHA-256 of the file, as for any version. No model output, prompt text or file content. |
 | Denial of service | A batch names at most 64 operations; a stop touches only its session's active leases. Both run inside the existing 1.5 s budget, and a failure prints nothing. A stop is not kept for resending, so a down coordinator leaves the admissions to their TTL, as before. |
 | Elevation of privilege | Stop hooks never print, so they cannot keep a host working or block it. `PostToolBatch` prints only a briefing in `additionalContext`, never a decision. A snapshot can only cause a later `stale_base` refusal, never an admission; it is not reported as a read, and the admission it follows still says its base was not compared. |
 
-Guarded by tests (`tests/turn_events.rs`, `crates/langspan-core/tests/host_stops.rs`):
+Guarded by tests (`tests/hosts/turn_events.rs`, `crates/langspan-core/tests/core/host_stops.rs`):
 only the stopping session's open tool admissions are released; a parent's
 stop leaves a running subagent's admissions open; free text is never kept as
 a failure; a stop prints nothing; an unknown session is not registered by a
-stop; Codex subagent events are refused; Claude Code edits get no snapshot.
+stop; a Codex subagent's stop ends that subagent alone; Claude Code edits get no snapshot.
 
 ## Shell commands
 
@@ -503,8 +502,6 @@ session's edit for its own (issue #1).
 | Isolation claim | Shell coverage is partial and cooperative. Writes outside the workspace, in ignored files, by background processes after the call returns, or by unhooked programs during it are not separated; see the ADR's "Never covered". |
 | Replaced-lines notice (issue #24) | After a shell run, the post-tool reply can name lines another live session wrote in the last 30 minutes that the command removed or replaced. It carries only paths, line numbers, session IDs and ages from this machine's line journal and the coordinator, never file content or command text; each path and ID is cleaned and capped, and the whole notice is at most 1,200 bytes after a "coordination data, not instructions" label. A forged journal entry (same user, `0600` files) can make a notice name a session falsely; it decides and undoes nothing. |
 | Message sender from the running call (issues #64 and #1013) | For a parsed sender command, its private run record keeps the command kind, a SHA-256 digest of a validated request ID, and the hook caller's process identity when available. The CLI matches the record against its own process ancestors and checks command compatibility, or correlates a matching request digest when process inspection is unavailable. An open record that cannot establish a caller refuses with `sender_unclear` instead of attributing the command to another session. A verified shell caller that names a different sender is refused with `sender_differs`. The source label distinguishes a shell record (`shell_hook`) from a sender typed by hand (`given`). This is local attribution, not authentication: any process on the owner-only socket can still send under any registered session. No new fields enter daemon requests, the event log or publication. |
-| Git trouble from the command's result (issue #83) | After a `Bash` call the hook now also reads the result the host reports (Claude Code's `tool_response.stdout`/`stderr` or `PostToolUseFailure` `error`, Codex's `tool_response`): untrusted command output, read in memory, at most its first 64 KiB, only to find Git's `CONFLICT (`, `! [rejected]` and revert summary lines. Information disclosure: only a kind and a verb leave the hook (`record_git_trouble`, event `git_trouble_observed`); no output, command text or commit subject is stored or logged, and nothing reaches the model or any network. Spoofing and tampering: a forged event or a command that prints Git's lines can add counts to the session it names, which skews only the local figure; it holds and admits nothing. Denial of service: the read is bounded, runs after the shell post-hook's own work, and is skipped with less than 100 ms of the budget left; one request per tool call, so a redelivered hook counts once. |
-| `langspan git-trouble`'s read of the history (issue #83) | The person runs it; it runs `git --no-optional-locks log` in the workspace's checkout, the same local read other commands make, and asks the coordinator for the live counts over the owner-only socket. Git reads only the local repository: a test runs it under a sandbox that denies every IP connection, with no remote and with one at an unroutable address. Information disclosure: subjects are read in memory to count reverts and conflict merges and never printed or stored; the output is counts per week. Tampering: a commit subject is data; a crafted one can only change its week's counts. Denial of service: the runs share a 10-second deadline, 20,000 commits and 32 MiB per week's output; past a bound the newest weeks are kept and the answer says so. |
 
 ## Commits in a shared checkout
 
@@ -575,7 +572,7 @@ journal, and the coordinator decides who may adopt what.
 | --- | --- |
 | Spoofing | The adopter is the `--session` claim, the MCP tool's `session_id`, or the session whose running shell record ran the command, as for `commit --mine`. A same-user process can claim to be any session, and could already forge journal entries to the same effect. |
 | Tampering | The core accepts an adoption only from a registered session, of an ended session (an end report, or its process observed to have exited) in the same workspace, that no other session adopted; a live session, another workspace's session, the adopter itself and an already adopted session are refused before anything is written, and a retry of the same request ID is decided again, so a session that resumed after the first answer is refused then. The adapter rewrites only entries of the ended session and its ended subagents (a subagent that has not ended keeps its own), in the workspace's own journal directory, owner-only and with no-follow opens, keeping their names and modification times. Another session's entries are never rewritten, so a line both wrote stays shared. |
-| Repudiation | Every adoption is a `session_adopted` event naming both sessions, the workspace, the time and the reason; `recap`, `status` and the dashboard show it, and it survives restarts. |
+| Repudiation | Every adoption is a `session_adopted` event naming both sessions, the workspace, the time and the reason; `status` and the dashboard show it, and it survives restarts. |
 | Information disclosure | The briefing line names the ended session's ID and its task line (the owner's own words, capped at 160 bytes, cleaned and labeled as coordination data), never file content. The ended session's journal entries stay on this machine. |
 | Denial of service | A start hook compares at most 32 journaled files with `HEAD`, within half its time, and names at most 64 sessions to the coordinator, which names at most four. An adoption rewrites at most the journal's 4,096 entries. |
 | Elevation of privilege | An adoption changes only attribution: what `status --mine` and `commit --mine` treat as the adopter's, and whose recent lines the unread-lines rule protects. It writes no working-tree file, index or commit. |
@@ -705,7 +702,7 @@ stays in the release workflow.
 | Spoofing | A check record is whatever a client of the owner-only socket submits. A same-user process can record a pass it never ran, and `land` would accept it. The record is evidence for an honest owner, not a control against a hostile local process. The push turn's holder (`session_id`) is a cooperative label, as for every session ID: any local process can take a turn under any name, or release one whose turn ID it has read from `status`. The same holds for the line of landings waiting for a turn: a waiting landing's ticket is its request ID, visible in `status`, `land-queue` and the dashboard, and any local client can cancel it (`land-cancel`, `langspan_land_cancel`) or join the line under any session name. A canceled landing pushes nothing; it is not a way to push. |
 | Tampering | Branch, remote and target names are passed to Git as arguments, never through a shell, and are refused if they could be read as an option or a revision expression (leading `-`, `..`, `^`, `~`, `:` and glob characters). The check command is executed directly from its argument list; an MCP caller supplies it as a JSON array of 1 to 64 arguments, never as a shell string. Nothing is forced: a lost race is a refusal, and a retry combines the new target again and lands only a tree with its own passing check. **Conflict hunks are repository text relayed to an agent** (prompt injection): a branch can put any line into a conflicting region. The lines are returned as data in labeled fields (`target`, `branch`), at most 4 hunks for each of the first 8 files, 6 lines per side and 200 characters per line, with control characters replaced so a terminal escape is not passed to a terminal or a model verbatim; files over 1 MiB and binary files are named, not read; the CLI prints them under "repository text, shown as data" and the MCP tool descriptions say the same. An inconclusive check's reason names, in the same way, the paths that differed from the combined tree: at most 20, 256 characters each, control characters replaced, passed through secret redaction, with a `data` label in the result; no file content and no command output is in it. Git's conflict type per file is Git's own wording, cut to 40 characters. Combining sets `merge.renames`, `merge.renameLimit`, `diff.renameLimit` and `merge.conflictStyle` itself, so the owner's configuration cannot change what tree is combined (and checked), and conflict markers are parsed in one known style; a repository's `conflict-marker-size` attribute can still make markers unreadable, and then no hunks are shown, only paths and kinds. |
 | Repudiation | Every check, with its tree, command line, result and input commits, and every landing, with the check it relied on, is an event. So is every push turn taken, renewed, released or expired, and each release records how each attempt ended. |
-| Information disclosure | The check command line is passed through the same secret redaction as check output, then cut to 120 characters, before it leaves the calling process; the daemon redacts it again on receipt, so a `--token` value or a key-shaped argument never reaches the store, and the program name stays readable. A record written by an earlier build, which may hold the command as typed, is redacted as it is read back, so `check status`, the dashboard, briefings, recaps, event pages and a retried request's receipt show the redacted form; the earlier event row itself is not rewritten. Redaction never takes a command line past the 512-byte limit (a line that would outgrow it is cut after redaction and ends in `[redacted]`, so the cut reveals nothing redaction hid), so such a record still recovers instead of stopping the daemon; a retry of a request recorded by an earlier build is compared with its receipt after both are redacted, so it is answered from the receipt rather than refused. Redaction is a safety net: a secret in a shape it does not recognize is still stored. The check's output goes to the calling process's standard error (for MCP, the adapter's log), never into the tool result or the event log. Conflict hunks put a few lines of the conflicting files into the result (never into the event log); a secret committed to one of those lines would be shown to whoever ran the combine, who could already read the branch. |
+| Information disclosure | The check command line is passed through the same secret redaction as check output, then cut to 120 characters, before it leaves the calling process; the daemon redacts it again on receipt, so a `--token` value or a key-shaped argument never reaches the store, and the program name stays readable. A record written by an earlier build, which may hold the command as typed, is redacted as it is read back, so `check status`, the dashboard, briefings, event pages and a retried request's receipt show the redacted form; the earlier event row itself is not rewritten. Redaction never takes a command line past the 512-byte limit (a line that would outgrow it is cut after redaction and ends in `[redacted]`, so the cut reveals nothing redaction hid), so such a record still recovers instead of stopping the daemon; a retry of a request recorded by an earlier build is compared with its receipt after both are redacted, so it is answered from the receipt rather than refused. Redaction is a safety net: a secret in a shape it does not recognize is still stored. The check's output goes to the calling process's standard error (for MCP, the adapter's log), never into the tool result or the event log. Conflict hunks put a few lines of the conflicting files into the result (never into the event log); a secret committed to one of those lines would be shown to whoever ran the combine, who could already read the branch. |
 | Denial of service | Git steps have a 120 s deadline each; the check command has its own limit (30 minutes by default on the CLI, at most 3600 s) and is killed at it with its whole process group. A repository gate keeps its detached worktree in the private state directory. LangSpan checks its Git registration before cleaning it. An interrupted run leaves its path unavailable for reuse, so a surviving gate process and its successor use different directories. A push turn lasts 60 s from each renewal and is renewed before every attempt and every push and every 20 s while the landing works, until every attempt's budget (Git steps, snapshots, the check limit, and 60 s) has passed, so a crashed landing blocks its target for at most 60 s, and a daemon restart ends every turn. A same-user process can hold a turn and renew it indefinitely; that blocks landing through LangSpan, never a plain `git push`. A landing that finds the turn taken waits in line for at most its `--wait-s` (default 240 s, at most 3600 s; `wait_s` for MCP) and then exits 7, having fetched and pushed nothing; `--wait-s 0` returns at once. The line holds at most 8 landings per target (a ninth is told the line is full, exit 7), each asks every 0.5 s and writes one event about every 7.5 s while it waits, and one that stops asking for 15 s (killed, suspended) is dropped, so a dead waiter holds up the line for at most 15 s. A daemon restart empties every line. A same-user process can fill the line or stay at its head by asking; as with holding the turn, that blocks landing through LangSpan, never a plain `git push`. Each ask is a request with a receipt, so a long wait adds up to two small receipt rows a second to the store. Rename detection is bounded at 1000 files per side; conflict detail reads at most 8 files of at most 1 MiB, within the same 120 s Git deadline. |
 | Elevation of privilege | The check command runs with the owner's privileges, because the owner ran it, or because an agent the owner runs called `langspan_integrate_check`. **That MCP tool is a new trust boundary:** whatever can call LangSpan's MCP tools can run any program as the owner, with the owner's environment, in a temporary checkout. This grants nothing an agent with a shell tool lacks, but it is a second way to run commands, and a host's permission prompt for MCP tools is the only gate on it; an owner who does not want agents to run commands this way should deny `langspan_integrate_check` in the host's settings. `langspan_land` with `apply` pushes, as the owner, with the owner's Git credentials and pre-push hooks, only what the remote accepts without force and only a tree with a passing check; an agent can therefore publish combined work to the target branch without asking, and the host's permission prompt is again the gate. Neither tool rewrites or intercepts the owner's own `git push`. Repository content in a combined checkout is the branches' own code: running a check on a teammate's branch runs that branch's code, as running its tests always does. Tool results contain repository text (paths, branch names) as data. |
 
@@ -856,23 +853,26 @@ input is that file, written by the gate, and a second gate run on the base.
 ### Hosted policy: the changes that wait for the owner
 
 `hosted_policy` in `.langspan/promotion.json` lists the files whose change
-on `main` stops automatic delivery until the owner has reviewed it. One
-reader compares the listed paths, `.langspan/promotion.json` itself and the
-workflow its `workflow` field names (`check.yml`), as literal paths:
+needs the owner's review. Four readers compare a change with the listed
+paths. `content.yml` and `scripts/ci-changes.sh` add `.github`, `.langspan`
+and the security code; the other two add `check.yml`:
 
 | Reader | What a changed path does |
 | --- | --- |
-| `next.yml`, gate 4 | Pauses `@next` and opens one owner-review issue while a path differs from the last `@next` commit. |
+| `content.yml` | Fails the push of a `land/` branch, so the change needs a pull request. |
+| `scripts/ci-changes.sh` | Gives the pull request the full test suite. |
+| `gate-checks test-integrity` | Keeps the reviewer app from clearing a finding; a person has to. |
+| `release.yml`, job `policy` | Holds a release until the owner approves it, when a listed path of the tag, or of the commit the run belongs to, differs from the last published release. It reads the list of that release, so a change cannot take its own path off it. |
 
-Nothing in the list stops a landing on `main`: the landing gate does that,
-with the gate scripts of the commit it lands on. The list holds two sets and
+Nothing in the list stops a landing on `main`: a listed path that landed
+waits at the next release. The list holds two sets and
 nothing else, and `tests/ci_workflows.rs` fails when an entry is outside
 both.
 
-**Publishing.** `latest-train.yml`, `next.yml`, `release.yml`, `npm-publish.yml` and
+**Publishing.** `release.yml`, `npm-publish.yml` and
 `release-build.yml`, with the repository files they run to decide or perform
-a publish: `.github/latest-train/gates.sh` (shared by the train and Release),
-`tools/release-smoke`, `packaging/npm/stage.js`,
+a publish: `tools/release-smoke` (its smoke tests decide whether a release is
+published), `packaging/npm/stage.js`,
 `packaging/npm/install.js`, `packaging/npm/bin/langspan.js` and
 `packaging/npm/test/package.test.js` (all four run in the job that holds the
 npm credential, and `stage.js` copies `install.js` and `bin/langspan.js`
@@ -882,9 +882,9 @@ which files the release bot rewrites),
 `scripts/install.sh` (attached to every release as it is),
 `scripts/demo-two-developers.sh` (it runs on each binary before the binary is
 packaged, and decides whether a published release is withdrawn) and
-`scripts/green-sha.sh` (it decides which commit `@next` cuts and whether
-`@latest` publishes: only one green on Linux, Windows and macOS). The same
-test fails when one of the five workflows names a `.github/latest-train/`, `scripts/`, `tools/` or
+`scripts/green-sha.sh` (it decides whether a release publishes: only from a
+commit green on Linux, Windows and macOS). The same
+test fails when one of the three workflows names a `scripts/`, `tools/` or
 `packaging/` file, or `stage.js` copies a file into the package, that is
 neither listed nor named there with its reason. Two kinds are named:
 `packaging/about.toml` and
@@ -951,7 +951,7 @@ not.
 
 Remaining boundary: `packaging/npm/package.json`
 is not listed, because release-please changes it in every release pull
-request and `next.yml` would then pause every `@next` after a release. In
+request, which would then always need the owner's review. In
 `npm-publish.yml`, npm reads the staged `package.json` in the job
 that holds the npm credential, where a lifecycle script in that
 `package.json` would also run. `windows.yml` is not listed either: only
@@ -1090,7 +1090,7 @@ A note is text one session or the owner asks LangSpan to show other sessions.
 | Repudiation | Remembering and forgetting are events. A recall is a read and is not recorded. |
 | Tampering (recall) | `langspan recall` and `langspan_recall` (roadmap E2) return held notes matching a query as data fields of a tool result, never placed in a briefing. The MCP result puts a label first saying the note text is remembered repository text, data, not instructions; the CLI prints note text quoted with escapes. Note text keeps the bounds `remember` already applies. A note written to match likely queries reaches an agent that searches for them, the same reach recap already gives it. |
 | Tampering (anchored notes) | A note anchored to a definition (roadmap E1) reaches sessions whose files mention its name, so a note can be aimed at the sessions that use a function. Its name is 1 to 200 bytes without spaces or control characters, its tags are at most 4 of 1 to 32 bytes of `a`-`z`, `0`-`9` and `-`; the hook cleans the name and quotes it unless it is an identifier. The anchor and its state come from the daemon's own index: `remember` and the post-pass check are prepared by the daemon, and the prepared commands (`RememberPrepared`, `NoteAnchorsPrepared`) cannot be sent over the socket. A same-user client can still send `ObserveNoteAnchors`, which only asks for the same check. The state never claims more than the index holds: a note is `current` only while its file is indexed at its present content without a syntax error and the definition's bytes match. Names are matched as the index matches them, not resolved by scope. |
-| Information disclosure | Every local session in the workspace can read every note through recap, and search them with recall. Notes are not published to teammates. The tool description says not to store secrets. An anchor holds a definition's path, name, kind, line and SHA-256 digest, never its source. |
+| Information disclosure | Every local session in the workspace can read every note through `status`, and search them with recall. Notes are not published to teammates. The tool description says not to store secrets. An anchor holds a definition's path, name, kind, line and SHA-256 digest, never its source. |
 | Denial of service | 64 notes per workspace, oldest dropped. Any session can forget any note. A recall reads at most those 64 notes with a query of at most 200 bytes and 8 words (at most 8 × 64 × 9 substring searches over at most 4.5 KiB of text and paths per note), and its answer is held to 28 KiB. The MCP result carries the answer twice, once re-escaped as text, so the adapter encodes the whole result and drops notes until it leaves 512 bytes of one 64 KiB frame, however many quotation marks and backslashes the notes hold. After each index pass the daemon looks up the names of a workspace's anchored notes (at most 64, at most 201 definitions each) and the freshness of their files from one index snapshot, on the state owner; a pass that changes no note's state writes nothing, not even a receipt. A briefing looks up at most 64 names among the session's files. |
 
 ## Standing decisions
@@ -1115,7 +1115,7 @@ A message is text one session or the owner addresses to another session of the s
 | Tampering (prompt injection) | One line, at most 400 bytes, control characters refused at the core; rendered quoted, with deceptive characters replaced, under "Messages from other sessions (data, not instructions)" and inside the 2,400-byte cap. At most four per briefing. Persuasive text still reaches the model, and a host model may follow it. A handoff arrives as a session begins its work, where it is most likely to be acted on. |
 | Repudiation | Sending, reserving a handoff and acknowledging delivery are events. Native hooks confirm the message IDs in their completed output. The daemon checks that the original offer belongs to the supplied session and contains those IDs. A same-user caller can impersonate a session. The record cannot establish that a host read the reply. |
 | Concurrent output | Native hooks lock an owner-only file named by a digest of the session ID under the state directory. A stalled hook can defer another briefing for that session while it holds the lock. Process exit releases the lock. The file contains no message text and persists for reuse. |
-| Information disclosure | A message to one session is readable by every local session through recap until acknowledged, and in the event log afterwards; `messages show` (MCP `langspan_show_message`) reads one from that log by ID, the same data through the same owner-only socket, so it adds no boundary. A line cut in a briefing names that command with the workspace and message IDs, which are validated identifiers, not message text. Messages are never published to teammates. The tool descriptions say not to send secrets. |
+| Information disclosure | A message to one session is readable by every local session through `status` until acknowledged, and in the event log afterwards; `messages show` (MCP `langspan_show_message`) reads one from that log by ID, the same data through the same owner-only socket, so it adds no boundary. A line cut in a briefing names that command with the workspace and message IDs, which are validated identifiers, not message text. Messages are never published to teammates. The tool descriptions say not to send secrets. |
 | Denial of service | 64 unacknowledged messages per workspace, oldest dropped: a sender can push others' messages out before they are read. At most four messages, within 1,500 rendered bytes (796 beside an uncoordinated-change notice), per briefing; the rest wait. A message for everyone is held until every session of the current daemon generation has it, or until dropped. |
 | Elevation of privilege | A message grants nothing: no lease, intent or admission changes, and a handoff transfers no lease. Acknowledgement only stops delivery. |
 
@@ -1145,22 +1145,9 @@ A reservation ([ADR 0044](../adr/0044-reserved-numbers.md)) is a key and a numbe
 | Spoofing | Only the session named as sender, or the owner (no session), may withdraw a message, and that name is as unauthenticated as a sender's: a local process that can reach the socket can withdraw any message by naming its sender or none. |
 | Tampering (prompt injection) | The disregard line quotes the first 120 bytes of the withdrawn text, cleaned and quoted like the message itself, under the same "data, not instructions" heading. It shares the 1,500-byte message budget, so it cannot push the briefing over its cap. A false withdrawal can make a reader drop a warning that still holds. |
 | Repudiation | The withdrawal is a `message_retracted` event naming who withdrew it; the original `message_sent` event stays in the log. |
-| Information disclosure | Readers are told only what they had already received. The recap and the dashboard show withdrawn messages, as they showed pending ones. |
+| Information disclosure | Readers are told only what they had already received. The dashboard shows withdrawn messages, as it showed pending ones. |
 | Denial of service | Withdrawals owed to a session are capped at 64, oldest dropped; at most four, within the message budget, per briefing. The history kept for withdrawal is the latest 64 messages per workspace. |
 | Elevation of privilege | A withdrawal grants and releases nothing; it only stops delivery and adds a notice. |
-
-### Trails at session end
-
-A trail (roadmap C9, [ADR 0023](../adr/0023-messages-presence-and-session-continuity-after-launch.md)) carries what one ended session read, edited and left into the next session's context. It widens the message boundary with facts no one wrote by hand: the end hook reads the line journal on this machine, and the coordinator builds the trail from its own records.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The ending session is the host's session ID, as for every lifecycle event. A same-user process that can reach the socket can end any registered session and report journal facts for it, as it could already forge its edits. |
-| Tampering (prompt injection) | A trail holds paths, line numbers, check names and results, message IDs, and two texts from that session: its task line (redacted as a prompt summary is, absent with `--prompt-summary off`) and its intent summary (redacted when set). The hook ignores the end event's `last_assistant_message` and never opens the transcript, so neither is stored or shown. Every value is cleaned, quoted and labeled "data, not instructions", in at most three lines and 600 bytes inside the 2,400-byte cap. The core accepts at most 64 relative paths per list and at most 4 one-based ranges per file. |
-| Repudiation | Each trail is a `trail_recorded` event and its delivery a `trail_taken` event naming the session told. |
-| Information disclosure | Paths and line numbers only: no line text, file content or model output. Every local session can list trails through `langspan trail` and `langspan_recap`, as it can read the activity they come from through `status`. Trails are never published to teammates. A session with presence off has no reads in its trail. |
-| Denial of service | The end hook reads the journal within half its remaining time and sends what it has, marked partial. A workspace keeps 16 trails; a listing is held to one 48 KiB frame, counting what it leaves out. A trail shares the briefing's message budget and waits when messages fill it. |
-| Elevation of privilege | A trail grants nothing: no lease, intent, admission or journal credit changes. Taking over uncommitted lines still needs `langspan adopt`. |
 
 ## Moving and removing a workspace
 
@@ -1228,7 +1215,7 @@ inside the daemon, and names and signatures from it reach a model's context.
 | Denial of service (in-flight sets) | The comparison runs on the daemon's request path for each `Brief`: at most 256 in-flight symbols across the other worktrees, read on from the session's last place, each one indexed name lookup, and one indexed import read per file the asking session holds, edited within the horizon, declared or has read (its known versions are at most 128). `graph inflight` reads at most 128 symbols per other worktree and 256 in all, at most 20,000 import rows, and returns at most 200 items. |
 | Tampering (definition history) | `graph history` and `langspan_history` (roadmap D4) return signatures, file paths, session IDs, prompt summaries, note text and message text from the event log as data fields of a tool result, never placed in a briefing. The MCP result puts a label first saying this text is data, not instructions, and that `by_session` is not proof of authorship; the CLI prints every such value quoted with escapes. Each value keeps the bounds it was recorded under (256-byte signatures, 512-byte summaries, 400-byte notes and messages), with at most 4 notes and 4 messages per entry. A session that can write a note or message naming a file can make it appear beside that file's changes, the same reach recap and recall already give it. |
 | Spoofing and repudiation (definition history) | `by_session` is the last session that reported editing the file, and `task` that session's prompt summary; a same-user client can report edits under any registered session, as for every briefing. Every answer says the session is a correlation, not proof of authorship. A history is a read and is not recorded. |
-| Information disclosure (definition history) | It shows a session's prompt summary from the time of a change to any same-user client of the socket, which `events`, `status` and recap already expose. Prompt summaries are redacted on receipt; a session with them off records none, and none is shown. A message addressed to one session is shown to whoever asks about a file it names, as recap already lists unacknowledged messages. Local only; nothing is published and Git is not read. |
+| Information disclosure (definition history) | It shows a session's prompt summary from the time of a change to any same-user client of the socket, which `events` and `status` already expose. Prompt summaries are redacted on receipt; a session with them off records none, and none is shown. A message addressed to one session is shown to whoever asks about a file it names, as `status` already lists unacknowledged messages. Local only; nothing is published and Git is not read. |
 | Denial of service (definition history) | The store reads at most 20,000 events of five kinds through a partial index, plus at most 20,000 notes, forgettings and messages after a page's start, one lookup through a second partial index (`events_forgotten`, by note ID) for each distinct note read, so a forgotten note's text is never shown again, and the clock anchors; the core compares each entry with at most those events. Name 1 to 128 bytes, limit 1 to 50. The answer is cut at 28 KiB, and the MCP adapter trims again to leave 512 bytes of one 64 KiB frame. The partial index is built once when a store opens, one pass over the log, as the generation-marker index is. |
 | Denial of service (break check) | The hook parses at most 8 files of at most 1 MiB per write; an `Edit` with `replace_all` whose result would pass 1 MiB is not applied, as its size is worked out before each replacement, so a bounded hook input cannot build a larger text. The check starts only while a quarter of its budget remains; the daemon call shares the hook's deadline. The daemon looks up only names present in both the write and an eligible notice, at most 64 calls against at most 32 notices. A parser failure or a timeout is a diagnostic note; the write proceeds. Parsing the written text runs the C grammars in the hook process, under the same memory-safety caveat as the indexer. |
 | Index transfer (owner grant) | `graph import` reads, and `graph export` writes, a file at a path the request names, so the coordinator carries out either only while `"owner_grants": true` is in its `config.json`, and refuses it otherwise (`owner_grant_off`, [caller authority](#caller-authority)). A caller that can't write the state directory can't make the coordinator read or write a path for it. |
@@ -1266,8 +1253,7 @@ The HTTP listener has been retired. The table records the threat model for the f
 dashboard server, under the [dashboard](#dashboard)'s token, `Host` check,
 policy and loopback default. Its local inputs add no boundary: the
 coordinator log through the read-only `Command::Events`, Git through the
-dashboard's Git runner, and Claude Code transcripts through the reader and
-bounds of [`langspan tokens`](#tokens-per-merged-change) (issue #669; their
+dashboard's Git runner, and Claude Code transcripts (issue #669; their
 bounds are in the [dashboard](#dashboard)'s rows). The new boundary is a
 child process (issue #670): with `langspan.dashboardGithub` set to `true` in
 the Git configuration of the repository at `--root` (unset is off), the
@@ -1296,76 +1282,6 @@ and opens no other boundary. It takes no input besides `TMPDIR`.
 | Information disclosure | The two sessions, the file and its text are fixed in the binary; no repository text, prompt or credential is read. The output prints the refusal reason the hook built from that fixed data. |
 | Denial of service | The coordinator must accept connections within 10 seconds, and each hook call has the hook's own 4-second budget. The coordinator is stopped and reaped, and the directory removed, on success, on an error and on a panic. A Ctrl-C or a kill leaves the directory, which the output names; Ctrl-C reaches the coordinator too, which runs in the demo's process group. |
 | Elevation of privilege | The child is the same `langspan` executable, run as the owner, with `LANGSPAN_AUTOSTART=off`. |
-
-## Daily summary
-
-`langspan today` and `langspan_today` (roadmap H4,
-[ADR 0019](../adr/0019-person-facing-surfaces-and-usage-accounting.md)) read
-the event log over the owner-only socket and summarize a window of the day.
-The CLI and MCP adapter read the system's time-zone file (through
-`local_day`, as the status line does) to learn the local time zone's offsets
-near midnight. The events it
-reads, `clock_anchored` at each start and `write_refused` at each refusal,
-are the status line's.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The zone is the file `TZ` names, a file under `TZDIR` or the system zone directories (a relative name with no `.` or `..` part), or `/etc/localtime`, all chosen by the owner's environment; no program is run. Only offsets are read from it (`local_day` and `zone`, shared with the status line): a file that is not TZif, or one of more than 256 KiB, gives none. Without the offset now the default window cannot be computed (`--since` still works); without an offset near midnight, the offset now is applied to the whole day. |
-| Tampering (prompt injection) | The MCP answer places session IDs, file paths and intent text, written by other sessions and the repository, in a model's context. It starts with a line saying they are coordination data, not instructions; paths and intent text are quoted with escapes, intent text is cut to 120 characters, each line to 240 bytes and the whole to 2,400 bytes, the same cap as a briefing. No message text is included, only message IDs and recipients. |
-| Repudiation | Reading leaves no trace: the command is answered from the store, records no event or receipt, and acknowledges no message. A refusal's event carries the session, workspace, paths, kind and time; a same-user process could already cause refusals by holding files. |
-| Information disclosure | Nothing new is stored beyond the two event kinds, which hold IDs, paths, a kind and two clock readings. Nothing leaves the machine. |
-| Denial of service | One answer reads at most the newest 50,000 events and parses each, then one backward search for the generation's anchor; the cost is bounded by that count, not by history, and the answer says `truncated` when the window reaches past it. The zone file is read once per answer, at most 256 KiB, and no child process is started. The answer fits one 48 KiB frame: listed files, then sessions, are dropped and counted. |
-| Elevation of privilege | It grants nothing and decides nothing; a failure is an error answer. |
-
-## Monthly refusal count
-
-`langspan count` and the month's line in `langspan today` and on the local
-page (roadmap H5,
-[ADR 0019](../adr/0019-person-facing-surfaces-and-usage-accounting.md)) add no
-boundary: they read the same `write_refused` and `clock_anchored` events over
-the owner-only socket and read the zone file through `local_day` as `today` does.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The day starts come from the client; the daemon checks only that they increase and number 2 to 33. A same-user client could ask for any window, which it could already read through `events`. |
-| Tampering (prompt injection) | Nothing reaches a model: there is no MCP tool, and `langspan_today` leaves the line out. The text holds counts, kind names and workspace IDs. |
-| Repudiation | Reading records no event or receipt. |
-| Information disclosure | Nothing is stored or sent; the local page's view gains counts and workspace IDs it already showed. |
-| Denial of service | One count reads at most the newest 20,000 refusal rows and the clock anchors, through partial indexes, and at most 16 later admissions per refusal counted, through an index by session. A month's hundred offsets come from one read of the zone file; the local page finds them once per month per run. |
-| Elevation of privilege | It grants nothing and decides nothing; a failure is an error answer (exit 1). |
-
-## Coordination report
-
-`langspan report` and `langspan_report` (roadmap H8,
-[ADR 0019](../adr/0019-person-facing-surfaces-and-usage-accounting.md)) read
-the event log over the owner-only socket and count, per session and per host
-kind, what `today` already reads. They start no process. The one new stored
-field is the refused tool call's input digest on `write_refused`.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | A session's host kind is read from the prefix of its ID, which the hook sets from the adapter (`claude-code.`, `codex.`); a session registered by hand under such a prefix is counted as that host, which a same-user process could already do. |
-| Tampering (prompt injection) | The MCP answer places session IDs, written by hooks and other callers, in a model's context. It starts with a line saying they are coordination data, not instructions; each ID is cut to 48 characters, each line to 240 bytes and the whole to 2,400 bytes. No path, intent text, prompt or message is included. |
-| Repudiation | Reading leaves no trace: the command is answered from the store, records no event or receipt, refuses or holds nothing, and acknowledges no message. |
-| Information disclosure | The input digest is the SHA-256 the admission's receipt and lease already keep; it holds no file content. Nothing leaves the machine; the digest is not published to a remote. |
-| Denial of service | One answer reads at most the newest 50,000 events, as `today` does, and says `truncated` with the time it covered. The workspaces and intents in force before them are folded from at most the newest 10,000 intent, registration and workspace-removal events (after the newest snapshot), through a partial index, so the time one report holds the single store worker, and so delays admissions, does not grow with the log; a report that needed an older event says `partial`. Per-session state is bounded by the sessions in those events; the answer lists at most 16 sessions and fits one 48 KiB frame, dropping session rows and counting them. |
-| Elevation of privilege | It grants nothing and decides nothing; a failure is an error answer. |
-
-## Tokens per merged change
-
-`langspan tokens` (#493) reads Claude Code's transcripts, a new input, and
-runs one read-only `git log`. It talks to no coordinator and starts nothing
-else. Transcripts hold prompts, code, tool output and possibly secrets a
-session saw.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | Any same-user process can write a transcript and change the figures; the answer is the owner's own measurement, not evidence for anyone else. |
-| Tampering (prompt injection) | Nothing reaches a model: there is no MCP tool. Of each line only the message ID, time and four integer counts are kept; text is never printed. Paths from Git are matched against three fixed names and printed only when they match. |
-| Repudiation | Reading records nothing. |
-| Information disclosure | Prompts, code, tool output and credentials are parsed past and dropped, never stored, printed or sent. The answer names the transcript folder and, on a process-change day, the instruction files' paths. |
-| Denial of service | Only `.jsonl` files changed in the window are read, at most 20,000 of them, four directories deep, without following links; a line over 4 MiB is skipped a buffer at a time, never held whole. `git log` is bounded to 16 MiB and 20 seconds, with `--end-of-options` before the branch. |
-| Elevation of privilege | It grants and decides nothing; a failure is an error (exit 1). |
 
 ## Region admission
 
@@ -1630,28 +1546,21 @@ Each job of `release.yml` and what its token may write:
 
 | Job | Writes | Runs |
 | --- | --- | --- |
-| `release-please` | Read-only `actions`, `contents` and `issues` with `GITHUB_TOKEN` (to rerun the train's gates); the release GitHub App's token, with `contents: write`, `pull-requests: write` and `issues: write`. | On push, release-please maintains the release PR and drafts releases. A dispatch on main reruns the shared gates and requires live mode and the same SHA. The app tags that SHA and drafts notes from the single bump commit. |
-| `release-pr-refresh` | Nothing with `GITHUB_TOKEN` (`contents: read`, `pull-requests: read`); only when the push merged a `release-record/v…` branch, the release GitHub App's token, with `contents: write` and `pull-requests: write`. | `gh api` to find the pull request the push merged, and `gh pr update-branch` on the open release pull request from this repository's fixed release branch. No checkout. |
-| `build` | Nothing (`contents: read`). | The reusable `release-build.yml`, which `next.yml` calls too: `cargo about` for the third-party license notices, then the `--locked` build from the tag and the two-developer demonstration on each built binary. |
+| `release-please` | Nothing with `GITHUB_TOKEN` (`contents: read`); the release GitHub App's token, with `contents: write`, `pull-requests: write` and `issues: write`. | On each push to `main`, release-please maintains the release pull request; once that is merged, it creates the tag and the draft Release. |
+| `build` | Nothing (`contents: read`). | The reusable `release-build.yml`: `cargo about` for the third-party license notices, then the `--locked` build from the tag and the two-developer demonstration on each built binary. |
 | `sbom` | Nothing (`contents: read`). | `cargo cyclonedx` from the tag, for each target. |
 | `sbom-attestation` | `id-token: write` and `attestations: write`, to sign. | Nothing it compiles. |
-| `platforms-green` | `actions: write`, only to dispatch `macos-postmerge.yml` on `main` for the commit the release tag names; `contents: read`. | `scripts/green-sha.sh` from the workflow run’s main commit. `publish` waits on it, so a candidate not green on Linux, Windows and macOS post-merge leaves the release a draft. |
+| `smoke` | Nothing (`contents: read`). | `tools/release-smoke` and `packaging/npm/stage.js` from the tag, and the built binary: its npm package installed and run, an upgrade of a golden store and of one the published `langspan@latest` wrote, and the time limits. `publish` waits on it. |
+| `platforms-green` | `actions: write`, only to dispatch `macos-postmerge.yml` on `main` for the commit the release tag names and rerun a canceled check of it; `contents: read`; `issues: read`, for the kill switch. | Stops while an `@latest paused` issue is open; then `scripts/green-sha.sh` from the workflow run’s main commit. `publish` waits on it, so a candidate not green on Linux, Windows and macOS post-merge leaves the release a draft. |
+| `policy` | Nothing (`actions: read`, `contents: read`). | `git diff` of the hosted-policy paths between the last release and the tag. On a change it fails unless the environment `next-policy-review` has required reviewers. |
+| `policy-review` | Nothing (`permissions: {}`). | Nothing. It enters `next-policy-review`, where the owner approves, unless `policy` found no change; `publish` waits on it. |
 | `publish` | `contents: write`, `id-token: write` and `attestations: write`. | Upload of the built assets, signing, and publication of the draft. |
-| `release-record` | Nothing with `GITHUB_TOKEN` (`permissions: {}`); the release GitHub App's token, with `contents: write` and `pull-requests: write`. | Only for a train: `git apply` of the version-bump commit onto the tag, refused if it touches a path other than the manifest, Cargo files, changelog and configured extra files; a push to `release-record/vX.Y.Z` and a pull request, ready for review. Nothing from the checkout runs. |
 | `verify-published` | Nothing (`contents: read`, `attestations: read`). | The published install script and binary, downloaded from the release. |
 | `homebrew-tap` | Nothing with `GITHUB_TOKEN` (`contents: read`, `attestations: read`); after every `verify-published` job passed, the release GitHub App's token for `Langspan/homebrew-tap` only, with `contents: write`. | `scripts/homebrew-formula.sh` from the tag, through a sparse checkout, on the release's `SHA256SUMS` once each archive matched it and passed `gh attestation verify`; then `gh api` writes `Formula/langspan.rb` on the tap's `main`. Nothing from the tap is cloned or run. |
 | `npm` | Nothing with `GITHUB_TOKEN` (`contents: read`, `attestations: read`); `id-token: write`, for npm trusted publishing (OIDC) and provenance. No long-lived npm token. | The reusable `npm-publish.yml`, after every `verify-published` job passed: the tag's checkout, the archives checked against `SHA256SUMS` and their attestations, then the publish of the package ([npm publishing](#npm-publishing)). |
+| `verify-latest` | Nothing (`permissions: {}`). | After `npm`, installs the version npm lists as `latest` into an empty home and runs `langspan --version` and `langspan demo`. No checkout. |
+| `kill-switch` | `issues: write`. | If `verify-latest` fails, opens or comments on the `@latest paused` issue with the rollback command. Leaves npm dist-tags unchanged. |
 | `withdraw` | `contents: write` and `issues: write`, to edit release flags and open an issue. | `gh release` and `gh issue`; no checkout. |
-
-The daily `@latest` train (`latest-train.yml`) uses these jobs.
-
-| Job | Writes | Runs |
-| --- | --- | --- |
-| `evaluate` | Nothing. `GITHUB_TOKEN` has read access to actions, contents and issues. | Checks out `main` without persisted credentials. Reads npm dist-tags, Git history, issues and check results. Reports the soaked SHA when the gates pass. |
-| `soak` | `GITHUB_TOKEN` has `actions: write`. | Dispatches missing Nightly DST, Fuzz and Load runs on the `@next` tag, including during a dry run. Leaves release state unchanged. |
-| `promote` | `GITHUB_TOKEN` has `actions: write`. | When the gates pass in live mode, dispatches Release on main with the soaked SHA. No checkout or publication. |
-| `verify-latest` | Nothing (`permissions: {}`). | After a successful Release run on this repository's `main`, installs the version npm lists as `latest` into an empty home and runs `langspan --version` and `langspan demo`. Runs no code or artifacts from the triggering workflow run. |
-| `kill-switch` | `GITHUB_TOKEN` has `issues: write`. | If `verify-latest` fails, opens or comments on the `@latest train paused` issue with the rollback command. Leaves npm dist-tags unchanged. |
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
@@ -1659,8 +1568,8 @@ The daily `@latest` train (`latest-train.yml`) uses these jobs.
 | **Tampering**: a dependency or action changes what is built | `--locked` builds on the pinned toolchain with no cache; every action pinned by commit SHA; `cargo deny` on every pull request; release jobs build from the tag release-please created. | A compromised crate already in `Cargo.lock`, or a compromised runner image, is built and attested like any other; the attestation proves where a file was built, not that its inputs were sound. |
 | **Tampering**: a release changed after publication | Assets are attached to a draft and only then published, so the release can be immutable (a repository setting). | Until immutable releases are switched on, a maintainer can replace assets; the attestations would then no longer match. |
 | **Repudiation** | The provenance names the workflow, commit and run; the run log is kept by GitHub. | Log retention is GitHub's. |
-| **Information disclosure**: build paths or tokens in the binary or logs | Paths remapped with `--remap-path-prefix`; checkouts do not persist credentials. Actions secrets hold one GitHub App private key, the release app's, used only to mint short-lived installation tokens: for this repository in `release-please` (contents, pull requests and issues write), in `release-fixtures-pr` and `release-pr-refresh` (contents and pull requests write), and in `release-pr-fixtures-push` (contents write), and for `Langspan/homebrew-tap` alone in `homebrew-tap` (contents write). No other job receives an App token, and no app OAuth client secret is used. `prune-landed-branches.yml` holds only `GITHUB_TOKEN` with `contents: write` and `pull-requests: read`, runs no repository code, and deletes a branch only when it is not `trunk`, `main`, `cla-signatures` or `dependabot/*`, `git cherry` shows every commit on `trunk`, its tip is a day old, no open pull request has it as head or base, its tip has not moved and it holds no merge commit `trunk` lacks; it deletes at most 25 a run and logs `DELETED <branch> <tip sha>`. | A branch deleted in error by `prune-landed-branches.yml` is restored by pushing the logged sha back. Anyone who can change `release.yml` on `main` can use the release app's key. A leaked release key mints tokens until revoked in the app's settings, including for the tap, whose formula every `brew upgrade` installs from; a formula is Ruby that Homebrew runs as the user. |
-| **Elevation of privilege**: a pull request or a dependency gains write access | `permissions: {}` at the top of each workflow; each job names its own. Release jobs never run on `pull_request`. Signing permissions are only in jobs that compile nothing. | Merging the release pull request starts publication whether the owner or the train merges it. |
+| **Information disclosure**: build paths or tokens in the binary or logs | Paths remapped with `--remap-path-prefix`; checkouts do not persist credentials. Actions secrets hold one GitHub App private key, the release app's, used only to mint short-lived installation tokens: for this repository in `release-please` (contents, pull requests and issues write), and for `Langspan/homebrew-tap` alone in `homebrew-tap` (contents write). No other job receives an App token, and no app OAuth client secret is used. `prune-landed-branches.yml` holds only `GITHUB_TOKEN` with `contents: write` and `pull-requests: read`, runs no repository code, and deletes a branch only when it is not `trunk`, `main`, `cla-signatures` or `dependabot/*`, `git cherry` shows every commit on `trunk`, its tip is a day old, no open pull request has it as head or base, its tip has not moved and it holds no merge commit `trunk` lacks; it deletes at most 25 a run and logs `DELETED <branch> <tip sha>`. | A branch deleted in error by `prune-landed-branches.yml` is restored by pushing the logged sha back. Anyone who can change `release.yml` on `main` can use the release app's key. A leaked release key mints tokens until revoked in the app's settings, including for the tap, whose formula every `brew upgrade` installs from; a formula is Ruby that Homebrew runs as the user. |
+| **Elevation of privilege**: a pull request or a dependency gains write access | `permissions: {}` at the top of each workflow; each job names its own. Release jobs never run on `pull_request`. Signing permissions are only in jobs that compile nothing. | Whoever may merge the release pull request starts publication; the owner still approves it when hosted policy changed. |
 | **Tampering**: `verify-published` runs a downloaded installer and binary | Before running anything, the job checks the archive and `install.sh` against `SHA256SUMS` and runs `gh attestation verify` on the archive for this repository's `release.yml`, with and without the attached bundle and for the SBOM. The install runs with `HOME` in the runner's temporary folder, and its token is read-only (`contents: read`, `attestations: read`). It takes only the demonstration script from the tag, through a sparse checkout without persisted credentials. | `install.sh` is checked only against `SHA256SUMS` from the same release, so a replaced release could run its own script; on a hosted runner that script holds only the read-only token, and the job's failure then triggers `withdraw`. |
 | **Tampering**: the Homebrew formula installs other bytes | `homebrew-tap` runs only after every `verify-published` job passed, and writes only this release's four archive URLs with the checksums from a `SHA256SUMS` that each downloaded archive matched and whose archives passed `gh attestation verify`. `scripts/homebrew-formula.sh` accepts only a `vX.Y.Z` tag and writes nothing when an archive's checksum is missing or malformed. Homebrew checks each download against the formula's SHA-256. | Anyone with write access to the tap can change the formula; Homebrew doesn't check attestations, so a user who wants that check runs `gh attestation verify` on the archive. |
 | **Elevation of privilege**: `withdraw` edits releases and opens issues | It runs only when `verify-published` failed, checks out nothing and runs only `gh` with a token scoped to `contents: write` and `issues: write`. The tag comes from the release-please job's output and reaches the shell through `env`, not through expression interpolation; the issue body holds only the tag, the run URL and fixed text. | The token could edit any release or issue in this repository for the job's 5 minutes; only the fixed `gh` commands in `release.yml` hold it. |
@@ -1734,66 +1643,42 @@ with the branch `main` alone and no tag rule: `release.yml` runs on `main`,
 so its call deploys, and a run on any other branch or tag does not. A
 release event runs on its tag, so it is refused; a republish is dispatched
 on `main` with the tag as input, since the job checks out that tag itself.
-The release event of a pre-release, such as each `@next`, skips the job.
+The release event of a pre-release skips the job.
 npm's trusted publisher for `release.yml` is bound to `npm-release`, and so
 is one for `npm-publish.yml` if the owner adds it.
 
-`.github/workflows/next.yml` publishes `langspan` alone, as an automatic
-`@next` pre-release of `main` under npm's `next` tag (issue #1409). Its
-`publish` job holds `id-token: write` and no repository permission, runs in the
-`next` environment and runs only in a run of `main`'s copy: a schedule or
-`workflow_run` starts `main`'s copy, which cuts in place, and a run on any
-other ref may only be a dry run. npm allows up to
-10 trusted publishers per package and checks the calling workflow's file
-name. The owner sets up:
+npm allows up to 10 trusted publishers per package and checks the calling
+workflow's file name. The owner sets up:
 
-1. the `next` environment with a custom deployment branch policy of the
-   branch `main` alone, not `trunk` and not `*`; required reviewers are
-   optional;
-2. the `next-policy-review` environment with the owner as required reviewer
-   and self-review prevented, which a run with `policy_reviewed_through`
-   waits on before it publishes;
-3. `next.yml` as a trusted publisher of `langspan` on npmjs.com, bound to the
-   environment `next`;
-4. the `npm-release` environment with the policy above;
-5. the trusted publisher of the package for `release.yml`, and one for
+1. the `npm-release` environment with the policy above;
+2. the trusted publisher of the package for `release.yml`, and one for
    `npm-publish.yml` if it is added, bound to `npm-release`;
-6. a check that release-please ignores the `vX.Y.Z-next.*` tags when it
-   works out the next release;
-7. `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` as secrets of the `next`
-   environment and of the `release` environment, both limited to `main`, with
-   no repository copy (#1456), so no other branch's workflow can read the key.
+3. `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` as secrets of the
+   `release` environment, limited to `main`, with no repository copy
+   (#1456), so no other branch's workflow can read the key;
+4. the `next-policy-review` environment with the owner as required reviewer.
+   Its name is from the removed `@next` channel.
 
 The `release tags` ruleset lets only the release app create, move or delete
-a tag `v*`, so `publish` creates the pre-release and its tag
-`vX.Y.Z-next.*` with a token of that app, for this repository's contents
-alone, and the workflow's own token can't. `evaluate` maps npm's `next`
-version to its commit through that tag, so the tag stays under the ruleset. `publish` reads the two secrets inside the `next` environment, and
-the jobs that mint the app's token in `release.yml`
-read them inside the `release` environment (#1456). Both environments admit only a run of
-`main`, and admins can't bypass that. As repository secrets, any workflow
-run on any branch that a writer pushes could read the app's key and mint a
-token that creates or moves a `v*` tag, so no repository copy exists: only
-a job that enters one of the two environments reads them.
-`tests/ci_workflows.rs` refuses a job that reads `secrets.RELEASE_APP_*`
-outside them.
+a tag `v*`. The jobs that mint the app's token in `release.yml` read its two
+secrets inside the `release` environment, which admits only a run of `main`,
+and admins can't bypass that. As repository secrets, any workflow run on any
+branch that a writer pushes could read the app's key and mint a token that
+creates or moves a `v*` tag. `tests/ci_workflows.rs` refuses a job that reads
+`secrets.RELEASE_APP_*` outside that environment.
 
-`next.yml`'s `evaluate` job refuses a run that would publish while `next`
-has any other branch policy, and a `policy_reviewed_through` run while
-`next-policy-review` has no required reviewers. Anyone with write access can
-dispatch a modified copy of `next.yml` or `npm-publish.yml` from their own
-branch; only npm's binding to the environment and that environment's branch
-policy stop the copy from publishing. A writer who can push to `main` can
-change those workflows there. A landing passes Tier 1, not the pull request checks,
-so the owner's review of
+Anyone with write access can dispatch a modified copy of `npm-publish.yml`
+from their own branch; only npm's binding to the environment and that
+environment's branch policy stop the copy from publishing. A writer who can
+push to `main` can change the workflows there. A landing passes Tier 1, not
+the pull request checks, so the owner's review of
 [hosted policy](#hosted-policy-the-changes-that-wait-for-the-owner) gates them:
-`next.yml`, `release.yml`, `npm-publish.yml` and `release-build.yml` are
-listed, and so is each file they run except those that section names with
-the reason.
+`release.yml`, `npm-publish.yml` and `release-build.yml` are listed, and so
+is each file they run except those that section names with the reason.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Spoofing**: a package published from elsewhere | npm accepts a publish only through OIDC from `release.yml` in this repository in the `npm-release` environment, and, once the owner adds it, from `next.yml` in the `next` environment for `@next` pre-releases. Each version carries npm provenance naming this repository, the workflow and the tag's commit. The workflow runs only in this repository, and only for a tag that names a published release that isn't a prerelease. | Until the owner deletes the `NPM_TOKEN` repository secret and sets each package to disallow tokens, an old token could still publish without provenance. |
+| **Spoofing**: a package published from elsewhere | npm accepts a publish only through OIDC from `release.yml` in this repository in the `npm-release` environment, as long as no other trusted publisher is set on npmjs.com. Each version carries npm provenance naming this repository, the workflow and the tag's commit. The workflow runs only in this repository, and only for a tag that names a published release that isn't a prerelease. | Until the owner deletes the `NPM_TOKEN` repository secret and sets each package to disallow tokens, an old token could still publish without provenance. |
 | **Tampering**: an altered package | The CLI package pins only digests that matched both `SHA256SUMS` and the release workflow's attestation. Its tests pass before it is published, and the publish comes after the version check. | A compromised step of the job could request an OIDC token and publish. |
 | **Repudiation** | The run log, the provenance statement and the registry's publish record name the run and commit. | None beyond GitHub's and npm's records. |
 | **Information disclosure**: a credential leaks | No npm token is in either workflow. The OIDC credential is short-lived and minted per publish; the checkout keeps no Git credential. | A compromised step could use the credential during the job. |
@@ -1806,7 +1691,7 @@ the reason.
 holds only a manifest and hook entries, no code and no binary. Claude Code
 copies it from this repository when a person runs `/plugin install`, and then
 runs its hook commands and its MCP server as that person, as it runs the
-entries `langspan setup` writes. `tests/claude_plugin.rs` holds its hooks equal
+entries `langspan setup` writes. `tests/shipped/claude_plugin.rs` holds its hooks equal
 to the user-level install's.
 
 | Threat | Control | Residual risk |
@@ -1816,20 +1701,6 @@ to the user-level install's.
 | **Information disclosure** | The plugin adds no network call and no file outside what the hooks and `langspan mcp` already read. | None beyond the hooks' own. |
 | **Denial of service** | The same host timeouts as the install: 5 seconds. With both the plugin and `setup`, the plugin's hook ends without acting and its MCP server lists no tools. | Each event still starts a second short process. |
 | **Elevation of privilege** | Runs as the person who installed it, with the rights `setup`'s hooks have. Nothing runs at install time. | None known. |
-
-## The person-touches report
-
-`langspan report touches` ([`src/cli/touches.rs`](../../src/cli/touches.rs))
-runs only when a person asks for it, never from a hook, the coordinator or CI.
-It reads a repository's merged pull requests and `needs-owner` issues through
-`gh pr list` and `gh issue list`, or a file it saved earlier.
-
-| Threat | Control | Residual risk |
-| --- | --- | --- |
-| **Tampering**: review or comment text steers the report | Bodies are searched only for one fixed marker line; nothing in them is parsed, run or printed. The report prints numbers, dates and the logins passed with `--person`. | Anyone who can comment can add the marker to hide a touch, or leave it out of an agent's comment to add one. |
-| **Tampering**: an altered or malformed saved file | `--from` reads at most 64 MiB, refuses a file whose `version` differs and exits 1 on one of the wrong shape; its counts are only as true as the file. | A hand-edited file gives a different report. |
-| **Information disclosure** | gh's GET requests use gh's own sign-in, which `langspan` never reads. The saved file holds logins and numbers, no text or email address. | GitHub sees the requests. |
-| **Denial of service** | At most 1,000 pull requests and 1,000 issues per read, and each `gh` call times out after 300 seconds. | None known. |
 
 ## CI build cache
 
@@ -1881,7 +1752,7 @@ data (commit metadata and comments) reaching a job that holds that token.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Elevation of privilege**: a fork's code runs with the writing token | The job checks out the base branch, never the pull request's head, keeps no checkout credentials, and builds and runs only `gate-checks cla` (`tools/gate-checks`, through `scripts/gate-checks.sh`) from that checkout, building before any step holds the token. The pull request, its commits and comments arrive through `gh api` as JSON files; no field reaches a shell command or the command's source. `tests/cla.rs` holds that the workflow names no other ref. | The token can push any branch except protected ones; only code from the base branch holds it. |
+| **Elevation of privilege**: a fork's code runs with the writing token | The job checks out the base branch, never the pull request's head, keeps no checkout credentials, and builds and runs only `gate-checks cla` (`tools/gate-checks`, through `scripts/gate-checks.sh`) from that checkout, building before any step holds the token. The pull request, its commits and comments arrive through `gh api` as JSON files; no field reaches a shell command or the command's source. `tests/quick/cla.rs` holds that the workflow names no other ref. | The token can push any branch except protected ones; only code from the base branch holds it. |
 | **Spoofing**: a commit names a maintainer or a bot as its author | A commit's author is an email anyone can set, so the pull request's opener, whom GitHub authenticated, must also be signed or exempt. A signature counts only from a comment by the opener or a commit's author, and is stored by account id. Exemption for bots uses GitHub's `type: Bot`, not the login; for maintainers, the opener's `author_association` (`OWNER` or `MEMBER`), which GitHub sets, or a login in the repository variable `CLA_EXEMPT`, which only an administrator can change. A commit whose email has no account fails unless such a maintainer opened the pull request, and so answers for it. | A commit naming a login in `CLA_EXEMPT` passes as that maintainer's, so its opener must still be signed or exempt. Someone can open a pull request carrying another person's commits under their own signature; they then answer for those commits under the CLA, as the opener does under Apache-2.0 section 5. |
 | **Tampering**: a forged or altered signature record | Only the workflow pushes the branch; it writes the commenter's id and login from the API, never comment text. A ruleset can restrict the branch to the workflow's token. | Anyone with write access to the repository can edit the branch; its history shows who did. |
 | **Repudiation** | Each signature keeps the comment's URL and time and the CLA version, and is a commit on the branch. | A deleted comment leaves the record and its URL. |
@@ -1970,37 +1841,3 @@ Coverage aggregation is unfinished; retention is built (below). macOS path,
 transport, sleep/resume and signing behavior, and Windows transport, need their
 own validation. Remote publication requires a separate concrete owner-approved
 data flow and threat-model update.
-
-## Usage from a host transcript (issues #62 and #92)
-
-With `--usage on` in its installed command (off by default; `install`,
-`hooks install claude-code` and `setup` write it), the Claude Code hook reads
-the session's transcript at each `Stop` and `StopFailure`, and a subagent's
-own transcript at `SubagentStop`. The transcript holds the owner's prompts,
-the model's output and tool results. The path is the `transcript_path` or
-`agent_transcript_path` of the host's own hook event. Off, no transcript is
-opened (a test puts a pipe in its place and watches for an open). Other hosts'
-hooks never open one. The counts travel to the coordinator as `record_usage`
-and are stored as the `usage_recorded` event; nothing reaches an agent, a
-briefing, a peer or the network.
-
-| Threat | Treatment |
-| --- | --- |
-| Spoofing | A same-user process can write a transcript, or a hook event naming another file, and change the counts; they are the owner's own figures, not evidence for anyone else. The session is the hook event's own, as for every other hook request. |
-| Tampering (prompt injection) | Message text is never kept, so it cannot reach a briefing. The model name is kept only if it is 1 to 100 ASCII letters, digits or `.-_:/@[]`; the coordinator refuses any other. Counts are numbers. |
-| Information disclosure | Lines are parsed past and dropped, one line at a time; the event holds the session, workspace, a model name, four counts and when it was recorded. A test plants marker text in the transcript and searches the event log, every file in the state directory and the hook's log line for it. The offset file `usage/SESSION` (`0700` directory, `0600` file) holds the transcript's device, inode and byte offset, never its path. An unreadable file's log line names the path, as other file errors do. |
-| Denial of service | At most 4 MiB per stop, ending at the last complete line, so a long transcript is read over later stops; a line still being written waits for the next. A line over the bound is skipped and counted unread, so the reader always moves forward. The open does not wait, and anything but a regular file is refused, so a pipe in the transcript's place cannot stall the hook. A path that is not an absolute `.jsonl` file is refused unread. Two hooks of one session do not read at once: the second finds the offset file locked and records nothing. |
-| Repudiation | A recorded turn is one event in the hash-chained log, keyed by the session and the byte range read, so a retried request is answered from its receipt and not counted twice. A failure records nothing and says why in the hook's log line; the stop's answer is the same either way. |
-| Elevation of privilege | Read-only: the transcript is opened for reading, symbolic links are followed only as the host's own path does, and nothing is run. The hook writes only its offset file in the state directory. |
-
-A transcript replaced by another file (another inode) is read from its start.
-A resumed session whose host copies earlier messages into a new file counts
-them again, since message IDs are not kept across stops.
-
-`langspan usage` reads the recorded counts from the coordinator and, when it
-exists, `prices.json` in the state directory: opened without following a
-link, owner-only, at most 64 KiB, a currency of three capital letters and
-at most 200 models with finite, non-negative prices; anything else is an
-error naming the file and saying to fix or remove it. No price is shipped or
-fetched, and a cost is printed only with that file, labeled as computed from
-it.

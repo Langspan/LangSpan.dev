@@ -97,7 +97,6 @@ proptest! {
         let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
         let (scan_result_tx, scan_results) = mpsc::sync_channel(1);
         let (transfer_sender, _transfers) = mpsc::sync_channel(1);
-        let (report_sender, _reports) = mpsc::sync_channel(1);
         let (check_sender, _checks) = mpsc::sync_channel(256);
         let (index_sender, _indexes) = mpsc::sync_channel(1);
         let (notice_sender, _notices) = mpsc::sync_channel(notify::QUEUE);
@@ -111,7 +110,6 @@ proptest! {
             graph_path: directory.join("graph.sqlite3"),
             directory: directory.clone(),
             transfer_sender,
-            report_sender,
             check_sender,
             scan_sender,
             scan_results,

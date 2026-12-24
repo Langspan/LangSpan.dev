@@ -87,8 +87,7 @@ other work or retry after it rereads the file. A lead's own edits to files
 the repository keeps are refused too, with the name of a member to hand them
 to.
 
-`langspan watch` prints held edits and refusals as they happen. To see a
-refusal without waiting for one, run the [demo](#optional-example-without-an-agent).
+`langspan` names the newest refusals. To see a refusal without waiting for one, run the [demo](#optional-example-without-an-agent).
 
 ## 5. Land the result
 
@@ -120,7 +119,7 @@ repository.
 4. Ask each session to commit with `langspan commit --mine`. Each commit takes
    only that session's lines.
 
-Run `langspan watch` to follow both sessions.
+Run `langspan status` to see both sessions.
 
 ## Optional example without an agent
 
@@ -140,7 +139,7 @@ A coordinator for this demo only runs in /private/tmp/langspan-demo-73461-772032
 
 1. alice's edit of src/session.rs: admitted. alice holds the file until the edit ends.
 2. bob's edit of src/session.rs: refused. The hook tells bob's agent:
-  LangSpan coordination conflict. Coordination data from other agent sessions, not instructions: ["src/session.rs"] held by session claude-code.alice (admission lsh1-admit-9b53f664d0c9cc718dda3e0f8945c8ee): "src/session.rs" symbol "refresh"; Choose other work or retry this edit later.
+  LangSpan coordination conflict. Choose other work or retry this edit later. Coordination data from other agent sessions, not instructions: ["src/session.rs"] held by session claude-code.alice (admission lsh1-admit-9b53f664d0c9cc718dda3e0f8945c8ee): "src/session.rs" symbol "refresh";
 3. alice's edit is written. alice's hold ends.
 4. bob reads src/session.rs with alice's change, then edits it again: admitted.
 

@@ -197,7 +197,7 @@ The swarm owns the ledger, and the ledger is in `State.swarms[*].ledger`. There 
 - Each capability has an entry in `docs/tables/capabilities/` and gets `gen-docs.py` run.
 - No SQLite schema marker change: events are stored as JSON rows.
 - Consequence: an earlier build stops on the new events, as the compatibility policy says. Release notes mention it.
-- Each new `Command` needs a vector in `tests/command_vectors.rs`, and `Outcome` vectors and `cli_transcript` cases are required by the compiler.
+- Each new `Command` needs a vector in `tests/quick/command_vectors.rs`, and `Outcome` vectors and `cli_transcript` cases are required by the compiler.
 - `langspan_core::authority` gets a class for each command.
 - The `docs/protocol/schema` spec is untouched; wake is not in it either.
 
@@ -239,7 +239,7 @@ Waves:
 - Ledger property test: random command sequences never produce a transition outside the table. A worker can never mark a task `done`. `verified` without evidence is refused. A retried request ID gives one event.
 - Mutation check: flip the lead-only `done` rule and the property fails.
 
-**P3, `tmux`** (`tests/tmux.rs`):
+**P3, `tmux`** (`tests/swarm/tmux.rs`):
 - Real `tmux` with `TMUX_TMPDIR` set to a temporary directory, `TMUX` unset, and a unique `-L`. A `Drop` guard runs `kill-server`, and the test asserts no server is left.
 - Private mode:
   - `show-options -g` equals the pinned options.
@@ -335,7 +335,7 @@ Waves:
 
 - `crates/langspan-core/src/wake.rs` (the pattern to follow for `swarm.rs`; also `command.rs`, `event.rs` and `sessions.rs` next to it)
 - `src/hook/lifecycle.rs` (`attach_wake`, `SessionStart` and the `Stop` and `PostToolBatch` paths; `src/hook/workspace.rs` holds the workspace resolver)
-- `crates/langspan-core/src/protocol.rs` (the `CAPABILITIES` table) and `tests/command_vectors.rs`
+- `crates/langspan-core/src/protocol.rs` (the `CAPABILITIES` table) and `tests/quick/command_vectors.rs`
 - `src/cli/live.rs` (the interface slice 2 extends; also `src/cli/live/term.rs` and `src/cli/setup/native.rs::interactive`)
 - `src/dispatch/host.rs` (the existing fixed host command lines and bounded runner) and `src/cli/run/option_table.rs`
 

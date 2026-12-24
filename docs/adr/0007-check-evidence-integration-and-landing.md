@@ -538,7 +538,7 @@ index, `HEAD`, local branches or configuration.
   the outcomes apart, and the attempt is recorded as `push_unknown`. An
   error result means no push was started or the remote refused it. Tested by
   a pre-push hook that stops the daemon, so the real push succeeds and the
-  record fails (`tests/landing.rs`).
+  record fails (`tests/land/landing.rs`).
 - **An unfinished push is settled when it can be** (added 24 November 2026).
   After the push's budget runs out, LangSpan asks the
   remote once, `git ls-remote REMOTE refs/heads/TARGET` within 30 s, without
@@ -570,7 +570,7 @@ index, `HEAD`, local branches or configuration.
   as usual. Anything else is `push_unknown`. The receipt drops the push once
   the landing is recorded or the remote rejects the push; a push that timed
   out keeps it. A replayed turn grant whose turn has expired still renews
-  with `turn_lost`, so it pushes nothing. Tests: `tests/land_gate/direct.rs`,
+  with `turn_lost`, so it pushes nothing. Tests: `tests/land/land_gate/direct.rs`,
   which kills the landing at a `pre-push` hook after the receipt is saved and
   at a `post-receive` hook after the remote updated the ref.
   Retention (issue #1413): a settled receipt stays while its landing is in

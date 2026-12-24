@@ -9,7 +9,7 @@
 //! suite:
 //!
 //! ```text
-//! LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_typed_intents --run-ignored only --no-capture
+//! LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only --no-capture claude_typed_intents::
 //! ```
 //!
 //! It uses the `claude` on `PATH` and that CLI's own sign-in
@@ -22,8 +22,7 @@
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command, time::Duration};
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use support::git;
 

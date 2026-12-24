@@ -9,18 +9,17 @@ use super::git_commands::{
     Command, Lexer, MAX_GIT_COMMAND_BYTES, MAX_NESTING, Word, command_words, subcommand,
 };
 
-const SKIPS: &str = "`--no-verify` skips the checks of a push; leave it out";
-const SETTINGS: &str = "it changes the settings or the environment that Git's check of a push runs from (`core.hooksPath`, `hook.…`, `GIT_CONFIG…`, `HOME`, `env -i`, `sudo`); leave that out";
+const SKIPS: &str = "Leave out `--no-verify`. It skips the checks of a push.";
+const SETTINGS: &str = "Leave out what changes the settings or the environment that Git's check of a push runs from. Those are `core.hooksPath`, `hook.…`, `GIT_CONFIG…`, `HOME`, `env -i` and `sudo`.";
 const JJ: &str =
-    "`jj git push` skips the checks of a push; use `git push`, as in `git push origin BRANCH`";
-const PLUMBING: &str =
-    "`git send-pack` and `git http-push` send commits without the checks of a push; use `git push`";
-const MANY: &str = "`--all`, `--branches` and `--mirror` push every branch, other sessions' too; name the branch to push, as in `git push origin BRANCH`";
-const OPTIONS: &str = "a word of this `git push` holds an expansion (`$`, a backquote, an unquoted glob, or input from `xargs`) that may be an option such as `--no-verify`; write it out, put it after `--` as in `git push -- origin \"$BRANCH\"`, or use `git push origin HEAD` for the current branch";
+    "Use `git push`, as in `git push origin BRANCH`. `jj git push` skips the checks of a push.";
+const PLUMBING: &str = "Use `git push`. `git send-pack` and `git http-push` send commits without the checks of a push.";
+const MANY: &str = "Name the branch to push, as in `git push origin BRANCH`. `--all`, `--branches` and `--mirror` push every branch, other sessions' too.";
+const OPTIONS: &str = "Write each word of this `git push` out, put an expansion after `--` as in `git push -- origin \"$BRANCH\"`, or use `git push origin HEAD` for the current branch. An expansion (`$`, a backquote, an unquoted glob, or input from `xargs`) may be an option such as `--no-verify`.";
 const ALIAS: &str =
-    "it defines a shell alias for `git` beside a push; run `git push` as a command of its own";
+    "Run `git push` as a command of its own. This line defines a shell alias for `git` beside it.";
 const UNREADABLE: &str =
-    "LangSpan cannot read this line, and it names a way round Git's check of a push; simplify it";
+    "Simplify this line. LangSpan cannot read it, and it names a way round Git's check of a push.";
 
 const RUN_TEXT: &[&str] = &[
     "sh", "ash", "bash", "dash", "zsh", "ksh", "mksh", "fish", "eval", "env", "su", "trap", "watch",

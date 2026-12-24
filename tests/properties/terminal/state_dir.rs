@@ -76,7 +76,6 @@ proptest! {
             share_prompt: true,
             presence: Presence::default(),
             outline_reads: false,
-            usage: false,
         };
         let command = entry.body(vendor, Some("PreToolUse"), named);
         prop_assert_eq!(command.contains("--state-dir"), named, "{}", command);

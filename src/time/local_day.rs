@@ -24,7 +24,7 @@ const HOUR_MS: i64 = 3_600_000;
 /// skipped (clocks put forward at it) the day starts at the change. Without
 /// the offset now, midnight UTC is used; without the other samples, the
 /// offset now is applied to the whole day.
-pub(crate) fn local_midnight_ms(now_ms: u64, mut offset_at: impl FnMut(u64) -> Option<i32>) -> u64 {
+fn local_midnight_ms(now_ms: u64, mut offset_at: impl FnMut(u64) -> Option<i32>) -> u64 {
     let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
     let Some(now_offset) = offset_at(now_ms) else {
         return fixed_midnight(now, 0);
@@ -64,41 +64,12 @@ pub(crate) fn local_midnight_ms(now_ms: u64, mut offset_at: impl FnMut(u64) -> O
     u64::try_from(midnight).unwrap_or(0)
 }
 
-pub(crate) fn try_local_midnight_ms(
-    now_ms: u64,
-    mut offset_at: impl FnMut(u64) -> Option<i32>,
-) -> Option<u64> {
-    let mut failed = false;
-    let midnight = local_midnight_ms(now_ms, |at| {
-        let answer = offset_at(at);
-        failed |= answer.is_none();
-        answer
-    });
-    (!failed).then_some(midnight)
-}
-
 /// The start of the local day now, in the inherited `TZ`.
 pub(crate) fn midnight_now_ms(now_ms: u64) -> u64 {
     let zone = Zone::load(None);
     local_midnight_ms(now_ms, |at| {
         zone.as_ref().map(|zone| zone.offset_minutes(at))
     })
-}
-
-/// The zone's offset at `at_ms`, in `tz` when given (else the inherited
-/// `TZ`). `None` when the zone's rules cannot be read.
-pub(crate) fn offset_at(at_ms: u64, tz: Option<&str>) -> Option<i32> {
-    Zone::load(tz).map(|zone| zone.offset_minutes(at_ms))
-}
-
-/// Run `run` with the offsets of the zone `tz` names (else the inherited
-/// `TZ`), its rules read once. Every offset is `None` when they cannot be.
-pub(crate) fn with_offsets<T>(
-    tz: Option<&str>,
-    run: impl FnOnce(&mut dyn FnMut(u64) -> Option<i32>) -> T,
-) -> T {
-    let zone = Zone::load(tz);
-    run(&mut |at| zone.as_ref().map(|zone| zone.offset_minutes(at)))
 }
 
 fn minutes_ms(offset_minutes: i32) -> i64 {
@@ -217,33 +188,13 @@ mod tests {
         } else {
             "America/New_York"
         });
-        let system = |at| offset_at(at, tz);
+        let zone = Zone::load(tz).unwrap();
+        let system = |at| Some(zone.offset_minutes(at));
         assert_eq!(system(MARCH_8), Some(-300));
         assert_eq!(system(MARCH_8 + 8 * HOUR), Some(-240));
-        let midnights = with_offsets(tz, |offset_at| {
-            [MARCH_8 + 16 * HOUR, NOVEMBER_1 + 17 * HOUR]
-                .map(|now| local_midnight_ms(now, &mut *offset_at))
-        });
+        let midnights =
+            [MARCH_8 + 16 * HOUR, NOVEMBER_1 + 17 * HOUR].map(|now| local_midnight_ms(now, system));
         assert_eq!(midnights, [MARCH_8 + 5 * HOUR, NOVEMBER_1 + 4 * HOUR]);
-        assert_eq!(offset_at(MARCH_8, Some("No/Such_Zone")), None);
-        assert_eq!(
-            with_offsets(Some("No/Such_Zone"), |offset_at| offset_at(MARCH_8)),
-            None
-        );
-    }
-
-    #[test]
-    fn try_local_midnight_ms_returns_none_when_any_offset_lookup_fails() {
-        assert_eq!(try_local_midnight_ms(MARCH_8 + 16 * HOUR, |_| None), None);
-        assert_eq!(
-            try_local_midnight_ms(MARCH_8 + 16 * HOUR, |at| {
-                (at == MARCH_8 + 16 * HOUR).then_some(-240)
-            }),
-            None
-        );
-        assert_eq!(
-            try_local_midnight_ms(MARCH_8 + 16 * HOUR, |_| Some(-240)),
-            Some(MARCH_8 + 4 * HOUR)
-        );
+        assert!(Zone::load(Some("No/Such_Zone")).is_none());
     }
 }

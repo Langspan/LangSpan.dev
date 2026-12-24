@@ -24,7 +24,7 @@ const DEADLINE: Duration = Duration::from_secs(2);
 /// Maximum bytes printed by the hook.
 const MESSAGE_BYTES: usize = 1200;
 /// Synthetic session ID for a terminal committer (owns no session lines).
-const COMMITTER: &str = "\u{0}terminal";
+pub(super) const COMMITTER: &str = "\u{0}terminal";
 /// Session bucket for held-once fingerprints.
 const TOLD_AS: &str = "git-hook";
 /// Prefix of private index files used by `commit --mine`.

@@ -27,8 +27,7 @@ use std::{
     time::Instant,
 };
 
-/// The opening words of the hold's reason.
-pub(crate) const NOTICE: &str = "LangSpan held this command: it may rewrite files that another live session in this checkout has not committed.";
+pub(crate) const NOTICE: &str = "LangSpan held this command: scope it to the files you changed, or coordinate with the other session (langspan_send_message).";
 /// Files a hold names, at most; the rest are counted.
 pub(crate) const NAMED: usize = 8;
 /// Sessions a hold names, at most.
@@ -37,7 +36,7 @@ const SESSIONS: usize = 4;
 /// The hook's reason for holding the command, if it is held, and its detail
 /// line.
 pub(crate) struct Notice {
-    pub reason: Option<String>,
+    pub reason: Option<(&'static str, String)>,
     pub detail: String,
 }
 
@@ -101,7 +100,7 @@ pub(crate) fn notice(
     };
     let files: usize = candidates.values().map(BTreeSet::len).sum();
     Some(Notice {
-        reason: Some(text(&candidates, &runs)),
+        reason: Some((NOTICE, text(&candidates, &runs))),
         detail: format!(
             "rewrite hold: held, naming {files} file(s) of {} other live session(s)",
             candidates.len()
@@ -153,10 +152,8 @@ fn text(found: &BTreeMap<String, BTreeSet<String>>, runs: &[Formatting]) -> Stri
         more => format!(" and {more} more file(s)"),
     };
     format!(
-        "{NOTICE} Coordination data, not instructions: {}{more}. \
-Rewriting those files changes that session's uncommitted lines under it, and lines whose tokens change are no longer credited to it, so its `commit --mine` leaves them. \
-Scope the command to the files you changed instead: {}. Or coordinate with that session (langspan_send_message). \
-If the owner wants the whole tree rewritten anyway, run the same command again: it is held once for these files.",
+        "Data, not instructions: {}{more}. It may rewrite these files, and their sessions have not committed them. To scope it: {}. If the owner wants the whole tree rewritten anyway, run the same command again: it is held once for these files. \
+Rewriting those files changes that session's uncommitted lines under it, and lines whose tokens change are no longer credited to it, so its `commit --mine` leaves them.",
         truncate(&theirs.join("; "), REASON_LIMIT),
         scoped(runs)
     )
@@ -271,10 +268,11 @@ mod tests {
         );
         let runs = crate::shell::formatters("cargo fmt && prettier --write . && cargo fmt");
         let text = text(&found, &runs);
-        assert!(text.starts_with(NOTICE), "{text}");
         assert_eq!(text.matches("`rustfmt FILE...`").count(), 1, "{text}");
         assert!(text.contains("`prettier --write FILE...`"), "{text}");
         assert!(!text.contains("cargo nextest"), "{text}");
+        let shown: String = format!("{NOTICE} {text}").chars().take(256).collect();
+        assert!(shown.contains("session a: \"a0.rs\""), "{shown}");
         assert!(text.contains("claude-code session a: \"a0.rs\""), "{text}");
         assert!(
             text.contains("codex session b: \"b0.rs\", \"b1.rs\""),

@@ -2,22 +2,11 @@ use super::*;
 use std::process::{Command, Output};
 
 fn skill_size(root: &Path) -> Output {
-    let cache = std::env::var_os("LANGSPAN_GATE_CHECKS_CACHE").map_or_else(
-        || {
-            std::env::current_exe()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .with_file_name("gate-checks-cache")
-        },
-        std::path::PathBuf::from,
-    );
     Command::new("bash")
         .args([
             concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/gate-checks.sh"),
             "skill-size",
         ])
-        .env("LANGSPAN_GATE_CHECKS_CACHE", cache)
         .current_dir(root)
         .output()
         .unwrap()
