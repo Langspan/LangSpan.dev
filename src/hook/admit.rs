@@ -87,13 +87,15 @@ struct WaitingWrite<'a> {
 
 impl WaitingWrite<'_> {
     fn locate(&self, session: &Session<'_>, until: Instant) -> crate::ownership::worktree::Located {
-        located_files(
+        let mut located = located_files(
             session.root,
             self.keys,
             self.edits,
             until,
             Some((&session.config.state_dir, &self.ids.session_id)),
-        )
+        );
+        located.2 = fitted(session.config, located.2, until);
+        located
     }
 }
 

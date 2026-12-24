@@ -1,6 +1,6 @@
 use crate::ownership::journal::{Entry, written_lines};
 use crate::regions::line_diff::joined;
-use langspan_core::{LINE_HORIZON_MS, LineRange, MAX_WRITTEN, WrittenLines};
+use langspan_core::{LINE_HORIZON_MS, LineRange, WrittenLines};
 use std::collections::BTreeMap;
 
 /// Lines of `base` that `changed` (`None`: any) removes/replaces and another
@@ -66,6 +66,5 @@ pub(crate) fn overwritten(
         })
         .collect();
     out.sort_by_key(|entry| entry.age_ms);
-    out.truncate(MAX_WRITTEN);
     out
 }
