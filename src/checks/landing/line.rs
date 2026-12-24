@@ -298,6 +298,7 @@ impl Place {
         if self.was_on && self.is_off() {
             return Err("the line is off: nothing is pushed".into());
         }
+        let _ = std::fs::remove_file(self.own.join(STUCK));
         let (remote, onto) = (&self.remote, &self.onto);
         match push_candidate(&self.root, remote, onto, &commit, soon())? {
             None => {}

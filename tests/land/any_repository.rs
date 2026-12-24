@@ -213,6 +213,28 @@ fn an_agent_hears_that_nothing_lands_now() {
     assert!(!said.contains("nothing lands now"), "{said}");
 }
 
+#[test]
+fn a_commit_right_after_the_push_does_not_hear_that_nothing_lands() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    world.during("echo error: broken; exit 1\n");
+    let (folder, _) = piece(&world.agent(ONE), "a.txt");
+    support::wait_until("the lander to say so", LIMIT, || {
+        world.lander_said().contains("itself fails its check")
+    });
+    let while_the_lander_still_pushes = format!(
+        "#!/bin/sh\n[ ! -e \"$HOME/told\" ] || exit 0\nunset $(git rev-parse --local-env-vars)\ncd '{}' && echo b > b.txt && git add b.txt && git commit -m b.txt > \"$HOME/told\" 2>&1\n",
+        folder.display()
+    );
+    world.script("hub/hooks/post-receive", &while_the_lander_still_pushes);
+    fs::remove_file(world.base.join("during")).unwrap();
+    world.lands("both pieces to land", "b.txt");
+    let told = fs::read_to_string(world.base.join("told")).unwrap();
+    assert!(told.contains("is on the line."), "{told}");
+    assert!(!told.contains("nothing lands now"), "{told}");
+}
+
 const NO_TWO: &str = "#!/bin/sh\ngit diff --cached | grep -q '^+two' && { echo 'project check: no two' >&2; exit 1; }\nexit 0\n";
 
 impl World {
