@@ -140,9 +140,7 @@ fn a_session_whose_last_tool_call_is_a_long_command_stays_active() {
     };
     let ten_minutes = 10 * 60 * 1000;
     let running = view(1_000 + ten_minutes);
-    assert_eq!(running.active_agents, 1);
     assert_eq!(running.agents[0].state, AgentState::Active);
     let quiet = view(1_001 + BRIEF_HORIZON_MS);
-    assert_eq!(quiet.active_agents, 0);
     assert_eq!(quiet.agents[0].state, AgentState::Idle);
 }

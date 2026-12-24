@@ -100,7 +100,7 @@ fn hooks_turned_away_are_shown_and_count_once_the_workspace_is_moved() {
     assert!(stderr.contains("workspace_conflict"), "{stderr}");
     let read = || Request::new("read", Command::Dashboard);
     let view = dashboard(&state_dir, read());
-    assert_eq!(view.active_agents, 0, "the session was never registered");
+    assert!(view.agents.is_empty(), "the session was never registered");
     let rows: Vec<_> = view
         .refused_roots
         .iter()
@@ -128,7 +128,7 @@ fn hooks_turned_away_are_shown_and_count_once_the_workspace_is_moved() {
     let stderr = read_file(&state_dir, &new, "toolu_2");
     assert!(!stderr.contains("workspace_conflict"), "{stderr}");
     let view = dashboard(&state_dir, read());
-    assert_eq!(view.active_agents, 1, "{:?}", view.agents);
+    assert_eq!(view.agents.len(), 1, "{:?}", view.agents);
     assert!(view.refused_roots.is_empty(), "{:?}", view.refused_roots);
 }
 

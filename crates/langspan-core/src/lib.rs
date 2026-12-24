@@ -79,10 +79,8 @@ pub use collisions::{
 };
 pub use command::Command;
 pub use dashboard::{
-    AgentRow, AgentState, ChangeRow, CheckRow, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DASHBOARD_PATHS,
-    DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DenialRecord, DenialRow, Denials, EditRow,
-    LandingRow, MessageRow, NoteRow, NoticeRow, OverlapRow, PublishRow, RecentFile, ScanRow,
-    WorkspaceRow, dashboard_denials,
+    AgentRow, AgentState, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DENIAL_WINDOW, Dashboard,
+    DenialRecord, DenialRow, Denials, dashboard_denials,
 };
 pub use decisions::{
     DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,

@@ -54,7 +54,7 @@ fn a_moved_checkouts_prompt_reaches_the_dashboard_after_the_binding_moves() {
         let langspan_core::Outcome::Dashboard { dashboard } = response.outcome else {
             panic!("unexpected dashboard response")
         };
-        dashboard.active_agents
+        dashboard.agents.len()
     };
     let refused = prompt();
     assert!(

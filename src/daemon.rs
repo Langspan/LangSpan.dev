@@ -502,7 +502,6 @@ mod unix {
     }
 
     pub async fn run(state_dir: PathBuf) -> Result<(), crate::Error> {
-        let _ = STARTED_MS.set(now_ms());
         let starting = std::time::Instant::now();
         let phase = |name: &str| {
             crate::text::log_line::log_json(&serde_json::json!({
@@ -862,8 +861,6 @@ mod unix {
     pub(super) fn now_ms() -> u64 {
         crate::time::clock::now_ms()
     }
-    /// When this daemon started, on the same clock, for the uptime shown.
-    static STARTED_MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     /// The configured `recent_window_ms`, set once at start.
     pub(super) static RECENT_WINDOW_MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     /// `outline_min_lines` and `outline_min_bytes`, set once at start.
@@ -1083,11 +1080,9 @@ mod unix {
         if let Some(session_id) = acting {
             super::seen::record(store, session_id, &response.outcome, now_ms());
         }
-        if !reads_blind {
-            for coverage in coverages(&mut response.outcome) {
-                coverage.blind_in_scope = 0;
-                coverage.scan_running = false;
-            }
+        if !reads_blind && let Some(coverage) = coverage_of(&mut response.outcome) {
+            coverage.blind_in_scope = 0;
+            coverage.scan_running = false;
         }
         response
     }
@@ -1117,8 +1112,8 @@ mod unix {
         )
     }
 
-    /// Every index coverage an outcome carries.
-    fn coverages(outcome: &mut Outcome) -> Vec<&mut langspan_core::GraphCoverage> {
+    /// The index coverage an outcome carries.
+    fn coverage_of(outcome: &mut Outcome) -> Option<&mut langspan_core::GraphCoverage> {
         match outcome {
             Outcome::Graph { coverage, .. }
             | Outcome::GraphContext { coverage, .. }
@@ -1126,13 +1121,8 @@ mod unix {
             | Outcome::GraphPath { coverage, .. }
             | Outcome::GraphMap { coverage, .. }
             | Outcome::PlanWork { coverage, .. }
-            | Outcome::GraphBlindSpots { coverage, .. } => vec![coverage],
-            Outcome::Dashboard { dashboard } => dashboard
-                .workspaces
-                .iter_mut()
-                .filter_map(|workspace| workspace.coverage.as_mut())
-                .collect(),
-            _ => Vec::new(),
+            | Outcome::GraphBlindSpots { coverage, .. } => Some(coverage),
+            _ => None,
         }
     }
 
@@ -1296,9 +1286,6 @@ mod unix {
                 if granted.has("chained_events") {
                     chained_events(store, state_dir, &command, &mut execution.outcome);
                 }
-                if let Outcome::Dashboard { dashboard } = &mut execution.outcome {
-                    complete_dashboard(dashboard, store.state(), graph);
-                }
                 if let Outcome::Workspaces { workspaces, .. } = &mut execution.outcome {
                     for workspace in workspaces {
                         workspace.root_exists = Path::new(&workspace.root).is_dir();
@@ -1312,26 +1299,6 @@ mod unix {
                 ErrorCode::StorageError,
                 store_failed(state_dir, e),
             ),
-        }
-    }
-
-    /// What only the daemon knows: how long it has run and how much of each
-    /// workspace the source index covers. A workspace whose coverage cannot
-    /// be read is left without it, and the page says so.
-    fn complete_dashboard(
-        dashboard: &mut langspan_core::Dashboard,
-        state: &State,
-        graph: Option<&crate::graph::Index>,
-    ) {
-        dashboard.uptime_ms = STARTED_MS
-            .get()
-            .map(|started| now_ms().saturating_sub(*started));
-        if let Some(graph) = graph {
-            for workspace in &mut dashboard.workspaces {
-                workspace.coverage = Registration::of(state, &workspace.workspace_id)
-                    .and_then(|of| graph.with_coverage(&of, |_| Ok(())).ok())
-                    .map(|(_, coverage)| coverage);
-            }
         }
     }
 
