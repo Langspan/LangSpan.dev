@@ -2,9 +2,8 @@ use super::{
     Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, MAX_HELD,
     PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, Transfer,
     WATCH_EVERY, auto_check_of, boundary_session, forward_transfer, handle, indexed_workspaces,
-    interface_message, is_transfer, next_workspace, note_turned_on, observe_elsewhere,
-    panic_for_test, rest_after, retired, scan_due, scan_timing_of, stale_pass, stale_report,
-    touched_workspace, turning_on,
+    interface_message, is_transfer, next_workspace, observe_elsewhere, panic_for_test, rest_after,
+    retired, scan_due, scan_timing_of, stale_report, touched_workspace,
 };
 use super::{AskedToStop, Inputs, auto_check, auto_check_message};
 use crate::daemon::subscriptions::Hub;
@@ -41,7 +40,6 @@ pub(super) struct Parts {
     pub(super) check_runs: auto_check::Runs,
     pub(super) write_counts: auto_check::WriteCounts,
     pub(super) retention_days: Option<u32>,
-    pub(super) link_epochs: crate::daemon::remote_worker::LinkEpochs,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -232,9 +230,7 @@ impl Owner {
         if self.graph_reader.is_none() {
             self.graph_reader = crate::graph::Index::open_reader(&parts.graph_path).ok();
         }
-        if let Some(refused) = stale_report(parts.store.state(), &job)
-            .or_else(|| stale_pass(parts.store.state(), &parts.link_epochs, &job))
-        {
+        if let Some(refused) = stale_report(parts.store.state(), &job) {
             let _ = job.reply.send(refused);
         } else if is_transfer(&job.request.command) {
             forward_transfer(parts.store.state(), &parts.transfer_sender, job);
@@ -250,7 +246,6 @@ impl Owner {
             let touched = touched_workspace(store.state(), &job.request.command);
             let check_before = auto_check_of(store.state(), &job.request.command);
             let boundary = boundary_session(&job.request.command);
-            let turning_on = turning_on(store.state(), &job.request.command);
             let response = handle(store, graph_reader, &parts.directory, job.request, inputs);
             let removed = (!response.replayed)
                 .then(|| match &response.outcome {
@@ -271,7 +266,6 @@ impl Owner {
                     _ => None,
                 })
                 .flatten();
-            note_turned_on(&parts.link_epochs, store.state(), turning_on);
             let messages = [
                 auto_check_message(
                     store.state(),

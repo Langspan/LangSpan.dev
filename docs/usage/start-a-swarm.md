@@ -15,8 +15,7 @@ hand stay coordinated as before.
 
 ## Requirements
 
-- **Platform:** macOS, Linux or WSL. Native Windows refuses to start a swarm
-  ([ADR 0055](../adr/0055-windows.md)).
+- **Platform:** macOS, Linux or WSL.
 - **`tmux`:** version 3.2 or later. Setup and `langspan doctor` check for
   `tmux` and print the install command for your platform if it is missing.
 - **Agents:** Install each host you choose and its LangSpan hooks for the

@@ -122,7 +122,6 @@ proptest! {
             check_runs,
             write_counts: auto_check::WriteCounts::default(),
             retention_days: None,
-            link_epochs: Default::default(),
         };
         let mut owner = Owner::start(parts, &clock);
 

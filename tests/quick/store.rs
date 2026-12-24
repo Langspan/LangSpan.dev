@@ -1157,7 +1157,6 @@ fn message_and_turn() -> [(&'static str, Command); 2] {
                 paths: vec![],
                 to_paths: vec![],
                 to_symbol: None,
-                remote: false,
                 sender_source: None,
                 now: false,
             },
@@ -1347,7 +1346,6 @@ fn a_no_effect_request_with_an_unreadable_receipt_is_refused_not_replayed() {
         paths: vec![],
         to_paths: vec![],
         to_symbol: None,
-        remote: false,
         sender_source: None,
         now: false,
     };
@@ -1672,84 +1670,7 @@ fn unsupported_schema_is_rejected_and_wal_is_enabled() {
 }
 
 #[test]
-fn a_store_written_before_the_branch_namespace_choice_still_opens() {
-    let database = Database::new();
-    let enable = Command::RemoteEnable {
-        workspace_id: "workspace".into(),
-        remote: "origin".into(),
-        participant: "a".repeat(32),
-        name: "Alice".into(),
-        share_task: false,
-        publish_as_branch: true,
-        share_messages: false,
-    };
-    {
-        let mut store = Store::open(&database.path()).unwrap();
-        register(&mut store);
-        let outcome = execute(&mut store, "enable", enable, 1);
-        assert!(matches!(outcome, Outcome::RemoteLink { ref link } if link.publish_as_branch));
-    }
-    database
-        .connection()
-        .execute_batch(
-            "UPDATE events SET event_json = json_remove(event_json, '$.link.publish_as_branch');
-             UPDATE receipts SET command_json = json_remove(command_json, '$.publish_as_branch'),
-                                 outcome_json = json_remove(outcome_json, '$.link.publish_as_branch')
-              WHERE request_id = 'enable';",
-        )
-        .unwrap();
-    let text: String = database
-        .connection()
-        .query_row("SELECT group_concat(event_json) FROM events", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert!(!text.contains("publish_as_branch"), "{text}");
-    let mut store = Store::open(&database.path()).expect("an old store opens");
-    let link = &store.state().remote_links()["workspace"];
-    assert!(
-        !link.publish_as_branch,
-        "an old link publishes where it did"
-    );
-    assert!(link.enabled);
-    let old = Command::RemoteEnable {
-        workspace_id: "workspace".into(),
-        remote: "origin".into(),
-        participant: "a".repeat(32),
-        name: "Alice".into(),
-        share_task: false,
-        publish_as_branch: false,
-        share_messages: false,
-    };
-    let outcome = execute(&mut store, "enable", old, 2);
-    assert!(matches!(outcome, Outcome::RemoteLink { ref link } if !link.publish_as_branch));
-    let fresh = Database::new();
-    let mut store = Store::open(&fresh.path()).unwrap();
-    register(&mut store);
-    let plain = Command::RemoteEnable {
-        workspace_id: "workspace".into(),
-        remote: "origin".into(),
-        participant: "a".repeat(32),
-        name: "Alice".into(),
-        share_task: false,
-        publish_as_branch: false,
-        share_messages: false,
-    };
-    execute(&mut store, "plain", plain, 1);
-    drop(store);
-    let text: String = fresh
-        .connection()
-        .query_row(
-            "SELECT group_concat(event_json) || (SELECT group_concat(command_json || outcome_json) FROM receipts) FROM events",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(!text.contains("publish_as_branch"), "{text}");
-}
-
-#[test]
-fn a_store_written_before_publication_payloads_were_kept_still_opens() {
+fn a_store_with_a_receipt_of_the_removed_sharing_still_opens() {
     let database = Database::new();
     drop(Store::open(&database.path()).unwrap());
     let connection = rusqlite::Connection::open(database.path()).unwrap();
@@ -1793,7 +1714,6 @@ fn stores_written_by_the_release_before_still_open() {
 
 /// `release-smoke upgrade` starts from the store its fixture holds, and runs
 /// only where a release is made: a floor above that store fails here first.
-#[cfg(unix)]
 #[test]
 fn the_release_smoke_test_starts_from_a_store_this_build_opens() {
     let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/release-smoke");
@@ -2007,7 +1927,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "state_summary",
         "task_list",
         "swarm_get",
-        "remote_outbox",
         "check_status",
         "flaky_tests",
         "landing_readiness",
@@ -2025,7 +1944,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "history",
         "status_records",
         "changes",
-        "remote_sent",
         "compact",
         "show_message",
         "message_status",
@@ -2195,36 +2113,33 @@ fn a_store_last_written_before_the_floor_is_refused_untouched() {
         assert!(!database.directory.join("state.sqlite-shm").exists());
     }
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let base = support::scratch_dir("langspan-floor-daemon");
-        let state_dir = base.join("state");
-        support::private_dir(&state_dir);
-        let store_path = state_dir.join("state.sqlite3");
-        seed_v4_store_sql(
-            &store_path,
-            Some("0.69.0"),
-            &[r#"{"type":"booted","generation":1}"#],
-        );
-        fs::set_permissions(&store_path, fs::Permissions::from_mode(0o600)).unwrap();
-        let before = fs::read(&store_path).unwrap();
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["daemon", "--state-dir"])
-            .arg(&state_dir)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(1), "{output:?}");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            stderr.contains("open coordination store:"),
-            "expected normal open-failure path: {stderr}"
-        );
-        assert_upgrade_floor_refusal(stderr.trim(), "LangSpan 0.69.0", &store_path);
-        assert_eq!(fs::read(&store_path).unwrap(), before);
-        let _ = fs::remove_dir_all(&base);
-    }
+    use std::os::unix::fs::PermissionsExt;
+    let base = support::scratch_dir("langspan-floor-daemon");
+    let state_dir = base.join("state");
+    support::private_dir(&state_dir);
+    let store_path = state_dir.join("state.sqlite3");
+    seed_v4_store_sql(
+        &store_path,
+        Some("0.69.0"),
+        &[r#"{"type":"booted","generation":1}"#],
+    );
+    fs::set_permissions(&store_path, fs::Permissions::from_mode(0o600)).unwrap();
+    let before = fs::read(&store_path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["daemon", "--state-dir"])
+        .arg(&state_dir)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("open coordination store:"),
+        "expected normal open-failure path: {stderr}"
+    );
+    assert_upgrade_floor_refusal(stderr.trim(), "LangSpan 0.69.0", &store_path);
+    assert_eq!(fs::read(&store_path).unwrap(), before);
+    let _ = fs::remove_dir_all(&base);
 }
 
 #[test]
@@ -2279,36 +2194,33 @@ fn a_fresh_store_records_current_version_as_oldest_writer() {
     assert_eq!(newest_writer(&database), env!("CARGO_PKG_VERSION"));
     assert_eq!(oldest_writer(&database), env!("CARGO_PKG_VERSION"));
 
-    #[cfg(unix)]
-    {
-        let base = support::scratch_dir("langspan-oldest-doctor");
-        let state_dir = base.join("state");
-        support::private_dir(&state_dir);
-        let store = Store::open(&state_dir.join("state.sqlite3")).unwrap();
-        drop(store);
-        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-        command.env("LANGSPAN_AUTOSTART", "off");
-        support::in_home(&mut command, &base.join("home"));
-        let output = command
-            .args(["doctor", "--json", "--state-dir"])
-            .arg(&state_dir)
-            .output()
-            .unwrap();
-        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        let found = json["findings"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|item| item["detail"].as_str())
-            .find(|detail| detail.starts_with("Store writers:"));
-        let expected = format!(
-            "Store writers: oldest {}, newest {}.",
-            env!("CARGO_PKG_VERSION"),
-            env!("CARGO_PKG_VERSION")
-        );
-        assert_eq!(found, Some(expected.as_str()), "{json}");
-        let _ = fs::remove_dir_all(&base);
-    }
+    let base = support::scratch_dir("langspan-oldest-doctor");
+    let state_dir = base.join("state");
+    support::private_dir(&state_dir);
+    let store = Store::open(&state_dir.join("state.sqlite3")).unwrap();
+    drop(store);
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    command.env("LANGSPAN_AUTOSTART", "off");
+    support::in_home(&mut command, &base.join("home"));
+    let output = command
+        .args(["doctor", "--json", "--state-dir"])
+        .arg(&state_dir)
+        .output()
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found = json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["detail"].as_str())
+        .find(|detail| detail.starts_with("Store writers:"));
+    let expected = format!(
+        "Store writers: oldest {}, newest {}.",
+        env!("CARGO_PKG_VERSION"),
+        env!("CARGO_PKG_VERSION")
+    );
+    assert_eq!(found, Some(expected.as_str()), "{json}");
+    let _ = fs::remove_dir_all(&base);
 }
 
 #[test]
@@ -2343,10 +2255,7 @@ fn wal_mode_floor_check_preserves_refused_wal_and_reads_uncheckpointed_upgrade()
     let work_refuse = support::scratch_dir("langspan-b1-work-refuse");
     let refuse_base = support::scratch_dir("langspan-b1-refuse");
     let refuse_dir = refuse_base.join("state");
-    #[cfg(unix)]
     support::private_dir(&refuse_dir);
-    #[cfg(not(unix))]
-    fs::create_dir_all(&refuse_dir).unwrap();
     let work_db = work_refuse.join("state.sqlite3");
     write_store_below_the_floor(&work_db);
     {
@@ -2380,7 +2289,6 @@ fn wal_mode_floor_check_preserves_refused_wal_and_reads_uncheckpointed_upgrade()
 
     let refuse_db = refuse_dir.join("state.sqlite3");
     let refuse_wal = refuse_dir.join("state.sqlite3-wal");
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&refuse_db, fs::Permissions::from_mode(0o600)).unwrap();
@@ -2408,7 +2316,6 @@ fn wal_mode_floor_check_preserves_refused_wal_and_reads_uncheckpointed_upgrade()
         "refused WAL store -wal file was modified"
     );
 
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let refuse_shm = refuse_dir.join("state.sqlite3-shm");
@@ -2559,7 +2466,6 @@ fn a_non_text_newest_writer_value_is_refused_as_unrecognized() {
     assert_eq!(fs::read(int_db.path()).unwrap(), before);
 }
 
-#[cfg(unix)]
 #[test]
 fn doctor_reports_below_floor_store_as_not_ok_without_modifying_it() {
     let base = support::scratch_dir("langspan-n3-doctor");
@@ -2627,7 +2533,6 @@ fn doctor_reports_below_floor_store_as_not_ok_without_modifying_it() {
     let _ = fs::remove_dir_all(&base);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_refused_wal_mode_store_without_sidecars_gains_none() {
     use std::os::unix::fs::PermissionsExt;

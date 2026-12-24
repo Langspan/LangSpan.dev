@@ -141,12 +141,9 @@ fn go_there(
         &format!("langspan swarm attach {id} --member {member}"),
     )?;
     let mut lines = vec![format!("Go to {member}: {attach}")];
-    #[cfg(unix)]
     if let Some(open) = crate::swarm::requirements::window(&attach, root) {
         lines.push(format!("Or open it in a new window: {open}"));
     }
-    #[cfg(not(unix))]
-    let _ = root;
     Ok(lines)
 }
 

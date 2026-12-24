@@ -91,8 +91,8 @@ Usage: langspan --help
                                  List the swarm's tasks with their state and owner
   workspace add ID ROOT          Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
-                                 sessions, notes, pending messages, check records,
-                                 automatic check and remote sharing; a page at a
+                                 sessions, notes, pending messages, check records
+                                 and automatic check; a page at a
                                  time, in ID order, naming the next page's command
   workspace move ID NEW_ROOT [--switch] --request-id ID
                                  Rebind a workspace to a checkout you moved (the old
@@ -103,9 +103,9 @@ Usage: langspan --help
   workspace remove ID [--apply] [--request-id ID]
                                  Dry run: what would end. With --apply, take the
                                  workspace out of status and briefings; its
-                                 events stay. Refused while a session
-                                 holds an admission there, a landing holds or waits
-                                 for its push turn, or remote sharing is on
+                                 events stay. Refused while a session holds an
+                                 admission there or a landing holds or waits for
+                                 its push turn
   session start ID WORKSPACE [--headless]
                                  Register or reattach a logical session; --headless
                                  marks it headless for headless swarms and handoffs
@@ -123,24 +123,6 @@ Usage: langspan --help
                                  Look at the peer work a session would be told about;
                                  optional --max-peers N (1..16); --recent adds what changed
                                  recently, as told at a session's start. Does not count as delivery
-  remote enable WORKSPACE --name NAME [--remote origin] [--share-task on] [--root DIR]
-                [--publish-as-branch] [--share-messages on]
-                                 Publish this workspace's work summary to teammates
-                                 through the Git remote, and receive theirs. Off until
-                                 enabled. Task lines leave only with --share-task on,
-                                 messages sent with --remote on only with
-                                 --share-messages on; everyone who can fetch the
-                                 repository reads them.
-                                 --publish-as-branch publishes as the branch
-                                 langspan/peers/ID, visible to everyone in the
-                                 repository, for hosts that accept pushes only to
-                                 branches. Each enable states every choice again
-  remote disable WORKSPACE       Stop publishing and remove the published ref
-  remote outbox WORKSPACE        Show exactly what is, or would be, published
-  remote sent WORKSPACE [--limit N]
-                                 Every publication that left the machine for the
-                                 workspace, newest first (default 10, at most 100):
-                                 time, sequence and the exact payload pushed
   check run WORKSPACE --name NAME [--timeout-s N] -- COMMAND...
                                  Run a command and record its result for the exact
                                  working tree it ran on
@@ -401,7 +383,7 @@ Usage: langspan --help
                                  What the installed hook runs: exits 10 to stop Git,
                                  0 otherwise (for a commit, also when the check
                                  cannot run)
-  message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--remote on] [--now]
+  message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--now]
                                  Send one line to a session, or without --to to every
                                  other session of the workspace. Without --from it is
                                  from the owner, in a terminal of their own, or from
@@ -410,9 +392,7 @@ Usage: langspan --help
                                  --now with --to pushes it into that session at once
                                  when the session turned pushes on; the result says
                                  whether it was pushed.
-                                 --remote on also tells every session on other
-                                 machines, for 30 minutes, where the owner shares
-                                 messages. --to-symbol NAME tells the sessions working on a
+                                 --to-symbol NAME tells the sessions working on a
                                  file that mentions NAME. --to-path tells each session concerned
                                  with a PATH, decided at each briefing for 30 minutes
   handoff SESSION TEXT [PATH...] Leave one line for the next other session that starts
@@ -440,7 +420,7 @@ Usage: langspan --help
                                  workspace of DIR or of the current folder; the others
                                  share one line, and --all checks every one of them.
                                  Covers the coordinator, scans,
-                                 index, publication, working copies lacking lines
+                                 index, working copies lacking lines
                                  HEAD gained with no live owner, the hooks installed
                                  in DIR, and the user-level install under the home,
                                  each with whether the LangSpan skill is installed

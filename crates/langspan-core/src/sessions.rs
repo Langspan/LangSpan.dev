@@ -323,7 +323,7 @@ pub struct PresenceSetting {
 }
 
 /// Looked-at paths kept per session.
-pub const MAX_LOOKING: usize = 16;
+pub(crate) const MAX_LOOKING: usize = 16;
 /// Looked-at paths shown per peer, and named by one presence observation.
 pub const PRESENCE_PATHS: usize = 4;
 /// Presence older than this is not shown, unless the asking session chose
@@ -463,7 +463,7 @@ pub const MAX_PROMPT_LINE_DIGEST: usize = 64;
 
 /// The definition paths a prompt's code briefing found, and when. Compared
 /// with other sessions' targets and work while within `BRIEF_HORIZON_MS`;
-/// never a hold, an admission or a publication.
+/// never a hold or an admission.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PromptTargets {

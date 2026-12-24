@@ -332,7 +332,7 @@ mod tests {
                     "add",
                     "--quiet",
                     "--detach",
-                    crate::git::plain(tree.as_os_str()).to_str().unwrap(),
+                    tree.to_str().unwrap(),
                 ],
             );
             (main, tree)

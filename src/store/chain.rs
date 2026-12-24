@@ -526,7 +526,6 @@ fn unshared_main_file(path: &Path) -> Option<MainFile> {
     })
 }
 
-#[cfg(unix)]
 fn file_identity(meta: &std::fs::Metadata) -> [i64; 4] {
     use std::os::unix::fs::MetadataExt;
     [
@@ -537,22 +536,12 @@ fn file_identity(meta: &std::fs::Metadata) -> [i64; 4] {
     ]
 }
 
-#[cfg(not(unix))]
-fn file_identity(_: &std::fs::Metadata) -> [i64; 4] {
-    [0; 4]
-}
-
 fn immutable_uri(path: &Path) -> Option<String> {
     let text = path.to_str()?;
-    #[cfg(windows)]
-    let text = &text.replace('\\', "/");
     if text.starts_with("//") {
         return None;
     }
     let mut uri = String::from("file:");
-    if path.is_absolute() && !text.starts_with('/') {
-        uri.push('/');
-    }
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || b"/-._~:".contains(&byte) {
             uri.push(char::from(byte));
@@ -738,7 +727,6 @@ mod tests {
             Ok(())
         };
         read_only(&path, check_writes).unwrap();
-        #[cfg(unix)]
         {
             let link_path = dir.join("link.sqlite3");
             std::os::unix::fs::symlink(&path, &link_path).unwrap();

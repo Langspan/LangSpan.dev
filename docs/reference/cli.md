@@ -189,10 +189,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan remote enable WORKSPACE --name NAME` | Publishes this workspace's work summary through the Git remote and receives teammates'. Off until enabled. | [Share context](../usage/share-context-through-a-git-remote.md) |
-| `langspan remote disable WORKSPACE` | Stops publishing and removes the published ref. | [Share context](../usage/share-context-through-a-git-remote.md) |
-| `langspan remote outbox WORKSPACE` | Shows exactly what is, or would be, published. | [What leaves your machine](what-leaves-your-machine.md) |
-| `langspan remote sent WORKSPACE` | Every publication that left the machine, newest first. | [What leaves your machine](what-leaves-your-machine.md) |
 
 ## Records and protocol
 

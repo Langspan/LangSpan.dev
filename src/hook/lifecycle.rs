@@ -418,7 +418,6 @@ fn lifecycle(
             confirm: deliver,
             confirm_messages: deliver,
             confirm_inflight: deliver,
-            remote_messages: true,
         },
     ) {
         Ok(Response {
@@ -952,7 +951,6 @@ impl Session<'_> {
                     confirm: true,
                     confirm_messages: true,
                     confirm_inflight: true,
-                    remote_messages: true,
                 },
             )
             .ok()?;

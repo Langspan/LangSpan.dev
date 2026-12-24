@@ -282,7 +282,6 @@ fn build_s1_command(op: &S1Op, seq: usize) -> (Command, bool) {
                 paths: Vec::new(),
                 to_paths: Vec::new(),
                 to_symbol: None,
-                remote: false,
                 sender_source: None,
                 now: false,
             },
@@ -571,7 +570,6 @@ impl StoreHarness {
                     paths: Vec::new(),
                     to_paths: Vec::new(),
                     to_symbol: None,
-                    remote: false,
                     sender_source: None,
                     now: false,
                 });
@@ -1090,7 +1088,6 @@ fn gen_command() -> impl Strategy<Value = Command> {
             paths: Vec::new(),
             to_paths: Vec::new(),
             to_symbol: None,
-            remote: false,
             sender_source: None,
             now: false,
         }),
@@ -2236,7 +2233,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
             confirm: false,
             confirm_messages: false,
             confirm_inflight: false,
-            remote_messages: false,
         };
         let exec = store
             .execute(&format!("brief-{turn}"), &brief, &brief, 2)

@@ -107,7 +107,6 @@ does and names the setting:
 | Command | What it does with your authority |
 | --- | --- |
 | `langspan check auto WORKSPACE -- COMMAND` | Runs a program after a session's writes. |
-| `langspan remote enable` | Sends work metadata to a remote. |
 | `langspan graph export` | Writes a file at the path it names. |
 | `langspan graph import` | Reads a file at the path it names. |
 | `langspan policy set` | Changes the policy every session's admission meets. |
@@ -154,7 +153,7 @@ isn't what grants the command: writing the state directory is
 | --- | --- |
 | Risk while on | Any process running as you can send these commands, including an agent that can reach the socket; the setting protects only against an agent that can reach the socket but can't write the state directory. |
 | Bad `config.json` | One that can't be read or isn't valid refuses them. |
-| Never refused | Turning a grant off (`check auto --off`, `remote disable`) and every other command; the coordinator's own compaction under `retention_days` doesn't need the setting. |
+| Never refused | Turning a grant off (`check auto --off`) and every other command; the coordinator's own compaction under `retention_days` doesn't need the setting. |
 | Older builds | A build before this setting refuses to start with a `config.json` that has `owner_grants`. |
 
 ## Subscriptions
@@ -215,7 +214,6 @@ newest snapshot and replays only the events after it.
 | Stops before | Anything still open: an admission, a push turn, a waiting landing or an unacknowledged message. The report says which (`held_by`). |
 | Retries | A retry whose receipt was removed is answered as a new request. |
 | `today` | The daemon start that dates the oldest event left is kept, so `today` can still place every remaining event on a day. |
-| `remote sent` | Lists every publication within the window and says from which date it is complete. |
 | Ages | Wall-clock times recorded with each event and receipt. |
 | Disk | The freed space is reused by SQLite; the file does not shrink. |
 | Cost | The daemon does nothing else while it compacts: about 0.6 s for 500,000 small events on one laptop (see the ADR). |

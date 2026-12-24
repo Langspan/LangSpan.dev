@@ -84,9 +84,8 @@ what repeats.
 Relevant peers share the same checkout or a Git repository identified by the
 observer. Linked worktrees can share briefings while keeping separate physical
 admission domains. Another worktree's file is reported as a logical overlap,
-not a file held in the current checkout. Separate clones and machines can
-exchange published activity through the opt-in remote setup
-([share context through a Git remote](share-context-through-a-git-remote.md)).
+not a file held in the current checkout. Separate clones and machines
+do not see each other's work.
 
 | Limit | Value |
 | --- | --- |

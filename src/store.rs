@@ -696,10 +696,6 @@ impl Store {
                 *before_seq,
                 now_ms,
             )?,
-            Command::RemoteSent {
-                workspace_id,
-                limit,
-            } => self.sent(workspace_id, *limit)?,
             Command::ShowMessage {
                 workspace_id,
                 message_id,
@@ -1154,7 +1150,7 @@ mod tests {
                     paths: Vec::new(),
                     acknowledged: Vec::new(),
                     retracted: false,
-                    remote: false,
+                    remote: Default::default(),
                     sender_source: None,
                 },
                 at_ms: Some(at.at_ms),
@@ -1318,7 +1314,7 @@ mod tests {
                     paths,
                     acknowledged: Vec::new(),
                     retracted: false,
-                    remote: false,
+                    remote: Default::default(),
                     sender_source: None,
                 },
                 at_ms: Some(at.at_ms),

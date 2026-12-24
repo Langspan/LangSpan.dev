@@ -35,7 +35,6 @@ fn temporary() -> String {
     )
 }
 
-#[cfg(unix)]
 fn new_file(root: &Path, file: &str, bytes: &[u8]) -> Result<(), Error> {
     use rustix::{
         fs::{AtFlags, Mode, OFlags, linkat, mkdirat, openat, unlinkat},
@@ -69,43 +68,6 @@ fn new_file(root: &Path, file: &str, bytes: &[u8]) -> Result<(), Error> {
         Ok(())
     })();
     let cleanup = unlinkat(&dir, name.as_str(), AtFlags::empty());
-    result?;
-    cleanup?;
-    Ok(())
-}
-
-#[cfg(windows)]
-fn new_file(root: &Path, file: &str, bytes: &[u8]) -> Result<(), Error> {
-    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-    let dir = root.join(".langspan");
-    match fs::create_dir(&dir) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error.into()),
-    }
-    // FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT. Share read
-    // and write, not delete: the checked directory cannot be replaced while held.
-    let held = fs::OpenOptions::new()
-        .read(true)
-        .share_mode(3)
-        .custom_flags(0x02200000)
-        .open(&dir)?;
-    let info = held.metadata()?;
-    if !info.is_dir() || info.file_attributes() & 0x400 != 0 {
-        return Err(".langspan must be a regular directory in this checkout.".into());
-    }
-    let name = dir.join(temporary());
-    let mut stage = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&name)?;
-    let result = (|| -> std::io::Result<()> {
-        stage.write_all(bytes)?;
-        stage.sync_all()?;
-        drop(stage);
-        fs::hard_link(&name, dir.join(file))
-    })();
-    let cleanup = fs::remove_file(name);
     result?;
     cleanup?;
     Ok(())

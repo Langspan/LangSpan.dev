@@ -1,6 +1,5 @@
 //! Owner-only filesystem primitives for the local transport.
 
-#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::{
     ffi::OsStr,
@@ -11,10 +10,8 @@ use std::{
     time::{Instant, SystemTime},
 };
 
-#[cfg(any(unix, windows))]
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
-#[cfg(unix)]
 fn is_owner_only(metadata: &fs::Metadata, directory: bool) -> bool {
     let forbidden = if directory { 0o077 } else { 0o177 };
     metadata.uid() == rustix::process::geteuid().as_raw()
@@ -23,33 +20,30 @@ fn is_owner_only(metadata: &fs::Metadata, directory: bool) -> bool {
 
 /// Keys of `config.json` that belong to removed features: read past, so a file
 /// written for them loads.
-pub(crate) const REMOVED_SETTINGS: [&str; 7] = [
+pub(crate) const REMOVED_SETTINGS: [&str; 8] = [
     "dispatch",
     "notify",
     "notify_handoff_after_ms",
     "notify_hourly_limit",
     "notify_kind_interval_ms",
     "notify_sound",
+    "remote_pass_ms",
     "websocket",
 ];
 
-#[cfg(unix)]
 #[derive(Debug)]
 pub(crate) struct StatePermissions {
     pub(crate) owned_file_mode: Option<u32>,
 }
 
-#[cfg(unix)]
 impl std::fmt::Display for StatePermissions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("state files must belong to the current user and be owner-only (directory 0700, files 0600)")
     }
 }
 
-#[cfg(unix)]
 impl std::error::Error for StatePermissions {}
 
-#[cfg(unix)]
 fn check_owner(metadata: &fs::Metadata, directory: bool) -> Result<(), crate::Error> {
     if !is_owner_only(metadata, directory) {
         let owned_file =
@@ -66,9 +60,7 @@ fn check_owner(metadata: &fs::Metadata, directory: bool) -> Result<(), crate::Er
 }
 
 /// An owner-only directory, created with any missing parents if missing.
-/// A symlink (or junction on Windows), another owner or a mode/ACL open
-/// to others is refused.
-#[cfg(any(unix, windows))]
+/// A symlink, another owner or a mode open to others is refused.
 pub(crate) fn private_directory(path: &Path) -> Result<(), crate::Error> {
     match fs::symlink_metadata(path) {
         Ok(_) => {}
@@ -82,14 +74,10 @@ pub(crate) fn private_directory(path: &Path) -> Result<(), crate::Error> {
 /// directory of this user: the check `private_directory` makes, without
 /// creating it.
 pub(crate) fn check_private_directory(path: &Path) -> Result<(), crate::Error> {
-    #[cfg(unix)]
     let opened = fs::symlink_metadata(path)?;
-    #[cfg(windows)]
-    let opened = langspan_windows::open_no_follow(path)?;
     check_owner(&opened, true)
 }
 
-#[cfg(any(unix, windows))]
 pub(crate) fn prepare_directory(path: &Path) -> Result<PathBuf, crate::Error> {
     private_directory(path)?;
     let path = fs::canonicalize(path)?;
@@ -101,7 +89,6 @@ pub(crate) fn prepare_directory(path: &Path) -> Result<PathBuf, crate::Error> {
 /// socket address. `path` need not exist yet: its longest existing ancestor
 /// is resolved first, as the daemon resolves the whole path once it exists
 /// (on macOS `/var` becomes `/private/var`).
-#[cfg(unix)]
 pub(crate) fn check_socket_fits(path: &Path) -> Result<(), crate::Error> {
     let path = std::path::absolute(path)?;
     let mut existing = path.as_path();
@@ -133,7 +120,6 @@ pub(crate) fn check_socket_fits(path: &Path) -> Result<(), crate::Error> {
     Ok(())
 }
 
-#[cfg(unix)]
 pub(crate) fn private_file(path: &Path, create: bool) -> Result<File, crate::Error> {
     let file = OpenOptions::new()
         .read(true)
@@ -149,7 +135,6 @@ pub(crate) fn private_file(path: &Path, create: bool) -> Result<File, crate::Err
 
 /// An owner-only file's bytes, at most `limit` of them; `None` when it does
 /// not exist.
-#[cfg(any(unix, windows))]
 pub(crate) fn read_private(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, crate::Error> {
     use std::io::Read;
     let file = match private_file(path, false) {
@@ -173,7 +158,6 @@ pub(crate) fn read_private(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, c
 
 /// Replaces `directory/name` whole with `bytes`, owner-only, so a reader
 /// never sees half of it.
-#[cfg(any(unix, windows))]
 pub(crate) fn replace_private(
     directory: &Path,
     name: &str,
@@ -192,12 +176,11 @@ pub(crate) fn replace_private(
 /// parents and symbolic-link or non-regular targets are refused. When `sync`
 /// is true, this calls `File::sync_all` on the temporary file before the
 /// rename and best-effort `File::sync_all` on the parent directory after the
-/// rename on Unix (ignoring only `EINVAL` and `EROFS` from filesystems that
-/// reject directory `fsync`; no-op on Windows). This relies on OS `sync_all`
+/// rename (ignoring only `EINVAL` and `EROFS` from filesystems that
+/// reject directory `fsync`). This relies on OS `sync_all`
 /// semantics and does not guarantee hardware write-cache flushing or
-/// parent-directory durability on Windows or Unix filesystems that reject
+/// parent-directory durability on filesystems that reject
 /// directory `fsync`.
-#[cfg(any(unix, windows))]
 pub(crate) fn replace_file(path: &Path, bytes: &[u8], sync: bool) -> io::Result<()> {
     let sync = if sync { Sync::Disk } else { Sync::No };
     replace_file_inner(path, bytes, sync, None)
@@ -206,7 +189,6 @@ pub(crate) fn replace_file(path: &Path, bytes: &[u8], sync: bool) -> io::Result<
 /// As `replace_file` with `sync`, but as durable as `state.sqlite3` is:
 /// `fsync(2)`, without the flush of the disk's own cache that
 /// `File::sync_all` adds on macOS, several milliseconds a call.
-#[cfg(any(unix, windows))]
 pub(crate) fn replace_file_as_store(path: &Path, bytes: &[u8]) -> io::Result<()> {
     replace_file_inner(path, bytes, Sync::Store, None)
 }
@@ -222,10 +204,7 @@ impl Sync {
     fn apply(self, file: &File) -> io::Result<()> {
         match self {
             Self::No => Ok(()),
-            #[cfg(unix)]
             Self::Store => rustix::fs::fsync(file).map_err(Into::into),
-            #[cfg(not(unix))]
-            Self::Store => file.sync_all(),
             Self::Disk => file.sync_all(),
         }
     }
@@ -235,7 +214,6 @@ impl Sync {
 /// file's modification time to `modified` before calling `File::sync_all`,
 /// renaming it into place, and running best-effort parent-directory sync as
 /// in `replace_file`.
-#[cfg(any(unix, windows))]
 pub(crate) fn replace_file_with_modified(
     path: &Path,
     bytes: &[u8],
@@ -244,7 +222,6 @@ pub(crate) fn replace_file_with_modified(
     replace_file_inner(path, bytes, Sync::Disk, Some(modified))
 }
 
-#[cfg(any(unix, windows))]
 fn replace_file_inner(
     path: &Path,
     bytes: &[u8],
@@ -336,7 +313,6 @@ fn write_temporary(
     use std::io::Write;
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let (temporary, mut file) = create_temp_file(path, name)?;
-    // Closed before the rename, which Windows needs to replace a file.
     let written = (|| -> io::Result<()> {
         file.write_all(bytes)?;
         if let Some(time) = modified {
@@ -352,7 +328,6 @@ fn write_temporary(
     Ok(temporary)
 }
 
-#[cfg(any(unix, windows))]
 fn rename_or_cleanup(temporary: &Path, target: &Path) -> io::Result<()> {
     if let Err(error) = fs::rename(temporary, target) {
         let _ = fs::remove_file(temporary);
@@ -361,7 +336,6 @@ fn rename_or_cleanup(temporary: &Path, target: &Path) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(any(unix, windows))]
 fn create_temp_file(path: &Path, name: &OsStr) -> io::Result<(PathBuf, File)> {
     let pid = std::process::id();
     let name = name.to_string_lossy();
@@ -383,7 +357,6 @@ fn create_temp_file(path: &Path, name: &OsStr) -> io::Result<(PathBuf, File)> {
 /// Returns whether `error` indicates a Unix filesystem that rejects `fsync` on
 /// a directory descriptor (`InvalidInput` / `EINVAL` or `ReadOnlyFilesystem` /
 /// `EROFS`). Other I/O errors propagate to the caller.
-#[cfg(unix)]
 fn is_unsupported_dir_sync_error(error: &io::Error) -> bool {
     matches!(
         error.kind(),
@@ -391,7 +364,6 @@ fn is_unsupported_dir_sync_error(error: &io::Error) -> bool {
     )
 }
 
-#[cfg(unix)]
 fn classify_dir_sync_result(result: io::Result<()>) -> io::Result<()> {
     match result {
         Ok(()) => Ok(()),
@@ -406,12 +378,10 @@ fn classify_dir_sync_result(result: io::Result<()>) -> io::Result<()> {
 ///
 /// Ignores only `EINVAL` and `EROFS` from filesystems that reject directory
 /// `fsync`; propagates all other open or sync errors.
-#[cfg(unix)]
 fn sync_parent_dir(parent: &Path) -> io::Result<()> {
     sync_parent_by(parent, Sync::Disk)
 }
 
-#[cfg(unix)]
 fn sync_parent_by(parent: &Path, sync: Sync) -> io::Result<()> {
     let dir = OpenOptions::new()
         .read(true)
@@ -420,19 +390,6 @@ fn sync_parent_by(parent: &Path, sync: Sync) -> io::Result<()> {
     classify_dir_sync_result(sync.apply(&dir))
 }
 
-/// No-op on Windows, where `File::sync_all` does not sync a directory handle;
-/// parent-directory durability is not provided on Windows.
-#[cfg(windows)]
-fn sync_parent_dir(_parent: &Path) -> io::Result<()> {
-    Ok(())
-}
-
-#[cfg(windows)]
-fn sync_parent_by(_parent: &Path, _sync: Sync) -> io::Result<()> {
-    Ok(())
-}
-
-#[cfg(any(unix, windows))]
 pub(crate) fn check_existing_file(path: &Path) -> Result<(), crate::Error> {
     match fs::symlink_metadata(path) {
         Ok(_) => private_file(path, false).map(|_| ()),
@@ -441,7 +398,6 @@ pub(crate) fn check_existing_file(path: &Path) -> Result<(), crate::Error> {
     }
 }
 
-#[cfg(unix)]
 pub(crate) fn open_to_append(path: &Path) -> Result<fs::File, crate::Error> {
     let file = OpenOptions::new()
         .append(true)
@@ -453,23 +409,8 @@ pub(crate) fn open_to_append(path: &Path) -> Result<fs::File, crate::Error> {
     Ok(file)
 }
 
-#[cfg(windows)]
-pub(crate) fn open_to_append(path: &Path) -> Result<fs::File, crate::Error> {
-    use std::os::windows::fs::OpenOptionsExt;
-    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-    let _created = private_file(path, true)?;
-    let file = OpenOptions::new()
-        .read(true)
-        .append(true)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(path)?;
-    check_owner(&file, false)?;
-    Ok(file)
-}
-
 /// A new owner-only file, opened to write without following a link; an
 /// existing path is an error of kind `AlreadyExists`.
-#[cfg(unix)]
 pub(crate) fn new_private_file(path: &Path) -> io::Result<File> {
     OpenOptions::new()
         .write(true)
@@ -481,14 +422,12 @@ pub(crate) fn new_private_file(path: &Path) -> io::Result<File> {
 
 /// One new owner-only directory; the parent must exist, and an existing path
 /// is an error of kind `AlreadyExists`.
-#[cfg(unix)]
 pub(crate) fn new_private_directory(path: &Path) -> io::Result<()> {
     fs::DirBuilder::new().mode(0o700).create(path)
 }
 
 /// `path` and any missing parents, each created owner-only. One that exists
 /// is accepted unchecked; `private_directory` checks its own path.
-#[cfg(unix)]
 pub(crate) fn private_directories(path: &Path) -> io::Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
@@ -496,81 +435,20 @@ pub(crate) fn private_directories(path: &Path) -> io::Result<()> {
         .create(path)
 }
 
-/// Whether `metadata` is a regular file this user's shell could run: any
-/// executable bit on Unix, any regular file on Windows, which has none.
-#[cfg(unix)]
+/// Whether `metadata` is a regular file with any executable bit.
 pub(crate) fn is_executable(metadata: &fs::Metadata) -> bool {
     metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
 }
 
-#[cfg(windows)]
-pub(crate) fn is_executable(metadata: &fs::Metadata) -> bool {
-    metadata.is_file()
-}
-
-/// `path` opened for reading without waiting: on Unix a FIFO with no writer
-/// cannot hold the open. Windows has no FIFO in the file system.
+/// `path` opened for reading without waiting: a FIFO with no writer
+/// cannot hold the open.
 pub(crate) fn open_no_wait(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true);
-    #[cfg(unix)]
     options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
     options.open(path)
 }
 
-/// Owner-only on Windows, the counterpart of modes 0700 and 0600: owned by
-/// this user, with a protected DACL that grants only this user and SYSTEM.
-#[cfg(windows)]
-fn check_owner(file: &File, directory: bool) -> Result<(), crate::Error> {
-    if !langspan_windows::is_owner_only(file)? {
-        return Err("state files must belong to the current user and be owner-only (an ACL that grants only this user and SYSTEM, with nothing inherited)".into());
-    }
-    let metadata = file.metadata()?;
-    if directory && !metadata.is_dir() || !directory && !metadata.is_file() {
-        return Err("state path has an unexpected file type".into());
-    }
-    Ok(())
-}
-
-#[cfg(windows)]
-pub(crate) fn private_directories(path: &Path) -> io::Result<()> {
-    if path.as_os_str().is_empty() || path.is_dir() {
-        return Ok(());
-    }
-    if let Some(parent) = path.parent() {
-        private_directories(parent)?;
-    }
-    match langspan_windows::create_private_directory(path) {
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => Ok(()),
-        result => result,
-    }
-}
-
-#[cfg(windows)]
-pub(crate) fn new_private_directory(path: &Path) -> io::Result<()> {
-    langspan_windows::create_private_directory(path)
-}
-
-/// The coordinator's Windows endpoint is a named pipe whose name does not
-/// depend on the state directory's length, so every path fits.
-#[cfg(windows)]
-pub(crate) fn check_socket_fits(_path: &Path) -> Result<(), crate::Error> {
-    Ok(())
-}
-
-#[cfg(windows)]
-pub(crate) fn private_file(path: &Path, create: bool) -> Result<File, crate::Error> {
-    let file = langspan_windows::open_private_file(path, create)?;
-    check_owner(&file, false)?;
-    Ok(file)
-}
-
-#[cfg(windows)]
-pub(crate) fn new_private_file(path: &Path) -> io::Result<File> {
-    langspan_windows::create_private_file(path)
-}
-
-#[cfg(unix)]
 pub(crate) fn check_endpoint(state_dir: &Path) -> Result<(), crate::Error> {
     use std::os::unix::fs::FileTypeExt;
     check_private_directory(state_dir)?;
@@ -583,40 +461,14 @@ pub(crate) fn check_endpoint(state_dir: &Path) -> Result<(), crate::Error> {
     Ok(())
 }
 
-/// On Windows the state directory must be owner-only; the coordinator's
-/// pipe is checked as it is opened, since `connect_pipe` refuses a server of
-/// another user.
-#[cfg(windows)]
-pub(crate) fn check_endpoint(state_dir: &Path) -> Result<(), crate::Error> {
-    check_private_directory(state_dir)
-}
-
-/// The coordinator's named pipe for the state directory `state_dir`
-/// (ADR 0055): named for this user and for the first 16 hex digits of the
-/// SHA-256 of the canonical directory path, so every participant in one
-/// coordination domain finds the same pipe.
-#[cfg(windows)]
-pub(crate) fn pipe_name(state_dir: &Path) -> Result<String, crate::Error> {
-    let canonical = fs::canonicalize(state_dir)?;
-    let hex = crate::ids::sha256::hex(&crate::ids::sha256::digest(
-        canonical.as_os_str().as_encoded_bytes(),
-    ));
-    Ok(langspan_windows::pipe_name(
-        hex.get(..16).unwrap_or_default(),
-    )?)
-}
-
 /// Minimum interval between `ENOTCONN` `peer_refused` warnings.
-#[cfg(unix)]
 const PEER_NOT_CONNECTED_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
-#[cfg(unix)]
 struct PeerClosedLog {
     last_logged: Option<Instant>,
     suppressed: u64,
 }
 
-#[cfg(unix)]
 impl PeerClosedLog {
     const fn new() -> Self {
         Self {
@@ -641,7 +493,6 @@ impl PeerClosedLog {
     }
 }
 
-#[cfg(unix)]
 static PEER_CLOSED_LOG: std::sync::Mutex<PeerClosedLog> =
     std::sync::Mutex::new(PeerClosedLog::new());
 
@@ -649,7 +500,6 @@ static PEER_CLOSED_LOG: std::sync::Mutex<PeerClosedLog> =
 /// kernel reports it; a peer that is not, or whose user cannot be read, is
 /// logged as `peer_refused`. Another user cannot reach the owner-only socket;
 /// were the directory opened, this still holds (ADR 0039).
-#[cfg(unix)]
 pub(crate) fn peer_is_owner(stream: &tokio::net::UnixStream) -> bool {
     let peer = stream
         .peer_cred()
@@ -683,7 +533,6 @@ pub(crate) fn peer_is_owner(stream: &tokio::net::UnixStream) -> bool {
 
 /// Refuses a socket peer whose effective user is not this process's: the
 /// coordinator answers only its owner.
-#[cfg(unix)]
 fn check_peer(uid: u32) -> Result<(), crate::Error> {
     let owner = rustix::process::geteuid().as_raw();
     if uid != owner {
@@ -696,8 +545,7 @@ fn check_peer(uid: u32) -> Result<(), crate::Error> {
 }
 
 /// Real files and directories: owner-only is the operating system's
-/// property (modes on Unix, ACLs on Windows), so only the file system shows
-/// it. The same assertions hold on both.
+/// property, so only the file system shows it.
 #[cfg(test)]
 mod owner_only {
     use super::*;
@@ -736,13 +584,9 @@ mod owner_only {
         }
     }
 
-    /// What std creates is open to others whatever the umask: `mode` on
-    /// Unix; on Windows, entries inherited from the parent.
+    /// What std creates is open to others whatever the umask.
     fn open_to_others(path: &Path, mode: u32) {
-        #[cfg(unix)]
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
-        #[cfg(not(unix))]
-        let _ = (path, mode);
     }
 
     #[test]
@@ -819,7 +663,6 @@ mod owner_only {
         assert!(open_no_wait(&open).unwrap().metadata().unwrap().is_file());
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_file_is_executable_by_its_mode() {
         let scratch = Scratch::new("exec");
@@ -831,7 +674,6 @@ mod owner_only {
         assert!(is_executable(&fs::metadata(&path).unwrap()));
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_peer_of_another_user_is_refused() {
         let owner = rustix::process::geteuid().as_raw();
@@ -946,7 +788,6 @@ mod owner_only {
         );
         let final_bytes = read_private(&target, 64 * 1024).unwrap().unwrap();
         assert!(is_complete(&final_bytes));
-        #[cfg(unix)]
         assert_eq!(
             fs::symlink_metadata(&target).unwrap().permissions().mode() & 0o777,
             0o600
@@ -958,7 +799,6 @@ mod owner_only {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn replace_file_refuses_symlinks_non_regular_targets_and_cleans_up_on_failure() {
         use std::os::unix::fs::symlink;
@@ -1034,7 +874,6 @@ mod owner_only {
             Some(&b"{\"kept\":true}"[..])
         );
         assert_eq!(fs::metadata(&target).unwrap().modified().unwrap(), past);
-        #[cfg(unix)]
         assert_eq!(
             fs::symlink_metadata(&target).unwrap().permissions().mode() & 0o777,
             0o600
@@ -1082,7 +921,6 @@ mod owner_only {
         assert_eq!(fs::read(&sentinel).unwrap(), b"stay");
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_file_as_durable_as_the_store_replaces_whole_and_refuses_the_same_targets() {
         let scratch = Scratch::new("as-store");
@@ -1097,7 +935,6 @@ mod owner_only {
         assert!(replace_file_as_store(&scratch.0.join("missing/entry"), b"x").is_err());
     }
 
-    #[cfg(unix)]
     #[test]
     fn sync_parent_dir_classifies_errors_and_refuses_invalid_parents() {
         use std::os::unix::fs::symlink;
@@ -1167,7 +1004,6 @@ mod owner_only {
         assert_eq!(missing_err.kind(), io::ErrorKind::NotFound);
     }
 
-    #[cfg(unix)]
     #[test]
     fn s15_exhaustive_permission_bitmasks_and_symlink_rejection() {
         use std::os::unix::fs::symlink;
@@ -1265,7 +1101,6 @@ mod owner_only {
         assert!(check_endpoint(&state).is_err());
     }
 
-    #[cfg(unix)]
     #[test]
     fn peer_closed_log_summarizes_enotconn_once_per_interval() {
         let mut log = PeerClosedLog::new();
