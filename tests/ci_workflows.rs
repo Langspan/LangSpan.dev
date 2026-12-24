@@ -2701,7 +2701,7 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
     }
 }
 
-fn gate_checks_cache() -> PathBuf {
+fn gate_checks_cache() -> std::ffi::OsString {
     support::gate_checks();
     support::gate_checks_cache()
 }
@@ -4239,14 +4239,19 @@ fn the_suite_shares_one_policy_build_of_gate_checks_on_every_platform() {
     let support = read("tests/support/exec.rs");
     assert!(support.contains("std::env::var_os(\"LANGSPAN_GATE_CHECKS_CACHE\")"));
     assert!(support.contains(".env(\"LANGSPAN_GATE_CHECKS_CACHE\", gate_checks_cache())"));
-    for path in ["tests/ci_workflows.rs", "tests/support/exec.rs"] {
+    for path in [
+        "tests/ci_workflows.rs",
+        "tests/support/exec.rs",
+        "src/cli/task_skills/size_tests.rs",
+    ] {
         let text = read(path);
         let built_apart = text
             .matches("env!(\"CARGO_TARGET_TMPDIR\")).join(\"gate-checks\")")
-            .count();
-        assert!(
-            built_apart <= usize::from(path == "tests/support/exec.rs"),
-            "{path} builds gate-checks apart from the shared build"
+            .count()
+            + text.matches("(\"gate-checks-cache\")").count();
+        assert_eq!(
+            built_apart, 0,
+            "{path} builds gate-checks apart from the shared build: leave LANGSPAN_GATE_CHECKS_CACHE as it is"
         );
     }
 }
