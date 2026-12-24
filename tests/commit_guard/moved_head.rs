@@ -113,7 +113,7 @@ fn the_git_processes_after_a_moved_head_do_not_grow_with_the_files() {
 }
 
 #[test]
-fn one_file_too_large_to_compare_leaves_the_others_judged() {
+fn a_large_file_is_compared_like_the_others() {
     let f = Fixture::new();
     fs::write(f.work().join("large.txt"), "x".repeat(600 * 1024)).unwrap();
     fs::write(f.work().join("same.txt"), "same\n").unwrap();
@@ -124,11 +124,84 @@ fn one_file_too_large_to_compare_leaves_the_others_judged() {
         "back",
         "echo more >> shared.txt && git add . && git reset -q --soft HEAD~1",
     );
-    let (credited, _) = post.detail.split_once(", because").unwrap_or_default();
-    let one = "1 changed file(s) attributed to this session; 1 attributed to no session";
-    assert_eq!(
-        (post.coverage.as_str(), credited),
-        ("contested", one),
-        "{post:?}"
-    );
+    assert_eq!(post.coverage, "shell_observed", "{post:?}");
+    assert!(post.detail.starts_with("1 changed file"), "{post:?}");
+}
+
+#[test]
+fn a_file_the_command_left_alone_is_not_credited_after_a_reset() {
+    type Case = (&'static str, &'static [&'static str], &'static [u8]);
+    let large = "x".repeat(600 * 1024).into_bytes().leak();
+    let cases: [Case; 5] = [
+        ("* text eol=crlf\n", &["core.autocrlf=false"], b"one\r\n"),
+        ("", &["core.autocrlf=true"], b"one\r\n"),
+        (
+            "",
+            &["core.autocrlf=false", "core.autocrlf=true"],
+            b"one\r\n",
+        ),
+        (
+            "*.txt filter=up\n",
+            &["filter.up.clean=tr a-z A-Z"],
+            b"one\n",
+        ),
+        ("", &["core.autocrlf=false"], large),
+    ];
+    let said = cases.map(|(attributes, settings, content)| {
+        let f = Fixture::new();
+        let set = |setting: &str| {
+            let (name, value) = setting.split_once('=').unwrap();
+            git(&f.work(), &["config", name, value]);
+        };
+        fs::write(f.work().join(".git/info/attributes"), attributes).unwrap();
+        set(settings[0]);
+        fs::write(f.work().join("new.txt"), content).unwrap();
+        git(&f.work(), &["add", "new.txt"]);
+        git(&f.work(), &["commit", "-qm", "new", "new.txt"]);
+        settings.iter().for_each(|setting| set(setting));
+        let reset = "git reset -q --soft HEAD~1";
+        f.seen_call(ALICE, "alone", reset).coverage
+    });
+    assert_eq!(said, [(); 5].map(|()| "shell_unchanged".to_owned()));
+}
+
+#[test]
+fn a_link_or_a_removed_file_leaves_the_others_judged() {
+    let f = Fixture::new();
+    std::os::unix::fs::symlink("a.txt", f.work().join("link")).unwrap();
+    git(&f.work(), &["add", "."]);
+    git(&f.work(), &["config", "core.fileMode", "false"]);
+    git(&f.work(), &["update-index", "--chmod=+x", "a.txt"]);
+    git(&f.work(), &["commit", "-qm", "more"]);
+    let command = "echo more >> shared.txt && rm b.txt && git reset -q --soft HEAD~1";
+    let post = f.seen_call(ALICE, "back", command);
+    assert_eq!(post.coverage, "shell_observed", "{post:?}");
+    assert!(post.detail.starts_with("2 changed file"), "{post:?}");
+}
+
+#[test]
+fn the_agent_is_told_how_many_files_git_could_not_compare() {
+    let f = Fixture::new();
+    let names = ["one.txt", "two.txt"];
+    for name in names {
+        fs::write(f.work().join(name), "same\n").unwrap();
+        let file = fs::File::open(f.work().join(name)).unwrap();
+        file.set_modified(
+            std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000),
+        )
+        .unwrap();
+    }
+    git(&f.work(), &["add", "."]);
+    git(&f.work(), &["commit", "-qm", "more"]);
+    fs::write(
+        f.work().join(".git/info/attributes"),
+        "one.txt filter=no\ntwo.txt filter=no\n",
+    )
+    .unwrap();
+    git(&f.work(), &["config", "filter.no.clean", "false"]);
+    git(&f.work(), &["config", "filter.no.required", "true"]);
+    let post = f.seen_call(ALICE, "back", "git reset -q --soft HEAD~1");
+    assert_eq!(post.coverage, "contested", "{post:?}");
+    let told = post.context.unwrap_or_default();
+    assert!(told.contains("could not compare 2 file(s)"), "{told:?}");
 }

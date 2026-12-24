@@ -12,7 +12,12 @@ use langspan_core::{Command, Outcome};
 use serde_json::{Value, json};
 use std::{
     fs,
-    path::PathBuf,
+    io::{BufRead, BufReader, Write},
+    os::unix::{
+        fs::PermissionsExt,
+        net::{UnixListener, UnixStream},
+    },
+    path::{Path, PathBuf},
     process::{Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -34,6 +39,7 @@ struct Fixture {
 struct Run {
     coverage: String,
     reason: Option<String>,
+    context: Option<String>,
     detail: String,
 }
 
@@ -105,14 +111,15 @@ impl Fixture {
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
         let reply: Option<Value> = serde_json::from_slice(&output.stdout).ok();
+        let said = |field: &str| {
+            let said = &reply.as_ref()?["hookSpecificOutput"][field];
+            said.as_str().map(str::to_owned)
+        };
         Run {
             coverage: diagnostic["coverage"].as_str().unwrap().into(),
             detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-            reason: reply.and_then(|reply| {
-                reply["hookSpecificOutput"]["permissionDecisionReason"]
-                    .as_str()
-                    .map(str::to_owned)
-            }),
+            reason: said("permissionDecisionReason"),
+            context: said("additionalContext"),
         }
     }
     /// A complete shell call on `vendor`'s shell tool: the pre-tool
@@ -594,6 +601,54 @@ fn lines_of_a_live_session_are_protected_behind_65_newer_ended_ones() {
     assert_eq!(run.coverage, "denied_unread", "{run:?}");
     let reason = run.reason.unwrap();
     assert!(reason.contains(&claude_session(ALICE)), "{reason}");
+}
+
+#[test]
+fn a_cut_made_without_knowing_who_is_live_is_told() {
+    let f = Fixture::new();
+    assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
+    f.forge_newer_writers(65);
+    fail_questions_by_name(&f.base.join("state"));
+    let run = f.shell("codex", BOB, "printf 'bob\\n' > a.txt");
+    assert_eq!(run.coverage, "admitted", "{run:?}");
+    assert!(run.detail.contains("planted"), "{run:?}");
+    let told = run.context.unwrap();
+    assert!(told.contains("did not say which still work"), "{told}");
+}
+
+fn fail_questions_by_name(state: &Path) {
+    let socket = state.join("daemon.sock");
+    let real = state.join("real.sock");
+    fs::rename(&socket, &real).unwrap();
+    let proxy = UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let frame = |stream: &UnixStream| {
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        line
+    };
+    std::thread::spawn(move || {
+        for stream in proxy.incoming() {
+            let mut stream = stream.unwrap();
+            let asked = frame(&stream);
+            if asked.is_empty() {
+                continue;
+            }
+            let mut daemon = UnixStream::connect(&real).unwrap();
+            daemon.write_all(asked.as_bytes()).unwrap();
+            let mut reply = frame(&daemon);
+            if asked.contains(":0+0+0:") {
+                let mut failed: Value = serde_json::from_str(&reply).unwrap();
+                failed["outcome"] = serde_json::to_value(langspan_core::Outcome::Error {
+                    code: "storage".into(),
+                    message: "planted".into(),
+                })
+                .unwrap();
+                reply = format!("{failed}\n");
+            }
+            stream.write_all(reply.as_bytes()).unwrap();
+        }
+    });
 }
 
 /// A shell write whose snapshot is incomplete gives no decision, never a

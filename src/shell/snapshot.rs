@@ -1,7 +1,7 @@
 //! What Git reports as differing from `HEAD`, read within bounds and a
 //! deadline, and the files whose content differs between two snapshots.
 
-use langspan_core::FileState;
+use langspan_core::{FileKind, FileState};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -247,7 +247,7 @@ pub fn snapshot(state_dir: &Path, root: &Path, deadline: Instant) -> Result<Snap
         if bytes > MAX_SNAPSHOT_BYTES {
             return Err("the changed files are larger than the snapshot bound".into());
         }
-        let state = crate::fs::file_state::file_state(root, path).ok_or(UNVERSIONED)?;
+        let state = version(root, path).ok_or(UNVERSIONED)?;
         snapshot.files.insert(
             path.to_owned(),
             Entry {
@@ -257,6 +257,16 @@ pub fn snapshot(state_dir: &Path, root: &Path, deadline: Instant) -> Result<Snap
         );
     }
     Ok(snapshot)
+}
+
+/// The version of a file on disk; a symbolic link's is its target.
+pub(crate) fn version(root: &Path, path: &str) -> Option<FileState> {
+    crate::fs::file_state::file_state(root, path).or_else(|| {
+        let target = fs::read_link(root.join(path)).ok()?;
+        let digest = crate::ids::sha256::digest(target.as_os_str().as_encoded_bytes());
+        let (digest, kind) = (crate::ids::sha256::hex(&digest), FileKind::Symlink);
+        Some(FileState::Present { digest, kind })
+    })
 }
 
 /// The branch `HEAD` names in the Git directory `git_dir`, as
@@ -307,13 +317,13 @@ pub fn checkout_left(
 
 /// The files whose content differs between two snapshots of one workspace,
 /// and those of them the command may not have changed. One listed only before
-/// is compared as it is now, one listed only after with `committed`, the
-/// files asked for in the `HEAD` of before, unless Git tells that it changed.
+/// is compared as it is now, one listed only after with the `HEAD` of before,
+/// by `unchanged`, unless Git tells that it changed.
 pub fn changed(
     before: &Snapshot,
     after: &Snapshot,
     current: impl Fn(&str) -> Option<FileState>,
-    committed: impl Fn(&[&str]) -> BTreeMap<String, FileState>,
+    unchanged: impl Fn(&[(&str, &FileState)]) -> BTreeMap<String, bool>,
 ) -> Result<(Vec<String>, Vec<String>), String> {
     let stayed = before.head == after.head;
     let told = |entry: &Entry| match entry.codes.as_slice() {
@@ -324,15 +334,16 @@ pub fn changed(
         .files
         .iter()
         .filter(|(path, entry)| !before.files.contains_key(*path) && !told(entry));
-    let committed = committed(&new.map(|(path, _)| path.as_str()).collect::<Vec<_>>());
+    let new = new.map(|(path, entry)| (path.as_str(), &entry.state));
+    let unchanged = unchanged(&new.collect::<Vec<_>>());
     let paths: BTreeSet<&String> = before.files.keys().chain(after.files.keys()).collect();
     let (mut changed, mut unsure) = (Vec::new(), Vec::new());
     for path in paths {
         let (differs, sure) = match (before.files.get(path), after.files.get(path)) {
             (Some(old), Some(new)) => (old.state != new.state, true),
             (Some(old), None) => (current(path).ok_or(UNVERSIONED)? != old.state, stayed),
-            (None, Some(new)) => match committed.get(path) {
-                Some(old) => (*old != new.state, true),
+            (None, Some(new)) => match unchanged.get(path) {
+                Some(same) => (!same, true),
                 None => (true, told(new)),
             },
             (None, None) => (false, true),

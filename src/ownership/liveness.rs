@@ -15,8 +15,8 @@ use std::{
 const KINDS: [&str; 3] = ["session", "session_liveness", "activity"];
 
 /// For each session asked about, and each session it is a subagent of,
-/// whether it is live. Only `live_in` makes one, so that a list made for
-/// display, which is cut, cannot decide what a guard protects.
+/// whether it is live. Only `live_in` and `live_of_all` make one, so that a
+/// list made for display, which is cut, cannot decide what a guard protects.
 pub(crate) struct Live(BTreeMap<String, bool>);
 
 impl Live {
@@ -68,6 +68,15 @@ pub(crate) fn live_in<'a>(
     })
     .map_err(|error| format!("coordinator: {error}"))?;
     Ok(judged(&names, &state, workspace_id))
+}
+
+pub(crate) fn live_of_all<'a>(
+    every_record: &State,
+    workspace_id: &str,
+    asked: impl IntoIterator<Item = &'a str>,
+) -> Live {
+    let names = asked.into_iter().flat_map(lineage).collect();
+    judged(&names, every_record, workspace_id)
 }
 
 fn judged(names: &BTreeSet<&str>, state: &State, workspace_id: &str) -> Live {

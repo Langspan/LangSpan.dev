@@ -63,7 +63,7 @@ impl WaitingWrite<'_> {
             until,
             Some((&session.config.state_dir, &self.ids.session_id)),
         );
-        located.2 = fitted(session.config, located.2, until);
+        (located.2, located.4) = fitted(session.config, located.2, until);
         located
     }
 }
@@ -112,7 +112,7 @@ impl Session<'_> {
             self.unread_whole_files(ids, &located.0, half, (edits, contents));
         let called = called_names(&calls);
         let admit = |request_id: String,
-                     (base, regions, overwrites, _): &crate::ownership::worktree::Located,
+                     (base, regions, overwrites, ..): &crate::ownership::worktree::Located,
                      revalidated_from: Vec<langspan_core::ObservedFile>| {
             self.call(
                 request_id,
@@ -150,7 +150,7 @@ impl Session<'_> {
             Ok(attempt) => attempt,
             Err(reply) => return reply,
         };
-        let (base, regions, _, _) = located;
+        let (base, regions, _, _, unsure) = located;
         let mut reply = match admitted.and_then(|r| self.check_replayed_write(r, ids, &keys)) {
             Err(failure) => replaced_write(&failure).unwrap_or_else(|| failure_reply(failure)),
             Ok(response) => match response.outcome {
@@ -262,9 +262,9 @@ impl Session<'_> {
                 self.record_wait(ids, operation, &keys, &wait, result, Vec::new());
             }
         }
-        for note in hold_notes {
-            reply.detail.push_str(&format!("; {note}"));
-        }
+        say_unsure(&mut reply, unsure);
+        let notes = hold_notes.iter().flat_map(|note| ["; ", note.as_str()]);
+        reply.detail.extend(notes);
         reply
     }
 
@@ -307,7 +307,8 @@ impl Session<'_> {
                 WaitEnd::Decided(reply) => return Err(self.keep_refusal(ids, reply)),
                 WaitEnd::Released(wait) => {
                     loop {
-                        *located = write.locate(self, self.deadline);
+                        let left = self.deadline.saturating_duration_since(Instant::now());
+                        *located = write.locate(self, Instant::now() + left / 2);
                         let (changed, unreadable) =
                             changed_while_waiting(&original_base, &located.0, &wait);
                         let (safe, stale): (Vec<_>, _) = changed.into_iter().partition(|file| {
@@ -775,7 +776,15 @@ impl Session<'_> {
 
 /// Files of one write checked for call breaks, at most.
 pub(super) const BREAK_FILES: usize = 8;
+const UNSURE_WRITERS: &str = "LangSpan: many sessions wrote in this file and the coordinator did not say which still work, so this edit may change lines of a live one. Read the file and `git diff` it before you edit.";
 const BREAK_LATE: &str = "break check skipped: too little of the hook budget left";
+
+fn say_unsure(reply: &mut Reply, why: Option<String>) {
+    let Some(why) = why else { return };
+    let told = (reply.coverage == "admitted").then(|| UNSURE_WRITERS.to_owned());
+    let note = format!("not every writer of these lines was compared: {why}");
+    add_alert(reply, "PreToolUse", (told, note));
+}
 
 /// Add a break check's note to the diagnostic and its alert, if any, to the
 /// model's context of the reply for `event`, after any context the reply
