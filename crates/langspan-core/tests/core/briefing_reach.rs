@@ -2,8 +2,8 @@
 use crate::records;
 
 use langspan_core::{
-    Briefing, Command, FileState, InflightSymbol, ObservedFile, Outcome, State, ToolIdentity,
-    ToolResult, briefing_keys,
+    Briefing, Command, FileState, InflightSymbol, ObservedFile, Outcome, SourceOrigin, State,
+    ToolIdentity, ToolResult, briefing_keys,
 };
 use records::{Brief, Change, ok, run};
 use std::collections::BTreeSet;
@@ -362,4 +362,38 @@ fn work_in_flight_elsewhere_does_not_wait_until_the_messages_stop() {
         panic!("not a briefing");
     };
     assert_eq!((briefing.messages.len(), briefing.inflight.len()), (1, 1));
+}
+
+#[test]
+fn an_edit_of_any_file_read_in_the_last_half_hour_is_told() {
+    let (mut state, _) = crowd();
+    let files: Vec<String> = (0..200).map(|n| format!("src/f{n:03}.rs")).collect();
+    let seen: FileState =
+        serde_json::from_value(serde_json::json!({"type": "present", "digest": "1".repeat(64)}))
+            .unwrap();
+    for (n, file) in files.iter().enumerate() {
+        ok(run(
+            &mut state,
+            &format!("read-{n}"),
+            Command::ObserveSource {
+                session_id: "me".into(),
+                files: vec![ObservedFile {
+                    path: file.clone(),
+                    state: seen.clone(),
+                }],
+                origin: SourceOrigin::Read,
+            },
+            1_000 + n as u64,
+        ));
+    }
+    for (n, some) in files.chunks(50).enumerate() {
+        edited(&mut state, "p000", some, 5_000 + n as u64);
+    }
+    let mut heard = Vec::new();
+    for step in 0..30 {
+        let briefing = told(&mut state, 10_000 + step, step == 0, |_| {});
+        heard.extend(briefing.stale_reads.into_iter().map(|stale| stale.path));
+    }
+    heard.sort();
+    assert_eq!(heard, files);
 }

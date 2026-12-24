@@ -69,7 +69,7 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
         assert_eq!(encoded, wire(&name), "{name}");
         walked += 1;
     }
-    assert!(walked >= 74, "{walked} vectors");
+    assert!(walked >= 73, "{walked} vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its
@@ -335,13 +335,12 @@ fn the_briefing_vectors_keep_their_meaning() {
     assert_eq!(looking[1].age_s, 200);
     let targeted = &briefing("target-briefing-response-v10.json").peers[0];
     assert_eq!(targeted.target_overlap, ["src/http.rs"]);
-    assert!(briefing("same-task-briefing-response-v10.json").peers[0].same_task);
     assert!(briefing("place-told-briefing-response-v10.json").peers[0].place_told);
 }
 
-/// Issues #537 and #624: what a briefing says of a peer is additive. From a
+/// Issue #624: what a briefing says of a peer is additive. From a
 /// daemon or stored receipt without the field, the peer reads as having
-/// none: not on the same task, and its place untold, so it is said again.
+/// none: its place untold, so it is said again.
 #[test]
 fn a_peers_later_fields_are_off_in_a_briefing_from_before_them() {
     let peer = |name: &str, field: &str| match before::<Response>(name, field).outcome {
@@ -354,8 +353,6 @@ fn a_peers_later_fields_are_off_in_a_briefing_from_before_them() {
     let looking = r#","looking":[{"path":"src/auth.rs","kind":"read","age_s":180},{"path":"src/session","kind":"search","age_s":200}]"#;
     let present = peer("presence-briefing-response-v10.json", looking);
     assert!(present.looking.is_empty());
-    let same_task = r#","same_task":true"#;
-    assert!(!peer("same-task-briefing-response-v10.json", same_task).same_task);
     let place_told = r#","place_told":true"#;
     assert!(!peer("place-told-briefing-response-v10.json", place_told).place_told);
 }

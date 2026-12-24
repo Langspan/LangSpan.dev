@@ -37,10 +37,10 @@
 //! replayed first on every later run; commit that file with the fix.
 
 use langspan_core::{
-    CheckResult, Command, Decision, Event, FileKind, FileState, Lease, LeaseStatus,
-    MAX_CHECK_NOTICES, MAX_CHECKS, MAX_KNOWN, MAX_LANDINGS, MAX_NOTES, MAX_TURN_QUEUE,
-    MAX_UNSETTLED, ObservedFile, Outcome, SnapshotRecord, SourceOrigin, State, ToolIdentity,
-    TurnQueueing, apply, decide, expiry_events,
+    BRIEF_HORIZON_MS, CheckResult, Command, Decision, Event, FileKind, FileState, Lease,
+    LeaseStatus, MAX_CHECK_NOTICES, MAX_CHECKS, MAX_LANDINGS, MAX_NOTES, MAX_TURN_QUEUE,
+    MAX_UNSETTLED, ObservedFile, Outcome, SPARE_KNOWN, SnapshotRecord, SourceOrigin, State,
+    ToolIdentity, TurnQueueing, apply, decide, expiry_events,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -1420,10 +1420,11 @@ fn assert_kept_bounds(state: &State) -> Result<(), TestCaseError> {
         );
     }
     for (session, activity) in state.activity() {
+        let newest = activity.known.first().map_or(0, |known| known.at_ms);
         prop_assert!(
-            activity.known.len() <= MAX_KNOWN,
-            "session {session} holds {} known source versions, above {MAX_KNOWN}",
-            activity.known.len()
+            (activity.known.iter().skip(SPARE_KNOWN))
+                .all(|known| known.at_ms + BRIEF_HORIZON_MS >= newest),
+            "session {session} holds a source version no briefing can name"
         );
     }
     for (session, notices) in state.check_notices() {
@@ -1768,5 +1769,5 @@ fn kept_lists_cap_at_exact_limits_when_overflowed() {
         .expect("observe source");
         assert_kept_bounds(&run.state).expect("bounds hold");
     }
-    assert_eq!(run.state.activity()["s0"].known.len(), MAX_KNOWN);
+    assert_eq!(run.state.activity()["s0"].known.len(), 160, "all just read");
 }

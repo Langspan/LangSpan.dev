@@ -863,7 +863,8 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::TrailRecorded { .. }
         | Event::TrailTaken { .. }
         | Event::UsageRecorded { .. }
-        | Event::GitTroubleObserved { .. } => {}
+        | Event::GitTroubleObserved { .. }
+        | Event::SessionLimited { .. } => {}
         Event::CheckReported {
             session_ids,
             notice,
@@ -1054,20 +1055,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             prompt_id,
             ..
         } => sessions::apply_session_stopped(state, session_id, failure, generation, prompt_id)?,
-        Event::SessionLimited {
-            session_id,
-            kind,
-            resets_at_ms,
-            at_ms,
-            generation,
-        } => sessions::activity::apply_session_limited(
-            state,
-            session_id,
-            kind,
-            resets_at_ms,
-            at_ms,
-            generation,
-        )?,
         Event::ContextAdded {
             session_id,
             bytes,
