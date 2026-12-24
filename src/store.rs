@@ -83,7 +83,7 @@ pub(crate) use scan::{VerifiedBaseline, bound_scan_coverage};
 use sql::{FORGOTTEN_INDEX, GENERATION_MARKER_INDEX, HISTORY_INDEX, MOVES_INDEX, RETRACTED_INDEX};
 
 /// The SQLite schema marker this build writes.
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 /// The oldest release whose stores this build opens.
 const MIN_COMPATIBLE_STORE: [u64; 3] = [0, 70, 0];
@@ -214,7 +214,8 @@ fn readable_schema(connection: &Connection) -> StoreResult<i64> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if !(0..=SCHEMA_VERSION).contains(&version) {
         return Err(format!(
-            "unsupported SQLite schema version {version}; expected at most {SCHEMA_VERSION}"
+            "unsupported SQLite schema version {version}; expected at most {SCHEMA_VERSION}: a newer LangSpan wrote {}. Start that newer LangSpan, or stop it and put back a copy of the store made before it ran",
+            connection.path().unwrap_or_default()
         )
         .into());
     }
@@ -288,7 +289,7 @@ fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> Stor
     transaction.execute_batch(FORGOTTEN_INDEX)?;
     transaction.execute_batch(RETRACTED_INDEX)?;
     transaction.execute_batch(MOVES_INDEX)?;
-    transaction.execute_batch("PRAGMA user_version = 4;")?;
+    transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     transaction.commit()?;
     Ok(())
 }
@@ -473,6 +474,7 @@ impl Store {
 
         let (state, replayed_at_open) =
             Self::recover_as_newest_writer(&connection, path, build_version, faults)?;
+        connection.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         let compacted_seq = retention::compacted_seq(&connection)?;
         connection.execute_batch(sql::DROP_INDEXES_OF_REMOVED)?;
         replay::add_settlement_columns(&connection)?;
@@ -808,6 +810,11 @@ impl Store {
             }
         }
         if let Some((request_id, command, outcome)) = receipt {
+            if let Command::ConfirmMessageOutput { brief_id, .. } = command
+                && matches!(outcome, Outcome::MessageOutputConfirmed { .. })
+            {
+                transaction.execute("DELETE FROM receipts WHERE request_id = ?1", [brief_id])?;
+            }
             let command_json = serde_json::to_string(command)?;
             let [prepared, before_seq, decided_at_ms, event_count] = replay::settlement_values(
                 settlement.as_ref().zip(before_seq),

@@ -1,6 +1,6 @@
 //! Messages read back from the event log: a sent message, and who was given it.
 
-use super::sql::{RETRACTED_AFTER, SENT_MESSAGE, SENT_WHERE};
+use super::sql::{GIVEN, RETRACTED_AFTER, SENT_MESSAGE, SENT_WHERE};
 use super::{Store, StoreResult};
 use langspan_core::{
     AckRecord, AdoptReason, Command, Decision, Delivery, Event, Message, OWN_TERMINAL, Outcome,
@@ -132,25 +132,20 @@ impl Store {
         {
             return Ok(missing());
         }
-        let mut events: Vec<_> = briefing
-            .messages
-            .iter()
-            .filter(|m| message_ids.contains(&m.message_id))
-            .filter(|m| self.pending_output(session_id, m))
-            .map(|m| Event::MessageAcknowledged {
-                workspace_id: m.workspace_id.clone(),
-                message_id: m.message_id.clone(),
-                session_id: session_id.clone(),
-                via: Some(if mid_turn {
-                    Delivery::MidTurn
-                } else {
-                    Delivery::Briefing
-                }),
-                at_ms: Some(now_ms),
-                generation: Some(self.state.generation()),
-            })
+        let read: Vec<String> = (briefing.messages.iter())
+            .filter(|m| message_ids.contains(&m.message_id) && self.pending_output(session_id, m))
+            .map(|m| m.message_id.clone())
             .collect();
-        let confirmed = events.len();
+        let confirmed = read.len();
+        let via = if mid_turn {
+            Delivery::MidTurn
+        } else {
+            Delivery::Briefing
+        };
+        let generation = self.state.generation();
+        let mut events = Vec::from_iter(langspan_core::messages_read(
+            session_id, read, via, now_ms, generation,
+        ));
         let keys = briefing
             .inflight
             .iter()
@@ -351,7 +346,7 @@ impl Store {
         Ok(Some((seq, sent)))
     }
 
-    /// The `message_acknowledged` events of a message after sequence `after`,
+    /// The sessions the log after sequence `after` says were given a message,
     /// in order: at most `ACK_ROWS` and one more.
     fn acknowledgements(
         &self,
@@ -359,43 +354,44 @@ impl Store {
         workspace_id: &str,
         message_id: &str,
     ) -> StoreResult<Vec<AckRecord>> {
-        let mut statement = self.connection.prepare_cached(
-            r#"SELECT event_json FROM events
-             WHERE seq > ?1
-               AND event_json LIKE '{"type":"message_acknowledged",%'
-               AND json_valid(event_json)
-               AND json_extract(event_json, '$.type') = 'message_acknowledged'
-               AND json_extract(event_json, '$.workspace_id') = ?2
-               AND json_extract(event_json, '$.message_id') = ?3
-             ORDER BY seq LIMIT ?4"#,
-        )?;
+        let mut statement = self.connection.prepare_cached(GIVEN)?;
         let mut rows = statement.query(params![after, workspace_id, message_id, ACK_ROWS + 1])?;
         let mut acks = Vec::new();
         while let Some(row) = rows.next()? {
-            let Event::MessageAcknowledged {
-                session_id,
-                via,
-                at_ms,
-                generation,
-                ..
-            } = serde_json::from_str(&row.get::<_, String>(0)?)?
-            else {
-                return Err("a message_acknowledged row holds another event".into());
-            };
-            acks.push(AckRecord {
-                session_id,
-                via,
-                at_ms,
-                generation,
+            acks.push(match serde_json::from_str(&row.get::<_, String>(0)?)? {
+                Event::MessagesRead {
+                    session_id,
+                    via,
+                    at_ms,
+                    generation,
+                    ..
+                } => AckRecord {
+                    session_id,
+                    via: Some(via),
+                    at_ms: Some(at_ms),
+                    generation: Some(generation),
+                },
+                Event::MessageAcknowledged {
+                    session_id,
+                    via,
+                    at_ms,
+                    generation,
+                    ..
+                } => AckRecord {
+                    session_id,
+                    via,
+                    at_ms,
+                    generation,
+                },
+                _ => return Err("a row of messages given holds another event".into()),
             });
         }
         Ok(acks)
     }
 
     /// Who was given a sent message (roadmap E12): the core reads its held
-    /// record with the `message_sent`, `message_acknowledged` and
-    /// `message_retracted` events the log still keeps. Read-only and never
-    /// recorded. Past `ACK_ROWS` acknowledgements the answer is `partial`.
+    /// record with the events that say it was sent, given and withdrawn, as
+    /// far as the log still keeps them. Read-only and never recorded. Past `ACK_ROWS` acknowledgements the answer is `partial`.
     pub(super) fn message_status(
         &self,
         workspace_id: &str,

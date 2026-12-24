@@ -528,7 +528,8 @@ an hour. Other receipts stay for the whole window. An interrupted landing is
 recorded days later under the same ID and would be recorded twice, and the daily
 summary reads refused admissions. A briefing that changed
 nothing keeps no receipt. A briefing that offers a message or an in-flight
-symbol keeps one, which its confirmation reads.
+symbol keeps one, which its confirmation reads and deletes; the confirmation's
+own goes after a day.
 
 ## J7 amendment (24 December 2026): by hand in slices too, and new files get smaller
 

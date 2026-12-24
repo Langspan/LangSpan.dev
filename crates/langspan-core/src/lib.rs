@@ -869,9 +869,9 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             messages::apply_note_anchor_changed(state, workspace_id, note_id, anchor, anchor_state)?
         }
         Event::MessageSent { message, .. } => messages::apply_message_sent(state, message)?,
-        Event::HandoffOffered { .. } | Event::MessageAcknowledged { .. } => {
-            messages::apply_message_output(state, event)?
-        }
+        Event::HandoffOffered { .. }
+        | Event::MessagesRead { .. }
+        | Event::MessageAcknowledged { .. } => messages::apply_message_output(state, event)?,
         Event::MessageRetracted {
             workspace_id,
             message_id,

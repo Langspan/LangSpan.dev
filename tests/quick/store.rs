@@ -1667,6 +1667,31 @@ fn unsupported_schema_is_rejected_and_wal_is_enabled() {
         .execute_batch("PRAGMA user_version = 999")
         .unwrap();
     open_fails_without_appending(&database.path());
+    let refusal = Store::open(&database.path()).err().unwrap().to_string();
+    assert!(
+        refusal.contains("a newer LangSpan wrote")
+            && refusal.contains(&database.path().display().to_string()),
+        "{refusal}"
+    );
+}
+
+/// A build that does not know `messages_read` stops at the marker, before it
+/// reads or writes anything.
+#[test]
+fn opening_a_store_of_an_earlier_build_marks_it_as_one_that_build_cannot_open() {
+    let database = Database::new();
+    drop(Store::open(&database.path()).unwrap());
+    let marker = |connection: &Connection| -> i64 {
+        connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap()
+    };
+    database
+        .connection()
+        .execute_batch("PRAGMA user_version = 4")
+        .unwrap();
+    drop(Store::open(&database.path()).unwrap());
+    assert_eq!(marker(&database.connection()), 5);
 }
 
 #[test]

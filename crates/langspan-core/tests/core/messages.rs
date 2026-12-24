@@ -48,6 +48,23 @@ pub(crate) fn withdraw(
                     found.retracted = true;
                 }
             }
+            Event::MessagesRead {
+                session_id,
+                messages,
+                via,
+                at_ms,
+                generation,
+            } if found
+                .as_ref()
+                .is_some_and(|m| messages.contains(&m.message_id)) =>
+            {
+                readers.push(AckRecord {
+                    session_id: session_id.clone(),
+                    via: Some(*via),
+                    at_ms: Some(*at_ms),
+                    generation: Some(*generation),
+                });
+            }
             Event::MessageAcknowledged {
                 message_id,
                 session_id,

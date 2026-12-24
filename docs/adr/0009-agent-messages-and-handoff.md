@@ -246,11 +246,16 @@ back the compaction of the log. Now:
 - Withdrawing reads the readers from the log. Each is sent an ordinary message
   from LangSpan to disregard the text; there is no list of withdrawals.
 
+- A hook, or a briefing over MCP, records all the messages it placed in one
+  event, `messages_read` (session, message IDs, `via`, `at_ms`, `generation`),
+  and nothing when it placed none. `message_acknowledged` stays for one message:
+  a push, `langspan ack`, and the logs of earlier builds. Once a hook confirms
+  its output, the receipt of its offer, which holds the texts, is deleted; the
+  confirmation's own receipt goes after a day, as a briefing's does.
+
 A 0.70 store opens: what a session had not acknowledged stays owed to it. An
-earlier build opens a store of this one: a position is written into the
-`acknowledged` list of a message in a form it passes over, and a message to
-the repository carries a `retraction_delivered` event for a session that does
-not exist, which it ignores. There such a message is for its folder only.
+earlier build does not open a store of this one
+([ADR 0038](0038-store-rollback.md), 24 December 2026).
 
 ## Consequences and limits
 

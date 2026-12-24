@@ -8,6 +8,7 @@ mod output;
 pub(crate) mod reach;
 mod withdraw;
 pub use mail::HELD_MESSAGES;
+pub use output::messages_read;
 pub(crate) use output::{apply_message_output, briefing_message_events};
 pub use withdraw::retract;
 
@@ -243,7 +244,7 @@ pub struct SentRecord {
     pub generation: Option<u64>,
 }
 
-/// One `message_acknowledged` record from the event log.
+/// That a session was given a message, from the event log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AckRecord {
     pub session_id: String,

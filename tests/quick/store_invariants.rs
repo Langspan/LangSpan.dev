@@ -1179,7 +1179,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let user_version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("user_version");
-        assert_eq!(user_version, 4);
+        assert_eq!(user_version, 5);
         let mode: String = conn
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .expect("journal_mode");
@@ -1212,7 +1212,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
     let events_before = event_count(&bad_db);
     let bad_versions = [i32::MIN, -2, -1]
         .into_iter()
-        .chain(5..=20_i32)
+        .chain(6..=20_i32)
         .chain(std::iter::once(i32::MAX));
     for bad_version in bad_versions {
         Connection::open(&bad_db)

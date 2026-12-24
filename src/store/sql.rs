@@ -126,6 +126,19 @@ pub(super) const RETRACTED_AFTER: &str = concat!(
       AND seq > ?1 AND json_extract(event_json, '$.workspace_id') = ?2)"
 );
 
+/// The events after sequence ?1 that gave a session message ?3 of workspace ?2.
+pub(super) const GIVEN: &str = r#"SELECT event_json FROM events
+     WHERE seq > ?1
+       AND (event_json LIKE '{"type":"messages_read",%'
+            OR event_json LIKE '{"type":"message_acknowledged",%')
+       AND json_valid(event_json)
+       AND CASE json_extract(event_json, '$.type')
+           WHEN 'messages_read' THEN EXISTS (
+               SELECT 1 FROM json_each(event_json, '$.messages') WHERE value = ?3)
+           ELSE json_extract(event_json, '$.workspace_id') = ?2
+               AND json_extract(event_json, '$.message_id') = ?3 END
+     ORDER BY seq LIMIT ?4"#;
+
 pub(super) const RETRACTED_INDEX: &str = concat!(
     "CREATE INDEX IF NOT EXISTS events_retracted ON events(json_extract(event_json, '$.message_id')) WHERE ",
     pred!(retracted)

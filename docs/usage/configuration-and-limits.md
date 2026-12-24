@@ -189,8 +189,8 @@ built into a snapshot, answers, and then deletes the events and receipts
 recorded before the window in small steps between requests. The daemon does the same when it starts
 and then once a day, logging a `compacted` line. It keeps 7 days; to keep more,
 set `retention_days` in `config.json`, for example `{"retention_days": 90}`,
-and restart the daemon. The receipts of registrations, briefings and scans go
-after 1 day.
+and restart the daemon. The receipts of registrations, briefings, their
+confirmations and scans go after 1 day.
 
 The daemon also writes a snapshot every 50,000 events, which deletes nothing,
 so a start replays at most about that many events, however old the store. The
@@ -241,7 +241,7 @@ hooks.
 | New events | Events written meanwhile wait after the old ones. |
 | `verify` meanwhile | Reports the events that check, then `N newer events are not chained yet` (`unchained` in `--json`), and exits 0. |
 | Compaction | The daily compaction waits until the chain has caught up. |
-| Schema | Fresh stores create the `digest` column and `chain_gaps` table directly at schema version 4 ([ADR 0038](../adr/0038-store-rollback.md)). |
+| Schema | Fresh stores create the `digest` column and `chain_gaps` table directly at schema version 5 ([ADR 0038](../adr/0038-store-rollback.md)). |
 
 `langspan doctor` shows the same head (`Event log: N events chained, head
 …`), the events still being chained, or where the chain breaks, as a problem to

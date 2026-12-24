@@ -226,7 +226,8 @@ const REMOVED: &str = concat!(
 const RECEIPTS_REMOVED: &str = "recorded_at_ms < ?2 OR (recorded_at_ms < ?1
     AND CASE WHEN json_valid(command_json) THEN json_extract(command_json, '$.op') END
         IN ('observe_scan', 'observe_session_liveness', 'workspace_register',
-            'session_register', 'session_seen', 'brief'))";
+            'session_register', 'session_seen', 'brief',
+            'confirm_message_output'))";
 
 /// The first generation marker a compaction keeps: the start of the
 /// generation of the oldest event it leaves, or of the newest generation

@@ -198,13 +198,24 @@ fn a_day_old_receipt_of_a_registration_goes_and_one_of_a_message_stays() {
     let message = serde_json::json!({
         "op": "send_message", "workspace_id": "w", "from": null, "to": null, "text": "x", "paths": []
     });
+    let session = serde_json::json!({
+        "op": "session_register", "session_id": "s", "workspace_id": "w"
+    });
+    run("session", serde_json::from_value(session).unwrap());
     run("message", serde_json::from_value(message).unwrap());
+    let brief = serde_json::json!({"op": "brief", "session_id": "s", "max_peers": 4,
+        "deliver": true, "confirm_messages": true});
+    run("offer", serde_json::from_value(brief).unwrap());
+    let confirm = serde_json::json!({"op": "confirm_message_output", "session_id": "s",
+        "brief_id": "offer", "message_ids": ["message"]});
+    run("confirm", serde_json::from_value(confirm).unwrap());
     log.wall.fetch_add(DAY_MS + 1, Ordering::Relaxed);
     run("new", register("w-2"));
     let receipts = |path: &Path| rows(path, "SELECT request_id FROM receipts ORDER BY rowid");
     let path = log.path("store");
-    assert_eq!(receipts(&path), ["old", "old-again", "message", "new"]);
-    assert_eq!(begin(&mut store, &path).receipts, 2);
+    let all = ["old", "old-again", "session", "message", "confirm", "new"];
+    assert_eq!(receipts(&path), all);
+    assert_eq!(begin(&mut store, &path).receipts, 4);
     finish(&mut store);
     assert_eq!(receipts(&path), ["message", "new"]);
 }

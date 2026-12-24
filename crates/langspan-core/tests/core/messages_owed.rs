@@ -6,7 +6,8 @@ use crate::records;
 use std::collections::BTreeSet;
 
 use langspan_core::{
-    Command, Event, HELD_MESSAGES, Outcome, Recipient, SnapshotRecord, State, apply, decide,
+    Command, Delivery, Event, HELD_MESSAGES, Outcome, Recipient, SnapshotRecord, State, apply,
+    decide, messages_read,
 };
 use proptest::prelude::*;
 use records::{Brief, SendMessage};
@@ -36,6 +37,28 @@ fn hears(state: &mut State, session: &str) -> (Vec<String>, u64) {
         }
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn a_briefing_records_all_it_showed_in_one_event_and_nothing_when_it_showed_none() {
+    let mut state = records::ready_with("work", "/repos/work", &["alice", "bob"]);
+    for (id, to) in [("m1", None), ("m2", Some("bob")), ("m3", None)] {
+        send(&mut state, id, "work", Some("alice"), to);
+    }
+    let command = Brief {
+        max_peers: 4,
+        deliver: true,
+        ..Brief::default()
+    }
+    .of("bob");
+    for stored in [1, 0] {
+        let events = decide(&state, &command, "brief", 10).events;
+        assert_eq!(events.len(), stored, "{events:?}");
+        for event in events {
+            apply(&mut state, &event).unwrap();
+        }
+    }
+    assert!(!state.has_messages());
 }
 
 fn hears_all(state: &mut State, session: &str) -> Vec<String> {
@@ -130,25 +153,41 @@ fn read_back(state: &State) -> State {
     record.into_state()
 }
 
-/// A log and its snapshot, both written by the build of commit 28e79dda3: "m1"
-/// to everyone, which b read, then "m2" to everyone and "m3" to b, unread.
+/// The logs and snapshots that three earlier builds wrote: "m1" and "m4" to
+/// everyone, which b read (28e79dda3 has no "m4"), then "m2" to everyone and
+/// "m3" to b, unread. Only the last build gave them to c, in another folder.
 #[test]
 fn what_an_earlier_build_left_unread_is_heard_once_after_the_update() {
-    let mut replayed = State::default();
-    for line in include_str!("../fixtures/messages-28e79dda3.jsonl").lines() {
-        apply(&mut replayed, &serde_json::from_str(line).unwrap()).unwrap();
+    macro_rules! written_by {
+        ($build:literal) => {
+            (
+                include_str!(concat!("../fixtures/messages-", $build, ".jsonl")),
+                include_str!(concat!("../fixtures/messages-", $build, ".snapshot.json")),
+            )
+        };
     }
-    let stored = include_str!("../fixtures/messages-28e79dda3.snapshot.json");
-    let record: SnapshotRecord = serde_json::from_str(stored).unwrap();
-    for mut state in [replayed, record.into_state()] {
-        assert_eq!(read_back(&state), state);
-        records::run_ok(&mut state, "late", records::session("late", "w1"), 0);
-        let heard = hears_all(&mut state, "b");
-        assert_eq!(heard, ["unread to b", "unread to everyone"]);
-        for session in ["a", "b", "c", "late"] {
-            assert!(hears_all(&mut state, session).is_empty(), "{session}");
+    let c = ["read by b", "unread to everyone", "read out of order by b"];
+    for ((log, stored), c) in [
+        (written_by!("28e79dda3"), &[] as &[&str]),
+        (written_by!("165f37c4f"), &[]),
+        (written_by!("5015d8259"), &c),
+    ] {
+        let mut replayed = State::default();
+        for line in log.lines() {
+            apply(&mut replayed, &serde_json::from_str(line).unwrap()).unwrap();
         }
-        assert!(!state.has_messages());
+        let record: SnapshotRecord = serde_json::from_str(stored).unwrap();
+        for mut state in [replayed, record.into_state()] {
+            assert_eq!(read_back(&state), state);
+            records::run_ok(&mut state, "late", records::session("late", "w1"), 0);
+            let heard = hears_all(&mut state, "b");
+            assert_eq!(heard, ["unread to b", "unread to everyone"]);
+            assert_eq!(hears_all(&mut state, "c"), c);
+            for session in ["a", "b", "c", "late"] {
+                assert!(hears_all(&mut state, session).is_empty(), "{session}");
+            }
+            assert!(!state.has_messages());
+        }
     }
 }
 
@@ -249,7 +288,7 @@ fn steps() -> impl Strategy<Value = Vec<Step>> {
     let session = || 0..SESSIONS;
     let step = prop_oneof![
         6 => (session(), prop::option::of(session())).prop_map(|(from, to)| Step::Send { from, to }),
-        6 => (session(), 0_usize..=4)
+        6 => (session(), 0_usize..16)
             .prop_map(|(session, written)| Step::Brief { session, written }),
         1 => session().prop_map(|from| Step::Withdraw { from }),
         1 => session().prop_map(|session| Step::End { session }),
@@ -352,7 +391,8 @@ impl World {
         self.run(&register);
     }
 
-    /// One hook: `written` of the messages it was given reached the agent.
+    /// One hook: the messages of its briefing at the bits set in `written`
+    /// reached the agent.
     fn brief(&mut self, session: usize, written: usize) -> usize {
         self.start(session);
         let name = format!("s{session}");
@@ -365,20 +405,17 @@ impl World {
         let Outcome::Briefing { briefing } = self.run(&command.of(&name)) else {
             panic!("no briefing");
         };
-        for message in briefing.messages.iter().take(written) {
-            assert!(
-                self.owed[session].remove(&message.message_id),
-                "{name} was not owed {message:?}"
-            );
-            self.apply(vec![Event::MessageAcknowledged {
-                workspace_id: message.workspace_id.clone(),
-                message_id: message.message_id.clone(),
-                session_id: name.clone(),
-                via: None,
-                at_ms: None,
-                generation: None,
-            }]);
+        let shown = briefing.messages.iter().enumerate();
+        let placed: Vec<String> = shown
+            .filter(|(at, _)| written >> at & 1 == 1)
+            .map(|(_, message)| message.message_id.clone())
+            .collect();
+        for id in &placed {
+            assert!(self.owed[session].remove(id), "{name} was not owed {id}");
         }
+        let generation = self.state.generation();
+        let read = messages_read(&name, placed, Delivery::Briefing, 10, generation);
+        self.apply(Vec::from_iter(read));
         briefing.messages.len()
     }
 
@@ -450,7 +487,7 @@ proptest! {
             world.step(step);
         }
         for session in 0..SESSIONS {
-            while world.brief(session, 4) > 0 {}
+            while world.brief(session, 0b1111) > 0 {}
             prop_assert!(world.owed[session].is_empty(), "s{session}: {:?}", world.owed[session]);
         }
         prop_assert!(!world.state.messages().values().any(|held| !held.is_empty()));

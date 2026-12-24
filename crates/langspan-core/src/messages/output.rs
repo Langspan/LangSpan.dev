@@ -2,21 +2,21 @@
 //! output records delivery of the messages that reply actually carried.
 use crate::*;
 
-fn acknowledged(
-    message: &Message,
+/// One event for all a hook or briefing placed, or none when that is nothing.
+pub fn messages_read(
     session: &str,
+    messages: Vec<String>,
     via: Delivery,
     now_ms: u64,
     generation: u64,
-) -> Event {
-    Event::MessageAcknowledged {
-        workspace_id: message.workspace_id.clone(),
-        message_id: message.message_id.clone(),
+) -> Option<Event> {
+    (!messages.is_empty()).then(|| Event::MessagesRead {
         session_id: session.to_owned(),
-        via: Some(via),
-        at_ms: Some(now_ms),
-        generation: Some(generation),
-    }
+        messages,
+        via,
+        at_ms: now_ms,
+        generation,
+    })
 }
 
 pub(crate) fn briefing_message_events(
@@ -50,19 +50,16 @@ pub(crate) fn briefing_message_events(
         ),
         _ => return Vec::new(),
     };
-    messages
-        .iter()
-        .filter_map(|message| {
-            if !defer {
-                return Some(acknowledged(message, session, via, now_ms, generation));
-            }
-            matches!(message.to, Recipient::NextSession { reserved_for: None }).then(|| {
-                Event::HandoffOffered {
-                    workspace_id: message.workspace_id.clone(),
-                    message_id: message.message_id.clone(),
-                    session_id: session.to_owned(),
-                }
-            })
+    if !defer {
+        let shown = messages.iter().map(|m| m.message_id.clone()).collect();
+        return Vec::from_iter(messages_read(session, shown, via, now_ms, generation));
+    }
+    (messages.iter())
+        .filter(|message| matches!(message.to, Recipient::NextSession { reserved_for: None }))
+        .map(|message| Event::HandoffOffered {
+            workspace_id: message.workspace_id.clone(),
+            message_id: message.message_id.clone(),
+            session_id: session.to_owned(),
         })
         .collect()
 }
@@ -98,6 +95,21 @@ pub(crate) fn apply_message_output(state: &mut State, event: &Event) -> Result<(
             message_id,
             session_id,
         } => apply_handoff_offer(state, workspace_id, message_id, session_id),
+        Event::MessagesRead {
+            session_id,
+            messages,
+            ..
+        } => {
+            let me = known_session(state, session_id)?;
+            let read: Vec<(String, String)> = (state.messages.owed(me))
+                .filter(|message| messages.contains(&message.message_id))
+                .map(|message| (message.workspace_id.clone(), message.message_id.clone()))
+                .collect();
+            for (workspace, id) in read {
+                state.messages.give(&workspace, &id, session_id)?;
+            }
+            Ok(())
+        }
         Event::MessageAcknowledged {
             workspace_id,
             message_id,
