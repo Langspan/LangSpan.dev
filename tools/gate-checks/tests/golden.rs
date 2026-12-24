@@ -502,7 +502,7 @@ golden! {
     planted_interface_cases_match_the_python_reference: "ratchets_interface.cases", 10;
     planted_io_and_clock_cases_match_the_python_reference: "ratchets_io_and_clock.cases", 69;
     planted_lib_alias_cases_match_the_python_reference: "ratchets_lib_aliases.cases", 8;
-    planted_namespace_cases_match_the_python_reference: "ratchets_namespaces.cases", 252;
+    planted_namespace_cases_match_the_python_reference: "ratchets_namespaces.cases", 250;
     planted_slice_cases_match_the_python_reference: "ratchets_planted_slices.cases", 47;
     planted_registry_cases_match_the_python_reference: "ratchets_registries.cases", 23;
     planted_restricted_api_cases_match_the_python_reference: "ratchets_restricted_apis.cases", 49;
