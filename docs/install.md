@@ -142,7 +142,7 @@ Then run `langspan setup`, read the plan and answer yes. Setup shows LangSpan's 
 
 An older bash, such as macOS's `/bin/bash` 3.2, runs pasted lines one at a time, and this block isn't tested there; use zsh.
 
-On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one. Run your agents in one checkout of a Git repository, which is the default ([ADR 0046](adr/0046-shared-checkout-by-default.md)): LangSpan refuses their overlapping edits, and each agent commits only its own lines with `langspan commit --mine`. A worktree per agent works too. Run `langspan` to see what they are doing. The [usage guide](usage.md#set-up-in-one-command) covers setup in detail.
+Your first agent session in a repository registers its workspace. Run your agents in one checkout of a Git repository, which is the default ([ADR 0046](adr/0046-shared-checkout-by-default.md)): LangSpan refuses their overlapping edits, and each agent commits only its own lines with `langspan commit --mine`. A worktree per agent works too. Run `langspan` to see what they are doing. The [usage guide](usage.md#set-up-in-one-command) covers setup in detail.
 
 <a id="verify-a-download"></a>
 
@@ -187,7 +187,7 @@ Upgrade the same way you installed:
 
 The script with `--yes`, and `langspan setup`, replace a coordinator still running an earlier build. Otherwise run `langspan doctor`. It names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)).
 
-A coordinator store last written by a release before 0.70.0 is refused when it opens, and `doctor` reports it. Stop the coordinator and move aside only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present, in the state directory. Don't move the whole state directory: it also holds `config.json`, the source index and the landing queue. The next start makes an empty store; the coordination history is gone.
+A coordinator store of an older format is refused when it opens, and `doctor` reports it. To start with an empty store, stop the coordinator and move aside only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present, in the state directory. Don't move the whole state directory: it also holds `config.json`, the source index and the landing queue. This discards the coordination history.
 
 ## Remove LangSpan
 

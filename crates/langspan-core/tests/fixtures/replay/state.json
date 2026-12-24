@@ -7,55 +7,6 @@
   "conflict_waits": {
     "work": 400
   },
-  "first_writes": {
-    "alice": 0,
-    "bob": 2
-  },
-  "kept_tests": {
-    "work": {
-      "auto-1": {
-        "command_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-        "results": {
-          "failed": [
-            "net::times_out"
-          ],
-          "passed": [
-            "api::uploads"
-          ]
-        },
-        "writes_before": 3
-      },
-      "check-1": {
-        "command_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-        "results": {
-          "all_passed": true,
-          "passed": [
-            "api::uploads",
-            "net::times_out"
-          ]
-        },
-        "writes_before": 3
-      }
-    }
-  },
-  "path_refusals": [
-    {
-      "at_ms": 70,
-      "generation": 1,
-      "paths": [
-        "src/api.rs"
-      ],
-      "workspace_id": "work"
-    },
-    {
-      "at_ms": 45,
-      "generation": 1,
-      "paths": [
-        "src/api.rs"
-      ],
-      "workspace_id": "work"
-    }
-  ],
   "refusals": [
     {
       "wall_ms": 1795000000070,
@@ -84,13 +35,6 @@
         ],
         "last_hook_ms": 22,
         "last_ms": 50,
-        "looking": [
-          {
-            "at_ms": 33,
-            "kind": "read",
-            "path": "src/api.rs"
-          }
-        ],
         "prompt_targets": {
           "at_ms": 32,
           "paths": [
@@ -102,9 +46,7 @@
         "told": [
           7669026786054045521,
           1607817576259546831,
-          4740437054453460583,
-          12163789538057641963,
-          10021502573866829698
+          4740437054453460583
         ],
         "told_at_ms": 134,
         "touched": [
@@ -132,13 +74,6 @@
         "last_ms": 0,
         "session_id": "bob"
       },
-      "claude-code.restart": {
-        "edits_observed_unadmitted": 0,
-        "ended": true,
-        "generation": 2,
-        "last_ms": 0,
-        "session_id": "claude-code.restart"
-      },
       "codex.0198c0de-0000-7000-8000-000000000001": {
         "edits_observed_unadmitted": 0,
         "generation": 1,
@@ -148,8 +83,6 @@
           7669026786054045521,
           1607817576259546831,
           4740437054453460583,
-          12163789538057641963,
-          10021502573866829698,
           9637209271403916208,
           11118726503870403764,
           8433694078030019342,
@@ -425,9 +358,10 @@
         },
         {
           "acknowledged": [
-            "#0:work",
+            "#0:repo",
             "?codex.0198c0de-0000-7000-8000-000000000001",
-            "?dana"
+            "?dana",
+            "?erin"
           ],
           "from": null,
           "message_id": "m-remote",
@@ -460,15 +394,6 @@
           "workspace_id": "work"
         }
       ]
-    },
-    "presence": {
-      "bob": {
-        "shown": true,
-        "window_ms": 120000
-      }
-    },
-    "replaced_sessions": {
-      "claude-code.swarm3": "work"
     },
     "scan_coverage": {
       "work": {
@@ -516,18 +441,6 @@
         "session_id": "bob",
         "workspace_id": "work"
       },
-      "claude-code.restart": {
-        "generation": 2,
-        "last_contact_wall_ms": 1795000160414,
-        "session_id": "claude-code.restart",
-        "workspace_id": "work"
-      },
-      "claude-code.swarm1": {
-        "generation": 2,
-        "last_contact_wall_ms": 1795000160402,
-        "session_id": "claude-code.swarm1",
-        "workspace_id": "work"
-      },
       "codex.0198c0de-0000-7000-8000-000000000001": {
         "generation": 1,
         "last_contact_wall_ms": 1795000000020,
@@ -559,208 +472,6 @@
         "last_contact_wall_ms": 1795000160130,
         "session_id": "woken",
         "workspace_id": "work"
-      }
-    },
-    "swarms": {
-      "h1": {
-        "headless": true,
-        "members": [
-          {
-            "host": "codex",
-            "lead": true,
-            "name": "codex.worker",
-            "session_id": "codex.worker",
-            "state": "joined"
-          }
-        ],
-        "started": {
-          "at_ms": 60421,
-          "generation": 2
-        },
-        "stopped": false,
-        "swarm_id": "h1",
-        "workspace_id": "work"
-      },
-      "s1": {
-        "claim_history_by_task": {
-          "t1": {
-            "epoch": 1,
-            "last_claimer": "claude-code.swarm1"
-          }
-        },
-        "ended": {
-          "at": {
-            "at_ms": 60405,
-            "generation": 2
-          },
-          "reason": "all_left"
-        },
-        "ledger": [
-          {
-            "evidence": null,
-            "owner": "claude-code.swarm1",
-            "reason": null,
-            "state": "claimed",
-            "task_id": "t1",
-            "title": "Check the parser"
-          }
-        ],
-        "members": [
-          {
-            "host": "claude-code",
-            "lead": true,
-            "name": "claude-1",
-            "pane": {
-              "pane_id": "%1",
-              "pid": 123,
-              "started": {
-                "at_ms": 60401,
-                "generation": 2
-              },
-              "started_wall_ms": 1795000160401
-            },
-            "session_id": "claude-code.swarm1",
-            "state": "exited"
-          }
-        ],
-        "started": {
-          "at_ms": 60400,
-          "generation": 2
-        },
-        "stopped": true,
-        "swarm_id": "s1",
-        "workspace_id": "work"
-      },
-      "s2": {
-        "ended": {
-          "at": {
-            "at_ms": 60411,
-            "generation": 2
-          },
-          "reason": "server_gone"
-        },
-        "members": [
-          {
-            "exit_reason": "server_gone",
-            "host": "claude-code",
-            "lead": true,
-            "name": "claude-1",
-            "session_id": "claude-code.swarm2",
-            "state": "exited"
-          }
-        ],
-        "started": {
-          "at_ms": 60409,
-          "generation": 2
-        },
-        "stopped": false,
-        "swarm_id": "s2",
-        "terminal": {
-          "control_pane": "%0",
-          "socket_path": "/tmp/tmux-501/demo",
-          "target": {
-            "kind": "enclosing",
-            "session_id": "$2"
-          },
-          "window_id": "@3"
-        },
-        "workspace_id": "work"
-      },
-      "s3": {
-        "ended": {
-          "at": {
-            "at_ms": 60418,
-            "generation": 2
-          },
-          "reason": "all_left"
-        },
-        "members": [
-          {
-            "exit_reason": "pane_closed",
-            "host": "claude-code",
-            "joined": {
-              "at": {
-                "at_ms": 60415,
-                "generation": 2
-              },
-              "event": "SessionStart"
-            },
-            "lead": true,
-            "name": "claude-1",
-            "pane": {
-              "pane_id": "%3",
-              "pid": 123,
-              "started": {
-                "at_ms": 60413,
-                "generation": 2
-              },
-              "started_wall_ms": 1795000160413
-            },
-            "session_id": "claude-code.restart",
-            "state": "exited"
-          },
-          {
-            "host": "claude-code",
-            "lead": false,
-            "name": "claude-2",
-            "requested": {
-              "at_ms": 60416,
-              "generation": 2
-            },
-            "requested_wall_ms": 1795000160416,
-            "session_id": "claude-code.poststart",
-            "state": "unstarted",
-            "unstarted_reason": "split_failed"
-          }
-        ],
-        "notice_sequence": 1,
-        "pending_notices": [
-          [
-            2914986054966715450,
-            "The agent you asked for did not open: the control pane could not start it."
-          ]
-        ],
-        "started": {
-          "at_ms": 60412,
-          "generation": 2
-        },
-        "stopped": false,
-        "swarm_id": "s3",
-        "workspace_id": "work"
-      }
-    },
-    "test_learning": {
-      "work": {
-        "last": {
-          "fast": {
-            "command_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-            "results": {
-              "all_passed": true,
-              "passed": [
-                "api::uploads"
-              ],
-              "skipped": [
-                "net::times_out"
-              ]
-            },
-            "tree_oid": "1111111111111111111111111111111111111111",
-            "writes": 3
-          },
-          "tests": {
-            "command_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-            "results": {
-              "all_passed": true,
-              "passed": [
-                "api::uploads"
-              ],
-              "skipped": [
-                "net::times_out"
-              ]
-            },
-            "tree_oid": "1111111111111111111111111111111111111111",
-            "writes": 3
-          }
-        }
       }
     },
     "uncoordinated": {
@@ -814,9 +525,6 @@
         "root": "/repos/work",
         "workspace_id": "work"
       }
-    },
-    "writes": {
-      "work": 3
     }
   },
   "witnessed_hosts": {
@@ -827,19 +535,5 @@
   },
   "workspace_revisions": {
     "spare": 2
-  },
-  "write_runs": {
-    "work": [
-      {
-        "first": 1,
-        "last": 1,
-        "session_id": "alice"
-      },
-      {
-        "first": 3,
-        "last": 3,
-        "session_id": "bob"
-      }
-    ]
   }
 }

@@ -502,18 +502,9 @@ on its default branch doesn't need, and this repository stopped needing it on
 11 December ([ADR 0065](0065-delivery-pipeline.md#amendment-one-branch-11-december-2026)).
 It was one of the largest parts of the landing code.
 
-- `"promote": true` refuses every landing except one whose result sets it to
-  `false`. `false` and an absent key behave as before. `snapshot`,
-  `commit_override`, `max_batch` and `repair_checks` are ignored.
-- `langspan promote` exits 1 and says it was removed. It never needed
-  `"promote": true`: that key only made a landing start it. A repository
-  without the key that ran the command by hand keeps landing on its branch,
-  and must bring that branch to the default one itself.
-- A `promotion` check record an earlier version kept stays readable and holds
-  nothing. A landing an earlier version held keeps its file in `land-queue/`,
-  and nothing reads it: no session waits for it, and no command lists or clears
-  it. Land its commits again. `promote-follow/` and `promote-repair/` are left
-  alone too.
+- `promote`, `snapshot`, `commit_override`, `max_batch` and `repair_checks` in
+  `land.json` are named as keys LangSpan does not read, and ignored (24 December
+  2026). What promotion left in the state directory is not read.
 - `ship` is gone: the line is the way to land. The full verifier in `.langspan/promotion.json` still explains a landing's
   failed tests.
 

@@ -197,7 +197,6 @@ fn peer(id: &str, path: &str) -> PeerWork {
         target_overlap: Vec::new(),
         more_shared: 0,
         relation: None,
-        looking: Vec::new(),
         place_told: false,
     }
 }
@@ -239,7 +238,6 @@ fn a_task_pointing_at_your_files_is_said_first_and_within_the_caps() {
 
 fn briefing(peers: Vec<PeerWork>) -> Briefing {
     Briefing {
-        swarm: None,
         session_id: "claude-code.me".into(),
         changed: true,
         peers,
@@ -251,17 +249,13 @@ fn briefing(peers: Vec<PeerWork>) -> Briefing {
         interface_notice_ids: Vec::new(),
         inflight: Vec::new(),
         omitted_changes: 0,
-        inflight_partial: false,
         notes: Vec::new(),
         messages: Vec::new(),
         more_messages: 0,
         checkout_changes: Vec::new(),
         uncoordinated: Vec::new(),
-        checks: Vec::new(),
         left_work: Vec::new(),
         recent: None,
-        tasks: Vec::new(),
-        omitted_tasks: 0,
     }
 }
 
@@ -412,74 +406,17 @@ fn inflight_changes_from_one_worktree_group_into_one_notice() {
     );
 }
 
-/// Issue #262: an index without a first scan of a worktree says so in
-/// one line, inside the cap even when peers fill the rest, and a
-/// complete one says nothing about it.
-#[test]
-fn a_partial_index_is_one_line_inside_the_cap() {
-    let mut partial = briefing(vec![peer("peer", "src/a.rs")]);
-    assert!(!render_briefing(&partial).contains(INFLIGHT_PARTIAL));
-    partial.inflight_partial = true;
-    let text = render_briefing(&partial);
-    assert_eq!(
-        text.lines()
-            .filter(|line| *line == INFLIGHT_PARTIAL)
-            .count(),
-        1,
-        "{text}"
-    );
-    assert!(INFLIGHT_PARTIAL.len() <= PEER_LINE_LIMIT);
-    let mut full = briefing(
-        (0..16)
-            .map(|n| peer(&format!("peer{n}"), &format!("src/{}", "x".repeat(500))))
-            .collect(),
-    );
-    full.inflight_partial = true;
-    let text = render_briefing(&full);
-    assert!(text.len() <= BRIEFING_LIMIT, "{}", text.len());
-}
-
-/// A peer with short work and where it is looking (roadmap A13).
-fn looking(id: &str, work: &str, paths: &[&str]) -> PeerWork {
-    PeerWork {
-        editing: Vec::new(),
-        overlap: Vec::new(),
-        recent: vec![RecentPath {
-            path: work.into(),
-            age_ms: 1_000,
-        }],
-        looking: paths
-            .iter()
-            .map(|path| langspan_core::PresencePath {
-                path: (*path).into(),
-                kind: langspan_core::PresenceKind::Read,
-                age_s: 60,
-            })
-            .collect(),
-        ..peer(id, work)
-    }
-}
-
 /// Both sides of a merge: an uncoordinated change and the recent section
-/// are each peer content alone, and a briefing with a peer's presence and
-/// the recent section shows the presence on the peer line and the recent
-/// section after the peer lines.
+/// are each peer content alone.
 #[test]
-fn presence_uncoordinated_changes_and_the_recent_section_all_count_and_show() {
-    use langspan_core::{ChangedPath, RecentChanges, UncoordinatedNotice};
+fn uncoordinated_changes_and_the_recent_section_count_and_show() {
+    use langspan_core::{RecentChanges, UncoordinatedNotice};
     let recent = RecentChanges {
-        window_ms: 4 * 60 * 60_000,
-        root: "/repos/app".into(),
-        changed_paths: vec![ChangedPath {
+        paths: vec![RecentPath {
             path: "src/store.rs".into(),
-            sessions: 2,
             age_ms: 60_000,
-            elsewhere: false,
         }],
-        interface_changes: Vec::new(),
-        contested_paths: Vec::new(),
-        left_uncommitted: Vec::new(),
-        omitted: 0,
+        others: 0,
     };
     let mut only_recent = briefing(Vec::new());
     only_recent.recent = Some(recent.clone());
@@ -494,16 +431,10 @@ fn presence_uncoordinated_changes_and_the_recent_section_all_count_and_show() {
     assert!(has_peer_content(&only_uncoordinated));
     assert!(!has_peer_content(&briefing(Vec::new())));
 
-    let mut both = briefing(vec![looking("alice", "src/token.rs", &["src/auth.rs"])]);
+    let mut both = briefing(vec![peer("alice", "src/token.rs")]);
     both.recent = Some(recent);
     let text = render_briefing(&both);
-    let peer_line = text
-        .find(r#"looking at "src/auth.rs";"#)
-        .unwrap_or_else(|| panic!("{text}"));
-    let section = text
-        .find(context::RECENT_HEADING)
-        .unwrap_or_else(|| panic!("{text}"));
-    assert!(peer_line < section, "{text}");
+    assert!(text.contains("session alice"), "{text}");
     assert!(text.contains("src/store.rs"), "{text}");
     assert!(text.len() <= BRIEFING_LIMIT, "{}", text.len());
 }
@@ -528,20 +459,13 @@ fn a_change_of_more_files_than_are_named_says_how_many_there_are() {
 /// recent section and the text stays within the cap.
 #[test]
 fn left_work_and_the_recent_section_both_count_and_show() {
-    use langspan_core::{ChangedPath, LeftWork, RecentChanges};
+    use langspan_core::{LeftWork, RecentChanges};
     let recent = RecentChanges {
-        window_ms: 4 * 60 * 60_000,
-        root: "/repos/app".into(),
-        changed_paths: vec![ChangedPath {
+        paths: vec![RecentPath {
             path: "src/store.rs".into(),
-            sessions: 2,
             age_ms: 60_000,
-            elsewhere: false,
         }],
-        interface_changes: Vec::new(),
-        contested_paths: Vec::new(),
-        left_uncommitted: Vec::new(),
-        omitted: 0,
+        others: 0,
     };
     let left = LeftWork {
         session_id: "claude-code.alice".into(),
@@ -560,76 +484,12 @@ fn left_work_and_the_recent_section_both_count_and_show() {
         .find("Session claude-code.alice ended and left uncommitted work in this checkout")
         .unwrap_or_else(|| panic!("{text}"));
     let section = text
-        .find(context::RECENT_HEADING)
+        .find(crate::briefing::render::GONE_CHANGED)
         .unwrap_or_else(|| panic!("{text}"));
     assert!(told < section, "{text}");
     assert!(text.contains("Fix the upload handler"), "{text}");
     assert!(text.contains("src/store.rs"), "{text}");
     assert!(text.len() <= BRIEFING_LIMIT, "{}", text.len());
-}
-
-#[test]
-fn where_a_peer_is_looking_ends_its_line() {
-    let text = render_briefing(&briefing(vec![looking(
-        "alice",
-        "src/token.rs",
-        &["src/auth.rs", "src/session.rs"],
-    )]));
-    assert!(
-            text.contains(
-                r#"edited: "src/token.rs" (1s ago); task: "task"; looking at "src/auth.rs", "src/session.rs";"#
-            ),
-            "{text}"
-        );
-    let only = PeerWork {
-        recent: Vec::new(),
-        summary: None,
-        ..looking("bob", "x", &["src/auth.rs"])
-    };
-    let text = render_briefing(&briefing(vec![only]));
-    assert!(
-        text.contains(r#"in this checkout on branch "main": looking at "src/auth.rs";"#),
-        "{text}"
-    );
-}
-
-#[test]
-fn presence_is_dropped_before_any_peers_edits_at_the_cap() {
-    let long: Vec<String> = (0..4)
-        .map(|n| format!("src/{}{n}.rs", "p".repeat(100)))
-        .collect();
-    let long: Vec<&str> = long.iter().map(String::as_str).collect();
-    let peers: Vec<PeerWork> = (0..6)
-        .map(|n| looking(&format!("peer{n}"), &format!("src/work{n}.rs"), &long))
-        .collect();
-    let text = render_briefing(&briefing(peers.clone()));
-    assert!(text.len() <= BRIEFING_LIMIT, "{}", text.len());
-    for n in 0..6 {
-        assert!(text.contains(&format!("src/work{n}.rs")), "peer{n}: {text}");
-    }
-    assert!(!text.contains("other session(s)"), "{text}");
-    let with_presence = text.matches("looking at").count();
-    assert!((1..6).contains(&with_presence), "{with_presence}: {text}");
-    assert!(
-        text.lines().nth(1).unwrap().contains("looking at"),
-        "{text}"
-    );
-    for line in text.lines().filter(|line| line.contains("looking at")) {
-        assert!(line.ends_with(&format!("{:?};", long[3])), "{line}");
-    }
-    let mut crowded = peers;
-    crowded.push(PeerWork {
-        recent: Vec::new(),
-        summary: None,
-        ..looking("watcher", "x", &long)
-    });
-    let text = render_briefing(&briefing(crowded));
-    assert!(text.contains("src/work5.rs"), "{text}");
-    assert!(!text.contains("session watcher"), "{text}");
-    assert!(
-        text.contains("(1 other session(s): `langspan brief`)"),
-        "{text}"
-    );
 }
 
 #[test]
@@ -917,8 +777,6 @@ fn message(from: Option<&str>, to: langspan_core::Recipient, text: &str) -> Mess
         text: text.into(),
         paths: Vec::new(),
         acknowledged: Vec::new(),
-        retracted: false,
-        remote: Default::default(),
         sender_source: None,
     }
 }

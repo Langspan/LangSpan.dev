@@ -11,7 +11,7 @@ fn doctor_runs_as_a_function_and_needs_attention_without_a_coordinator() {
     let home = base.join("home");
     std::fs::create_dir_all(&home).unwrap();
     let home = UserHome::new(Some(home)).unwrap();
-    let code = doctor(&base.join("state"), None, &home, false, true).unwrap();
+    let code = doctor(&base.join("state"), None, &home, true).unwrap();
     std::fs::remove_dir_all(&base).unwrap();
     assert_eq!(code, 1);
 }

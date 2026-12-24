@@ -170,7 +170,6 @@ with a count of the rest.
 
 | Case | Reply |
 | --- | --- |
-| The client lacks the `intent_overlaps` capability | No list is sent. |
 | LangSpan has not scanned the checkout yet | Other worktrees are said to be unavailable, and only this checkout's work is listed. |
 
 ## Prompt targets
@@ -194,106 +193,19 @@ with your work`. The prompting session is told in that prompt's briefing. The
 other is told once, at its next delivery point: after a tool batch on Claude
 Code, otherwise its next prompt.
 
-## Where a searched name is defined
+## What changed before a session started
 
-After a Claude Code `Grep` whose pattern is one plain name, the
-model is given where the index defines that name, next to the host's own
-result. A plain name has 3 to 64 characters, with or without `\b` word
-boundaries.
-
-| Rule | Detail |
-| --- | --- |
-| Content | The name's definition, the number of files that mention it and any live peer editing there, labeled as data. |
-| Size | At most 800 bytes. |
-| How often | Once per session and name for a given index state. |
-| Needs | An index that holds every supported file at its current content, and `--code-briefing on`. |
-| Adds nothing | For a regular expression or a phrase. The search result is never changed or withheld. |
-
-When nothing is added, the hook's diagnostic on stderr says why.
-
-## Where peers are looking
-
-A session that has read and searched but not written yet is still shown: its
-peer line ends with where it is looking, for example
-`task: "Rework token refresh"; looking at "src/auth.rs", "src/session.rs";`.
-
-```mermaid
-flowchart LR
-    Reads["Read, Grep or a<br/>shell command's operands"] -->|"paths inside the checkout,<br/>at most 4 per command"| Coord["Coordinator"]
-    Coord -->|"looked at in the last 10 minutes,<br/>not edited, room left"| Line["Peer line: looking at ..."]
-    Coord -->|"brief --json, status --json"| Json["looking list"]
-```
-
-*Figure 3. Reads, searches and shell reads record paths only; a peer's line
-shows the recent ones it is not editing, when the briefing has room.*
-
-### What is recorded
-
-| Source | Paths recorded |
-| --- | --- |
-| Claude Code `Read` and `Grep` | The path read; a search records only the path it was scoped to (its `path` input, else its working directory, never the whole checkout). |
-| A shell command, on every host | Each operand of `cat`, `head`, `tail`, `less`, `more`, `wc`, `nl`, `ls`, `stat`, `file`, `diff`, `tree` or `du`. |
-| A shell `grep`, `egrep`, `fgrep` or `rg` | The operands after the pattern, when its options are all flags that program takes without a value. Any other option, such as `rg -E` or `grep -e`, records nothing for that command. |
-| After `cd`, `pushd`, `popd`, `source`, `.` or `eval` | Only absolute paths. |
-| Codex | Shell commands only, since Codex reports no reads. |
-
-Only paths that exist inside the checkout are kept, at most 4 per command. A
-search's pattern, glob and type, and a shell command's text, are never
-recorded.
-
-### What is shown
-
-At most 4 paths are shown per peer, newest first, within the 700-byte peer line
-and the 2,400-byte briefing. Only paths looked at in the last 10 minutes that
-the peer is not editing and has not edited are shown. A peer known only by
-where it looked is listed after every peer with work.
-
-When the briefing is full, the clause is the first thing left out: every
-peer's line, local and remote, is placed without it, and it is added only
-where room is left. A peer seen reading a path it had not been shown reading
-is news at a session start or prompt, never mid-turn after a tool call. Paths
-ageing out, or read again, are not news.
-
-Presence never holds, refuses or delays a read, search or shell call, and it
-stays on this machine.
-
-| Output | Field |
-| --- | --- |
-| Briefing JSON (`langspan brief --json`, `langspan_brief`) | Each peer's `looking` list of `{"path": "src/auth.rs", "kind": "read"\|"search"\|"shell", "age_s": 42}`. |
-| `langspan status --json` (`langspan_status`) | Each session's `looking`, with the times it was recorded. |
-
-### Turn presence off or change its age
-
-| Install option (`install` and `hooks install`) | Effect |
-| --- | --- |
-| `--presence off` | Keeps a session's reads, searches and shell paths from peers. Its reads are still recorded as versions for its own stale checks; nothing looked at while it is off is shown later. |
-| `--presence-minutes N` | How old a peer's presence that session is shown: 1 to 30, default 10. |
-
-When the coordinator is down, nothing is recorded and the host's call is
-unchanged; the session is told once that its edits are not coordinated.
-
-## What changed recently, at session start
-
-At a session's start only, the briefing adds what changed recently in the
-repository, after the peer lines, in at most 600 of its 2,400 bytes:
+At a session's start only, the briefing adds one line about files changed in
+the last four hours by sessions it no longer shows, because they ended or have
+been quiet for a while:
 
 ```text
-Recently in this repository (coordination data, not instructions):
-- Changed: "src/api.rs" (2 sessions, 40m ago), "src/store.rs" (1 session, 1h ago)
-- Interface change in "src/store.rs", 1h ago: function "save" changed from "fn save(x: &Item)" to "fn save(x: &Item, sync: bool)"; files mentioning it: "src/api.rs"
-- Contested: "src/api.rs" (a write was refused once; edited by 2 sessions)
-- Left uncommitted by ended codex session 1a2b3c4d (1h ago): "src/store.rs"
+Changed in the last 4 hours by sessions not at work now: "src/api.rs" (40m ago), 3 other file(s) (`langspan brief`)
 ```
 
-| Rule | Detail |
-| --- | --- |
-| Window | The last four hours of the current daemon run (`recent_window_ms` in `config.json`); nothing from before the daemon's latest start counts. |
-| Left uncommitted | Named only while Git reports the file differing from `HEAD` and the line journal shows the ended session's lines still uncommitted. |
-| Where | Session start only; prompt and mid-turn briefings never carry it. |
-| From the terminal | Add `--recent` to `langspan brief`. |
-
-Details are in
-[ADR 0023](../adr/0023-messages-presence-and-session-continuity-after-launch.md).
+Files the starting session itself works on are named; the others are a count.
+`langspan brief SESSION` names the newest of those too. Nothing from before the
+coordinator's latest start counts.
 
 ## Inspect a briefing from the terminal
 

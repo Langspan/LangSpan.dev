@@ -1,4 +1,4 @@
-use langspan::protocol::{CAPABILITIES, Request, Response, encode, read_frame};
+use langspan::protocol::{Request, Response, encode, read_frame};
 use langspan_core::{Briefing, Command, Outcome};
 use std::path::Path;
 
@@ -69,7 +69,7 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
         assert_eq!(encoded, wire(&name), "{name}");
         walked += 1;
     }
-    assert!(walked >= 73, "{walked} vectors");
+    assert!(walked >= 52, "{walked} vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its
@@ -98,13 +98,8 @@ fn an_unknown_field_in_a_request_or_a_strict_answer_is_refused() {
 adopt-request-v10.json               "op":"adopt"            ,"paths":["a.txt"]
 version-request-v10.json             "op":"version"          ,"check":true
 prompt-targets-request-v10.json      "paths":["src/http.rs"] ,"prompt":"x"
-presence-request-v10.json            "paths":["src/auth"]    ,"pattern":"x"
-presence-request-v10.json            "paths":["src/auth"]    ,"command":"x"
-presence-request-v10.json            "paths":["src/auth"]    ,"glob":"x"
 ack-message-request-v10.json         "op":"ack_message"      ,"all":true
 show-message-request-v10.json        "message_id":"msg-1"    ,"session_id":"x"
-message-status-request-v10.json      "message_id":"m-9"      ,"session_id":"x"
-retract-message-request-v10.json     "message_id":null       ,"all":true
 admit-regions-request-v10.json       "end_line":13           ,"allow":true
 unread-lines-response-v10.json       "age_ms":2000           ,"allow":true
 message-briefing-response-v10.json   "kind":"next_session"   ,"all":true
@@ -127,7 +122,7 @@ fn an_unknown_field_in_an_answer_is_ignored() {
     let rows = with_unknown_fields(
         r#"
 briefing-response-v10.json            "changed":true       ,"allow":true
-recent-briefing-response-v10.json     "window_ms":14400000 ,"summary":"x"
+recent-briefing-response-v10.json     "age_ms":2400000 ,"summary":"x"
 graph-context-response-v10.json       "truncated":false    ,"prompt":"x"
 compaction-response-v10.json          "receipts":61204     ,"x":1
 status-line-response-v10.json         "refusals_today":2   ,"paths":["src/api.rs"]
@@ -182,19 +177,9 @@ fn the_oldest_vectors_keep_their_meaning() {
         Command::AdmitTool { .. }
     ));
     assert!(matches!(
-        command("changes-request-v10.json"),
-        Command::Changes { .. }
-    ));
-    assert!(matches!(
         command("disk-request-v10.json"),
         Command::ObserveDisk { .. }
     ));
-    let changes: Response = read(&wire("changes-response-v10.json"));
-    assert!(!changes.replayed);
-    assert!(
-        matches!(changes.outcome, Outcome::Changes { events, scan: Some(scan) }
-        if events.is_empty() && scan.workspace_id == "work" && scan.generation == 2)
-    );
 }
 
 /// Each field `admit_tool` gained is empty in the vectors from before it.
@@ -277,7 +262,6 @@ fn the_briefing_request_vectors_keep_their_meaning() {
         Command::Brief {
             max_peers: 6,
             recent: false,
-            recent_window_ms: None,
             left,
             ..
         } if left.is_empty()
@@ -290,7 +274,6 @@ fn the_briefing_request_vectors_keep_their_meaning() {
         command("brief-recent-request-v10.json"),
         Command::Brief {
             recent: true,
-            recent_window_ms: Some(14_400_000),
             mid_turn: false,
             ..
         }
@@ -307,7 +290,7 @@ fn the_briefing_request_vectors_keep_their_meaning() {
 
 #[test]
 fn the_briefing_vectors_keep_their_meaning() {
-    use langspan_core::{PresenceKind, Recipient};
+    use langspan_core::Recipient;
     let plain = briefing("briefing-response-v10.json");
     assert!(plain.changed);
     assert_eq!(plain.peers[0].overlap, ["src/api.rs"]);
@@ -316,11 +299,8 @@ fn the_briefing_vectors_keep_their_meaning() {
     let recent = briefing("recent-briefing-response-v10.json")
         .recent
         .unwrap();
-    assert_eq!(recent.changed_paths[0].sessions, 2);
-    assert!(recent.changed_paths[1].elsewhere);
-    assert_eq!(recent.contested_paths[0].refusals, 1);
-    assert_eq!(recent.left_uncommitted[0].paths, ["src/store.rs"]);
-    assert_eq!(recent.omitted, 3);
+    assert_eq!(recent.paths[0].path, "src/api.rs");
+    assert_eq!(recent.others, 3);
 
     let messages = briefing("message-briefing-response-v10.json").messages;
     assert_eq!(messages.len(), 2);
@@ -329,10 +309,6 @@ fn the_briefing_vectors_keep_their_meaning() {
         Recipient::NextSession { reserved_for: None }
     );
 
-    let looking = &briefing("presence-briefing-response-v10.json").peers[0].looking;
-    assert_eq!(looking[0].path, "src/auth.rs");
-    assert_eq!(looking[0].kind, PresenceKind::Read);
-    assert_eq!(looking[1].age_s, 200);
     let targeted = &briefing("target-briefing-response-v10.json").peers[0];
     assert_eq!(targeted.target_overlap, ["src/http.rs"]);
     assert!(briefing("place-told-briefing-response-v10.json").peers[0].place_told);
@@ -350,9 +326,6 @@ fn a_peers_later_fields_are_off_in_a_briefing_from_before_them() {
     let targets = r#","target_overlap":["src/http.rs"]"#;
     let targeted = peer("target-briefing-response-v10.json", targets);
     assert!(targeted.target_overlap.is_empty());
-    let looking = r#","looking":[{"path":"src/auth.rs","kind":"read","age_s":180},{"path":"src/session","kind":"search","age_s":200}]"#;
-    let present = peer("presence-briefing-response-v10.json", looking);
-    assert!(present.looking.is_empty());
     let place_told = r#","place_told":true"#;
     assert!(!peer("place-told-briefing-response-v10.json", place_told).place_told);
 }
@@ -364,22 +337,6 @@ fn the_session_request_vectors_keep_their_meaning() {
         Command::SetPromptTargets {
             session_id: "codex.bob".into(),
             paths: vec!["src/http.rs".into()],
-        }
-    );
-    assert_eq!(
-        command("presence-request-v10.json"),
-        Command::ObservePresence {
-            session_id: "claude-code.alice".into(),
-            kind: langspan_core::PresenceKind::Search,
-            paths: vec!["src/auth".into()],
-        }
-    );
-    assert_eq!(
-        command("set-presence-request-v10.json"),
-        Command::SetPresence {
-            session_id: "claude-code.alice".into(),
-            shown: false,
-            window_ms: 600_000,
         }
     );
     assert_eq!(
@@ -421,49 +378,13 @@ fn the_message_request_vectors_keep_their_meaning() {
         Command::ShowMessage { workspace_id, message_id }
             if workspace_id == "app" && message_id == "msg-1"
     ));
-    assert!(matches!(
-        command("message-status-request-v10.json"),
-        Command::MessageStatus { workspace_id, from: Some(from), message_id: Some(id) }
-            if workspace_id == "demo" && from == "codex.bob" && id == "m-9"
-    ));
-    let last: Request = read(
-        r#"{"version":10,"request_id":"read","command":{"op":"message_status","workspace_id":"demo"}}"#,
-    );
-    assert!(matches!(
-        last.command,
-        Command::MessageStatus {
-            from: None,
-            message_id: None,
-            ..
-        }
-    ));
-    assert!(matches!(
-        command("retract-message-request-v10.json"),
-        Command::RetractMessage { from: Some(from), message_id: None, .. } if from == "codex.bob"
-    ));
-    assert!(matches!(
-        command("retract-message-by-id-request-v10.json"),
-        Command::RetractMessage { from: None, message_id: Some(id), .. } if id == "m-9"
-    ));
 }
 
 #[test]
 fn the_message_answer_vectors_keep_their_meaning() {
-    use langspan_core::{Delivery, MessageState, RecipientState};
     assert!(matches!(
         outcome("show-message-response-v10.json"),
-        Outcome::MessageShown { message } if message.paths == ["src/api.rs"] && !message.retracted
-    ));
-    let Outcome::MessageStatus { status } = outcome("message-status-response-v10.json") else {
-        panic!("a message status");
-    };
-    assert_eq!(status.state, MessageState::Pending);
-    assert_eq!(status.recipients[0].via, Some(Delivery::Briefing));
-    assert_eq!(status.recipients[2].status, RecipientState::Ended);
-    assert!(matches!(
-        outcome("retract-message-response-v10.json"),
-        Outcome::MessageRetracted { withdrawn_unread, told_to_disregard, .. }
-            if withdrawn_unread == ["codex.carol"] && told_to_disregard == ["claude-code.alice"]
+        Outcome::MessageShown { message } if message.paths == ["src/api.rs"]
     ));
 }
 
@@ -586,13 +507,13 @@ fn typed_contract_rejects_unknown_fields() {
     );
     assert!(
         serde_json::from_str::<Request>(
-            r#"{"version":10,"request_id":"r","command":{"op":"dashboard","all":true}}"#
+            r#"{"version":10,"request_id":"r","command":{"op":"status","all":true}}"#
         )
         .is_err()
     );
     assert!(
         serde_json::from_str::<Request>(
-            r#"{"version":10,"request_id":"r","command":{"op":"dashboard"}}"#
+            r#"{"version":10,"request_id":"r","command":{"op":"status"}}"#
         )
         .is_ok()
     );
@@ -669,58 +590,6 @@ fn a_shown_report_and_a_stop_keep_their_meaning() {
     ));
 }
 
-/// Issue #283: two features each add a capability on a line of its own, in
-/// name order, and Git merges the two additions without a conflict.
-#[test]
-fn two_new_capabilities_are_added_on_lines_of_their_own() {
-    let source = include_str!("../../crates/langspan-core/src/protocol.rs");
-    let start = source.find("pub const CAPABILITIES").expect("the table");
-    let body: Vec<String> = source[start..]
-        .lines()
-        .skip(1)
-        .take_while(|line| line.trim() != "];")
-        .map(str::to_string)
-        .collect();
-    assert_eq!(body.len(), CAPABILITIES.len(), "one line per capability");
-    for (line, name) in body.iter().zip(CAPABILITIES) {
-        assert_eq!(line.trim_start(), format!("\"{name}\","));
-    }
-    let listed = CAPABILITIES.to_vec();
-    let mut sorted = listed.clone();
-    sorted.sort_unstable();
-    sorted.dedup();
-    assert_eq!(listed, sorted, "in name order, each once");
-
-    let add = |name: &str| {
-        let line = format!("    \"{name}\",");
-        let mut lines = body.clone();
-        let at = lines
-            .iter()
-            .position(|held| held.trim_start() > line.trim_start())
-            .unwrap_or(lines.len());
-        lines.insert(at, line);
-        lines.join("\n") + "\n"
-    };
-    let dir = std::env::temp_dir().join(format!("ls-capabilities-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir(&dir).unwrap();
-    std::fs::write(dir.join("base"), body.join("\n") + "\n").unwrap();
-    std::fs::write(dir.join("ours"), add("batched_reads")).unwrap();
-    std::fs::write(dir.join("theirs"), add("session_tags")).unwrap();
-    let merged = std::process::Command::new("git")
-        .args(["merge-file", "-p", "ours", "base", "theirs"])
-        .current_dir(&dir)
-        .output()
-        .unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
-    let text = String::from_utf8(merged.stdout).unwrap();
-    assert!(merged.status.success(), "a conflict:\n{text}");
-    assert!(
-        text.contains("\"batched_reads\"") && text.contains("\"session_tags\""),
-        "{text}"
-    );
-}
-
 /// Issue #332: the current client reads a response tolerantly. Every
 /// response vector, with a field this build does not know added to the
 /// frame and to its outcome, reads as it did without it; so does one
@@ -746,7 +615,7 @@ fn the_client_ignores_response_fields_it_does_not_know() {
         assert_eq!(response, known, "{name}");
         read += 1;
     }
-    assert!(read > 100, "{read} response vectors");
+    assert!(read > 90, "{read} response vectors");
 
     let mut briefing: Value =
         serde_json::from_slice(include_bytes!("../../fixtures/briefing-outcome-v10.json")).unwrap();
@@ -754,13 +623,11 @@ fn the_client_ignores_response_fields_it_does_not_know() {
     briefing["outcome"]["briefing"]["peers"][0]["later"] = json!(1);
     briefing["outcome"]["briefing"]["peers"][0]["recent"][0]["later"] = json!(1);
     serde_json::from_value::<Response>(briefing).unwrap();
-    let mut changes: Value =
-        serde_json::from_slice(include_bytes!("../../fixtures/changes-outcome-v10.json")).unwrap();
-    changes["outcome"]["scan"]["later"] = json!(1);
-    serde_json::from_value::<Response>(changes).unwrap();
 
-    let mut request: Value =
-        serde_json::from_slice(include_bytes!("../../fixtures/changes-command-v10.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(include_bytes!(
+        "../../fixtures/ack-message-command-v10.json"
+    ))
+    .unwrap();
     request["command"]["later"] = json!(1);
     assert!(serde_json::from_value::<Request>(request).is_err());
     let event: Value = serde_json::from_slice(include_bytes!(

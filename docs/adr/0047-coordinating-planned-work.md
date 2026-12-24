@@ -120,7 +120,7 @@ tooling.
 3. **Claims in the read-only feed.** A scheduler or a CI job outside LangSpan
    reads holds and writes through `subscribe` and `events --after` today.
    Intent events, with their paths and contracts, become frames of that feed,
-   under a capability of their own
+   for a request that asks (`intents`)
    ([ADR 0037](0037-protocol-capabilities.md)). The feed only reports. A
    scheduler decides what to start; LangSpan does not.
 

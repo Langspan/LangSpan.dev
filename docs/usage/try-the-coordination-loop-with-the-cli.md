@@ -3,7 +3,7 @@
 **For:** developers who want to see admission, conflict and
 briefing work without an agent.
 **Covers:** a standalone coordinator with two logical sessions, an overlapping
-request, and how to read `status` and `changes`.
+request, and how to read `status`.
 **Before you start:** `langspan` [installed](../install.md).
 
 ## Start a coordinator of its own
@@ -49,7 +49,6 @@ langspan complete bob bob-other-1 --request-id bob-other-complete-1
 langspan admit bob src/lib.rs --ttl-ms 60000 --request-id bob-edit-2
 langspan complete bob bob-edit-2 --request-id bob-complete-2
 langspan events --after 0 --limit 20 --json
-langspan changes demo --after 0 --limit 20 --json
 ```
 
 ```mermaid
@@ -96,12 +95,10 @@ names what it left out (`omitted`, `omitted_sessions`, `omitted_open`) and
 | --- | --- |
 | Links, turns and the workspaces of the sessions and admissions shown | Stay. |
 | A workspace nothing shown refers to, such as an old worktree registered once | Goes (`langspan workspace list` pages every one). |
-| An automatic check | Left out only when its command alone is near a frame. |
 | Open admissions, then the sessions that held them | Newest kept; they go only when they alone are larger than a frame. |
 
 LangSpan's own commands that decide from one of these parts (`land`
-recognising a retried landing, `doctor` judging a workspace's scan,
-`auto-check`, `check evidence`) read it complete when the view left it out.
+recognising a retried landing) read it complete when the view left it out.
 
 ### Read every record
 
@@ -122,13 +119,6 @@ Each record is `{"kind": ..., "key": ..., ...}` with the record's state-map key.
 | A record changed between pages | Read as it is when its page is answered. |
 
 MCP's `langspan_status` takes the same `all` and `after` arguments.
-
-### Read the changes
-
-`changes` reads persisted file and local-branch observations, with scan
-freshness information. A disk change is unattributed; related operation IDs are
-a correlation, not proof of authorship. Initial baselines and incomplete scans
-are kept distinct from newly observed changes.
 
 Process registration alone is not proof a process is alive; Linux process
 observation is available through `session attach-pid SESSION PID --request-id

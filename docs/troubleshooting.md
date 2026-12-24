@@ -4,9 +4,9 @@
 message and wants to know what to do.
 **Covers:** each `langspan doctor` problem, each setup error, and each refusal
 an agent sees, with its cause and fix.
-**Before you start:** run `langspan doctor`. Each line starts with `ok` or
-`FIX`, and a `FIX` line names the command that fixes it. The workspace of the
-current folder comes first; `langspan doctor --all` checks every other one too.
+**Before you start:** run `langspan doctor` in the checkout. Each `FIX` line
+names a fault and the command that fixes it; `Nothing needs attention.` means
+it found none.
 
 Each quoted message is the output of a real run, with
 the home directory shown as `~` and the state directory's path shortened. A
@@ -21,11 +21,11 @@ checks in order.
 flowchart TD
     Start["Agent not coordinated"] --> Reach{"doctor: coordinator<br/>reachable?"}
     Reach -->|"FIX"| Daemon["Start the coordinator"]
-    Reach -->|"ok"| Hooks{"doctor: hooks<br/>installed?"}
+    Reach -->|"nothing"| Hooks{"doctor: hooks<br/>installed?"}
     Hooks -->|"FIX"| Install["Run install again"]
-    Hooks -->|"ok"| Dir{"Same state<br/>directory?"}
+    Hooks -->|"nothing"| Dir{"Same state<br/>directory?"}
     Dir -->|"FIX"| Same["Use one state directory"]
-    Dir -->|"ok"| Trust{"Host runs<br/>the hooks?"}
+    Dir -->|"nothing"| Trust{"Host runs<br/>the hooks?"}
     Trust -->|"no"| HostFix["Trust or approve them in the host"]
     Trust -->|"yes"| Session["Start a new session"]
 ```
@@ -52,7 +52,7 @@ start: a hook and `doctor` itself start one when they find none, unless
 ### A hook or MCP server uses another state directory
 
 ```text
-FIX claude-code: MCP server `langspan` registered in ~/.claude.json, state directory ~/.local/state/lsd; it uses a different state directory than this command, so it talks to a different coordinator.
+FIX claude-code: ~/.claude.json: a different state directory than this command's, so a different coordinator: name that one with `--state-dir`, or install again.
 ```
 
 **Cause:** the host's hooks or MCP server name one state directory, and the
@@ -66,7 +66,7 @@ the hooks use, or install again with the one you want.
 ### LangSpan could not read a call
 
 ```text
-ok warning: calls LangSpan could not read were not checked, 2 in the last day (each session and tool counts once): rewrite_all. Update LangSpan, or report the names.
+FIX Calls LangSpan could not read were not checked, 2 in the last day (each session and tool counts once): rewrite_all. Update LangSpan, or report the names.
 ```
 
 **Cause:** the agent's program sent LangSpan a change it could not read,
@@ -81,7 +81,7 @@ never reaches LangSpan and is not counted.
 ### The hooks don't name the tools this version handles
 
 ```text
-FIX claude-code: user-level hooks installed in ~/.claude/settings.json for 11 event(s), state directory ~/.local/state/lsd; PostToolUse: the matcher does not name the tools this version handles, so tools LangSpan handles are not coordinated: run `langspan install --hosts claude-code --apply` again; …
+FIX claude-code: ~/.claude/settings.json: PostToolUse: the matcher does not name the tools this version handles: run `langspan install --hosts claude-code --apply` again.
 ```
 
 **Cause:** an earlier version wrote the hooks, and this version handles more
@@ -102,21 +102,18 @@ FIX claude-code: the LangSpan skill in ~/.claude/skills/langspan/SKILL.md differ
 
 ## Store version errors
 
-### The store was written before 0.70.0
+### The store was written by an older build
 
 ```text
-open coordination store: this store was last written by LangSpan 0.69.0; this version opens stores last written by LangSpan 0.70.0 or later; stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart
+open coordination store: unsupported SQLite schema version 5; expected 6: an older LangSpan wrote this store; stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart to start with an empty store (this discards coordination history)
 ```
 
-**Cause:** the store was last written by a release before `0.70.0`, or names no
-release. The coordinator checks the store read-only and leaves `state.sqlite3`
-and `state.sqlite3-wal` untouched.
+**Cause:** the store has an earlier format. The coordinator checks the store
+read-only and leaves `state.sqlite3` and `state.sqlite3-wal` untouched.
 
-**Fix:** stop the coordinator, move only `state.sqlite3` (and `state.sqlite3-wal`,
-`state.sqlite3-shm` if present) out of the state directory so `config.json`,
-`graph.sqlite3`, and landing state stay intact, and restart the coordinator to
-start with an empty store. See
-[Upgrading from before 0.70.0](usage/retries-and-recovery.md#upgrading-from-before-0700).
+**Fix:** move aside only the files the line names, so `config.json`,
+`graph.sqlite3`, and landing state stay intact. See
+[A store of another format](usage/retries-and-recovery.md#a-store-of-another-format).
 
 ### The store was written by a newer build
 
@@ -136,17 +133,6 @@ history; `config.json`, `graph.sqlite3`, and landing state stay. See
 [ADR 0038](adr/0038-store-rollback.md).
 
 ### A state file was written by a newer build
-
-```text
-~/.local/state/langspan/swarm/ID/launch.json was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move ~/.local/state/langspan/swarm/ID/launch.json aside
-```
-
-**Cause:** a newer build wrote a field, variant or version this build doesn't
-know into a state file: landing, swarm or hook state.
-
-**Fix:** start the newer build again, or move only the named file aside. The
-other state files stay. [ADR 0038](adr/0038-store-rollback.md) lists which
-files are refused this way and which are read without the new data.
 
 A hook never stops for this: it skips a journal entry or shell record a newer
 build wrote and logs `skipped FILE: written by a newer LangSpan (…)`. Lines
@@ -213,7 +199,7 @@ owner_grant_off: "this command changes the policy every session's admission meet
 ```
 
 **Cause:** the command changes what every session meets, or deletes
-records, such as `policy set` or `compact`. An agent mustn't do that by
+records, such as `policy set` or `workspace remove`. An agent mustn't do that by
 itself.
 
 **Fix:** if you mean it, run the command at your own terminal. `langspan` asks

@@ -244,7 +244,7 @@ fn vectors() -> Vec<(String, Value)> {
 fn every_request_type_is_answered_through_the_socket_in_every_version_the_daemon_reads() {
     let daemon = Daemon::start();
     let vectors = vectors();
-    assert!(vectors.len() >= 90, "the request vectors moved");
+    assert!(vectors.len() >= 70, "the request vectors moved");
     let unread = [
         "invalid_request",
         "invalid_frame",
@@ -318,6 +318,16 @@ fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_sh
     let mut reply = String::new();
     silent.read_to_string(&mut reply).unwrap();
     pin("read-timeout", &reply);
+}
+
+#[test]
+fn a_session_older_than_the_coordinator_hears_to_restart() {
+    let daemon = Daemon::start();
+    let reply = daemon.exchange(
+        b"{\"version\":10,\"request_id\":\"r\",\"command\":{\"op\":\"version\"},\"capabilities\":[\"swarms\"]}\n",
+    );
+    let sentence = "This session started before LangSpan was updated. Restart the session.";
+    assert!(reply.contains(sentence), "{reply}");
 }
 
 #[test]

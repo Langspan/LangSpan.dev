@@ -93,7 +93,7 @@ const STOP_WORDS: &str = "\
 /// Returns candidate identifiers in a prompt for a source-index lookup: ASCII words
 /// in the index's name grammar, common words skipped, distinct, at most `CONTEXT_NAMES`.
 /// Code-shaped words come first, then plain words, each in prompt order.
-pub fn prompt_identifiers(prompt: &str) -> Vec<String> {
+pub(crate) fn prompt_identifiers(prompt: &str) -> Vec<String> {
     let word_char = |c: char| c.is_alphanumeric() || c == '_';
     let (mut code, mut plain) = (Vec::new(), Vec::new());
     let mut rest = scan_prefix(prompt);
@@ -147,7 +147,7 @@ const SOURCE_EXTENSIONS: &[&str] = &[
 
 /// Returns paths and qualifiers the prompt names to rank definitions (roadmap C2):
 /// relative paths, source file names, and leading parts of qualified names.
-pub fn prompt_qualifiers(prompt: &str) -> Vec<String> {
+pub(crate) fn prompt_qualifiers(prompt: &str) -> Vec<String> {
     let part = |c: char| c.is_ascii_alphanumeric() || "_./:-".contains(c);
     let mut found: Vec<String> = Vec::new();
     let mut add = |qualifier: &str| {
@@ -185,7 +185,7 @@ const TARGET_FILES: usize = 3;
 
 /// Returns the distinct files where specific code-briefing names are defined,
 /// in order found, at most `MAX_PROMPT_TARGETS`.
-pub fn prompt_target_paths(matches: &[langspan_core::NameContext]) -> Vec<String> {
+pub(crate) fn prompt_target_paths(matches: &[langspan_core::NameContext]) -> Vec<String> {
     let few_files = |context: &&langspan_core::NameContext| {
         let mut files: Vec<&String> = context.mentioned_in.iter().collect();
         for symbol in &context.definitions {

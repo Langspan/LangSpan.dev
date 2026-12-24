@@ -8,7 +8,7 @@ fn tier1_selects_the_contracts_that_read_each_path() {
         ("docs/usage.md", false, false),
         ("crates/langspan-core/src/command.rs", true, false),
         ("crates/langspan-core/src/event.rs", true, false),
-        ("crates/langspan-core/src/swarm.rs", true, false),
+        ("crates/langspan-core/src/sessions.rs", true, false),
         (
             "crates/langspan-core/tests/golden/error_codes.txt",
             false,
@@ -16,7 +16,7 @@ fn tier1_selects_the_contracts_that_read_each_path() {
         ),
         ("src/protocol.rs", true, false),
         ("src/protocol/subscribe.rs", true, false),
-        ("fixtures/swarm-ended-event-v10.json", true, false),
+        ("fixtures/booted-event-v10.json", true, false),
         (
             "crates/langspan-core/tests/core/event_vectors.rs",
             true,

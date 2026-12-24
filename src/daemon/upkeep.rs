@@ -109,7 +109,7 @@ impl Compaction {
 
     fn serve_asked(&mut self, store: &Store, database: &Path) {
         self.asked.retain(|job| !job.reply.is_closed());
-        if !matches!(self.work, Work::Idle | Work::GivingBack) || store.chain_pending() {
+        if !matches!(self.work, Work::Idle | Work::GivingBack) {
             return;
         }
         let Some(job) = self.asked.pop_front() else {

@@ -6,9 +6,9 @@
 use std::collections::BTreeSet;
 
 use langspan_core::{
-    AnchorState, Arity, CheckReport, CheckResult, Command, Event, FileKind, FileState,
-    InflightSymbol, LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, Rebased, State,
-    SymbolFindings, TestResults, ToolIdentity, TurnQueueing, UnitKey, WrittenLines, apply, decide,
+    AnchorState, Arity, CheckResult, Command, Event, FileKind, FileState, InflightSymbol,
+    LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, State, SymbolFindings,
+    ToolIdentity, TurnQueueing, WrittenLines, apply, decide,
 };
 
 /// Decides `command`, asserts `decide` left `state` unchanged, applies its
@@ -209,8 +209,6 @@ pub struct Lease {
     pub operation: Option<ToolIdentity>,
     pub base_unknown: Vec<String>,
     pub regions: Vec<PathRegions>,
-    pub renamed_to: Vec<UnitKey>,
-    pub rebased: Vec<Rebased>,
 }
 
 impl Default for Lease {
@@ -223,8 +221,6 @@ impl Default for Lease {
             operation: None,
             base_unknown: Vec::new(),
             regions: Vec::new(),
-            renamed_to: Vec::new(),
-            rebased: Vec::new(),
         }
     }
 }
@@ -246,8 +242,6 @@ impl Lease {
             operation,
             base_unknown,
             regions,
-            renamed_to,
-            rebased,
         } = self;
         langspan_core::Lease {
             lease_id: lease_id.into(),
@@ -261,8 +255,6 @@ impl Lease {
             operation,
             base_unknown,
             regions,
-            renamed_to,
-            rebased,
         }
     }
 }
@@ -305,9 +297,6 @@ impl Intent {
             paths,
             summary,
             generation,
-            changes: Default::default(),
-            reads: Default::default(),
-            parts: Default::default(),
         }
     }
 }
@@ -484,7 +473,6 @@ pub struct Brief {
     pub deliver: bool,
     pub mid_turn: bool,
     pub recent: bool,
-    pub recent_window_ms: Option<u64>,
     pub mcp: bool,
     pub left: Vec<String>,
     pub changes_only: bool,
@@ -503,7 +491,6 @@ impl Brief {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
@@ -517,7 +504,6 @@ impl Brief {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
@@ -536,13 +522,11 @@ pub struct BriefPrepared {
     pub deliver: bool,
     pub mid_turn: bool,
     pub recent: bool,
-    pub recent_window_ms: Option<u64>,
     pub mcp: bool,
     pub left: Vec<String>,
     pub changes_only: bool,
     pub confirm: bool,
     pub inflight: Vec<InflightSymbol>,
-    pub inflight_partial: bool,
     pub mentioned: BTreeSet<String>,
 }
 
@@ -555,13 +539,11 @@ impl BriefPrepared {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
             confirm,
             inflight,
-            inflight_partial,
             mentioned,
         } = self;
         Command::BriefPrepared {
@@ -570,7 +552,6 @@ impl BriefPrepared {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
@@ -579,7 +560,6 @@ impl BriefPrepared {
             confirm_inflight: false,
             defer_messages: false,
             inflight,
-            inflight_partial,
             mentioned,
         }
     }
@@ -647,7 +627,6 @@ impl AdmitTool {
             called,
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         }
     }
 }
@@ -659,11 +638,6 @@ pub struct RecordCheck {
     pub head_oid: Option<String>,
     pub inputs: Vec<String>,
     pub duration_ms: u64,
-    pub report: Option<Box<CheckReport>>,
-    pub tests: Option<TestResults>,
-    pub rerun: Option<TestResults>,
-    pub writes_before: Option<u64>,
-    pub command_id: Option<String>,
     pub symbol_findings: Option<Box<SymbolFindings>>,
 }
 
@@ -682,11 +656,6 @@ impl RecordCheck {
             head_oid,
             inputs,
             duration_ms,
-            report,
-            tests,
-            rerun,
-            writes_before,
-            command_id,
             symbol_findings,
         } = self;
         Command::RecordCheck {
@@ -698,11 +667,6 @@ impl RecordCheck {
             inputs,
             result,
             duration_ms,
-            report,
-            tests,
-            rerun,
-            writes_before,
-            command_id,
             symbol_findings,
         }
     }

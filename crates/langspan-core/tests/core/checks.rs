@@ -1,7 +1,9 @@
 //! A check result is evidence about one exact tree and nothing else.
 use crate::records;
 
-use langspan_core::{Applicability, CheckResult, Command, FileState, Outcome, State, decide};
+use langspan_core::{
+    Applicability, AttemptResult, CheckResult, Command, FileState, Outcome, State, decide,
+};
 use records::{RecordCheck, run};
 
 fn oid(c: char) -> String {
@@ -302,11 +304,6 @@ fn definition_findings_are_kept_with_a_combined_check_bounded_and_never_change_i
                 result: CheckResult::Passed {},
                 duration_ms: 1200,
                 symbol_findings: findings,
-                report: None,
-                tests: None,
-                rerun: None,
-                writes_before: None,
-                command_id: None,
             },
             10,
         )
@@ -360,57 +357,16 @@ fn definition_findings_are_kept_with_a_combined_check_bounded_and_never_change_i
 }
 
 #[test]
-fn the_newest_promotion_verdict_outlives_every_other_check() {
-    use langspan_core::{MAX_CHECKS, PROMOTION_CHECK};
-    let mut state = ready();
-    let check = |state: &mut State, id: &str, name: &str, n: usize, result| {
-        let tree = format!("{n:040x}");
-        let command = Command::RecordCheck {
-            workspace_id: "work".into(),
-            name: name.into(),
-            command: "gh pr checks".into(),
-            tree_oid: tree.clone(),
-            head_oid: Some(tree.clone()),
-            inputs: vec![tree],
-            result,
-            duration_ms: 0,
-            symbol_findings: None,
-            report: None,
-            tests: None,
-            rerun: None,
-            writes_before: None,
-            command_id: None,
-        };
-        run(state, id, command, 10);
+fn conflicting_paths_are_valid_file_keys_sorted_unique_and_bounded() {
+    let many: Vec<String> = (0..69)
+        .map(|n| format!("f{n:03}.rs"))
+        .chain(["../up.rs".into(), "a\\b.rs".into(), "f000.rs".into()])
+        .collect();
+    let AttemptResult::NotCombinable { paths } = AttemptResult::not_combinable(&many) else {
+        panic!("not_combinable");
     };
-    let passed = || CheckResult::Passed {};
-    check(&mut state, "old", PROMOTION_CHECK, 1, passed());
-    check(
-        &mut state,
-        "red",
-        PROMOTION_CHECK,
-        2,
-        CheckResult::Failed { exit_code: 1 },
-    );
-    for n in 0..MAX_CHECKS * 2 {
-        check(&mut state, &format!("c{n}"), "test", 100 + n, passed());
-    }
-    let ids = |state: &State| -> Vec<String> {
-        state.checks()["work"]
-            .iter()
-            .map(|record| record.check_id.clone())
-            .collect()
-    };
-    let kept = ids(&state);
-    assert_eq!(kept.len(), MAX_CHECKS);
-    assert_eq!(kept.last().map(String::as_str), Some("red"), "{kept:?}");
-    assert!(!kept.contains(&"old".into()), "only the newest is kept");
-    assert_eq!(kept.first().map(String::as_str), Some("c127"));
-    check(&mut state, "green", PROMOTION_CHECK, 3, passed());
-    for n in 0..MAX_CHECKS {
-        check(&mut state, &format!("d{n}"), "test", 300 + n, passed());
-    }
-    let kept = ids(&state);
-    assert_eq!(kept.last().map(String::as_str), Some("green"), "{kept:?}");
-    assert!(!kept.contains(&"red".into()) && kept.len() == MAX_CHECKS);
+    assert_eq!(paths.len(), 64);
+    assert_eq!(paths[0], "f000.rs");
+    assert!(paths.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(paths.iter().all(|path| path.starts_with('f')));
 }

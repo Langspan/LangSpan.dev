@@ -116,7 +116,7 @@ pub struct InterfaceChange {
     /// A definition that is not exported, for `file_moved` only: what the
     /// notice of a file with no exports lists, so that the file's notes
     /// follow it (roadmap D7). Never
-    /// held for briefings, break alerts or the dashboard.
+    /// held for briefings or break alerts.
     #[serde(default, skip_serializing_if = "is_false")]
     pub private: bool,
     /// Parameter counts of `before` and `after`, when each is exactly one
@@ -221,9 +221,6 @@ pub enum NoticeVia {
     /// In a briefing at a session's start, a prompt, after a tool call or
     /// from `langspan_brief`.
     Briefing,
-    /// Removed: how an earlier build told a session while its turn ran. A
-    /// stored event or snapshot still names it.
-    BetweenSteps,
     /// In the refusal of a write to a file that mentions a changed name,
     /// before the write (issue #881; capability `interface_held`).
     Admission,

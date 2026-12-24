@@ -1,1 +1,0 @@
-`edits_observed_unadmitted` in session activity (issue #1294)

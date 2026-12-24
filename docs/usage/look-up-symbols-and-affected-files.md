@@ -12,7 +12,7 @@ complete Git scan.
 
 The source index finds definitions and name mentions in Rust, Python,
 TypeScript/JavaScript (including TSX/JSX), Go, Java, C#, C, Ruby, PHP, C++,
-Kotlin and Swift; `langspan doctor` lists them. It updates after complete Git
+Kotlin and Swift. It updates after complete Git
 scans and can lag changes on disk.
 
 A definition counts as exported when code outside its file can reach it. The
@@ -159,24 +159,14 @@ not told this way: they already see the index.
 | Rule | Value |
 | --- | --- |
 | Lines per briefing | at most 3, in 600 bytes, within the briefing's 2,400-byte cap |
-| Briefing that carries a message, a withdrawal, an uncoordinated change or a check result | holds none |
+| Briefing that carries a message or an uncoordinated change | holds none |
 | Lines that do not fit | counted with the other notices left out; they come with a later briefing |
 | What is relayed | only the signature line, at most 240 bytes as indexed; no other file content |
 | Effect | nothing is held or refused |
 | Daemon down | the hook prints nothing |
 
-While the index has not finished a first scan of the session's worktree or of
-another worktree of the repository, a briefing given for another reason says
-so in one line instead of listing nothing:
-
-```text
-The source index has not finished scanning every worktree of this repository yet, so work in flight in another worktree may be missing here.
-```
-
-Each session is told once. It is told again only after a briefing that
-found every worktree scanned, so one worktree whose scan never finishes
-doesn't put the line in every briefing. `langspan doctor` names a worktree
-whose last scan failed.
+Work in a worktree the index has not scanned yet is not told; `langspan doctor`
+names a worktree whose last scan failed.
 
 ## Alerts when a write breaks a call
 

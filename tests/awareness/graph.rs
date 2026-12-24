@@ -79,31 +79,8 @@ fn doctor_answers_while_the_coordinator_indexes() {
     let output = doctor.output().unwrap();
     let elapsed = start.elapsed();
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let findings = report["findings"].as_array().unwrap();
-    let finding = |prefix: &str| {
-        findings
-            .iter()
-            .find(|f| f["detail"].as_str().unwrap().starts_with(prefix))
-            .unwrap_or_else(|| panic!("missing {prefix}"))
-    };
-    let chain = finding("Event log:");
-    eprintln!("doctor returned in {elapsed:?}; {chain}");
     assert!(elapsed < Duration::from_secs(5), "doctor took {elapsed:?}");
-    assert_eq!(finding("Coordinator reachable")["ok"], true);
-    assert!(
-        finding("Workspace app: index holds")["detail"]
-            .as_str()
-            .unwrap()
-            .contains("of 2048 supported source files")
-    );
-    let detail = chain["detail"].as_str().unwrap();
-    assert_eq!(chain["ok"], true, "{detail}");
-    assert!(
-        (detail.contains("events chained, head")
-            || detail.contains("source indexing is incomplete"))
-            && detail.contains("langspan events verify"),
-        "{detail}"
-    );
+    assert_eq!(report["problems"], 0, "{report}");
     let (code, text) = world.cli(&["events", "verify", "--json"]);
     assert_eq!(code, 0, "{text}");
     let verified: Value = serde_json::from_str(&text).unwrap();
@@ -2400,8 +2377,7 @@ fn inflight_output_is_bound_to_the_offered_keys_and_reader() {
     );
     let wire = |id: &str, command: Value| {
         w.raw(&json!({
-            "version":langspan::protocol::PROTOCOL_VERSION,"request_id":id,
-            "capabilities":langspan::protocol::Capabilities::ALL.names(),"command":command
+            "version":langspan::protocol::PROTOCOL_VERSION,"request_id":id,"command":command
         }))
     };
     let brief = json!({"op":"brief","session_id":session,"max_peers":4,

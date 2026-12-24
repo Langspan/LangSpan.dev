@@ -3,8 +3,7 @@ use crate::records;
 
 use langspan_core::{
     BRIEF_HORIZON_MS, Briefing, Command, Event, InterfaceChange, LivenessStatus, Outcome,
-    PresenceKind, ProcessIdentity, RECENT_WINDOW_MS, RecentChanges, SessionActivity, State,
-    ToolIdentity, ToolResult, apply, decide,
+    ProcessIdentity, RECENT_WINDOW_MS, State, ToolResult, apply, decide,
 };
 use records::{Brief, Change, ok, run};
 
@@ -1040,331 +1039,7 @@ fn a_targets_event_holds_paths_only_and_from_an_older_generation_is_refused() {
     assert!(apply(&mut state, event).is_err(), "a stale generation");
 }
 
-fn read(state: &mut State, session: &str, path: &str, now: u64) {
-    use langspan_core::{FileState, ObservedFile, SourceOrigin};
-    ok(run(
-        state,
-        &format!("r-{session}-{}-{now}", path.replace('/', "_")),
-        Command::ObserveSource {
-            session_id: session.into(),
-            files: vec![ObservedFile {
-                path: path.into(),
-                state: FileState::Present {
-                    digest: "1".repeat(64),
-                    kind: Default::default(),
-                },
-            }],
-            origin: SourceOrigin::Read,
-        },
-        now,
-    ));
-}
-
-fn looked(state: &mut State, session: &str, kind: PresenceKind, paths: &[&str], now: u64) {
-    ok(run(
-        state,
-        &format!("p-{session}-{now}"),
-        Command::ObservePresence {
-            session_id: session.into(),
-            kind,
-            paths: paths.iter().map(|path| path.to_string()).collect(),
-        },
-        now,
-    ));
-}
-
-fn looking<'a>(briefing: &'a Briefing, peer: &str) -> Vec<(&'a str, PresenceKind)> {
-    briefing
-        .peers
-        .iter()
-        .find(|work| work.session_id == peer)
-        .map(|work| {
-            work.looking
-                .iter()
-                .map(|looked| (looked.path.as_str(), looked.kind))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 const MINUTE: u64 = 60_000;
-
-#[test]
-fn a_peers_reads_and_searches_are_shown_as_presence_until_the_window_passes() {
-    let mut state = ready();
-    read(&mut state, "alice", "src/auth.rs", 1_000);
-    looked(
-        &mut state,
-        "alice",
-        PresenceKind::Search,
-        &["src/session"],
-        2_000,
-    );
-    let briefing = brief(&mut state, "bob", "b1", 3_000);
-    assert_eq!(
-        looking(&briefing, "alice"),
-        [
-            ("src/session", PresenceKind::Search),
-            ("src/auth.rs", PresenceKind::Read)
-        ]
-    );
-    let presence = &briefing.peers[0].looking[1];
-    assert_eq!(presence.age_s, 2, "seconds since the read");
-    assert!(brief(&mut state, "dave", "d1", 3_000).peers.is_empty());
-    assert!(looking(&brief(&mut state, "alice", "a1", 3_000), "alice").is_empty());
-    let edge = brief(&mut state, "bob", "b2", 2_000 + 10 * MINUTE);
-    assert_eq!(
-        looking(&edge, "alice"),
-        [("src/session", PresenceKind::Search)]
-    );
-    let late = brief(&mut state, "bob", "b2b", 2_000 + 10 * MINUTE + 1);
-    assert!(late.peers.is_empty(), "{late:?}");
-    for (i, path) in ["a", "b", "c", "d", "e", "a"].iter().enumerate() {
-        read(&mut state, "alice", path, 20 * MINUTE + i as u64);
-    }
-    let briefing = brief(&mut state, "bob", "b3", 21 * MINUTE);
-    let paths: Vec<&str> = looking(&briefing, "alice").iter().map(|l| l.0).collect();
-    assert_eq!(paths, ["a", "e", "d", "c"]);
-}
-
-#[test]
-fn a_file_a_peer_edited_or_holds_is_shown_as_edited_not_as_looked_at() {
-    let mut state = ready();
-    read(&mut state, "alice", "src/auth.rs", 1_000);
-    read(&mut state, "alice", "src/session.rs", 1_100);
-    edited(&mut state, "alice", "src/auth.rs", 2_000);
-    ok(run(
-        &mut state,
-        "hold",
-        Command::Admit {
-            session_id: "alice".into(),
-            paths: vec!["src/session.rs".into()],
-            ttl_ms: 60_000,
-        },
-        2_100,
-    ));
-    read(&mut state, "alice", "src/other.rs", 2_200);
-    let briefing = brief(&mut state, "bob", "b1", 3_000);
-    let alice = &briefing.peers[0];
-    assert_eq!(alice.recent[0].path, "src/auth.rs");
-    assert_eq!(alice.editing, ["src/session.rs"]);
-    assert_eq!(
-        looking(&briefing, "alice"),
-        [("src/other.rs", PresenceKind::Read)]
-    );
-}
-
-#[test]
-fn presence_never_takes_the_place_of_a_peer_with_work() {
-    let mut state = ready();
-    read(&mut state, "alice", "src/auth.rs", 5_000);
-    edited(&mut state, "carol", "src/old.rs", 1_000);
-    let Outcome::Briefing { briefing } = decide(
-        &state,
-        &Brief {
-            max_peers: 1,
-            ..Brief::default()
-        }
-        .of("bob"),
-        "b",
-        6_000,
-    )
-    .outcome
-    else {
-        panic!()
-    };
-    assert_eq!(names(&briefing), ["carol"]);
-    assert_eq!(briefing.omitted_peers, 1);
-}
-
-#[test]
-fn presence_off_hides_a_sessions_reads_and_searches_from_every_peer() {
-    let mut state = ready();
-    read(&mut state, "alice", "src/before.rs", 500);
-    ok(run(
-        &mut state,
-        "off",
-        Command::SetPresence {
-            session_id: "alice".into(),
-            shown: false,
-            window_ms: langspan_core::PRESENCE_WINDOW_MS,
-        },
-        600,
-    ));
-    read(&mut state, "alice", "src/auth.rs", 1_000);
-    let refused = run(
-        &mut state,
-        "search",
-        Command::ObservePresence {
-            session_id: "alice".into(),
-            kind: PresenceKind::Search,
-            paths: vec!["src".into()],
-        },
-        1_100,
-    );
-    assert!(
-        matches!(&refused, Outcome::Error { code, .. } if code == "presence_off"),
-        "{refused:?}"
-    );
-    assert!(brief(&mut state, "bob", "b1", 2_000).peers.is_empty());
-    ok(run(
-        &mut state,
-        "on",
-        Command::SetPresence {
-            session_id: "alice".into(),
-            shown: true,
-            window_ms: langspan_core::PRESENCE_WINDOW_MS,
-        },
-        2_100,
-    ));
-    assert!(state.presence().is_empty(), "the default is not stored");
-    assert!(brief(&mut state, "bob", "b2", 2_200).peers.is_empty());
-    assert!(
-        state.activity()["alice"]
-            .known
-            .iter()
-            .any(|known| known.path == "src/auth.rs")
-    );
-}
-
-#[test]
-fn a_session_chooses_how_old_a_peers_presence_it_is_shown() {
-    let mut state = ready();
-    read(&mut state, "alice", "src/auth.rs", 0);
-    let set = |window_ms| Command::SetPresence {
-        session_id: "bob".into(),
-        shown: true,
-        window_ms,
-    };
-    for wrong in [0, MINUTE - 1, BRIEF_HORIZON_MS + 1] {
-        assert!(matches!(
-            run(&mut state, "w", set(wrong), 1),
-            Outcome::Error { .. }
-        ));
-    }
-    ok(run(&mut state, "w", set(2 * MINUTE), 1));
-    assert_eq!(
-        looking(&brief(&mut state, "bob", "b1", MINUTE), "alice").len(),
-        1
-    );
-    assert!(
-        brief(&mut state, "bob", "b2", 2 * MINUTE + 1)
-            .peers
-            .is_empty()
-    );
-    assert_eq!(
-        looking(&brief(&mut state, "carol", "c1", 9 * MINUTE), "alice").len(),
-        1
-    );
-}
-
-#[test]
-fn presence_records_name_paths_only_within_bounds() {
-    let mut state = ready();
-    let observe = |kind, paths: &[&str]| Command::ObservePresence {
-        session_id: "alice".into(),
-        kind,
-        paths: paths.iter().map(|path| path.to_string()).collect(),
-    };
-    for (kind, paths) in [
-        (PresenceKind::Read, &["a"][..]),
-        (PresenceKind::Search, &[][..]),
-        (PresenceKind::Search, &["a", "b", "c", "d", "e"][..]),
-        (PresenceKind::Shell, &["/etc/passwd"][..]),
-        (PresenceKind::Shell, &["../outside"][..]),
-    ] {
-        let outcome = run(&mut state, "bad", observe(kind, paths), 1);
-        assert!(matches!(outcome, Outcome::Error { .. }), "{paths:?}");
-    }
-    assert!(
-        state
-            .activity()
-            .get("alice")
-            .is_none_or(|a| a.looking.is_empty())
-    );
-    ok(run(
-        &mut state,
-        "good",
-        observe(PresenceKind::Shell, &["src/b.rs", "src/a.rs", "src/a.rs"]),
-        1,
-    ));
-    let briefing = brief(&mut state, "bob", "b", 5_000);
-    let wire = serde_json::to_value(&briefing.peers[0].looking).unwrap();
-    assert_eq!(
-        wire,
-        serde_json::json!([
-            {"path": "src/a.rs", "kind": "shell", "age_s": 4},
-            {"path": "src/b.rs", "kind": "shell", "age_s": 4},
-        ])
-    );
-}
-
-#[test]
-fn a_change_of_presence_alone_waits_for_the_next_prompt_not_the_next_tool_call() {
-    let mut state = ready();
-    edited(&mut state, "alice", "src/api.rs", 1_000);
-    assert!(brief(&mut state, "bob", "b1", 2_000).changed);
-    read(&mut state, "alice", "src/auth.rs", 3_000);
-    let mid_turn = |state: &mut State, id: &str, now| match ok(run(
-        state,
-        id,
-        Brief {
-            max_peers: 8,
-            deliver: true,
-            mid_turn: true,
-            changes_only: true,
-            ..Brief::default()
-        }
-        .of("bob"),
-        now,
-    )) {
-        Outcome::Briefing { briefing } => briefing,
-        other => panic!("{other:?}"),
-    };
-    assert!(!mid_turn(&mut state, "m1", 4_000).changed);
-    let prompt = brief(&mut state, "bob", "b2", 5_000);
-    assert!(prompt.changed);
-    assert_eq!(
-        looking(&prompt, "alice"),
-        [("src/auth.rs", PresenceKind::Read)]
-    );
-    assert!(!brief(&mut state, "bob", "b3", 6_000).changed);
-    let quiet = brief(&mut state, "bob", "b4", 3_000 + 10 * MINUTE + 1);
-    assert!(!quiet.changed, "{quiet:?}");
-    read(&mut state, "carol", "src/tree.rs", 11 * MINUTE);
-    let later = mid_turn(&mut state, "m3", 11 * MINUTE + 1);
-    assert!(!later.changed, "{later:?}");
-    assert!(brief(&mut state, "bob", "b5", 11 * MINUTE + 2).changed);
-    edited(&mut state, "alice", "src/b.rs", 11 * MINUTE + 3);
-    let news = mid_turn(&mut state, "m2", 11 * MINUTE + 4);
-    assert!(news.changed);
-}
-
-#[test]
-fn presence_belongs_to_one_generation_and_an_ended_session_has_none() {
-    let mut state = ready();
-    read(&mut state, "alice", "src/auth.rs", 1_000);
-    ok(run(
-        &mut state,
-        "end",
-        Command::SessionEnd {
-            session_id: "alice".into(),
-        },
-        1_500,
-    ));
-    assert!(brief(&mut state, "bob", "b1", 2_000).peers.is_empty());
-    let old: SessionActivity = serde_json::from_value(serde_json::json!({
-        "session_id": "x", "generation": 1, "last_ms": 0
-    }))
-    .unwrap();
-    assert!(old.looking.is_empty());
-    let event: Event = serde_json::from_value(serde_json::json!({
-        "type": "source_observed", "session_id": "alice", "files": [],
-        "origin": "read", "at_ms": 0, "generation": 1
-    }))
-    .unwrap();
-    assert!(matches!(event, Event::SourceObserved { .. }));
-}
 
 /// A prompt's line digests, for prompts that differ only after `shared`.
 fn template(shared: usize, own: &str) -> Vec<String> {
@@ -1509,7 +1184,6 @@ fn brief_with(
             deliver: true,
             mid_turn: false,
             recent: false,
-            recent_window_ms: None,
             mcp: false,
             changes_only: false,
             confirm: false,
@@ -1518,7 +1192,6 @@ fn brief_with(
             defer_messages: false,
             left: Vec::new(),
             inflight,
-            inflight_partial: false,
             mentioned: Default::default(),
         },
         now,
@@ -1526,50 +1199,6 @@ fn brief_with(
         Outcome::Briefing { briefing } => briefing,
         other => panic!("{other:?}"),
     }
-}
-
-/// Issue #262: the daemon's word that its index had no first scan of a
-/// worktree reaches the briefing, and alone does not make a briefing new.
-#[test]
-fn a_partial_index_is_told_beside_news_and_is_not_news_itself() {
-    let mut state = ready();
-    edited(&mut state, "carol", "src/quota.rs", 1_000);
-    edited(&mut state, "alice", "src/routes.rs", 1_000);
-    let mut prepared = |id: &str, now: u64, inflight_partial: bool| match ok(run(
-        &mut state,
-        id,
-        Command::BriefPrepared {
-            session_id: "alice".into(),
-            max_peers: 8,
-            deliver: true,
-            mid_turn: false,
-            recent: false,
-            recent_window_ms: None,
-            mcp: false,
-            left: Vec::new(),
-            changes_only: false,
-            confirm: false,
-            confirm_messages: false,
-            confirm_inflight: false,
-            defer_messages: false,
-            inflight: Vec::new(),
-            inflight_partial,
-            mentioned: Default::default(),
-        },
-        now,
-    )) {
-        Outcome::Briefing { briefing } => briefing,
-        other => panic!("{other:?}"),
-    };
-    let first = prepared("p1", 2_000, true);
-    assert!(first.inflight_partial && first.changed, "{first:?}");
-    let complete = prepared("p2", 2_500, false);
-    assert!(
-        !complete.inflight_partial && !complete.changed,
-        "{complete:?}"
-    );
-    let again = prepared("p3", 3_000, true);
-    assert!(again.inflight_partial && !again.changed, "{again:?}");
 }
 
 /// Roadmap C7, as the core decides it: what the daemon found in flight in
@@ -1637,7 +1266,6 @@ fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_workt
             deliver: false,
             mid_turn: false,
             recent: false,
-            recent_window_ms: None,
             mcp: false,
             changes_only: false,
             confirm: false,
@@ -1646,7 +1274,6 @@ fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_workt
             defer_messages: false,
             left: Vec::new(),
             inflight: found(v3),
-            inflight_partial: false,
             mentioned: Default::default(),
         },
         7_000,
@@ -1695,7 +1322,6 @@ fn in_flight_lines_are_at_most_three_within_their_share_and_the_rest_counted() {
             deliver: true,
             mid_turn: false,
             recent: false,
-            recent_window_ms: None,
             mcp: false,
             changes_only: false,
             confirm: false,
@@ -1704,7 +1330,6 @@ fn in_flight_lines_are_at_most_three_within_their_share_and_the_rest_counted() {
             defer_messages: false,
             left: Vec::new(),
             inflight: too_many,
-            inflight_partial: false,
             mentioned: Default::default(),
         },
         3_000,
@@ -1802,28 +1427,21 @@ fn a_session_is_told_each_in_flight_signature_once_up_to_its_memory() {
     );
 }
 
-/// Presence (roadmap A13) and in-flight signatures (roadmap C7) share one
-/// briefing signature: each is news on its own, and neither repeats the
-/// other once told.
 #[test]
-fn presence_and_an_in_flight_signature_are_each_news_once() {
+fn an_in_flight_signature_is_news_once() {
     let mut state = ready();
     edited(&mut state, "carol", "src/quota.rs", 1_000);
     edited(&mut state, "alice", "src/routes.rs", 1_000);
-    read(&mut state, "bob", "src/auth.rs", 1_500);
     let found = |signature: &str| vec![quota("tree", signature, &["src/routes.rs"])];
     let v1 = "pub fn quota(user: &User) -> u64";
     let both = brief_with(&mut state, "alice", "b1", 2_000, found(v1));
     assert!(both.changed);
     assert_eq!(both.inflight.len(), 1, "{both:?}");
-    assert_eq!(looking(&both, "bob"), [("src/auth.rs", PresenceKind::Read)]);
     let next = brief_with(&mut state, "alice", "b2", 2_500, found(v1));
     assert!(next.inflight.is_empty(), "{next:?}");
-    assert_eq!(looking(&next, "bob"), [("src/auth.rs", PresenceKind::Read)]);
     let same = brief_with(&mut state, "alice", "b2b", 3_000, found(v1));
     assert!(!same.changed, "{same:?}");
     assert!(same.inflight.is_empty());
-    read(&mut state, "bob", "src/session.rs", 3_200);
     let mid = match ok(run(
         &mut state,
         "b2c",
@@ -1833,7 +1451,6 @@ fn presence_and_an_in_flight_signature_are_each_news_once() {
             deliver: true,
             mid_turn: true,
             recent: false,
-            recent_window_ms: None,
             mcp: false,
             changes_only: true,
             confirm: false,
@@ -1842,7 +1459,6 @@ fn presence_and_an_in_flight_signature_are_each_news_once() {
             defer_messages: false,
             left: Vec::new(),
             inflight: found(v1),
-            inflight_partial: false,
             mentioned: Default::default(),
         },
         3_500,
@@ -1852,10 +1468,6 @@ fn presence_and_an_in_flight_signature_are_each_news_once() {
     };
     assert!(!mid.changed, "{mid:?}");
     assert!(mid.inflight.is_empty());
-    let looked = brief_with(&mut state, "alice", "b3", 4_000, found(v1));
-    assert!(looked.changed, "{looked:?}");
-    assert!(looked.inflight.is_empty());
-    assert_eq!(looking(&looked, "bob").len(), 2);
     let v2 = "pub fn quota(user: &User, limit: u64) -> u64";
     let changed = brief_with(&mut state, "alice", "b4", 5_000, found(v2));
     assert!(changed.changed, "{changed:?}");
@@ -1895,15 +1507,14 @@ fn end(state: &mut State, session: &str, now: u64) {
     ));
 }
 
-fn start_brief(state: &mut State, session: &str, window: Option<u64>, now: u64) -> Briefing {
+fn start_brief(state: &mut State, session: &str, deliver: bool, now: u64) -> Briefing {
     match ok(run(
         state,
-        &format!("start-{session}-{now}-{}", window.unwrap_or(0)),
+        &format!("start-{session}-{now}-{deliver}"),
         Brief {
             max_peers: 8,
-            deliver: true,
+            deliver,
             recent: true,
-            recent_window_ms: window,
             ..Brief::default()
         }
         .of(session),
@@ -1914,36 +1525,13 @@ fn start_brief(state: &mut State, session: &str, window: Option<u64>, now: u64) 
     }
 }
 
-fn recent(state: &mut State, session: &str, now: u64) -> RecentChanges {
-    start_brief(state, session, None, now)
-        .recent
-        .expect("a starting briefing carries the recent section")
-}
-
-fn admit(state: &mut State, id: &str, session: &str, path: &str, now: u64) -> Outcome {
-    run(
-        state,
-        id,
-        Command::AdmitTool {
-            session_id: session.into(),
-            operation: ToolIdentity {
-                operation_id: format!("op-{id}"),
-                source: "test".into(),
-                tool: "Edit".into(),
-                input_digest: "f".repeat(64),
-            },
-            paths: vec![path.into()],
-            base: Vec::new(),
-            regions: Vec::new(),
-            overwrites: Vec::new(),
-            whole_file: Vec::new(),
-            ttl_ms: 30_000,
-            called: Vec::new(),
-            exclusive_files: false,
-            revalidated_from: Vec::new(),
-            git_ignored: None,
-        },
-        now,
+/// The files a starting briefing names, and how many it counts.
+fn recent(state: &mut State, session: &str, deliver: bool, now: u64) -> (Vec<(String, u64)>, u32) {
+    let recent = start_brief(state, session, deliver, now).recent;
+    let named = recent.iter().flat_map(|recent| &recent.paths);
+    (
+        named.map(|path| (path.path.clone(), path.age_ms)).collect(),
+        recent.as_ref().map_or(0, |recent| recent.others),
     )
 }
 
@@ -1956,132 +1544,40 @@ fn signature_change(name: &str, before: &str, after: &str) -> InterfaceChange {
     .of(name, "function", "signature_changed")
 }
 
-fn changed_paths(recent: &RecentChanges) -> Vec<String> {
-    recent
-        .changed_paths
-        .iter()
-        .map(|path| path.path.clone())
-        .collect()
-}
-
 #[test]
-fn a_starting_session_hears_which_files_changed_recently_and_by_how_many_sessions() {
+fn a_start_names_this_sessions_files_that_sessions_no_longer_shown_changed_and_counts_the_rest() {
     let mut state = ready();
-    let start = 10 * HOUR;
-    edited(&mut state, "alice", "src/api.rs", start - 2 * HOUR);
-    edited(&mut state, "bob", "src/store.rs", start - HOUR);
-    edited(&mut state, "bob", "src/api.rs", start - 40 * MINUTE);
-    edited(&mut state, "dave", "src/api.rs", start - MINUTE);
-    end(&mut state, "alice", start - 90 * MINUTE);
-    end(&mut state, "bob", start - 30 * MINUTE);
-    register_at(&mut state, "erin", "main", start);
-    let recent = recent(&mut state, "erin", start);
-    assert_eq!(recent.window_ms, RECENT_WINDOW_MS);
-    let changed: Vec<(&str, u32, u64)> = recent
-        .changed_paths
-        .iter()
-        .map(|path| (path.path.as_str(), path.sessions, path.age_ms))
-        .collect();
+    let now = 10 * HOUR;
+    edited(&mut state, "alice", "src/api.rs", now - 2 * HOUR);
+    edited(&mut state, "bob", "src/api.rs", now - HOUR);
+    edited(&mut state, "bob", "src/store.rs", now - HOUR + 1);
+    edited(&mut state, "carol", "src/tree.rs", now - HOUR + 2);
+    end(&mut state, "bob", now - 50 * MINUTE);
+    edited(&mut state, "dave", "src/shown.rs", now - MINUTE);
+    register_at(&mut state, "erin", "main", now - 1);
+    edited(&mut state, "erin", "src/api.rs", now);
+    let own = ("src/api.rs".to_owned(), HOUR);
     assert_eq!(
-        changed,
-        [("src/api.rs", 2, 40 * MINUTE), ("src/store.rs", 1, HOUR)],
-        "most sessions first, each with the newest age"
+        recent(&mut state, "erin", true, now),
+        (vec![own.clone()], 2)
     );
-    assert!(recent.changed_paths.iter().all(|path| !path.elsewhere));
-    assert_eq!(recent.contested_paths.len(), 1);
-    assert_eq!(recent.contested_paths[0].path, "src/api.rs");
-    assert_eq!(recent.contested_paths[0].sessions, 2);
-    assert_eq!(recent.contested_paths[0].refusals, 0);
-}
-
-#[test]
-fn edits_in_a_linked_worktree_are_counted_and_marked_as_elsewhere() {
-    let mut state = ready();
-    edited(&mut state, "carol", "src/tree.rs", HOUR);
-    end(&mut state, "carol", HOUR + 1);
-    register_at(&mut state, "erin", "main", 2 * HOUR);
-    let recent = recent(&mut state, "erin", 2 * HOUR);
-    assert_eq!(changed_paths(&recent), ["src/tree.rs"]);
-    assert!(recent.changed_paths[0].elsewhere, "{recent:?}");
-    assert!(recent.left_uncommitted.is_empty(), "{recent:?}");
-}
-
-#[test]
-fn an_interface_change_appears_even_when_the_new_sessions_files_do_not_mention_it() {
-    let mut state = ready();
-    edited(&mut state, "bob", "src/store.rs", HOUR);
-    ok(run(
-        &mut state,
-        "interface-1",
-        Command::ObserveInterface {
-            workspace_id: "main".into(),
-            path: "src/store.rs".into(),
-            changes: vec![signature_change(
-                "save",
-                "fn save(x: &Item)",
-                "fn save(x: &Item, sync: bool)",
-            )],
-            dependents: vec!["src/api.rs".into()],
-        },
-        HOUR + 1,
-    ));
-    register_at(&mut state, "erin", "main", 2 * HOUR);
-    let briefing = start_brief(&mut state, "erin", None, 2 * HOUR);
-    assert!(briefing.interface_changes.is_empty());
-    let recent = briefing.recent.unwrap();
-    assert_eq!(recent.interface_changes.len(), 1);
-    let change = &recent.interface_changes[0];
-    assert_eq!(change.path, "src/store.rs");
-    assert_eq!(change.by_session.as_deref(), Some("bob"));
-    assert_eq!(
-        change.changes[0].before.as_deref(),
-        Some("fn save(x: &Item)")
-    );
-    assert_eq!(
-        change.changes[0].after.as_deref(),
-        Some("fn save(x: &Item, sync: bool)")
-    );
-    assert_eq!(change.dependents, ["src/api.rs"]);
-    assert_eq!(change.age_ms, HOUR - 1);
-}
-
-#[test]
-fn a_path_refused_to_one_session_and_edited_by_another_is_contested() {
-    let mut state = ready();
-    assert!(matches!(
-        ok(admit(&mut state, "bob-1", "bob", "src/api.rs", HOUR)),
-        Outcome::Admitted { .. }
-    ));
-    let refused = admit(&mut state, "alice-1", "alice", "src/api.rs", HOUR + 10);
-    assert!(
-        !matches!(refused, Outcome::Admitted { .. }),
-        "the held file is refused: {refused:?}"
-    );
-    edited(&mut state, "bob", "src/api.rs", HOUR + 20);
-    register_at(&mut state, "erin", "main", 2 * HOUR);
-    let recent = recent(&mut state, "erin", 2 * HOUR);
-    assert_eq!(recent.contested_paths.len(), 1, "{recent:?}");
-    let contested = &recent.contested_paths[0];
-    assert_eq!(contested.path, "src/api.rs");
-    assert_eq!(contested.refusals, 1);
-    assert_eq!(contested.sessions, 1, "only bob's edit landed");
-}
-
-#[test]
-fn an_ended_session_in_this_checkout_is_a_candidate_for_work_left_uncommitted() {
-    let mut state = ready();
-    edited(&mut state, "alice", "src/lib.rs", HOUR);
-    edited(&mut state, "alice", "src/main.rs", HOUR + 5);
-    end(&mut state, "alice", HOUR + 10);
-    edited(&mut state, "bob", "src/bob.rs", HOUR + 20);
-    register_at(&mut state, "erin", "main", 2 * HOUR);
-    let recent = recent(&mut state, "erin", 2 * HOUR);
-    assert_eq!(recent.left_uncommitted.len(), 1, "{recent:?}");
-    let left = &recent.left_uncommitted[0];
-    assert_eq!(left.session_id, "alice");
-    assert_eq!(left.paths, ["src/main.rs", "src/lib.rs"], "newest first");
-    assert_eq!(left.age_ms, HOUR - 5);
-    assert_eq!(recent.root, "/repos/app");
+    let looked = vec![
+        own,
+        ("src/tree.rs".to_owned(), HOUR - 2),
+        ("src/store.rs".to_owned(), HOUR - 1),
+    ];
+    assert_eq!(recent(&mut state, "erin", false, now), (looked, 0));
+    for n in 0..12 {
+        edited(
+            &mut state,
+            "alice",
+            &format!("src/a{n:02}.rs"),
+            now - HOUR + 10 + n,
+        );
+    }
+    let (named, others) = recent(&mut state, "erin", false, now);
+    assert_eq!((named.len(), others), (8, 7));
+    assert_eq!(named[1].0, "src/a11.rs", "the newest of the others first");
 }
 
 #[test]
@@ -2095,72 +1591,21 @@ fn nothing_older_than_the_window_or_from_before_the_current_boot_appears() {
         now - RECENT_WINDOW_MS - 1,
     );
     edited(&mut state, "alice", "src/edge.rs", now - RECENT_WINDOW_MS);
-    edited(&mut state, "bob", "src/new.rs", now - 2 * MINUTE);
     register_at(&mut state, "erin", "main", now);
-    assert_eq!(
-        changed_paths(&recent(&mut state, "erin", now)),
-        ["src/new.rs", "src/edge.rs"]
-    );
-    let short = start_brief(&mut state, "erin", Some(5 * MINUTE), now)
-        .recent
-        .unwrap();
-    assert_eq!(short.window_ms, 5 * MINUTE);
-    assert_eq!(changed_paths(&short), ["src/new.rs"]);
-    for window in [MINUTE - 1, 24 * HOUR + 1] {
-        let outcome = run(
-            &mut state,
-            &format!("bad-{window}"),
-            Brief {
-                max_peers: 8,
-                recent: true,
-                recent_window_ms: Some(window),
-                ..Brief::default()
-            }
-            .of("erin"),
-            now,
-        );
-        assert!(matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-    }
+    let edge = ("src/edge.rs".to_owned(), RECENT_WINDOW_MS);
+    assert_eq!(recent(&mut state, "erin", false, now), (vec![edge], 0));
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
     register_at(&mut state, "erin", "main", now + MINUTE);
-    register_at(&mut state, "bob", "main", now + MINUTE);
-    let after = recent(&mut state, "erin", now + MINUTE);
-    assert!(after.is_empty(), "{after:?}");
-    edited(&mut state, "bob", "src/later.rs", now + 2 * MINUTE);
-    assert_eq!(
-        changed_paths(&recent(&mut state, "erin", now + 3 * MINUTE)),
-        ["src/later.rs"]
-    );
+    assert_eq!(recent(&mut state, "erin", false, now + MINUTE), (vec![], 0));
 }
 
 #[test]
-fn the_section_is_bounded_and_counts_what_it_leaves_out() {
-    let mut state = ready();
-    for n in 0..12 {
-        edited(&mut state, "alice", &format!("src/a{n:02}.rs"), HOUR + n);
-        edited(
-            &mut state,
-            "bob",
-            &format!("src/a{n:02}.rs"),
-            HOUR + 100 + n,
-        );
-    }
-    register_at(&mut state, "erin", "main", 2 * HOUR);
-    let recent = recent(&mut state, "erin", 2 * HOUR);
-    assert_eq!(recent.changed_paths.len(), 8);
-    assert_eq!(recent.contested_paths.len(), 4);
-    assert_eq!(recent.omitted, 12, "{recent:?}");
-    assert_eq!(recent.changed_paths[0].path, "src/a11.rs");
-}
-
-#[test]
-fn only_a_starting_briefing_carries_the_section_and_it_is_never_news_by_itself() {
+fn only_a_starting_briefing_carries_the_section() {
     let mut state = ready();
     edited(&mut state, "alice", "src/api.rs", HOUR);
     end(&mut state, "alice", HOUR + 1);
     register_at(&mut state, "erin", "main", 2 * HOUR);
-    let start = start_brief(&mut state, "erin", None, 2 * HOUR);
-    assert!(!start.recent.unwrap().is_empty());
+    assert_eq!(recent(&mut state, "erin", true, 2 * HOUR), (vec![], 1));
     let prompt = brief(&mut state, "erin", "prompt-1", 2 * HOUR + 10);
     assert_eq!(prompt.recent, None);
     let outcome = run(
@@ -2177,69 +1622,6 @@ fn only_a_starting_briefing_carries_the_section_and_it_is_never_news_by_itself()
         2 * HOUR + 20,
     );
     assert!(matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-    edited(&mut state, "erin", "src/mine.rs", 2 * HOUR + 30);
-    let again = recent(&mut state, "erin", 2 * HOUR + 40);
-    assert!(
-        again
-            .changed_paths
-            .iter()
-            .all(|path| path.path != "src/mine.rs")
-    );
-}
-
-#[test]
-fn presence_that_only_partly_ages_out_is_not_news() {
-    let mut state = ready();
-    read(&mut state, "alice", "src/auth.rs", 1_000);
-    read(&mut state, "alice", "src/token.rs", 5 * MINUTE);
-    assert!(brief(&mut state, "bob", "b1", 5 * MINUTE + 1).changed);
-    let partly = brief(&mut state, "bob", "b2", 10 * MINUTE + 2_000);
-    assert_eq!(
-        looking(&partly, "alice"),
-        [("src/token.rs", PresenceKind::Read)]
-    );
-    assert!(!partly.changed, "{partly:?}");
-    read(&mut state, "alice", "src/session.rs", 11 * MINUTE);
-    assert!(brief(&mut state, "bob", "b3", 11 * MINUTE + 1).changed);
-}
-
-#[test]
-fn presence_never_takes_a_work_bearing_peers_place_in_the_briefing() {
-    let mut state = ready();
-    let long =
-        |peer: usize, n: usize, kind: &str| format!("src/{kind}{peer}-{n}-{}", "x".repeat(450));
-    for peer in 0..8 {
-        let id = format!("p{peer}");
-        ok(run(
-            &mut state,
-            &format!("s-{id}"),
-            Command::SessionRegister {
-                session_id: id.clone(),
-                workspace_id: "main".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        ));
-        for n in 0..8 {
-            edited(&mut state, &id, &long(peer, n, "w"), 1_000 + n as u64);
-        }
-        let looked_at: Vec<String> = (0..4).map(|n| long(peer, n, "l")).collect();
-        let looked_at: Vec<&str> = looked_at.iter().map(String::as_str).collect();
-        looked(&mut state, &id, PresenceKind::Search, &looked_at, 2_000);
-    }
-    let briefing = brief(&mut state, "bob", "b1", 3_000);
-    for peer in 0..8 {
-        assert!(
-            briefing
-                .peers
-                .iter()
-                .any(|work| work.session_id == format!("p{peer}")),
-            "p{peer} dropped: {} peers shown",
-            briefing.peers.len()
-        );
-    }
-    assert_eq!(briefing.omitted_peers, 0);
 }
 
 fn brief_changes(state: &mut State, session: &str, id: &str, now: u64) -> Briefing {

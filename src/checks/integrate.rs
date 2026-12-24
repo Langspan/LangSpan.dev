@@ -61,7 +61,7 @@ pub(crate) fn is_ancestor(
 }
 
 /// Distinguishes temporary files and private indexes created at once by one
-/// process: the daemon's automatic checks run on several threads.
+/// process: checks may run on several threads.
 static SNAPSHOTS: AtomicU64 = AtomicU64::new(0);
 
 fn unique_tag(prefix: &str) -> String {
@@ -286,63 +286,21 @@ fn spawn_group(
     .map_err(|e| format!("cannot start {program:?}: {e}").into())
 }
 
-/// Run the owner's check command in `dir`, without a shell, and return its
-/// combined output as well, passed on to standard error as it comes: `None`
-/// when it was longer than `test_output::MAX_OUTPUT_BYTES`, or did not end
-/// within a second of the command's process group.
-pub fn run_command_reading(
-    dir: &Path,
-    argv: &[String],
-    limit: Duration,
-) -> Result<(Ran, u64, Option<Vec<u8>>), String> {
-    run_reading(dir, argv, limit)
-}
-
-fn run_reading(
-    dir: &Path,
-    argv: &[String],
-    limit: Duration,
-) -> Result<(Ran, u64, Option<Vec<u8>>), String> {
-    use std::io::{Read, Write};
-    let pipe_err = |e| format!("cannot create a pipe for the check's output: {e}");
-    let (mut reader, writer) = std::io::pipe().map_err(pipe_err)?;
-    let error_writer = writer.try_clone().map_err(pipe_err)?;
+/// Run the owner's check command in `dir`, without a shell. Its output goes
+/// to standard error, because standard output is reserved for results.
+pub fn run_command(dir: &Path, argv: &[String], limit: Duration) -> Result<(Ran, u64), String> {
+    use std::os::fd::AsFd;
+    let sink = || {
+        let shared = std::io::stderr().as_fd().try_clone_to_owned();
+        shared.map_err(|e| format!("cannot show the check's output: {e}"))
+    };
+    let signals = crate::process::exit_signals::ExitSignals::install()
+        .map_err(|e| format!("cannot handle termination: {e}"))?;
     let started = Instant::now();
-    let (mut child, group) = spawn_group(dir, argv, &[], writer.into(), error_writer.into())
-        .map_err(|e| e.to_string())?;
-    let (done, read) = std::sync::mpsc::channel::<Option<Vec<u8>>>();
-    let reading = std::thread::Builder::new()
-        .name("langspan-check-output".into())
-        .spawn(move || {
-            let mut kept = Some(Vec::new());
-            let mut buffer = [0_u8; 8192];
-            let mut stderr = std::io::stderr();
-            while let Ok(count) = reader.read(&mut buffer)
-                && count > 0
-            {
-                let Some(got) = buffer.get(..count) else {
-                    break;
-                };
-                let _ = stderr.write_all(got);
-                if let Some(bytes) = &mut kept {
-                    bytes.extend_from_slice(got);
-                    if bytes.len() > crate::checks::test_output::MAX_OUTPUT_BYTES {
-                        kept = None;
-                    }
-                }
-            }
-            let _ = done.send(kept);
-        });
-    if let Err(error) = reading {
-        let _ = child.kill();
-        let _ = child.wait();
-        let _ = group.kill();
-        return Err(format!("cannot read the check's output: {error}"));
-    }
-    let (ran, duration_ms) =
-        wait_bounded(&mut child, &group, started, limit).map_err(|e| e.to_string())?;
-    let output = read.recv_timeout(Duration::from_secs(1)).ok().flatten();
-    Ok((ran, duration_ms, output))
+    let (mut child, group) =
+        spawn_group(dir, argv, &[], sink()?.into(), sink()?.into()).map_err(|e| e.to_string())?;
+    let over = || started.elapsed() >= limit || signals.requested();
+    wait_bounded(&mut child, &group, started, over).map_err(|e| e.to_string())
 }
 
 pub(crate) const NOTED: &str = "LANGSPAN_CHECK_NOTED";
@@ -366,7 +324,7 @@ pub(crate) fn run_command_logged(
     if let Some((_, file)) = env.iter().find(|(name, _)| *name == NOTED) {
         crate::process::group::note(&child, file)?;
     }
-    Ok(wait_bounded(&mut child, &group, started, limit)?.0)
+    Ok(wait_bounded(&mut child, &group, started, || started.elapsed() >= limit)?.0)
 }
 
 /// Wait for `child` until `limit` has passed since `started`, then stop
@@ -376,12 +334,12 @@ fn wait_bounded(
     child: &mut Child,
     group: &ProcessGroup,
     started: Instant,
-    limit: Duration,
+    over: impl Fn() -> bool,
 ) -> std::io::Result<(Ran, u64)> {
     let ran = loop {
         match child.try_wait()? {
             Some(status) => break status.code().map(Ran::Exited).unwrap_or(Ran::Unfinished),
-            None if started.elapsed() >= limit => {
+            None if over() => {
                 let _ = child.kill();
                 let _ = child.wait();
                 break Ran::Unfinished;

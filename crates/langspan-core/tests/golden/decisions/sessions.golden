@@ -103,8 +103,7 @@
         "sessions_current": 0,
         "notes": 0,
         "messages_pending": 0,
-        "checks": 0,
-        "auto_check": false
+        "checks": 0
       },
       {
         "workspace_id": "app",
@@ -113,8 +112,7 @@
         "sessions_current": 0,
         "notes": 0,
         "messages_pending": 0,
-        "checks": 0,
-        "auto_check": false
+        "checks": 0
       },
       {
         "workspace_id": "bad",
@@ -123,8 +121,7 @@
         "sessions_current": 0,
         "notes": 0,
         "messages_pending": 0,
-        "checks": 0,
-        "auto_check": false
+        "checks": 0
       }
     ]
   }
@@ -142,8 +139,7 @@
         "sessions_current": 0,
         "notes": 0,
         "messages_pending": 0,
-        "checks": 0,
-        "auto_check": false
+        "checks": 0
       }
     ]
   }
@@ -393,74 +389,6 @@
     "message": "Each file key must be a relative path of at most 512 bytes without empty, dot or parent components, backslashes or NUL"
   }
 }
-## presence-bob-searches
-{
-  "events": [
-    {
-      "type": "presence_observed",
-      "session_id": "codex.bob",
-      "kind": "search",
-      "paths": [
-        "src/api.rs"
-      ],
-      "at_ms": 4350,
-      "generation": 1
-    }
-  ],
-  "outcome": {
-    "type": "presence_observed",
-    "session_id": "codex.bob",
-    "paths": 1
-  }
-}
-## presence-bob-reads
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "invalid_presence",
-    "message": "A read is recorded as an observed source version, not as presence"
-  }
-}
-## presence-unknown-session
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
-  }
-}
-## set-presence-alice
-{
-  "events": [
-    {
-      "type": "presence_set",
-      "session_id": "claude-code.alice",
-      "setting": {
-        "shown": true,
-        "window_ms": 60000
-      }
-    }
-  ],
-  "outcome": {
-    "type": "presence",
-    "session_id": "claude-code.alice",
-    "setting": {
-      "shown": true,
-      "window_ms": 60000
-    }
-  }
-}
-## set-presence-unknown-session
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
-  }
-}
 ## stop-bob
 {
   "events": [
@@ -637,8 +565,7 @@
       ],
       "intents": 0,
       "notes": 0,
-      "messages_pending": 0,
-      "auto_check": null
+      "messages_pending": 0
     }
   }
 }
@@ -661,8 +588,7 @@
       ],
       "intents": 0,
       "notes": 0,
-      "messages_pending": 0,
-      "auto_check": null
+      "messages_pending": 0
     }
   }
 }

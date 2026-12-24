@@ -114,16 +114,6 @@ fn section_before_deadline(
         &base,
         "HEAD",
     ]);
-    let mut own: Vec<&str> = Vec::new();
-    for path in journaled
-        .iter()
-        .map(String::as_str)
-        .chain(committed.as_deref().unwrap_or_default().split('\0'))
-    {
-        if !path.is_empty() && !own.contains(&path) && own.len() < MAX_FILES {
-            own.push(path);
-        }
-    }
     let diff = [
         "diff",
         "--no-ext-diff",
@@ -137,6 +127,19 @@ fn section_before_deadline(
         return Ok(None);
     };
     let changes = name_status(&diff_out);
+    let mut own: Vec<&str> = Vec::new();
+    for path in journaled
+        .iter()
+        .map(String::as_str)
+        .chain(committed.as_deref().unwrap_or_default().split('\0'))
+    {
+        if changes.iter().any(|(old, _, _)| old == path)
+            && !own.contains(&path)
+            && own.len() < MAX_FILES
+        {
+            own.push(path);
+        }
+    }
     let blob = |rev: &str, path: &str| -> Result<Option<Vec<u8>>, DeadlineExceeded> {
         if Instant::now() >= deadline {
             return Err(DeadlineExceeded);

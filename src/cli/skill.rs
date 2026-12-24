@@ -27,7 +27,7 @@ const END: &str = "<!-- langspan-managed:skill:v1 end -->";
 
 /// The opening words of every message the skill quotes, from the code that
 /// writes them. A test requires the skill to quote exactly these.
-pub const MESSAGES: [&str; 12] = [
+pub const MESSAGES: [&str; 11] = [
     crate::briefing::render::BRIEFING,
     crate::briefing::render::BRIEFING_CHANGES,
     crate::briefing::render::SOURCE_INDEX,
@@ -37,7 +37,6 @@ pub const MESSAGES: [&str; 12] = [
     crate::briefing::render::UNREAD_LINES,
     crate::briefing::render::CONFLICT,
     crate::regions::breaks::ALERT,
-    crate::briefing::render::CHECK_RESULT,
     crate::ownership::commit::HELD,
     crate::ownership::formatter::NOTICE,
 ];

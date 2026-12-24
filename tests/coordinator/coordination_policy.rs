@@ -302,19 +302,6 @@ impl Fixture {
         );
         assert_eq!(code, 0, "{text}");
     }
-    /// The conflicts the dashboard lists as refusals.
-    fn dashboard_conflicts(&self) -> usize {
-        let request = langspan::protocol::Request::new("read", langspan_core::Command::Dashboard);
-        match langspan::ipc::client::call(&self.base.join("state"), &request)
-            .unwrap()
-            .outcome
-        {
-            langspan_core::Outcome::Dashboard { dashboard } => {
-                dashboard.denials.unwrap().conflicts.len()
-            }
-            other => panic!("{other:?}"),
-        }
-    }
     /// Every recorded event of the given types, as `langspan events --json`
     /// prints them.
     fn events(&self, types: &[&str]) -> Vec<Value> {
@@ -373,7 +360,6 @@ fn a_wait_admits_the_edit_once_the_holder_ends_its_admission_with_the_file_uncha
         "{waited:?}"
     );
     assert!(f.events(&["write_refused"]).is_empty());
-    assert_eq!(f.dashboard_conflicts(), 0);
 }
 
 /// Review follow-up #244: the host delivers Bob's pre-tool event again
@@ -503,7 +489,6 @@ fn a_wait_for_a_holder_that_never_releases_ends_in_a_conflict_before_the_deadlin
     assert!((1500..4000).contains(&second), "{second} of 4000 ms");
     let refused = f.events(&["write_refused"]);
     assert_eq!(refused.len(), 2, "one refusal per wait: {refused:?}");
-    assert_eq!(f.dashboard_conflicts(), 2);
     assert!(refused.iter().all(|event| event["kind"] == "conflict"));
     f.alice_ends("alice-1", false);
     let again = f.claude_write(BOB, "bob-1", "a.txt", "bob\n", None);
@@ -550,7 +535,6 @@ fn a_wait_whose_holder_writes_the_file_ends_in_a_stale_refusal_naming_it() {
     let refused = f.events(&["write_refused"]);
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert_eq!(refused[0]["kind"], "stale_base");
-    assert_eq!(f.dashboard_conflicts(), 0);
     assert_eq!(
         refused[0]["peer_session_id"],
         format!("claude-code.{ALICE}")

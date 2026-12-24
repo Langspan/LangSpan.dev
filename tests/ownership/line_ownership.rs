@@ -7,8 +7,6 @@
 use crate::support;
 use support::git;
 
-use langspan::protocol::Request;
-use langspan_core::{Command, Outcome};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -65,16 +63,6 @@ impl Fixture {
             ],
         );
         fixture
-    }
-    /// The open collisions the dashboard carries.
-    fn open_items(&self) -> Vec<langspan_core::Collision> {
-        let state = self.base.join("state");
-        let answer =
-            langspan::ipc::client::call(&state, &Request::new("read", Command::Dashboard)).unwrap();
-        let Outcome::Dashboard { dashboard } = answer.outcome else {
-            panic!("not a dashboard: {answer:?}")
-        };
-        dashboard.collisions
     }
     /// The checkout as a plain directory: Git reports no working tree, so a
     /// shell command's snapshot is incomplete.
@@ -665,26 +653,4 @@ fn a_shell_write_with_an_incomplete_snapshot_gives_no_decision_and_says_why() {
             .contains("no decision; workspace snapshot incomplete ("),
         "{run:?}"
     );
-}
-
-/// The dashboard's open collisions (roadmap B19) on a real daemon: an
-/// `unread_lines` refusal is an open item naming both sessions, and the
-/// refused session's admitted retry closes it.
-#[test]
-fn an_unread_lines_refusal_is_an_open_collision_until_the_retry_is_admitted() {
-    let f = Fixture::new();
-    assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
-    let refused = f.edit(CAROL, "alice 3", "carol 3");
-    assert_eq!(refused.coverage, "denied_unread");
-    let open = f.open_items();
-    assert_eq!(open.len(), 1, "{open:?}");
-    assert_eq!(open[0].kind, langspan_core::CollisionKind::UnreadLines);
-    assert_eq!(
-        open[0].sessions,
-        [claude_session(CAROL), claude_session(ALICE)]
-    );
-    assert_eq!(f.read(CAROL).coverage, "read_recorded");
-    assert_eq!(f.edit(CAROL, "alice 3", "carol 3").coverage, "admitted");
-    let open = f.open_items();
-    assert!(open.is_empty(), "{open:?}");
 }

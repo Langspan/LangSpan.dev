@@ -1,12 +1,11 @@
-use crate::{AgentState, State, SwarmMemberState, WaitKind, live_lease};
+use crate::{LivenessStatus, RefusalKind, Session, State, live_lease};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StateSummary {
     pub active: u32,
     pub waiting: u32,
-    pub needs_human: u32,
     pub total: u32,
     pub settled: u32,
     pub snoozed: u32,
@@ -14,57 +13,71 @@ pub struct StateSummary {
     pub refusals_today: u32,
 }
 
-pub(crate) fn conflict_waiters(
-    state: &State,
-    now_ms: u64,
-    conflicts: &[crate::DenialRecord],
-) -> BTreeSet<String> {
-    if conflicts.is_empty() {
+/// What a session of this coordinator run is doing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Doing {
+    /// The host ended it, or its process is gone.
+    Over,
+    Working,
+    Idle,
+}
+
+/// `None` for a session of an earlier run that has not come back.
+fn doing(state: &State, session: &Session, now_ms: u64, editing: bool) -> Option<Doing> {
+    if session.generation != state.generation {
+        return None;
+    }
+    let id = &session.session_id;
+    let activity = state.activity.get(id);
+    let liveness = state.session_liveness.get(id).map(|l| l.status);
+    if liveness == Some(LivenessStatus::Exited) || activity.is_some_and(|a| a.ended) {
+        return Some(Doing::Over);
+    }
+    let recent = activity
+        .filter(|a| a.generation == state.generation)
+        .is_some_and(|a| {
+            crate::replying::working(state, id, now_ms.saturating_sub(a.last_seen_ms()))
+        });
+    Some(if editing || recent {
+        Doing::Working
+    } else {
+        Doing::Idle
+    })
+}
+
+/// Each session whose refused write names a file another session still holds.
+fn paused(state: &State, now_ms: u64) -> BTreeSet<&str> {
+    if state.unsettled.is_empty() {
         return BTreeSet::new();
     }
-    let mut held = BTreeSet::new();
-    for lease in state
-        .leases
-        .values()
-        .filter(|lease| live_lease(state, lease, now_ms))
-    {
-        let Some(owner) = state.sessions.get(lease.session_id.as_str()) else {
-            continue;
-        };
-        if crate::dashboard::local_agent_state(state, owner, now_ms, true) == AgentState::Editing {
+    let mut held: BTreeMap<(&str, &str), Vec<&str>> = BTreeMap::new();
+    for lease in state.leases.values() {
+        let holder = state.sessions.get(lease.session_id.as_str());
+        if live_lease(state, lease, now_ms)
+            && holder.and_then(|s| doing(state, s, now_ms, true)) == Some(Doing::Working)
+        {
             for path in &lease.paths {
-                held.insert((
-                    lease.workspace_id.as_str(),
-                    lease.session_id.as_str(),
-                    path.as_str(),
-                ));
+                held.entry((lease.workspace_id.as_str(), path))
+                    .or_default()
+                    .push(lease.session_id.as_str());
             }
         }
     }
-    let mut waiting = BTreeSet::new();
-    for denial in conflicts {
-        let Some(session) = state.sessions.get(denial.session_id.as_str()) else {
-            continue;
-        };
-        if denial.holders.iter().any(|owner| {
-            owner != &denial.session_id
-                && denial.paths.iter().any(|path| {
-                    held.contains(&(session.workspace_id.as_str(), owner.as_str(), path.as_str()))
-                })
-        }) {
-            waiting.insert(denial.session_id.clone());
-        }
-    }
-    waiting
+    let refused = state.unsettled.iter().filter(|(id, refusals)| {
+        state.sessions.get(id.as_str()).is_some_and(|session| {
+            refusals
+                .iter()
+                .filter(|refusal| refusal.kind == RefusalKind::Conflict)
+                .flat_map(|refusal| &refusal.paths)
+                .filter_map(|path| held.get(&(session.workspace_id.as_str(), path.as_str())))
+                .flatten()
+                .any(|holder| holder != id)
+        })
+    });
+    refused.map(|(id, _)| id.as_str()).collect()
 }
 
-pub fn state_summary(
-    state: &State,
-    root: Option<&str>,
-    from_ms: u64,
-    paused: &BTreeSet<String>,
-    now_ms: u64,
-) -> StateSummary {
+pub fn state_summary(state: &State, root: Option<&str>, from_ms: u64, now_ms: u64) -> StateSummary {
     let group = root.map(|dir| {
         crate::status_line::workspace_at(state, dir)
             .map(|id| crate::status_line::repository_of(state, id))
@@ -75,24 +88,13 @@ pub fn state_summary(
         refusals_today: crate::status_line::refusals_since(state, from_ms, ours),
         ..StateSummary::default()
     };
-    let human: BTreeSet<_> = state
-        .swarms
-        .values()
-        .filter(|s| !s.stopped && s.ended.is_none())
-        .flat_map(|s| &s.members)
-        .filter(|m| {
-            m.state == SwarmMemberState::Joined
-                && m.waiting
-                    .is_some_and(|w| matches!(w.kind, WaitKind::Permission | WaitKind::Question))
-        })
-        .map(|m| m.reservation.session_id.as_str())
-        .collect();
     let queued: BTreeSet<_> = state
         .turn_queues
         .values()
         .flatten()
         .filter_map(|w| w.session_id.as_deref())
         .collect();
+    let paused = paused(state, now_ms);
     let editing: BTreeSet<_> = state
         .leases
         .values()
@@ -101,28 +103,15 @@ pub fn state_summary(
         .collect();
     for session in state.sessions.values().filter(|s| ours(&s.workspace_id)) {
         let id = session.session_id.as_str();
-        let bucket =
-            match crate::dashboard::local_agent_state(state, session, now_ms, editing.contains(id))
-            {
-                AgentState::EarlierRun => continue,
-                AgentState::Ended | AgentState::Exited => &mut summary.settled,
-                _ if human.contains(id) => &mut summary.needs_human,
-                _ if queued.contains(id) || paused.contains(id) => &mut summary.waiting,
-                AgentState::Editing | AgentState::Active => &mut summary.active,
-                _ => &mut summary.snoozed,
-            };
+        let bucket = match doing(state, session, now_ms, editing.contains(id)) {
+            None => continue,
+            Some(Doing::Over) => &mut summary.settled,
+            _ if queued.contains(id) || paused.contains(id) => &mut summary.waiting,
+            Some(Doing::Working) => &mut summary.active,
+            Some(Doing::Idle) => &mut summary.snoozed,
+        };
         *bucket += 1;
     }
-    let absent = (state.swarms.values())
-        .filter(|s| !s.stopped && s.ended.is_none() && ours(&s.workspace_id))
-        .flat_map(|s| s.members.iter().map(move |m| (s, m)))
-        .filter(|(_, m)| m.state == SwarmMemberState::Started);
-    for (swarm, member) in absent {
-        match member.wait(state, now_ms, swarm) {
-            Some(_) => summary.needs_human += 1,
-            None => summary.waiting += 1,
-        }
-    }
-    summary.total = summary.active + summary.waiting + summary.needs_human;
+    summary.total = summary.active + summary.waiting;
     summary
 }

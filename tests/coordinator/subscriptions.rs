@@ -170,15 +170,9 @@ fn refused_subscriptions_say_why_and_leave_the_connection_usable() {
     let coordinator = Coordinator::start(json!({}));
     coordinator.workspace("app", &["src/a.rs"]);
     let mut client = Client::open(&coordinator);
-    let mut without = subscribe("s-1", "app", "bob", whole("src/a.rs"), None);
-    without["capabilities"] = json!(["chained_events"]);
     let bad_path = subscribe("s-2", "app", "bob", whole("../a.rs"), None);
     let past = subscribe("s-0", "app", "bob", whole("src/a.rs"), Some(1_000_000));
-    for (frame, code) in [
-        (without, "invalid_subscription"),
-        (bad_path, "invalid_path"),
-        (past, "invalid_subscription"),
-    ] {
+    for (frame, code) in [(bad_path, "invalid_path"), (past, "invalid_subscription")] {
         client.send(&frame);
         let reply = client.frame();
         assert_eq!(reply["outcome"]["code"], code, "{reply}");
@@ -259,16 +253,11 @@ fn the_coordinator_holds_at_most_64_connections_and_hooks_still_get_answers() {
     drop(held);
 }
 
-/// bob's subscription to `src/a.rs`, naming `intent_frames` when `with`.
+/// bob's subscription to `src/a.rs`, with `intents` when `with`.
 fn subscribe_intents(coordinator: &Coordinator, with: bool, after_seq: Option<u64>) -> Client {
     let mut client = Client::open(coordinator);
     let mut asked = subscribe("s-1", "app", "bob", whole("src/a.rs"), after_seq);
-    if with {
-        asked["capabilities"]
-            .as_array_mut()
-            .unwrap()
-            .push("intent_frames".into());
-    }
+    asked["intents"] = with.into();
     client.send(&asked);
     assert_eq!(client.frame()["type"], "subscribed");
     client
@@ -283,11 +272,11 @@ fn plan(coordinator: &Coordinator, id: &str, session: &str, op: &str, path: &str
     assert!(reply["outcome"]["type"].is_string(), "{reply}");
 }
 
-/// Intent frames reach only a subscriber that names `intent_frames` and
+/// Intent frames reach only a subscriber that asks for `intents` and
 /// watches a file of the intent; the socket and the held connection are
 /// what this verifies. Selection itself is tested in the core.
 #[test]
-fn an_intent_set_and_ended_is_pushed_to_a_subscriber_of_its_file_that_names_the_capability() {
+fn an_intent_set_and_ended_is_pushed_to_a_subscriber_of_its_file_that_asks() {
     let (coordinator, _plain, _) = subscribed(None);
     let mut client = subscribe_intents(&coordinator, true, None);
     plan(&coordinator, "i-1", "alice", "intent_set", "src/b.rs");
@@ -316,7 +305,7 @@ fn an_intent_set_and_ended_is_pushed_to_a_subscriber_of_its_file_that_names_the_
 }
 
 #[test]
-fn a_subscriber_without_the_capability_gets_no_intent_frame() {
+fn a_subscriber_that_does_not_ask_gets_no_intent_frame() {
     let (coordinator, mut client, _) = subscribed(None);
     plan(&coordinator, "i-1", "alice", "intent_set", "src/a.rs");
     plan(&coordinator, "i-2", "alice", "intent_end", "");
@@ -343,17 +332,17 @@ fn checks_its_link(frame: &Value) -> &str {
     digest
 }
 
-/// ADR 0043, "The audit log": a stream that names `chained_events` is sent
+/// ADR 0043, "The audit log": a stream with `chained` is sent
 /// each event's `prev_digest` and `stored` JSON beside its `digest`, so a
 /// client checks each event's place in the chain. Between two frames of its
-/// filtered stream, a page naming `opaque_events` too leaves nothing out, and
+/// filtered stream, a page with `chained` leaves nothing out, and
 /// its links run from the first frame's digest to the second's.
 #[test]
 fn an_event_frame_carries_its_link_and_a_page_spans_the_gap_between_two() {
     let (coordinator, mut plain, _) = subscribed(None);
     let mut client = Client::open(&coordinator);
     let mut asked = subscribe("s-2", "app", "bob", whole("src/a.rs"), None);
-    asked["capabilities"] = json!(["subscriptions", "chained_events"]);
+    asked["chained"] = true.into();
     client.send(&asked);
     assert_eq!(client.frame()["type"], "subscribed");
     coordinator.edit("e-1", "alice", "src/a.rs");
@@ -367,7 +356,7 @@ fn an_event_frame_carries_its_link_and_a_page_spans_the_gap_between_two() {
         "page",
         json!({"op":"events","after":first["seq"],"limit":1000}),
     );
-    page["capabilities"] = json!(["chained_events", "opaque_events"]);
+    page["chained"] = true.into();
     let page = coordinator.call(&page);
     let mut reached = false;
     for entry in page["outcome"]["events"].as_array().unwrap() {

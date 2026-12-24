@@ -4,8 +4,6 @@
 //! `fixtures/antigravity-constructed`: built from Antigravity's documentation,
 //! not captured from an Antigravity run (see their README).
 
-#[path = "antigravity/first_invocation.rs"]
-mod first_invocation;
 #[path = "antigravity/groups.rs"]
 mod groups;
 #[path = "antigravity/shell_wait.rs"]
@@ -655,30 +653,7 @@ fn doctor_reports_the_project_antigravity_install() {
         .output()
         .unwrap();
     let text = String::from_utf8(output.stdout).unwrap();
-    let line = text
-        .lines()
-        .find(|line| line.contains("antigravity hooks installed"))
-        .unwrap_or_else(|| panic!("{text}"));
-    assert!(line.starts_with("ok "), "{line}");
-    assert!(line.contains("4 event(s)"), "{line}");
-    assert!(
-        line.contains("Antigravity: hooks verified on a real host, agy 1.5.14 (ADR 0035)"),
-        "{line}"
-    );
-    assert!(
-        !text.contains("not yet verified on a real Antigravity"),
-        "{text}"
-    );
-    for expected in [
-        "antigravity: MCP server `langspan` registered in",
-        "antigravity: the LangSpan skill is installed and up to date",
-    ] {
-        assert!(
-            text.lines()
-                .any(|line| line.starts_with("ok ") && line.contains(expected)),
-            "{expected}: {text}"
-        );
-    }
+    assert!(!text.contains("antigravity"), "{text}");
 
     let path = root.join(".agents/hooks.json");
     let mut installed: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -699,10 +674,10 @@ fn doctor_reports_the_project_antigravity_install() {
     let text = String::from_utf8(output.stdout).unwrap();
     let line = text
         .lines()
-        .find(|line| line.contains("antigravity hooks installed"))
+        .find(|line| line.contains("antigravity hooks in"))
         .unwrap();
     assert!(
-        line.starts_with("FIX ") && line.contains("not for PreInvocation"),
+        line.starts_with("FIX ") && line.contains("not installed for PreInvocation"),
         "{line}"
     );
 
@@ -907,7 +882,7 @@ fn a_starting_conversation_hears_what_changed_recently_in_each_workspace_folder(
     assert!(!coverage.starts_with("unsupported:"), "{coverage}");
     let text = injected(&stdout);
     assert_eq!(
-        text.matches(langspan::briefing::recent::HEADING).count(),
+        text.matches("edited: \"a.txt\"").count(),
         2,
         "{coverage}: {text}"
     );
@@ -1165,18 +1140,7 @@ fn user_install_round_trips_the_global_files_and_doctor_reports_them() {
         .output()
         .unwrap();
     let text = String::from_utf8(output.stdout).unwrap();
-    for expected in [
-        "antigravity: user-level hooks installed in",
-        "antigravity: MCP server `langspan` registered in",
-        "antigravity: the LangSpan skill is installed and up to date",
-    ] {
-        assert!(
-            text.lines()
-                .any(|line| line.starts_with("ok ") && line.contains(expected)),
-            "{expected}: {text}"
-        );
-    }
-    assert!(text.contains("for 4 event(s)"), "{text}");
+    assert!(!text.contains("antigravity"), "{text}");
 
     langspan(
         &state,
@@ -1464,17 +1428,7 @@ fn an_empty_mcp_config_is_an_empty_configuration_at_both_levels() {
         assert_eq!(mcp["mcpServers"]["langspan"]["args"][0], "mcp", "{file:?}");
     }
     let text = doctor(&state, Some(&root), &home);
-    for expected in [
-        "antigravity hooks installed",
-        "antigravity: MCP server `langspan` registered in",
-        "antigravity: user-level hooks installed in",
-    ] {
-        assert!(
-            text.lines()
-                .any(|line| line.starts_with("ok ") && line.contains(expected)),
-            "{expected}: {text}"
-        );
-    }
+    assert!(!text.contains("antigravity"), "{text}");
 
     fs::write(root.join(".agents/mcp_config.json"), "\n").unwrap();
     let removed = hooks(&state, &root, "remove", &["--apply"]);
@@ -1499,7 +1453,7 @@ fn doctor_reports_fix_for_matchers_that_name_none_of_the_edit_tools() {
     let text = doctor(&state, Some(&root), &home);
     let line = text
         .lines()
-        .find(|line| line.contains("antigravity hooks installed"))
+        .find(|line| line.contains("antigravity hooks in"))
         .unwrap_or_else(|| panic!("{text}"));
     assert!(line.starts_with("FIX "), "{line}");
     assert!(line.contains("PreToolUse, PostToolUse"), "{line}");
@@ -1507,11 +1461,7 @@ fn doctor_reports_fix_for_matchers_that_name_none_of_the_edit_tools() {
 
     hooks(&state, &root, "install", &["--apply"]);
     let text = doctor(&state, Some(&root), &home);
-    let line = text
-        .lines()
-        .find(|line| line.contains("antigravity hooks installed"))
-        .unwrap();
-    assert!(line.starts_with("ok "), "{line}");
+    assert!(!text.contains("antigravity"), "{text}");
 }
 
 #[test]
@@ -1540,7 +1490,7 @@ fn doctor_reports_fix_for_user_level_matchers_that_name_none_of_the_edit_tools()
     let text = doctor(&state, None, &home);
     let line = text
         .lines()
-        .find(|line| line.contains("antigravity: user-level hooks installed in"))
+        .find(|line| line.starts_with("FIX antigravity: ") && line.contains("hooks.json"))
         .unwrap_or_else(|| panic!("{text}"));
     assert!(line.starts_with("FIX "), "{line}");
     assert!(line.contains("PreToolUse"), "{line}");

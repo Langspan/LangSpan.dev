@@ -61,8 +61,6 @@ enum AdapterInput {
         #[serde(default)]
         recent: bool,
         #[serde(default)]
-        recent_window_ms: Option<u64>,
-        #[serde(default)]
         mcp: bool,
         #[serde(default)]
         left: Vec<String>,
@@ -72,8 +70,6 @@ enum AdapterInput {
         confirm: bool,
         #[serde(default)]
         inflight: Vec<InflightSymbol>,
-        #[serde(default)]
-        inflight_partial: bool,
         #[serde(default)]
         mentioned: BTreeSet<String>,
     },
@@ -150,13 +146,11 @@ impl From<AdapterInput> for Command {
                 deliver,
                 mid_turn,
                 recent,
-                recent_window_ms,
                 mcp,
                 left,
                 changes_only,
                 confirm,
                 inflight,
-                inflight_partial,
                 mentioned,
             } => Command::BriefPrepared {
                 session_id,
@@ -164,7 +158,6 @@ impl From<AdapterInput> for Command {
                 deliver,
                 mid_turn,
                 recent,
-                recent_window_ms,
                 mcp,
                 left,
                 changes_only,
@@ -173,7 +166,6 @@ impl From<AdapterInput> for Command {
                 confirm_inflight: false,
                 defer_messages: false,
                 inflight,
-                inflight_partial,
                 mentioned,
             },
             AdapterInput::RememberPrepared {
@@ -376,8 +368,8 @@ cases! {
     "sessions" => [
         WorkspaceRegister, WorkspaceRegisterVerified, WorkspaceList, WorkspaceMove,
         WorkspaceMoveVerified, WorkspaceRemove, SessionRegister, ObserveSessionLiveness,
-        SessionResume, SessionSeen, RecordContext, SessionPrompt, SetPromptTargets, ObservePresence,
-        SetPresence, SessionStop, SessionEnd, EndDeadSession, Adopt,
+        SessionResume, SessionSeen, RecordContext, SessionPrompt, SetPromptTargets,
+        SessionStop, SessionEnd, EndDeadSession, Adopt,
     ],
     "admission" => [
         IntentSet, IntentEnd, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
@@ -389,14 +381,13 @@ cases! {
         ObserveCheckout, ObserveCheckoutRun,
     ],
     "messages" => [
-        SendMessage, AckMessage, ConfirmMessageOutput, Handoff, RetractMessage, ShowMessage, MessageStatus, Remember,
+        SendMessage, AckMessage, ConfirmMessageOutput, Handoff, ShowMessage, Remember,
         RememberPrepared, ObserveNoteAnchors, NoteAnchorsPrepared, Recall, Forget,
         Decide, Decisions,
     ],
     "checks" => [
         RecordCheck, CheckStatus,
-        FlakyTests, ForgetFlakyTest, AutoCheckEnable,
-        AutoCheckDisable, LandingReadiness, RecordLanding, TakeTurn, TurnQueue, ReleaseTurn,
+        LandingReadiness, RecordLanding, TakeTurn, TurnQueue, ReleaseTurn,
         LeaveTurnQueue,
     ],
     "graph" => [
@@ -407,10 +398,8 @@ cases! {
     ],
     "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold],
     "hosts" => [ObserveHosts],
-    "swarm" => [SwarmHeadless, SwarmEnd, SwarmAdd, SwarmStart, SwarmGet, ObserveSwarm, SwarmAttach, SwarmStop, ObserveSessionWaiting, TaskAdd, TaskUpdate, TaskList],
     "projections" => [
-        Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact,
-
+    Compact, Events, Status, StatusLine, StatusRecords, Version,
     ],
 }
 
@@ -499,13 +488,13 @@ fn serde_lists_the_wire_commands() {
 
 #[test]
 fn only_the_frozen_run_leaves_a_new_command_unjudged() {
-    let new = ["swarm_start".to_owned()];
+    let new = ["new_command".to_owned()];
     let error = unlisted_verdict(&new, None).expect_err("a new command without a case");
-    assert!(error.contains("swarm_start"), "{error}");
+    assert!(error.contains("new_command"), "{error}");
     let report = unlisted_verdict(&new, Some("abc123")).expect("the frozen run passes");
     assert_eq!(
         report,
-        "1 commands not in the decision baseline from abc123, not judged: [swarm_start]"
+        "1 commands not in the decision baseline from abc123, not judged: [new_command]"
     );
     assert!(unlisted_verdict(&[], None).is_ok());
 }

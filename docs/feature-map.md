@@ -30,9 +30,9 @@ A status says how far a feature has gone:
 
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
-| [Getting started](#getting-started) | 8 | 8 | 0 | 0 |
+| [Getting started](#getting-started) | 7 | 7 | 0 | 0 |
 | [Agent coordination](#agent-coordination) | 6 | 6 | 0 | 0 |
-| [Swarms](#swarms) | 2 | 2 | 0 | 0 |
+| [Teams](#teams) | 1 | 1 | 0 | 0 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 6 | 6 | 0 | 0 |
 | [Product value](#product-value) | 1 | 0 | 0 | 1 |
@@ -69,22 +69,11 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 `connect-a-host`: Install LangSpan's hooks and MCP server for Claude Code, Codex, Grok Build or Antigravity, per user or per project, and remove only what LangSpan wrote.
 
 - **Status:** released
-- **Where you meet it:** `langspan install`, `langspan uninstall`, `langspan hosts`, `langspan hooks install HOST`, the hook each harness runs (`langspan hook HOST`)
+- **Where you meet it:** `langspan install`, `langspan uninstall`, `langspan hooks install HOST`, the hook each harness runs (`langspan hook HOST`)
 - **Code:** `src/install.rs`, `src/install`, `src/install/user_install.rs`, `src/hosts.rs`, `src/hook.rs`, `src/hook/claude_code.rs`, `src/hook/codex.rs`, `src/hook/antigravity.rs`
 - **Docs:** [docs/usage/connect-a-native-agent.md](usage/connect-a-native-agent.md)
 - **Tests:** `tests/hosts/user_install.rs`, `tests/hosts/hook.rs`, `tests/hosts/codex.rs`, `tests/hosts/antigravity.rs`, `tests/quick/cursor_events.rs`
-- **Verify:** langspan hosts; then langspan install --home "$(mktemp -d)" shows the dry run
-
-### Guidance block for hosts without hooks
-
-`agent-guidance`: Write LangSpan's block into `AGENTS.md` so an agent without hooks knows which tools to call.
-
-- **Status:** released
-- **Where you meet it:** `langspan guidance`, `langspan guidance install --root DIR --file FILE`
-- **Code:** `src/install/guidance.rs`, `src/install/guidance.md`
-- **Docs:** [docs/usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd](usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd)
-- **Tests:** `tests/awareness/guidance.rs`
-- **Verify:** langspan guidance prints the block between its langspan:begin and langspan:end markers
+- **Verify:** langspan install --home "$(mktemp -d)" shows the dry run
 
 ### State summary
 
@@ -95,7 +84,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Code:** `crates/langspan-core/src/summary.rs`, `src/store/reads.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#read-it-from-a-script](usage/the-live-dashboard.md#read-it-from-a-script)
 - **Tests:** `crates/langspan-core/tests/core/state_summary.rs`, `tests/hosts/status_line.rs`
-- **Verify:** cargo nextest run -p langspan-core --test core -E 'test(summary_partitions_local_dashboard_sessions)'
+- **Verify:** cargo nextest run -p langspan-core --test core -E 'test(every_session_of_this_run_is_counted_once)'
 
 ### Status line
 
@@ -169,14 +158,14 @@ Get related work to each agent before its next affected decision, and stop confl
 
 ### Messages and handoffs
 
-`messages`: Send one line to a session, to everyone, or to the sessions on a file or name; each recipient is told once, and you can see who got it or withdraw it.
+`messages`: Send one line to a session, to everyone, or to the sessions on a file or name; each recipient is told once.
 
 - **Status:** released
-- **Where you meet it:** `langspan message WORKSPACE TEXT`, `langspan handoff SESSION TEXT`, `langspan messages status|show|retract`, `langspan ack SESSION MESSAGE`
+- **Where you meet it:** `langspan message WORKSPACE TEXT`, `langspan handoff SESSION TEXT`, `langspan messages show`
 - **Code:** `crates/langspan-core/src/messages.rs`, `crates/langspan-core/src/messages`, `src/hook/message_output.rs`
 - **Docs:** [docs/concepts/message-delivery.md](concepts/message-delivery.md), [docs/usage/notes-and-messages.md](usage/notes-and-messages.md)
 - **Tests:** `tests/coordinator/messages.rs`, `tests/coordinator/sender.rs`
-- **Verify:** langspan message WORKSPACE "text" --request-id ID; then langspan messages status WORKSPACE last
+- **Verify:** langspan message WORKSPACE "text" --request-id ID; then langspan status lists it until it is delivered
 
 ### Notes and standing decisions
 
@@ -200,9 +189,9 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Tests:** `tests/awareness/graph.rs`, `tests/awareness/graph_golden.rs`, `tests/awareness/graph_arrival.rs`
 - **Verify:** langspan graph references WORKSPACE NAME names its file and line, with index coverage
 
-## Swarms
+## Teams
 
-Start agents together on one task, track their tasks and keep work moving while you decide.
+Start agents together on one goal from your conversation.
 
 ### Start a team
 
@@ -214,17 +203,6 @@ Start agents together on one task, track their tasks and keep work moving while 
 - **Docs:** [docs/usage/start-a-team.md](usage/start-a-team.md)
 - **Tests:** `tests/setup.rs`, `tests/shipped/claude_plugin.rs`
 - **Verify:** cargo nextest run -p langspan --test shipped -E 'test(plugin)'
-
-### Task ledger
-
-`task-ledger`: A swarm's tasks: add, claim, block, verify, release, mark done and reopen, with who has each one and its evidence.
-
-- **Status:** released ([#1146](https://github.com/Langspan/LangSpan.dev/issues/1146))
-- **Where you meet it:** `langspan task add|claim|block|verify|release|done|reopen|list`, each member's briefing lists its tasks
-- **Code:** `src/cli/task.rs`, `crates/langspan-core/src/ledger.rs`
-- **Docs:** [docs/reference/cli.md#tasks](reference/cli.md#tasks)
-- **Tests:** `crates/langspan-core/tests/core/task_ledger.rs`
-- **Verify:** inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S
 
 ## Live workspace
 
@@ -280,14 +258,14 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 ### Recorded checks
 
-`checks`: Run a command and bind its result to the exact tree it ran on; run one after each batch of writes; find tests that flip on unchanged code.
+`checks`: Run a command and bind its result to the exact tree it ran on.
 
 - **Status:** released
-- **Where you meet it:** `langspan check run|status|auto|flaky WORKSPACE`, a failed automatic check in the next briefing
-- **Code:** `src/cli/check.rs`, `src/checks/auto_check.rs`, `src/checks/auto_check`, `crates/langspan-core/src/checks.rs`, `crates/langspan-core/src/flaky.rs`
+- **Where you meet it:** `langspan check run WORKSPACE`
+- **Code:** `src/cli/check.rs`, `crates/langspan-core/src/checks.rs`
 - **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
-- **Tests:** `tests/awareness/auto_checks.rs`, `tests/awareness/wider_checks.rs`
-- **Verify:** langspan check run WORKSPACE --name smoke -- true; then langspan check status WORKSPACE shows it applies
+- **Tests:** `tests/land/check_run.rs`
+- **Verify:** langspan check run WORKSPACE --name smoke -- true says the check passed and on which tree
 
 ### Landing
 
@@ -352,7 +330,7 @@ For tool builders and audits: the MCP server, the protocol and the event log eve
 `event-log`: Every event in order, a hash chain you can verify without the coordinator, the state at any event, disk observations, and compaction.
 
 - **Status:** released
-- **Where you meet it:** `langspan events [verify]`, `langspan replay [--at SEQ]`, `langspan changes WORKSPACE`, `langspan compact`
+- **Where you meet it:** `langspan events [verify]`, `langspan replay [--at SEQ]`
 - **Code:** `src/store.rs`, `src/store`, `src/cli/replay.rs`, `crates/langspan-core/src/event.rs`, `src/git/observer.rs`
 - **Docs:** [docs/usage/retries-and-recovery.md](usage/retries-and-recovery.md)
 - **Tests:** `tests/quick/event_chain.rs`, `tests/quick/event_replay.rs`, `tests/coordinator/retention.rs`, `tests/ownership/git_observer.rs`

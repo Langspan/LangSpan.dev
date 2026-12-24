@@ -311,8 +311,6 @@ fn message(id: &str, text: &str, paths: &[&str], at_ms: Option<u64>) -> Event {
             text: text.into(),
             paths: paths.iter().map(|path| (*path).into()).collect(),
             acknowledged: Vec::new(),
-            retracted: false,
-            remote: Default::default(),
             sender_source: None,
         },
         at_ms,
