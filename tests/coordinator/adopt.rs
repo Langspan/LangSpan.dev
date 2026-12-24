@@ -1508,49 +1508,6 @@ fn a_handoff_counts_every_file_of_mine_left_not_only_those_the_commit_refused() 
     );
 }
 
-#[test]
-fn a_handoff_that_committed_nothing_says_why_and_its_command_commits_the_files() {
-    for shell_made in [false, true] {
-        let f = Fixture::new();
-        f.lifecycle(ALICE, "UserPromptSubmit", Some(TASK));
-        f.lifecycle(BOB, "UserPromptSubmit", Some("Lead the release"));
-        let (file, why) = if shell_made {
-            fs::write(f.work().join("made by a command.txt"), "output\n").unwrap();
-            ("made by a command.txt", "no session's")
-        } else {
-            f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-            f.hook(json!({
-                "session_id": BOB, "cwd": f.work(), "hook_event_name": "PostToolUse",
-                "tool_name": "Read", "tool_use_id": "bob-read",
-                "tool_input": {"file_path": f.work().join("a.txt")},
-                "tool_response": {"type": "text"},
-            }));
-            f.edit(BOB, "bob-1", "a.txt", "by Alice", "by Alice and Bob");
-            (
-                "a.txt",
-                "a line of one session's replaced another session's",
-            )
-        };
-        let args = format!("commit --mine -m Mine --handoff {} --json", id(BOB));
-        let handed = f.langspan(ALICE, "alice-2", &args);
-        let report: Value =
-            serde_json::from_slice(&handed.stdout).unwrap_or_else(|_| panic!("{}", said(&handed)));
-        assert_eq!(report["commit"], Value::Null, "{report}");
-        let events = String::from_utf8(f.cli(&["events", "--json"]).stdout).unwrap();
-        let text = events
-            .split('"')
-            .find(|text| text.starts_with("Done; this commit took nothing."))
-            .unwrap_or_else(|| panic!("no handoff message: {events}"));
-        assert!(text.contains(why), "{text}");
-        let (_, command) = text.split_once("`langspan ").expect(text);
-        let (command, _) = command.split_once('`').unwrap();
-        let shared = f.langspan(BOB, "bob-2", &command.replace("MESSAGE", "Both"));
-        assert!(shared.status.success(), "{command}: {}", said(&shared));
-        assert_eq!(f.status(), "", "{command}");
-        assert!(git(&f.work(), &["show", "--stat", "HEAD"]).contains(file));
-    }
-}
-
 /// Review of `commit --shared`: a gate that ran longer than the Git budget
 /// of the commit's steps left the branch update an expired deadline, and a
 /// gate that passed still committed nothing ("not confirmed"). The budget is

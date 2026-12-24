@@ -635,8 +635,7 @@ them as the message's paths), the `langspan adopt -- SESSION` command to take
 them over once this session ends, and the report path when given. The line
 `Handed off to LEAD_SESSION.` follows the commit report (`handoff` in
 `--json`); when the message can't be sent, the line says why and the commit
-stands. When the commit took nothing, the message gives the reason and the
-`langspan commit --shared` command that commits the files instead. A message holds at most 400 bytes, so a long `--report` path is
+stands. A message holds at most 400 bytes, so a long `--report` path is
 refused.
 
 ### The start briefing names ended work
