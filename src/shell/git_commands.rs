@@ -602,6 +602,9 @@ impl Lexer {
                     self.at += 1;
                     end_word(&mut segments, &mut word);
                 }
+                '(' if word.is_none() && self.arithmetic().is_some() => {
+                    self.at = self.arithmetic().unwrap_or(self.at);
+                }
                 '\n' | ';' | '&' | '|' | '(' | ')' => {
                     self.at += 1;
                     end_word(&mut segments, &mut word);
@@ -639,6 +642,12 @@ impl Lexer {
                         word = None;
                     }
                     end_word(&mut segments, &mut word);
+                    let words = segments.iter().flat_map(|command| &command.words);
+                    let compares = words.fold(false, |inside, word| match &*word.text {
+                        "[[" => true,
+                        "]]" => false,
+                        _ => inside,
+                    });
                     self.at += 1;
                     let mut copies = false;
                     while matches!(self.peek(0), Some('>' | '&' | '|' | '<')) {
@@ -663,7 +672,7 @@ impl Lexer {
                         to.text == "/dev/null" || copies && to.text.trim_matches(digits).is_empty()
                     });
                     if c == '>'
-                        && !nowhere
+                        && !(nowhere || compares)
                         && let Some(command) = segments.last_mut()
                     {
                         command.writes.extend(target.clone());
@@ -688,6 +697,12 @@ impl Lexer {
                 && command.writes.is_empty())
         });
         Ok(segments)
+    }
+
+    fn arithmetic(&self) -> Option<usize> {
+        let rest = self.chars.get(self.at..)?;
+        let end = rest.windows(2).position(|two| two == [')', ')']);
+        rest.starts_with(&['(', '(']).then_some(self.at + end? + 2)
     }
 
     /// Read one piece of a word (a character, a quoted string, an escape or

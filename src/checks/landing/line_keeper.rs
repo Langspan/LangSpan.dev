@@ -1,6 +1,6 @@
 use super::line::LAND_AS_LONG_AS;
-use super::own_folder::clear;
-use crate::ownership::own_folder::{CALLED, lines, made_for, warn};
+use super::own_folder::{DAY, clear};
+use crate::ownership::own_folder::{CALLED, ENDED, lines, made_for, warn};
 use crate::process::group::GroupCommand;
 use langspan_core::{LivenessStatus, State};
 use std::{
@@ -8,17 +8,32 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Child, Stdio},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 const LOG_LIMIT: u64 = 1 << 20;
 const CLEAR_EVERY: Duration = Duration::from_secs(30);
 const AFTER_AN_ERROR: Duration = Duration::from_secs(5);
+const CLEAR_AFTER_AN_ERROR: Duration = Duration::from_secs(60 * 60);
 
 pub(crate) struct Keeper {
     state_dir: PathBuf,
     landers: BTreeMap<PathBuf, Lander>,
     clear_at: Instant,
+    kept: BTreeMap<PathBuf, (Stamp, Instant)>,
+}
+
+type Stamp = [Option<SystemTime>; 5];
+
+fn stamp(git: &Path, folder: &Path) -> Stamp {
+    let all = [
+        git,
+        folder,
+        &git.join("index"),
+        &git.join("logs/HEAD"),
+        &git.join(ENDED),
+    ];
+    all.map(|one| one.metadata().ok()?.modified().ok())
 }
 
 enum Lander {
@@ -30,9 +45,8 @@ fn clear_every() -> Duration {
     crate::text::test_setting::at_most("LANGSPAN_TEST_CLEAR_FOLDERS_MS", CLEAR_EVERY)
 }
 
-fn folders((own, root): (PathBuf, PathBuf)) -> Vec<(PathBuf, String, PathBuf)> {
-    let all = made_for(&root).map(|(_, folder, session)| (folder, session, own.clone()));
-    all.collect()
+fn folders((own, root): (PathBuf, PathBuf)) -> Vec<((PathBuf, PathBuf, String), PathBuf)> {
+    made_for(&root).map(|made| (made, own.clone())).collect()
 }
 
 impl Keeper {
@@ -44,6 +58,7 @@ impl Keeper {
             state_dir,
             landers: BTreeMap::new(),
             clear_at: Instant::now() + clear_every(),
+            kept: BTreeMap::new(),
         }
     }
 
@@ -79,15 +94,32 @@ impl Keeper {
         let Some(state) = (!folders.is_empty()).then(state).flatten() else {
             return;
         };
-        for (folder, session, own) in folders {
+        for ((git, folder, session), own) in folders {
             let ended = state.activity().get(&*session).is_some_and(|one| one.ended)
                 || (state.session_liveness().get(&*session))
                     .is_some_and(|one| one.status == LivenessStatus::Exited);
             if !ended {
+                self.kept.remove(&folder);
+                let _ = fs::remove_file(git.join(ENDED));
                 continue;
             }
-            match clear(&self.state_dir, &folder) {
+            let now = stamp(&git, &folder);
+            let seen = self.kept.get(&folder);
+            let is_same = seen.is_some_and(|(seen, until)| *seen == now && Instant::now() < *until);
+            if is_same || own.join(CALLED).exists() {
+                continue;
+            }
+            let cleared = clear(&self.state_dir, &folder);
+            let again = if cleared.is_ok() {
+                DAY
+            } else {
+                CLEAR_AFTER_AN_ERROR
+            };
+            let kept = (stamp(&git, &folder), Instant::now() + again);
+            self.kept.insert(folder.clone(), kept);
+            match cleared {
                 Ok(true) => {
+                    self.kept.remove(&folder);
                     let name = folder.file_name().unwrap_or_default().to_string_lossy();
                     let _ = fs::remove_file(own.join(format!("{name}.told")));
                 }

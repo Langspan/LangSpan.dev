@@ -1,6 +1,6 @@
 use super::{Config, Identities, Operation, Phase, Reply};
 use crate::hosts::vendor::Vendor;
-use crate::ownership::worktree::{Own, folder_for, settle_folder, touched};
+use crate::ownership::worktree::{Own, Touch, folder_for, settle_folder, touched};
 use std::time::{Duration, Instant};
 
 const TO_ANSWER: Duration = Duration::from_millis(200);
@@ -26,20 +26,32 @@ pub(super) fn before(
     }
     let stays = Vendor::from_name(&operation.source);
     let stays = stays.is_some_and(Vendor::writes_only_in_its_checkout);
-    let (root, known) = match &operation.shell {
+    let (root, touch) = match &operation.shell {
         _ if stays => return None,
         Some(call) => {
             let cwd = config.root.join(call.cwd.as_deref().unwrap_or("."));
             touched(&config.state_dir, &call.command, &cwd)?
         }
         None if operation.paths.is_empty() => return None,
-        None => (config.root.clone(), true),
+        None => (config.root.clone(), Touch::Write),
     };
     let host = operation.host_session.split('.').next()?;
     let session = format!("{}.{host}", operation.source);
     let asks = (session.as_str(), &*ids.session_id, &*ids.operation_id);
+    let folder = folder_for(&config.state_dir, &root, asks, touch != Touch::Maybe, until);
+    if touch == Touch::Stash {
+        let path = match &folder {
+            Some(Own::Ready(path) | Own::Soon(path)) => path.display().to_string(),
+            _ => String::new(),
+        };
+        let why = format!(
+            "{path} `git stash` is shared with the person and all agents here. Only `list` and `show` are allowed."
+        );
+        let next = "Commit in your own folder instead:";
+        return Some(Reply::deny("denied_stash", (next, &why), "a shared stash"));
+    }
     let after = "`git commit` there is all: it is checked and goes to main. This checkout is the person's. Make no other copy.";
-    let (coverage, next, why) = match folder_for(&config.state_dir, &root, asks, known, until)? {
+    let (coverage, next, why) = match folder? {
         Own::Ready(path) => (
             "denied_own_folder",
             "Do this in your own folder. It is ready:",

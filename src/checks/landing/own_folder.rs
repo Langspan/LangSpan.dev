@@ -7,19 +7,21 @@ use crate::{
         self, MERGE_SETTINGS,
         line_writer::{Answer, LineWriter, Piece},
     },
-    ownership::own_folder::{GIVEN, SENT, SESSION},
+    ownership::own_folder::{ENDED, GIVEN, SENT, SESSION, outside_git, retention_days},
 };
 use std::{
     collections::BTreeSet,
     fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 pub(super) const BASE: &str = "refs/worktree/langspan/base";
 const BACK: &str = "refs/worktree/langspan/back/";
 pub(super) const BEFORE: &str = "refs/worktree/langspan/before-move";
 const HOOK: &str = "hook.langspan-line";
+pub(super) const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 const BUSY: [&str; 5] = [
     "rebase-merge",
     "rebase-apply",
@@ -100,6 +102,10 @@ pub(super) fn make(
 
 pub(super) fn follow(state_dir: &Path, cwd: &Path) -> Result<(bool, String), Error> {
     let folder = Folder::at(state_dir, cwd)?;
+    if folder.place.is_off() {
+        let said = "langspan: the line is off: this commit stays here and does not go to main. Tell the person.";
+        return Ok((false, said.into()));
+    }
     let turn = folder.place.turn()?;
     folder.recover()?;
     let mut said = Vec::new();
@@ -125,7 +131,14 @@ pub(super) fn settle(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
 pub(super) fn clear(state_dir: &Path, path: &Path) -> Result<bool, Error> {
     let folder = Folder::at(state_dir, path)?;
     let _lock = folder.place.lock()?;
-    if folder.place.is_called() || !folder.is_done()? {
+    if folder.place.is_called() {
+        return Ok(false);
+    }
+    let (caches, others) = outside_git(path)?;
+    for cache in caches {
+        fs::remove_dir_all(cache)?;
+    }
+    if !folder.is_done()? || others && !folder.is_over(retention_days(state_dir))? {
         return Ok(false);
     }
     let name = path.to_str().ok_or("the folder's path is not UTF-8")?;
@@ -153,6 +166,15 @@ impl Folder {
 
     fn is_ready(&self) -> bool {
         self.git.join(GIVEN).exists()
+    }
+
+    fn is_over(&self, retention_days: Option<u32>) -> Result<bool, Error> {
+        let ended = self.git.join(ENDED);
+        if !ended.exists() {
+            fs::write(&ended, "")?;
+        }
+        let age = ended.metadata()?.modified()?.elapsed().unwrap_or_default();
+        Ok(retention_days.is_some_and(|days| age >= DAY * days))
     }
 
     fn is_done(&self) -> Result<bool, Error> {

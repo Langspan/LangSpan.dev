@@ -164,6 +164,7 @@ pub fn commit_shared(
     let fresh = || Instant::now() + step_budget();
     let deadline = fresh();
     let (top, git_dir) = checkout_paths(root, deadline)?;
+    super::own_folder::not_in_the_persons(state_dir, &top, session_id)?;
     let named = named_paths(root, &top, names)?;
     no_operation_under_way(&git_dir)?;
     let workspace = workspace_at(state_dir, &top, deadline)?

@@ -1,4 +1,7 @@
-use crate::process::{bounded::poll_until, group::GroupCommand};
+use crate::{
+    Error,
+    process::{bounded::poll_until, group::GroupCommand},
+};
 use std::{
     ffi::OsStr,
     fs,
@@ -9,6 +12,10 @@ use std::{
 };
 
 pub(crate) const ON: &str = "on";
+pub(crate) const LANDS: &str = "lands";
+pub(crate) const ENDED: &str = "langspan-ended";
+const CACHE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
+const LISTED: usize = 64 << 20;
 pub(crate) const CALLED: &str = "waiting";
 pub(crate) const GIVEN: &str = "langspan-given";
 pub(crate) const SESSION: &str = "langspan-session";
@@ -78,17 +85,118 @@ pub(crate) fn sender_of(root: &Path, piece: &str) -> Option<(PathBuf, String)> {
     Some((folder.canonicalize().ok()?, session))
 }
 
-pub(crate) fn touched(state_dir: &Path, command: &str, cwd: &Path) -> Option<(PathBuf, bool)> {
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Touch {
+    Stash,
+    Write,
+    Maybe,
+}
+
+fn checkout_of(place: &Path) -> Option<(PathBuf, bool)> {
+    let there = place.ancestors().find_map(|one| one.canonicalize().ok())?;
+    let top = there.ancestors().find(|one| one.join(".git").exists())?;
+    if top.join(".git").is_dir() {
+        return Some((top.into(), true));
+    }
+    let git = git_dir(top)?;
+    let all = git.parent().filter(|all| all.ends_with("worktrees"))?;
+    Some((all.parent()?.parent()?.canonicalize().ok()?, false))
+}
+
+pub(crate) fn touched(state_dir: &Path, command: &str, cwd: &Path) -> Option<(PathBuf, Touch)> {
+    let roots: Vec<_> = lines(state_dir).map(|(_, root)| root).collect();
+    if roots.is_empty() {
+        return None;
+    }
     let found = crate::shell::written::written(command, cwd);
-    let inside = |root: &Path, place: &PathBuf| {
-        let there = place.ancestors().find_map(|one| one.canonicalize().ok());
-        there.is_some_and(|there| there.starts_with(root))
+    let of = |places: &[PathBuf], touch: Touch| {
+        let mut all = places.iter().filter_map(|place| checkout_of(place));
+        all.find(|(root, own)| roots.contains(root) && (*own || touch == Touch::Stash))
+            .map(|(root, _)| (root, touch))
     };
-    lines(state_dir).find_map(|(_, root)| {
-        let known = found.known.iter().any(|place| inside(&root, place));
-        let any = known || found.unknown.iter().any(|place| inside(&root, place));
-        any.then_some((root, known))
+    of(&found.stashes, Touch::Stash)
+        .or_else(|| of(&found.known, Touch::Write))
+        .or_else(|| of(&found.unknown, Touch::Maybe))
+}
+
+pub(crate) fn not_in_the_persons(state_dir: &Path, root: &Path, by: &str) -> Result<(), Error> {
+    let vendor = crate::hosts::vendor::Vendor::from_name(by.split('.').next().unwrap_or_default());
+    let stays = vendor.is_some_and(|vendor| vendor.writes_only_in_its_checkout());
+    if stays || switched_on(state_dir, root).is_none() {
+        return Ok(());
+    }
+    Err("This checkout is the person's and its line is on: commit in the folder of your own. The next write you try here is refused with its path.".into())
+}
+
+fn soon() -> Instant {
+    Instant::now() + Duration::from_secs(30)
+}
+
+pub(crate) fn retention_days(state_dir: &Path) -> Option<u32> {
+    let config = crate::fs::local::read_private(&state_dir.join("config.json"), 8192);
+    let config: serde_json::Value = serde_json::from_slice(&config.ok()??).ok()?;
+    let days = u32::try_from(config.get("retention_days")?.as_u64()?).ok()?;
+    Some(days.max(langspan_core::MIN_RETENTION_DAYS))
+}
+
+fn is_cache(place: &Path) -> bool {
+    let is_dir = place.symlink_metadata().is_ok_and(|place| place.is_dir());
+    let tag = || fs::read(place.join("CACHEDIR.TAG")).unwrap_or_default();
+    is_dir && (place.ends_with("node_modules") || tag().starts_with(CACHE))
+}
+
+fn holds_files(place: &Path) -> bool {
+    if !place.symlink_metadata().is_ok_and(|place| place.is_dir()) {
+        return true;
+    }
+    fs::read_dir(place).map_or(true, |mut all| {
+        all.any(|one| one.is_ok_and(|one| !is_cache(&one.path()) && holds_files(&one.path())))
     })
+}
+
+pub(crate) fn outside_git(folder: &Path) -> Result<(Vec<PathBuf>, bool), Error> {
+    let ask = [
+        "ls-files",
+        "-z",
+        "-o",
+        "-i",
+        "--exclude-standard",
+        "--directory",
+    ];
+    let all = String::from_utf8(crate::git::output(folder, &ask, soon(), LISTED)?)?;
+    let all = all.split_terminator('\0').map(|one| folder.join(one));
+    let (caches, others): (Vec<_>, Vec<_>) = all.partition(|place| is_cache(place));
+    Ok((caches, others.iter().any(|place| holds_files(place))))
+}
+
+fn is_unfinished(folder: &Path) -> Result<bool, Error> {
+    let git = git_dir(folder).ok_or("not a folder of an agent")?;
+    let env = [("GIT_OPTIONAL_LOCKS", "0".as_ref())];
+    let ask = |args: &[&str]| crate::git::output_with_env(folder, args, &env, soon(), LISTED);
+    let elsewhere = [
+        "rev-list",
+        "-n1",
+        "HEAD",
+        "--not",
+        "--glob=refs/langspan",
+        "--remotes",
+        "--branches",
+    ];
+    Ok(git.join(PLAN).exists()
+        || !ask(&["status", "--porcelain"])?.is_empty()
+        || !ask(&elsewhere)?.is_empty()
+        || outside_git(folder)?.1)
+}
+
+pub(crate) fn unfinished(folders: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let left = |folder: &PathBuf| is_unfinished(folder).unwrap_or(true);
+    folders.into_iter().filter(left).collect()
+}
+
+pub(crate) fn all_folders(state_dir: &Path) -> Vec<PathBuf> {
+    let below = |folder: PathBuf| fs::read_dir(folder).into_iter().flatten().flatten();
+    let all = below(state_dir.join("folders")).flat_map(|one| below(one.path()));
+    all.map(|one| one.path()).collect()
 }
 
 fn is_ready(folder: &Path) -> bool {
@@ -158,7 +266,7 @@ fn make(
     folder: &Path,
     session: &str,
     until: Instant,
-) -> Result<bool, crate::Error> {
+) -> Result<bool, Error> {
     crate::fs::local::private_directory(folder.parent().ok_or("no parent")?)?;
     let form = ["folder".as_ref(), folder.as_os_str(), session.as_ref()];
     match line(state_dir, root, &form, until)? {
@@ -173,7 +281,7 @@ fn line(
     root: &Path,
     form: &[&OsStr],
     until: Instant,
-) -> Result<Option<(bool, String)>, crate::Error> {
+) -> Result<Option<(bool, String)>, Error> {
     let program = std::env::current_exe()?;
     let command = GroupCommand::configured(&program, |command| {
         command

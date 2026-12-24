@@ -14,10 +14,10 @@ use std::{
     time::Duration,
 };
 
-const LIMIT: Duration = Duration::from_secs(60);
+pub(crate) const LIMIT: Duration = Duration::from_secs(60);
 
 impl World {
-    fn lander_said(&self) -> String {
+    pub(crate) fn lander_said(&self) -> String {
         let lines = fs::read_dir(self.base.join("state/line")).unwrap();
         let logs = lines.flatten().map(|line| line.path().join("lander.log"));
         logs.filter_map(|log| fs::read_to_string(log).ok())
@@ -26,7 +26,7 @@ impl World {
 }
 
 impl World {
-    fn coordinator(&self) -> Owned {
+    pub(crate) fn coordinator(&self) -> Owned {
         let state = self.base.join("state");
         let mut command = self.command(support::langspan_executable(), &self.base);
         let command = command
@@ -39,19 +39,19 @@ impl World {
         daemon
     }
 
-    fn on(&self) {
+    pub(crate) fn on(&self) {
         let (on, text) = self.line(&self.person(), &["on"]);
         assert!(on, "{text}");
     }
 
-    fn lands(&self, what: &str, piece: &str) {
+    pub(crate) fn lands(&self, what: &str, piece: &str) {
         support::wait_until(what, LIMIT, || {
             self.on_main().iter().any(|one| one == piece)
         });
     }
 }
 
-fn number(file: &Path) -> i32 {
+pub(crate) fn number(file: &Path) -> i32 {
     let mut read = None;
     support::wait_until("the check to say who it is", LIMIT, || {
         let text = fs::read_to_string(file).unwrap_or_default();
@@ -100,14 +100,14 @@ fn a_killed_coordinator_or_lander_is_followed_by_the_next_one() {
     support::wait_until("the lander to end", LIMIT, || !waiting());
 }
 
-struct Agent<'a> {
-    world: &'a World,
+pub(crate) struct Agent<'a> {
+    pub(crate) world: &'a World,
     session: &'a str,
     calls: Cell<usize>,
 }
 
 impl Agent<'_> {
-    fn event(&self, phase: &str, cwd: &Path, tool: &str, input: &Value) -> Value {
+    pub(crate) fn event(&self, phase: &str, cwd: &Path, tool: &str, input: &Value) -> Value {
         let mut hook = self.world.command(support::langspan_executable(), cwd);
         hook.args(["hook", "claude-code", "--budget-ms", "4000"]);
         let event = json!({
@@ -144,7 +144,7 @@ impl Agent<'_> {
         Ok(said(&before, "additionalContext") + &said(&after, "additionalContext"))
     }
 
-    fn write(&self, file: &Path, text: &str) -> Result<String, String> {
+    pub(crate) fn write(&self, file: &Path, text: &str) -> Result<String, String> {
         let input = json!({"file_path": file, "content": text});
         if file.exists() {
             let read = json!({"file_path": file});
@@ -155,7 +155,7 @@ impl Agent<'_> {
         self.tool(&self.world.person(), "Write", &input, write)
     }
 
-    fn commits(&self, folder: &Path, file: &str) -> String {
+    pub(crate) fn commits(&self, folder: &Path, file: &str) -> String {
         let run = format!(
             "cd {} && git add {file} && git commit -m {file}",
             folder.display()
@@ -173,7 +173,7 @@ impl Agent<'_> {
         told + &text
     }
 
-    fn sent_away(&self) -> PathBuf {
+    pub(crate) fn sent_away(&self) -> PathBuf {
         let refusal = self
             .write(&self.world.person().join("mine.txt"), "x\n")
             .unwrap_err();
@@ -198,7 +198,7 @@ impl Agent<'_> {
 }
 
 impl World {
-    fn agent<'a>(&'a self, session: &'a str) -> Agent<'a> {
+    pub(crate) fn agent<'a>(&'a self, session: &'a str) -> Agent<'a> {
         let agent = Agent {
             world: self,
             session,
@@ -302,6 +302,7 @@ fn claude_code_may_write_in_the_folders_until_the_line_is_off_or_langspan_goes()
     langspan("uninstall");
     assert_eq!(fs::read_to_string(&settings).unwrap(), own);
     assert!(!hook.exists());
+    assert!(!world.is_on(), "the line outlives LangSpan");
 
     let theirs = json!({"permissions": {"additionalDirectories": [folders]}});
     fs::write(&settings, theirs.to_string()).unwrap();
@@ -505,7 +506,7 @@ fn a_commit_hook_of_the_persons_own_stays_as_it_is() {
 }
 
 impl Agent<'_> {
-    fn runs(&self, command: &str) -> Result<String, String> {
+    pub(crate) fn runs(&self, command: &str) -> Result<String, String> {
         let input = json!({"command": command});
         self.tool(&self.world.person(), "Bash", &input, || ())
     }

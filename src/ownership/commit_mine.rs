@@ -1176,6 +1176,7 @@ pub fn commit_mine(
     let deadline = Instant::now() + Duration::from_secs(60);
     let base = root;
     let (root, git_dir) = checkout_paths(root, deadline)?;
+    super::own_folder::not_in_the_persons(state_dir, &root, session_id)?;
     let named = named_paths(base, &root, names)?;
     no_operation_under_way(&git_dir)?;
     let mut head = current_head(&root, deadline)
