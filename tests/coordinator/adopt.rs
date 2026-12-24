@@ -847,6 +847,7 @@ fn a_parents_plain_commit_of_a_running_subagents_file_is_held_once() {
     let reason = held.reason.unwrap();
     let named = format!("session {}.worker-1: \"b.txt\"", id(ALICE));
     assert!(reason.contains(&named), "{reason}");
+    assert!(reason.contains("`git commit -- YOUR_FILES`"), "{reason}");
     assert_ne!(commit("again").coverage, "denied_commit");
     f.edit_as(ALICE, sub, "sub-2", "b.txt", "half", "more");
     assert_eq!(commit("changed").coverage, "denied_commit");
