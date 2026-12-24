@@ -1,7 +1,6 @@
-//! Presentation of the changes planned by `setup`.
-use super::brand::literal;
 use super::{FilePlan, Mode, Planned};
 use crate::install::{self as hooks, Vendor};
+use crate::text::literal;
 use std::path::{Path, PathBuf};
 
 pub(super) fn hook_file<'a>(

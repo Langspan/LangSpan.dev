@@ -8,7 +8,7 @@
 //! checkout's own branch, index and files up to date (issue #728).
 
 mod transport;
-pub(crate) use transport::{is_one_place, push_candidate, remote_tip};
+pub(crate) use transport::{push_candidate, remote_tip};
 
 pub mod catch_up;
 mod working_tree;

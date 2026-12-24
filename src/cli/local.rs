@@ -61,6 +61,7 @@ fn commit_shared(
         Ok(
             match commit_gate::run(state_dir, Path::new(checkout), (base, commit, tree))? {
                 Verdict::NotDeclared => GateRun::NotDeclared,
+                Verdict::NotAgreed => GateRun::NotAgreed,
                 Verdict::Passed(log) => GateRun::Passed(log),
                 Verdict::Failed(log) => GateRun::Failed(log),
                 Verdict::Unfinished(log) => GateRun::Unfinished(log),
@@ -73,7 +74,10 @@ fn commit_shared(
         &session,
         (&message, &paths),
         Duration::from_secs(wait),
-        &mut gate,
+        (
+            &|root, head| langspan::checks::landing::commit_gate::agrees(state_dir, root, head),
+            &mut gate,
+        ),
     )?;
     if json {
         println!("{}", serde_json::to_value(&report)?);

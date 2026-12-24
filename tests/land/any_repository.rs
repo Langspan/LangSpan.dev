@@ -528,6 +528,7 @@ impl World {
     pub(crate) fn without_settings(&self, files: &[(&str, &str)]) {
         git(&self.person(), &["rm", "-rq", ".langspan"]);
         self.project(files);
+        self.never_asked();
     }
 }
 
@@ -576,6 +577,10 @@ fn without_a_check_pieces_wait_until_the_person_says_which_one() {
     fs::create_dir(folder.join(".langspan")).unwrap();
     fs::write(folder.join(".langspan/land.json"), file).unwrap();
     world.commit(&folder, ".langspan/land.json", "check");
+    let asked = land();
+    assert!(asked.contains("has not agreed yet"), "{asked}");
+    assert!(!world.base.join("npm-ran").exists(), "nobody agreed");
+    world.on();
     land();
     let ran = || {
         let ran = fs::read_to_string(world.base.join("npm-ran")).unwrap();
@@ -616,6 +621,7 @@ fn the_first_check_judges_every_piece_that_waited_for_it() {
     fs::create_dir(folder.join(".langspan")).unwrap();
     fs::write(folder.join(".langspan/land.json"), config).unwrap();
     world.commit(&folder, ".langspan/land.json", "check");
+    world.on();
     let (_, text) = world.line(&world.person(), &["land"]);
     assert!(text.contains("is taken out"), "{text}");
     assert_eq!(world.on_main(), ["check", "good.txt", "project", "base"]);

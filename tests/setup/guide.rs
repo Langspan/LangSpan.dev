@@ -1,4 +1,4 @@
-use super::{Base, Duration, Instant, Output, Process, Write, fs, json, support, text};
+use super::{Base, Duration, Instant, Process, Write, fs, json, support, text};
 use rustix::event::{PollFd, PollFlags, Timespec};
 use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
@@ -7,20 +7,6 @@ use std::io::Read;
 use std::ops::{Deref, DerefMut};
 use std::os::fd::{AsFd, OwnedFd};
 use std::process::Child;
-
-fn terminal_output(base: &Base, args: &[&str]) -> String {
-    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
-    support::in_home(&mut command, &base.home());
-    command
-        .current_dir(&base.0)
-        .env("TERM", "xterm-256color")
-        .env("LC_ALL", "C.UTF-8")
-        .args(args);
-    command.env("NO_COLOR", "1");
-    let output = answer_on_terminal(command);
-    assert!(output.status.success(), "{}", text(&output));
-    text(&output)
-}
 
 fn pty_pair() -> (fs::File, OwnedFd) {
     let master = pty::openpt(pty::OpenptFlags::RDWR | pty::OpenptFlags::NOCTTY).unwrap();
@@ -91,47 +77,6 @@ fn spawn_on(command: &mut Process, slave: &OwnedFd) -> Reaped {
             .spawn()
             .unwrap(),
     )
-}
-
-fn answer_on_terminal(mut command: Process) -> Output {
-    let (mut master, slave) = pty_pair();
-    let mut attrs = termios::tcgetattr(&slave).unwrap();
-    attrs.local_modes.remove(termios::LocalModes::ECHO);
-    termios::tcsetattr(&slave, termios::OptionalActions::Now, &attrs).unwrap();
-    let mut child = spawn_on(&mut command, &slave);
-    drop(command);
-    drop(slave);
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let mut stdout = Vec::new();
-    let mut buffer = [0; 8192];
-    let exited = loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() || !readable(&master, remaining) {
-            break false;
-        }
-        let read = read_chunk(&mut master, &mut buffer);
-        if read == 0 {
-            break true;
-        }
-        stdout.extend_from_slice(&buffer[..read]);
-    };
-    drop(master);
-    if !exited {
-        child.kill().unwrap();
-    }
-    let status = support::wait_for("setup to exit", Duration::from_secs(5), || {
-        child.try_wait().unwrap().ok_or_else(|| "running".into())
-    });
-    assert!(
-        exited,
-        "guided setup did not exit\n{}",
-        String::from_utf8_lossy(&stdout)
-    );
-    Output {
-        status,
-        stdout,
-        stderr: Vec::new(),
-    }
 }
 
 fn terminal_settings(slave: &OwnedFd) -> String {
@@ -268,9 +213,14 @@ const PREVIEW: &str = "LangSpan is not set up yet.";
 const APPLY: &str = "To set this up, run: langspan setup";
 
 fn set_up(base: &Base) {
+    set_up_at(base, &base.home());
+}
+
+fn set_up_at(base: &Base, cwd: &std::path::Path) {
     let home = base.home();
     let args = ["setup", "--hosts", "claude-code", "--yes", "--home"];
-    let installed = base.run(&[&args[..], &[home.to_str().unwrap()]].concat(), None);
+    let mut setup = base.command(&[&args[..], &[home.to_str().unwrap()]].concat(), None);
+    let installed = setup.current_dir(cwd).output().unwrap();
     assert!(installed.status.success(), "{}", text(&installed));
 }
 
@@ -440,149 +390,4 @@ fn status_leaves_a_coordinator_that_never_answers() {
     assert!(started.elapsed() < Duration::from_secs(10));
     assert!(!status.status.success(), "{}", text(&status));
     assert!(text(&status).contains("unavailable"), "{}", text(&status));
-}
-
-#[test]
-fn an_adopted_policy_is_shown_and_left_alone() {
-    let base = Base::new();
-    let root = &base.0;
-    support::git(root, &["init", "-q", "-b", "trunk"]);
-    fs::write(root.join(".gitignore"), "home/\n").unwrap();
-    fs::create_dir(root.join(".langspan")).unwrap();
-    let policy = r#"{"version":1,"onto":"trunk","gate":["make"]}"#;
-    fs::write(root.join(".langspan/land.json"), policy).unwrap();
-    support::git(root, &["add", "."]);
-    support::git(root, &["commit", "-q", "-m", "policy"]);
-    let shown = terminal_output(&base, &["setup", "repository"]);
-    assert!(shown.contains("already has a landing policy"), "{shown}");
-    let kept = fs::read_to_string(root.join(".langspan/land.json")).unwrap();
-    assert_eq!(kept, policy);
-}
-
-fn repository(base: &Base, args: &[&str]) -> std::process::Output {
-    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
-    support::in_home(&mut command, &base.home())
-        .current_dir(base.0.join("repo"))
-        .env_remove(langspan::ipc::autostart::ENV)
-        .args(["setup", "repository"])
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .unwrap()
-}
-
-#[test]
-fn setup_repository_without_a_terminal_shows_its_plan_and_writes_it_only_with_yes() {
-    let base = Base(support::socket_fits(support::scratch_dir("ls-setup-repo")));
-    fs::create_dir_all(base.home().join(".claude")).unwrap();
-    let root = base.0.join("repo");
-    fs::create_dir(&root).unwrap();
-    support::git(&root, &["init", "-q", "-b", "main"]);
-    let policy = root.join(".langspan/land.json");
-    let refuses = |args: &[&str], why: &str| {
-        let output = repository(&base, args);
-        let shown = text(&output);
-        assert!(!output.status.success() && shown.contains(why), "{shown}");
-        assert!(!policy.exists());
-    };
-    let shows = |args: &[&str], facts: &[&str]| {
-        let output = repository(&base, args);
-        let shown = text(&output);
-        assert!(output.status.success(), "{shown}");
-        for fact in facts {
-            assert!(shown.contains(fact), "{fact}\n{shown}");
-        }
-        shown
-    };
-
-    let needs = "Landing needs a Git remote and at least one commit. Everything else works";
-    shows(&[], &["Workspace", needs]);
-    shows(
-        &["--state-dir", base.0.join("s").to_str().unwrap()],
-        &[needs],
-    );
-    support::git(&root, &["remote", "add", "origin", "."]);
-    shows(&["--yes"], &["(registered)", needs]);
-    support::git(&root, &["commit", "-q", "--allow-empty", "-m", "initial"]);
-    shows(
-        &[],
-        &["Nothing was changed", "--onto BRANCH", "--check COMMAND"],
-    );
-    refuses(
-        &["--onto", "trunk", "--check", "make"],
-        "Branch trunk exists neither",
-    );
-    support::git(&root, &["branch", "trunk"]);
-    refuses(&["--remote", "team"], "team is not a Git remote here");
-    refuses(
-        &["--yes", "--onto", "trunk"],
-        "No landing policy was written",
-    );
-    let chosen = ["--onto", "trunk", "--check", "make check"];
-    let shown = shows(
-        &chosen,
-        &["Landing check  make check", "Nothing was changed"],
-    );
-    assert!(
-        shown.contains(
-            "langspan setup repository --remote 'origin' --onto 'trunk' --check 'make check' --yes"
-        ),
-        "{shown}"
-    );
-    assert!(!policy.exists());
-
-    let approved = [&chosen[..], &["--yes"]].concat();
-    shows(&approved, &["(registered)", "Created .langspan/land.json"]);
-    let written: serde_json::Value = serde_json::from_slice(&fs::read(&policy).unwrap()).unwrap();
-    assert_eq!(
-        (&written["onto"], &written["gate"]),
-        (&"trunk".into(), &serde_json::json!(["make", "check"]))
-    );
-    let listed = text(&base.run(&["workspace", "list"], None));
-    assert!(
-        listed.contains(fs::canonicalize(&root).unwrap().to_str().unwrap()),
-        "{listed}"
-    );
-    shows(&approved, &["already has a landing policy"]);
-}
-
-#[test]
-fn setup_repository_asks_once_on_a_terminal() {
-    let base = Base::new();
-    let root = &base.0;
-    support::git(root, &["init", "-q", "-b", "main"]);
-    support::git(root, &["commit", "-q", "--allow-empty", "-m", "initial"]);
-    support::git(root, &["branch", "trunk"]);
-    support::git(root, &["remote", "add", "origin", "."]);
-    let policy = root.join(".langspan/land.json");
-    for (answer, written) in [("n\n", false), ("y\n", true)] {
-        let mut command =
-            inline_terminal(&base.home(), root, env!("CARGO_BIN_EXE_langspan"), "xterm");
-        command.args(["setup", "repository", "--onto", "trunk", "--check", "make"]);
-        drive_inline(command, 32, &[("Create this landing policy?", answer)]);
-        assert_eq!(policy.exists(), written, "{answer}");
-    }
-}
-
-#[test]
-fn setup_repository_says_that_landings_go_to_the_release_branch() {
-    let base = Base(support::socket_fits(support::scratch_dir("ls-setup-rel")));
-    fs::create_dir_all(base.home().join(".claude")).unwrap();
-    let root = base.0.join("repo");
-    fs::create_dir(&root).unwrap();
-    support::git(&root, &["init", "-q", "-b", "main"]);
-    support::git(&root, &["commit", "-q", "--allow-empty", "-m", "initial"]);
-    support::git(&root, &["remote", "add", "origin", "."]);
-    support::git(&root, &["fetch", "-q", "origin"]);
-    let head = ["symbolic-ref", "refs/remotes/origin/HEAD"];
-    support::git(&root, &[&head[..], &["refs/remotes/origin/main"]].concat());
-    let policy = root.join(".langspan/land.json");
-    let chosen = ["--onto", "main", "--check", "make"];
-
-    let plan = text(&repository(&base, &chosen));
-    assert!(plan.contains("directly to the release branch"), "{plan}");
-    assert!(plan.contains("--check 'make' --yes"), "{plan}");
-    assert!(!policy.exists());
-    let made = repository(&base, &[&chosen[..], &["--yes"]].concat());
-    assert!(made.status.success() && policy.exists(), "{}", text(&made));
 }

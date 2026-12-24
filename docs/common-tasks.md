@@ -51,7 +51,9 @@ has every option.
    {"version": 1, "onto": "main", "gate": ["cargo", "test"]}
    ```
 
-2. Land the commits `commit --mine` printed, oldest first:
+2. Run `langspan line on` in a terminal of your own, once. It shows the remote,
+   the branch and the check, and asks for your yes.
+3. Land the commits `commit --mine` printed, oldest first:
 
    ```sh
    langspan land 4d4ab73

@@ -1,18 +1,16 @@
 //! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs.
 
-mod brand;
 mod grok_flag;
 mod overview;
 mod own_folders;
-mod repository;
 pub use overview::overview;
-pub use repository::setup_repository;
 mod plan;
 
 use super::doctor::doctor;
 use super::options::{no_unused_options, presence, switch};
 use super::skill;
 use super::task_skills::{SHARED, plan_all};
+use crate::checks::landing::consent::known;
 use crate::install::binary_version::VERSION;
 use crate::install::user_install::{McpServer, detect::UserHome};
 use crate::ownership::own_folder;
@@ -808,7 +806,7 @@ fn user_install(
     }
     notes.extend((install && mode == Mode::Apply).then(|| ONE_CHECKOUT.to_owned()));
     for note in &notes {
-        println!("{}", brand::literal(note));
+        println!("{}", crate::text::literal(note));
     }
     if install && matches!(mode, Mode::DryRun | Mode::Apply) {
         show_grok_import(&home);
@@ -1013,8 +1011,14 @@ fn plan_and_apply(
     }
     crate::ipc::autostart::check_state_dir(&state_dir)?;
     let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
-    println!("LangSpan setup for {}", brand::literal(home.home.display()));
-    println!("State directory: {}", brand::literal(state_dir.display()));
+    println!(
+        "LangSpan setup for {}",
+        crate::text::literal(home.home.display())
+    );
+    println!(
+        "State directory: {}",
+        crate::text::literal(state_dir.display())
+    );
     println!("Hook and MCP files:");
     let mode = if verbose { Mode::Plan } else { Mode::Brief };
     let mut plan_options = options.clone();
@@ -1030,6 +1034,9 @@ fn plan_and_apply(
     let by_a_person = !crate::process::may_be_an_agents();
     let agreed = own_folder::has_agreed(&state_dir);
     plan::show_landing(&state_dir, takes_claude, by_a_person || agreed);
+    let here = std::env::current_dir()?;
+    let question = by_a_person.then(|| known(&state_dir, &here)).flatten();
+    super::landing_yes::show_in_setup(question.as_ref());
     let earlier = earlier_coordinator(&state_dir);
     println!("Coordinator:\n  {}", plan::started_by(&state_dir));
     if let Some(version) = &earlier {
@@ -1040,6 +1047,7 @@ fn plan_and_apply(
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let set_up = files == 0
         && (agreed || !by_a_person)
+        && question.is_none()
         && earlier.is_none()
         && start_for(Some(&home), &state_dir, until).is_ready();
     let codex = super::ready::Codex::check(&home, &state_dir, &executable, codex_hooks);
@@ -1091,6 +1099,9 @@ fn plan_and_apply(
     crate::ipc::autostart::remember_environment(&state_dir, named)?;
     if by_a_person {
         own_folder::agree(&state_dir)?;
+    }
+    if let Some(question) = &question {
+        super::landing_yes::agreed_in_setup(question);
     }
     let approved = codex.settle(digest.as_deref())?;
     if earlier.is_some() {
@@ -1193,7 +1204,7 @@ fn push_hook(
         removed
     };
     for change in &changes {
-        let path = brand::literal(change.path.display());
+        let path = crate::text::literal(change.path.display());
         let line = match (install, apply) {
             (true, true) => format!("Added {path}."),
             (true, false) => format!(

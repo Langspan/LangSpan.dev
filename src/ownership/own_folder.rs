@@ -18,6 +18,7 @@ pub(crate) const OFF: &str = "off";
 pub(crate) const STARTING: &str = "starting";
 pub(crate) const NOT_ON: &str = "not-on";
 const NOT_ON_TOLD: &str = "not-on-told";
+pub(crate) const YES: &str = "agreed";
 const AGREED: &str = "landing-agreed";
 const NEWS_TOLD: &str = "landing-news-told";
 const STARTS_IN: Duration = Duration::from_secs(60);
@@ -297,7 +298,6 @@ fn bell(state_dir: &Path) -> PathBuf {
     state_dir.join("land.sock")
 }
 
-/// Says that a piece waits. The daemon looks by itself too, only later.
 pub(crate) fn call(state_dir: &Path, own: &Path) -> std::io::Result<()> {
     fs::write(own.join(CALLED), "")?;
     if let Ok(rings) = UnixDatagram::unbound() {
@@ -368,8 +368,7 @@ pub(crate) fn agrees_no_more(state_dir: &Path, apply: bool) -> Result<Option<Pat
     Ok(Some(agreed))
 }
 
-/// Wakes the line of this repository, or starts it where the person agreed to landing and never
-/// switched it off here. The answer is news for the person.
+/// Wakes the line here, or starts it if the person agreed. The answer is news for them.
 pub(crate) fn wake(state_dir: &Path, root: &Path, starts: bool) -> Option<&'static str> {
     let own = place_of(state_dir, root)?;
     if own.join(ON).exists() {

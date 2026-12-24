@@ -1,6 +1,6 @@
-use super::line::{LINE, Place, commit_at, named, run, saved, soon};
+use super::gate_log;
+use super::line::{LINE, LINE_TIP, Place, commit_at, named, run, saved, soon};
 use super::own_folder::Folder;
-use super::{found_check, gate_log};
 use crate::{
     Error,
     fs::local,
@@ -31,22 +31,25 @@ pub fn land_commits(
     let folder = Folder::of_named_commits(Place::at(state_dir, cwd)?)?;
     let place = &folder.place;
     let main = place.fetch()?;
-    let waiting = place.tip().ok().filter(|_| !place.is_off());
-    let has_check = [&main]
-        .into_iter()
-        .chain(commits)
-        .chain(&waiting)
-        .any(|at| found_check::has(&place.root, at, CONFIG_PATH));
-    if !has_check {
-        let target = (&*place.remote, &*place.onto);
-        return Err(found_check::is_missing(&place.root, &main, target).into());
+    let brings = |commit: &&String| {
+        let ask = ["diff-tree", "--root", "--no-commit-id", "--name-only", "-r"];
+        let changed = run(
+            &place.root,
+            &[&ask, [&***commit, "--", CONFIG_PATH].as_slice()].concat(),
+        );
+        changed.is_ok_and(|changed| !changed.is_empty())
+    };
+    let brought = commits.iter().rev().find(brings).map(|one| &**one);
+    let waiting: Vec<_> = brought.into_iter().chain([LINE_TIP]).collect();
+    if let Err(missing) = place.agreed(&main, &waiting)? {
+        return Err(missing.says().into());
     }
     if place.is_off() {
         let (_lander, main) = place.lander_after_the_one_before(main, say)?;
         place.puts_the_line_back()?;
         let waits = place.sets_the_line_aside()?;
         let landed = folder.put_on_the_line(commits, say).and_then(|given| {
-            place.rounds(main, &mut false, &|| false, say)?;
+            place.lands(main, &|| false, say)?;
             folder.report(&given, say)
         });
         place.puts_the_line_back()?;
@@ -60,7 +63,7 @@ pub fn land_commits(
     place.waiting(&main, &[], say)?;
     let given = folder.put_on_the_line(commits, say)?;
     let (_lander, main) = place.lander_after_the_one_before(main, say)?;
-    place.rounds(main, &mut false, &|| place.is_off(), say)?;
+    place.lands(main, &|| place.is_off(), say)?;
     if place.is_off() {
         return Err(
             "the line was switched off meanwhile: run this again to land these commits alone"
@@ -150,6 +153,16 @@ impl Folder {
 }
 
 impl Place {
+    fn lands(
+        &self,
+        main: Option<String>,
+        is_off: &dyn Fn() -> bool,
+        say: &mut dyn FnMut(String),
+    ) -> Result<(), Error> {
+        let waits = self.rounds(main, &mut false, is_off, say)?;
+        waits.map_or(Ok(()), |why| Err(why.into()))
+    }
+
     /// The state of main is still known only if nobody else was landing.
     fn lander_after_the_one_before(
         &self,

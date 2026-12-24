@@ -440,15 +440,23 @@ pub(crate) fn host_parent(source: &str) -> Option<ProcessIdentity> {
 }
 
 /// What an agent's host sets for every command it runs.
-pub(crate) const MARKERS: [&str; 4] = ["CLAUDECODE", "CODEX_THREAD_ID", "GROK_AGENT", "AI_AGENT"];
+const HOSTS: [(&str, &[&str]); 4] = [
+    ("claude-code", &["CLAUDECODE", "AI_AGENT"]),
+    ("codex", &["CODEX_THREAD_ID"]),
+    ("antigravity", &[]),
+    ("grok", &["GROK_AGENT"]),
+];
+
+pub(crate) fn markers() -> impl Iterator<Item = &'static str> {
+    HOSTS.iter().flat_map(|(_, marks)| marks.iter().copied())
+}
 
 pub(crate) fn marker() -> bool {
-    MARKERS.iter().any(|name| std::env::var_os(name).is_some())
+    markers().any(|name| std::env::var_os(name).is_some())
 }
 
 pub(crate) fn is_agent(name: &str) -> bool {
-    let mut hosts = ["claude-code", "codex", "antigravity", "grok"].iter();
-    hosts.any(|host| is_host(host, name))
+    HOSTS.iter().any(|(host, _)| is_host(host, name))
 }
 
 /// Whether an agent's host is among this process's ancestors, if known.
@@ -472,6 +480,27 @@ pub(crate) fn marked() -> bool {
 /// this, or nobody can tell who did.
 pub(crate) fn may_be_an_agents() -> bool {
     marker() || started_by_agent() != Some(false)
+}
+
+pub(crate) fn host_asks_the_person() -> bool {
+    if let Ok(chain) = crate::text::test_setting::var("LANGSPAN_TEST_PARENTS") {
+        return is_the_persons_host(chain.split(','));
+    }
+    let above = ancestors(64, LISTING_TIMEOUT);
+    above.is_some_and(|above| is_the_persons_host(above.iter().map(|(_, name)| name.as_str())))
+}
+
+fn is_the_persons_host<'a>(above: impl Iterator<Item = &'a str>) -> bool {
+    let mut above = above.map(|name| HOSTS.iter().find(|(host, _)| is_host(host, name)));
+    let Some(Some((host, _))) = above.next() else {
+        return false;
+    };
+    let is_same = |one: &Option<&(&str, &[&str])>| one.is_some_and(|(one, _)| one == host);
+    let is_marked = |marks: &[&str]| marks.iter().any(|name| std::env::var_os(name).is_some());
+    above.skip_while(is_same).all(|one| one.is_none())
+        && !HOSTS
+            .iter()
+            .any(|(one, marks)| one != host && is_marked(marks))
 }
 
 fn parent_named(depth: usize, wanted: impl Fn(&str) -> bool) -> Option<ProcessIdentity> {

@@ -94,36 +94,12 @@ impl Refusal {
     }
 }
 
-/// Whether a push to `remote` goes to the one place it is fetched from, so that an accepted
-/// push says what is there.
-pub(crate) fn is_one_place(root: &Path, remote: &str, deadline: Instant) -> bool {
-    let ask = [
-        "config",
-        "-z",
-        "--name-only",
-        "--get-regexp",
-        r"^(remote|url)\..*url$|pushinsteadof$",
-    ];
-    let found = git::output(root, &ask, deadline, 64 * 1024).unwrap_or_default();
-    let found = String::from_utf8_lossy(&found);
-    let of = |name: &str| {
-        found
-            .split_terminator('\0')
-            .filter(|one| *one == name)
-            .count()
-    };
-    of(&format!("remote.{remote}.url")) == 1
-        && of(&format!("remote.{remote}.pushurl")) == 0
-        && !found.contains(".pushinsteadof")
-}
-
 /// Push `commit` to the remote's `onto` branch. Never forced: if the branch
 /// moved since `remote_tip`, the remote refuses. The owner's pre-push hooks
 /// run, as for any push of their code; `no_hook_file` says that the file is LangSpan's own.
 pub(crate) fn push_candidate(
     root: &Path,
-    remote: &str,
-    onto: &str,
+    (remote, address, onto): (&str, &str, &str),
     commit: &str,
     no_hook_file: bool,
     deadline: Instant,
@@ -135,7 +111,7 @@ pub(crate) fn push_candidate(
     } else {
         &[]
     };
-    let push = ["push", "--porcelain", "--quiet", revision(remote)?, &target];
+    let push = ["push", "--porcelain", "--quiet", address, &target];
     let (status, out, said) = git::network_output_in_c(
         root,
         &[&["-c", crate::git::PUSH_CHECKED], no_file, &push].concat(),

@@ -23,7 +23,7 @@
           "name": "Setup",
           "status": "released",
           "summary": "Go from nothing to coordinated sessions: one plan of the hosts and files, asked once and applied, then `doctor`.",
-          "where": ["`langspan setup`", "`langspan setup repository`", "bare `langspan` (shows the plan before setup)"],
+          "where": ["`langspan setup`", "bare `langspan` (shows the plan before setup)"],
           "commands": ["setup"],
           "modules": ["src/cli/setup.rs", "src/cli/setup", "src/install.rs"],
           "docs": ["docs/usage/set-up-in-one-command.md"],

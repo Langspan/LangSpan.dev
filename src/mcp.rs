@@ -22,6 +22,7 @@ mod args;
 mod commits;
 mod coordination;
 mod frame;
+mod landing;
 mod messages;
 mod observe;
 mod tool_list;
@@ -44,6 +45,7 @@ struct McpAdapter {
     /// by the watcher task; `false` until it has looked.
     hooked: Arc<AtomicBool>,
     quiet_ms: u64,
+    asked: Arc<landing::Asked>,
 }
 
 impl McpAdapter {
@@ -249,6 +251,7 @@ impl McpAdapter {
     fn tool_router() -> ToolRouter<Self> {
         Self::coordination_router()
             + Self::commits_router()
+            + Self::landing_router()
             + Self::messages_router()
             + Self::observe_router()
     }
@@ -316,6 +319,7 @@ pub async fn serve(
         cwd,
         hooked: Arc::new(AtomicBool::new(false)),
         quiet_ms: quiet_ms(),
+        asked: Arc::default(),
     };
     let service = adapter.serve(transport).await?;
     service.waiting().await?;
