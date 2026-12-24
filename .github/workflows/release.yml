@@ -313,13 +313,12 @@ jobs:
           subject-path: dist/langspan-${{ env.TAG }}-${{ matrix.target }}.tar.gz
           sbom-path: dist/langspan-${{ env.TAG }}-${{ matrix.target }}.cdx.json
 
-  # @latest publishes only when the release commit's first parent passed
-  # Rust checks (Linux), Windows and macOS post-merge on main, the rule @next
-  # uses (scripts/green-sha.sh). A release commit only bumps versions, the
-  # changelog and fixtures, so its parent's proof covers the code. With no
-  # macOS post-merge run of the parent yet, this dispatches one and waits for
-  # it. Anything short of green fails, so publish is skipped and the draft
-  # Release stays a draft.
+  # @latest publishes only when the commit its tag names passed Rust checks
+  # (Linux), Windows and macOS post-merge on main, the rule @next uses
+  # (scripts/green-sha.sh). The release pull request ran the fast lane only,
+  # so nothing else proves that commit. This waits for its runs, dispatches
+  # macOS post-merge when it has none, and fails at the limit, so publish is
+  # skipped and the draft Release stays a draft.
   platforms-green:
     name: Linux, Windows and macOS passed the release candidate
     needs: release-please
@@ -330,39 +329,42 @@ jobs:
       actions: write # read the check runs, rerun a cancelled one and dispatch macos-postmerge.yml
       contents: read
     env:
-      PROVED: ${{ needs.release-please.outputs.proved }}
+      TAG: ${{ needs.release-please.outputs.tag }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
       - name: Require the release candidate green on every platform
         run: |
           set -euo pipefail
-          parent=${PROVED:-$(git rev-parse --verify HEAD^1)}
+          sha=$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)
           for poll in $(seq 0 60); do
             [ "$poll" -eq 0 ] || sleep 60
-            green=$(bash scripts/green-sha.sh "$parent")
+            green=$(bash scripts/green-sha.sh "$sha")
             [ "$green" != true ] || break
             for workflow in check.yml windows.yml; do
-              cancelled=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?event=push&branch=main&head_sha=$parent&per_page=1" \
+              cancelled=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?event=push&branch=main&head_sha=$sha&per_page=1" \
                 --jq '.workflow_runs[0] | select(.status == "completed" and .conclusion == "cancelled") | .id')
               if [ -n "$cancelled" ]; then
-                gh run rerun "$cancelled" || echo "could not rerun the cancelled $workflow run $cancelled of $parent" >&2
+                gh run rerun "$cancelled" || echo "could not rerun the cancelled $workflow run $cancelled of $sha" >&2
               fi
+              # Ten minutes: rerun-failed.yml may rerun a failed run by itself.
+              failed=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?event=push&branch=main&head_sha=$sha&per_page=1" \
+                --jq '.workflow_runs[0] | select(.conclusion == "failure" and now - (.updated_at | fromdateiso8601) > 600) | .html_url')
+              [ -z "$failed" ] || { echo "$workflow failed on $sha: $failed; rerun it, then this job; the draft Release stays a draft" >&2; exit 1; }
             done
-            tested=$(gh api "repos/$GH_REPO/actions/artifacts?name=macos-postmerge-$parent&per_page=1" --jq '.total_count')
+            tested=$(gh api "repos/$GH_REPO/actions/artifacts?name=macos-postmerge-$sha&per_page=1" --jq '.total_count')
             live=$(gh api "repos/$GH_REPO/actions/workflows/macos-postmerge.yml/runs?event=workflow_dispatch&branch=main&per_page=100" \
-              --jq "[.workflow_runs[] | select(.display_title == \"macOS post-merge $parent\" and .conclusion != \"cancelled\")] | length")
+              --jq "[.workflow_runs[] | select(.display_title == \"macOS post-merge $sha\" and .conclusion != \"cancelled\")] | length")
             if [ "$tested" -eq 0 ] && [ "$live" -eq 0 ]; then
-              gh workflow run macos-postmerge.yml --ref main -f sha="$parent" || echo "could not dispatch macos-postmerge.yml for $parent" >&2
+              gh workflow run macos-postmerge.yml --ref main -f sha="$sha" || echo "could not dispatch macos-postmerge.yml for $sha" >&2
             fi
           done
           [ "$green" = true ] ||
-            { echo "the release candidate $parent is not green on Linux, Windows and macOS post-merge; the draft Release stays a draft" >&2; exit 1; }
-          echo "The release candidate $parent passed Linux, Windows and macOS post-merge." >> "$GITHUB_STEP_SUMMARY"
+            { echo "the release candidate $sha is not green on Linux, Windows and macOS post-merge; the draft Release stays a draft" >&2; exit 1; }
+          echo "The release candidate $sha passed Linux, Windows and macOS post-merge." >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     name: Checksums, provenance and publish

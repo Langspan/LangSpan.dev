@@ -1,5 +1,3 @@
-//! A tool call an adapter cannot read is not checked: the agent is told once
-//! per session and tool, and `doctor` counts it.
 use super::{Config, Reply, admit::add_alert, held_once};
 use std::{collections::BTreeSet, fs, io, path::Path};
 

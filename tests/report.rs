@@ -539,7 +539,6 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
                         regions: Vec::new(),
                         overwrites: Vec::new(),
                         whole_file: Vec::new(),
-                        keys: Vec::new(),
                         ttl_ms: 60_000,
                         called: Vec::new(),
                         exclusive_files: false,

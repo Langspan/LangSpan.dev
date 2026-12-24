@@ -1293,9 +1293,6 @@ fn a_captured_read_file_then_an_outside_change_makes_the_edit_stale() {
     assert!(reason.contains("calc.py"), "{reason}");
 }
 
-/// A real Antigravity 1.5.25 session: two subagents read `cart.py`, the first
-/// changes it, and the second is stopped once, reads it again and keeps both
-/// changes.
 #[test]
 fn captured_subagents_editing_one_function_keep_both_changes_below_their_parent() {
     let f = Fixture::new();
@@ -1345,7 +1342,6 @@ fn captured_subagents_editing_one_function_keep_both_changes_below_their_parent(
     assert!(parents.iter().all(|parent| parent.starts_with(root)));
 }
 
-/// A session with a parent takes no handoff left for the person's next one.
 #[test]
 fn a_captured_subagent_is_below_its_parent_from_its_first_event() {
     let f = Fixture::new();

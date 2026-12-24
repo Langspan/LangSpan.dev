@@ -134,9 +134,6 @@ pub(crate) fn lifecycle_event(
     Some(reply)
 }
 
-/// Registers a subagent below the session that starts it and tells it its own
-/// session ID. No later event of a Grok Build subagent names its parent, and a
-/// Codex subagent is otherwise told its parent's ID alone.
 fn subagent_started(
     event: &LifecycleEvent,
     source: &str,

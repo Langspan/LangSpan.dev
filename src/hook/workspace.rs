@@ -2,8 +2,8 @@ use super::*;
 pub use crate::install::install_at;
 
 use crate::hook_workspace::{resolve_user_workspace, resolve_workspace};
+use crate::ids::derived_from;
 
-/// Returns the base host session if `host_session` is derived (`<base>.w<8 hex>`).
 /// Resolves the session identity for a user-level install in `config`'s workspace.
 /// The host session keeps its plain LangSpan session where it began; in another workspace
 /// it derives `<host>.w<8 hex>` with the plain session as its parent (roadmap A14).

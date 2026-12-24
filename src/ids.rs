@@ -41,7 +41,6 @@ pub(crate) fn workspace_session(host: &str, workspace: &str) -> Option<String> {
         .filter(|id| valid_host_id(id))
 }
 
-/// The session that one made by `workspace_session` belongs to.
 pub(crate) fn derived_from(host_session: &str) -> Option<&str> {
     let (base, tail) = host_session.rsplit_once(".w")?;
     (tail.len() == 8 && tail.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))

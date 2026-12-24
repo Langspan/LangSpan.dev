@@ -784,7 +784,6 @@ fn adopting_an_adopter_leaves_a_resumed_earlier_sessions_new_lines_with_it() {
     );
 }
 
-/// The files of a commit, and `git status` after it.
 fn taken(f: &Fixture, session: &str, call: &str, args: &str) -> (Value, String) {
     let done = f.langspan(
         session,
@@ -796,8 +795,6 @@ fn taken(f: &Fixture, session: &str, call: &str, args: &str) -> (Value, String) 
     (report["paths"].clone(), f.status())
 }
 
-/// A parent is somebody else while its subagent works. Naming the file is the
-/// way past a subagent that hangs: this one never ends.
 #[test]
 fn a_parents_commit_leaves_out_the_files_a_running_subagent_changed_unless_named() {
     let f = Fixture::new();

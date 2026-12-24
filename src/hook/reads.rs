@@ -93,10 +93,10 @@ fn record_search(
 const READ_RANGE_FIELDS: [&str; 3] = ["offset", "limit", "pages"];
 
 /// The most an outline's text takes (roadmap A11).
-pub const OUTLINE_LIMIT: usize = 2400;
+pub(crate) const OUTLINE_LIMIT: usize = 2400;
 
 /// The last line of an outline.
-pub const OUTLINE_ENDING: &str =
+pub(crate) const OUTLINE_ENDING: &str =
     "Read lines A to B of a definition, or read the file again to get it whole.";
 
 /// Before a read of `key` (relative to the resolved `config.root`), with
@@ -193,7 +193,7 @@ pub fn outline_read(
 }
 
 /// Lines as an editor counts them: a last line without a newline counts.
-pub fn line_count(bytes: &[u8]) -> u64 {
+pub(crate) fn line_count(bytes: &[u8]) -> u64 {
     let newlines = bytes.iter().filter(|byte| **byte == b'\n').count() as u64;
     newlines + u64::from(bytes.last().is_some_and(|byte| *byte != b'\n'))
 }
@@ -218,7 +218,7 @@ pub(crate) fn grouped(n: u64) -> String {
 /// not listed, whether the daemon or this cap left them out, are counted
 /// on one line. Names come from the repository and are cleaned and capped;
 /// nothing else of the file is in it.
-pub fn outline_text(
+pub(crate) fn outline_text(
     path: &str,
     lines: u64,
     entries: &[langspan_core::OutlineEntry],

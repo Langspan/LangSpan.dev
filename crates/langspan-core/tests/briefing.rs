@@ -890,8 +890,6 @@ fn a_parent_sees_its_subagents_files_but_not_their_task_lines() {
     assert_eq!(child.intent, None, "its task is the parent's own request");
 }
 
-/// Grok Build names a subagent's parent only as the subagent starts; every
-/// later event of it registers the session without one.
 #[test]
 fn a_session_registered_again_without_a_parent_keeps_the_one_it_has() {
     let mut state = ready();
@@ -2214,7 +2212,6 @@ fn admit(state: &mut State, id: &str, session: &str, path: &str, now: u64) -> Ou
             regions: Vec::new(),
             overwrites: Vec::new(),
             whole_file: Vec::new(),
-            keys: Vec::new(),
             ttl_ms: 30_000,
             called: Vec::new(),
             exclusive_files: false,

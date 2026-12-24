@@ -35,7 +35,6 @@ pub enum Edit {
     /// Claude Code `Write`: the file's whole new content. Never placed in a
     /// region; its changed lines are found by comparison.
     Write(String),
-    /// A `Write` whose content the host cut: the whole file, text unknown.
     CutWrite,
 }
 
