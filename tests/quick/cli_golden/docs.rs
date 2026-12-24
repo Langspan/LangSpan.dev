@@ -52,7 +52,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code",
     "docs/usage/connect-a-native-agent.md#one-project",
     "docs/usage/coordination-policies.md",
-    "docs/usage/desktop-notices.md",
     "docs/usage/look-up-symbols-and-affected-files.md",
     "docs/usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks",
     "docs/usage/mcp.md",
@@ -79,27 +78,9 @@ const STUBS: &[(&str, &[&str])] = &[
             "Current availability",
         ],
     ),
-    ("docs/usage/desktop-notices.md", &["Desktop notices"]),
     ("docs/usage/install-a-release.md", &["Install a release"]),
 ];
-const NOT_YET_CLEAN: &[(&str, &str)] = &[
-    ("docs/concepts/land-and-promote.md", "banned"),
-    ("docs/concepts/message-delivery.md", "banned"),
-    ("docs/hosts/antigravity.md", "banned"),
-    ("docs/hosts/claude-code.md", "banned"),
-    ("docs/usage/automatic-peer-briefings.md", "banned"),
-    ("docs/usage/checks-and-landing.md", "banned"),
-    ("docs/usage/connect-a-native-agent.md", "banned"),
-    ("docs/usage/look-up-symbols-and-affected-files.md", "banned"),
-    ("docs/usage/mcp.md", "banned"),
-    ("docs/usage/notes-and-messages.md", "banned"),
-    ("docs/usage/start-a-swarm.md", "banned"),
-    ("docs/usage/start-the-coordinator.md", "banned"),
-    (
-        "docs/usage/try-the-coordination-loop-with-the-cli.md",
-        "banned",
-    ),
-];
+const NOT_YET_CLEAN: &[(&str, &str)] = &[];
 
 const DENY: &[&str] = &[
     "setup",

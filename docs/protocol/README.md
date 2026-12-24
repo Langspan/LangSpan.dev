@@ -32,7 +32,7 @@ request and answer frames, scenario vectors. A coordinator conforms to
 protocol 1 when it grants all of them and answers the scenario
 vectors as they say. The reference coordinator does.
 
-The suite in `tests/protocol_conformance.rs` replays the vectors against the
+The test in `tests/protocol_conformance.rs` replays the vectors against the
 reference coordinator's decision core, so this document cannot drift from the
 code without a failing test. That test also fails when the reference
 coordinator gains one of these capabilities while this table still says
@@ -47,8 +47,7 @@ call and of a file version a session read or wrote, and the event log with
 its pages.
 
 The reference coordinator also answers many other commands: briefings,
-messages, notes, checks and landing, turns, the source index, remote
-awareness and reports. Those stay features of the reference implementation,
+messages, notes, checks and landing, turns and the source index. Those stay features of the reference implementation,
 outside protocol 1. A coordinator MAY implement them. A protocol 1 client
 MUST NOT depend on them.
 
@@ -141,8 +140,8 @@ outcome and each object only responses carry (capability
 **Errors.** An `error` outcome has a `code` and a `message`. The code is
 stable: a client MAY act on it. The message is for people: it says what
 failed and what to do, and a coordinator MAY word it differently from the
-reference. The vectors pin the reference's messages; a conformance run of
-another coordinator compares codes only.
+reference. The vectors pin the reference's messages; compare
+codes only when you replay them against another coordinator.
 
 ## Determinism
 
@@ -581,7 +580,7 @@ To add a vector, write its `request` steps with `"reply": null` and
 `"log": []`, run `LANGSPAN_UPDATE_GOLDEN=1 cargo nextest run --test
 protocol_conformance`, which fills both from the reference, then review
 `git diff docs/protocol` and list the file below. A committed vector has no
-`null` reply: the suite compares each with what the reference answers.
+`null` reply: the test compares each with what the reference answers.
 
 The vectors:
 
@@ -596,7 +595,7 @@ The vectors:
 - [`vectors/regions.json`](vectors/regions.json): two sessions on separate
   symbols of one file; an enclosing symbol and a whole-file edit conflict.
 
-The reference suite replays each vector through the wire decoder and the
+`tests/protocol_conformance.rs` replays each vector through the wire decoder and the
 decision core in process, as the store applies them, and checks every
 request, outcome and event against the schemas. `tests/coordinator/transport_conformance.rs`
 sends each vector's requests to a running reference coordinator over the
@@ -605,17 +604,9 @@ running coordinator reads its own clock, so that suite compares times by presenc
 Neither covers the `events` command against the vectors; the daemon's own
 tests (`tests/coordinator/daemon_contract.rs`) cover it through a real socket.
 
-## Conformance suite
-
-`langspan conformance`, which replayed the vectors against another coordinator
-behind an adapter, was removed on 24 December 2026: nobody but its own tests ran
-it. The vectors stay, and an implementer can replay them with the same rules:
-each one gives the log to start from, the time of each request, the answer and
-the entries the request appends.
-
 ## Schemas
 
-The schemas use JSON Schema draft 2020-12. The suite checks them with the
+The schemas use JSON Schema draft 2020-12. The test checks them with the
 subset that `tests/support/json_schema.rs` implements, which fails on any
 keyword outside it.
 

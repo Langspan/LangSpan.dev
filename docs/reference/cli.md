@@ -112,7 +112,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan workspace add ID ROOT` | Registers a workspace. A session's first hook does this for you. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan workspace list` | Every workspace, its root, sessions, notes and messages. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
 | `langspan workspace move ID NEW_ROOT` | Rebinds a workspace to a checkout you moved, keeping its history. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
-| `langspan workspace remove ID` | Takes a workspace out of status, briefings and the dashboard. Dry run unless `--apply`. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
+| `langspan workspace remove ID` | Takes a workspace out of status and briefings. Dry run unless `--apply`. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
 | `langspan session start ID WORKSPACE [--headless]` | Registers or reattaches a session. `--headless` marks it headless for headless swarms and handoffs. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan session attach-pid SESSION PID` | Observes a session's process (Linux, macOS). | [Retries and recovery](../usage/retries-and-recovery.md) |
 | `langspan session end ID --request-id KEY` | Ends an idle session and records who ended it. Recent activity, a live lease or a bound process without a verified exit prevents ending. | [Line ownership](../adr/0028-line-ownership.md) |
@@ -185,12 +185,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan collisions WORKSPACE` | Refused writes and held commits still to reconcile. | [Collisions](../usage/collisions.md) |
 | `langspan collision resolve WORKSPACE ID` | Mark an open collision resolved by hand. | [Collisions](../usage/collisions.md) |
 
-## Sharing
-
-| Command | What it does | Guide |
-| --- | --- | --- |
-
-## Records and protocol
+## Records
 
 | Command | What it does | Guide |
 | --- | --- | --- |

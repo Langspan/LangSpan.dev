@@ -4,8 +4,7 @@ Each record states a decision's context, the decision and its consequences.
 Take the next free number for a new record (`langspan reserve SESSION adr`,
 [ADR 0044](0044-reserved-numbers.md)) and add it here;
 `tests/adr_numbers.rs` checks that every record has a number of its own and
-is listed below. A file whose title starts `# Moved:` only points to a
-record's new number and isn't listed.
+is listed below.
 
 Keep earlier links and moved records when a decision changes. A dated
 amendment records what changed and when to revisit it. Update the index when
@@ -40,13 +39,13 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0010](0010-user-level-install.md): User-level install and MCP registration
 - [ADR 0011](0011-shell-writes.md): Shell writes
 - [ADR 0012](0012-region-admission.md): Region admission within one file
-- [ADR 0013](0013-dashboard.md): A loopback dashboard
+- [ADR 0013](0013-dashboard.md): A loopback dashboard (removed)
 - [ADR 0014](0014-observation-spool.md): Observations kept while the coordinator is unreachable
 - [ADR 0015](0015-version-tolerance.md): Mixed versions: what an older or newer build must still read
 - [ADR 0016](0016-hosted-service-features-out-of-scope.md): Hosted-service features are out of scope
 - [ADR 0017](0017-large-coordination-features-wait-for-measurement.md): Large coordination features wait for measurement
 - [ADR 0018](0018-other-hosts-after-launch.md): Other hosts and host guidance files come after launch
-- [ADR 0019](0019-person-facing-surfaces-and-usage-accounting.md): Person-facing surfaces and usage accounting wait
+- [ADR 0019](0019-person-facing-surfaces-and-usage-accounting.md): Person-facing surfaces and usage accounting wait (superseded in part)
 - [ADR 0020](0020-source-graph-depth-after-launch.md): Source-graph depth beyond four languages and one hop waits
 - [ADR 0021](0021-no-badge-in-pull-requests.md): No badge in pull requests
 - [ADR 0022](0022-a-conflicted-file-is-refused-once.md): A file in conflict is refused at most once
@@ -60,7 +59,7 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0030](0030-automatic-checks-after-write-batches.md): Automatic checks after a session's writes
 - [ADR 0031](0031-releases.md): Releases: versions, archives and what proves where they came from
 - [ADR 0032](0032-cursor-adapter.md): Cursor hook adapter (removed)
-- [ADR 0033](0033-gemini-cli-adapter.md): Gemini CLI as a third host
+- [ADR 0033](0033-gemini-cli-adapter.md): Gemini CLI as a third host (removed)
 - [ADR 0034](0034-langspan-skill.md): The LangSpan skill
 - [ADR 0035](0035-antigravity-adapter.md): Antigravity as a fifth host
 - [ADR 0036](0036-coordination-policies.md): A coordination policy for each kind of refusal
@@ -70,16 +69,16 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0040](0040-one-command-setup.md): One command to set up, a login service and an on-demand coordinator
 - [ADR 0041](0041-cross-machine-messages.md): Messages to sessions on other machines (removed)
 - [ADR 0042](0042-semantic-layer.md): The semantic layer: deterministic awareness of how changes relate
-- [ADR 0043](0043-coordination-protocol.md): The LangSpan coordination protocol, version 1
+- [ADR 0043](0043-coordination-protocol.md): The LangSpan coordination protocol, version 1 (conformance suite and WCP removed)
 - [ADR 0044](0044-reserved-numbers.md): Reserved numbers
-- [ADR 0045](0045-dashboard-value-view.md): The dashboard's Value view and its data sources
+- [ADR 0045](0045-dashboard-value-view.md): The dashboard's Value view and its data sources (removed)
 - [ADR 0046](0046-shared-checkout-by-default.md): The shared checkout is the default mode (delivery clauses superseded by ADR 0065)
 - [ADR 0047](0047-coordinating-planned-work.md): Coordinating planned work, not only edits in progress
 - [ADR 0048](0048-push-a-message-into-an-open-session.md): Push a message into an open session
-- [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md): Start an agent for a message nobody has taken
+- [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md): Start an agent for a message nobody has taken (withdrawn)
 - [ADR 0053](0053-hermes-agent-adapter.md): The Hermes agent as a hooked host (removed)
 - [ADR 0054](0054-landing-gate-declared-in-the-repository.md): The landing gate is declared in the repository (delivery clauses superseded by ADR 0065; promotion removed)
-- [ADR 0055](0055-windows.md): Native Windows: a named-pipe transport and Win32 calls in one crate
+- [ADR 0055](0055-windows.md): Native Windows: a named-pipe transport and Win32 calls in one crate (removed)
 - [ADR 0057](0057-open-core-and-an-optional-team-layer.md): The open core, and room for an optional team layer
 - [ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md): A release pull request carries its own fixtures (withdrawn)
 - [ADR 0059](0059-dispatch-agents-from-an-issue-queue.md): Dispatch agents from an issue queue (removed; superseded by ADR 0063)

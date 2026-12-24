@@ -17,16 +17,15 @@ changes were kept. Linked worktrees and mixed-host runs aren't observed yet.
 
 ## Install
 
-Other Google tools also use `~/.gemini`, so setup connects Antigravity only
-when you name it.
-
-1. Run setup with Antigravity among the hosts:
+1. Run setup, which connects every host it finds and starts the coordinator:
 
    ```sh
-   langspan setup --hosts claude-code,codex,antigravity
+   langspan setup
    ```
 
-   List only the hosts you use.
+   It finds Antigravity by its App, CLI or IDE, not by `~/.gemini`, which other
+   Google tools also use. If the plan doesn't name it, add
+   `--hosts antigravity` and any other host you use.
 2. Read the plan it prints and confirm it.
 
 Setup writes these files:
@@ -40,11 +39,15 @@ Setup writes these files:
 
 Antigravity's App, CLI and IDE all read these files.
 
-On 7 December 2026, `/hooks` in agy 1.5.25 showed that a user-level group hides a workspace group with the same name. With both installs, look for `langspan` (global) and `langspan-project` (workspace). [Native observations](https://github.com/Langspan/LangSpan.dev/issues/1339)
+With a user install and a project install, `/hooks` lists the groups
+`langspan` (global) and `langspan-project` (workspace).
 
-An `agy` swarm member joins at its first `SessionStart`, or at the first model call of a prompt (`PreInvocation`) when no `SessionStart` came first. Both hooks deliver the brief, so no other hook joins. Only the first call joins: a later prompt, a repeated delivery or another conversation in the same pane binds nothing. The lead's brief names the member by the ID it was reserved under. A message to that ID reaches the session that joined in the slot, and the lead's next briefing says which session that is. Before the member joins, such a message is refused with that reason. agy reads a message at its next prompt or tool call. On 7 December 2026, agy 1.5.25 ran its `-i` startup prompt with no hook when the folder was trusted in the same launch, then sent `PreInvocation` without `SessionStart` at the next prompt. [Native observations](https://github.com/Langspan/LangSpan.dev/issues/1347)
-
-With a v0.53.0 user hook on the swarm's coordinator, the trunk launcher refuses to start an Antigravity member because both hooks would record its events. With a verified older user hook on a separate coordinator, the launcher proceeds and warns that the member's events also reach that coordinator. The launcher checks every enabled user group. It checks any command that contains `langspan`, ignoring case. If a hook runs LangSpan without `langspan` anywhere in its command text, the launcher cannot detect it. If it cannot verify the command, it names the file, group and event so you can reinstall the user hooks or remove the entry. To upgrade, use a build that supports `langspan-project` for both commands. Run `langspan install --hosts antigravity --state-dir 'USER_STATE' --apply`, then `langspan hooks install antigravity --workspace 'ID' --root 'DIR' --state-dir 'SWARM_STATE' --apply`. Use each install's own state directory. On a single install both commands use the same directory.
+An `agy` swarm member joins at its first `SessionStart`, or at the first model
+call of a prompt when no `SessionStart` came first. A message to the ID it was
+reserved under reaches the session that joined; before the member joins, such
+a message is refused with that reason. If another user-level hook group runs
+LangSpan for a different coordinator, `langspan swarm start` warns, or refuses
+and names the file, the group and the event to put right.
 
 ## What the agent sees
 
@@ -75,8 +78,7 @@ Run:
 langspan doctor
 ```
 
-Look for three `ok` lines for Antigravity. From a run of a trunk build of
-0.16.2, with the home directory shown as `~`:
+Look for three `ok` lines for Antigravity. With the home directory shown as `~`:
 
 ```text
 ok antigravity: the LangSpan skill is installed and up to date in ~/.gemini/config/rules/langspan.md.

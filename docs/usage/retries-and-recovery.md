@@ -8,7 +8,7 @@ daemon answers, what an upgrade changes, and what a restart invalidates.
 
 ## Retry a request safely
 
-Local coordination mutations require
+Coordination mutations require
 `--request-id`.
 
 ```mermaid
@@ -160,8 +160,8 @@ recovery step.
 
 ## When a session counts as current
 
-A session counts as current for peers' briefings, the status line and the
-dashboard while all of these hold:
+A session counts as current for peers' briefings, the status line and
+`status` while all of these hold:
 
 - it is in this generation;
 - it is not ended and not known to have exited;
