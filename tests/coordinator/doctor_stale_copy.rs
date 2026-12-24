@@ -17,7 +17,7 @@ struct Harness {
     home: PathBuf,
     state: PathBuf,
     repo: PathBuf,
-    _daemon: support::Owned,
+    daemon: Option<support::Owned>,
 }
 
 impl Harness {
@@ -53,7 +53,7 @@ impl Harness {
             home,
             state,
             repo,
-            _daemon: daemon,
+            daemon: Some(daemon),
         };
         let added = harness.cli(&[
             "workspace",
@@ -150,6 +150,30 @@ impl Harness {
         let out = self.cli(&["doctor", "--all", "--json"]);
         serde_json::from_slice(&out.stdout).expect("doctor json")
     }
+
+    /// What `doctor --root ROOT` says of working copies that lack lines.
+    fn stale(&self, root: &std::path::Path) -> Vec<String> {
+        let out = self.cli(&["doctor", "--root", root.to_str().unwrap(), "--json"]);
+        let report: Value = serde_json::from_slice(&out.stdout).expect("doctor json");
+        let findings = report["findings"].as_array().unwrap().iter();
+        findings
+            .filter_map(|finding| finding["detail"].as_str())
+            .filter(|detail| detail.contains("lacks"))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Commit a line more in each file, then leave each without it.
+    fn head_gains_a_line_the_copies_lack(&self, paths: &[&str]) {
+        for path in paths {
+            fs::write(self.repo.join(path), "fn old() {}\nfn gained() {}\n").unwrap();
+        }
+        support::git(&self.repo, &["add", "."]);
+        support::git(&self.repo, &["commit", "-m", "gain a line"]);
+        for path in paths {
+            fs::write(self.repo.join(path), "fn old() {}\nfn left() {}\n").unwrap();
+        }
+    }
 }
 
 impl Drop for Harness {
@@ -193,14 +217,15 @@ fn doctor_flags_an_ended_sessions_stale_copy_and_its_command_saves_the_leftover_
     assert!(detail.contains("a.rs"), "{detail}");
     assert!(detail.contains("claude-code.s-ended"), "{detail}");
     assert!(detail.contains("ended"), "{detail}");
-    let command = detail.split('`').nth(1).expect("a command to run");
-    let ran = Command::new("sh").args(["-c", command]).output().unwrap();
-    assert!(ran.status.success(), "{command}: {ran:?}");
+    run_named(detail, 0);
     assert_eq!(fs::read_to_string(h.repo.join("a.rs")).unwrap(), head_a);
     let saved = support::git(&h.repo, &["show", "stash@{0}:a.rs"]);
     assert_eq!(saved, leftover, "the leftover edit is kept");
     let index = support::git(&h.repo, &["show", "stash@{0}^2:a.rs"]);
     assert_eq!(index, staged, "and so is what was staged");
+    run_named(detail, 1);
+    assert_eq!(fs::read_to_string(h.repo.join("a.rs")).unwrap(), leftover);
+    support::git(&h.repo, &["checkout", "HEAD", "--", "a.rs"]);
     let benign = fs::read_to_string(h.repo.join("b.rs")).unwrap();
     assert!(benign.contains("benign_addition"), "b.rs was not named");
 
@@ -266,5 +291,74 @@ fn doctor_respects_live_owner_and_flags_live_writer_when_sync_moves_head() {
     assert!(stale[0].contains("c.rs"), "{}", stale[0]);
     assert!(stale[0].contains("claude-code.s-live-c"), "{}", stale[0]);
     assert!(stale[0].contains("still live"), "{}", stale[0]);
-    assert!(stale[0].contains("Ask that session first"), "{}", stale[0]);
+    assert!(
+        stale[0].contains("Ask session claude-code.s-live-c first"),
+        "{}",
+        stale[0]
+    );
+}
+
+/// Run the Git command `detail` names at `index`, as a person would paste it.
+fn run_named(detail: &str, index: usize) {
+    let command = detail.split('`').nth(2 * index + 1).expect("a command");
+    let ran = Command::new("sh").args(["-c", command]).output().unwrap();
+    assert!(ran.status.success(), "{command}: {ran:?}");
+}
+
+#[test]
+fn the_named_command_takes_only_the_named_file() {
+    let h = Harness::new("names");
+    fs::create_dir(h.repo.join("sub")).unwrap();
+    let paths = ["a.rs", "[ab].rs", "sub/a.rs"];
+    for path in paths {
+        fs::write(h.repo.join(path), "fn old() {}\n").unwrap();
+    }
+    support::git(&h.repo, &["add", "."]);
+    support::git(&h.repo, &["commit", "-m", "three files"]);
+    h.head_gains_a_line_the_copies_lack(&paths);
+    let changed = || support::git(&h.repo, &["diff", "--name-only", "HEAD"]);
+
+    let of = |details: Vec<String>, path: &str| {
+        let named = format!("working copy of {path} lacks");
+        let found = details.into_iter().find(|detail| detail.contains(&named));
+        found.unwrap_or_else(|| panic!("{path} was not named"))
+    };
+    run_named(&of(h.stale(&h.repo), "[ab].rs"), 0);
+    assert_eq!(changed(), "a.rs\nsub/a.rs\n");
+    run_named(&of(h.stale(&h.repo.join("sub")), "a.rs"), 0);
+    assert_eq!(changed(), "sub/a.rs\n");
+}
+
+#[test]
+fn doctor_says_to_ask_every_live_session_with_work_in_the_file() {
+    let h = Harness::new("ask");
+    h.session_edit("s-live", "live-1", "a.rs", "fn old() {}\nfn live() {}\n");
+    h.session_edit("s-late", "late-1", "a.rs", "fn old() {}\nfn late() {}\n");
+    h.session_edit("s-holds", "holds-1", "c.rs", "fn keep_c() {}\n");
+    h.end_session("s-late");
+    h.head_gains_a_line_the_copies_lack(&["a.rs", "b.rs"]);
+    let holds = ["admit", "claude-code.s-holds", "b.rs", "--ttl-ms", "60000"];
+    let held = h.cli(&[&holds[..], &["--request-id", "hold-b"]].concat());
+    assert!(held.status.success(), "{held:?}");
+
+    let stale = h.stale(&h.repo);
+    let ask = |path: &str, session: &str| {
+        let said = format!("Ask session claude-code.{session} first, then run");
+        let named = format!("working copy of {path} lacks");
+        let told = (stale.iter()).any(|d| d.contains(&named) && d.contains(&said));
+        assert!(told, "{path}: {stale:?}");
+    };
+    ask("a.rs", "s-live");
+    ask("b.rs", "s-holds");
+}
+
+#[test]
+fn doctor_says_to_ask_first_while_it_cannot_tell_who_is_live() {
+    let mut h = Harness::new("unreachable");
+    h.head_gains_a_line_the_copies_lack(&["a.rs"]);
+    h.daemon = None;
+    let stale = h.stale(&h.repo);
+    assert_eq!(stale.len(), 1, "{stale:?}");
+    let said = "Ask any agent working here first, then run";
+    assert!(stale[0].contains(said), "{}", stale[0]);
 }

@@ -10,7 +10,7 @@ use crate::{
         liveness::{Live, live_in},
     },
 };
-use langspan_core::{State, Workspace};
+use langspan_core::{LeaseStatus, State, Workspace};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -52,7 +52,7 @@ impl LastWriter {
                 )
             }
             Self::Ended(id) => {
-                format!("last written by session {id} (ended), so no live session owns the edit")
+                format!("last written by session {id} (ended)")
             }
             Self::UnknownLiveness(id) => {
                 format!(
@@ -72,6 +72,8 @@ pub(super) struct StaleCopy {
     pub(super) missing_lines: usize,
     pub(super) newest_commit: String,
     pub(super) writer: LastWriter,
+    /// The live sessions with work in the file; `None` when nobody can tell.
+    pub(super) ask: Option<BTreeSet<String>>,
 }
 
 pub(super) fn workspace_findings(
@@ -110,20 +112,24 @@ fn format_findings(label: &str, root: &Path, items: &[StaleCopy]) -> Vec<(bool, 
     items
         .iter()
         .map(|item| {
-            let quoted_path = shell_arg(&item.path);
+            let path = shell_arg(&format!(":(top,literal){}", item.path));
+            let first = match &item.ask {
+                None => "Ask any agent working here first, then run".into(),
+                Some(live) if live.is_empty() => "Run".into(),
+                Some(live) => {
+                    let live: Vec<&str> = live.iter().map(String::as_str).collect();
+                    format!("Ask session {} first, then run", live.join(" and session "))
+                }
+            };
             (
                 false,
                 format!(
-                    "{label}: working copy of {} lacks {} line(s) HEAD gained (commit {}); {}. {} `git -C {quoted_root} stash push -- {quoted_path}`: it saves the leftover edit and restores HEAD.",
+                    "{label}: working copy of {} lacks {} line(s) HEAD gained (commit {}); {}. {first} `git -C {quoted_root} stash push -- {path}`: it saves the leftover edit and restores HEAD. `git -C {quoted_root} restore --source='stash@{{0}}' -- {path}` brings the edit back.",
                     item.path,
                     item.missing_lines,
                     item.newest_commit,
                     item.writer.description(),
-                    match item.writer {
-                        LastWriter::Live(_) | LastWriter::UnknownLiveness(_) => "Ask that session first, then run",
-                        _ => "Run",
-                    }
-               ),
+                ),
             )
         })
         .collect()
@@ -163,7 +169,8 @@ fn detect(state_dir: &Path, root: &Path, workspace: Option<(&State, &str)>) -> V
         let writers = entries.iter().map(|entry| entry.session_id.as_str());
         let adopters = state.adoptions().values().map(|a| a.session_id.as_str());
         let known = state.sessions().values().map(|s| s.session_id.as_str());
-        let asked = writers.chain(adopters).chain(known);
+        let holders = state.leases().values().map(|l| l.session_id.as_str());
+        let asked = writers.chain(adopters).chain(known).chain(holders);
         live_in(state_dir, id, asked, deadline).ok()
     });
     let adoptions = workspace.map(|(state, _)| state.adoptions());
@@ -197,11 +204,15 @@ fn detect(state_dir: &Path, root: &Path, workspace: Option<(&State, &str)>) -> V
             .map(|(_, info)| info.commit_short.clone())
             .unwrap_or_default();
         let writer = last_writer(&entries, path, workspace, live.as_ref());
+        let ask = workspace
+            .zip(live.as_ref())
+            .map(|(workspace, live)| live_with_work(&entries, path, workspace, live));
         found.push(StaleCopy {
             path: path.clone(),
             missing_lines: missing.len(),
             newest_commit,
             writer,
+            ask,
         });
     }
     found
@@ -413,6 +424,30 @@ fn owned_by_live(
             None => entry.at_ms >= commit_ms,
         }
     })
+}
+
+/// The live sessions that wrote `path`, adopted its lines or hold it.
+fn live_with_work(
+    entries: &[Entry],
+    path: &str,
+    (state, workspace_id): (&State, &str),
+    live: &Live,
+) -> BTreeSet<String> {
+    let wrote = (entries.iter())
+        .filter(|entry| entry.path == path)
+        .map(|entry| entry.session_id.as_str());
+    let adopted = |id| Some(state.adoptions().get(id)?.session_id.as_str());
+    let holds = (state.leases().values())
+        .filter(|lease| lease.workspace_id == workspace_id && lease.status == LeaseStatus::Active)
+        .filter(|lease| lease.paths.iter().any(|held| held == path))
+        .map(|lease| lease.session_id.as_str());
+    wrote
+        .flat_map(|id| [Some(id), adopted(id)])
+        .flatten()
+        .chain(holds)
+        .filter_map(|id| live.nearest(id))
+        .map(str::to_owned)
+        .collect()
 }
 
 fn last_writer(

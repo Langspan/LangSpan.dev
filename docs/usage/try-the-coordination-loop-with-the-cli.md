@@ -1,9 +1,9 @@
 # Try the coordination loop with the CLI
 
-**For:** developers who want to see admission, conflict, reservation and
+**For:** developers who want to see admission, conflict and
 briefing work without an agent.
 **Covers:** a standalone coordinator with two logical sessions, an overlapping
-request, a reserved number, and how to read `status` and `changes`.
+request, and how to read `status` and `changes`.
 **Before you start:** `langspan` [installed](../install.md). For a one-command version through
 the hook, run
 [`langspan demo`](set-up-in-one-command.md#see-a-refusal-without-an-agent).

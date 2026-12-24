@@ -43,7 +43,7 @@ agent waiting for you. `langspan swarm stop` closes panes.
 - For landing, restarts or adoption, Claude Code has `langspan-land`,
   `langspan-recover` and `langspan-shared-commit`. On any host, run
   `langspan --help` for the commands. Without hooks, call
-  `langspan_admit` before each write.
+  `langspan_admit` before each write, with the versions you read.
 
 ## What never to do
 

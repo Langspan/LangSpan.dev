@@ -164,7 +164,6 @@ time:
 | `invalid_name` | No | A definition or symbol name is invalid. |
 | `invalid_note` | No | A note is too long or names too many files. |
 | `invalid_notice` | No | An interface notice or change is malformed. |
-| `invalid_number` | No | The number a reservation counts after is too large to count past. |
 | `invalid_overwrites` | No | A write's overwritten files are invalid. |
 | `invalid_path` | No | A path is not a normalized relative path, is repeated, or is missing. |
 | `invalid_paths` | No | A request names too few or too many paths. |

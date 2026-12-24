@@ -77,7 +77,6 @@ error_codes! {
     InvalidName = "invalid_name",
     InvalidNote = "invalid_note",
     InvalidNotice = "invalid_notice",
-    InvalidNumber = "invalid_number",
     InvalidOverwrites = "invalid_overwrites",
     InvalidPath = "invalid_path",
     InvalidPaths = "invalid_paths",

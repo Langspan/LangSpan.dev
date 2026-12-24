@@ -42,4 +42,5 @@ issue or existing guide. Cite dated evidence or say why nothing merits keeping.
 
 Never run `git add -A`, `git commit -a`, `git stash`, `git reset`, `git checkout`
 or `git restore` there, and never unstage another session's work: its changes
-are not yours to move.
+are not yours to move. One exception: the exact `git stash push` command that
+`langspan doctor` names for a file, once no live session owns that file.

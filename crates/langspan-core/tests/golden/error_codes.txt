@@ -45,7 +45,6 @@ invalid_move
 invalid_name
 invalid_note
 invalid_notice
-invalid_number
 invalid_overwrites
 invalid_path
 invalid_paths

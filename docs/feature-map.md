@@ -31,7 +31,7 @@ A status says how far a feature has gone:
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 9 | 9 | 0 | 0 |
-| [Agent coordination](#agent-coordination) | 9 | 9 | 0 | 0 |
+| [Agent coordination](#agent-coordination) | 7 | 7 | 0 | 0 |
 | [Swarms](#swarms) | 3 | 2 | 0 | 1 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 7 | 7 | 0 | 0 |
@@ -110,10 +110,10 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 ### Doctor
 
-`doctor`: Say what is and isn't working, each line `ok` or `FIX` with the fix, and restore working copies that lost lines `HEAD` gained.
+`doctor`: Say what is and isn't working, each line `ok` or `FIX` with the fix, and name working copies that lost lines `HEAD` gained.
 
 - **Status:** released
-- **Where you meet it:** `langspan doctor`, `langspan doctor restore`, the last step of `langspan setup`
+- **Where you meet it:** `langspan doctor`, the last step of `langspan setup`
 - **Code:** `src/cli/doctor.rs`, `src/cli/doctor`
 - **Docs:** [docs/troubleshooting.md](troubleshooting.md)
 - **Tests:** `tests/quick/doctor_library.rs`, `tests/coordinator/doctor_stale_copy.rs`, `tests/hosts/mcp_doctor.rs`
@@ -153,7 +153,7 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Where you meet it:** the agent's context at session start and at each prompt, `langspan brief SESSION` (a peek that delivers nothing), `langspan intent set SESSION PATH...`
 - **Code:** `src/briefing.rs`, `src/briefing`, `crates/langspan-core/src/briefing.rs`, `src/hook/prompt.rs`
 - **Docs:** [docs/usage/automatic-peer-briefings.md](usage/automatic-peer-briefings.md)
-- **Tests:** `tests/awareness/briefing.rs`, `tests/awareness/briefing_delta.rs`, `tests/awareness/code_briefing.rs`, `tests/coordinator/typed_intents.rs`, `tests/swarm_launch/steps.rs`
+- **Tests:** `tests/awareness/briefing.rs`, `tests/awareness/briefing_delta.rs`, `tests/awareness/code_briefing.rs`, `tests/swarm_launch/steps.rs`
 - **Verify:** with two sessions in one workspace, langspan brief SESSION names the other session's files
 
 ### Held edits and refusals
@@ -189,17 +189,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Tests:** `tests/awareness/break_alerts.rs`, `tests/ownership/rename_holds.rs`
 - **Verify:** cargo nextest run --locked --test awareness -E 'test(/^break_alerts::/)'
 
-### Check before a write
-
-`check-before-write`: On a host without hooks, ask before a write who holds the file, which lines peers wrote recently and whether it changed since you read it.
-
-- **Status:** released
-- **Where you meet it:** `langspan check-write SESSION PATH...`, MCP `langspan_check_write`
-- **Code:** `crates/langspan-core/src/write_check.rs`
-- **Docs:** [docs/usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks](usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks)
-- **Tests:** `tests/quick/cli.rs`, `tests/hosts/mcp.rs`
-- **Verify:** langspan check-write SESSION PATH prints each path's holder and recent lines; records nothing
-
 ### Messages and handoffs
 
 `messages`: Send one line to a session, to everyone, or to the sessions on a file or name; each recipient is told once, and you can see who got it or withdraw it.
@@ -221,17 +210,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Docs:** [docs/usage/notes-and-messages.md#notes-about-a-definition](usage/notes-and-messages.md#notes-about-a-definition), [docs/usage/notes-and-messages.md#standing-decisions](usage/notes-and-messages.md#standing-decisions)
 - **Tests:** `tests/coordinator/recall.rs`, `tests/coordinator/decisions.rs`, `tests/coordinator/anchored_notes.rs`
 - **Verify:** langspan remember WORKSPACE "text" --request-id ID; then langspan recall WORKSPACE text finds it
-
-### Reserved numbers
-
-`reserved-numbers`: Take the next number of a counter, such as the next ADR, so two sessions never pick the same one.
-
-- **Status:** released
-- **Where you meet it:** `langspan reserve SESSION KEY [AFTER]`, the claim line in other sessions' briefings
-- **Code:** `crates/langspan-core/src/reservations.rs`
-- **Docs:** [docs/adr/0044-reserved-numbers.md](adr/0044-reserved-numbers.md)
-- **Tests:** `crates/langspan-core/tests/core/reservations.rs`, `tests/shipped/cli_transcript.rs`
-- **Verify:** langspan reserve SESSION adr --request-id ID prints a number above every one given out
 
 ### Code index lookups
 
