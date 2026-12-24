@@ -13,16 +13,21 @@
 //! day old are removed at a later mark.
 
 use super::{
-    BREAK_FILES, Identities, REASON_LIMIT, Reply, Session, failure_reply, file_content, held_once,
-    quoted, session_label, truncate, wire_id,
+    BREAK_FILES, Identities, REASON_LIMIT, Reply, Response, Session, failure_reply, file_content,
+    held_once, quoted, session_label, truncate, wire_id,
 };
 use langspan_core::{Command, HeldRename, Outcome, PeerCallers, RefusalKind};
 #[cfg(test)]
 use std::path::PathBuf;
-use std::{path::Path, time::Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const HELD_RENAME: &str = "LangSpan: rename held once.";
 const DIR: &str = "rename-held";
+/// The look at a worktree nobody works in comes first, while time is left.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 mod continuation;
 mod visibility;
@@ -105,15 +110,23 @@ impl Session<'_> {
         let Some(start_by) = start_by.filter(|_| !late()) else {
             return Some(Err(LATE.into()));
         };
-        let checked = self.call_by(
-            wire_id("rename-check", &[self.source, &ids.operation_id]),
-            Command::CheckCalls {
+        let mut asked = 0;
+        let checked = loop {
+            let id = [self.source, &ids.operation_id, &asked.to_string()];
+            let command = Command::CheckCalls {
                 session_id: ids.session_id.clone(),
                 calls: Vec::new(),
-                renamed: names,
-            },
-            start_by,
-        );
+                renamed: names.clone(),
+            };
+            let checked = self.call_by(wire_id("rename-check", &id), command, start_by);
+            let next = Instant::now() + LOOK_AGAIN;
+            let to_come = matches!(&checked, Ok(Response { outcome: Outcome::CallBreaks { coverage, ready: true, .. }, .. }) if coverage.scan_running);
+            if !to_come || next + LOOK_AGAIN >= start_by {
+                break checked;
+            }
+            crate::process::bounded::wait_for_deadline(next);
+            asked += 1;
+        };
         let (callers, unchecked) = match checked.map(|response| response.outcome) {
             Ok(Outcome::CallBreaks { ready: false, .. }) => {
                 return Some(Err(
