@@ -11,8 +11,6 @@
 {"name":"interface-dependents-unknown-notice","now_ms":2300,"command":{"op":"observe_interface_dependents","notice_workspace_id":"app","notice_id":"no-such-notice","workspace_id":"app-wt","paths":["tests/login.rs"]}}
 {"name":"interface-shown-bob","now_ms":2400,"command":{"op":"interface_shown","session_id":"codex.bob","notice_ids":["interface-changed"]}}
 {"name":"interface-shown-unknown-session","now_ms":2500,"command":{"op":"interface_shown","session_id":"codex.nobody","notice_ids":["interface-changed"]}}
-{"name":"between-steps-bob","now_ms":2600,"command":{"op":"between_steps","session_id":"codex.bob"}}
-{"name":"between-steps-unknown-session","now_ms":2700,"command":{"op":"between_steps","session_id":"codex.nobody"}}
 {"name":"acknowledge-bob","now_ms":2800,"command":{"op":"acknowledge_interface","session_id":"codex.bob","notice_ids":["interface-changed"]}}
 {"name":"acknowledge-unknown-session","now_ms":2900,"command":{"op":"acknowledge_interface","session_id":"codex.nobody","notice_ids":["interface-changed"]}}
 {"name":"graph-symbol","now_ms":3000,"command":{"op":"graph_symbol","workspace_id":"app","name":"refresh","limit":5}}

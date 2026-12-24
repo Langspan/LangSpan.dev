@@ -2900,10 +2900,13 @@ fn an_update_from_0_70_0_takes_over_its_claude_code_and_codex_settings() {
     for ((_, file), before) in files.iter().zip(&before) {
         let after = read(file);
         assert!(!after.contains(OLD), "{file}: {after}");
+        let watchers = before.matches("--mode between-steps").count();
+        assert_eq!(watchers, usize::from(*file == ".claude/settings.json"));
+        assert!(!after.contains("between-steps") && !after.contains("asyncRewake"));
         assert_eq!(
             after.matches(own.to_str().unwrap()).count(),
-            before.matches(OLD).count(),
-            "{file}: each entry is taken over, none doubled or lost"
+            before.matches(OLD).count() - watchers,
+            "{file}: each entry but the removed watcher's is taken over, none doubled or lost"
         );
     }
     run(&["uninstall"]);

@@ -40,8 +40,7 @@ its full path and so work wherever it is. A swarm needs setup's.
 ## Grok Build
 
 When Grok Build is present, install writes `~/.grok/hooks/langspan.json`.
-Grok runs every hook in the foreground, so this file omits the between-steps
-watcher. Grok sets `GROK_HOOK_EVENT` even for imported Claude Code hooks.
+Grok sets `GROK_HOOK_EVENT` even for imported Claude Code hooks.
 LangSpan's imported hooks drain stdin and exit. Only the native entries act, and
 their sessions appear as Claude Code. Doctor reports a missing native file.
 
@@ -62,9 +61,9 @@ Claude Code runs `langspan hook claude-code` at these events:
 | `SessionStart` | | Registers the session and adds the full briefing. |
 | `UserPromptSubmit` | | Adds what changed since the last briefing, messages, and where the names in the prompt are defined. |
 | `PreToolUse` | `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash` | Admits or refuses the edit; holds a commit that would take another session's work; routes a push to the default branch to landing. |
-| `PostToolUse` | the same, and `Read`, `Grep` | Records the version read or written and a shell command's changes; tells interface notices and messages between steps. |
+| `PostToolUse` | the same, and `Read`, `Grep` | Records the version read or written and a shell command's changes; tells interface notices and messages. |
 | `PostToolUseFailure` | `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash` | Ends the hold of a tool call that failed. |
-| `PostToolBatch` | | Runs the automatic check after a batch of writes, when it is on. |
+| `PostToolBatch` | | Tells what changed around the session, interface notices included; runs the automatic check after a batch of writes, when it is on. |
 | `Stop`, `StopFailure` | | Ends the holds the reply still has open. |
 | `SubagentStop` | | Ends the subagent's holds and its session. |
 | `SessionEnd` | | Ends the session and leaves its trail. |

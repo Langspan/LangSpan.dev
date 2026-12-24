@@ -407,7 +407,7 @@ cases! {
         LeaveTurnQueue,
     ],
     "graph" => [
-        ObserveInterface, ObserveInterfaceDependents, InterfaceShown, BetweenSteps,
+        ObserveInterface, ObserveInterfaceDependents, InterfaceShown,
         AcknowledgeInterface, GraphSymbol, GraphReferences, GraphImpact, GraphBlindSpots,
         GraphPath, GraphMap, GraphContext, GraphInflight, GraphExport, GraphImport, CheckWrite,
         CheckCalls, PlanWork,

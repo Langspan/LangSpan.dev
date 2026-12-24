@@ -650,16 +650,6 @@ pub enum Outcome {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         skipped: Option<String>,
     },
-    /// What a session is told between its steps (issue #214). `open` is
-    /// false once the turn the asking watcher started in is over, or the
-    /// session ended; `stops` is the reference for its next ask.
-    BetweenSteps {
-        session_id: String,
-        open: bool,
-        stops: u64,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        interface_changes: Vec<InterfaceImpact>,
-    },
     Error {
         code: String,
         message: String,
