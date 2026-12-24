@@ -1385,8 +1385,7 @@ fn land_selection_covers_the_candidate_since_main_on_every_push() {
 }
 
 /// The agent instructions, the engineering knowledge and the skills are
-/// Markdown that tests read (tests/engineering_knowledge.rs,
-/// tests/readme_and_agent_docs.rs), so a change to them alone still checks.
+/// Markdown that tests read (tests/readme_and_agent_docs.rs), so a change to them alone still checks.
 #[test]
 fn a_change_to_agent_instructions_or_skills_still_checks() {
     for path in [

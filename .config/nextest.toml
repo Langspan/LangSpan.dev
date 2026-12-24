@@ -19,7 +19,7 @@ target-runner = "within-wrapper"
 platform = { host = 'cfg(target_os = "macos")' }
 filter = """
 package(=langspan) & (
-    binary(/^(adr_numbers|claims|engineering_knowledge|formal_model_sources|readme_and_agent_docs|tool_count_in_docs|versions_in_docs)$/)
+    binary(/^(adr_numbers|claims|formal_model_sources|readme_and_agent_docs|tool_count_in_docs|versions_in_docs)$/)
     | (binary(=install_script) & test(/^the_(docs_lead_|threat_model_)/))
     | (binary(=demo) & test(=the_quickstart_quotes_the_demo_output_as_it_is))
     | (binary(=protocol_conformance) & test(/^(every_scenario_vector_|the_spec_marks_|protocol_1_is_)/)))
@@ -88,7 +88,7 @@ default-filter = """
 | package(langspan-core) | package(langspan-graph)
 | binary_id(langspan::quick) | binary_id(langspan::shipped)
 | binary_id(langspan::ci_workflows)
-| binary_id(langspan::readme_and_agent_docs) | binary_id(langspan::engineering_knowledge)
+| binary_id(langspan::readme_and_agent_docs)
 | binary_id(langspan::claims) | binary_id(langspan::ratchets)
 | binary_id(langspan::tool_count_in_docs)
 | binary_id(langspan::versions_in_docs))

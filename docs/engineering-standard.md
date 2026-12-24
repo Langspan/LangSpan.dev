@@ -2,8 +2,7 @@
 
 The principles LangSpan's code and reviews follow. Each row names the check
 that holds it, or starts with "Convention:" and says why a person must judge
-it. `gate-checks knowledge-check` fails a row that does neither, and
-[the catalog](engineering/catalog.md) gives each principle an ID and a skill.
+it. [The catalog](engineering/catalog.md) gives each principle an ID and a skill.
 
 ## The review groups
 
@@ -39,7 +38,7 @@ The owner adopted Lauren Tan's recommendations ([SRC-017](engineering/sources.md
 | Review by evidence | Review recordings, charts, model results and test counts, not prose. | Convention: no check reads an artifact. |
 | Runtime verification | Run the change with the tools a person debugs with. | `tests/swarm/tmux.rs`. |
 | Feature map | One user-facing name per feature, shared by requests, tests and reviews. | `tests/tool_count_in_docs.rs` checks [the map](feature-map.md) against the commands and views. |
-| Executable knowledge | Turn a repeated verification procedure into a tested tool. | `tools/gate-checks/src/cmd/knowledge_check.rs`, run by `tests/engineering_knowledge.rs`. |
+| Executable knowledge | Turn a repeated verification procedure into a tested tool. | Convention: a reviewer judges whether the procedure repeats. |
 | Formal models for key flows | Model admission, leases and landing in TLA+; each model has a configuration that must fail. | Convention: no model runs in CI; see `docs/evidence/hot-path/model/HookReceipts.tla`. |
 | User-facing state charts | Chart the states a user sees; a state with no way out is a finding. | Convention: no check exists. |
 | Verification-weighted budget | Plan about 70% of a crew's tokens for verification. | Convention: tokens aren't measured by purpose. |

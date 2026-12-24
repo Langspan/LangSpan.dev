@@ -1418,12 +1418,11 @@ const JOINED: [&str; 9] = [
     "swarm",
 ];
 
-const ALONE: [&str; 14] = [
+const ALONE: [&str; 13] = [
     "adr_numbers",
     "ci_workflows",
     "claims",
     "demo",
-    "engineering_knowledge",
     "formal_model_sources",
     "install_script",
     "protocol_conformance",

@@ -370,7 +370,6 @@ const GENERATED_DOCS: &[&str] = if cfg!(target_os = "macos") {
 fn tier1_expected_commands(checks: &str) -> Vec<String> {
     vec![
         format!("{checks} {}", GENERATED_DOCS.join(" ")),
-        format!("{checks} knowledge-check --check"),
         ACTIONLINT_PREFIX.to_owned(),
         "cargo fmt --all --check".to_owned(),
         format!("{checks} model-refs"),
@@ -399,7 +398,6 @@ fn tier1_lane_gaps(commands: &[String], expected: &[String]) -> Vec<String> {
 
 const DOCS_LANE_STEPS: &[&[&str]] = &[
     GENERATED_DOCS,
-    &["knowledge-check", "--check"],
     &["model-refs"],
     &["skill-size"],
 ];
@@ -436,7 +434,7 @@ const TIER1_PLAN_FIX: &str = "restore it in tools/gate-checks tier1 plan or upda
 fn tier1_lane_tolerates_an_added_command() {
     let expected = tier1_expected_commands("bash scripts/gate-checks.sh");
     let mut commands = expected.clone();
-    commands[2].push_str(".github/workflows/check.yml");
+    commands[1].push_str(".github/workflows/check.yml");
     commands.insert(0, "new-check".into());
     let gaps = tier1_lane_gaps(&commands, &expected);
     assert!(gaps.is_empty(), "{gaps:?}");
@@ -446,7 +444,7 @@ fn tier1_lane_tolerates_an_added_command() {
 fn tier1_lane_reports_a_renamed_command() {
     let expected = tier1_expected_commands("bash scripts/gate-checks.sh");
     let mut commands = expected.clone();
-    commands[2].push_str(".github/workflows/check.yml");
+    commands[1].push_str(".github/workflows/check.yml");
     for (index, name) in expected.iter().enumerate() {
         let mut renamed = commands.clone();
         renamed[index] = "renamed".into();

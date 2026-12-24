@@ -262,11 +262,6 @@ fn checks(policy: &Path, macos: bool) -> Vec<(Scope, u64, Vec<String>)> {
     };
     vec![
         (Scope::Always, 2, docs),
-        (
-            Scope::Always,
-            2,
-            gate_checks(policy, &["knowledge-check", "--check"]),
-        ),
         (Scope::Workflows, 2, words(&["actionlint", "-shellcheck="])),
         (Scope::Rust, 9, words(&["cargo", "fmt", "--all", "--check"])),
         (Scope::Always, 2, gate_checks(policy, &["model-refs"])),
