@@ -4,6 +4,8 @@
 //! - `line^2`, the main commit under the line;
 //! - `line^3`, if there are any, the list of the known pieces that are not on it.
 
+mod signing;
+
 use super::{Locks, MERGE_SETTINGS, identity, network_env, oid::Oid, run_fed, said};
 use crate::process::bounded;
 use std::{
@@ -95,6 +97,7 @@ pub struct LineWriter {
     main: String,
     /// Git runs here, and so writes nothing into the person's checkout.
     own: PathBuf,
+    unsigned: bool,
     waiting: Mutex<Vec<Waiting>>,
     /// Locked as long as the writer lives or a Git that has it as its input.
     turn: Mutex<File>,
@@ -141,6 +144,7 @@ impl LineWriter {
             git,
             main: main.to_owned(),
             own,
+            unsigned: false,
             waiting: Mutex::default(),
             turn: Mutex::new(turn),
         })
@@ -203,6 +207,7 @@ impl LineWriter {
             let ids = [&seen.id, &seen.commit];
             known.extend(ids.map(|id| (id.clone(), seen.commit.clone())));
         }
+        git.wants_signed(group.iter().filter_map(|(piece, _)| log.get(&piece.commit)));
         let (mut line, mut answers) = (old.clone(), Vec::new());
         for ((piece, _), ids) in group.iter().zip(ids.as_chunks().0) {
             let id = &piece.commit;
@@ -245,6 +250,7 @@ impl LineWriter {
                 gone.insert(&seen.id, commit);
             }
         }
+        git.wants_signed(old.pieces(&log));
         let (mut line, mut back) = (old.clone(), Vec::new());
         (line.tip, line.base) = (main.clone(), main);
         for seen in old.pieces(&log).into_iter().rev() {
@@ -257,7 +263,7 @@ impl LineWriter {
                 }
             } else if bad.contains(id) {
                 line.keep(id, commit, "taken out");
-            } else if *base == line.tip {
+            } else if *base == line.tip && (seen.signed || !git.signing.wanted) {
                 line.tip.clone_from(commit);
             } else if let Err(answer) = git.put(&mut line, seen, id, base) {
                 if matches!(answer, Answer::NotNow(_)) {
@@ -332,9 +338,6 @@ fn place<'a>(
     let Some(seen) = log.get(commit).filter(|_| !known.contains_key(commit)) else {
         return Err(Answer::Already(known.get(commit).unwrap_or(commit).clone()));
     };
-    if seen.signed {
-        return refused("not possible here: this repository signs its commits");
-    }
     let mut base = match &*seen.parents {
         _ if piece.base.is_some() => given,
         [parent] => parent,
@@ -391,7 +394,7 @@ impl Seen {
         seen
     }
 
-    fn import(&self, id: &str, stream: &mut Vec<u8>, from: &str, tree: &str) -> io::Result<()> {
+    fn named(&self, id: &str) -> Vec<u8> {
         let several = self.message.windows(2).any(|two| two == b"\n\n");
         let trailers = last_lines(&self.message).all(|line| {
             let name = line.split(|byte| *byte == b':').next().unwrap_or_default();
@@ -401,12 +404,16 @@ impl Seen {
                 || name.len() < line.len() && name.iter().all(plain)
         });
         let gap = if several && trailers { "\n" } else { "\n\n" };
-        let last = format!("{gap}{ID}{id}\n");
+        [&self.message, format!("{gap}{ID}{id}\n").as_bytes()].concat()
+    }
+
+    fn import(&self, id: &str, stream: &mut Vec<u8>, from: &str, tree: &str) -> io::Result<()> {
+        let message = self.named(id);
         writeln!(stream, "{IMPORT} :1")?;
         stream.extend_from_slice(&self.who);
-        writeln!(stream, "data {}", self.message.len() + last.len())?;
-        stream.extend_from_slice(&self.message);
-        write!(stream, "{last}from {from}\nM 040000 {tree} \"\"\n\n")?;
+        writeln!(stream, "data {}", message.len())?;
+        stream.extend_from_slice(&message);
+        write!(stream, "from {from}\nM 040000 {tree} \"\"\n\n")?;
         writeln!(stream, "get-mark :1")
     }
 }
@@ -421,6 +428,8 @@ struct Git<'a> {
     put: Vec<String>,
     ours: String,
     brought: Vec<String>,
+    signing: signing::Signing,
+    signed: Known,
 }
 
 impl<'a> Git<'a> {
@@ -439,8 +448,11 @@ impl<'a> Git<'a> {
             put: Vec::new(),
             ours: String::new(),
             brought: Vec::new(),
+            signing: signing::Signing::default(),
+            signed: Known::new(),
         };
-        let programs = r"^(hook\..*\.event|merge\..*\.driver|remote\..*\.promisor)$";
+        let programs =
+            r"^(hook\..*\.event|merge\..*\.driver|remote\..*\.promisor|commit\.gpgsign|gpg\..*)$";
         let (_, found, _) = git.run(&format!("config -z --get-regexp {programs}"), "")?;
         let mut set = |name: &str, value: String| {
             let at = format!("LANGSPAN_SETTING_{}", git.environment.len());
@@ -448,7 +460,14 @@ impl<'a> Git<'a> {
             git.environment.push((at, value.into()));
         };
         for one in String::from_utf8_lossy(&found).split_terminator('\0') {
-            let name = one.split('\n').next().unwrap_or_default();
+            let (name, value) = match one.split_once('\n') {
+                Some((name, value)) => (name, Some(value)),
+                None => (one, None),
+            };
+            if name.starts_with("gpg.") || name == "commit.gpgsign" {
+                git.signing.read(name, value);
+                continue;
+            }
             if let Some(hook) = name.strip_suffix(".event") {
                 set(&format!("{hook}.enabled"), "false".into());
             } else if let Some(driver) = name.strip_suffix(".driver") {
@@ -459,6 +478,15 @@ impl<'a> Git<'a> {
             } else {
                 git.partial = true;
             }
+        }
+        git.signing.wanted &= !writer.unsigned;
+        if !writer.unsigned {
+            for (name, value) in git.signing.scripts_that_never_ask(&writer.own)? {
+                let at = format!("LANGSPAN_SETTING_{}", git.environment.len());
+                git.settings.push(format!("--config-env={name}={at}"));
+                git.environment.push((at, value.into()));
+            }
+            git.environment.extend(signing::never_asks());
         }
         if git.partial {
             for (name, value) in network_env(&writer.root, Instant::now() + GIT_LIMIT)? {
@@ -471,6 +499,15 @@ impl<'a> Git<'a> {
     }
 
     fn run(&mut self, ask: &str, input: impl AsRef<[u8]>) -> Result<super::Ran, Answer> {
+        self.run_within(GIT_LIMIT, ask, input)
+    }
+
+    fn run_within(
+        &mut self,
+        limit: Duration,
+        ask: &str,
+        input: impl AsRef<[u8]>,
+    ) -> Result<super::Ran, Answer> {
         self.turn.set_len(0)?;
         self.turn.rewind()?;
         self.turn.write_all(input.as_ref())?;
@@ -479,7 +516,7 @@ impl<'a> Git<'a> {
         let all: Vec<&str> = settings.chain(ask.split(' ')).collect();
         let env = self.environment.iter();
         let env: Vec<_> = env.map(|(name, value)| (&**name, &**value)).collect();
-        let limits = (Instant::now() + GIT_LIMIT, OUTPUT_LIMIT);
+        let limits = (Instant::now() + limit, OUTPUT_LIMIT);
         let input = self.turn.try_clone()?.into();
         let ran = run_fed(&self.writer.own, &all, &env, input, limits, Locks::None);
         ran.map_err(|error| Answer::NotNow(format!("git {ask:.40}: {error}")))
@@ -584,6 +621,13 @@ impl<'a> Git<'a> {
             self.brought.push(format!("{} {base}", one.commit));
         }
         self.ours = tree?;
+        if self.signing.wanted {
+            let ours = self.ours.clone();
+            to.tip = self.sign(one, id, &to.tip, &ours)?;
+            self.brought.push(format!("{} ", to.tip));
+            self.signed.insert(one.commit.clone(), to.tip.clone());
+            return Ok(());
+        }
         one.import(id, &mut self.stream, &to.tip, &self.ours)?;
         to.tip = MARK.into();
         self.put.push(one.commit.clone());
@@ -609,7 +653,7 @@ impl<'a> Git<'a> {
         self.flush()?;
         self.move_line(state, old.state.as_ref().unwrap_or(&none))?;
         let put = std::mem::take(&mut self.put).into_iter();
-        Ok(put.zip(made).collect())
+        Ok(put.zip(made).chain(self.signed.drain()).collect())
     }
 
     /// Only the writer moves the line, so a lock that is left is from a Git that died.

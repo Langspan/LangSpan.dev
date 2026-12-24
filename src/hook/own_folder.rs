@@ -1,9 +1,34 @@
 use super::{Config, Identities, Operation, Phase, Reply};
 use crate::hosts::vendor::Vendor;
-use crate::ownership::worktree::{Own, Touch, folder_for, settle_folder, touched};
+use crate::ownership::worktree::{
+    Own, Touch, folder_for, follow_after_shell, settle_folder, touched,
+};
 use std::time::{Duration, Instant};
 
 const TO_ANSWER: Duration = Duration::from_millis(200);
+
+pub(super) fn after(operation: &Operation, config: &Config, deadline: Instant) -> Option<String> {
+    let shell = matches!(operation.phase, Phase::ShellPost { .. });
+    if !shell || !config.user_level {
+        return None;
+    }
+    let host = operation.host_session.split('.').next()?;
+    let session = format!("{}.{host}", operation.source);
+    let until = deadline.checked_sub(TO_ANSWER)?;
+    follow_after_shell(&config.state_dir, &session, until)
+}
+
+pub(super) fn tell(reply: &mut Reply, said: &str) {
+    let mut earlier: serde_json::Value = serde_json::from_str(&reply.stdout).unwrap_or_default();
+    let place = "/hookSpecificOutput/additionalContext";
+    let Some(context) = earlier.pointer_mut(place) else {
+        reply.stdout = Reply::told("PostToolUse", said);
+        return;
+    };
+    let both = format!("{said}\n{}", context.as_str().unwrap_or_default());
+    *context = both.into();
+    reply.stdout = earlier.to_string();
+}
 
 pub(super) fn before(
     operation: &Operation,
