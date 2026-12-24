@@ -56,11 +56,8 @@ pub(super) enum Flow {
 const INITIAL_PRUNE_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
 
-/// The longest wait between turns. A scan looks at every file, which in a
-/// very large repository takes long enough that a turn every two seconds
-/// would keep a core busy. In quiet, thirty times a look where that is longer.
+/// How often each checkout is looked at, however long nothing stirs.
 const LONGEST_REST: Duration = Duration::from_secs(30);
-const STIRS: Duration = Duration::from_secs(120);
 
 pub(super) struct Owner {
     pub(super) parts: Parts,
@@ -72,6 +69,8 @@ pub(super) struct Owner {
     scan_every: Duration,
     urgent_after: Duration,
     next_scan: Instant,
+    /// When the next turn may come at the earliest: a call ends the quiet.
+    turn_from: Instant,
     /// When an urgent scan may start. All checkouts share one allowance: a
     /// fifth of a core for one busy checkout, half of one for any number.
     next_urgent: Instant,
@@ -110,18 +109,29 @@ fn is_needed(parts: &Parts, now: u64) -> bool {
 }
 
 /// While something stirs in one of `checkouts`, each gets a fiftieth of a core
-/// and all of them a tenth, or a fifth where looks take long; once nothing does
-/// they share a fiftieth. A `most` shortened for a test stays the longest.
-fn rest_of_turn(took: Duration, most: Duration, stirs: bool, checkouts: usize) -> Duration {
+/// and all of them a tenth, or a fifth where looks take long. The rest grows to
+/// a quarter of the `quiet` since, until each checkout has its `LONGEST_REST`
+/// or looks take a tenth of the time. A `most` shortened for a test stays the
+/// longest.
+fn rest_of_turn(took: Duration, most: Duration, quiet: Duration, checkouts: usize) -> Duration {
     if most < Duration::from_secs(2) {
         return rest_after(took, 50, most);
     }
-    let (times, least, longest) = if stirs {
-        (50 / checkouts.clamp(1, 5) as u32 - 1, 4, LONGEST_REST)
-    } else {
-        (49, 49, LONGEST_REST.max(took * 30))
-    };
-    rest_after(took, times, most).max((took * least).min(longest))
+    let checkouts = checkouts.max(1) as u32;
+    let works = rest_after(took, 50 / checkouts.min(5) - 1, most);
+    let longest = (LONGEST_REST / checkouts).max(took * 9);
+    works
+        .max((took * 4).min(LONGEST_REST))
+        .max((quiet / 4).min(longest))
+}
+
+/// Whether a session acts, more than being alive, or asks about files.
+fn ends_the_quiet(command: &Command) -> bool {
+    match command {
+        Command::ObserveSessionLiveness { .. } => false,
+        Command::GraphReferences { .. } => true,
+        _ => langspan_core::acting_session(command).is_some(),
+    }
 }
 
 impl Owner {
@@ -145,6 +155,7 @@ impl Owner {
             scan_every,
             urgent_after,
             next_scan,
+            turn_from: next_scan,
             next_urgent: next_scan,
             unread: BTreeMap::new(),
             stirred: next_scan,
@@ -194,7 +205,7 @@ impl Owner {
         let idle = job.is_none();
         let store = &mut self.parts.store;
         if let Some(job) = job.and_then(|job| self.compaction.takes(store, job, clock.now_ms())) {
-            self.serve(job);
+            self.serve(job, clock.instant());
         }
         self.take_prune_result(clock);
         let now = clock.now_ms();
@@ -268,7 +279,7 @@ impl Owner {
         Flow::Continue
     }
 
-    fn serve(&mut self, job: Job) {
+    fn serve(&mut self, job: Job, now: Instant) {
         let parts = &mut self.parts;
         panic_for_test(&job.request.request_id);
         if self.graph_reader.is_none() {
@@ -288,6 +299,10 @@ impl Owner {
             let touched = touched_workspace(store.state(), &job.request.command);
             let check_before = auto_check_of(store.state(), &job.request.command);
             let boundary = boundary_session(&job.request.command);
+            if ends_the_quiet(&job.request.command) {
+                self.stirred = now;
+                self.next_scan = self.next_scan.min(self.turn_from);
+            }
             let response = handle(store, graph_reader, &parts.directory, job.request, inputs);
             let removed = (!response.replayed)
                 .then(|| match &response.outcome {
@@ -393,10 +408,10 @@ impl Owner {
             let times = if others_wait || goes_on { 1 } else { 4 };
             self.next_urgent = ended + rest_after(took, times, self.urgent_after.max(took));
         } else {
-            let stirs = self.scan_began.duration_since(self.stirred) < STIRS;
             let checkouts = self.parts.store.state().workspaces().len();
-            let rest = rest_of_turn(took, self.scan_every, stirs, checkouts);
-            self.next_scan = ended + rest;
+            let rest = |quiet| rest_of_turn(took, self.scan_every, quiet, checkouts);
+            self.turn_from = ended + rest(Duration::ZERO);
+            self.next_scan = ended + rest(self.scan_began.duration_since(self.stirred));
         }
         let late = found.is_none() && (PATIENCE..MOST_PATIENCE).contains(&took);
         if (goes_on || self.was_urgent && late) && !self.urgent.contains(&workspace_id) {
@@ -512,6 +527,7 @@ impl Owner {
             self.next_urgent = self.scan_began + self.urgent_after;
         } else {
             self.next_scan = self.scan_began + self.scan_every;
+            self.turn_from = self.next_scan;
         }
     }
 

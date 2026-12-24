@@ -600,10 +600,10 @@ fn looks_of_many_seconds_leave_time_for_everything_else() {
     };
     for took in [6_000, 15_000] {
         let reading = share(&mut h, 600, took, true);
-        share(&mut h, 150, 20, false);
+        share(&mut h, 600, 20, false);
         let quiet = share(&mut h, 3_000, took, false);
         assert!(
-            reading <= 75 && quiet <= 5,
+            reading <= 75 && quiet <= 10,
             "looks of {took} ms took {reading} % while a map is read and {quiet} % in quiet"
         );
     }
@@ -651,7 +651,7 @@ fn a_session_that_asked_for_a_look_gets_it_after_one_that_ran_out_of_time() {
 }
 
 #[test]
-fn turns_come_more_often_in_many_checkouts_until_nothing_stirs_for_two_minutes() {
+fn turns_come_often_while_something_stirs_and_each_checkout_has_one_in_thirty_seconds_after() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
@@ -682,5 +682,59 @@ fn turns_come_more_often_in_many_checkouts_until_nothing_stirs_for_two_minutes()
         stirring >= 60,
         "{stirring} turns while one checkout changes"
     );
-    assert!((15..=21).contains(&quiet), "{quiet} turns in quiet");
+    assert!((2..=3).contains(&quiet), "{quiet} turns in quiet");
+}
+
+#[test]
+fn a_quiet_checkout_is_looked_at_every_thirty_seconds_and_at_once_when_asked_about() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let (mut h, _) = Harness::new("quiet", &[("work", body)]);
+    let register = Command::SessionRegister {
+        session_id: "s".into(),
+        workspace_id: "work".into(),
+        parent: None,
+        headless: false,
+    };
+    h.request("begins", register);
+    let rests = |h: &mut Harness, took: u64, looks: usize| -> Vec<u64> {
+        let look = |_| {
+            let (rested, of) = h.next_job();
+            h.end(of, took, Err("nothing new"));
+            rested
+        };
+        (0..looks).map(look).collect()
+    };
+    rests(&mut h, 60, 200);
+    for took in [60, 170, 4_100] {
+        rests(&mut h, took, 1);
+        let rested = rests(&mut h, took, 1)[0];
+        assert!(
+            (25_000..=40_000).contains(&rested),
+            "a rest of {rested} ms after a look of {took} ms"
+        );
+    }
+    let asks = [
+        Command::SessionStop {
+            session_id: "s".into(),
+            failure: None,
+            prompt_id: None,
+        },
+        Command::GraphReferences {
+            workspace_id: "work".into(),
+            name: "one_fn".into(),
+            limit: 1,
+            blind_in_scope: false,
+        },
+    ];
+    for (n, ask) in asks.into_iter().enumerate() {
+        rests(&mut h, 60, 200);
+        h.clock.advance(10_000);
+        h.request(&format!("asks-{n}"), ask);
+        let waited = rests(&mut h, 60, 1)[0];
+        assert!(waited <= 200, "{waited} ms until the look asked for, {n}");
+    }
 }
