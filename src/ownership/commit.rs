@@ -33,7 +33,6 @@
 //! file's whole diff from `HEAD`.
 
 pub use super::attribution::Owner;
-use super::attribution::is_live;
 use super::attribution::{Reading, file_owners, lines_of};
 pub use super::commit_diff::{FileDiff, Hunk, parse_diff};
 use crate::ids::is_own;
@@ -52,7 +51,7 @@ use super::commit_mine::git_in;
 pub use super::commit_mine::{Left, MineReport, Refusal, commit_mine, running_session};
 pub(crate) use super::commit_mine::{mine_reflog, mine_session_from_reflog, shared_reflog};
 pub use super::commit_notice::hand_off;
-use super::liveness::live_in;
+use super::liveness::{Live, live_in};
 pub use super::status_mine::{MINE_LISTED, MineFile, MineHunk, MineStatus, status_mine};
 #[cfg(test)]
 use super::{attribution::*, commit_diff::*, commit_mine::*, status_mine::*};
@@ -240,24 +239,16 @@ pub enum Guarded {
     Passed(String),
 }
 
-/// The other sessions of the workspace that are live: registered, not
-/// ended and not known to have exited.
-pub(crate) fn live_sessions(
-    config: &Config,
-    deadline: Instant,
-) -> Result<BTreeSet<String>, String> {
-    live_in(&config.state_dir, &config.workspace_id, deadline).map_err(|error| error.to_string())
-}
-
-/// The live sessions of the workspace registered at checkout `top`; `None`
-/// when no workspace is registered there.
-pub(super) fn live_at(
+/// Which of `asked` are live in the workspace registered at checkout `top`;
+/// `None` when no workspace is registered there.
+pub(super) fn live_at<'a>(
     state_dir: &Path,
     top: &Path,
+    asked: impl IntoIterator<Item = &'a str>,
     deadline: Instant,
-) -> Result<Option<BTreeSet<String>>, crate::Error> {
+) -> Result<Option<Live>, crate::Error> {
     workspace_at(state_dir, top, deadline)?
-        .map(|workspace| live_in(state_dir, &workspace, deadline))
+        .map(|workspace| live_in(state_dir, &workspace, asked, deadline))
         .transpose()
 }
 
@@ -289,7 +280,7 @@ pub(super) fn live_lines(
     root: &Path,
     files: &mut [FileDiff],
     entries: &[Entry],
-    live: &BTreeSet<String>,
+    live: &Live,
     deadline: Instant,
 ) -> (Held, Vec<String>) {
     let claims = journal::by_file(entries);
@@ -311,7 +302,7 @@ pub(super) fn live_lines(
                 Some(hunk) if !owners.whole && !file.created && !file.deleted => lines_of(hunk),
                 _ => "the whole file".into(),
             };
-            for session in sessions.iter().filter(|s| is_live(live, s)) {
+            for session in sessions.iter().filter(|s| live.has(s)) {
                 found
                     .entry(session.clone())
                     .or_default()
@@ -353,13 +344,14 @@ pub fn guard_hook(config: &Config, me: &str, call: &ShellCall, deadline: Instant
             "no other session's uncommitted lines are journaled in what it would take".into(),
         );
     }
-    let live = match live_sessions(config, until) {
+    let writers = entries.iter().map(|entry| entry.session_id.as_str());
+    let live = match live_in(&config.state_dir, &config.workspace_id, writers, until) {
         Ok(live) => live,
         Err(error) => return passed(format!("no decision ({error})")),
     };
     let live_others: Vec<&Entry> = entries
         .iter()
-        .filter(|entry| !is_own(me, &entry.session_id) && is_live(&live, &entry.session_id))
+        .filter(|entry| !is_own(me, &entry.session_id) && live.has(&entry.session_id))
         .collect();
     if live_others.is_empty() {
         return passed(

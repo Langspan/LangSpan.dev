@@ -3,17 +3,16 @@
 //! leftover edit before restoring `HEAD`.
 
 use crate::{
-    cli::ask,
     fs::local::{private_directory, replace_file},
     git,
     git::observer::same_root,
     ownership::{
-        attribution::is_live,
         commit_diff::{FileDiff, body_lines, parse_diff},
         journal::{self, Entry},
+        liveness::{Live, live_in},
     },
 };
-use langspan_core::{Command, LeaseStatus, LivenessStatus, Outcome, State};
+use langspan_core::{LeaseStatus, State};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -212,7 +211,13 @@ pub(super) fn detect(
         return Vec::new();
     }
     let entries = journal::entries_for(state_dir, &top, &paths);
-    let live = workspace.and_then(|(_, id)| live_sessions(state_dir, id));
+    let live = workspace.and_then(|(state, id)| {
+        let writers = entries.iter().map(|entry| entry.session_id.as_str());
+        let adopters = state.adoptions().values().map(|a| a.session_id.as_str());
+        let known = state.sessions().values().map(|s| s.session_id.as_str());
+        let asked = writers.chain(adopters).chain(known);
+        live_in(state_dir, id, asked, deadline).ok()
+    });
     let adoptions = workspace.map(|(state, _)| state.adoptions());
     let mut found = Vec::new();
     for (path, removed_keys) in &candidates {
@@ -426,43 +431,19 @@ fn find_diff_start(bytes: &[u8]) -> Option<usize> {
     None
 }
 
-fn live_sessions(state_dir: &Path, workspace_id: &str) -> Option<BTreeSet<String>> {
-    match ask(
-        state_dir,
-        "read".into(),
-        Command::Recap {
-            workspace_id: workspace_id.into(),
-            tag: None,
-            since: None,
-        },
-    ) {
-        Ok(Outcome::Recap { recap }) => Some(
-            recap
-                .sessions
-                .into_iter()
-                .filter(|session| {
-                    !session.ended && session.liveness != Some(LivenessStatus::Exited)
-                })
-                .map(|session| session.session_id)
-                .collect(),
-        ),
-        _ => None,
-    }
-}
-
 /// Whether `session` is live directly, or its ended work was adopted by a
 /// session that is live.
 fn session_is_live_or_adopted(
     session_id: &str,
-    live: &BTreeSet<String>,
+    live: &Live,
     adoptions: Option<&BTreeMap<String, langspan_core::Adoption>>,
 ) -> bool {
-    if is_live(live, session_id) {
+    if live.has(session_id) {
         return true;
     }
     adoptions
         .and_then(|map| map.get(session_id))
-        .is_some_and(|adoption| is_live(live, &adoption.session_id))
+        .is_some_and(|adoption| live.has(&adoption.session_id))
 }
 
 /// Whether a live session's journaled edit owns the removal of `key`.
@@ -471,7 +452,7 @@ fn owned_by_live(
     path: &str,
     key: &str,
     commit_ts: u64,
-    live: &BTreeSet<String>,
+    live: &Live,
     adoptions: Option<&BTreeMap<String, langspan_core::Adoption>>,
 ) -> bool {
     let commit_ms = commit_ts.saturating_mul(1000);
@@ -490,7 +471,7 @@ fn last_writer(
     entries: &[Entry],
     path: &str,
     workspace: Option<(&State, &str)>,
-    live: Option<&BTreeSet<String>>,
+    live: Option<&Live>,
 ) -> LastWriter {
     let from_journal = entries
         .iter()
@@ -524,7 +505,7 @@ fn last_writer(
         (None, _) => LastWriter::None,
         (Some(id), None) => LastWriter::UnknownLiveness(id),
         (Some(id), Some(live_set)) => {
-            if is_live(live_set, &id) {
+            if live_set.has(&id) {
                 LastWriter::Live(id)
             } else {
                 LastWriter::Ended(id)
@@ -975,7 +956,7 @@ mod tests {
             partial: false,
             adopted_from: None,
         };
-        let live: BTreeSet<String> = ["s-live".to_owned()].into_iter().collect();
+        let live = Live::of([("s-live", true), ("s-ended", false)]);
         let entries = vec![entry("s-live", vec![])];
         assert!(!owned_by_live(
             &entries, "src/a.rs", &key, 1000, &live, None

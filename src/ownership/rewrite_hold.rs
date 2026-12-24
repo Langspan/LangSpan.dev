@@ -1,4 +1,4 @@
-use super::{attribution::is_live, liveness::live_in, uncommitted::still_changed};
+use super::{liveness::live_in, uncommitted::still_changed};
 use crate::{hosts::port::Config, ids::is_own, ownership::journal, shell::Snapshot};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -36,11 +36,12 @@ pub(crate) fn assess(
     if candidates.is_empty() {
         return Assessment::NoOtherWriters;
     }
-    let live = match live_in(&config.state_dir, &config.workspace_id, deadline) {
+    let writers = candidates.keys().map(String::as_str);
+    let live = match live_in(&config.state_dir, &config.workspace_id, writers, deadline) {
         Ok(live) => live,
         Err(error) => return Assessment::Unavailable(error),
     };
-    candidates.retain(|session, _| is_live(&live, session));
+    candidates.retain(|session, _| live.has(session));
     let mut changes = BTreeMap::new();
     for (session, paths) in &mut candidates {
         paths.retain(|path| {
