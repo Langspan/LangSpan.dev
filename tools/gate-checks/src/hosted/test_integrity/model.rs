@@ -1,7 +1,7 @@
 use super::git::{self, Fail, R};
-use super::json::{self, J};
 use crate::py;
 use regex::Regex;
+use serde_json::{Value as J, json};
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -1078,44 +1078,44 @@ pub struct Model {
 }
 
 fn strings(v: &J) -> Option<Vec<String>> {
-    let J::List(items) = v else {
+    let J::Array(items) = v else {
         return None;
     };
     items
         .iter()
         .map(|i| match i {
-            J::Str(s) => Some(s.clone()),
+            J::String(s) => Some(s.clone()),
             _ => None,
         })
         .collect()
 }
 
 fn decl_json(d: &ModDecl) -> J {
-    let list = |v: &[String]| J::List(v.iter().map(J::str).collect());
-    J::List(vec![
+    let list = |v: &[String]| J::Array(v.iter().map(|text| json!(text)).collect());
+    J::Array(vec![
         list(&d.rel),
-        J::str(&d.name),
-        J::opt_str(d.path.as_deref()),
+        json!(&d.name),
+        json!(d.path.as_deref()),
         list(&d.cfgs),
-        J::List(
+        J::Array(
             d.alternates
                 .iter()
-                .map(|(a, b)| J::List(vec![J::str(a), J::str(b)]))
+                .map(|(a, b)| J::Array(vec![json!(a), json!(b)]))
                 .collect(),
         ),
     ])
 }
 
 fn decl_from(v: &J) -> Option<ModDecl> {
-    let J::List(f) = v else {
+    let J::Array(f) = v else {
         return None;
     };
-    let [rel, J::Str(name), path, cfgs, J::List(alts)] = f.as_slice() else {
+    let [rel, J::String(name), path, cfgs, J::Array(alts)] = f.as_slice() else {
         return None;
     };
     let path = match path {
         J::Null => None,
-        J::Str(p) => Some(p.clone()),
+        J::String(p) => Some(p.clone()),
         _ => return None,
     };
     let alternates = alts
@@ -1146,16 +1146,16 @@ fn version() -> String {
 
 fn read_cache(path: &Path, version: &str) -> Option<HashMap<String, Vec<ModDecl>>> {
     let text = std::fs::read_to_string(path).ok()?;
-    let data = json::loads(&text).ok()?;
-    if data.get("version") != Some(&J::str(version)) {
+    let data = serde_json::from_str::<J>(&text).ok()?;
+    if data.get("version") != Some(&json!(version)) {
         return None;
     }
-    let Some(J::Obj(mods)) = data.get("mods") else {
+    let Some(J::Object(mods)) = data.get("mods") else {
         return None;
     };
     mods.iter()
         .map(|(oid, decls)| {
-            let J::List(decls) = decls else {
+            let J::Array(decls) = decls else {
                 return None;
             };
             let decls = decls.iter().map(decl_from).collect::<Option<Vec<_>>>()?;
@@ -1364,18 +1364,15 @@ impl Model {
             .into_iter()
             .map(|k| {
                 let decls = self.mods[k].iter().map(decl_json).collect();
-                (k.clone(), J::List(decls))
+                (k.clone(), J::Array(decls))
             })
             .collect();
-        let data = J::Obj(vec![
-            ("version".into(), J::str(&self.version)),
-            ("mods".into(), J::Obj(mods)),
-        ]);
+        let data = json!({"version": &self.version, "mods": J::Object(mods)});
         let tmp = PathBuf::from(format!("{}.{}.tmp", path.display(), std::process::id()));
         let written = path
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&tmp, json::dumps(&data)))
+            .and_then(|()| std::fs::write(&tmp, data.to_string()))
             .and_then(|()| std::fs::rename(&tmp, &path));
         if written.is_ok() {
             self.dirty = false;

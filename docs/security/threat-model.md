@@ -608,10 +608,9 @@ executes.
 **Gate enforcement.** What decides whether a commit may land, and what
 could switch that off:
 
-- `tools/gate-checks`, `scripts/gate-checks.sh`,
-  `scripts/content-blocklist.txt` and `scripts/ratchets/file-ceilings.tsv`:
-  Tier 1, the ratchet, content and docs checks, the script that builds
-  them from the base checkout, and the ceilings they enforce;
+- `tools/gate-checks`, `scripts/gate-checks.sh` and
+  `scripts/content-blocklist.txt`: Tier 1, the ratchet, content and docs
+  checks, and the script that builds them from the base checkout;
 - `decision-oracle.yml`, `scripts/frozen-decision-oracle.sh`,
   `.langspan/decision-approvals.json` and its golden file: the frozen core
   decisions and the approvals that may change them;
@@ -653,7 +652,7 @@ one check its row names:
 | Not listed | Why a change cannot pass a gate or alter a published artifact unseen |
 | --- | --- |
 | `scripts/ci-cache-prune.sh` | It runs after the checks and trims the build cache; it cannot change a result. |
-| `tools/gate-checks/src/rules/test_waits.rs`, `scripts/ratchets/test-deadlines.tsv` | A count of short waits in tests. Raising it permits a slower or flakier test, not a skipped check. |
+| `tools/gate-checks/src/rules/test_waits.rs`, the `wait` row of `scripts/ratchets/counters.tsv` | A count of short waits in tests. Raising it permits a slower or flakier test, not a skipped check. |
 | `content.yml` | `check.sh` and the landing gate run the same content check on the tree and the commit messages. Only the pull request's title and body are checked here alone. |
 
 `gate-checks test-integrity` separately reports a change to any workflow,

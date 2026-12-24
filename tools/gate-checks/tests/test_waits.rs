@@ -4,7 +4,6 @@ use std::path::PathBuf;
 
 const NEXTEST: &str =
     "[profile.default]\nslow-timeout = { period = \"60s\", terminate-after = 3 }\n";
-const TABLE: &str = "scripts/ratchets/test-deadlines.tsv";
 
 struct Tree(PathBuf);
 
@@ -22,6 +21,11 @@ impl Tree {
         tree.write("Cargo.toml", "[package]\nname = \"x\"\n");
         tree.write("src/lib.rs", "");
         tree.write(".config/nextest.toml", NEXTEST);
+        let made = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .arg(&tree.0)
+            .status();
+        assert!(made.unwrap().success());
         tree
     }
 
@@ -49,7 +53,13 @@ impl Tree {
         let (_, out) = self.ratchets(&["--check"]);
         out.lines()
             .filter_map(|line| line.strip_prefix("FAILED: "))
-            .filter_map(|line| line.split_once("; ").map(|(what, _)| what.to_owned()))
+            .map(|line| {
+                line.split("; ")
+                    .flat_map(|part| part.split(". "))
+                    .next()
+                    .unwrap_or("")
+                    .to_owned()
+            })
             .collect()
     }
 }
@@ -66,12 +76,9 @@ fn a_fixed_sleep_is_refused_in_every_test_directory_and_nothing_excuses_it() {
             &format!("{dir}/a.rs"),
             "fn a() {\n    thread::sleep(Duration::from_millis(200));\n    // INVARIANT: long\n    sleep(TICK);\n    clock.sleep(Duration::from_secs(1));\n    // sleep(TICK);\n    let text = \"sleep(TICK)\";\n}\nfn sleep(for: Duration) {}\n",
         );
-        tree.write(TABLE, &format!("{dir}/a.rs\t9\n"));
         assert_eq!(
             tree.failures(),
-            [format!(
-                "{dir}/a.rs:2, {dir}/a.rs:4, {dir}/a.rs:5: a fixed sleep of 200 ms or more"
-            )]
+            [2, 4, 5].map(|line| format!("{dir}/a.rs:{line}: a fixed sleep of 200 ms or more"))
         );
     }
 }
@@ -86,23 +93,8 @@ fn short_sleeps_and_waits_count_against_the_files_row() {
     let sites = [2, 3, 6, 9, 10, 11, 12]
         .map(|line| format!("tests/a.rs:{line}"))
         .join(", ");
-    let refused = |allowed: usize| {
-        format!("{sites}: 7 raw sleeps or waits shorter than 5 s, {allowed} allowed in {TABLE}")
-    };
-    assert_eq!(tree.failures(), [refused(0)]);
-    tree.write(TABLE, "tests/a.rs\t6\n");
-    assert_eq!(tree.failures(), [refused(6)]);
-    tree.write(TABLE, "tests/a.rs\t7\n");
-    assert_eq!(tree.failures(), [""; 0]);
-
-    tree.write(TABLE, "# note\ntests/a.rs\t9\ntests/gone.rs\t2\n");
-    let (code, out) = tree.ratchets(&["--check"]);
-    assert_eq!(code, 0, "{out}");
-    assert_eq!(out.matches("fewer short waits").count(), 2, "{out}");
-    let (code, out) = tree.ratchets(&["--tighten", TABLE]);
-    assert_eq!(code, 0, "{out}");
-    let table = std::fs::read_to_string(tree.0.join(TABLE)).unwrap();
-    assert_eq!(table, "# note\ntests/a.rs\t7\n");
+    let refused = format!("{sites}: tests: 7 raw sleeps or waits shorter than 5 s, 0 allowed");
+    assert_eq!(tree.failures(), [refused]);
 }
 
 #[test]
@@ -139,18 +131,13 @@ fn a_limit_nextest_never_lets_run_out_is_refused() {
         "tests/c.rs",
         "fn c() {\n    assert_eq!(parse(\"1h\"), Some(Duration::from_secs(3600)));\n    assert_eq!(parse(\"1h\"), Ok(Duration::from_secs(3600)));\n    clock.advance(Duration::from_secs(3600));\n    let old = SystemTime::now().checked_sub(Duration::from_secs(7200));\n}\n",
     );
-    let sites = |file: &str, lines: &[usize]| {
-        let sites: Vec<String> = lines.iter().map(|line| format!("{file}:{line}")).collect();
-        let why = "a limit no shorter than the time after which nextest kills the test";
-        format!("{}: {why}", sites.join(", "))
-    };
-    assert_eq!(
-        tree.failures(),
-        [
-            sites("tests/a.rs", &[1, 3, 8, 9]),
-            sites("tests/b.rs", &[2, 3, 4, 5, 6, 7]),
-        ]
-    );
+    let sites = [("a", 1), ("a", 3), ("a", 8), ("a", 9)];
+    let sites = sites.into_iter().chain((2..=7).map(|line| ("b", line)));
+    let why = "a limit no shorter than the time after which nextest kills the test";
+    let refused: Vec<String> = sites
+        .map(|(file, line)| format!("tests/{file}.rs:{line}: {why}"))
+        .collect();
+    assert_eq!(tree.failures(), refused);
 }
 
 #[test]
