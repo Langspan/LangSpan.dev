@@ -102,6 +102,10 @@ pub(super) fn make(
     copy_included(&persons, &path)?;
     run(&path, &["update-ref", BASE, &tip])?;
     let folder = Folder::at(state_dir, &path)?;
+    // Git goes on with this log where the person's settings ask for none.
+    let log = folder.git.join("logs/HEAD");
+    fs::create_dir_all(log.parent().unwrap_or(&log))?;
+    File::options().create(true).append(true).open(log)?;
     if let Some(session) = session {
         folder.note(SESSION, session)?;
     }
@@ -227,15 +231,17 @@ impl Folder {
         commit_at(&self.root, name).ok_or_else(|| format!("there is no commit {name}").into())
     }
 
-    fn chain(&self) -> Result<Vec<(String, String)>, Error> {
+    fn not_on_main(&self) -> Result<String, Error> {
         let (head, base) = (self.commit("HEAD")?, self.commit(BASE)?);
         let mut ask = format!("{head}\n^{base}\n^{}\n", self.place.tip()?);
-        for main in self.place.mains() {
+        for main in self.place.mains().chain(self.noted(GIVEN)) {
             ask += &format!("^{main}\n");
         }
-        for given in self.noted(GIVEN) {
-            ask += &format!("^{given}\n");
-        }
+        Ok(ask)
+    }
+
+    fn chain(&self) -> Result<Vec<(String, String)>, Error> {
+        let (head, base) = (self.commit("HEAD")?, self.commit(BASE)?);
         let how = [
             "rev-list",
             "--first-parent",
@@ -243,7 +249,7 @@ impl Folder {
             "--ignore-missing",
             "--stdin",
         ];
-        let made = self.fed(&how, ask, None)?;
+        let made = self.fed(&how, self.not_on_main()?, None)?;
         let Some(first) = made.lines().next() else {
             return Ok(Vec::new());
         };
@@ -258,6 +264,106 @@ impl Folder {
             (commit.to_owned(), from)
         });
         Ok(made.collect())
+    }
+
+    /// Why nothing goes to main from here: a commit that somebody else made. Only what Git noted
+    /// as made in this folder is the agent's own; a branch it checked out is not.
+    fn somebody_elses(&self) -> Result<Option<String>, Error> {
+        let made = self.fed(
+            &["rev-list", "--reverse", "--parents", "--stdin"],
+            self.not_on_main()?,
+            None,
+        )?;
+        if made.is_empty() {
+            return Ok(None);
+        }
+        let own = self.made_here()?;
+        let made = made
+            .lines()
+            .map(|one| one.split_once(' ').unwrap_or((one, "")));
+        let (own, others): (Vec<_>, Vec<_>) = made.partition(|(id, _)| own.contains(*id));
+        let Some((first, _)) = others.first() else {
+            return Ok(None);
+        };
+        let no_merge = own.iter().filter(|(_, parents)| !parents.contains(' '));
+        let own: Vec<_> = no_merge.map(|(id, _)| *id).collect();
+        let format = "--format=%(refname:short)";
+        let kinds = ["refs/heads", "refs/remotes"];
+        let ask = [
+            &["for-each-ref", format, "--contains", first],
+            kinds.as_slice(),
+        ]
+        .concat();
+        let has = run(&self.root, &ask)?;
+        let place = has.lines().next().map_or(
+            "is not in Git's log of what was made here".into(),
+            |branch| format!("is on the branch {branch}"),
+        );
+        Ok(Some(format!(
+            "langspan: {} {place}, and you did not make it here. LangSpan takes only your own commits to main, so nothing goes there from here; all is kept. To send yours alone, run `git checkout --detach {BASE}`, `git cherry-pick {}` and `langspan line follow`.",
+            named(&self.root, first),
+            if own.is_empty() {
+                "COMMIT".into()
+            } else {
+                own.join(" ")
+            },
+        )))
+    }
+
+    /// The commits that Git's log of this folder's `HEAD` calls new. One that was amended or
+    /// rebased is own if what it came from is, or if that went to the line from here. This guards against accidents, not against an
+    /// agent that writes the log itself.
+    fn made_here(&self) -> Result<BTreeSet<String>, Error> {
+        let log = String::from_utf8_lossy(&head_log(&self.git)).into_owned();
+        let (mut own, mut rebased) = (BTreeSet::new(), BTreeSet::new());
+        for line in log.lines() {
+            let Some((ids, how)) = line.split_once('\t') else {
+                continue;
+            };
+            let mut ids = ids.split(' ').map(str::to_owned);
+            let (Some(old), Some(new)) = (ids.next(), ids.next()) else {
+                continue;
+            };
+            let what = how.split([' ', ':']).next().unwrap_or_default();
+            let is_new = match what {
+                "commit" if how.starts_with("commit (amend)") => {
+                    own.contains(&old) || self.all_own(&format!("{old}^"), &old).unwrap_or(false)
+                }
+                "commit" => true,
+                "cherry-pick" => how != "cherry-pick: fast-forward",
+                "revert" | "am" => true,
+                "merge" | "pull" if how.contains("Merge made by") => true,
+                "rebase" | "pull" => {
+                    rebased.insert(new);
+                    continue;
+                }
+                _ => how.contains("langspan commit --"),
+            };
+            if is_new {
+                own.insert(new);
+            }
+        }
+        if !rebased.is_empty() {
+            let author = |ids: &BTreeSet<String>| {
+                let how = ["log", "--no-walk=unsorted", "--ignore-missing", "--stdin"];
+                let how = [how.as_slice(), &["--format=%H %at %ae"]].concat();
+                self.fed(&how, ids.iter().map(|id| format!("{id}\n")).collect(), None)
+            };
+            let (known, again) = (author(&own)?, author(&rebased)?);
+            let split = |one: &str| {
+                one.split_once(' ')
+                    .map(|(id, who)| (id.to_owned(), who.to_owned()))
+            };
+            let known: BTreeSet<_> = known
+                .lines()
+                .filter_map(split)
+                .map(|(_, who)| who)
+                .collect();
+            let again = again.lines().filter_map(split);
+            let again = again.filter(|(_, who)| known.contains(who));
+            own.extend(again.map(|(id, _)| id));
+        }
+        Ok(own)
     }
 
     fn all_own(&self, from: &str, to: &str) -> Result<bool, Error> {
@@ -310,6 +416,10 @@ impl Folder {
     fn give(&self, writer: &LineWriter, said: &mut Vec<String>) -> Result<bool, Error> {
         if let Some(what) = self.busy() {
             said.push(format!("langspan: Git is in the middle of something here ({what}). What you commit goes to the line afterwards, with the next commit or `langspan line follow`."));
+            return Ok(false);
+        }
+        if let Some(why) = self.somebody_elses()? {
+            said.push(why);
             return Ok(false);
         }
         for (own, from) in self.chain()? {
@@ -504,6 +614,9 @@ impl Folder {
     fn back(&self, id: &str) -> Result<String, Error> {
         let (head, tip) = (self.commit("HEAD")?, self.place.tip()?);
         let (chain, sent) = (self.chain()?, self.sent());
+        if let Some(why) = self.somebody_elses()? {
+            return Err(why.into());
+        }
         let mut ids = BTreeSet::new();
         let off = self.off_the_line()?;
         let piece = off.iter().find(|(one, _, _)| {

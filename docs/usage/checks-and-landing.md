@@ -29,6 +29,11 @@ one line, is checked together with what else waits, and is pushed to the main
 branch when it passes. Before the first check and push in a repository LangSpan
 asks you once more.
 
+Only what an agent committed in its own folder goes there. If it checks out,
+merges or rebases a branch of yours, nothing goes to the main branch from that
+folder, and the agent is told which commit stopped it. A `git cherry-pick` is
+the way to send one of your commits on purpose.
+
 | Command | What it does |
 | --- | --- |
 | `langspan line off` | Turns it off for this repository. It stays off after updates, restarts and another setup. |
