@@ -85,9 +85,10 @@ mod ipc {
         // A daemon that refuses the request, and names an earlier version or
         // the capabilities it knows of those asked for (ADR 0037), is of an
         // earlier build: nothing took effect, and a restart is the way on.
-        let refused = matches!(&response.outcome, Outcome::Error { code, .. }
+        let refused = matches!(&response.outcome, Outcome::Error { code, message }
             if code == ErrorCode::UnsupportedVersion.as_str()
-                || code == ErrorCode::InvalidRequest.as_str());
+                || code == ErrorCode::InvalidRequest.as_str()
+                || message.starts_with("The sender source is "));
         if refused && (fewer || response.version < PROTOCOL_VERSION) {
             let why = crate::protocol::unread_by_another_version(&request.command);
             return Err(ClientError::Refused(why));
@@ -597,18 +598,15 @@ mod ipc {
         /// restart it and does not ask again.
         #[test]
         fn a_daemon_of_an_earlier_build_is_told_to_restart_not_asked_again() {
+            let fewer = Some(["swarms"]);
             for (name, version, code, capabilities) in [
                 ("earlier", PROTOCOL_VERSION - 1, "unsupported_version", None),
-                (
-                    "fewer",
-                    PROTOCOL_VERSION,
-                    "invalid_request",
-                    Some(["swarms"]),
-                ),
+                ("fewer", PROTOCOL_VERSION, "invalid_request", fewer),
+                ("owner", PROTOCOL_VERSION, "invalid_message", fewer),
             ] {
                 let mut reply = serde_json::json!({"version": version, "request_id": "",
                     "replayed": false, "generation": 0, "lease_valid": null,
-                    "outcome": {"type": "error", "code": code, "message": "not read"}});
+                    "outcome": {"type": "error", "code": code, "message": "The sender source is given"}});
                 if let Some(names) = capabilities {
                     reply["capabilities"] = serde_json::json!(names);
                 }
