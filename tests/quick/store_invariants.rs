@@ -862,6 +862,8 @@ proptest! {
             let verdict = verify(&path).expect("verify");
             prop_assert!(!verdict.ok, "editing row {seq} must fail verify");
             prop_assert_eq!(verdict.broken_at, Some(*seq as u64));
+            prop_assert_eq!(verdict.events, idx as u64);
+            prop_assert_eq!(verdict.head, None);
         }
     }
 
@@ -1170,9 +1172,17 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let err = Store::open(&bad_db)
             .err()
             .expect("unsupported schema version must be refused");
+        let writer = if bad_version > 6 {
+            "a newer"
+        } else {
+            "an older"
+        };
         assert!(
             err.to_string()
-                .contains("unsupported SQLite schema version"),
+                .contains("unsupported SQLite schema version")
+                && err
+                    .to_string()
+                    .contains(&format!("{writer} LangSpan wrote this store")),
             "version {bad_version}: unexpected error {err}"
         );
         assert_eq!(
@@ -1224,7 +1234,17 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
             .find("aside")
             .unwrap_or_else(|| panic!("expected fallback move-aside guidance, got: {message}"));
         assert!(
-            primary_pos < aside_pos,
+            !message.contains('\n') && !message.contains("unknown variant"),
+            "one line, in words: {message}"
+        );
+        let newest: String = Connection::open(&future_db)
+            .expect("open")
+            .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
+            .expect("newest writer");
+        assert_eq!(newest, future_version, "the refusal kept the marker");
+        let stop = message.find("stop the daemon");
+        assert!(
+            stop.is_some_and(|stop| primary_pos < stop && stop < aside_pos),
             "upgrade guidance must precede fallback move-aside: {message}"
         );
         assert!(
@@ -1239,6 +1259,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
             future_db.display().to_string(),
             format!("{name}-wal"),
             format!("{name}-shm"),
+            format!("this build ({})", env!("CARGO_PKG_VERSION")),
             "discards coordination history".to_string(),
         ] {
             assert!(
@@ -2078,7 +2099,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
             deliver: true,
             mid_turn: false,
             recent: false,
-            recent_window_ms: None,
             mcp: false,
             left: Vec::new(),
             changes_only: false,

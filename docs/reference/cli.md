@@ -21,7 +21,7 @@ langspan [--state-dir DIR] COMMAND [--json]
 | --- | --- |
 | `--state-dir DIR` | The coordinator's state directory. Every hook, CLI call and MCP client that coordinates one checkout must use the same one. |
 | `--json` | Print the complete response as JSON on stdout, including `replayed`, `generation` and `lease_valid`. |
-| `--request-id ID` | Required by every command that changes state. To retry after an unknown outcome, repeat the same ID and command; a new operation needs a new ID. |
+| `--request-id ID` | Taken by the commands whose help shows it; without it the command makes an ID itself. To retry after an unknown outcome, repeat the command with the ID the error names; a new operation needs a new ID. |
 | Dry runs | Commands that write files outside the state directory, such as `install`, `uninstall` and `land`, show the change and write it only with `--apply`. |
 
 ## Environment variables
@@ -57,7 +57,7 @@ return.
 | Command | What it does | Guide |
 | --- | --- | --- |
 | `langspan setup` | Shows one plan (hosts, files, state directory), asks once, applies it, starts the coordinator and runs `doctor`. Hooks Codex has not approved are shown and asked about on their own; `--yes` does not approve them, and `--trust-codex-hooks SET` approves exactly the set shown under that name. `langspan setup repository` sets up landing alone: it shows the remote's default branch and any landing policy, and can create `.langspan/land.json`. Without a terminal it takes `--remote`, `--onto`, `--check` and `--quarantine`, prints the plan and writes it with `--yes`. Landing on the remote's default branch is asked about separately, and with `--yes` needs `--release-branch`. | [Set up in one command](../usage/set-up-in-one-command.md) |
-| `langspan install` | Installs the hooks and the MCP server in each host's user configuration. Dry run unless `--apply`; `--skill` adds the skill. | [Connect a native agent](../usage/connect-a-native-agent.md) |
+| `langspan install` | Installs the hooks, the MCP server, the skill and the status line in each host's user configuration. Dry run unless `--apply`; `--statusline off` leaves the status line out. | [Connect a native agent](../usage/connect-a-native-agent.md) |
 | `langspan uninstall` | Removes only what `install` and `setup` wrote, and stops the coordinator. `--purge` also deletes the state directory and the install script's program. | [Quickstart](../quickstart.md#remove-langspan) |
 | `langspan doctor` | Names what keeps the current folder's checkout (or `--root`'s) from being coordinated, each with the command that fixes it. Reads only; exits 1 when there is a fault. | [Troubleshooting](../troubleshooting.md) |
 | `langspan hooks install HOST` | Installs one project's hooks in that checkout. | [One project](../usage/connect-a-native-agent.md#one-project) |
@@ -99,6 +99,9 @@ return.
 | `langspan commit --mine -m MESSAGE [-m MESSAGE]...` | Commits only this session's lines. Repeat `-m` or `--message` for each paragraph, in order. | [Commit your own lines](../concepts/commit-mine.md) |
 | `langspan check --mine -- COMMAND...` | Runs a command against HEAD plus only this session's uncommitted lines, in a temporary tree, and leaves the checkout untouched. | [Check only this session's lines](../usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines) |
 | `langspan land COMMIT...` | Lands commits on the integration branch, behind the check the repository declares. | [Land on the integration branch](../concepts/land-and-promote.md) |
+| `langspan line on [unsigned]`, `langspan line off` | Agents work in folders of their own, and what they commit is checked and lands by itself; `off` ends that. Only from your own terminal. | [Land on the integration branch](../concepts/land-and-promote.md) |
+| `langspan line folder PATH [SESSION]`, `langspan line follow`, `langspan line back COMMIT` | Makes such a folder, brings it up to the newest state, or puts a commit that did not land back into it. | [Land on the integration branch](../concepts/land-and-promote.md) |
+| `langspan line land [waiting\|watch]` | Checks and pushes what waits: once, until nothing waits, or until stopped. | [Land on the integration branch](../concepts/land-and-promote.md) |
 | `langspan catch-up` | Brings this checkout's branch up to date with the remote's, file by file: a file nobody edits takes the new version. | [Keep the checkout current](../usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch) |
 | `langspan check run WORKSPACE --name NAME -- COMMAND` | Runs a command and records its result for the exact tree. | [Checks and landing](../usage/checks-and-landing.md) |
 

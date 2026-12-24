@@ -8,8 +8,7 @@ daemon answers, what an upgrade changes, and what a restart invalidates.
 
 ## Retry a request safely
 
-Coordination mutations require
-`--request-id`.
+A command that changes something takes `--request-id`.
 
 ```mermaid
 sequenceDiagram
@@ -33,9 +32,9 @@ different command under that ID is refused with `request_id_conflict`.*
 | A path or transport validation failure | Happens before a receipt is recorded. |
 | A lost reply or a timeout | An unknown outcome: retry the original ID and arguments. |
 
-The CLI generates IDs for check and landing records unless `--request-id` is
-given. Running a check command again under a new ID runs the command again; a
-retry under the same ID on the same combined tree returns the recorded result.
+Without `--request-id` the CLI makes an ID itself. When the answer is lost, the
+error names that ID: the same command with it is done once. `check run`, `land`
+and `commit` take no request ID; a second run runs again.
 
 Use `--json` to inspect `replayed`, `generation`, `lease_valid` and the full
 outcome. A historical `admitted` response can have `lease_valid: false` after

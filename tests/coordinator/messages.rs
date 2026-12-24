@@ -846,3 +846,23 @@ fn a_message_to_a_file_reaches_the_session_that_wrote_it_and_not_one_on_another_
     assert_eq!(code, 1);
     assert!(text.contains("invalid_message"), "{text}");
 }
+
+#[test]
+fn a_command_without_a_request_id_makes_one_and_names_it_when_the_answer_is_lost() {
+    let mut f = Fixture::new();
+    f.start_session("claude-code", ALICE);
+    for _ in 0..2 {
+        f.send(&["message", "work", "twice the same"]);
+    }
+    let told = f.prompt("claude-code", ALICE).context().unwrap();
+    assert_eq!(told.matches("twice the same").count(), 2, "{told}");
+    f.world.stop();
+    let (code, _, said) = f.cli(&["message", "work", "third"]);
+    assert_ne!(code, 0);
+    let id = said.split("--request-id ").nth(1).expect(&said);
+    let id = id
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .next()
+        .unwrap();
+    assert!(id.starts_with("lsh1-message-"), "{said}");
+}

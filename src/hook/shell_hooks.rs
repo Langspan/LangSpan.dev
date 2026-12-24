@@ -2,8 +2,7 @@
 //! before and after the command runs (what it may write, what it changed).
 use super::{
     BreakCheck, Failure, Identities, Operation, Phase, Reply, Session, ShellCall, TurnNews,
-    add_alert, failure_reply, file_key, file_state, input_fingerprint, looked_key, observed_files,
-    wire_id,
+    add_alert, failure_reply, file_key, file_state, input_fingerprint, observed_files, wire_id,
 };
 use crate::ownership::worktree;
 use crate::protocol::Response;
@@ -92,24 +91,6 @@ pub(crate) fn shell_operation(
 
 /// The hook-facing name of a shell call on both hosts.
 pub const SHELL_TOOL: &str = langspan_core::SHELL_TOOL;
-
-/// The existing paths in this workspace that a shell command named as what
-/// it reads (`shell::looked_at`), at most `PRESENCE_PATHS`. Never the
-/// checkout itself, and nothing inside `.git`.
-pub(crate) fn shell_looked_at(root: &Path, call: &ShellCall) -> Vec<String> {
-    let mut keys = Vec::new();
-    for word in crate::shell::looked_at(&call.command) {
-        if let Some(key) = looked_key(root, call.cwd.as_deref(), &word)
-            && !keys.contains(&key)
-        {
-            keys.push(key);
-        }
-        if keys.len() == langspan_core::PRESENCE_PATHS {
-            break;
-        }
-    }
-    keys
-}
 
 /// The deny reply for a held rewrite, the same on every host (as a held
 /// commit's is).

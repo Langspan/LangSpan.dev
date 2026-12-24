@@ -87,7 +87,7 @@ Most entries use that mutation alone. For #97, #118, #687 and #888 the same test
 | #218 | 65723573 | — | None | Benchmark task design. |
 | #239 | a65ba50c | A coordinator exits once its state directory or owner is gone. | Needs a process | Child processes. |
 | #247 | 4a8c2b4d | — | None | GitHub workflow configuration. |
-| #262 | 70aac18e | A briefing's partial in-flight flag never changes what counts as news. | Property test | `core_bugs::inflight_partial_never_changes_what_counts_as_news`. Fails without the fix (mutation: `inflight_partial` folded into the briefing signature). |
+| #262 | 70aac18e | — | None | The partial in-flight line was removed. |
 | #265 | 43e00acb | Bounded findings are a prefix of the unbounded list, and the count of the rest is exact. | Property test | `definitions::properties::bounded_findings_are_a_prefix_of_the_unbounded_list_and_more_is_exact`. Fails without the fix (mutations: `keep` omits counting past `MAX_SYMBOL_FINDINGS`; `compare` omits byte-cap drops from `more`). |
 | #303 | 6bdc370d | — | None | A flaky harness test's own fix. |
 | #329 | f427bfd2 | A panic on any coordinator thread ends the process. | Needs a process | A coordinator with an injected panic. |

@@ -7,7 +7,6 @@ use crate::{
 use langspan_core::{Command, Conflict, ErrorCode, Outcome, ToolResult};
 use serde_json::{Value, json};
 use std::{
-    fs, io,
     path::Path,
     time::{Duration, Instant},
 };
@@ -30,9 +29,7 @@ mod own_folder;
 mod prompt;
 mod push_history;
 mod push_route;
-mod reads;
 mod rename_hold;
-mod search_context;
 mod shell_hooks;
 mod shell_overwrite;
 mod spool;
@@ -61,8 +58,8 @@ use context::interface_change_text;
 pub use context::{BRIEFING, UNCOORDINATED, render_briefing, render_code_briefing};
 #[cfg(test)]
 use context::{
-    CODE_SHARE, CODE_SKIPPED, INFLIGHT_PARTIAL, PEER_LINE_LIMIT, compose_context_within,
-    definitions_text, has_peer_content, inflight_line, render_peers_placed,
+    CODE_SHARE, CODE_SKIPPED, PEER_LINE_LIMIT, compose_context_within, definitions_text,
+    has_peer_content, inflight_line, render_peers_placed,
 };
 use context::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content, unplaced_keys};
 use context::{compose_context_placed, reply_context_bytes};
@@ -78,9 +75,7 @@ pub use prompt::PromptLines;
 pub(crate) use prompt::{prompt_identifiers, prompt_qualifiers, prompt_target_paths};
 pub(crate) use push_route::PUSH_ROUTED;
 pub use push_route::pre_push;
-pub use reads::*;
 pub use shell_hooks::SHELL_TOOL;
-use shell_hooks::shell_looked_at;
 pub(crate) use shell_hooks::{ShellContext, shell_operation};
 pub use tool_call::*;
 pub use workspace::*;
@@ -273,54 +268,7 @@ impl<'a> Session<'a> {
             (&ids.session_id, &ids.operation_id),
             self.deadline,
         );
-        // A setting other than the default is sent before anything the
-        // session looked at, so that nothing is shown while it is off. A
-        // failure fails the attachment: what follows is not recorded.
-        if !self.default_presence() {
-            self.set_presence(ids)?;
-        }
         Ok(recording)
-    }
-
-    fn default_presence(&self) -> bool {
-        self.config.presence && self.config.presence_window_ms == langspan_core::PRESENCE_WINDOW_MS
-    }
-
-    /// This session's presence setting, from its hook's options. The request
-    /// ID is the call's own: a setting changed back is recorded again.
-    fn set_presence(&self, ids: &Identities) -> Result<(), Failure> {
-        self.call(
-            wire_id("presence", &[self.source, &ids.operation_id]),
-            Command::SetPresence {
-                session_id: ids.session_id.clone(),
-                shown: self.config.presence,
-                window_ms: self.config.presence_window_ms,
-            },
-        )?;
-        Ok(())
-    }
-
-    /// Paths a search or a shell command looked at, as presence. Nothing is
-    /// sent with presence off.
-    fn look(
-        &self,
-        ids: &Identities,
-        kind: langspan_core::PresenceKind,
-        paths: Vec<String>,
-    ) -> Result<usize, Failure> {
-        if !self.config.presence || paths.is_empty() {
-            return Ok(0);
-        }
-        let count = paths.len();
-        self.call(
-            wire_id("look", &[self.source, &ids.session_id, &ids.operation_id]),
-            Command::ObservePresence {
-                session_id: ids.session_id.clone(),
-                kind,
-                paths,
-            },
-        )?;
-        Ok(count)
     }
 
     /// The coordinator has this session bound to a process it sees running,
@@ -436,10 +384,10 @@ mod code_briefing_text;
 
 /// Review comment 4711375989: the items a briefing's text placed in full,
 /// for each way the renderer leaves one out: a peer line that does not
-/// fit, a path past a line's cut, a task cut short, presence without room,
-/// a notice without room, a stale-read list cut short, and peer lines left
-/// out for a check result. Each placed item is in the text; each other one
-/// is among the keys the hook has forgotten.
+/// fit, a path past a line's cut, a task cut short, a notice without room,
+/// a stale-read list cut short, and peer lines left out for a check result.
+/// Each placed item is in the text; each other one is among the keys the
+/// hook has forgotten.
 #[cfg(test)]
 mod placed_briefing;
 

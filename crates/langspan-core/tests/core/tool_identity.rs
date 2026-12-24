@@ -89,15 +89,10 @@ fn tool_admission_uses_the_same_all_or_none_conflict_rules() {
         run(&mut state, "lease-a", attempt, 20),
         Outcome::Conflict { .. }
     ));
-    assert_eq!(state.path_refusals().len(), 1);
-    assert_eq!(
-        state.path_refusals()[0].paths,
-        ["src/api.rs", "src/other.rs"]
-    );
     assert_eq!(state.unsettled()["alice"].len(), 1);
     assert_eq!(
-        without(&state, &["path_refusals", "unsettled"]),
-        without(&before, &["path_refusals", "unsettled"])
+        without(&state, &["unsettled"]),
+        without(&before, &["unsettled"])
     );
 }
 

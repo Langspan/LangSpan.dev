@@ -35,7 +35,6 @@ impl BriefArgs {
             mid_turn: false,
             left: Vec::new(),
             recent: false,
-            recent_window_ms: None,
             mcp: true,
             changes_only: false,
             confirm: false,

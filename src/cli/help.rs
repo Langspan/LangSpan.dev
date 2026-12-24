@@ -8,9 +8,8 @@ Usage: langspan --help
   setup [--home DIR] [--hosts ...] [--yes] [--verbose]
         [--trust-codex-hooks SET] [--grok yes|no] [--prompt-summary off]
         [--presence off] [--presence-minutes N] [--statusline on|off]
-        [--mcp-tools all|hooked]
                                  From nothing to coordinated sessions: shows one plan
-                                 (the hosts found, the files `install --skill` changes,
+                                 (the hosts found, the files `install` changes,
                                  the state directory), asks once, applies it, starts
                                  the coordinator and runs `doctor`. --yes applies without
                                  asking; without a terminal and without --yes it only
@@ -28,18 +27,14 @@ Usage: langspan --help
                                  the remote's default branch is asked about on its own;
                                  with --yes it needs --release-branch
   daemon                         Run the local coordinator in the foreground
-  mcp [--tools all|hooked] [--host claude-code|codex]
-                                 Serve MCP over stdin/stdout using the coordinator.
-                                 --tools hooked leaves the four tools the hooks call
-                                 out of the list while that host's hooks report here;
-                                 each still answers when called
-  workspace add ID ROOT --request-id ID
+  mcp                            Serve MCP over stdin/stdout using the coordinator
+  workspace add ID ROOT [--request-id ID]
                                  Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
                                  sessions, notes, pending messages, check records;
                                  a page at a time, in ID order, naming the next
                                  page's command
-  workspace move ID NEW_ROOT [--switch] --request-id ID
+  workspace move ID NEW_ROOT [--switch] [--request-id ID]
                                  Rebind a workspace to a checkout you moved (the old
                                  root is gone), or with --switch to another checkout of
                                  the same repository. Notes, messages, checks,
@@ -51,25 +46,24 @@ Usage: langspan --help
                                  events stay. Refused while a session holds an
                                  admission there or a landing holds or waits for
                                  its push turn
-  session start ID WORKSPACE [--headless] --request-id ID
+  session start ID WORKSPACE [--headless] [--request-id ID]
                                  Register or reattach a logical session; --headless
                                  marks it as run without a person
-  session end ID [--session CALLER] --request-id ID
+  session end ID [--session CALLER] [--request-id ID]
                                  End an idle session with no live process or lease
-  session attach-pid SESSION PID --request-id ID
+  session attach-pid SESSION PID [--request-id ID]
                                  Observe an owned process incarnation (Linux, macOS)
-  intent set SESSION PATH... [--summary TEXT] [--ttl-ms N] --request-id ID
+  intent set SESSION PATH... [--summary TEXT] [--ttl-ms N] [--request-id ID]
                                  Declare work
-  intent end SESSION --request-id ID
+  intent end SESSION [--request-id ID]
                                  End a work intention
-  admit SESSION PATH... [--ttl-ms N] --request-id ID
+  admit SESSION PATH... [--ttl-ms N] [--request-id ID]
                                  Request a whole file set; --ttl-ms defaults to 5000
-  complete SESSION LEASE --request-id ID
+  complete SESSION LEASE [--request-id ID]
                                  Complete a current admission
-  brief SESSION [--recent] [--max-peers N]
+  brief SESSION [--max-peers N] [--request-id ID]
                                  Look at the peer work a session would be told about;
-                                 --max-peers 1 to 16; --recent adds what changed
-                                 recently, as told at a session's start. Does not count as delivery
+                                 --max-peers 1 to 16. Does not count as delivery
   check run WORKSPACE --name NAME [--timeout-s N] -- COMMAND...
                                  Run a command and record its result for the exact
                                  working tree it ran on
@@ -84,6 +78,16 @@ Usage: langspan --help
                                  check it declares on exactly that, and push what
                                  passes. Never forced. Exit 1: some did not land; the
                                  answer says which and why
+  line on [unsigned]             In the main checkout: agents work in folders of their
+                                 own, and each commit they make is checked and lands by
+                                 itself. unsigned: when your signing key would ask you.
+                                 Only from your own terminal, as is off
+  line off                       End that
+  line folder PATH [SESSION]     Make a folder that lands by itself
+  line follow                    Bring this folder up to the newest state
+  line back COMMIT               Have a commit that did not land in this folder again
+  line land [waiting|watch]      Check and push what waits: once, until nothing
+                                 waits, or until stopped
   catch-up [--onto BRANCH] [--remote NAME] [--root DIR] [--upstream-wins]
            [--timeout-s N]
                                  Bring this checkout's branch up to date with the
@@ -102,13 +106,13 @@ Usage: langspan --help
   policy WORKSPACE               The coordination policy table in effect: each kind
                                  of case, advisory, wait or refuse, and whether it can
                                  be set. Reads only
-  policy set WORKSPACE conflict refuse|wait [--wait-ms N] --request-id ID
+  policy set WORKSPACE conflict refuse|wait [--wait-ms N] [--request-id ID]
                                  What a write meets when another session holds its file
                                  now: refuse at once (the default) or wait for the
                                  holder, up to N ms (0 to 2000, default 2000; 0 is
                                  refuse), never past half the hook's remaining budget,
                                  then compare the file again. Every other kind is fixed
-  remember WORKSPACE TEXT [PATH...] [--session ID] [--symbol NAME] [--tag TAG]... [--tripwire] --request-id ID
+  remember WORKSPACE TEXT [PATH...] [--session ID] [--symbol NAME] [--tag TAG]... [--tripwire] [--request-id ID]
                                  Keep a one-line note for the repository or for files;
                                  sessions working there are told. Survives restarts.
                                  --symbol anchors it to the one indexed definition of
@@ -117,9 +121,9 @@ Usage: langspan --help
                                  1 to 32 bytes of a-z, 0-9 and '-'. --tripwire (the tag
                                  "tripwire") tells it in the tool result of another
                                  session's first write of PATH, once, not at a prompt
-  forget WORKSPACE ID --request-id ID
+  forget WORKSPACE ID [--request-id ID]
                                  Remove a note or a standing decision
-  decide WORKSPACE TEXT PATH... [--keep LINE]... [--avoid LINE]... [--session ID] --request-id ID
+  decide WORKSPACE TEXT PATH... [--keep LINE]... [--avoid LINE]... [--session ID] [--request-id ID]
                                  Record a standing decision about lines of 1 to 8 files:
                                  each --keep line must stay and each --avoid line must
                                  not come back, up to 4 of each, 200 bytes a line,
@@ -163,7 +167,7 @@ Usage: langspan --help
                                  .langspan/land.json declares runs on exactly the
                                  commit before the branch moves; a failure commits
                                  nothing
-  adopt SESSION [--session ID] [--root DIR]
+  adopt SESSION [--session ID] [--root DIR] [--request-id ID]
                                  Take over the uncommitted lines an ended session left
                                  in this workspace: status --mine and commit --mine then
                                  treat them as this session's; lines another session
@@ -189,7 +193,7 @@ Usage: langspan --help
                                  0 otherwise (for a commit, also when the check
                                  cannot run)
   message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--to-path]
-          --request-id ID
+          [--request-id ID]
                                  Send one line to a session, or without --to to every
                                  other session at work in the repository. Without
                                  --from it is
@@ -199,7 +203,7 @@ Usage: langspan --help
                                  --to-path tells each session concerned
                                  with a PATH, decided at each briefing until the
                                  sender ends (for the owner's: for 30 minutes)
-  handoff SESSION TEXT [PATH...] --request-id ID
+  handoff SESSION TEXT [PATH...] [--request-id ID]
                                  Leave one line for the next other session that starts
                                  or is prompted in SESSION's workspace
   messages show WORKSPACE MESSAGE
@@ -242,13 +246,13 @@ Usage: langspan --help
                                  writing nothing; prints the peers, admissions,
                                  intents, notes and pending messages a session
                                  (--session) or every session would have been told
-  request JSON                   Send a complete version 3 request envelope
+  request JSON                   Send one complete request envelope
   hook claude-code|codex|antigravity [--event NAME] [--caller grok]
        [--workspace ID --root DIR] [--ttl-ms N] [--budget-ms N]
        [--prompt-summary off] [--code-briefing off] [--presence off]
        [--presence-minutes N]
                                  PreToolUse/PostToolUse(Failure) adapter for Edit,
-                                 Write, MultiEdit, NotebookEdit, Read, Grep and Bash
+                                 Write, MultiEdit, NotebookEdit, Read and Bash
                                  (Codex: apply_patch and Bash; Antigravity:
                                  PreToolUse and PostToolUse for edit_file,
                                  write_to_file, replace_file_content,
@@ -272,27 +276,20 @@ Usage: langspan --help
                                  with their files and signatures (matched by name;
                                  the prompt is used for that local lookup only and
                                  is not stored); --code-briefing off turns this off.
-                                 Reads, a search's path and the files a shell command
-                                 reads are shown to peers as where the session is
-                                 looking (never a pattern or command text);
-                                 --presence off stops that, --presence-minutes N
-                                 (1-30, default 10) is how old a peer's is shown.
   hooks install claude-code|codex|antigravity --workspace ID --root DIR
-       [--settings FILE] [--prompt-summary off] [--code-briefing off]
-       [--presence off] [--presence-minutes N] [--skill] [--apply]
+       [--settings FILE] [--prompt-summary off] [--code-briefing off] [--apply]
   hooks remove claude-code|codex|antigravity --root DIR
                [--settings FILE] [--apply]
                                  Show (default) or apply the change to project Claude
                                  settings, Codex hooks, or Antigravity's
                                  .agents/hooks.json and .agents/mcp_config.json,
-                                 preserving other settings. For Antigravity, --skill
+                                 preserving other settings. For Antigravity it
                                  also writes the LangSpan skill as the project rule
                                  .agents/rules/langspan.md, which hooks remove removes
   install [--home DIR] [--hosts claude-code,codex,antigravity]
           [--grok yes|no]
-          [--prompt-summary off] [--presence off] [--presence-minutes N]
-          [--skill] [--statusline on|off]
-          [--mcp-tools all|hooked] [--apply]
+          [--prompt-summary off]
+          [--statusline on|off] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`
                                  as the MCP server `langspan`. Hosts default to agents
@@ -302,17 +299,16 @@ Usage: langspan --help
                                  a Grok home exists. Dry run unless --apply.
                                  --home DIR ignores PATH, HOME, CLAUDE_CONFIG_DIR,
                                  CODEX_HOME, LANGSPAN_STATE_DIR and
-                                 XDG_STATE_HOME. --skill (off by default) also writes
+                                 XDG_STATE_HOME. It also writes
                                  the LangSpan skill, which teaches an agent how to work
                                  with LangSpan: Claude Code skills/langspan/SKILL.md, a
                                  marked section of Codex's AGENTS.md, Antigravity's
                                  rule ~/.gemini/config/rules/langspan.md.
-                                 --statusline on sets Claude Code's statusLine
+                                 It sets Claude Code's statusLine
                                  and Grok Build's [ui.status_line] when
                                  ~/.grok exists, to `langspan statusline` where none is
-                                 set (never replacing one); off removes LangSpan's.
-                                 --mcp-tools hooked writes `mcp --tools hooked` for
-                                 Claude Code and Codex (default all)
+                                 set (never replacing one); --statusline off removes
+                                 LangSpan's
   uninstall [--home DIR] [--hosts ...] [--grok yes|no] [--purge] [--apply]
                                  Remove only what install and setup wrote, the skill
                                  included, and stop the coordinator. The state directory stays
@@ -323,8 +319,9 @@ A hook, `mcp` or a command that finds no coordinator starts `langspan daemon` in
 background and logs it to daemon.log in the state directory. It ends five minutes
 after nobody needs it. LANGSPAN_AUTOSTART=off turns both off.
 
-Every mutation requires --request-id ID. Retry the identical ID and command after an unknown outcome;
-a new operation needs a new ID. Old grants never become fresh on retry.
+A command that takes --request-id makes an ID itself when none is given. After an unknown
+outcome, repeat the command with the ID the error names: it is done once. Give a new
+operation a new ID. Old grants never become fresh on retry.
 Admission is cooperative and does not fence filesystem writes.
 
 State directory: --state-dir, then LANGSPAN_STATE_DIR, then XDG_STATE_HOME/langspan

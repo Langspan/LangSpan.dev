@@ -36,7 +36,7 @@ LangSpan has no screen of its own: your agents' status lines show it. In a termi
 | You want | Use |
 | --- | --- |
 | Who works, their open edits and what was refused | `langspan` |
-| The same in Claude Code's status bar | Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`. A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`. |
+| The same in Claude Code's status bar | `langspan setup` installs it; a status line of your own stays. A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`. |
 | Status for scripts and CI | `langspan status --json` adds `summary` counts. |
 
 ## Start a team

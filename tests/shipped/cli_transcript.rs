@@ -213,8 +213,6 @@ cases! {
     WorkspaceGit => "observe workspace git",
     SessionPrompted => "session prompt",
     PromptTargets => "set prompt targets",
-    PresenceObserved => "observe presence",
-    Presence => "set presence",
     SessionEnded => "session end",
     Adopted => "adopt",
     SessionStopped => "session stop",
@@ -445,16 +443,6 @@ fn transcript_of_the_coordination_commands() {
         "set prompt targets",
         "r-h5",
         json!({"op": "set_prompt_targets", "session_id": "s2", "paths": ["src/lib.rs"]}),
-    );
-    t.request(
-        "observe presence",
-        "r-h6",
-        json!({"op": "observe_presence", "session_id": "s2", "kind": "search", "paths": ["src"]}),
-    );
-    t.request(
-        "set presence",
-        "r-h7",
-        json!({"op": "set_presence", "session_id": "s2", "shown": true, "window_ms": 600000}),
     );
     t.request(
         "holders",

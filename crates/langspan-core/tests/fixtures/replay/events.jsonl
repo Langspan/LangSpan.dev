@@ -19,8 +19,6 @@
 {"type":"prompt_targets_set","session_id":"alice","paths":["src/api.rs"],"at_ms":32,"generation":1}
 {"type":"source_observed","session_id":"alice","files":[{"path":"src/api.rs","state":{"type":"present","digest":"1111111111111111111111111111111111111111111111111111111111111111"}}],"origin":"read","at_ms":33,"generation":1}
 {"type":"source_observed","session_id":"bob","files":[{"path":"src/client.rs","state":{"type":"present","digest":"5555555555555555555555555555555555555555555555555555555555555555"}}],"origin":"read","at_ms":35,"generation":1}
-{"type":"presence_observed","session_id":"bob","kind":"search","paths":["src/api.rs"],"at_ms":35,"generation":1}
-{"type":"presence_set","session_id":"bob","setting":{"shown":true,"window_ms":120000}}
 {"type":"lease_granted","lease":{"lease_id":"lease-alice","session_id":"alice","workspace_id":"work","paths":["src/api.rs"],"generation":1,"expires_at_ms":30040,"status":"active","operation":{"operation_id":"op-a1","source":"test","tool":"Edit","input_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}
 {"type":"write_waited","session_id":"bob","workspace_id":"work","paths":["src/api.rs"],"holder_session_id":"alice","waited_ms":300,"result":"refused_conflict","at_ms":45,"generation":1}
 {"type":"write_refused","session_id":"bob","workspace_id":"work","kind":"conflict","paths":["src/api.rs"],"peer_session_id":"alice","at_ms":45,"generation":1}
@@ -55,7 +53,7 @@
 {"type":"forgotten","workspace_id":"work","note_id":"note-2"}
 {"type":"check_recorded","check":{"check_id":"check-1","workspace_id":"work","name":"tests","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","inputs":[],"result":{"type":"passed"},"duration_ms":900,"recorded_ms":130,"generation":1}}
 {"type":"check_recorded","check":{"check_id":"auto-1","workspace_id":"work","name":"fast","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":null,"inputs":[],"result":{"type":"failed","exit_code":101},"duration_ms":900,"recorded_ms":132,"generation":1}}
-{"type":"briefing_delivered","session_id":"alice","told":[7669026786054045521,1607817576259546831,4740437054453460583,12163789538057641963,10021502573866829698],"told_at_ms":134}
+{"type":"briefing_delivered","session_id":"alice","told":[7669026786054045521,1607817576259546831,4740437054453460583],"told_at_ms":134}
 {"type":"turn_taken","turn":{"turn_id":"turn-alice","workspace_id":"work","onto":"main","session_id":"alice","taken_ms":140,"expires_at_ms":60140,"generation":1}}
 {"type":"turn_queue_joined","waiter":{"ticket":"queue-bob","workspace_id":"work","onto":"main","session_id":"bob","joined_ms":141,"deadline_ms":60141,"seen_until_ms":15141,"generation":1}}
 {"type":"turn_queue_seen","workspace_id":"work","onto":"main","ticket":"queue-bob","seen_until_ms":23200}
@@ -71,7 +69,7 @@
 {"type":"checkout_changed","change":{"change_id":"checkout","workspace_id":"work","from_branch":"refs/heads/main","to_branch":"refs/heads/main","from_head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","to_head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","files":2,"at_ms":10202,"generation":1}}
 {"type":"checkout_run_observed","run":{"run_id":"checkout-run","workspace_id":"work","session_id":"alice","command":"git pull","to_branch":"refs/heads/main","to_head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","started_ms":10193,"finished_ms":10203,"generation":1}}
 {"type":"uncoordinated_changed","change":{"change_id":"unreported","workspace_id":"work","sessions":["codex.0198c0de-0000-7000-8000-000000000001"],"files":[{"path":"src/upload.rs","state":{"type":"present","digest":"4444444444444444444444444444444444444444444444444444444444444444"}}],"at_ms":10204,"generation":1}}
-{"type":"briefing_delivered","session_id":"codex.0198c0de-0000-7000-8000-000000000001","told":[7669026786054045521,1607817576259546831,4740437054453460583,12163789538057641963,10021502573866829698,9637209271403916208,11118726503870403764,8433694078030019342,2398305748137872996],"told_at_ms":10205}
+{"type":"briefing_delivered","session_id":"codex.0198c0de-0000-7000-8000-000000000001","told":[7669026786054045521,1607817576259546831,4740437054453460583,9637209271403916208,11118726503870403764,8433694078030019342,2398305748137872996],"told_at_ms":10205}
 {"type":"uncoordinated_delivered","workspace_id":"work","change_id":"unreported","session_id":"codex.0198c0de-0000-7000-8000-000000000001"}
 {"type":"told_forgotten","session_id":"bob","keys":[2398305748137872996]}
 {"type":"intent_ended","session_id":"alice"}

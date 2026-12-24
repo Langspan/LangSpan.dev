@@ -209,7 +209,6 @@ fn a_worktree_joins_its_repository_as_it_registers() {
         mid_turn: false,
         left: Vec::new(),
         recent: false,
-        recent_window_ms: None,
         mcp: false,
         changes_only: false,
         confirm: false,

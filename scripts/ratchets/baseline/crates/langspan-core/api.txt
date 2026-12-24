@@ -26,7 +26,6 @@ CONTEXT_NAMES
 COVERAGE_PATHS
 CallBreak
 CallSite
-ChangedPath
 CheckRecord
 CheckResult
 CheckView
@@ -37,7 +36,6 @@ ClockAnchor
 Command
 CompactionReport
 Conflict
-ContestedPath
 ContextUse
 CoreError
 DECISION_LINES
@@ -76,11 +74,9 @@ Lease
 LeaseRelation
 LeaseStatus
 LeftQueue
-LeftUncommitted
 LeftWork
 LineRange
 LivenessStatus
-LookedPath
 MAX_ARITY
 MAX_BATCH_OPERATIONS
 MAX_CALL_BREAKS
@@ -105,7 +101,6 @@ MAX_PROMPT_LINES
 MAX_PROMPT_LINE_DIGEST
 MAX_PROMPT_SUMMARY_BYTES
 MAX_PROMPT_TARGETS
-MAX_RECENT_WINDOW_MS
 MAX_REGIONS
 MAX_REGION_LINE
 MAX_RENAMED
@@ -129,8 +124,6 @@ MAX_WRITTEN_RANGES
 MESSAGE_BRIEF_BYTES
 MESSAGE_BYTES
 MESSAGE_LINE_LIMIT
-MIN_PRESENCE_WINDOW_MS
-MIN_RECENT_WINDOW_MS
 MIN_RETENTION_DAYS
 Message
 NOTE_BYTES
@@ -146,10 +139,7 @@ Observation
 ObservedFile
 Outcome
 OverlapKind
-PRESENCE_PATHS
-PRESENCE_WINDOW_MS
 PROTOCOL_VERSION
-PathRefusal
 PathRegions
 PeerCallers
 PeerRelation
@@ -157,9 +147,6 @@ PeerWork
 Policy
 PolicyCase
 PolicyRow
-PresenceKind
-PresencePath
-PresenceSetting
 ProcessIdentity
 PromptTargets
 QUALIFIER_BYTES
@@ -168,13 +155,6 @@ RANK_CANDIDATES
 RECALL_LIMIT
 RECALL_QUERY_BYTES
 RECALL_WORDS
-RECENT_BYTES
-RECENT_CHANGED
-RECENT_CONTESTED
-RECENT_INTERFACES
-RECENT_LEFT
-RECENT_LEFT_CANDIDATES
-RECENT_NOTICE_CHANGES
 RECENT_WINDOW_MS
 REFUSAL_PATHS
 REFUSAL_RETENTION_MS
@@ -183,7 +163,6 @@ RankReason
 Recall
 RecalledNote
 RecentChanges
-RecentInterfaceChange
 RecentPath
 RecentRefusal
 Recipient

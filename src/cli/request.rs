@@ -143,16 +143,25 @@ fn admit(
     })
 }
 
-fn request_id(
-    options: &mut BTreeMap<String, String>,
-    optional: bool,
-) -> Result<String, langspan::Error> {
-    match options.remove("--request-id") {
-        Some(id) => Ok(id),
-        None if optional => Ok("read".into()),
-        None => {
-            Err("mutation requires --request-id ID; reuse it only for an identical retry".into())
-        }
+const READ: &str = "read";
+
+fn made_id(command: &Command, words: &[&str]) -> String {
+    let reads = matches!(
+        command,
+        Command::Status
+            | Command::StatusRecords { .. }
+            | Command::Events { .. }
+            | Command::GraphReferences { .. }
+            | Command::ShowMessage { .. }
+            | Command::Recall { .. }
+            | Command::Decisions { .. }
+            | Command::Policy { .. }
+            | Command::WorkspaceList { .. }
+            | Command::WorkspaceRemove { apply: false, .. }
+    );
+    match words.first() {
+        Some(kind) if !reads => crate::check::unique(kind, words),
+        _ => READ.into(),
     }
 }
 
@@ -165,6 +174,8 @@ pub(crate) fn request(
     apply: bool,
     json: bool,
 ) -> Result<u8, langspan::Error> {
+    let given = options.remove("--request-id");
+    let made = given.is_none() && words.first() != Some(&"request");
     let mut request = if let ["request", body] = words.as_slice() {
         if body.len() >= langspan::protocol::MAX_FRAME_BYTES {
             return Err("request exceeds 64 KiB".into());
@@ -225,8 +236,7 @@ pub(crate) fn request(
                 deliver: false,
                 mid_turn: false,
                 left: Vec::new(),
-                recent: options.remove("--recent").is_some(),
-                recent_window_ms: None,
+                recent: true,
                 mcp: false,
                 changes_only: false,
                 confirm: false,
@@ -326,52 +336,25 @@ pub(crate) fn request(
                     .parse()
                     .map_err(|_| "--limit must be an integer")?,
             },
-            _ => return Err("unknown or incomplete command; run `langspan --help`".into()),
+            _ => return Err(crate::flags::UNKNOWN_COMMAND.into()),
         };
-        let optional_id = matches!(
-            command,
-            Command::Status
-                | Command::StatusRecords { .. }
-                | Command::Events { .. }
-                | Command::GraphReferences { .. }
-                | Command::ShowMessage { .. }
-                | Command::Recall { .. }
-                | Command::Decisions { .. }
-                | Command::Policy { .. }
-                | Command::WorkspaceList { .. }
-                | Command::WorkspaceRemove { apply: false, .. }
-        );
-        let request_id = request_id(&mut options, optional_id)?;
+        let request_id = given.unwrap_or_else(|| made_id(&command, &words));
         Request::new(request_id, command)
     };
     let here = std::env::current_dir()?;
     sign(&state_dir, Some(&here), &mut request)?;
-    let mut response = call(&state_dir, &request)?;
+    let mut response = call(&state_dir, &request).map_err(|error| -> langspan::Error {
+        if !made || request.request_id == READ {
+            return error;
+        }
+        let id = &request.request_id;
+        format!("{error}; the same command again with --request-id {id} is done once").into()
+    })?;
     if words.first() != Some(&"request") {
         response =
             owner_confirm::again_if_confirmed(&state_dir, &request, &words, response, || {
                 call(&state_dir, &request)
             })?;
-    }
-    if let (
-        Command::Brief { session_id, .. },
-        Outcome::Briefing {
-            briefing:
-                langspan_core::Briefing {
-                    recent: recent @ Some(_),
-                    ..
-                },
-        },
-    ) = (&request.command, &mut response.outcome)
-    {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        if let Some(found) = recent.as_mut()
-            && let Err(reason) =
-                langspan::briefing::recent::confirm_left(&state_dir, session_id, found, deadline)
-        {
-            eprintln!("langspan: what changed recently is left out: {reason}");
-            *recent = None;
-        }
     }
     if json {
         let output = if words == ["status"] && matches!(request.command, Command::Status) {

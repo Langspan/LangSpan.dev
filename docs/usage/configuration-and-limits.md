@@ -14,8 +14,7 @@ Optional `config.json` in the state directory must be owner-only (`0600`):
 
 ```json
 {"io_timeout_ms":2000,"request_timeout_ms":4000,
- "host_check_ms":3600000,
- "recent_window_ms":14400000}
+ "host_check_ms":3600000}
 ```
 
 ```mermaid
@@ -33,7 +32,6 @@ read again at use. A value out of range stops the start.*
 | `io_timeout_ms` | 100–5000 ms | Per-frame I/O timeout (default 2000 ms). |
 | `request_timeout_ms` | 100–5000 ms | How long a connection waits for the state owner before replying `coordination_unavailable` (default 4000 ms). Keep it below the client's 5 s call limit; at 5000 ms, clients report an I/O deadline instead of the coordinator's answer. |
 | `host_check_ms` | 100–86400000 | How often the coordinator looks for agent hosts with no LangSpan install. |
-| `recent_window_ms` | 60000–86400000 | How far back a starting session's "Recently in this repository" section looks; read when the coordinator starts. |
 | `retention_days` | 7–3650, default 7 | Described under [Retention](#retention). |
 
 A build refuses to start with a `config.json` that has keys it does not know.
@@ -81,7 +79,7 @@ limits, and the cooperative boundary.
 
 ## Commands that need the owner's own action
 
-Six commands make the coordinator act with your own authority beyond
+Two commands make the coordinator act with your own authority beyond
 coordination state ([ADR 0039](../adr/0039-caller-authority.md)). It carries
 them out only while `"owner_grants": true` is in `config.json`, and otherwise
 refuses each one with `owner_grant_off`, an error that says what the command

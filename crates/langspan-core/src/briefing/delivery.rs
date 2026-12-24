@@ -26,17 +26,6 @@ pub(super) fn record_items(
     ));
 }
 
-pub(super) fn fill_start(
-    state: &State,
-    briefing: &mut Briefing,
-    window: u64,
-    now_ms: u64,
-) -> Result<(), CoreError> {
-    let me = current_session(state, &briefing.session_id)?;
-    briefing.recent = Some(recent::recent(state, me, window, now_ms));
-    Ok(())
-}
-
 pub(crate) fn apply_briefing_delivered(state: &mut State, event: &Event) -> Result<(), CoreError> {
     let Event::BriefingDelivered {
         session_id,

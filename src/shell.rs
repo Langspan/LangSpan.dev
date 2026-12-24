@@ -23,9 +23,7 @@ pub(crate) mod written;
 pub(crate) use formatters::GOLDEN;
 pub use formatters::{Formatting, Reach, formatters};
 pub use git_commands::{GitStep, git_steps, moves_checkout};
-pub use parse::{
-    MAX_COMMAND_BYTES, MAX_LOOKED_WORDS, MAX_TARGETS, heredoc_write, looked_at, write_targets,
-};
+pub use parse::{MAX_COMMAND_BYTES, MAX_TARGETS, heredoc_write, write_targets};
 pub(crate) use push_text::{PushText, push_text};
 pub use snapshot::{
     CheckoutLeft, Entry, MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_FILES, Snapshot, changed, checkout_left,
@@ -979,87 +977,6 @@ mod parser {
             "{command} should be unknown, got {:?}",
             write_targets(command)
         );
-    }
-
-    #[test]
-    fn a_reading_command_names_its_operands_and_a_search_never_its_pattern() {
-        let words = |command: &str| looked_at(command);
-        assert_eq!(words("cat src/auth.rs"), ["src/auth.rs"]);
-        assert_eq!(
-            words("sed -n 1,80p x; head -n 20 ./src/a.rs src/b.rs && ls -la src"),
-            ["20", "src/a.rs", "src/b.rs", "src"],
-            "options are dropped; a value word stays and is kept only if it is a path"
-        );
-        assert_eq!(words("/usr/bin/wc -l a.txt | tail -1"), ["a.txt"]);
-        assert_eq!(
-            words("cat a.txt > out.txt"),
-            ["a.txt"],
-            "a redirection is written"
-        );
-        assert_eq!(words("grep -rn 'src/secret.rs' src"), ["src"]);
-        assert_eq!(
-            words("rg --hidden token_refresh -- src lib"),
-            ["src", "lib"]
-        );
-        assert_eq!(words("grep pattern"), Vec::<String>::new());
-        for command in [
-            "grep -e foo src",
-            "rg -g '*.rs' foo src",
-            "grep -A 3 foo src",
-            "rg --type rust foo src",
-            "grep --regexp=foo src",
-        ] {
-            assert!(words(command).is_empty(), "{command}");
-        }
-        for command in [
-            "cargo test",
-            "python3 src/a.py",
-            "git show HEAD:src/a.rs",
-            "cat $(ls)",
-            "cat src/*.rs",
-            "cat 'unterminated",
-        ] {
-            assert!(words(command).is_empty(), "{command}");
-        }
-        let many: String = (0..40).map(|i| format!("f{i} ")).collect();
-        assert_eq!(words(&format!("cat {many}")).len(), MAX_LOOKED_WORDS);
-        assert!(words(&format!("cat {}", "a".repeat(MAX_COMMAND_BYTES))).is_empty());
-    }
-
-    #[test]
-    fn a_search_option_that_takes_a_value_for_one_program_records_nothing() {
-        for command in [
-            "rg -E utf-8 src/auth.rs src",
-            "rg -r x src/auth.rs src",
-            "rg -nE utf-8 src/auth.rs src",
-            "rg --recursive src/auth.rs src",
-            "grep --hidden src/auth.rs src",
-            "rg -e src/auth.rs src",
-        ] {
-            assert!(looked_at(command).is_empty(), "{command}");
-        }
-        assert_eq!(looked_at("grep -rE 'a|b' src"), ["src"]);
-        assert_eq!(looked_at("rg -uS foo src"), ["src"]);
-    }
-
-    #[test]
-    fn a_change_of_directory_stops_relative_operands_after_it() {
-        for command in [
-            "cd src && cat auth.rs",
-            "pushd src && cat auth.rs",
-            "command cd src; ls auth.rs",
-            "source env.sh; cat auth.rs",
-            ". env.sh; cat auth.rs",
-            "eval cd src; cat auth.rs",
-        ] {
-            assert!(looked_at(command).is_empty(), "{command}");
-        }
-        assert_eq!(
-            looked_at("cat a.rs && cd src && cat b.rs /abs/c.rs"),
-            ["a.rs", "/abs/c.rs"],
-            "operands before the change and absolute ones after it remain"
-        );
-        assert_eq!(looked_at("ls . && cat a.rs"), [".", "a.rs"]);
     }
 
     #[test]

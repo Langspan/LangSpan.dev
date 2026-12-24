@@ -4,6 +4,5 @@ pub(crate) mod context;
 pub(crate) mod inflight;
 pub(crate) mod output;
 pub(crate) mod preview;
-pub mod recent;
 pub(crate) mod render;
 pub(crate) mod worktree;

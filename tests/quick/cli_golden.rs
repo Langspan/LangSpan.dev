@@ -172,7 +172,6 @@ fn help_on_one_command_prints_only_that_command() {
 const USAGE_ERRORS: &[&[&str]] = &[
     &["frobnicate"],
     &["help", "frobnicate"],
-    &["task", "add", "title", "--session", "s1"],
     &["task", "list"],
     &["task", "block", "t1", "--session", "s1"],
     &["task", "verify", "t1", "--session", "s1"],
@@ -193,12 +192,7 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["status", "--limit", "5"],
     &["setup", "--apply"],
     &["setup", "--json"],
-    &["setup", "--skill"],
-    &["mcp", "--tools", "some"],
-    &["mcp", "--tools", "hooked"],
     &["mcp", "--host", "elsewhere"],
-    &["admit", "s1", "a.rs"],
-    &["workspace", "remove", "w", "--apply"],
     &[
         "admit",
         "s1",
@@ -251,8 +245,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["commit"],
     &["install", "--hosts", "nothing"],
     &["install", "--hosts", "claude-code", "--statusline", "maybe"],
-    &["install", "--mcp-tools", "some"],
-    &["install", "--presence-minutes", "99"],
     &[
         "hooks",
         "install",
@@ -269,7 +261,7 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["hook", "claude-code", "--event", "PreToolUse"],
     &["hook", "claude-code", "--workspace", "w"],
     &["hook", "claude-code", "--ttl-ms", "0"],
-    &["hook", "claude-code", "--presence", "maybe"],
+    &["hook", "claude-code", "--prompt-summary", "maybe"],
     &["request", "not json"],
 ];
 

@@ -25,13 +25,14 @@ The test uses the packaging path the release uses:
 
 Every command runs with an empty environment apart from `HOME`, `PATH`, `TMPDIR` and a few Git and npm settings. From the installed `langspan` command, the test then:
 
-- runs `--version`, and times it before a coordinator runs;
+- runs `--version`;
 - starts the coordinator in its default state directory under the new `HOME`;
 - runs `doctor`, which must find no problem;
 - creates a Git repository with `.langspan/land.json`, a gate script and a local bare remote, and registers it as a workspace;
 - lands a commit onto the bare remote through the gate;
-- runs `replay`, and times it;
+- runs `replay`;
 - sends the hook calls of two sessions that edit one file, to a coordinator of their own: the second is refused with the conflict notice while the first holds the file and admitted afterwards, and nothing is left behind;
+- times `--version` and `replay`, last, so that a slow run does not hide a fault in another step;
 - stops the coordinator.
 
 The test fails if any of these happens:
@@ -57,7 +58,7 @@ With `--release-dir`, the release archive must also hold `LICENSE`, `NOTICE`, `R
 
 ## The time limits
 
-`startup-time` and `replay-time` run the installed binary itself, without the npm wrapper. The first run is not counted, because it includes the operating system's first-run checks. The limits are `STARTUP_LIMIT` and `REPLAY_LIMIT` in `src/packaged.rs`, a little over 3 times the slowest runner's median. On three pre-releases of 11 Dec (runs 48787236416, 48792214323 and 48885007378), the medians were 1 ms for both on Linux, at most 5 ms for `--version` and 4 ms for `replay` on macOS. To change a limit, measure on the release's runners and keep that headroom.
+`startup-time` and `replay-time` run the installed binary itself, without the npm wrapper. The first run is not counted, because it includes the operating system's first-run checks. The limits are `STARTUP_LIMIT` and `REPLAY_LIMIT` in `src/packaged.rs`. To change one, measure on the release's runners and leave room for a slow one.
 
 ## Tests
 

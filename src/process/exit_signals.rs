@@ -36,10 +36,30 @@ pub(crate) struct ExitSignals {
     cause: Arc<AtomicUsize>,
 }
 
+fn inherited_as_ignored(signal: i32) -> bool {
+    use super::bounded::{BoundedOutput, Capture, Environment, run_program};
+    let sent_to_itself = run_program(
+        "/bin/sh",
+        &["-c", "kill -$0 $$", &signal.to_string()],
+        Environment {
+            clear: true,
+            set: &[],
+        },
+        std::time::Instant::now() + std::time::Duration::from_secs(5),
+        Capture::Prefix(0),
+        Capture::Prefix(0),
+    );
+    matches!(sent_to_itself, Ok(BoundedOutput::Exited { status, .. }) if status.success())
+}
+
 impl ExitSignals {
     pub(crate) fn install() -> io::Result<Self> {
         let mut state = signals();
         for signal in [SIGHUP, SIGINT, SIGTERM].into_iter().skip(state.registered) {
+            if inherited_as_ignored(signal) {
+                state.registered += 1;
+                continue;
+            }
             // Removing the last signal-hook action leaves its dispatcher installed.
             // Reproduce the CLI's default disposition outside an interactive screen.
             flag::register_conditional_default(signal, Arc::clone(&state.outside_screen))?;

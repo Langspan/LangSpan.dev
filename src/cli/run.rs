@@ -214,7 +214,7 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     }
     match words.as_slice() {
         ["daemon"] => daemon(state_dir).await,
-        ["mcp"] => mcp(state_dir, options).await,
+        ["mcp"] => mcp(state_dir).await,
         _ => request(state_dir, words, options, apply, json),
     }
 }

@@ -305,7 +305,6 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
         state.witnessed_hosts.remove(session);
         state.activity.remove(session);
         crate::messages::mail::leave(state, session);
-        state.presence.remove(session);
         state.unsettled.remove(session);
     }
     state.intents.retain(|_, i| i.workspace_id != id);

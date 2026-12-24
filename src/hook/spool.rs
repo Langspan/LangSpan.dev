@@ -54,19 +54,7 @@ pub(crate) struct Entry {
     pub tool: String,
     pub input_digest: String,
     pub parent: Option<String>,
-    /// The presence setting of the hook run that kept it, so that the run
-    /// that sends it again, whatever its own options, attaches the session
-    /// as that run would have.
-    pub presence: Presence,
     pub report: Report,
-}
-
-/// A session's `--presence` and `--presence-minutes`, as its hook had them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Presence {
-    pub shown: bool,
-    pub window_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -417,10 +405,6 @@ mod tests {
             tool: "Write".into(),
             input_digest: "0".repeat(64),
             parent: None,
-            presence: Presence {
-                shown: true,
-                window_ms: langspan_core::PRESENCE_WINDOW_MS,
-            },
             report: Report::Post {
                 result: ToolResult::Succeeded,
                 paths: vec![path.into()],
@@ -430,13 +414,13 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_kept_before_presence_was_recorded_is_removed_unsent() {
-        let state = scratch("presence");
+    fn an_entry_that_lacks_a_field_is_removed_unsent() {
+        let state = scratch("lacks");
         keep(&state, &entry("old", "s", "a.txt"), || ()).unwrap();
         let path = entries(&state).remove(0).path;
         let mut value: serde_json::Value =
             serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        value.as_object_mut().unwrap().remove("presence").unwrap();
+        value.as_object_mut().unwrap().remove("tool").unwrap();
         crate::fs::local::replace_file(&path, &serde_json::to_vec(&value).unwrap(), true).unwrap();
         assert!(entries(&state).is_empty());
         assert!(!path.exists());

@@ -185,14 +185,14 @@ fn the_packed_candidate_installs_and_runs_end_to_end() {
             "tarball-contents",
             "npm-install",
             "version",
-            "startup-time",
             "daemon",
             "doctor",
             "init",
             "land",
             "replay",
-            "replay-time",
             "two-sessions",
+            "startup-time",
+            "replay-time",
             "daemon-stop",
             TOTAL
         ]
