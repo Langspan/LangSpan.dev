@@ -345,6 +345,8 @@ Linked worktrees, subagents and mixed-host runs are not yet observed.
 
 An empty `mcp_config.json`, which Antigravity leaves at both levels, is taken as
 an empty configuration. Antigravity's App, CLI and IDE all read these files.
+The first session after you trust a project's folder has no LangSpan tools from
+that project; the next one has.
 
 LangSpan uses the `langspan` hook group at user level and
 `langspan-project` in the workspace. Each installed command names its
