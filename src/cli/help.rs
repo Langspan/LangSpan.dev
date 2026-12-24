@@ -640,3 +640,33 @@ current evidence), 7 the landing pushed nothing: the turn was busy, the line was
 or stopped, or the wait timed out or was canceled, 8 pushed
 but the landing not recorded, 9 whether a push happened is not known (see its output).
 "#;
+
+/// The help of the command `words` name (`["swarm", "start"]`), or of every
+/// command that starts with them; `None` when no command does.
+pub(crate) fn of_command(words: &[&str]) -> Option<String> {
+    let mut parts = HELP.split("\n\n");
+    let (title, usage, commands) = (parts.next()?, parts.next()?, parts.next()?);
+    let mut entries: Vec<(usize, &str)> = Vec::new();
+    let mut wanted = 0;
+    for line in commands.lines() {
+        if line.starts_with("  ") && !line.starts_with("   ") {
+            let usage = line.split_whitespace();
+            let named = |(asked, shown): &(&&str, &str)| shown.split('|').any(|one| one == **asked);
+            wanted = words.iter().zip(usage).take_while(named).count();
+        }
+        entries.push((wanted, line));
+    }
+    let best = entries.iter().map(|(count, _)| *count).max()?;
+    if best == 0 {
+        return None;
+    }
+    let mut text = format!("{title}\n\n{usage}\n\n");
+    for (_, line) in entries.iter().filter(|(count, _)| *count == best) {
+        text.push_str(line);
+        text.push('\n');
+    }
+    text.push_str(
+        "\n`langspan --help` lists every command, the exit codes and the state directory.\n",
+    );
+    Some(text)
+}
