@@ -1386,7 +1386,7 @@ fn npm_publish_skips_the_release_event_of_a_pre_release() {
 }
 
 #[test]
-fn release_publishes_latest_only_when_the_release_parent_is_green_on_every_platform() {
+fn release_publishes_latest_only_when_the_tagged_commit_is_green_on_every_platform() {
     let text = workflow("release.yml");
     let publish = job(&text, "publish");
     assert!(
@@ -1398,11 +1398,10 @@ fn release_publishes_latest_only_when_the_release_parent_is_green_on_every_platf
     let green = job(&text, "platforms-green");
     for part in [
         "needs.release-please.outputs.release_created == 'true'",
-        "fetch-depth: 2",
-        "PROVED: ${{ needs.release-please.outputs.proved }}",
-        "parent=${PROVED:-$(git rev-parse --verify HEAD^1)}",
-        "green=$(bash scripts/green-sha.sh \"$parent\")",
-        "gh workflow run macos-postmerge.yml --ref main -f sha=\"$parent\"",
+        "TAG: ${{ needs.release-please.outputs.tag }}",
+        "sha=$(gh api \"repos/$GH_REPO/commits/tags/$TAG\" --jq .sha)",
+        "green=$(bash scripts/green-sha.sh \"$sha\")",
+        "gh workflow run macos-postmerge.yml --ref main -f sha=\"$sha\"",
         "[ \"$green\" = true ] ||",
     ] {
         assert!(
@@ -1416,15 +1415,15 @@ fn release_publishes_latest_only_when_the_release_parent_is_green_on_every_platf
         .map(|(body, _)| body)
         .unwrap_or_else(|| panic!("platforms-green has no poll loop: {green}"));
     for part in [
-        "green=$(bash scripts/green-sha.sh \"$parent\")",
+        "green=$(bash scripts/green-sha.sh \"$sha\")",
         "for workflow in check.yml windows.yml; do",
-        "runs?event=push&branch=main&head_sha=$parent&per_page=1",
+        "runs?event=push&branch=main&head_sha=$sha&per_page=1",
         "select(.status == \"completed\" and .conclusion == \"cancelled\")",
         "gh run rerun \"$cancelled\"",
-        "actions/artifacts?name=macos-postmerge-$parent",
-        "select(.display_title == \\\"macOS post-merge $parent\\\" and .conclusion != \\\"cancelled\\\")",
+        "actions/artifacts?name=macos-postmerge-$sha",
+        "select(.display_title == \\\"macOS post-merge $sha\\\" and .conclusion != \\\"cancelled\\\")",
         "if [ \"$tested\" -eq 0 ] && [ \"$live\" -eq 0 ]; then",
-        "gh workflow run macos-postmerge.yml --ref main -f sha=\"$parent\"",
+        "gh workflow run macos-postmerge.yml --ref main -f sha=\"$sha\"",
     ] {
         assert!(
             poll.contains(part),
@@ -1435,7 +1434,7 @@ fn release_publishes_latest_only_when_the_release_parent_is_green_on_every_platf
         workflow("macos-postmerge.yml").contains(
             "\nrun-name: macOS post-merge${{ inputs.sha && format(' {0}', inputs.sha) || '' }}\n"
         ),
-        "platforms-green finds the parent's macOS run by its title"
+        "platforms-green finds the commit's macOS run by its title"
     );
     let writes: Vec<&str> = green
         .lines()
@@ -1447,6 +1446,72 @@ fn release_publishes_latest_only_when_the_release_parent_is_green_on_every_platf
         [
             "actions: write # read the check runs, rerun a cancelled one and dispatch macos-postmerge.yml"
         ]
+    );
+}
+
+const FAKE_GH_WITH_A_TAG: &str = r#"#!/bin/sh
+echo "$*" >> "$STUB_DIR/calls"
+for filter; do :; done
+case "$*" in
+  "api repos/o/r/commits/tags/v1.2.3 --jq .sha") echo "$RELEASED"; exit ;;
+  "workflow run "*) exit ;;
+  *"$RELEASED"*) if [ "$(wc -l < "$STUB_DIR/waits")" -lt "$GREEN_AFTER" ]; then
+    echo '{"total_count":0,"artifacts":[],"workflow_runs":[]}' | jq -r "$filter"; exit
+  fi ;;
+esac
+exec gh-green "$@"
+"#;
+
+#[test]
+fn a_release_waits_for_a_green_run_of_the_tagged_commit_and_fails_at_the_limit() {
+    let main = NextRepo::new();
+    let parent = main.head();
+    commit_as(&main, "src/lib.rs");
+    for (name, script) in [
+        ("gh", FAKE_GH_WITH_A_TAG),
+        ("gh-green", FAKE_GH_APPLYING_THE_WORKFLOWS_JQ),
+        ("sleep", "#!/bin/sh\necho >> \"$STUB_DIR/waits\"\n"),
+        ("seq", "#!/bin/sh\necho 0 1 2 3\n"),
+    ] {
+        support::write_prewarmed_executable(main.bin.join(name), script);
+    }
+    let header = "      - name: Require the release candidate green on every platform\n";
+    let run = |tag: &str, green_after: &str| {
+        fs::write(main.bin.join("calls"), "").unwrap();
+        fs::write(main.bin.join("waits"), "").unwrap();
+        let out = Command::new("bash")
+            .args(["-c", &step_script("release.yml", header)])
+            .current_dir(&main.repo.0)
+            .env("PATH", format!("{}:/usr/bin:/bin", main.bin.display()))
+            .env("STUB_DIR", &main.bin)
+            .env("GITHUB_STEP_SUMMARY", main.bin.join("summary"))
+            .env("GH_REPO", "o/r")
+            .env("TAG", tag)
+            .env("RELEASED", main.head())
+            .env("GREEN_AFTER", green_after)
+            .output()
+            .unwrap();
+        let read = |name: &str| fs::read_to_string(main.bin.join(name)).unwrap();
+        (out, read("waits").lines().count(), read("calls"))
+    };
+
+    let (out, waits, calls) = run("v1.2.3", "2");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(waits, 2, "publish waits for the released commit's own runs");
+    assert!(!calls.contains(&parent), "{calls}");
+
+    let (out, waits, calls) = run("v1.2.3", "9");
+    assert_eq!((out.status.code(), waits), (Some(1), 3), "{out:?}");
+    let dispatch = format!(
+        "workflow run macos-postmerge.yml --ref main -f sha={}",
+        main.head()
+    );
+    assert!(calls.contains(&dispatch), "{calls}");
+
+    let (out, _, _) = run("v9.9.9", "0");
+    assert!(
+        !out.status.success(),
+        "a tag without a commit proves nothing: {out:?}"
     );
 }
 
