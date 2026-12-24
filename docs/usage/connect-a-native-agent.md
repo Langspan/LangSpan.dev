@@ -160,7 +160,8 @@ input stay visible.
 
 The setting is written only where no `statusLine` is set: a status line of your
 own is never replaced, and the dry run says so. `install --statusline off` and
-`uninstall --apply` remove LangSpan's line and nothing else. Grok Build gets the
+`uninstall --apply` remove LangSpan's line and nothing else. A later `install`
+leaves a line you turned off or removed off, until `--statusline on`. Grok Build gets the
 same line when its home exists. Codex and Antigravity have no status-line
 command; a shell prompt or terminal multiplexer can show the
 same line with:
@@ -428,8 +429,8 @@ For Codex, Grok Build and Antigravity, `langspan-start` alone goes to
 `~/.agents/skills`, which all three read.
 
 The dry run lists each file and its size. They are whole files marked as
-LangSpan's: a `SKILL.md` of the same name that LangSpan did not write stops the
-install before any write, and `uninstall --apply` removes only LangSpan's. Every
+LangSpan's: a `SKILL.md` of the same name that LangSpan did not write is left as
+it is, and the install says so; `uninstall --apply` removes only LangSpan's. Every
 command and tool they name is checked against the help and the MCP tool list.
 
 ### What the skill install leaves alone
@@ -439,7 +440,7 @@ command and tool they name is checked against the help and the MCP tool list.
 | Case | Result |
 | --- | --- |
 | Lines outside LangSpan's section in `AGENTS.md` | Left as they are; a file that held only the section is removed with it. |
-| An existing `SKILL.md` that LangSpan did not write, or a section whose markers are broken | Stops the install before any file is written. |
+| An existing `SKILL.md` that LangSpan did not write, or a section whose markers are broken | Left as it is. The install names the file and does the rest. |
 | Reinstalling | Replaces LangSpan's own copy, edits to it included. |
 | A symlink | LangSpan never writes through one: `install`, `uninstall` and `doctor` leave a symlinked `AGENTS.md`, `SKILL.md` or Grok Build `config.toml` as it is and say so, and do the rest. |
 

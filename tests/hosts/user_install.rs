@@ -865,7 +865,10 @@ fn an_unknown_option_neither_ends_the_hook_nor_hides_the_entry_from_setup() {
     home.start();
     let path = home.home().join(".claude/settings.json");
     let installed = fs::read_to_string(&path).unwrap();
-    let other = installed.replace(" # langspan", " --from-another-version on # langspan");
+    let other = installed.replace(
+        " # langspan-managed:claude-code:user",
+        " --from-another-version on # langspan-managed:claude-code:user",
+    );
     assert_ne!(other, installed);
     fs::write(&path, &other).unwrap();
 
@@ -902,7 +905,10 @@ fn an_install_with_outline_reads_lets_every_read_go_and_loses_the_option() {
     home.start();
     let path = home.home().join(".claude/settings.json");
     let installed = fs::read_to_string(&path).unwrap();
-    let old = installed.replace(" # langspan", " --outline-reads on # langspan");
+    let old = installed.replace(
+        " # langspan-managed:claude-code:user",
+        " --outline-reads on # langspan-managed:claude-code:user",
+    );
     let old = old.replacen("|Bash\"", "|Bash|Read\"", 1);
     fs::write(&path, &old).unwrap();
 
@@ -1325,14 +1331,14 @@ fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_ot
         ".claude/skills/langspan-recover/SKILL.md",
         "not langspan's\n",
     );
-    let refused = home.langspan(&["install", "--hosts", "claude-code", "--apply"]);
-    assert!(!refused.status.success());
-    let message = String::from_utf8_lossy(&refused.stderr).into_owned();
-    assert!(message.contains("not written by LangSpan"), "{message}");
-    assert!(
-        !file("langspan-land").exists() && !file("langspan").exists(),
-        "nothing was written before the refusal"
+    let shown = home.ok(&["install", "--hosts", "claude-code", "--apply"]);
+    let note = format!(
+        "{} was not written by LangSpan, so it was left as it is",
+        foreign.display()
     );
+    assert!(shown.contains(&note), "{shown}");
+    assert!(file("langspan-land").exists() && file("langspan").exists());
+    assert_eq!(fs::read_to_string(&foreign).unwrap(), "not langspan's\n");
     home.ok(&["uninstall", "--hosts", "claude-code", "--apply"]);
     assert_eq!(fs::read_to_string(&foreign).unwrap(), "not langspan's\n");
 }
@@ -1465,29 +1471,36 @@ fn an_uninstall_dry_run_shows_each_section_file_with_its_own_remaining_text() {
 }
 
 #[test]
-fn a_skill_file_langspan_did_not_write_stops_the_install_and_is_kept() {
+fn a_skill_file_langspan_did_not_write_is_kept_and_the_rest_is_installed() {
     let home = Home::new();
     home.claude_and_codex();
     let mine = home.write(
         ".claude/skills/langspan/SKILL.md",
         "---\nname: langspan\n---\nMine.\n",
     );
-    let before = home.skill_files();
-    let output = home.langspan(&["install", "--apply"]);
-    assert!(!output.status.success());
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("not written by LangSpan"),
-        "{output:?}"
+    let codex = home.write(
+        ".codex/AGENTS.md",
+        "<!-- langspan-managed:skill:v1 end -->\n",
     );
-    assert_eq!(home.skill_files(), before);
+    let shown = home.ok(&["install", "--apply"]);
+    for (path, why) in [
+        (&mine, "was not written by LangSpan"),
+        (&codex, "holds a damaged LangSpan section or cannot be read"),
+    ] {
+        let note = format!("{} {why}, so it was left as it is", path.display());
+        assert!(shown.contains(&note), "{shown}");
+    }
     let text = home.doctor_lines();
+    let own = format!(
+        "ok claude-code: {} was not written by LangSpan",
+        mine.display()
+    );
+    assert!(text.contains(&own), "{text}");
     assert!(
-        text.contains("FIX") && text.contains("not written by LangSpan"),
+        text.contains("ok claude-code: user-level hooks installed"),
         "{text}"
     );
-    fs::remove_file(&mine).unwrap();
-    home.ok(&["install", "--apply"]);
-    fs::write(&mine, "---\nname: langspan\n---\nMine.\n").unwrap();
+    fs::remove_file(&codex).unwrap();
     home.ok(&["uninstall", "--apply"]);
     assert_eq!(
         fs::read_to_string(&mine).unwrap(),

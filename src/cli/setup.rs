@@ -79,12 +79,16 @@ pub fn hooks(
         let unchanged = existing.as_ref() == Some(&planned) || (existing.is_none() && !install);
         planned_files.push((path, plan, *mcp, original, planned, unchanged));
     }
+    let mut notes = Vec::new();
     let rule = if project_skill {
         let path = skill::project_path(vendor, &root);
-        Some(skill::plan_file(vendor, &path, install)?)
+        skill::plan_file(vendor, &path, install, &mut notes)?
     } else {
         None
     };
+    for note in notes {
+        println!("{note}");
+    }
     let mut changed = false;
     for (path, plan, mcp, original, planned, unchanged) in planned_files {
         if unchanged {
@@ -433,34 +437,28 @@ fn codex_socket_profile(
     }))
 }
 
-fn left_as_link(path: &std::path::Path, notes: &mut Vec<String>) -> bool {
-    let link = path.is_symlink();
-    if link {
-        notes.push(format!(
-            "{} is a symlink, so it was left as it is; LangSpan works without its part there.",
-            path.display()
-        ));
-    }
-    link
-}
-
 fn grok_status_line<'a>(
     dir: &std::path::Path,
     choice: &crate::install::user_install::StatusLineChoice,
     notes: &mut Vec<String>,
 ) -> Result<Option<FilePlan<'a>>, crate::Error> {
-    use crate::install::{self as hooks, user_install::StatusLineChoice};
+    use crate::install::{self as hooks, user_install, user_install::StatusLineChoice};
     let wanted = match choice {
         StatusLineChoice::On {
             executable,
             state_dir,
+            ..
         } => Some(crate::install::user_install::status_line_command(
             executable, state_dir,
         )),
         StatusLineChoice::Off => None,
     };
     let path = dir.join("config.toml");
-    if left_as_link(&path, notes) {
+    if path.is_symlink() {
+        notes.push(user_install::left_alone(
+            &path,
+            user_install::not_ours(&path),
+        ));
         return Ok(None);
     }
     let original = crate::fs::settings_file::read_bytes(&path)?;
@@ -468,6 +466,17 @@ fn grok_status_line<'a>(
     let (planned, note) =
         hooks::grok::plan_status_line(existing.as_deref(), wanted.as_deref(), &langspan_status)
             .map_err(|e| format!("{}: {e}", path.display()))?;
+    let asked = matches!(choice, StatusLineChoice::On { asked: true, .. });
+    let without = hooks::grok::plan_status_line(existing.as_deref(), None, &langspan_status)?.0;
+    if note.is_none()
+        && wanted.is_some()
+        && !asked
+        && hooks::grok::hooks_path(dir).is_file()
+        && without == existing.as_deref().unwrap_or_default()
+    {
+        notes.push(crate::install::user_install::stays_off("Grok Build"));
+        return Ok(None);
+    }
     notes.extend(note);
     if planned == existing.as_deref().unwrap_or_default() {
         return Ok(None);
@@ -550,6 +559,7 @@ fn user_install(
         (true, None | Some("on")) => user_install::StatusLineChoice::On {
             executable: executable.clone(),
             state_dir: state_dir.clone(),
+            asked: status_line_named,
         },
         (true, Some("off")) => user_install::StatusLineChoice::Off,
         (true, Some(other)) => {
@@ -630,13 +640,10 @@ fn user_install(
                 if is_grok {
                     return Ok((hooks::grok::plan(existing, registration)?, None));
                 }
-                let planned = hooks::plan_user_for(vendor, existing, registration)?;
                 if vendor == Vendor::ClaudeCode {
-                    user_install::plan_status_line(planned, status_line, "Claude Code")
-                        .map_err(Into::into)
-                } else {
-                    Ok((planned, None))
+                    return user_install::plan_claude_settings(existing, registration, status_line);
                 }
+                Ok((hooks::plan_user_for(vendor, existing, registration)?, None))
             };
             let (file, note) = plan::hook_file((hook_path, HOOKS), hooks_remove, plan_file)?;
             plans.push(file);
@@ -746,12 +753,11 @@ fn user_install(
     let program = install.then_some(executable.as_path());
     let shared = install && (grok_status.is_some() || vendors != [Vendor::ClaudeCode]);
     for &vendor in &vendors {
-        let path = skill::path(vendor, &home.files(vendor).config_dir);
-        if !install || !left_as_link(&path, &mut notes) {
-            skills.push(skill::plan_file(vendor, &path, install)?);
-        }
+        let dir = &home.files(vendor).config_dir;
+        let path = skill::path(vendor, dir);
+        skills.extend(skill::plan_file(vendor, &path, install, &mut notes)?);
         if vendor == Vendor::ClaudeCode {
-            task_skills.extend(plan_all(&home.files(vendor).config_dir, program)?);
+            task_skills.extend(plan_all(dir, program, &mut notes)?);
         }
     }
     let grok_stays = (grok.as_deref().map(hooks::grok::hooks_path))
@@ -759,7 +765,7 @@ fn user_install(
     let kept =
         !install && !every_host && (grok_stays || others_connected(&home, &state_dir, &vendors));
     if shared || !(install || kept) {
-        task_skills.extend(plan_all(&home.home.join(SHARED), program)?);
+        task_skills.extend(plan_all(&home.home.join(SHARED), program, &mut notes)?);
     }
     let output = plan::FileOutput::new(mode);
     let host_files = output.host_files(&plans, install)?;
@@ -978,7 +984,7 @@ fn plan_and_apply(
             .is_none_or(|choice| choice == "on")
     {
         println!(
-            "Status line: `langspan statusline` in each tool that has none; one you already have is kept. Leave it out with --statusline off."
+            "Status line: `langspan statusline` in each tool that has none, unless you turned it off; one you already have is kept. Leave it out with --statusline off."
         );
     }
     let earlier = earlier_coordinator(&state_dir);

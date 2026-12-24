@@ -101,7 +101,8 @@ Every `langspan …` command it names must begin a usage line of `langspan
 form must stay within 500 lines and 8 KiB, inside each documented limit above.
 
 **Installed only when asked.** (Amended 24 December 2026: `install` and
-`hooks install antigravity` always write the skill, and `--skill` is gone.) `langspan install --skill` writes the skill for
+`hooks install antigravity` always write the skill, and `--skill` is gone. A file
+that is not LangSpan's no longer stops the install; it is left as it is.) `langspan install --skill` writes the skill for
 Claude Code and Codex (and, before its removal, Gemini CLI), among the chosen hosts, beside the hooks
 and MCP entry; without `--skill` it is neither shown nor written. Cursor's
 rule is written by `langspan hooks install cursor --workspace ID --root DIR
@@ -129,8 +130,8 @@ changed since it was planned. Since LangSpan never writes through a symlink,
 a symlinked or otherwise non-regular `AGENTS.md`, `GEMINI.md` or `SKILL.md`
 cannot hold LangSpan's file or section: `langspan uninstall` leaves it
 untouched rather than failing, so an owner who keeps guidance files in
-their dotfiles can always uninstall. Since 24 December 2026 `install` leaves it
-alone too, says so and installs the rest.
+their dotfiles can always uninstall. Since 24 December 2026 `install` leaves it,
+and a file of the owner's own, alone too, says so and installs the rest.
 
 **Reported by `doctor`.** For each of Claude Code and Codex whose
 configuration directory exists, and for Cursor in `doctor --root DIR` when

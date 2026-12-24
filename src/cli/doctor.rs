@@ -1337,8 +1337,9 @@ fn skill_finding(
         Ok(State::Unmanaged) => (
             true,
             format!(
-                "{name}: {} is a symlink or not a regular file, so the LangSpan skill is not installed there; LangSpan leaves it alone and will not write its skill through it.",
-                path.display()
+                "{name}: {} {}, so LangSpan leaves it alone and its skill is not installed there.",
+                path.display(),
+                crate::install::user_install::not_ours(path)
             ),
         ),
         Err(error) => (false, error),

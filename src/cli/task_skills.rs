@@ -146,47 +146,38 @@ fn refuse_foreign(path: &Path, existing: Option<&str>) -> Result<(), crate::Erro
     }
 }
 
-/// Plan `skill` at `path`. Every refusal is raised here, before anything is
-/// written. Installing over a file LangSpan did not write, or through a
-/// symlink, is refused; removing leaves such a file as it is.
-fn plan_file(
-    skill: &TaskSkill,
-    path: PathBuf,
-    program: Option<&Path>,
-) -> Result<Plan, crate::Error> {
-    let untouched = |path| Plan {
-        path,
-        original: None,
-        planned: None,
-    };
-    if program.is_none() && fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
-        return Ok(untouched(path));
-    }
-    let original = crate::fs::settings_file::read_bytes(&path)?;
-    let existing = install::parse_text(&path, original.as_deref())?;
-    let planned = match (refuse_foreign(&path, existing.as_deref()), program) {
-        (Err(error), Some(_)) => return Err(error),
-        (Err(_), None) => return Ok(untouched(path)),
-        (Ok(()), program) => program.map(|program| render(skill, program)),
-    };
-    Ok(Plan {
-        path,
-        original,
-        planned,
-    })
-}
-
 /// Every task skill's plan in `dir`, or in `SHARED` only the start skill's:
-/// written to call `program`, or removed without one.
-pub(crate) fn plan_all(dir: &Path, program: Option<&Path>) -> Result<Vec<Plan>, crate::Error> {
-    SKILLS
-        .iter()
-        .filter(|skill| !dir.ends_with(SHARED) || skill.name == "langspan-start")
-        .map(|skill| {
-            let path = dir.join("skills").join(skill.name).join("SKILL.md");
-            plan_file(skill, path, program)
-        })
-        .collect()
+/// written to call `program`, or removed without one. A file that is not
+/// LangSpan's is left alone; an install says so in `notes`.
+pub(crate) fn plan_all(
+    dir: &Path,
+    program: Option<&Path>,
+    notes: &mut Vec<String>,
+) -> Result<Vec<Plan>, crate::Error> {
+    use install::user_install::{left_alone, not_ours};
+    let mut plans = Vec::new();
+    for skill in &SKILLS {
+        if dir.ends_with(SHARED) && skill.name != "langspan-start" {
+            continue;
+        }
+        let path = dir.join("skills").join(skill.name).join("SKILL.md");
+        let link = fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file());
+        let original = match link {
+            true => None,
+            false => crate::fs::settings_file::read_bytes(&path)?,
+        };
+        let existing = install::parse_text(&path, original.as_deref())?;
+        if link || refuse_foreign(&path, existing.as_deref()).is_err() {
+            notes.extend(program.map(|_| left_alone(&path, not_ours(&path))));
+            continue;
+        }
+        plans.push(Plan {
+            path,
+            original,
+            planned: program.map(|program| render(skill, program)),
+        });
+    }
+    Ok(plans)
 }
 
 fn spans() -> impl Iterator<Item = &'static str> {

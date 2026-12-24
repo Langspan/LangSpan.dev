@@ -692,6 +692,9 @@ pub enum StatusLineChoice {
     On {
         executable: PathBuf,
         state_dir: PathBuf,
+        /// Without it a repeated install leaves a missing line missing:
+        /// the person turned it off or removed it.
+        asked: bool,
     },
     /// `--statusline off`, and every `uninstall`: LangSpan's line removed.
     Off,
@@ -758,16 +761,68 @@ pub(crate) fn is_langspan_status_line(value: &Value) -> bool {
         && value
             .get("command")
             .and_then(Value::as_str)
-            .is_some_and(|command| command.ends_with(STATUS_LINE_MARKER))
+            .is_some_and(|command| {
+                let words = command
+                    .strip_suffix(STATUS_LINE_MARKER)
+                    .and_then(super::words);
+                let (executable, state_dir) = match words.as_deref() {
+                    Some([program, _]) => (program, None),
+                    Some([program, _, state_dir, _]) => (program, Some(state_dir)),
+                    _ => return false,
+                };
+                let dir = Path::new(state_dir.map_or("", String::as_str));
+                command == status_line_naming(Path::new(executable), dir, state_dir.is_some())
+            })
+}
+
+pub(crate) fn not_ours(path: &Path) -> &'static str {
+    match path.is_symlink() {
+        true => "is a symlink",
+        false => "was not written by LangSpan",
+    }
+}
+
+pub(crate) fn left_alone(path: &Path, why: &str) -> String {
+    format!(
+        "{} {why}, so it was left as it is, without LangSpan's part.",
+        path.display()
+    )
+}
+
+pub(crate) fn stays_off(host: &str) -> String {
+    format!(
+        "{host}'s status line from LangSpan stays off; `langspan install --statusline on` sets it."
+    )
+}
+
+/// Plan Claude Code's user settings: LangSpan's hooks and its status line.
+pub(crate) fn plan_claude_settings(
+    existing: Option<Value>,
+    registration: Option<&super::UserRegistration>,
+    choice: &StatusLineChoice,
+) -> Result<(Value, Option<String>), crate::Error> {
+    let vendor = Vendor::ClaudeCode;
+    let again = existing.as_ref().is_some_and(|settings| {
+        let ours = |hook: &Value| super::is_user_managed_for(vendor, hook);
+        !super::managed_hooks(settings, ours).is_empty()
+    });
+    let planned = super::plan_user_for(vendor, existing, registration)?;
+    Ok(plan_status_line(
+        planned,
+        choice,
+        vendor.display_name(),
+        again,
+    )?)
 }
 
 /// Plan Claude Code's `statusLine` in its user settings, and what to tell
 /// the person. A status line that is not LangSpan's is never replaced or
 /// removed; every other key keeps its place.
-pub fn plan_status_line(
+fn plan_status_line(
     existing: Value,
     choice: &StatusLineChoice,
     host: &str,
+    again: bool,
 ) -> Result<(Value, Option<String>), String> {
     let Value::Object(mut settings) = existing else {
         return Err("the settings must be a JSON object; nothing was changed".into());
@@ -784,9 +839,13 @@ pub fn plan_status_line(
         StatusLineChoice::On { .. } if current.is_some() && !ours => Some(format!(
             "{host} already has a status line (`statusLine` in its settings); it was left as it is. To add LangSpan's counts to it, call `langspan statusline` from that command."
         )),
+        StatusLineChoice::On { asked: false, .. } if again && current.is_none() => {
+            Some(stays_off(host))
+        }
         StatusLineChoice::On {
             executable,
             state_dir,
+            ..
         } => {
             settings.insert(
                 "statusLine".into(),

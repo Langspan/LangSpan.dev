@@ -696,7 +696,14 @@ fn statusline_on_creates_grok_config_and_off_removes_the_file_it_made() {
     );
     h.cli(&["install", "--statusline", "off", "--apply"]);
     assert!(!path.exists());
-    h.cli(&["install", "--apply"]);
+    let shown = h.cli(&["install", "--apply"]);
+    assert!(
+        shown.contains("Grok Build's status line from LangSpan stays off"),
+        "{shown}"
+    );
+    assert!(!path.exists());
+    h.cli(&["install", "--statusline", "on", "--apply"]);
+    assert_eq!(fs::read_to_string(&path).unwrap(), written);
     h.cli(&["uninstall", "--apply"]);
     assert!(!path.exists());
 }

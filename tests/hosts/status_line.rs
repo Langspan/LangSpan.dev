@@ -486,8 +486,39 @@ fn install_adds_the_status_line_and_uninstall_removes_only_it() {
     );
     home.langspan(&["install", "--statusline", "on", "--apply"]);
     assert_eq!(home.read()["statusLine"], settings["statusLine"]);
-    home.langspan(&["install", "--statusline", "off", "--apply"]);
-    assert!(home.read().get("statusLine").is_none());
+    let off = ["install", "--statusline", "off", "--apply"];
+    home.langspan(&off);
+    let by_hand = || {
+        let mut settings = home.read();
+        settings.as_object_mut().unwrap().remove("statusLine");
+        fs::write(home.settings(), settings.to_string()).unwrap();
+    };
+    for _ in 0..2 {
+        assert!(home.read().get("statusLine").is_none());
+        let shown = home.langspan(&["install", "--apply"]);
+        assert!(
+            shown.contains("`langspan install --statusline on` sets it"),
+            "{shown}"
+        );
+        assert!(home.read().get("statusLine").is_none());
+        home.langspan(&["install", "--statusline", "on", "--apply"]);
+        assert_eq!(home.read()["statusLine"], settings["statusLine"]);
+        by_hand();
+    }
+    for changed in [
+        "~/.claude/my-line.sh".to_owned(),
+        format!("~/.claude/my-line.sh; {command}"),
+        command.replace(" statusline ", " statusline --width 40 "),
+    ] {
+        let mut mine = home.read();
+        mine["statusLine"] = json!({"type": "command", "command": changed});
+        fs::write(home.settings(), mine.to_string()).unwrap();
+        for action in ["install", "uninstall"] {
+            home.langspan(&[action, "--apply"]);
+            assert_eq!(home.read()["statusLine"], mine["statusLine"], "{action}");
+        }
+    }
+    by_hand();
     home.langspan(&["uninstall", "--apply"]);
     assert_eq!(home.read(), before);
 }
