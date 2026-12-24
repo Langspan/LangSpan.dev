@@ -200,6 +200,8 @@ fn a_reader_part_way_through_a_compaction_reads_what_it_leaves() {
     assert!(part_way.len() > 200 && part_way.len() < before.len());
 }
 
+/// Events that a compaction has still to delete are not earlier events that
+/// an answer leaves out.
 #[test]
 fn events_waiting_for_deletion_are_not_called_earlier_ones() {
     let log = Log::new("earlier");
@@ -219,6 +221,7 @@ fn events_waiting_for_deletion_are_not_called_earlier_ones() {
     assert!(!read(10_000).1);
 }
 
+/// A slice deletes nothing at or below the sequence where the last one ended.
 #[test]
 fn a_slice_deletes_only_after_the_one_before() {
     let log = Log::new("bound");
@@ -243,6 +246,8 @@ fn a_slice_deletes_only_after_the_one_before() {
     assert_eq!(count(&transaction, plan.target), below);
 }
 
+/// An owner's compaction that comes between two slices deletes more than they
+/// would have; the slices still to come then find nothing left to do.
 #[test]
 fn a_compaction_overtaken_by_a_manual_one_leaves_what_that_one_leaves() {
     let log = Log::new("overtaken");
@@ -266,6 +271,40 @@ fn a_compaction_overtaken_by_a_manual_one_leaves_what_that_one_leaves() {
     assert!(super::super::chain::verify(&path).unwrap().ok);
     drop(store);
     assert_eq!(log.open("store").state().workspaces(), &workspaces);
+}
+
+#[test]
+fn the_newest_events_kept_are_those_in_the_log() {
+    for limit in [5, 150, 10_000] {
+        let log = Log::new("newest");
+        let path = log.path("store");
+        log.fill("store");
+        let mut store = log.open("store");
+        let same = |store: &Store| {
+            let (events, _, _) = Store::newest_events(&store.connection, limit).unwrap();
+            let mut newest = store.newest.borrow_mut();
+            assert_eq!(newest.read(&store.connection, limit).unwrap(), events);
+        };
+        same(&store);
+        for id in 0..9 {
+            let command = Command::WorkspaceRegister {
+                workspace_id: format!("late-{id}"),
+                root: format!("/late-{id}"),
+            };
+            store
+                .execute(&format!("late-{id}"), &command, &command, 90_000)
+                .unwrap();
+            same(&store);
+        }
+        begin(&mut store, &path);
+        same(&store);
+        while store.compaction_step().unwrap().is_none() {
+            same(&store);
+        }
+        same(&store);
+        store.compact(1, true).unwrap();
+        same(&store);
+    }
 }
 
 /// A plan worked out before another compaction ran describes a log that is

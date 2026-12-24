@@ -20,7 +20,6 @@ mod hosts;
 mod hosts_bugs;
 mod install;
 mod interfaces;
-mod protocol;
 mod redact;
 mod shell_edits;
 mod terminal;

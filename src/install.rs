@@ -24,9 +24,7 @@ use std::{
 #[cfg(test)]
 use crate::fs::settings_file::{MAX_SETTINGS_BYTES, read_bytes};
 pub use crate::hosts::port::{PRESENCE_MINUTES, Presence};
-pub use crate::hosts::vendor::{
-    GEMINI_REMOVED, HOST_TABLE, Hooks, HostRow, Retired, Vendor, display_name, is_gemini, quote,
-};
+pub use crate::hosts::vendor::{HOST_TABLE, Hooks, HostRow, Vendor, display_name, quote};
 pub use plan::{plan, plan_for, plan_user_for};
 pub use settings::{
     Applied, LeftEmpty, Planner, install_at, json_bytes, json_left_empty, parse_json,
@@ -56,7 +54,7 @@ pub const ANTIGRAVITY_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
 /// adapter's `EDIT_TOOLS`, `SHELL_TOOL` and `READ_TOOLS`, which a test checks.
 pub const ANTIGRAVITY_MATCHER: &str = "^(edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|run_command)$";
 pub const ANTIGRAVITY_POST_MATCHER: &str = "^(edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|read_file|view_file)$";
-/// Antigravity's user-level group and the project group used by earlier installs.
+/// Antigravity's user-level group.
 pub const ANTIGRAVITY_HOOK_NAME: &str = "langspan";
 pub(crate) const ANTIGRAVITY_PROJECT_GROUP: &str = "langspan-project";
 /// Host hook timeout in seconds; the adapter's own budget is shorter.
@@ -210,13 +208,10 @@ impl Vendor {
 
     /// The generated body of a marked command, if it carries this marker.
     fn unmark(self, command: &str, user: bool) -> Option<&str> {
-        match (self, user) {
-            (_, false) => command.strip_suffix(self.marker()),
-            (Self::Antigravity, true) => command
-                .strip_suffix(self.user_marker())
-                .or_else(|| command.strip_suffix(agy::LEGACY_MARK)),
-            (_, true) => command.strip_suffix(self.user_marker()),
-        }
+        command.strip_suffix(match user {
+            true => self.user_marker(),
+            false => self.marker(),
+        })
     }
 
     /// Project files the host reads hooks from, relative to a project root.
@@ -402,7 +397,7 @@ pub(crate) fn unnamed_state_dir() -> Option<PathBuf> {
         .or_else(|| default_state_dir_from(|name| std::env::var_os(name), cfg!(windows)))
 }
 
-fn resolved(path: &Path) -> PathBuf {
+pub(crate) fn resolved(path: &Path) -> PathBuf {
     let Ok(absolute) = std::path::absolute(path) else {
         return path.to_path_buf();
     };
@@ -644,7 +639,6 @@ pub(crate) fn parse_user_hook_naming(
 
 pub fn is_user_managed_for(vendor: Vendor, hook: &Value) -> bool {
     parse_user_hook(vendor, hook).is_some()
-        || vendor == Vendor::Antigravity && agy::implicit_legacy_user_hook(hook)
 }
 
 /// Every hook entry in a settings value that `ours` recognizes: inside a
@@ -1476,19 +1470,6 @@ mod tests {
             plan(Some(upgraded), None).unwrap(),
             json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}})
         );
-    }
-
-    #[test]
-    fn gemini_cli_is_not_a_host() {
-        for name in ["gemini-cli", "gemini"] {
-            assert_eq!(Vendor::from_name(name), None);
-            assert_eq!(Vendor::named(name), Err(GEMINI_REMOVED));
-            assert!(is_gemini(name));
-        }
-        assert!(!is_gemini("antigravity"));
-        assert_eq!(Vendor::named("antigravity"), Ok(Some(Vendor::Antigravity)));
-        assert_eq!(GEMINI_REMOVED.lines().count(), 1);
-        assert!(GEMINI_REMOVED.contains("~/.gemini/settings.json"));
     }
 
     #[test]

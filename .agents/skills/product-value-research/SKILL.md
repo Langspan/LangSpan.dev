@@ -42,8 +42,8 @@ REV-005, REV-007, REV-009, VER-001 to VER-009 and STO-001. The
 
 - The Value view and `langspan status --json` for the coordinator's records.
 - `gh` for pull requests, issues and releases.
-- `docs/claims.json` and `bash scripts/gate-checks.sh claims` for any public
-  number.
+- `bash scripts/gate-checks.sh claims`, which refuses a measured figure in the
+  README.
 
 ## Examples
 
@@ -58,8 +58,7 @@ REV-005, REV-007, REV-009, VER-001 to VER-009 and STO-001. The
 
 ## Continue, stop or escalate
 
-- Escalate before publishing any number; public claims go through
-  `docs/claims.json`.
+- Escalate before publishing any number; the README states none.
 
 ## Failure modes
 

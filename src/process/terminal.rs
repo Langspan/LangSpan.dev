@@ -11,18 +11,13 @@ pub(crate) fn replace(
     command.exec()
 }
 
-pub(crate) fn handoff_to_self(
+/// Runs a program the person works in on this terminal, until it ends.
+#[cfg(unix)]
+pub(crate) fn hand_over(
+    program: impl AsRef<std::ffi::OsStr>,
     configure: impl FnOnce(&mut Command),
 ) -> std::io::Result<std::process::ExitStatus> {
-    let program = std::env::current_exe()?;
-    #[cfg(unix)]
-    {
-        Err(replace(program, configure))
-    }
-    #[cfg(not(unix))]
-    {
-        let mut command = Command::new(program);
-        configure(&mut command);
-        command.status()
-    }
+    let mut command = Command::new(program);
+    configure(&mut command);
+    command.status()
 }

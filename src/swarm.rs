@@ -15,26 +15,6 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// Where the last start screen choice is kept.
-const CHOICE_FILE: &str = "choice.json";
-const CHOICE_LIMIT: u64 = 4096;
-
-/// The lead and the other members the start screen last used.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Choice {
-    pub lead: String,
-    pub with: Vec<String>,
-}
-
-impl Default for Choice {
-    fn default() -> Self {
-        Self {
-            lead: langspan_core::CLAUDE_CODE_HOST.into(),
-            with: vec![langspan_core::CLAUDE_CODE_HOST.into()],
-        }
-    }
-}
-
 /// What `start` needs from the caller. The CLI resolves the workspace the
 /// way the hook does, so the reservation and the hook name the same one.
 #[derive(Debug, Clone)]
@@ -93,21 +73,6 @@ fn swarm_dir(state_dir: &Path) -> PathBuf {
     state_dir.join("swarm")
 }
 
-/// The last choice, when one was saved and still reads as one.
-pub fn load_choice(state_dir: &Path) -> Option<Choice> {
-    let bytes =
-        crate::fs::local::read_private(&swarm_dir(state_dir).join(CHOICE_FILE), CHOICE_LIMIT)
-            .ok()
-            .flatten()?;
-    serde_json::from_slice(&bytes).ok()
-}
-
-/// Remember `choice` for the next start screen, owner-only.
-pub fn save_choice(state_dir: &Path, choice: &Choice) -> Result<(), crate::Error> {
-    let bytes = serde_json::to_vec(choice)?;
-    crate::fs::local::replace_private(&swarm_dir(state_dir), CHOICE_FILE, &bytes)
-}
-
 fn session_uuid(bytes: &[u8], version: u8) -> String {
     let mut text = String::with_capacity(36);
     for (i, byte) in bytes.iter().take(16).enumerate() {
@@ -124,7 +89,7 @@ fn session_uuid(bytes: &[u8], version: u8) -> String {
     text
 }
 
-pub fn prepare_added_session(
+pub(crate) fn prepare_added_session(
     state: &Path,
     workspace: &str,
     swarm_id: &str,
@@ -160,7 +125,7 @@ pub fn stop(state: &Path, workspace: &str) -> Result<Stopped, crate::Error> {
     stop_selected(state, workspace, None)
 }
 
-pub fn stop_selected(
+pub(crate) fn stop_selected(
     state: &Path,
     workspace: &str,
     id: Option<&str>,
@@ -184,10 +149,11 @@ pub(crate) mod inferred;
 mod stop;
 
 #[cfg(not(unix))]
-pub fn return_to_swarm(
+pub(crate) fn return_to_swarm(
     _state: &Path,
     _workspace: &str,
     _id: Option<&str>,
+    _owner: Result<(), crate::Error>,
 ) -> Result<Option<String>, crate::Error> {
     Err(NOT_ON_WINDOWS.into())
 }
@@ -213,52 +179,13 @@ impl Control {
 }
 
 #[cfg(unix)]
-mod codex_hooks;
-#[cfg(unix)]
-pub(crate) use codex_hooks::{
-    CodexTrustInspection, TrustOutcome, inspect_langspan_hooks, trust_langspan_hooks,
-};
-#[cfg(unix)]
 mod codex_sandbox;
 #[cfg(unix)]
 mod hosts;
-#[cfg(unix)]
-pub(crate) fn installed_notices(id: &str, cancel: &std::sync::atomic::AtomicBool) -> Vec<String> {
-    let Ok(host) = hosts::get(id) else {
-        return Vec::new();
-    };
-    let program = crate::tmux::resolve_program(host.binary, std::env::var_os("PATH").as_deref());
-    host.notices(program.as_deref(), Some(cancel), None)
-}
-
-#[cfg(unix)]
-pub(crate) fn lead_notice(id: &str) -> Option<&'static str> {
-    hosts::get(id).ok().map(|host| host.lead.notice)
-}
-
-#[cfg(not(unix))]
-pub(crate) fn lead_notice(_id: &str) -> Option<&'static str> {
-    None
-}
-
-#[cfg(unix)]
-pub(crate) fn start_hosts() -> Vec<&'static str> {
-    hosts::offered(std::env::var_os("PATH").as_deref())
-}
-
-#[cfg(not(unix))]
-pub(crate) fn start_hosts() -> Vec<&'static str> {
-    langspan_core::SWARM_HOSTS.to_vec()
-}
-
+pub(crate) mod requirements;
 #[cfg(unix)]
 pub(crate) fn supports_host(id: &str) -> bool {
     hosts::get(id).is_ok()
-}
-
-#[cfg(not(unix))]
-pub(crate) fn claude_ready(_state_dir: &Path, _cwd: Option<&Path>, _home: Option<PathBuf>) -> bool {
-    false
 }
 
 #[cfg(not(unix))]
@@ -271,7 +198,10 @@ pub use unix::*;
 
 #[cfg(unix)]
 mod unix {
-    use super::*;
+    use super::{
+        requirements::{Fix, Requirement, Unmet},
+        *,
+    };
     use crate::{
         install::user_install::detect::{self, UserHome},
         install::{self, Vendor},
@@ -297,6 +227,9 @@ mod unix {
         pub swarm: Option<OsString>,
         /// A home to inspect instead of `HOME` and `CLAUDE_CONFIG_DIR`.
         pub home: Option<PathBuf>,
+        /// Only read files, and ask each tool whether it is signed in: a tool
+        /// that starts for more writes files of its own.
+        pub look: bool,
     }
 
     impl Env {
@@ -305,6 +238,7 @@ mod unix {
                 tmux: TmuxEnv::current(),
                 swarm: std::env::var_os(SWARM_ENV),
                 home: None,
+                look: false,
             }
         }
     }
@@ -367,11 +301,16 @@ mod unix {
         start_with_goal(request, env, "")
     }
 
-    pub(crate) fn start_with_goal(
-        request: &StartRequest,
-        env: &Env,
-        goal: &str,
-    ) -> Result<Launched, crate::Error> {
+    /// What every member needs, found before anything is started.
+    pub(crate) struct Ready {
+        tmux: Tmux,
+        hosts: Vec<&'static hosts::Host>,
+        programs: std::collections::BTreeMap<&'static str, hosts::Program>,
+        notices: Vec<String>,
+    }
+
+    /// Checks everything a swarm needs; what is missing is an `Unmet`.
+    pub(crate) fn ready(request: &StartRequest, env: &Env) -> Result<Ready, crate::Error> {
         if env.swarm.is_some() {
             return Err("This terminal is a swarm's pane: only the owner starts a swarm, from a terminal outside it.".into());
         }
@@ -387,30 +326,128 @@ mod unix {
             .into_iter()
             .map(hosts::get)
             .collect::<Result<Vec<_>, _>>()?;
-        let tmux = Tmux::detect_with_env(request.state_dir, &env.tmux)?;
         let mut notices = Vec::new();
         let mut programs = std::collections::BTreeMap::new();
+        let mut unmet = Vec::new();
+        let signed_out = signed_out(&hosts, request.root, env);
+        let tmux = Tmux::detect_with_env(request.state_dir, &env.tmux)
+            .map_err(|error| unmet.push(("tmux", tmux_missing(error, env.tmux.path.as_deref()))));
         for &host in &hosts {
-            if programs.contains_key(host.id) {
+            if programs.contains_key(host.id) || unmet.iter().any(|(id, _)| *id == host.id) {
                 continue;
             }
-            let program = host
-                .program(
-                    request.state_dir,
-                    request.root,
-                    request.workspace_id,
-                    env,
-                    &mut notices,
-                )?
-                .ok_or_else(|| {
+            let found = host.program(
+                request.state_dir,
+                request.root,
+                request.workspace_id,
+                env,
+                &mut notices,
+            );
+            let sign_in = signed_out.get(host.id).cloned().flatten();
+            unmet.extend(sign_in.map(|need| (host.id, need)));
+            let program = match found.and_then(|program| {
+                program.ok_or_else(|| {
                     format!(
                         "{} is not on PATH: install {} to start a swarm.",
                         host.binary, host.id
                     )
-                })?;
-            notices.extend(host.notices(Some(&program.path), None, env.home.as_deref()));
+                    .into()
+                })
+            }) {
+                Ok(program) => program,
+                Err(error) => {
+                    unmet.push((host.id, Requirement::of(error)));
+                    continue;
+                }
+            };
+            if !env.look {
+                notices.extend(host.notices(Some(&program.path), env.home.as_deref()));
+            }
             programs.insert(host.id, program);
         }
+        match tmux {
+            Ok(tmux) if unmet.is_empty() => Ok(Ready {
+                tmux,
+                hosts,
+                programs,
+                notices,
+            }),
+            _ => Err(Unmet(unmet).into()),
+        }
+    }
+
+    /// Asks every tool at once: one that asks its own server is slow.
+    fn signed_out(
+        hosts: &[&'static hosts::Host],
+        root: &Path,
+        env: &Env,
+    ) -> std::collections::BTreeMap<&'static str, Option<Requirement>> {
+        let hosts: std::collections::BTreeMap<_, _> = hosts.iter().map(|h| (h.id, *h)).collect();
+        std::thread::scope(|scope| {
+            let asked: Vec<_> = (hosts.into_iter())
+                .map(|(id, host)| (id, scope.spawn(move || host.signed_out(root, env))))
+                .collect();
+            (asked.into_iter())
+                .map(|(id, answer)| (id, answer.join().ok().flatten()))
+                .collect()
+        })
+    }
+
+    /// Starts a coordinator where none runs, as a hook does; false when it
+    /// started none.
+    fn started_coordinator(state_dir: &Path, exe: &Path, env: &Env) -> Result<bool, crate::Error> {
+        use crate::ipc::autostart::{Outcome::Started, ensure};
+        let home = UserHome::new(env.home.clone())?;
+        let service = install::service::installed_for(&home, state_dir);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let exe = install::installed_executable(exe)?;
+        Ok(matches!(
+            ensure(state_dir, &exe, None, service, until),
+            Started { .. }
+        ))
+    }
+
+    fn tmux_missing(error: crate::tmux::TmuxError, path: Option<&std::ffi::OsStr>) -> Requirement {
+        use crate::tmux::TmuxError::{Missing, UnsupportedVersion};
+        let why = match &error {
+            Missing { .. } => "tmux is required to start a swarm.".to_owned(),
+            UnsupportedVersion { found, .. } => {
+                format!("tmux {found} is too old for a swarm.")
+            }
+            _ => return Requirement::of(error.into()),
+        };
+        match crate::tmux::install_command() {
+            page if page.starts_with("http") => Requirement {
+                why,
+                fix: Fix::Page(page),
+            },
+            command
+                if command.starts_with("brew ")
+                    && crate::tmux::resolve_program("brew", path).is_none() =>
+            {
+                Requirement {
+                    why: format!("{why} Homebrew installs it, and is not on PATH either."),
+                    fix: Fix::Page("https://brew.sh"),
+                }
+            }
+            command => Requirement {
+                why,
+                fix: Fix::Run(command.to_owned()),
+            },
+        }
+    }
+
+    pub(crate) fn start_with_goal(
+        request: &StartRequest,
+        env: &Env,
+        goal: &str,
+    ) -> Result<Launched, crate::Error> {
+        let Ready {
+            tmux,
+            hosts,
+            programs,
+            mut notices,
+        } = ready(request, env)?;
         if goal.trim().is_empty() {
             notices.extend(hosts.first().map(|lead| lead.lead.notice.to_owned()));
         }
@@ -433,14 +470,22 @@ mod unix {
             .collect();
 
         let root_text = root.to_str().ok_or("The workspace path is not UTF-8.")?;
-        call(
-            &state_dir,
-            Command::WorkspaceRegister {
-                workspace_id: request.workspace_id.to_owned(),
-                root: root_text.to_owned(),
-            },
-            &[request.workspace_id, root_text],
-        )?;
+        let register = || {
+            call(
+                &state_dir,
+                Command::WorkspaceRegister {
+                    workspace_id: request.workspace_id.to_owned(),
+                    root: root_text.to_owned(),
+                },
+                &[request.workspace_id, root_text],
+            )
+        };
+        if let Err(error) = register() {
+            if !started_coordinator(&state_dir, &exe, env)? {
+                return Err(error);
+            }
+            register()?;
+        }
         call(
             &state_dir,
             Command::SwarmStart {
@@ -504,11 +549,14 @@ mod unix {
             &PaneSpec {
                 cwd: root.to_owned(),
                 title: "LangSpan".into(),
-                argv: vec![exe.into(), "swarm".into(), "view".into(), swarm_id.into()],
-                env: std::env::var_os("LANGSPAN_NO_ANIMATION")
-                    .map(|value| ("LANGSPAN_NO_ANIMATION".into(), value))
-                    .into_iter()
-                    .collect(),
+                argv: vec![
+                    exe.into(),
+                    "swarm".into(),
+                    "view".into(),
+                    swarm_id.into(),
+                    "--follow".into(),
+                ],
+                env: Vec::new(),
             },
         )?;
         opened.push(control.pane_id.clone());
@@ -745,7 +793,8 @@ mod unix {
         workspace: &str,
         swarm_id: &str,
     ) -> Result<(), crate::Error> {
-        const CLOSED: &str = "The control pane is closed; reattach with `langspan` to add agents.";
+        const CLOSED: &str =
+            "The control pane is closed; reattach with `langspan swarm attach` to add agents.";
         let swarm = current_swarm(state, workspace)?;
         if swarm.swarm_id != swarm_id {
             return Err(format!("This workspace is running swarm {}.", swarm.swarm_id).into());
@@ -882,10 +931,13 @@ mod unix {
         Err(format!("Swarm {swarm_id} ended (server_gone).").into())
     }
 
-    pub fn return_to_swarm(
+    /// Goes to the swarm's window, or says where it is. An agent, whom `owner`
+    /// refuses, is only told: it never moves what the owner looks at.
+    pub(crate) fn return_to_swarm(
         state: &Path,
         workspace: &str,
         id: Option<&str>,
+        owner: Result<(), crate::Error>,
     ) -> Result<Option<String>, crate::Error> {
         let swarm = match id {
             Some(id) => get_swarm(state, workspace, Some(id))?,
@@ -899,7 +951,18 @@ mod unix {
         };
         let terminal = swarm.terminal.as_ref().ok_or("No terminal location was recorded for this swarm. Return through the original tmux session.")?;
         let env = TmuxEnv::current();
-        match Tmux::recorded(terminal, &env).visit(terminal, &swarm.swarm_id, &env)? {
+        let tmux = Tmux::recorded(terminal, &env);
+        let mut caller = env.clone();
+        if let Err(refused) = owner {
+            if !matches!(
+                terminal.target,
+                langspan_core::SwarmTarget::Enclosing { .. }
+            ) {
+                return Err(refused);
+            }
+            caller.tmux = None;
+        }
+        match tmux.visit(terminal, &swarm.swarm_id, &caller)? {
             tmux::Visit::Here => Ok(None),
             tmux::Visit::Destination(command) => Ok(Some(command)),
             tmux::Visit::Gone => server_gone(state, &swarm.swarm_id),
@@ -923,10 +986,7 @@ mod unix {
     ) -> Result<Stopped, crate::Error> {
         let swarm_id = get_swarm(state_dir, workspace_id, id)?.swarm_id;
         if std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
-            return Err(
-                "Only the owner can stop a swarm. Use the control pane or your own terminal."
-                    .into(),
-            );
+            return Err("Only the owner can stop a swarm. Use your own terminal.".into());
         }
         let caller = crate::process::ancestors(64, crate::process::STOP_LISTING_TIMEOUT)
             .ok_or("Cannot verify the caller's process identity for swarm stop.")?;
@@ -1204,30 +1264,18 @@ mod unix {
                 install::parse_user_hook(vendor, h)
                     .is_some_and(|hook| runnable(&hook.executable, &hook.state_dir))
             })
-        }) || super::launch::plugin_enabled(&[&local.1, &shared.1, &user.1])
-        {
+        }) {
             return Ok(());
         }
         let report = detect::inspect(vendor, &home, state_dir);
-        Err(format!(
-            "Claude Code's LangSpan hooks don't cover this workspace, so its agents could not join a swarm. Run `{}` first.",
-            report.next_step.unwrap_or_else(|| detect::install_command(vendor, &home, state_dir))
-        )
+        let command = report
+            .next_step
+            .unwrap_or_else(|| detect::install_command(vendor, &home, state_dir));
+        Err(Requirement {
+            why: "Claude Code's LangSpan hooks don't cover this workspace, so its agents could not join a swarm.".into(),
+            fix: Fix::Run(command),
+        }
         .into())
-    }
-
-    pub(crate) fn claude_ready(
-        state_dir: &Path,
-        cwd: Option<&Path>,
-        home: Option<PathBuf>,
-    ) -> bool {
-        super::launch::workspace(state_dir, cwd).is_ok_and(|workspace| {
-            let env = Env {
-                home,
-                ..Env::current()
-            };
-            hooked(state_dir, &workspace.root, &env).is_ok()
-        })
     }
 
     fn complete_hooks(
@@ -1325,41 +1373,6 @@ mod tests {
         assert_eq!(id, "ffffffff-ffff-4fff-bfff-ffffffffffff");
         let id = session_uuid(&[0; 16], 0x40);
         assert_eq!(id, "00000000-0000-4000-8000-000000000000");
-    }
-
-    #[test]
-    fn the_choice_is_remembered_owner_only() {
-        let dir = std::env::temp_dir().join(format!("langspan-choice-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(load_choice(&dir), None);
-        let choice = Choice {
-            lead: "claude-code".into(),
-            with: vec!["claude-code".into()],
-        };
-        save_choice(&dir, &choice).unwrap();
-        assert_eq!(load_choice(&dir), Some(choice));
-        crate::fs::local::replace_private(
-            &dir.join("swarm"),
-            CHOICE_FILE,
-            br#"{"lead":"codex","with":["codex"],"from_the_future":1}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            load_choice(&dir),
-            Some(Choice {
-                lead: "codex".into(),
-                with: vec!["codex".into()],
-            }),
-            "a newer build's key is ignored"
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode(&dir.join("swarm")), 0o700);
-            assert_eq!(mode(&dir.join("swarm").join(CHOICE_FILE)), 0o600);
-        }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(not(unix))]

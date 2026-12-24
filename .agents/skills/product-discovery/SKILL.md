@@ -21,7 +21,7 @@ Search open and closed GitHub issues and PRs using words for the job, the interf
 
 ## Examples
 
-A phone user checking a blocked landing and a developer investigating that same landing in a terminal may need different access paths. Check which situation a proposed retirement would remove. [Dashboard decision example](../../../docs/factory/pilot/dashboard.md)
+A phone user checking a blocked landing and a developer investigating that same landing in a terminal may need different access paths. Check which situation a proposed retirement would remove.
 
 ## Evidence and acceptance
 

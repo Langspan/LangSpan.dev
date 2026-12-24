@@ -3,7 +3,6 @@ use serde_json::Value;
 
 mod refused;
 mod retry;
-mod review;
 
 pub(super) fn submit(w: &World, oid: &str, env: &[(&str, &Path)]) -> PathBuf {
     let output = w.land_cli(&["land", "--submit", oid, "--json"], env);
@@ -162,37 +161,43 @@ fn an_unknown_push_reconciles_without_a_second_push_when_submitted_again() {
 }
 
 #[test]
-fn recording_review_submits_only_the_explicitly_accepted_revision() {
+fn submission_lands_only_the_explicitly_accepted_revision() {
     let w = World::new();
-    let base = w.hub_trunk();
     let oid = w.commit("Alice", "reviewed", "accepted");
-    let review = [
-        "review",
-        "handoff",
-        "--summary",
-        "Checked the worker's result",
-        "--rev",
-        &oid,
-        "--json",
-    ];
-    let plain = w.command(&review, &[]).output().unwrap();
-    assert!(plain.status.success(), "{}", text(&plain));
-    assert_eq!(w.hub_trunk(), base);
     let later = w.commit("Bob", "unreviewed", "later");
-    let accepted = w
-        .command(
-            &[&review[..], &["--submit", "--session", "s1"]].concat(),
-            &[],
-        )
-        .output()
-        .unwrap();
-    assert!(accepted.status.success(), "{}", text(&accepted));
-    let reply: Value = serde_json::from_slice(&accepted.stdout).unwrap();
-    let r = terminal(Path::new(reply["receipt"].as_str().unwrap()));
+    let r = terminal(&submit(&w, &oid, &[]));
     assert_eq!(r["commits"], serde_json::json!([oid]));
     assert_eq!(r["result"], "landed");
     assert_eq!(w.hub_file("reviewed").as_deref(), Some("accepted"));
     assert!(w.hub_file("unreviewed").is_none(), "{later}");
+}
+
+#[test]
+fn submitting_three_commits_lands_them_in_order_with_one_receipt() {
+    let w = World::new();
+    let commits = ["one", "two", "three"].map(|name| w.commit("Alice", name, name));
+    let mut args = vec!["land", "--submit", "--json"];
+    args.extend(commits.iter().map(String::as_str));
+    let output = w.land_cli(&args, &[]);
+    assert!(output.status.success(), "{}", text(&output));
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let r = terminal(Path::new(reply["receipt"].as_str().unwrap()));
+    assert_eq!(r["commits"], serde_json::json!(commits));
+    assert_eq!(r["result"], "landed", "{r}");
+    let log = git(&w.hub(), &["log", "--reverse", "--format=%s", "trunk"]);
+    assert_eq!(
+        log.lines().collect::<Vec<_>>(),
+        ["base", "one", "two", "three"]
+    );
+    for name in ["one", "two", "three"] {
+        assert_eq!(w.hub_file(name).as_deref(), Some(name));
+    }
+    assert_eq!(
+        fs::read_dir(w.base.join("state/land-submissions/app"))
+            .unwrap()
+            .count(),
+        1
+    );
 }
 
 /// It used to ask for the turn until its wait of an hour ran out.

@@ -10,7 +10,7 @@ At the MCP boundary, preserve the request ID and existing machine-readable error
 
 ## Terminal ownership
 
-A terminal driver owns raw mode, alternate screen state and input. Trace initialization failures after each acquisition as well as normal quit and input disconnect. A widget test cannot exercise those exits. Issue #1101 reproduced a real disconnect that left Live running. Its protected PTY controller drains rendered output and tests ordinary quit independently. [Retained control](../../../../benchmarks/skills/history/corpus.md) · [Ratatui 0.30.2](https://docs.rs/ratatui/0.30.2/ratatui/) · [Crossterm 0.29.0](https://docs.rs/crossterm/0.29.0/crossterm/terminal/)
+A terminal driver owns raw mode, alternate screen state and input. Trace initialization failures after each acquisition as well as normal quit and input disconnect. A widget test cannot exercise those exits. Issue #1101 reproduced a real disconnect that left Live running. Its protected PTY controller drains rendered output and tests ordinary quit independently. [Ratatui 0.30.2](https://docs.rs/ratatui/0.30.2/ratatui/) · [Crossterm 0.29.0](https://docs.rs/crossterm/0.29.0/crossterm/terminal/)
 
 ## Type and dependency decisions
 

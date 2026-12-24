@@ -61,10 +61,10 @@ xattr -d com.apple.quarantine "$HOME/.local/bin/langspan"
 On macOS or Linux with [Homebrew](https://brew.sh), close Claude Code and run:
 
 ```shell
-brew install langspan/tap/langspan && langspan
+brew install langspan/tap/langspan && langspan setup
 ```
 
-The second command opens the terminal interface, with onboarding when no agent is set up. If Homebrew refuses to load the formula from an untrusted tap, run `brew trust --formula langspan/tap/langspan` and install again.
+The second command shows its plan and asks once before it connects your tools. If Homebrew refuses to load the formula from an untrusted tap, run `brew trust --formula langspan/tap/langspan` and install again.
 
 The formula installs the latest release's archive for your target, checks it against the SHA-256 the formula holds, and links `langspan` into Homebrew's `bin`. `brew test langspan` runs the installed `langspan --version`. `brew update && brew upgrade langspan` installs a newer release; without `brew update`, Homebrew may read stale tap data and report the installed version as current. Then run `langspan doctor`, which names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)). Hooks that `langspan setup` installs name Homebrew's `opt` link, so they run the upgraded binary. `brew uninstall langspan` removes the binary; [Remove LangSpan](#remove-langspan) removes the rest.
 
@@ -72,10 +72,10 @@ The tap is [Langspan/homebrew-tap](https://github.com/Langspan/homebrew-tap). Af
 
 ## Use npm
 
-Run onboarding directly with `npx langspan`. To keep the CLI installed and open onboarding when installation succeeds, run:
+Set up directly with `npx langspan setup`. To keep the CLI installed, run:
 
 ```shell
-npm install -g langspan && langspan
+npm install -g langspan && langspan setup
 ```
 
 The package needs Node.js 18 or later and supports the four targets above.
@@ -86,16 +86,20 @@ Each release is published to npm with provenance, after the release workflow has
 
 ## Use the Claude Code plugin
 
-The `langspan` plugin gives Claude Code LangSpan's hooks and its MCP server without `langspan setup` changing your Claude Code settings. It doesn't include the binary: install `langspan` first with the script, npm or by hand, so that `langspan` is on your `PATH`. Then, in Claude Code:
+With the `langspan` plugin you set up everything and start a swarm without leaving Claude Code:
 
 ```text
-/plugin marketplace add Langspan/LangSpan.dev
-/plugin install langspan@langspan
+/plugin install langspan --marketplace Langspan/LangSpan.dev
+/langspan:start Fix the failing parser test
 ```
+
+`/langspan:start` checks what is missing, asks you one question, does what you agreed to and starts the agents. If the `langspan` program is missing, it runs the install script above after you approve it. For Codex it shows LangSpan's hooks in full first. For what only you can do, it opens the right place, waits and carries on. Every command that changes something goes through Claude Code's own permission prompt.
+
+The plugin also gives Claude Code LangSpan's hooks and MCP server, for use without setup. Its hooks do nothing until `langspan` is on your `PATH`; `/mcp` lists the server as failed until then, and connects it in the next session or when you reconnect it there.
 
 The plugin registers the same ten hook events as a user-level `langspan setup` and serves `langspan mcp`; `/mcp` lists it as `plugin:langspan:langspan`. Its commands run the `langspan` on your `PATH` and name no state directory, so they use the default every other command uses: `LANGSPAN_STATE_DIR`, then `XDG_STATE_HOME/langspan`, then `~/.local/state/langspan`. Start the coordinator with that same default (`langspan setup --hosts codex`, for example, sets up another host and the login service without touching Claude Code).
 
-Use the plugin or `langspan setup` for Claude Code, not both: with both, each hook runs twice and Claude Code lists two LangSpan MCP servers. `langspan uninstall --hosts claude-code --apply` removes setup's Claude Code entries. The source is [`packaging/claude-code-plugin`](../packaging/claude-code-plugin); this repository's [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json) lists it.
+A swarm needs setup's hooks, which name the program by its full path: `/langspan:start` adds them. Beside them the plugin's own hooks leave each event to setup's, and its MCP server lists no tools, so nothing runs or shows twice. The source is [`packaging/claude-code-plugin`](../packaging/claude-code-plugin); this repository's [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json) lists it.
 
 <a id="install-and-connect"></a>
 
@@ -128,11 +132,11 @@ The block does the following:
 2. Downloads the archive and checks it against `SHA256SUMS`. The check prints `OK`; on Linux without `shasum`, use `sha256sum -c` instead.
 3. Extracts the archive into a folder of the same name and enters it.
 4. Installs `langspan` in `~/.local/bin`, and adds that folder to `PATH` in your shell's startup file (`~/.zshrc` or `~/.bashrc`) for new shells.
-5. Runs `langspan`. Review the detected tools and approve setup in the TUI.
+5. Runs `langspan setup`. Review the plan and answer yes to apply it.
 
 zsh and bash 5.1 or later take a pasted block as a whole, so setup's question waits for you. An older bash, such as macOS's `/bin/bash` 3.2, runs pasted lines one at a time, and this block isn't tested there; use zsh.
 
-On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one. In Codex, use `/hooks` to review and trust the hooks. Run your agents in one checkout of a Git repository, which is the default ([ADR 0046](adr/0046-shared-checkout-by-default.md)): LangSpan refuses their overlapping edits, and each agent commits only its own lines with `langspan commit --mine`. A worktree per agent works too. Run `langspan live` to watch their activity in the terminal. The [usage guide](usage.md#set-up-in-one-command) covers setup in detail.
+On a new install, `doctor` reports that no workspace is registered yet; your first agent session registers one. Setup shows LangSpan's Codex hooks and asks about them on their own. Run your agents in one checkout of a Git repository, which is the default ([ADR 0046](adr/0046-shared-checkout-by-default.md)): LangSpan refuses their overlapping edits, and each agent commits only its own lines with `langspan commit --mine`. A worktree per agent works too. Run `langspan watch` to follow their activity. The [usage guide](usage.md#set-up-in-one-command) covers setup in detail.
 
 <a id="verify-a-download"></a>
 
@@ -179,7 +183,7 @@ The Claude Code plugin runs the `langspan` on your `PATH`, so it uses the upgrad
 
 Then run `langspan doctor`. It names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)).
 
-A coordinator store last written by a release before 0.53.0 is refused when it opens, and `doctor` reports it. To start with an empty store, stop the coordinator and move aside only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present, in the state directory. Don't move the whole state directory: it also holds `config.json`, the source index and the landing queue. This discards the coordination history.
+A coordinator store last written by a release before 0.70.0 is refused when it opens, and `doctor` reports it. To start with an empty store, stop the coordinator and move aside only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present, in the state directory. Don't move the whole state directory: it also holds `config.json`, the source index and the landing queue. This discards the coordination history.
 
 ## Remove LangSpan
 

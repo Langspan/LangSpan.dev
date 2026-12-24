@@ -4,35 +4,26 @@ use crate::flags::{ParsedOptions, number, parse_options, state_dir};
 use langspan::cli::options::{no_unused_options, outline_reads, presence, switch, usage};
 use langspan::cli::setup::start_coordinator;
 use langspan::hook::{antigravity, claude_code, codex};
-use langspan::install::{Retired, Vendor};
+use langspan::install::{
+    Vendor,
+    user_install::detect::{UserHome, claude_hooks_installed},
+};
 use std::{path::PathBuf, process::ExitCode};
 
 const GROK_RUNNER_INJECTED_HOOK_EVENT_ENV: &str = "GROK_HOOK_EVENT";
 
-/// A hook an earlier version installed for a host since removed: it reads
-/// its event, decides nothing, as every hook that has nothing to say, and
-/// exits 0 with one line, so the host's tool call goes on.
-fn old_hook(host: Retired, input: &[String]) -> ExitCode {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
-    let _ = langspan::hook::read_stdin_until(deadline);
-    let root = input.iter().skip_while(|word| *word != "--root").nth(1);
-    crate::log_line(&host.old_hook(root.map(String::as_str)));
-    ExitCode::SUCCESS
-}
-
-pub(crate) fn hook(input: Vec<String>) -> ExitCode {
-    if input
-        .get(1)
-        .is_some_and(|name| langspan::install::is_gemini(name))
+pub(crate) fn event(input: Vec<String>) -> ExitCode {
+    if std::env::var_os("LANGSPAN_PLUGIN").is_some()
+        && UserHome::new(None).is_ok_and(|home| claude_hooks_installed(&home))
     {
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
         let _ = langspan::hook::read_stdin_until(deadline);
-        crate::log_line(&langspan::install::GEMINI_REMOVED);
-        return ExitCode::FAILURE;
+        return ExitCode::SUCCESS;
     }
-    if let Some(retired) = input.get(1).and_then(|name| Retired::from_name(name)) {
-        return old_hook(retired, &input);
-    }
+    hook(input)
+}
+
+pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     let host = input.get(1).and_then(|name| Vendor::from_name(name));
     // Antigravity documents a JSON answer for every event, and 1.5.14 reads
     // `{}` on `PreToolUse` as a refusal, so it gets its event's fallback:

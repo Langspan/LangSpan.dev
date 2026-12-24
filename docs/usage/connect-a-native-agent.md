@@ -3,8 +3,7 @@
 **For:** developers who want their coding agent's edits checked and shown to
 other sessions.
 **Covers:** the user-level install for every repository, a project install,
-the per-host details (Codex, Antigravity), removing what an earlier version
-wrote for a tool LangSpan no longer supports, the LangSpan skill and a block for the
+the per-host details (Codex, Antigravity), the LangSpan skill and a block for the
 repository's `AGENTS.md`.
 **Before you start:** a built or installed `langspan`
 ([install a release](install-a-release.md) or
@@ -63,11 +62,10 @@ to check the connection. [Codex permissions](https://learn.chatgpt.com/docs/perm
 | Default hosts | LangSpan selects hosts it detects for this coordinator. It checks the host's data directory and the executables `claude`, `codex` and `agy` in `~/.local/bin` or on an absolute `PATH` entry. An explicit `--home DIR` confines discovery to that home. |
 | Antigravity | LangSpan recognizes the App, CLI and IDE by their `~/.gemini/antigravity`, `~/.gemini/antigravity-cli` and `~/.gemini/antigravity-ide` directories. It also recognizes `agy`, the macOS `Antigravity.app` bundle and existing LangSpan entries in Antigravity's hooks or MCP settings. Other Google tools can create `~/.gemini` and `~/.gemini/config` on their own. |
 | Moved folders | `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are honored. |
-| Gemini CLI | No longer supported; to remove an earlier install, see [Removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install). |
 | State directory | The generated hooks and MCP entries carry the same explicit state directory. |
 | Other settings | Other settings and hooks are preserved. |
 | Unknown MCP entry | An existing `langspan` MCP entry the installer does not recognize stops installation before any file is written. |
-| Codex trust | Codex runs new or changed hooks only after you review and trust them with `/hooks`. |
+| Codex trust | Codex runs new or changed hooks only after you approve them: `langspan setup` shows them and asks, or review them in Codex with `/hooks`. |
 | Missing `~/.claude.json` | LangSpan does not create it. Installation writes the Claude hooks but skips MCP registration; start Claude Code once, close it, then preview and apply the install again. |
 
 User-level hooks find the Git repository from the agent's working directory and
@@ -197,7 +195,6 @@ server in; see [the MCP section](mcp.md#mcp).
 | Writing | Like every install, it writes nothing until `--apply`. |
 | Back to the plain entry | `--mcp-tools all`, or installing again without the option; `uninstall --apply` removes the entry with its flags. |
 | Default | `all`; LangSpan never switches it by itself. |
-| Measured size | On 25 November 2026, one macOS comparison of LangSpan 0.1.0 (debug) measured 32,334 bytes for the full tool list and server instructions. With `--tools hooked` and hooks reporting, the same server sent 29,731 bytes for the shorter list and its instructions, a difference of 2,603 bytes (8.1%). [MCP tool-list measurement](../../benchmarks/mcp-tools/README.md) |
 
 ### What has been verified
 
@@ -366,7 +363,7 @@ same host and state directory.
 will not run, and fails when nothing covers it. The per-host rules are in
 [ADR 0003](../adr/0003-native-coordination-observation.md). See
 [Claude adapter decisions](../adr/0002-claude-code-adapter.md),
-[Codex contract coverage](../evidence/m3-codex/README.md) and the
+[Codex contract coverage](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/m3-codex/README.md) and the
 [Antigravity adapter](../adr/0035-antigravity-adapter.md) for the exact
 boundary.
 
@@ -417,52 +414,10 @@ an earlier install wrote it: run the install command again.
 [ADR 0035](../adr/0035-antigravity-adapter.md) lists the sources, the real-host
 evidence and what is still unverified.
 
-## Removing an earlier Gemini CLI install
-
-LangSpan no longer supports Gemini CLI: Google deprecated it in favor of the
-Antigravity CLI. LangSpan no longer removes what an earlier install wrote:
-`langspan hook gemini-cli` (which an earlier install's hooks run),
-`install --hosts gemini-cli`, `uninstall --hosts gemini-cli` and
-`hooks install|remove gemini-cli` are refused with one line that names the
-files to clean. Clean them by hand:
-
-| File | Remove |
-| --- | --- |
-| `~/.gemini/settings.json` | The hook entries whose command runs `langspan hook gemini-cli`, and the `langspan` entry under `mcpServers`. |
-| `.gemini/settings.json` in each project | The hook entries whose command runs `langspan hook gemini-cli`. |
-| `~/.gemini/GEMINI.md` | The section between LangSpan's marker lines, which Antigravity also reads. |
-
-Until you remove them, each leftover hook prints that line on stderr and exits
-1, which Gemini CLI reports as a warning without blocking the tool. It records
-nothing and starts no coordinator.
-[ADR 0033](../adr/0033-gemini-cli-adapter.md) records the removal.
-
-## Removing an earlier Cursor or Hermes install
-
-LangSpan no longer supports Cursor or the Hermes agent. Hooks an earlier
-version installed there do nothing: each exits 0, so the tool call goes ahead
-under that tool's own rules, and prints one line on stderr that names the
-command below. The hook registers no session and starts no coordinator.
-
-The `langspan` MCP server entry an earlier version put in Cursor's `mcp.json`
-still works, as it does for any MCP client: when Cursor starts it, it starts the
-coordinator. The commands below remove the hooks and that entry:
-
-```sh
-langspan uninstall --hosts cursor,hermes          # shows the change
-langspan uninstall --hosts cursor,hermes --apply  # writes it
-langspan hooks remove cursor --root /path/to/checkout --apply
-```
-
-The last command is for a project install; add `--settings FILE` if its hooks
-are in another file. `langspan uninstall --apply` without
-`--hosts` also takes out the entries that use this coordinator. Only LangSpan's
-own entries are removed.
+## Cursor
 
 Cursor also runs Claude Code's hooks. LangSpan's Claude Code hook does nothing
 on a Cursor event, so Cursor never registers as a Claude Code session.
-[ADR 0032](../adr/0032-cursor-adapter.md) and
-[ADR 0053](../adr/0053-hermes-agent-adapter.md) record the removal.
 
 ## The LangSpan skill
 
@@ -504,10 +459,6 @@ The dry run lists each file and its size. They are whole files marked as
 LangSpan's: a `SKILL.md` of the same name that LangSpan did not write stops the
 install before any write, and `uninstall --apply` removes only LangSpan's. Every
 command and tool they name is checked against the help and the MCP tool list.
-
-An earlier Gemini CLI install may have written a LangSpan section to
-`~/.gemini/GEMINI.md`, which Antigravity also reads. Remove it by hand
-([removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install)).
 
 ### What the skill install leaves alone
 

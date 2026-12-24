@@ -45,7 +45,6 @@ Keep a deadline when it sets a retry budget, caps polling, throttles a failing l
 | `src/daemon/wake_worker.rs` | 1 keep | The wake owner checks agent exit, registration, cancellation and the deadlines for termination and forced stop. |
 | `src/hook/admit.rs` | 1 keep | Hook admission checks the holders again within its wait budget. |
 | `src/hook/between_steps.rs` | 2 keep | The watcher backs off on coordinator failure and polls for a notice or closed turn within the watch limit. Preserve retry identity after transport failure. |
-| `src/refactor/recipe.rs` | 1 keep | The recipe retries a later step refused for an outdated index within its deadline. |
 | `src/daemon/endpoint.rs` | 1 keep | The local listener throttles another accept attempt after a failure. |
 | `src/daemon/websocket.rs` | 1 keep | The WebSocket listener backs off after a failed TCP accept. |
 | `src/mcp/channel.rs` | 1 keep | The MCP push listener backs off before reconnecting. |

@@ -23,7 +23,7 @@ Use the issue or PR URL as the working identity after creation. Until then keep 
 
 ## Ownership across repositories
 
-Keep the pilot here beside the mission, issue forms, development process and engineering skills. The website repository owns its brand, media, claims presentation and launch checks. A separate factory repository would allow its own permissions and release cadence but would add another version and issue namespace to reconcile. Revisit the split when a second product has a real workflow consumer or when shared governance requires different access. GitHub remains the system of record in either case.
+Keep the factory here beside the mission, issue forms, development process and engineering skills. The website repository owns its brand, media, claims presentation and launch checks. A separate factory repository would allow its own permissions and release cadence but would add another version and issue namespace to reconcile. Revisit the split when a second product has a real workflow consumer or when shared governance requires different access. GitHub remains the system of record in either case.
 
 | Capability family | Canonical resource to open on demand |
 | --- | --- |
@@ -34,7 +34,3 @@ Keep the pilot here beside the mission, issue forms, development process and eng
 | Delivery management | [Development process](../development-process.md), [checks and landing](../usage/checks-and-landing.md), delivery-engineering and multi-agent-scaling |
 | Marketing and growth | [Positioning](../positioning.md), [website capability inventory and release handoff](release-to-market.md) |
 | Product intelligence | [Product value research](../../.agents/skills/product-value-research/SKILL.md), [implementation evidence](../IMPLEMENTATION_STATUS.md), [scorecard](scorecard.md) |
-
-## Pilot evidence
-
-Use the [dashboard decision](pilot/dashboard.md) for a strategic idea that stops before implementation. The [delivery pilot](pilot/factory.md) exercises the factory's own authorized intake change, including frozen verification and a local release brief. Historical launch evidence shows what a released handoff looks like. Keep retrospective reconstruction separate from work actually executed through the pilot.

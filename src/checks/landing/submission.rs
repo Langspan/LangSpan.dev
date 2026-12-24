@@ -14,8 +14,6 @@ mod batch_run;
 mod direct;
 #[path = "submission_owner.rs"]
 mod owner;
-#[path = "submission_reviewed.rs"]
-mod reviewed;
 pub(super) use batch_run::BatchRun;
 pub(super) use direct::Direct;
 pub(super) use owner::Transient;
@@ -157,40 +155,17 @@ pub fn submit(
     session: &str,
     commits: &[String],
 ) -> Result<PathBuf, Error> {
-    submit_selected(state, root, session, |root, _, deadline| {
-        let picks = integrate::pick::picks(root, commits, deadline)?;
-        if picks.is_empty() || !picks.iter().map(|pick| &pick.commit).eq(commits) {
-            return Err("submit the full commit IDs accepted by review, oldest first".into());
-        }
-        Ok(commits.to_vec())
-    })
-}
-
-pub(crate) fn submit_reviewed(
-    state: &Path,
-    root: &Path,
-    session: &str,
-    tip: &str,
-) -> Result<PathBuf, Error> {
-    submit_selected(state, root, session, |root, config, deadline| {
-        reviewed::commits(root, config, session, tip, deadline)
-    })
-}
-
-fn submit_selected(
-    state: &Path,
-    root: &Path,
-    session: &str,
-    select: impl FnOnce(&Path, &gate::Config, Instant) -> Result<Vec<String>, Error>,
-) -> Result<PathBuf, Error> {
     let ready_ms = now_ms();
     let deadline = Instant::now() + super::GIT_BUDGET;
     let (snapshot, _) = crate::ipc::client::status_from(state, &["workspaces"])?;
     let (root, workspace) = gate::registered(&snapshot, root, deadline)?;
     let config = gate::read(&root, "HEAD", deadline)?;
-    let commits = select(&root, &config, deadline)?;
-    gate::refuse_submission(&root, &config, &commits, deadline)?;
-    let first = super::batch::key(Some(session), &commits);
+    let picks = integrate::pick::picks(&root, commits, deadline)?;
+    if picks.is_empty() || !picks.iter().map(|pick| &pick.commit).eq(commits) {
+        return Err("submit the full commit IDs accepted by review, oldest first".into());
+    }
+    gate::refuse_submission(&root, &config, commits, deadline)?;
+    let first = super::batch::key(Some(session), commits);
     let series = directory(state, &workspace, &first);
     local::private_directory(&series)?;
     let guard = lock(&series, "submit.lock")?;
@@ -218,7 +193,7 @@ fn submit_selected(
                 workspace: workspace.clone(),
                 root,
                 session: session.into(),
-                commits,
+                commits: commits.to_vec(),
                 remote: config.remote,
                 onto: config.onto,
                 ready_ms,

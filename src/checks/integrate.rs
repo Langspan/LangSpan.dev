@@ -13,6 +13,9 @@ pub(crate) mod pick;
 pub mod ship;
 
 pub mod catch_up;
+mod working_tree;
+pub(crate) use working_tree::rehashed_tree;
+pub use working_tree::working_tree;
 
 use crate::git::oid::Oid;
 use crate::{git, process::group::ProcessGroup};
@@ -123,58 +126,6 @@ impl Drop for OwnTempDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
-}
-
-/// The exact tree of the working directory as it is now: every tracked and
-/// every untracked, unignored file, as its raw bytes on disk. Built through
-/// a private index, so the owner's index is not read into or written.
-///
-/// No clean or process filter runs: a repository program is not started
-/// for a snapshot, and a required filter that is not installed (Git LFS
-/// absent) does not stop it. A filtered file that changed locally is
-/// therefore recorded as its raw bytes, not as what the filter would store.
-/// In a sparse checkout `git add` leaves the paths outside it as they are in
-/// HEAD (Git 2.56.0, the tested version), so they are not deletions.
-pub fn working_tree(root: &Path, deadline: Instant) -> Result<(Option<String>, String), String> {
-    let tag = unique_tag("index");
-    let index = PathBuf::from(text(
-        root,
-        &["rev-parse", "--path-format=absolute", "--git-path", &tag],
-        deadline,
-    )?);
-    let _ = fs::remove_file(&index);
-    let env: [(&str, &OsStr); 1] = [("GIT_INDEX_FILE", index.as_os_str())];
-    let result = (|| {
-        let head = text(root, &["rev-parse", "--revs-only", "HEAD"], deadline)?;
-        let head = (!head.is_empty()).then_some(head);
-        // Every command on the private index: any of them may rehash a
-        // racily clean entry, and that would run a filter.
-        let overrides = git::filter_overrides(root, deadline)?;
-        let private = |command: &[&str]| {
-            let mut arguments: Vec<&str> = overrides.iter().map(String::as_str).collect();
-            arguments.extend(["-c", "core.fsmonitor=false"]);
-            arguments.extend_from_slice(command);
-            git::output_with_env(root, &arguments, &env, deadline, 256)
-        };
-        if let Some(head) = &head {
-            private(&["read-tree", head])?;
-        }
-        private(&[
-            "-c",
-            "core.safecrlf=false",
-            "-c",
-            "advice.addEmbeddedRepo=false",
-            "add",
-            "-A",
-        ])
-        .map_err(|e| format!("could not snapshot the working tree: {e}"))?;
-        let tree = oid(String::from_utf8_lossy(&private(&["write-tree"])?)
-            .trim()
-            .to_owned())?;
-        Ok((head, tree))
-    })();
-    let _ = fs::remove_file(&index);
-    result
 }
 
 /// The most changed paths named in a reason; the rest are counted.

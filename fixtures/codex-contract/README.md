@@ -4,7 +4,7 @@ These two JSON files were constructed for deterministic protocol tests from the
 official Codex hook documentation and source inspected on 24 November 2026.
 They are **not** a replay of a successful local Codex session. The installed CLI
 reports `codex-cli 0.172.0-alpha.2`, but its runtime could not initialize in this
-executor. See [the evidence record](../../docs/evidence/m3-codex/README.md).
+executor. See [the evidence record](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/m3-codex/README.md).
 
 The examples use invented session/tool identities, paths, model names and file
 contents. They contain no account data or private transcript material.

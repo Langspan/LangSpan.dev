@@ -22,7 +22,6 @@ mod dashboard;
 mod decisions;
 mod error_code;
 mod event;
-mod examples;
 mod flaky;
 mod git_trouble;
 mod history;
@@ -104,22 +103,16 @@ pub use count::{
 };
 pub use dashboard::{
     AgentRow, AgentState, ChangeRow, CheckRow, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DASHBOARD_PATHS,
-    DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DashboardEvent, DashboardEvents, DenialRecord,
-    DenialRow, Denials, EditRow, LandingRow, MessageRow, NoteRow, NoticeRow, OverlapRow,
-    PublishRow, RecentFile, ScanRow, SemanticDenial, WorkspaceRow, dashboard_denials,
+    DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DenialRecord, DenialRow, Denials, EditRow,
+    LandingRow, MessageRow, NoteRow, NoticeRow, OverlapRow, PublishRow, RecentFile, ScanRow,
+    SemanticDenial, WorkspaceRow, dashboard_denials,
 };
 pub use decisions::{
     DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,
     StandingDecision, reversals, validate_standing_decision,
 };
 pub use error_code::ErrorCode;
-pub use event::Event;
-pub use examples::{
-    Asking, EXAMPLE_DEFINITIONS, EXAMPLE_EXPIRY_MS, EXAMPLE_LINE_BYTES, Example, ExampleDefinition,
-    ExampleFound, ExampleSession, FinishedTask, FoundDefinitions, ListedExample, MAX_EXAMPLES,
-    NoExample, example_sessions, is_test_path, keep_example, listed_examples, offer_example,
-    record_example,
-};
+pub use event::{Event, Example, ExampleDefinition};
 pub use flaky::{
     FLAKY_DECAY_RUNS, FLAKY_MIN_FLIPS, FLAKY_WINDOW_RUNS, FlakyCount, FlakyTest, LastTests,
     MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
@@ -369,9 +362,6 @@ fn decide_checked(
             workspace_id,
             index,
         } => messages::decide_note_anchors_prepared(state, workspace_id, index),
-        Command::RecordCheckPrepared { .. }
-        | Command::RetireExample { .. }
-        | Command::ShowExample { .. } => examples::decide(state, command, request_id, now_ms),
         Command::RememberPrepared {
             workspace_id,
             author,
@@ -987,8 +977,7 @@ fn decide_checked(
         | Command::GraphExport { .. }
         | Command::GraphImport { .. }
         | Command::CheckWrite { .. }
-        | Command::CheckCalls { .. }
-        | Command::Examples { .. } => Err(route::answered_elsewhere()),
+        | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),
     }
 }
 
@@ -1185,7 +1174,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::HostCleared { host } => observation::apply_host_cleared(state, host)?,
         Event::ExampleRecorded { .. }
         | Event::ExampleShown { .. }
-        | Event::ExampleRetired { .. } => examples::apply_example_event(state, event)?,
+        | Event::ExampleRetired { .. } => {}
         Event::CheckoutChanged { change } => observation::apply_checkout_changed(state, change)?,
         Event::CheckoutRunObserved { run } => observation::apply_checkout_run_observed(state, run)?,
         Event::UncoordinatedChanged { change } => {

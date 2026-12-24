@@ -103,9 +103,6 @@ Your own hook definitions and settings stay byte for byte.
 - Antigravity has no session-end event, so LangSpan isn't told when a
   conversation ends.
 
-LangSpan no longer supports Gemini CLI. To remove an earlier install, see
-[removing an earlier Gemini CLI install](../usage/connect-a-native-agent.md#removing-an-earlier-gemini-cli-install).
-
 ## Next
 
 - [Quickstart](../quickstart.md): try two agents in one checkout.

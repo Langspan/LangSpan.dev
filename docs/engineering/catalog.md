@@ -55,7 +55,7 @@ lists where each host looks.
 | All tests pass, ship it. | test-integrity | engineering-review |
 | Review this change. | engineering-review | test-integrity, behavioral-equivalence |
 | Make CI/CD take less than a minute. | delivery-engineering | performance-engineering, invariants-and-concurrency, test-integrity |
-| Make the TUI feel exceptional. | terminal-design | performance-engineering, usability-research |
+| Make the terminal output feel exceptional. | terminal-design | performance-engineering, usability-research |
 | Make onboarding effortless. | usability-research | terminal-design |
 | Improve the website or the demo. | web-design-engineering | product-storytelling, usability-research |
 | Tell the story of this release. | product-storytelling | product-value-research |
@@ -85,7 +85,7 @@ second column identifies a domain skill or the original playbook from the
 | test-integrity | VER | Check that a green result is real: tests ran, nothing was weakened, the oracle is independent. |
 | engineering-review | PB-ASSURE | Review matched to risk, from fresh context, bound to the exact candidate. |
 | delivery-engineering | PB-DELIVERY | Make shipping faster with the same assurance, measured from submission to release. |
-| terminal-design | PB-TUI | Make the terminal interface clear, instant and honest, tested in a real terminal. |
+| terminal-design | PB-TUI | Make CLI output, setup and the status line clear, instant and honest, tested in a real terminal. |
 | usability-research | PB-UX | Observe an uncoached task and fix what misleads or slows it. |
 | web-design-engineering | PB-WEB | Interaction and motion on the website, checked on real devices. |
 | product-storytelling | PB-STORY | Tell a true product story from recorded evidence. |
@@ -172,7 +172,7 @@ The [internal product factory](../factory/README.md) connects these capabilities
 | REV-008 | Human accountability | [engineering practice](../engineering.md#reviewing-agent-changes) | SRC-005 |
 | REV-009 | Outcome-driven engineering | [engineering practice](../engineering.md#reviewing-agent-changes) | SRC-005 |
 | REV-010 | Review noise accounting | [engineering practice](../engineering.md#reviewing-agent-changes) | SRC-042 |
-| TUI-001 | TUI-first | [engineering standard](../engineering-standard.md#product-experience-standards) | REPO-001 |
+| TUI-001 | Host-first | [engineering standard](../engineering-standard.md#product-experience-standards) | REPO-001 |
 | TUI-002 | Keyboard-first | [engineering standard](../engineering-standard.md#product-experience-standards) | REPO-001 |
 | TUI-003 | Attention-first | [engineering standard](../engineering-standard.md#product-experience-standards) | REPO-001 |
 | TUI-004 | Causal storytelling | [engineering standard](../engineering-standard.md#product-experience-standards) | REPO-001 |

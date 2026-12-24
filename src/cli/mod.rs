@@ -6,29 +6,18 @@
 pub mod conformance;
 pub(crate) mod demo;
 pub mod doctor;
-#[cfg(unix)]
-pub(crate) mod exit_signals;
 mod ledger;
-mod swarm_control;
-pub mod live {
-    pub use super::swarm_control::swarm;
-    pub fn run(state: &std::path::Path) -> Result<u8, crate::Error> {
-        super::setup::open_live(state)
-    }
-}
 pub mod options;
+mod ready;
 pub mod render;
 pub mod replay;
-mod review;
 pub mod setup;
 pub mod skill;
 mod swarm;
+mod swarm_view;
 pub mod task_skills;
-#[cfg(unix)]
-pub(crate) mod terminal;
 mod touches;
 
-pub use review::run as review;
 pub use swarm::{run as swarm, wait_for_assignment};
 
 use crate::hook::{self, Config};
@@ -62,16 +51,20 @@ pub fn ask(
     crate::checks::landing::ask(state_dir, id, command).map(|response| response.outcome)
 }
 
-/// A partial UTF-8 key must return control to the bounded event poll.
-/// Crossterm restores the original terminal settings when raw mode ends.
-#[cfg(unix)]
-pub(crate) fn allow_partial_terminal_input() -> std::io::Result<()> {
-    use rustix::termios::{OptionalActions, SpecialCodeIndex, tcgetattr, tcsetattr};
-    let input = std::io::stdin();
-    let mut mode = tcgetattr(&input)?;
-    mode.special_codes[SpecialCodeIndex::VMIN] = 0;
-    mode.special_codes[SpecialCodeIndex::VTIME] = 0;
-    Ok(tcsetattr(&input, OptionalActions::Now, &mode)?)
+/// Asks a yes or no question on the terminal; an empty answer means
+/// `default`, and a closed input means no.
+fn confirmed(question: &str, default: bool) -> Result<bool, crate::Error> {
+    use std::io::{BufRead, Read, Write};
+    std::io::stderr().write_all(question.as_bytes())?;
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().lock().take(256).read_line(&mut answer)?;
+    Ok(answer.ends_with('\n')
+        && match answer.trim().to_ascii_lowercase().as_str() {
+            "" => default,
+            "y" | "yes" => true,
+            _ => false,
+        })
 }
 
 /// Select the project or user hook that will run when the agents start.

@@ -2,7 +2,7 @@ use super::*;
 
 const FILE: &str = "src/config.rs";
 
-fn with_warning(check: impl FnOnce(&World, &str, Run)) {
+fn with_warning(check: impl FnOnce(&World, &str, HookRun)) {
     with_indexed_caller("src/main.rs", CALLER, |w| {
         let text = CONFIG.replace("parse_config", "load_config");
         let held = w.write("app", "first", "original", FILE, &text);
@@ -159,9 +159,10 @@ fn continuation_still_needs_current_source_and_an_available_file() {
         let root = w.root("app");
         let path = root.join(FILE);
         fs::write(&path, format!("{CONFIG}\n")).unwrap();
-        let read = w.hook(
+        let read = w.hook_in(
             "claude-code",
             "app",
+            &w.root("app"),
             json!({
                 "session_id": "stale", "cwd": root, "hook_event_name": "PostToolUse",
                 "tool_name": "Read", "tool_use_id": "read", "tool_input": {"file_path": path}

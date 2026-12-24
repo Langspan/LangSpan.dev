@@ -1,2 +1,0 @@
-base 0.67.5
-writes_only_named

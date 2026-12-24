@@ -1112,7 +1112,7 @@ impl SwarmMember {
         self.reservation.lead && self.exit_reason == Some(SwarmExitReason::PaneClosed)
     }
 
-    fn wait(&self, state: &State, now: u64, running: bool) -> Option<SwarmWait> {
+    pub(crate) fn wait(&self, state: &State, now: u64, running: bool) -> Option<SwarmWait> {
         if !running {
             return None;
         }

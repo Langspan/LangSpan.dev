@@ -103,7 +103,7 @@ typescript() (
 )
 
 # CI's full lane as CI runs it (ADR 0061): one build (portable checks +
-# lint + demo), then N parallel time shards with dry runs skipped. The
+# lint + demo), then N parallel time shards. The
 # shards run the build in place from its nextest metadata: packing and
 # unpacking an archive of it six times took 20 minutes (1 December 2026).
 # Each shard keeps its lists in its own directory under the target;
@@ -116,7 +116,7 @@ ci_full_lane() {
   env LANGSPAN_CHECK_LANE=build LANGSPAN_CHECK_LINT=true \
     LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false \
     NEXTEST_PROFILE=default NEXTEST_RETRIES=0 \
-    LANGSPAN_BENCH_DRY_RUNS=skip LANGSPAN_TEST_ARCHIVE="$archive" \
+    LANGSPAN_TEST_ARCHIVE="$archive" \
     sh "$policy_scripts/check.sh" || return $?
 
   mkdir -p "$target/land-gate-shards"
@@ -135,7 +135,6 @@ ci_full_lane() {
       export LANGSPAN_CHECK_LANE=shard
       export LANGSPAN_TEST_ARCHIVE="$archive"
       export LANGSPAN_TEST_PARTITION="time:$k/$shards"
-      export LANGSPAN_BENCH_DRY_RUNS=skip
       export LANGSPAN_TEST_EXTRACT_TO="$extract"
       export LANGSPAN_CHECK_SKIP_LEFTOVERS=true
       export LANGSPAN_TEST_THREADS="$shard_threads"

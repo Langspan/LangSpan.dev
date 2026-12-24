@@ -9,16 +9,13 @@
 //! documented `Read` tool. No `PreToolUse` `Read` has been captured yet.
 
 mod support;
-use support::git;
+use support::{HookRun, World, git};
 
 use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
-    process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -27,20 +24,6 @@ const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const PRE_EDIT: &str = include_str!("../fixtures/claude-code-2.1.331/pre-edit.json");
 const ENDING: &str = "Read lines A to B of a definition, or read the file again to get it whole.";
-
-struct World {
-    base: PathBuf,
-    daemon: Option<Child>,
-    calls: AtomicU64,
-}
-
-struct Run {
-    coverage: String,
-    detail: String,
-    stderr_lines: usize,
-    stdout: String,
-    reason: Option<String>,
-}
 
 /// A Rust file of exactly 2,000 lines: 100 public functions of 20 lines.
 fn large_rust() -> String {
@@ -58,134 +41,34 @@ fn large_rust() -> String {
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_dir("ls-outline");
-        let work = base.join("work");
-        fs::create_dir_all(work.join("src")).unwrap();
-        fs::write(work.join("src/store.rs"), large_rust()).unwrap();
-        fs::write(
-            work.join("src/small.rs"),
-            "pub fn small() -> u32 {\n    1\n}\n",
-        )
-        .unwrap();
-        git(&work, &["init", "--quiet", "--initial-branch=main"]);
-        git(&work, &["add", "."]);
-        git(&work, &["commit", "--quiet", "-m", "init"]);
-        let state = base.join("state");
-        fs::create_dir(&state).unwrap();
-        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
-        let mut world = Self {
-            base,
-            daemon: None,
-            calls: AtomicU64::new(0),
-        };
-        world.start();
-        let root = world.work();
-        let added = world.cli(&[
-            "workspace",
-            "add",
-            "app",
-            root.to_str().unwrap(),
-            "--request-id",
-            "ws",
-        ]);
-        assert_eq!(added.0, 0, "{}", added.1);
-        world.wait_for_index(2);
+        let (large, small) = (large_rust(), "pub fn small() -> u32 {\n    1\n}\n");
+        let files = [("src/store.rs", large.as_str()), ("src/small.rs", small)];
+        let world = World::files("ls-outline", &files).committed().started(&[]);
+        world.register("work", &world.work());
+        world.wait_for_index("step_0", 2);
         world
-    }
-    fn start(&mut self) {
-        self.daemon = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(self.base.join("state")))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while self.cli(&["status"]).0 != 0 {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-    fn stop(&mut self) {
-        let mut child = self.daemon.take().unwrap();
-        child.kill().unwrap();
-        child.wait().unwrap();
-    }
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
     }
     fn file(&self) -> PathBuf {
         self.work().join("src/store.rs")
     }
-    fn cli(&self, args: &[&str]) -> (i32, String) {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .arg("--state-dir")
-            .arg(self.base.join("state"))
-            .args(args)
-            .output()
-            .unwrap();
-        (
-            output.status.code().unwrap(),
-            String::from_utf8(output.stdout).unwrap(),
-        )
-    }
-    fn wait_for_index(&self, files: u64) {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let (_, text) = self.cli(&["graph", "symbol", "app", "step_0", "--json"]);
-            let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
-            let coverage = &outcome["coverage"];
-            if coverage["current_files"] == files && coverage["indexable_files"] == files {
-                return;
-            }
-            assert!(Instant::now() < deadline, "never indexed: {outcome:#}");
-            std::thread::sleep(Duration::from_millis(100));
+    /// The hook for `event`. The only reply it may give is a refusal.
+    fn read(&self, extra: &[&str], event: &Value) -> HookRun {
+        let (state, work) = (self.state_dir(), self.work());
+        let run = support::hook_run(&state, "claude-code", "work", &work, extra, event);
+        if !run.stdout.is_empty() {
+            run.reason();
         }
-    }
-    fn hook(&self, extra: &[&str], event: &Value) -> Run {
-        let output = support::hook_call(
-            &self.base.join("state"),
-            "claude-code",
-            "app",
-            &self.work(),
-            extra,
-            event,
-        );
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        assert!(!stdout.contains("\"allow\""), "{stdout}");
-        let reason = serde_json::from_str::<Value>(&stdout)
-            .ok()
-            .and_then(|reply| {
-                assert_eq!(reply["hookSpecificOutput"]["permissionDecision"], "deny");
-                reply["hookSpecificOutput"]["permissionDecisionReason"]
-                    .as_str()
-                    .map(str::to_owned)
-            });
-        Run {
-            coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-            stderr_lines: stderr.lines().count(),
-            stdout,
-            reason,
-        }
+        run
     }
     /// A `Read` event in Claude Code 2.1.331's recorded shape.
     fn read_event(&self, name: &str, session: &str, input: Value) -> Value {
         let mut event: Value = serde_json::from_str(PRE_EDIT).unwrap();
-        let call = self.calls.fetch_add(1, Ordering::Relaxed);
         event["session_id"] = json!(session);
         event["cwd"] = json!(self.work());
         event["hook_event_name"] = json!(name);
         event["tool_name"] = json!("Read");
         event["tool_input"] = input;
-        event["tool_use_id"] = json!(format!("toolu_outline{call:04}"));
+        event["tool_use_id"] = json!(self.call_id());
         if name == "PostToolUse" {
             event["tool_response"] = json!({"type": "text"});
         }
@@ -194,25 +77,15 @@ impl World {
     fn whole(&self) -> Value {
         json!({"file_path": self.file()})
     }
-    fn pre_read(&self, session: &str, input: Value, on: bool) -> Run {
+    fn pre_read(&self, session: &str, input: Value, on: bool) -> HookRun {
         let extra: &[&str] = if on { &["--outline-reads", "on"] } else { &[] };
-        self.hook(extra, &self.read_event("PreToolUse", session, input))
+        self.read(extra, &self.read_event("PreToolUse", session, input))
     }
-    fn post_read(&self, session: &str) -> Run {
-        self.hook(
+    fn post_read(&self, session: &str) -> HookRun {
+        self.read(
             &["--outline-reads", "on"],
             &self.read_event("PostToolUse", session, self.whole()),
         )
-    }
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.daemon.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_dir_all(&self.base);
     }
 }
 
@@ -220,7 +93,7 @@ impl Drop for World {
 fn a_whole_read_of_a_large_indexed_file_is_outlined_once_then_admitted() {
     let world = World::new();
     let first = world.pre_read(ALICE, world.whole(), true);
-    let reason = first.reason.expect("the first whole read is outlined");
+    let reason = first.reason();
     assert_eq!(first.coverage, "outlined", "{}", first.detail);
     assert!(reason.len() <= 2400, "{} bytes: {reason}", reason.len());
     assert!(
@@ -241,7 +114,7 @@ fn a_whole_read_of_a_large_indexed_file_is_outlined_once_then_admitted() {
     assert_eq!(recorded.coverage, "read_recorded", "{}", recorded.detail);
 
     let other = world.pre_read(BOB, world.whole(), true);
-    assert!(other.reason.is_some(), "{}", other.detail);
+    assert!(other.decision().is_some(), "{}", other.detail);
     let other_again = world.pre_read(BOB, world.whole(), true);
     assert!(other_again.stdout.is_empty(), "{}", other_again.stdout);
 }
@@ -269,12 +142,12 @@ fn a_large_definition_past_many_small_ones_is_in_the_outline() {
     fs::write(&path, &text).unwrap();
     git(&world.work(), &["add", "."]);
     git(&world.work(), &["commit", "--quiet", "-m", "many"]);
-    world.wait_for_index(3);
+    world.wait_for_index("step_0", 3);
     let deadline = Instant::now() + WAIT;
     let reason = loop {
         let run = world.pre_read(ALICE, json!({"file_path": path}), true);
-        if let Some(reason) = run.reason {
-            break reason;
+        if run.decision().is_some() {
+            break run.reason();
         }
         assert!(Instant::now() < deadline, "never outlined: {}", run.detail);
         std::thread::sleep(Duration::from_millis(100));
@@ -305,8 +178,13 @@ fn a_version_7_client_reads_status_and_events_after_an_outline() {
     use langspan_core::Command;
     use std::io::{BufRead, BufReader};
     let world = World::new();
-    assert!(world.pre_read(ALICE, world.whole(), true).reason.is_some());
-    let socket = world.base.join("state/daemon.sock");
+    assert!(
+        world
+            .pre_read(ALICE, world.whole(), true)
+            .decision()
+            .is_some()
+    );
+    let socket = world.state_dir().join("daemon.sock");
     let ask = |version: u16, id: &str, command: Command| -> String {
         let request = Request::new(format!("{id}-{version}"), command).with_version(version);
         let mut stream = std::os::unix::net::UnixStream::connect(&socket).unwrap();
@@ -363,7 +241,12 @@ fn a_read_with_a_line_range_is_never_refused() {
         assert!(run.stdout.is_empty(), "{}", run.stdout);
         assert_eq!(run.coverage, "read_range", "{}", run.detail);
     }
-    assert!(world.pre_read(ALICE, world.whole(), true).reason.is_some());
+    assert!(
+        world
+            .pre_read(ALICE, world.whole(), true)
+            .decision()
+            .is_some()
+    );
 }
 
 #[test]
@@ -378,7 +261,12 @@ fn a_small_file_and_the_option_off_are_never_refused() {
     assert_eq!(small.coverage, "not_outlined", "{}", small.detail);
     let off = world.pre_read(ALICE, world.whole(), false);
     assert!(off.stdout.is_empty(), "{}", off.stdout);
-    assert!(world.pre_read(ALICE, world.whole(), true).reason.is_some());
+    assert!(
+        world
+            .pre_read(ALICE, world.whole(), true)
+            .decision()
+            .is_some()
+    );
 }
 
 #[test]
@@ -391,9 +279,9 @@ fn a_file_that_differs_from_its_indexed_version_is_read_without_refusal() {
     // The daemon scans every 2 s: a refusal here is only right once the
     // index holds the new version, and its outline then names the new
     // definition. The deterministic case is `graph`'s own unit test.
-    match &run.reason {
+    match run.decision() {
         None => assert_eq!(run.coverage, "not_outlined", "{}", run.detail),
-        Some(reason) => assert!(reason.contains("added_later"), "{reason}"),
+        Some(_) => assert!(run.reason().contains("added_later"), "{run:?}"),
     }
 }
 
@@ -403,7 +291,7 @@ fn with_the_daemon_stopped_the_read_proceeds_with_one_stderr_line() {
     world.stop();
     let run = world.pre_read(ALICE, world.whole(), true);
     assert!(run.stdout.is_empty(), "{}", run.stdout);
-    assert_eq!(run.stderr_lines, 1);
+    assert_eq!(run.stderr.lines().count(), 1);
     assert!(
         ["unavailable", "timeout"].contains(&run.coverage.as_str()),
         "{}: {}",

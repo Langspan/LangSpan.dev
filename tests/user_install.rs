@@ -331,11 +331,6 @@ fn codex_socket_profile_uses_the_clients_symlink_spelling() {
         sockets.get(socket).and_then(toml::Value::as_str),
         Some("allow")
     );
-
-    let legacy = profile.replace(&format!("\"{socket}\" = \"allow\"\n"), "");
-    fs::write(&path, legacy).unwrap();
-    install();
-    assert_eq!(fs::read_to_string(path).unwrap(), profile);
 }
 
 #[test]
@@ -390,19 +385,6 @@ fn codex_socket_profile_pins_an_empty_network_domain_list() {
     let network = &config["permissions"]["langspan"]["network"];
     let domains = network.get("domains").and_then(toml::Value::as_table);
     assert_eq!(domains, Some(&toml::Table::new()), "{profile}");
-
-    let path = codex.join("langspan.config.toml");
-    fs::write(&path, profile.replace("domains = {}\n", "")).unwrap();
-    let mut again = Process::new(env!("CARGO_BIN_EXE_langspan"));
-    let output = support::in_home(&mut again, &home.home())
-        .env("CODEX_HOME", &codex)
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["install", "--hosts", "codex", "--apply", "--state-dir"])
-        .arg(home.base.join("state"))
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(fs::read_to_string(&path).unwrap(), profile);
 }
 
 #[test]
@@ -2870,4 +2852,68 @@ fn a_subagent_stop_that_runs_out_of_time_is_ended_by_the_next_hook_run() {
         Vec::<String>::new(),
         "issue #1465: a SubagentStop that ran out of time left its worker live"
     );
+}
+
+/// The settings files as 0.70.0 wrote them, made by its released program over
+/// the same owner's settings the other tests use.
+#[test]
+fn an_update_from_0_70_0_takes_over_its_claude_code_and_codex_settings() {
+    const OLD: &str = "/opt/homebrew/Cellar/langspan/0.70.0/bin/langspan";
+    let home = Home::new();
+    let dir = home.home().canonicalize().unwrap();
+    fs::create_dir_all(dir.join(".codex")).unwrap();
+    fs::create_dir_all(dir.join(".claude")).unwrap();
+    let mut files = vec![
+        ("claude-settings.json", ".claude/settings.json"),
+        ("claude.json", ".claude.json"),
+        ("codex-hooks.json", ".codex/hooks.json"),
+        ("codex-config.toml", ".codex/config.toml"),
+        ("codex-AGENTS.md", ".codex/AGENTS.md"),
+    ];
+    if cfg!(target_os = "macos") {
+        files.push(("codex-langspan.config.toml", ".codex/langspan.config.toml"));
+    }
+    let path = |file: &str| dir.join(file);
+    for (fixture, file) in &files {
+        let text = fs::read_to_string(Path::new("tests/fixtures/settings-0.70.0").join(fixture));
+        let text = text.unwrap().replace("@EXE@", OLD);
+        fs::write(path(file), text.replace("@HOME@", dir.to_str().unwrap())).unwrap();
+    }
+    let run = |args: &[&str]| {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        let output = support::in_home(&mut command, &dir)
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(args)
+            .args(["--hosts", "claude-code,codex", "--apply"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let own = fs::canonicalize(env!("CARGO_BIN_EXE_langspan")).unwrap();
+    let read = |file: &str| fs::read_to_string(path(file)).unwrap();
+    let before: Vec<_> = files.iter().map(|(_, file)| read(file)).collect();
+    let said = run(&["install", "--skill", "--statusline", "on"]);
+    assert!(!said.contains("Keeping custom"), "{said}");
+    for ((_, file), before) in files.iter().zip(&before) {
+        let after = read(file);
+        assert!(!after.contains(OLD), "{file}: {after}");
+        assert_eq!(
+            after.matches(own.to_str().unwrap()).count(),
+            before.matches(OLD).count(),
+            "{file}: each entry is taken over, none doubled or lost"
+        );
+    }
+    run(&["uninstall"]);
+    let same = |file: &str, own: &str| {
+        let left: Value = serde_json::from_str(&read(file)).unwrap();
+        assert_eq!(left, serde_json::from_str::<Value>(own).unwrap(), "{file}");
+    };
+    same(".claude/settings.json", CLAUDE_SETTINGS);
+    same(".claude.json", CLAUDE_JSON);
+    same(".codex/hooks.json", CODEX_HOOKS);
+    assert_eq!(read(".codex/config.toml"), CODEX_CONFIG);
+    assert!(!path(".codex/AGENTS.md").exists());
+    assert!(!path(".codex/langspan.config.toml").exists());
 }

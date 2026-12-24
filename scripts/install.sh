@@ -230,8 +230,8 @@ if [ "$there" != "$here" ]; then
 	printf '       echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.%src\n' "$(basename "${SHELL:-sh}")"
 	step=$((step + 1))
 fi
-# curl | sh supplies the script on stdin. Ask the installed TUI to read
-# from the controlling terminal only when this shell owns a foreground job.
+# curl | sh supplies the script on stdin. Let setup read its answer
+# from the controlling terminal, only when this shell owns a foreground job.
 # On macOS and Linux ps marks a foreground process group with '+'.
 if [ -z "${CI:-}" ] && [ "${LANGSPAN_NO_SETUP:-}" != 1 ] &&
 	[ -t 1 ] && [ -t 2 ] && { [ -t 0 ] || [ -p /dev/stdin ]; } &&
@@ -241,11 +241,11 @@ if [ -z "${CI:-}" ] && [ "${LANGSPAN_NO_SETUP:-}" != 1 ] &&
 		cleanup
 		tmp=
 		trap 'exit 0' INT
-		if ! "$bin_dir/langspan" </dev/tty; then
-			printf 'LangSpan is installed. To reopen setup, run %s.\n' "$next" >&2
+		if ! "$bin_dir/langspan" setup </dev/tty; then
+			printf 'LangSpan is installed. To set it up, run %s setup.\n' "$next" >&2
 		fi
 		exit 0
 		;;
 	esac
 fi
-printf '  %s. Choose your agents: %s\n' "$step" "$next"
+printf '  %s. Choose your agents: %s setup\n' "$step" "$next"
