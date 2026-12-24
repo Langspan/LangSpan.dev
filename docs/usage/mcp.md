@@ -39,7 +39,6 @@ only. The official Rust SDK handles initialization and stdio transport.
 | `langspan_activity` | Read one workspace's live activity (sessions, holds, recent events, scan freshness) in one answer, the same JSON as the resource `langspan://activity/{workspace_id}`; a peek that delivers and acknowledges nothing |
 | `langspan_admit` | Request an entire file set or inspect conflicts |
 | `langspan_adopt` | Take over an ended session's uncommitted lines in the same workspace; refused for a live session or another workspace's |
-| `langspan_blind_spots` | List the files the index cannot answer for (partial, never parsed cleanly, waiting, too large, unscanned) and other languages by extension |
 | `langspan_brief` | Deliver bounded, relevant peer work to the asking session |
 | `langspan_changes` | Read file and local-branch observations with scan freshness |
 | `langspan_collision_resolve` | Mark one open collision resolved after reconciling it by hand, recording your session as the resolver |
@@ -53,29 +52,22 @@ only. The official Rust SDK handles initialization and stdio transport.
 | `langspan_flaky_tests` | Read which tests are known to flip on unchanged code, with runs, flips and the age of the last flip |
 | `langspan_forget` | Remove a remembered note or a standing decision by ID |
 | `langspan_handoff` | Leave a message for the next other session to take up |
-| `langspan_history` | A definition's recorded interface changes, newest first, with the last reported editor, its task line, nearby notes and messages, and changes back to an earlier signature; at most 50 |
-| `langspan_impact` | Find a file's exports and files mentioning those names; with `depth` 2 or 3, those files level by level |
 | `langspan_integrate_check` | Combine branches onto the remote's target and run a command (an argument list, no shell, 1 to 3600 s) on exactly that tree; record the result. With `symbols`, also name definitions the branches changed in ways that disagree (advisory) |
 | `langspan_intent_end` | End advisory work independently of admission |
 | `langspan_intent_set` | Declare/update advisory work and file scope |
 | `langspan_land` | Dry run, or with `apply` take the push turn (waiting in line for up to `wait_s`, default 240) and push a combined result that has a passing check, retrying a moved target up to 3 attempts; conflicts come with their hunks |
 | `langspan_land_cancel` | Stop a landing waiting for the push turn, by its `request_id` |
 | `langspan_land_queue` | Read who holds a target's push turn and who waits for it, in order |
-| `langspan_map` | Map the workspace's areas, with their files, exports and languages, and the imports and calls between them |
 | `langspan_message_status` | Ask which sessions were given a message, by ID or `"last"`: `delivered` (with `via` and age), `pending` or `ended`; read-only |
 | `langspan_my_changes` | List this session's own uncommitted files and hunks in a shared checkout, as `langspan_commit_mine` would split them; changes nothing |
-| `langspan_path` | Find the shortest chains of calls from one name to another, each step found by import path or by name |
-| `langspan_plan_work` | Split planned work units into groups that can run in parallel, with the reason units are joined and the files other sessions hold now |
 | `langspan_policy` | Read the coordination policy table in effect for a workspace: each case, advisory, wait or refuse, whether it can be set, and a wait's bound |
 | `langspan_recall` | Search a workspace's remembered notes: every query word in a note's text or paths, without case; best first, at most 50 |
-| `langspan_references` | Find name mentions, with coverage and truncation |
 | `langspan_remember` | Keep a local note about the workspace, named files or one definition (`symbol`), with up to 4 `tags` |
 | `langspan_retract_message` | Withdraw a message this session sent, by ID or `"last"`; its readers are told to disregard it |
 | `langspan_send_message` | Send a local message to one session or every other session at work in the repository |
 | `langspan_session_register` | Register or reattach a logical participant |
 | `langspan_show_message` | Read one message in full as it was sent, also after acknowledgement; for a briefing line marked `(cut; …)` |
 | `langspan_status` | Inspect open admissions, live or recent sessions, liveness observations and each session's last hook run (`summary.last_hook_age_ms`); `all` and `after` page through every record |
-| `langspan_symbol` | Find indexed definitions by name, with source digests and coverage; with `detail`, also body digest, calls, callers, notes and last check; with `rank` and `session_id`, in the code briefing's order with each one's ranked dependents; with `renamed`, under the newest name a recorded rename leads to |
 | `langspan_workspace_register` | Register a canonical physical workspace |
 
 <!-- end generated -->

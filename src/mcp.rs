@@ -24,14 +24,13 @@ mod channel;
 mod coordination;
 mod doctor;
 mod frame;
-mod graph;
 mod landing;
 mod messages;
 mod observe;
 mod subscribe;
 mod tool_list;
 
-pub use args::{HISTORY_LABEL, RECALL_LABEL};
+pub use args::RECALL_LABEL;
 pub use doctor::DoctorReader;
 #[cfg(test)]
 use frame::fitting_prefix;
@@ -374,7 +373,6 @@ impl McpAdapter {
 
     fn tool_router() -> ToolRouter<Self> {
         Self::coordination_router()
-            + Self::graph_router()
             + Self::landing_router()
             + Self::messages_router()
             + Self::observe_router()
@@ -952,7 +950,6 @@ mod tests {
             "langspan_collisions",
             "langspan_flaky_tests",
             "langspan_recall",
-            "langspan_history",
             "langspan_policy",
         ] {
             assert_eq!(

@@ -131,7 +131,7 @@ it names.
 
 An anchored note reaches sessions working on the definition's file or the
 note's files, and sessions whose files mention the name (a name lookup, as
-`langspan_references`). It is not told to every session, even without a path.
+`graph references`). It is not told to every session, even without a path.
 Its briefing line names the definition and its state:
 
 ```text
