@@ -218,14 +218,11 @@ pub struct GraphCoverage {
     /// current content (partial, waiting, too large, left out of the scan).
     /// Every query matches names across the whole workspace, so any of them
     /// may hold a match the answer lacks; above zero, an empty or short
-    /// answer is weak. `graph blind-spots` names them. Absent when zero,
-    /// and sent only to a client that asks for it (`blind_in_scope` on a
-    /// lookup, or `graph_blind_spots`): earlier builds read coverage
-    /// strictly and reject a field they do not know.
+    /// answer is weak. `graph blind-spots` names them. Absent when zero.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub blind_in_scope: u32,
     /// No scan since the coordinator started, so `current_files` is zero.
-    /// Absent when false, and sent only with `blind_in_scope`.
+    /// Absent when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub scan_running: bool,
 }

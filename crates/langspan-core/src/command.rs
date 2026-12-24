@@ -763,9 +763,8 @@ pub enum Command {
         limit: u32,
         #[serde(default, skip_serializing_if = "is_false")]
         detail: bool,
-        /// The client reads `GraphCoverage::blind_in_scope`. A request
-        /// without it is one an earlier build sends, and its answer keeps
-        /// the coverage shape that build knows.
+        /// Still read, but every answer carries
+        /// `GraphCoverage::blind_in_scope`.
         #[serde(default, skip_serializing_if = "is_false")]
         blind_in_scope: bool,
         /// Rank the definitions as a code briefing does and give each the
