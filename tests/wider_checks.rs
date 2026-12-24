@@ -6,16 +6,16 @@
 //! that the order of runs and their arguments can be read back.
 
 mod support;
-use support::git;
+use support::World;
 
 use langspan::{ipc::client, protocol::Request};
 use langspan_core::{CheckRecord, CheckResult, Command, Outcome, State};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{
     fs,
+    ops::Deref,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
-    process::{Child, Command as Process, Stdio},
     time::{Duration, Instant},
 };
 
@@ -53,30 +53,13 @@ const FAST: &str = r#"echo "fast $#" >> "$0"; exit 0"#;
 /// Logs `all` and its argument count, fails as `cargo test` does.
 const ALL_FAILS: &str = r#"echo "all $#" >> "$0"; echo "error[E0061]: this function takes 1 argument but 2 arguments were supplied"; exit 101"#;
 
-struct Fixture {
-    base: PathBuf,
-    daemon: Option<Child>,
-}
+struct Fixture(World);
 
-struct Run {
-    coverage: String,
-    detail: String,
-    stdout: String,
-}
-
-impl Run {
-    fn context(&self) -> Option<String> {
-        let reply: Value = serde_json::from_str(&self.stdout).ok()?;
-        Some(
-            reply["hookSpecificOutput"]["additionalContext"]
-                .as_str()?
-                .to_owned(),
-        )
+impl Deref for Fixture {
+    type Target = World;
+    fn deref(&self) -> &World {
+        &self.0
     }
-}
-
-fn status() -> Request {
-    Request::new("read", Command::Status)
 }
 
 impl Fixture {
@@ -84,48 +67,22 @@ impl Fixture {
     /// registered and `bob` working on the file that calls `parse_upload`,
     /// and the index current at that content.
     fn new() -> Self {
-        let base = support::scratch_dir("ls-wider");
-        let work = base.join("work");
-        for (path, text) in FILES {
-            let full = work.join(path);
-            fs::create_dir_all(full.parent().unwrap()).unwrap();
-            fs::write(full, text).unwrap();
-        }
-        git(&work, &["init", "--quiet", "-b", "main"]);
-        git(&work, &["add", "-A"]);
-        git(&work, &["commit", "--quiet", "-m", "first"]);
-        let state = base.join("state");
-        support::private_dir(&state);
-        let config = state.join("config.json");
+        let world = World::files("ls-wider", FILES).committed();
+        support::private_dir(&world.state_dir());
+        let config = world.state_dir().join("config.json");
         let config_json = json!({"auto_check_debounce_ms": 100, "owner_grants": true});
         fs::write(&config, config_json.to_string()).unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
-        let daemon = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_TEST_SCAN_EVERY_MS", "200")
-            .args(["daemon", "--state-dir"])
-            .arg(support::socket_fits(&state))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let fixture = Self {
-            base,
-            daemon: Some(daemon),
-        };
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while client::call(&fixture.state_dir(), &status()).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let fixture = Self(world.started(&[("LANGSPAN_TEST_SCAN_EVERY_MS", "200")]));
         for session in [ALICE, BOB] {
-            let start = fixture.run(
+            let start = fixture.hook(
                 "claude-code",
-                json!({"session_id": session, "cwd": fixture.root(), "hook_event_name": "SessionStart",
+                json!({"session_id": session, "cwd": fixture.work(), "hook_event_name": "SessionStart",
                        "source": "startup", "transcript_path": "/dev/null"}),
             );
             assert!(!start.coverage.is_empty(), "{}", start.detail);
         }
-        fixture.write(
+        fixture.claude_writes(
             BOB,
             "bob-1",
             MAIN,
@@ -133,12 +90,6 @@ impl Fixture {
         );
         fixture.wait_for_index();
         fixture
-    }
-    fn state_dir(&self) -> PathBuf {
-        self.base.join("state")
-    }
-    fn root(&self) -> PathBuf {
-        self.base.join("work")
     }
     fn log(&self) -> PathBuf {
         self.base.join("runs.log")
@@ -151,7 +102,10 @@ impl Fixture {
             .collect()
     }
     fn state(&self) -> State {
-        match client::call(&self.state_dir(), &status()).unwrap().outcome {
+        match client::call(&self.state_dir(), &Request::new("read", Command::Status))
+            .unwrap()
+            .outcome
+        {
             Outcome::Status { state, .. } => state,
             other => panic!("{other:?}"),
         }
@@ -192,24 +146,11 @@ impl Fixture {
     }
     fn tree(&self) -> String {
         langspan::checks::integrate::working_tree(
-            &self.root(),
+            &self.work(),
             Instant::now() + Duration::from_secs(30),
         )
         .unwrap()
         .1
-    }
-    fn cli(&self, args: &[&str]) -> (i32, String, String) {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .arg("--state-dir")
-            .arg(self.state_dir())
-            .args(args)
-            .output()
-            .unwrap();
-        (
-            output.status.code().unwrap_or(-1),
-            String::from_utf8_lossy(&output.stdout).into_owned(),
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        )
     }
     /// `fast` after every batch of writes, and `wide` when they changed an
     /// interface other files mention.
@@ -241,78 +182,29 @@ impl Fixture {
         assert!(stdout.contains("Automatic check fast is on"), "{stdout}");
         assert!(stdout.contains("all"), "{stdout}");
     }
-    fn coverage(&self) -> Value {
-        let (_, text, _) = self.cli(&["graph", "symbol", "work", "parse_upload", "--json"]);
-        serde_json::from_str::<Value>(&text).unwrap()["outcome"]["coverage"].clone()
-    }
     /// Until the index holds every Rust file at its current content.
     fn wait_for_index(&self) {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let coverage = self.coverage();
-            if coverage["current_files"] == INDEXABLE && coverage["indexable_files"] == INDEXABLE {
-                return;
-            }
-            assert!(Instant::now() < deadline, "never indexed: {coverage:#}");
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
-    fn run(&self, vendor: &str, event: Value) -> Run {
-        let mut command =
-            support::hook_command(&self.state_dir(), vendor, "work", &self.root(), &[]);
-        command.env_remove("LANGSPAN_CAPTURE_DIR");
-        let output = support::hook_output(&mut command, &event);
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        Run {
-            coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-            stdout: String::from_utf8(output.stdout).unwrap(),
-        }
-    }
-    /// One Claude Code Write of `path` by `session`, admitted and observed.
-    /// A present file is read first so this is the write itself, not the
-    /// one-time refusal of a file the session has never seen.
-    fn write(&self, session: &str, call: &str, path: &str, content: &str) -> Value {
-        let file = self.root().join(path);
-        let input = json!({"file_path": file, "content": content});
-        if file.is_file() {
-            let read = self.run(
-                "claude-code",
-                json!({"session_id": session, "cwd": self.root(), "hook_event_name": "PostToolUse",
-                       "tool_name": "Read", "tool_use_id": format!("{call}-read"),
-                       "tool_input": {"file_path": file}}),
-            );
-            assert_eq!(read.coverage, "read_recorded", "{}", read.detail);
-        }
-        let tool = |name: &str| {
-            json!({"session_id": session, "cwd": self.root(), "hook_event_name": name,
-                   "tool_name": "Write", "tool_use_id": call, "tool_input": input})
-        };
-        let pre = self.run("claude-code", tool("PreToolUse"));
-        assert_eq!(pre.coverage, "admitted", "{}", pre.detail);
-        fs::write(&file, content).unwrap();
-        let post = self.run("claude-code", tool("PostToolUse"));
-        assert_eq!(post.coverage, "observed", "{}", post.detail);
-        input
+        self.0.wait_for_index("parse_upload", INDEXABLE);
     }
     /// Alice writes `path`, then the batch that ends with it.
     fn write_batch(&self, call: &str, path: &str, content: &str) {
-        let input = self.write(ALICE, call, path, content);
-        let batch = self.run(
+        self.claude_writes(ALICE, call, path, content);
+        let file = self.work().join(path);
+        let response = format!("File created successfully at: {}", file.display());
+        let input = json!({"file_path": file, "content": content});
+        let batch = self.hook(
             "claude-code",
-            json!({"session_id": ALICE, "cwd": self.root(), "hook_event_name": "PostToolBatch",
+            json!({"session_id": ALICE, "cwd": self.work(), "hook_event_name": "PostToolBatch",
                    "prompt_id": "p0", "permission_mode": "acceptEdits",
                    "tool_calls": [{"tool_name": "Write", "tool_input": input, "tool_use_id": call,
-                                   "tool_response": format!("File created successfully at: {}", self.root().join(path).display())}]}),
+                                   "tool_response": response}]}),
         );
         assert!(batch.coverage.starts_with("batch_"), "{}", batch.detail);
     }
     fn prompt(&self, session: &str, id: &str) -> Option<String> {
-        self.run(
+        self.hook(
             "claude-code",
-            json!({"session_id": session, "cwd": self.root(), "hook_event_name": "UserPromptSubmit",
+            json!({"session_id": session, "cwd": self.work(), "hook_event_name": "UserPromptSubmit",
                    "prompt": "carry on", "prompt_id": id, "permission_mode": "default"}),
         )
         .context()
@@ -339,14 +231,10 @@ impl Fixture {
     }
 }
 
+/// The checks stop before the coordinator that runs them does.
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = self.cli(&["check", "auto", "work", "--off"]);
-        if let Some(mut child) = self.daemon.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_dir_all(&self.base);
     }
 }
 

@@ -102,7 +102,6 @@ capability, in name order. The table below is generated: each row's fields are
 | `usage` | the `record_usage` command, its `usage_recorded` outcome and the `usage_recorded` event: the token counts a hook read from its host's transcript; the read-only `usage` command and its `usage` outcome (issue #92) | none |
 | `versioned_keys` | `admit_tool`'s `keys`, a lease's `renamed_to`, a stale base's `keys`; the `report_keys` command, its `keys_reported` outcome and the `keys_recorded` event (issue #629) | none |
 | `withheld_events` | an event page's `withheld`, the count of events left out (issue #331) | none |
-| `worked_examples` | the `example_recorded`, `example_shown` and `example_retired` events of worked examples (roadmap C11, issue #48) | none |
 
 <!-- end generated -->
 

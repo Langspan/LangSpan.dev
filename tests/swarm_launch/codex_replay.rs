@@ -256,73 +256,10 @@ fn codex_project_joins_in_its_registered_workspace_and_receives_the_brief() {
 }
 
 #[test]
-fn version_warning_keeps_both_hosts_in_the_picker() {
+fn an_unverified_codex_version_starts_and_is_named() {
     let Some(replay) = Replay::new() else {
         return;
     };
-    let root = replay.root.to_str().unwrap().to_owned();
-    let pane = replay.tmux(&[
-        "new-window",
-        "-dP",
-        "-F",
-        "#{pane_id}",
-        "-c",
-        &root,
-        BINARY,
-        "swarm",
-        "view",
-    ]);
-    struct Kill<'a>(&'a Replay, String);
-    impl Drop for Kill<'_> {
-        fn drop(&mut self) {
-            let socket = self.0.launch["socket"].as_str().unwrap();
-            let _ = self
-                .0
-                .run(&["tmux", "-L", socket, "kill-pane", "-t", &self.1], false);
-        }
-    }
-    let _kill = Kill(&replay, pane.clone());
-    let screen = || replay.capture(&pane);
-    support::wait_until("the swarm control pane", LIMIT, || {
-        screen().contains("Swarm control")
-    });
-    replay.tmux(&["send-keys", "-t", &pane, "n"]);
-    let lead = || {
-        screen()
-            .lines()
-            .find_map(|line| {
-                line.split_once("Lead: ")
-                    .map(|(_, name)| name.trim().to_owned())
-            })
-            .unwrap_or_default()
-    };
-    let hosts = 3;
-    let select = |name: &str| {
-        for _ in 0..hosts {
-            let previous = lead();
-            if previous.starts_with(name) {
-                return;
-            }
-            replay.tmux(&["send-keys", "-t", &pane, "Space"]);
-            support::wait_until("the picker's next host", LIMIT, || {
-                let current = lead();
-                !current.is_empty() && current != previous
-            });
-        }
-        assert!(
-            screen().contains(&format!("Lead: {name}")),
-            "Picker exhausted its {hosts} hosts"
-        );
-    };
-    support::wait_until("the picker's lead", LIMIT, || !lead().is_empty());
-    replay.tmux(&["send-keys", "-t", &pane, "Down"]);
-    select("Codex");
-    support::wait_until("the Codex version warning", LIMIT, || {
-        screen().contains("not verified with Codex 9.9.9")
-    });
-    select("Claude Code");
-    assert!(!screen().contains("not verified"), "{}", screen());
-    select("Codex");
     assert_eq!(
         replay.launch["notices"],
         serde_json::json!([
@@ -492,7 +429,7 @@ fn user_hook_adopts_the_launchers_project_workspace() {
 }
 
 #[test]
-fn w_focuses_codex_permission() {
+fn attach_focuses_codex_permission() {
     let Some(replay) = Replay::new() else {
         return;
     };
@@ -502,15 +439,15 @@ fn w_focuses_codex_permission() {
         replay.capture(&control).contains(WAITING)
     });
     replay.tmux(&["select-pane", "-t", &control]);
-    replay.tmux(&["send-keys", "-t", &control, "w"]);
+    replay.run(&[BINARY, "swarm", "attach"], false);
     let window = replay.launch["window_id"].as_str().unwrap().to_owned();
     let target = replay.target();
-    support::wait_for("w to focus the waiting member", LIMIT, || {
+    support::wait_for("attach to focus the waiting member", LIMIT, || {
         let active = replay.tmux(&["display-message", "-pt", &window, "#{pane_id}"]);
         if active == target {
             Ok(())
         } else {
-            Err(format!("w left {active} active, expected {target}"))
+            Err(format!("attach left {active} active, expected {target}"))
         }
     });
 }

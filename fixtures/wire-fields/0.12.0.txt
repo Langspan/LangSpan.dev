@@ -1,9 +1,0 @@
-base 0.11.0
-claims
-highest
-number
-outcome:reserved
-place_told
-reservation
-reservations
-reserved

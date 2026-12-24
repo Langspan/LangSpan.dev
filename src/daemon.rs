@@ -4,7 +4,6 @@ pub use crate::ids::registration::Registration;
 
 mod connection;
 mod endpoint;
-mod example_lookup;
 mod index_queries;
 mod index_worker;
 mod liveness_worker;
@@ -1233,9 +1232,6 @@ mod unix {
                         super::plan_query::plan_query(graph, store.state(), &command)
                     }
                     Command::GraphContext { .. } => graph_context(graph, store.state(), &command),
-                    Command::Examples { .. } => {
-                        super::example_lookup::listed(graph, store.state(), &command)
-                    }
                     Command::GraphSymbol { .. }
                     | Command::GraphReferences { .. }
                     | Command::GraphImpact { .. } => graph_query(graph, store.state(), &command)
@@ -1286,8 +1282,6 @@ mod unix {
             }
         } else if let Command::Brief { .. } = &command {
             prepare_brief(state_dir, store.state(), graph, &command)
-        } else if let Command::RecordCheck { .. } = &command {
-            super::example_lookup::prepare_record_check(store.state(), graph, &request_id, &command)
         } else if super::symbol_message::wants_index(&command) {
             match super::symbol_message::prepare(store.state(), graph, &command) {
                 Ok(command) => command,

@@ -35,14 +35,6 @@ agents share, with where you meet it and a check that shows it working.
 
 ### [Antigravity](usage/connect-a-native-agent.md#antigravity)
 
-### [Removing an earlier Gemini CLI install](usage/connect-a-native-agent.md#removing-an-earlier-gemini-cli-install)
-
-LangSpan removed Gemini CLI support. This section removes what an earlier install wrote.
-
-### [Removing an earlier Cursor or Hermes install](usage/connect-a-native-agent.md#removing-an-earlier-cursor-or-hermes-install)
-
-LangSpan removed Cursor and Hermes support. This section removes what an earlier install wrote.
-
 ### [The LangSpan skill](usage/connect-a-native-agent.md#the-langspan-skill)
 
 ### [A LangSpan block in the repository's AGENTS.md](usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd)

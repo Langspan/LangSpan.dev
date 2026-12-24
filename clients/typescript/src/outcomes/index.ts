@@ -64,9 +64,6 @@ import type {
   ChecksOutcome,
   FlakyTestsOutcome,
   FlakyTestForgottenOutcome,
-  ExamplesOutcome,
-  ExampleRetiredOutcome,
-  ExampleShownOutcome,
   ReadinessOutcome,
   LandedOutcome,
   TurnOutcome,
@@ -167,9 +164,6 @@ export const OUTCOME_TYPES = [
   "disk_observed",
   "error",
   "events",
-  "example_retired",
-  "example_shown",
-  "examples",
   "flaky_test_forgotten",
   "flaky_tests",
   "forgotten",
@@ -325,9 +319,6 @@ export type Outcome =
   | ChecksOutcome
   | FlakyTestsOutcome
   | FlakyTestForgottenOutcome
-  | ExamplesOutcome
-  | ExampleRetiredOutcome
-  | ExampleShownOutcome
   | ReadinessOutcome
   | LandedOutcome
   | TurnOutcome

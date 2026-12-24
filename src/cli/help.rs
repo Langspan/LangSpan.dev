@@ -6,6 +6,7 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
 Usage: langspan --help
 
   setup [--home DIR] [--hosts ...] [--yes] [--verbose]
+        [--trust-codex-hooks SET]
                                  From nothing to coordinated sessions: shows one plan
                                  (the hosts found, the files `install --skill` changes,
                                  the coordinator's login service and the state
@@ -13,9 +14,18 @@ Usage: langspan --help
                                  coordinator and runs `doctor`. --yes applies without
                                  asking; without a terminal and without --yes it only
                                  prints the plan. The plan lists each file; --verbose
-                                 shows each file's full text. A second run changes nothing
-  setup repository               Inspect this checkout's release and integration
-                                 branches and optionally create its landing policy
+                                 shows each file's full text. A second run changes nothing.
+                                 It shows the hooks Codex has not approved and asks
+                                 about them on their own: --yes does not cover them.
+                                 --trust-codex-hooks approves exactly the set shown
+                                 under that name; if the hooks differ, none
+  setup repository [--onto BRANCH] [--check COMMAND] [--remote NAME]
+        [--quarantine] [--release-branch] [--yes]
+                                 Show this checkout's landing policy, or the one it
+                                 would write. Asks once; without a terminal it needs
+                                 --yes, which also registers the workspace. Landing on
+                                 the remote's default branch is asked about on its own;
+                                 with --yes it needs --release-branch
   demo                           Show a real refusal with no agent: two example
                                  sessions edit one file in a temporary workspace,
                                  with a coordinator of the demo's own. Removes
@@ -29,15 +39,18 @@ Usage: langspan --help
                                  each still answers when called. --accept-push on lets
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
-  setup --interactive              Print how to open onboarding in the TUI
   wcp                            Negotiate WCP over stdio with the running coordinator
-  live                           Open Progress and Map, as with langspan with no command.
-                                 Use swarm view for the swarm control pane.
   swarm start --lead HOST [--with HOST,...] [--goal TEXT]
                                  Start up to four agents in tmux panes in this
                                  workspace. Choose claude-code, codex, antigravity or grok per pane.
                                  --goal starts the lead and workers on the task. With
                                  --json, print the pane details and stay in the shell
+  swarm check --lead HOST [--with HOST,...] [--wait]
+                                 Print, as JSON, what those agents still need: the
+                                 command that puts each thing right, or the place only
+                                 you can act in. Changes nothing; exits 1 when
+                                 something is missing. --wait returns once nothing is
+                                 left that only you can do, or after nine minutes
   swarm start --headless --lead SESSION [--request-id ID]
                                  Start a headless swarm for a live headless session
                                  in its registered workspace, without tmux
@@ -46,11 +59,22 @@ Usage: langspan --help
                                  session in its registered workspace
   swarm end --session LEAD [--summary TEXT] --request-id ID
                                  End the run (keeps tmux panes open for review)
+  swarm end [SWARM] [--yes]      End the run as its owner, from your own terminal.
+                                 Asks once; without a terminal it needs --yes
   swarm add --session SESSION --host claude-code --request-id ID
                                  Ask the control pane to open another member as the joined lead
-  swarm attach [SWARM]           Return to the recorded swarm in this workspace
-  swarm stop [SWARM]             Stop the current swarm or a named run and close its panes
-  swarm view [SWARM]             Open the terminal interface on the Swarm section
+  swarm attach [SWARM] [--member NAME]
+                                 Return to the recorded swarm in this workspace, at the
+                                 named member, else at the agent waiting on you
+  swarm message TEXT [SWARM] [--to NAME]
+                                 Tell every joined member, or the one named, by member
+                                 name or session ID. Each reads it at its next step
+  swarm stop [SWARM] [--yes]     Stop the current swarm or a named run and close its panes.
+                                 In a terminal it asks first; --yes skips the question
+  swarm view [SWARM] [--follow | --wait | --member NAME]
+                                 Show who works, who waits and on what, and task progress.
+                                 --follow keeps it current until you stop it; --member
+                                 shows one member, with its session and workspace IDs
   task add TITLE --session SESSION --request-id ID
                                  Add an open task to the session's swarm
   task claim TASK --session SESSION --request-id ID
@@ -67,8 +91,6 @@ Usage: langspan --help
                                  Return a task to open as the lead
   task list --session SESSION [--after TASK]
                                  List the swarm's tasks with their state and owner
-  dashboard                      Prints the retirement notice for the browser dashboard.
-                                 Run `langspan live` for the terminal view.
   workspace add ID ROOT          Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
                                  sessions, notes, pending messages, check records,
@@ -136,24 +158,6 @@ Usage: langspan --help
                                  uncommitted lines, in a temporary tree, and leave
                                  this checkout as it is. Its exit code is COMMAND's.
                                  CARGO_TARGET_DIR is the one this process was given
-  review [--since REV] [--to REV] [--root DIR] [--workspace ID]
-                                 Read-only local comparison between a reviewed revision
-                                 (default: the last review handoff) and the current
-                                 candidate (default: the working tree). Shows commit
-                                 and tree identity, per-step deltas, tree-bound checks
-                                 (including failed runs), missing evidence, the last
-                                 reviewer handoff and unresolved concerns
-  review handoff --summary TEXT [--checking-for TEXT] [--unverified TEXT]
-                 [--concern TEXT]... [--rev REV] [--root DIR] [--submit --session ID]
-                                 Record a short local review handoff bound to REV
-                                 (default: current working tree) and append explicit
-                                 unresolved concerns while carrying earlier ones forward.
-                                 On acceptance, --submit starts the named producer's
-                                 landing for the full commit ID in --rev.
-  review resolve CONCERN_ID --disposition addressed|accepted|dismissed
-                 (--evidence TEXT | --note TEXT) [--root DIR]
-                                 Mark a recorded review concern resolved with an
-                                 explicit reviewer disposition and evidence or a note
   check auto WORKSPACE --name NAME [--timeout-s N] -- COMMAND... | --off
                                  Off by default. When on, the daemon runs COMMAND after
                                  a session's batch of writes (Claude Code PostToolBatch,
@@ -167,11 +171,6 @@ Usage: langspan --help
   check flaky WORKSPACE [--name NAME] | --forget TEST [--name NAME] --request-id ID
                                  Tests that flipped on unchanged code (two results on
                                  one tree, no write between); --forget clears one
-  example list WORKSPACE         Worked examples: a session's task, the definitions it
-                                 added and the helpers they call, kept when a check
-                                 passed after its last write. Names only, no code
-  example retire WORKSPACE ID --request-id ID
-                                 Offer that example to no later prompt
   integrate check WORKSPACE --onto BRANCH --name NAME [--symbols] BRANCH...
        -- COMMAND...
                                  Combine branches onto the remote's BRANCH without
@@ -313,38 +312,6 @@ Usage: langspan --help
                                  line, notes and messages naming the file within 30
                                  minutes, and changes back to an earlier signature.
                                  Reads only
-  refactor rename WORKSPACE --symbol OLD --to NEW [--session ID] [--apply]
-                                 Dry run: a diff of OLD's one indexed definition and
-                                 every identifier written OLD, matched by name, and
-                                 the mentions left as they are (comments, strings,
-                                 other files). --apply --session ID writes it as one
-                                 admitted change of that session; a holder, unread
-                                 lines, an incomplete scan or an unresolved site
-                                 changes nothing
-  refactor add-parameter WORKSPACE --symbol NAME --parameter TEXT --default TEXT
-                         [--session ID] [--apply]
-                                 Dry run: a diff adding TEXT last to NAME's one
-                                 indexed definition and the default last to every
-                                 call, matched by name. As rename, --apply writes it
-                                 as one admitted change; a use that is not a call, or
-                                 a list ending in a spread, keyword or default item,
-                                 changes nothing
-  refactor move WORKSPACE --symbol NAME --to FILE [--session ID] [--apply]
-                                 Dry run: a diff moving NAME's one indexed definition
-                                 to FILE, an existing Rust or Go file beside it, and
-                                 rewriting each Rust path through the module it
-                                 leaves. As rename, --apply writes it as one admitted
-                                 change; a use a path rewrite cannot reach, or a name
-                                 the definition needs from the file it leaves,
-                                 changes nothing
-  refactor recipe WORKSPACE --name NAME [--session ID] [--apply]
-                                 Run recipes/NAME.json in the state directory, a
-                                 JSON array of rename, add_parameter and move steps;
-                                 never a file in the repository. Dry run: the first
-                                 step's plan. --apply --session ID writes each step
-                                 in order as its own admitted change, waiting for
-                                 the index between them, and stops at the first that
-                                 changes nothing
   recap WORKSPACE [--tag TAG]    A bounded account of one workspace: sessions, recent
                                  edits, interface changes, checks, landings, notes and
                                  messages not yet acknowledged, then withdrawn ones.
@@ -706,7 +673,7 @@ Usage: langspan --help
                                  Claude Code and Codex (default all). --accept-push on
                                  writes `mcp --accept-push on` for Claude Code, which
                                  shows a pushed message only when started with its
-                                 development channel for server:langspan enabled
+                                 development channel for server:langspan enabled.
   uninstall [--home DIR] [--hosts ...] [--purge] [--apply]
                                  Remove only what install and setup wrote, the skill
                                  and the coordinator's login service included, and
@@ -718,7 +685,7 @@ A hook or `mcp` that finds no coordinator, where no login service is installed f
 its state directory, starts `langspan daemon` in the background and logs it to
 daemon.log in the state directory. LANGSPAN_AUTOSTART=off turns that off.
 
-Every mutation requires --request-id ID, except swarm start, attach and stop, which
+Every mutation requires --request-id ID, except swarm start, attach, message and stop, which
 supply their own. Retry the identical ID and command after an unknown outcome;
 a new operation needs a new ID. Old grants never become fresh on retry.
 Admission is cooperative and does not fence filesystem writes.

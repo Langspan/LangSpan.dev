@@ -265,16 +265,77 @@ pub(crate) fn install_command(vendor: Vendor, home: &UserHome, state_dir: &Path)
 }
 
 pub(crate) fn scoped_install_command(host_args: &str, home: &UserHome, state_dir: &Path) -> String {
-    let mut command = format!("langspan install --hosts {host_args} --apply");
+    let scope = scope(home, state_dir);
+    format!("langspan install --hosts {host_args} --apply{scope}")
+}
+
+pub(crate) fn scope(home: &UserHome, state_dir: &Path) -> String {
+    let mut scope = String::new();
     if home.explicit {
-        command.push_str(" --home ");
-        command.push_str(&install::quote(&home.home.to_string_lossy()));
+        scope.push_str(" --home ");
+        scope.push_str(&install::quote(&home.home.to_string_lossy()));
     }
     if !install::same_directory(state_dir, &home.state_dir(None)) {
-        command.push_str(" --state-dir ");
-        command.push_str(&install::quote(&state_dir.to_string_lossy()));
+        scope.push_str(" --state-dir ");
+        scope.push_str(&install::quote(&state_dir.to_string_lossy()));
     }
-    command
+    scope
+}
+
+fn claude_settings(home: &UserHome) -> serde_json::Value {
+    let hooks = home.files(Vendor::ClaudeCode).hooks;
+    install::read(&hooks).ok().flatten().unwrap_or_default()
+}
+
+fn runs(program: &Path) -> bool {
+    let found = program.metadata();
+    found.is_ok_and(|found| crate::fs::local::is_executable(&found))
+}
+
+pub fn claude_hooks_installed(home: &UserHome) -> bool {
+    let ours = |hook: &serde_json::Value| {
+        install::parse_user_hook(Vendor::ClaudeCode, hook)
+            .is_some_and(|registration| runs(&registration.executable))
+    };
+    !install::managed_hooks(&claude_settings(home), ours).is_empty()
+}
+
+pub fn claude_server_installed(home: &UserHome) -> bool {
+    let settings = install::read(&home.files(Vendor::ClaudeCode).mcp);
+    settings.ok().flatten().is_some_and(|settings| {
+        let entry = settings.pointer("/mcpServers/langspan");
+        entry
+            .and_then(super::parse_claude_entry)
+            .is_some_and(|server| runs(&server.executable))
+    })
+}
+
+pub(crate) fn claude_status_line(home: &UserHome, state_dir: &Path) -> Option<serde_json::Value> {
+    let command = install_command(Vendor::ClaudeCode, home, state_dir);
+    claude_settings(home).get("statusLine").is_none().then(|| {
+        serde_json::json!({
+            "missing": "Claude Code has no status line. LangSpan's shows the swarm, held edits and landings.",
+            "command": format!("{} --statusline on", program_in(&command)),
+        })
+    })
+}
+
+pub(crate) fn program_in(command: &str) -> String {
+    let Some(words) = command.strip_prefix("langspan ") else {
+        return command.to_owned();
+    };
+    let own = std::env::current_exe().and_then(std::fs::canonicalize).ok();
+    let path = std::env::var_os("PATH");
+    let found = std::env::split_paths(&path.unwrap_or_default())
+        .map(|dir| dir.join("langspan"))
+        .find(|file| file.is_file());
+    match own {
+        Some(own) if found.and_then(|file| file.canonicalize().ok()).as_ref() != Some(&own) => {
+            let program = install::installed_executable(&own).unwrap_or(own);
+            format!("{} {words}", install::quote(&program.to_string_lossy()))
+        }
+        _ => command.to_owned(),
+    }
 }
 
 /// One host's report.

@@ -18,7 +18,7 @@ retained evidence determine which capabilities and outcomes can be claimed.
 - **Short tagline:** Put several coding agents on one feature. Get one working change.
 - **Four-part story (owner-approved, decision D8):** One TUI; also fully headless; also a status bar in your own harness; all powered by WCP. MCP connects agents to tools; WCP connects agents to each other.
 
-The README opens with the tagline, the problem of separate worktrees, a recording of a held edit and a checked landing, and the result from the hidden-signature study. The README lists only the hosts LangSpan supports (Claude Code, Codex, Grok Build and Antigravity); each host's caveats stay in `docs/hosts/`. Each README section of the story has an entry in [`claims.json`](claims.json) with a reproduce command (`readme-powered-by-wcp` and the headless and status-bar entries); the K1 re-baseline owns that file and registers the two story sentences. The README names no lead agent in 0.63.0. The generator gets README benchmark figures from the `k1-*` claim entries. The linked study pages identify the date and build for each result. Where copy describes the status bar, name the setups that ship: Claude Code's status line and a shell prompt. The main terminal screens, onboarding and the status bar use plain English; Enter opens the detail drawer, which shows the protocol fields (such as `lease`, `handoff` and `SEMANTIC_CONFLICT`). The README, docs and website may say "powered by WCP". The [protocol page](wcp.md) points at the [v0.1 specification](../spec/wcp/v0.1/spec.md).
+The README opens with the tagline, the problem of separate worktrees, and a recording of a held edit and a checked landing. The README lists only the hosts LangSpan supports (Claude Code, Codex, Grok Build and Antigravity); each host's caveats stay in `docs/hosts/`. The README states no measured figure; `gate-checks claims` refuses one. The README names no lead agent in 0.63.0. Where copy describes the status bar, name the setups that ship: Claude Code's status line and a shell prompt. The main terminal screens, onboarding and the status bar use plain English; Enter opens the detail drawer, which shows the protocol fields (such as `lease`, `handoff` and `SEMANTIC_CONFLICT`). The README, docs and website may say "powered by WCP". The [protocol page](wcp.md) points at the [v0.1 specification](../spec/wcp/v0.1/spec.md).
 
 **Shipping** means getting agent-produced changes integrated, checked, and ready to release. LangSpan is not a deployment provider, CI replacement, production runtime, or a guarantee that customers receive a feature sooner. Existing release automation and deployment systems finish delivery.
 
@@ -40,12 +40,12 @@ relevant briefings into supported events, checks supported local edits,
 tracks session-attributed changes and records check evidence against an exact
 tree. People choose priorities and review the result.
 
-The terminal interface lets an owner pick a lead and up to three other
-agents, then opens each agent's own interface in a `tmux` pane. Version
+`langspan swarm start` takes a lead and up to three other agents, then
+opens each agent's own interface in a `tmux` pane. Version
 0.52.0 ships the launcher for Claude Code and Codex. The lead plans and
 delegates the work; LangSpan coordinates edits, messages and the task
 ledger. See [starting a swarm](usage/start-a-swarm.md) and the retained
-[Claude Code keyboard recordings](evidence/swarm-claude-code/README.md).
+[Claude Code keyboard recordings](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/swarm-claude-code/README.md).
 Keep this separate from unshipped additions to the launcher.
 
 The [technical guide](https://langspan.dev/technical.html) includes a clean
@@ -82,12 +82,7 @@ result, without an edit refusal on that basis.
 Earlier product illustrations use a signature change, not an inferred rename.
 The [released-binary fixture](https://github.com/Langspan/langspan.github.io/blob/main/review/source-awareness-proof.mjs)
 uses constructed hook events, real Git and the local coordinator, without a
-live model. On 30 November 2026, in ten completed private-signature trials with
-Claude Code on one Mac (`a32d7bb5`, two or five agents), all 25 callers heard
-about the change before their first relevant post-change write. One still wrote
-the old call. An eleventh attempt stopped during setup.
-[Interface-notice study](evidence/k1-told-first-calls/README.md).
-Neither evidence type proves reduced customer delivery time.
+live model. It doesn't prove reduced customer delivery time.
 
 Use the four-part architecture to explain the responsibilities: existing
 agent execution, semantic awareness, coordination, and verification and
@@ -103,9 +98,9 @@ symbol publication is not a released capability. See
 
 ## Claim boundaries
 
-- The coordinator, hooks, CLI, MCP, terminal interface and SQLite run locally.
-  The terminal interface starts and controls swarms. The browser dashboard
-  is retired. No LangSpan hosted account is required. The released
+- The coordinator, hooks, CLI, MCP and SQLite run locally. The CLI starts and
+  controls swarms, and each tool's own status bar shows LangSpan. The browser
+  dashboard and the full-screen terminal view are retired. No LangSpan hosted account is required. The released
   `langspan setup` command connects detected hosts, starts the coordinator
   and installs a login service where supported. The install script, the
   Homebrew tap and the npm package are published.
@@ -135,11 +130,8 @@ symbol publication is not a released capability. See
   integration to tagged release in equivalent real-team workflows.
   [External field study](https://github.com/Langspan/LangSpan.dev/issues/934)
   and [cost comparison](https://github.com/Langspan/LangSpan.dev/issues/935)
-  require evidence. Do not claim LangSpan saves tokens. On 30 November 2026,
-  ten Claude Code agents on one Mac shared a checkout for a private-signature
-  task (`7a7a57da`, five trials per setup). Both setups passed every first
-  build. Per accepted task, LangSpan used 327,102 tokens against 182,492
-  without it, including repair. [Trial results](evidence/k1-shared-checkout-n10/README.md).
+  require evidence. Do not claim LangSpan saves tokens: it costs tokens, because
+  agents read what their peers did.
 - The current core is Apache-2.0. Do not announce enterprise features, a
   hosted service, a pricing commitment, or unshipped roadmap work. Say
   "open source"; make no promise about what stays free
@@ -149,9 +141,9 @@ symbol publication is not a released capability. See
 
 - [Product website](https://langspan.dev/) — the shipping-layer category, customer pain, installed product, working examples, and proof.
 - [How it works](https://langspan.dev/#how-it-works) — coordinated edits, messages, integration gates and releases, with each example attributed to its evidence type.
-- [Recorded evidence](https://langspan.dev/#proof) — supported local behavior and the token costs observed in the November 2026 trials.
+- [Recorded evidence](https://langspan.dev/#proof) — supported local behavior.
 - [First-run setup](https://langspan.dev/#onboarding) — native onboarding preview, distinct from live agent handshakes.
-- [Terminal workspace](usage/the-live-dashboard.md#watch-from-a-terminal) for agent progress, file activity and waits.
+- [Watch from a terminal](usage/the-live-dashboard.md#watch-from-a-terminal) for agent progress, file activity and waits.
 - [Latest stable release](https://github.com/Langspan/LangSpan.dev/releases/latest) — installation and release notes, separate from planned work on `trunk`.
 
 Keep release tags and branch names in screenshots, docs and tests where they are actual data. Avoid representing archived demos or prototype metrics as current performance.

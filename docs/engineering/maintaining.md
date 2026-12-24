@@ -1,6 +1,6 @@
 # Maintaining the engineering knowledge
 
-source → principle → rule → skill → verification → enforcement → evaluation.
+source → principle → rule → skill → verification → enforcement.
 
 ## Where each kind of knowledge lives
 
@@ -15,7 +15,6 @@ Put each fact in one place and link to it from the others.
 | Detailed references for one skill | `.agents/skills/NAME/references/` | When the skill links to them. |
 | Deterministic tools | `scripts/` and `tools/gate-checks`, such as `gate-checks test-integrity` | When a skill runs them. |
 | Sources and reported figures | [the source registry](sources.md) | On demand. |
-| Evaluations | `benchmarks/skills/` | When someone measures the skills. |
 
 ## How hosts find the skills
 
@@ -23,8 +22,7 @@ The skills live once, in `.agents/skills/`.
 
 Each host decides from a skill's `description` whether to load it, so the
 description names the task and the moment it applies. A description isn't
-proof that a host loads the skill: [the skill benchmark](../../benchmarks/skills/README.md)
-measures it.
+proof that a host loads the skill.
 
 Give the description one trigger for each distinct case the skill handles.
 Synonyms for one case cost context on every turn and add no reach. In the
@@ -53,8 +51,8 @@ it instead of a second definition. When retiring a principle, name its replaceme
 
 ## Add or change a skill
 
-1. Start from a task the existing skills handle badly, shown by an
-   evaluation case that fails. Write the case first.
+1. Start from a task the existing skills handle badly, and record the run
+   that shows it.
 2. For a routing change, compare discovery on main and the branch.
    Freeze the workload, acceptance checks and budget before the first measured
    trial. Include unsuccessful attempts, resource costs and any outcomes the
@@ -63,5 +61,4 @@ it instead of a second definition. When retiring a principle, name its replaceme
 ## Lessons from corrections
 
 For an owner correction, link the dated entry in `docs/lessons.md` to its
-defense. If the correction changes a method, add an evaluation case for the
-skill that owns it.
+defense. If the correction changes a method, change the skill that owns it.

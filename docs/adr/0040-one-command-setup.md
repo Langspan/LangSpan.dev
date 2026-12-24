@@ -161,8 +161,8 @@ On 2 December 2026 the owner decided that bare `langspan` opens the native
 guide without waiting for the five-developer review. The typed-prompt guide
 remains the fallback when standard input or output is not a terminal, or the
 terminal is smaller than 58 × 14. The
-[native terminal review](../evidence/native-terminal/README.md) still measures
-the flow; its result can reverse this choice.
+review was never run; its plan was removed on 23 December 2026 and is in the
+Git history.
 
 On 3 December 2026 [ADR 0063](0063-start-a-crew-from-langspan.md) changed
 what bare `langspan` opens. In a terminal it opens the terminal interface,
@@ -177,3 +177,5 @@ different screen or the supported alias changes.
 [ADR 0063](0063-start-a-crew-from-langspan.md)
 
 **Amended 14 December 2026.** Bare `langspan` opens the TUI with onboarding on first run. For at least one release train, `langspan setup --interactive` prints that entry point and exits successfully. Plain `langspan setup` continues to preview and apply its plan.
+
+**Amended 23 December 2026.** LangSpan has no screen of its own. In a terminal, bare `langspan` prints a short status once a tool is connected, and before that the plan `langspan setup` would apply, with nothing changed. `langspan setup` still shows its plan and needs one explicit yes, or `--yes`. It adds the status line to tools that have none and keeps an existing one. `langspan live` prints a retirement notice.

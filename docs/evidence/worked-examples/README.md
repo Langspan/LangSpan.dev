@@ -1,12 +1,15 @@
 # Worked examples on a real host: native-host evidence
 
+LangSpan removed worked examples on 23 December 2026. This page keeps the
+record of the run.
+
 **Recorded:** 29 November 2026, macOS 27.2 (arm64), Claude Code 2.1.332 run
 headless (`claude -p`), a debug build of issue #48's change on `trunk`.
 Sign-in was the agents' own folder. Issue #48 (roadmap C11).
 
 Run: `CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test
 claude_examples --run-ignored only --no-capture`
-([test](../../../tests/live/claude_examples.rs)). Three runs, all kept below;
+(`tests/live/claude_examples.rs`, since removed). Three runs, all kept below;
 the third used the test as committed, which waits on the index instead of
 sleeping.
 

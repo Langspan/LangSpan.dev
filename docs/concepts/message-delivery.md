@@ -63,7 +63,7 @@ between them:
 
 ![The Live view from a real run: two Claude Code sessions, one lane each. The lower lane shows a Read, an Edited card for src/session.rs and a Sent a message card addressed to the upper lane; the upper lane shows a Read of two files and a Got a message card, with its next prompt, joined to the sent card by a Message wire.](../assets/dashboard/live/message-delivered.png)
 
-*A message reaching the other session at its next prompt ([how it was captured](../evidence/live-view-scenes/README.md)).* The card says when the message was
+*A message reaching the other session at its next prompt ([how it was captured](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/live-view-scenes/README.md)).* The card says when the message was
 placed in the session's context, not that the agent acted on it. Pushing a message into an open session is
 [decided but not built](../adr/0048-push-a-message-into-an-open-session.md).
 

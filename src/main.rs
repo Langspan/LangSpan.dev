@@ -10,8 +10,6 @@ mod hook;
 mod land;
 #[path = "cli/local.rs"]
 mod local;
-#[path = "cli/refactor.rs"]
-mod refactor;
 #[path = "cli/report.rs"]
 mod report;
 #[path = "cli/request.rs"]
@@ -43,7 +41,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     if input.first().map(String::as_str) == Some("hook") {
-        return hook::hook(input);
+        return hook::event(input);
     }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)

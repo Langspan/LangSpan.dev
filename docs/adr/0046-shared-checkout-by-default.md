@@ -24,35 +24,11 @@ The docs, the README and `langspan install` described both and favored
 neither. The owner based the November decision on one push-contention
 benchmark and an observation from development.
 
-**The coordination benchmark.** In the push-contention family
-([benchmark README](../../benchmarks/coordination/README.md#push-contention-push_contention)),
-5 agents, 3 seeds (1 to 3) per setup, so 3 trials per setup and 12 in all.
-Every trial passed the combined build and landed all 5 tasks. The agent was
-Claude Code 2.1.332 with model `claude-opus-5-5`, Git 2.56.0, Python 3.15.2,
-LangSpan commit `d7d5c9c1b9f23293cdd360aa6e5c89e356fe65ea`. The run was on the
-owner's Mac on 28 November 2026 (`bench-contention-4arm.sh`); the records
-don't name its hardware model.
-
-Totals over the 3 trials of each setup, tokens counting uncached input, cache
-reads, cache writes and output, from the host's usage report:
-
-| Setup | Tokens | Mean time until all tasks landed | Rejected pushes |
-|---|---|---|---|
-| `shared` | 989,114 | 28.8 s | 0 |
-| `worktrees` (separate clones) | 1,378,008 | 40.5 s | 4 |
-| `langspan_shared` | 1,957,821 | 36.7 s | 0 |
-| `langspan` | 1,706,957 | 49.0 s | 0 |
-
-- A plain shared checkout used 28% fewer tokens than separate clones and landed every
-  task 29% sooner, with no rejected pushes where clones had 4 in 41
-  attempts.
-- LangSpan in a shared checkout landed every task 25% sooner than LangSpan
-  with worktrees, and used 15% more tokens.
-
-The three clone trials landed after 34 to 47 s. The report gave no confidence
-interval for the differences. The owner retained the twelve trial records
-locally in `contention-exp-20261128-1133/results.md` and `matrix.jsonl`.
-[Benchmark inventory](../evidence/benchmark-inventory.md#coordination-and-token-cost).
+**The coordination benchmark.** On 28 November 2026 several Claude Code agents
+pushed to one branch from a shared checkout and from separate clones, with and
+without LangSpan. Every setup landed every task. The shared checkout landed
+sooner than clones and had no rejected pushes. With LangSpan the shared
+checkout also landed sooner than worktrees. LangSpan used more tokens in both.
 
 **Our own development.** On 28 November 2026, the owner reported that ten
 agents sharing a checkout and build directory used about half of one Mac's
@@ -67,20 +43,13 @@ build directories. The report includes no memory trace.
 - any benchmark family other than push contention;
 - quality and review effort, compared between the two setups.
 
-On 29–30 November 2026, Claude Code on one Mac ran 120 trials across three
-task families, four setups and five seeds at each of two and five agents
-(`34860451`). The plain shared checkout passed 29 of 29 compared builds
-before repair. One trial never made the required change. With LangSpan,
-the shared checkout passed 30 of 30 and used about 1.45 times the tokens
-per accepted task, including repair. Separate clones failed every first
-build in the two signature-change families. [Shared-checkout study](../evidence/k1-shared-checkout/README.md).
+Two more studies on 29 and 30 November 2026, with two, five and ten agents,
+added interface changes. Separate clones failed the first combined build where
+one agent changed a signature the others used. A shared checkout nearly always
+passed it, with or without LangSpan, and LangSpan used more tokens.
 
-On 30 November 2026, the same four setups and three families at ten agents
-produced 60 completed trials (`7a7a57da`, five seeds). One interrupted
-attempt was repeated. Before repair, the plain shared checkout failed one
-of 15 builds and the LangSpan shared checkout failed none of 15. LangSpan
-used more tokens per accepted task in all three shared-checkout comparisons.
-[Ten-agent study](../evidence/k1-shared-checkout-n10/README.md).
+**Amended 23 December 2026.** These studies tested an earlier version. Their
+evidence was removed and is in the Git history. The decision stands.
 
 **Amended 4 December 2026.** Use a shared checkout by default on verified host
 paths. The hook can hold a recognized formatter. List the commands and hosts

@@ -1,10 +1,7 @@
 //! The commands sent to the coordinator as one request, `request JSON`
 //! included: the request each builds, its reply printed, and the exit code.
-//! `refactor rename` and `refactor add-parameter`, which ask several, are
-//! passed on to their driver.
 
 use crate::flags::{absolute_option, number, plan_units};
-use crate::refactor::refactor;
 use langspan::cli::ask;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
@@ -173,9 +170,6 @@ pub(crate) fn request(
     apply: bool,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    if let ["refactor", _, _] = words.as_slice() {
-        return refactor(&state_dir, &words, &symbols, apply, &mut options, json);
-    }
     if let ["brief", session] = words.as_slice()
         && options.remove("--wait").is_some()
     {

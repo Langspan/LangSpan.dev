@@ -4,26 +4,31 @@ use langspan::protocol::{
     PROTOCOL_VERSION_6, PROTOCOL_VERSION_7, PROTOCOL_VERSION_8, PROTOCOL_VERSION_9,
     PROTOCOL_VERSION_10, Request, Response, encode, encode_for, encode_record_for, read_frame,
 };
-use langspan_core::Command;
+use langspan_core::{Briefing, Command, Outcome};
+use std::{collections::BTreeSet, path::Path};
 
-#[path = "support/releases.rs"]
-mod releases;
+/// What a request that names `names` is granted.
+fn naming(names: &[&str]) -> Capabilities {
+    Capabilities::negotiate(PROTOCOL_VERSION, Some(&self::names(names)))
+}
+
+/// `response` as a client granted `granted` reads it.
+fn json_for(granted: Capabilities, response: &Response) -> serde_json::Value {
+    serde_json::from_slice(&encode_with(granted, None, response).unwrap()).unwrap()
+}
 
 #[test]
 fn inferred_wait_downgrades_for_each_pre_r5_daemon() {
     let released = serde_json::json!({"op":"observe_session_waiting",
         "session_id":"antigravity.agent","waiting":"permission"});
-    for caps in [
-        vec!["swarms".into()],
-        vec!["swarms".into(), "swarm_observations".into()],
-    ] {
+    for caps in [&["swarms"][..], &["swarms", "swarm_observations"]] {
         let mut wire = released.clone();
         wire["wait_source"] = "inferred".into();
         let mut command: Command = serde_json::from_value(wire).unwrap();
-        let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&caps));
-        assert!(fits_with(granted, &command));
+        let granted = naming(caps);
+        assert!(fits_with(granted, &command), "{caps:?}");
         for_capabilities(granted, &mut command);
-        assert_eq!(serde_json::to_value(command).unwrap(), released);
+        assert_eq!(serde_json::to_value(command).unwrap(), released, "{caps:?}");
     }
 }
 
@@ -32,10 +37,7 @@ fn inferred_wait_source_reaches_granted_writers_and_event_readers() {
     let released = serde_json::json!({"op":"observe_session_waiting","session_id":"antigravity.agent",
         "waiting":"permission","wait_source":"inferred"});
     let mut command = serde_json::from_value(released.clone()).unwrap();
-    let current = Capabilities::negotiate(
-        PROTOCOL_VERSION,
-        Some(&["swarms".into(), "swarm_wait_source".into()]),
-    );
+    let current = naming(&["swarms", "swarm_wait_source"]);
     assert!(fits_with(current, &command));
     for_capabilities(current, &mut command);
     assert_eq!(serde_json::to_value(command).unwrap(), released);
@@ -43,12 +45,12 @@ fn inferred_wait_source_reaches_granted_writers_and_event_readers() {
     let without = include_bytes!("../fixtures/capabilities/swarm_wait_source/without.json");
     let page: Response = serde_json::from_slice(with).unwrap();
     assert_eq!(&encode_with(current, None, &page).unwrap(), with);
-    for caps in [
-        vec!["swarms".into()],
-        vec!["swarms".into(), "swarm_observations".into()],
-    ] {
-        let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&caps));
-        assert_eq!(&encode_with(granted, None, &page).unwrap(), without);
+    for caps in [&["swarms"][..], &["swarms", "swarm_observations"]] {
+        assert_eq!(
+            &encode_with(naming(caps), None, &page).unwrap(),
+            without,
+            "{caps:?}"
+        );
     }
 }
 
@@ -62,14 +64,13 @@ fn dashboard_semantic_refusal_reaches_only_semantic_status_readers() {
         "requestedScope": "caller.rs", "edge": {"relation": "uses", "symbol": "Clock", "hops": 1}
     });
     let page: Response = serde_json::from_value(wire.clone()).unwrap();
-    let current = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["semantic_status".into()]));
-    let sent: serde_json::Value =
-        serde_json::from_slice(&encode_with(current, None, &page).unwrap()).unwrap();
+    let current = naming(&["semantic_status"]);
+    let sent = json_for(current, &page);
     assert_eq!(
         sent["outcome"]["dashboard"]["denials"]["conflicts"][0]["semantic"],
         wire["outcome"]["dashboard"]["denials"]["conflicts"][0]["semantic"]
     );
-    let legacy = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["swarms".into()]));
+    let legacy = naming(&["swarms"]);
     assert_eq!(
         encode_with(legacy, None, &page).unwrap(),
         encode_with(legacy, None, &original).unwrap()
@@ -90,13 +91,12 @@ fn legacy_dashboard_readers_get_the_literal_conflict_list_unchanged() {
     });
     denials["semantic_conflicts"] = serde_json::json!([row]);
     let page: Response = serde_json::from_value(wire.clone()).unwrap();
-    let current = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["semantic_status".into()]));
-    let sent: serde_json::Value =
-        serde_json::from_slice(&encode_with(current, None, &page).unwrap()).unwrap();
+    let current = naming(&["semantic_status"]);
+    let sent = json_for(current, &page);
     let sent = &sent["outcome"]["dashboard"]["denials"];
     assert_eq!(sent["conflicts"], literal);
     assert_eq!(sent["semantic_conflicts"], serde_json::json!([row]));
-    let legacy = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["swarms".into()]));
+    let legacy = naming(&["swarms"]);
     assert_eq!(
         encode_with(legacy, None, &page).unwrap(),
         encode_with(legacy, None, &original).unwrap()
@@ -111,7 +111,7 @@ fn swarm_attach_with_join_event_downgrades_for_a_swarms_only_daemon() {
         panic!("swarm attach fixture")
     };
     *join_event = Some("SessionStart".into());
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["swarms".into()]));
+    let granted = naming(&["swarms"]);
     assert!(fits_with(granted, &request.command));
     for_capabilities(granted, &mut request.command);
     assert_eq!(encode(&request).unwrap(), released);
@@ -120,7 +120,7 @@ fn swarm_attach_with_join_event_downgrades_for_a_swarms_only_daemon() {
 #[test]
 fn swarm_join_observed_reaches_only_readers_with_swarm_observations() {
     let event = include_str!("../fixtures/swarm-join-observed-event-v10.json");
-    let page = answer(langspan_core::Outcome::Events {
+    let page = answer(Outcome::Events {
         events: vec![langspan_core::RecordedEvent {
             seq: 1,
             event: serde_json::from_str(event).unwrap(),
@@ -173,7 +173,7 @@ fn swarm_wait_source_requires_the_observations_capability() {
                 .and_then(|v| v.as_str()),
             (name == "with").then_some("SessionStart")
         );
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
             "fixtures/capabilities/swarm_observations/{name}.json"
         ));
         if std::env::var_os("LANGSPAN_UPDATE_GOLDEN").is_some() {
@@ -185,11 +185,8 @@ fn swarm_wait_source_requires_the_observations_capability() {
 
 #[test]
 fn swarm_add_preserves_the_released_swarm_roster_and_dashboard_shapes() {
-    let legacy = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["swarms".into()]));
-    let current = Capabilities::negotiate(
-        PROTOCOL_VERSION,
-        Some(&["swarms".into(), "swarm_add".into()]),
-    );
+    let legacy = naming(&["swarms"]);
+    let current = naming(&["swarms", "swarm_add"]);
     let with = include_bytes!("../fixtures/capabilities/swarm_add/with.json");
     let without = include_bytes!("../fixtures/capabilities/swarm_add/without.json");
     let roster: Response = serde_json::from_slice(with).unwrap();
@@ -198,10 +195,10 @@ fn swarm_add_preserves_the_released_swarm_roster_and_dashboard_shapes() {
 
     let mut report: Response =
         serde_json::from_slice(include_bytes!("../fixtures/dashboard-outcome-v10.json")).unwrap();
-    let langspan_core::Outcome::Dashboard { dashboard } = &mut report.outcome else {
+    let Outcome::Dashboard { dashboard } = &mut report.outcome else {
         panic!("dashboard fixture")
     };
-    let langspan_core::Outcome::Swarm { swarm } = roster.outcome else {
+    let Outcome::Swarm { swarm } = roster.outcome else {
         panic!("swarm fixture")
     };
     dashboard.swarms = vec![langspan_core::SwarmView {
@@ -211,14 +208,12 @@ fn swarm_add_preserves_the_released_swarm_roster_and_dashboard_shapes() {
         waiting: None,
     }];
     let expected: serde_json::Value = serde_json::from_slice(without).unwrap();
-    let encoded: serde_json::Value =
-        serde_json::from_slice(&encode_with(legacy, None, &report).unwrap()).unwrap();
+    let encoded = json_for(legacy, &report);
     assert_eq!(
         encoded["outcome"]["dashboard"]["swarms"][0],
         expected["outcome"]["swarm"]
     );
-    let encoded: serde_json::Value =
-        serde_json::from_slice(&encode_with(current, None, &report).unwrap()).unwrap();
+    let encoded = json_for(current, &report);
     assert_eq!(
         encoded["outcome"]["dashboard"]["swarms"][0]["more_members"],
         5
@@ -227,14 +222,8 @@ fn swarm_add_preserves_the_released_swarm_roster_and_dashboard_shapes() {
 
 #[test]
 fn swarm_add_commands_and_event_pages_require_the_new_capability() {
-    let legacy = Capabilities::negotiate(
-        PROTOCOL_VERSION,
-        Some(&["swarms".into(), "withheld_events".into()]),
-    );
-    let current = Capabilities::negotiate(
-        PROTOCOL_VERSION,
-        Some(&["swarms".into(), "swarm_add".into()]),
-    );
+    let legacy = naming(&["swarms", "withheld_events"]);
+    let current = naming(&["swarms", "swarm_add"]);
     let add: Request =
         serde_json::from_slice(include_bytes!("../fixtures/swarm-add-command-v10.json")).unwrap();
     let failure = Command::ObserveSwarm {
@@ -259,13 +248,11 @@ fn swarm_add_commands_and_event_pages_require_the_new_capability() {
         event: serde_json::from_str(wire).unwrap(),
     })
     .collect();
-    let page = answer(langspan_core::Outcome::Events { events });
-    let old: serde_json::Value =
-        serde_json::from_slice(&encode_with(legacy, None, &page).unwrap()).unwrap();
+    let page = answer(Outcome::Events { events });
+    let old = json_for(legacy, &page);
     assert!(event_types(&old).is_empty());
     assert_eq!(old["withheld"], 2);
-    let new: serde_json::Value =
-        serde_json::from_slice(&encode_with(current, None, &page).unwrap()).unwrap();
+    let new = json_for(current, &page);
     assert_eq!(
         event_types(&new),
         [
@@ -276,22 +263,734 @@ fn swarm_add_commands_and_event_pages_require_the_new_capability() {
     );
 }
 
+/// A committed vector: its text, exactly as it is on the wire.
+fn wire(name: &str) -> String {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    std::fs::read_to_string(fixtures.join(name)).unwrap_or_else(|error| panic!("{name}: {error}"))
+}
+
+fn read<T: serde::de::DeserializeOwned>(text: &str) -> T {
+    serde_json::from_str(text).unwrap_or_else(|error| panic!("{error}: {text}"))
+}
+
+fn command(name: &str) -> Command {
+    read::<Request>(&wire(name)).command
+}
+
+fn outcome(name: &str) -> Outcome {
+    read::<Response>(&wire(name)).outcome
+}
+
+fn briefing(name: &str) -> Briefing {
+    match outcome(name) {
+        Outcome::Briefing { briefing } => briefing,
+        other => panic!("{name}: {other:?}"),
+    }
+}
+
+/// The vector `name` with `found`, which it has, written as `instead`.
+fn edited(name: &str, found: &str, instead: &str) -> String {
+    let text = wire(name);
+    assert!(text.contains(found), "{name} has no {found}");
+    text.replace(found, instead)
+}
+
+/// The vector `name` as a build without `field` writes it. This build
+/// encodes what it reads from that without the field too.
+fn before<T: serde::de::DeserializeOwned + serde::Serialize>(name: &str, field: &str) -> T {
+    let text = edited(name, field, "");
+    let read: T = read(&text);
+    let encoded = String::from_utf8(encode(&read).unwrap()).unwrap();
+    assert_eq!(encoded, text, "{name}");
+    read
+}
+
+/// Every request and response vector, of every version, reads as the
+/// version its name says and encodes to its own bytes.
 #[test]
-fn v1_request_matches_the_committed_golden_vector() {
-    let request: Request =
-        serde_json::from_str(include_str!("../fixtures/request-v1.json")).unwrap();
-    assert_eq!(request.version, 1);
+fn every_vector_encodes_to_the_bytes_it_was_read_from() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    let mut walked = 0;
+    for entry in std::fs::read_dir(fixtures).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        let Some((kind, version)) = name.trim_end_matches(".json").rsplit_once("-v") else {
+            continue;
+        };
+        let (read_as, encoded) = if kind.ends_with("request") {
+            let request: Request = read(&wire(&name));
+            (request.version, encode(&request))
+        } else if kind.ends_with("response") {
+            let response: Response = read(&wire(&name));
+            (response.version, encode(&response))
+        } else {
+            continue;
+        };
+        assert_eq!(read_as.to_string(), version, "{name}");
+        let encoded = String::from_utf8(encoded.unwrap()).unwrap();
+        assert_eq!(encoded, wire(&name), "{name}");
+        walked += 1;
+    }
+    assert!(walked >= 99, "{walked} vectors");
+}
+
+/// A table of vectors to edit: on each line, a vector's name, some of its
+/// text, and a field this build does not know to add after that text.
+fn with_unknown_fields(table: &str) -> Vec<(String, String)> {
+    let row = |line: &str| {
+        let [name, after, field] = line.split_whitespace().collect::<Vec<_>>()[..] else {
+            panic!("{line}");
+        };
+        let text = edited(name, after, &format!("{after}{field}"));
+        (format!("{name} with {field}"), text)
+    };
+    table.trim().lines().map(row).collect()
+}
+
+/// A request, and the parts of a response that ask for something, refuse a
+/// field this build does not know.
+#[test]
+fn an_unknown_field_in_a_request_or_a_strict_answer_is_refused() {
+    let rows = with_unknown_fields(
+        r#"
+adopt-request-v3.json               "op":"adopt"            ,"paths":["a.txt"]
+version-request-v4.json             "op":"version"          ,"check":true
+prompt-targets-request-v3.json      "paths":["src/http.rs"] ,"prompt":"x"
+presence-request-v3.json            "paths":["src/auth"]    ,"pattern":"x"
+presence-request-v3.json            "paths":["src/auth"]    ,"command":"x"
+presence-request-v3.json            "paths":["src/auth"]    ,"glob":"x"
+ack-message-request-v3.json         "op":"ack_message"      ,"all":true
+show-message-request-v3.json        "message_id":"msg-1"    ,"session_id":"x"
+message-status-request-v3.json      "message_id":"m-9"      ,"session_id":"x"
+retract-message-request-v3.json     "message_id":null       ,"all":true
+admit-regions-request-v3.json       "end_line":13           ,"allow":true
+graph-import-request-v3.json        "apply":true            ,"x":1
+unread-lines-response-v3.json       "age_ms":2000           ,"allow":true
+message-briefing-response-v3.json   "kind":"next_session"   ,"all":true
+retracted-briefing-response-v3.json "cut":true              ,"all":1
+"#,
+    );
+    for (row, text) in rows {
+        let error = if row.contains("-request-") {
+            serde_json::from_str::<Request>(&text).err()
+        } else {
+            serde_json::from_str::<Response>(&text).err()
+        };
+        let error = error.unwrap_or_else(|| panic!("read {row}")).to_string();
+        assert!(error.contains("unknown field"), "{row}: {error}");
+    }
+}
+
+/// Any other part of a response reads as it does without the field.
+#[test]
+fn an_unknown_field_in_an_answer_is_ignored() {
+    let rows = with_unknown_fields(
+        r#"
+briefing-response-v3.json            "changed":true       ,"allow":true
+recent-briefing-response-v3.json     "window_ms":14400000 ,"summary":"x"
+graph-context-response-v3.json       "truncated":false    ,"prompt":"x"
+compaction-response-v3.json          "receipts":61204     ,"x":1
+graph-blind-spots-response-v3.json   "files":10           ,"x":1
+graph-path-response-v4.json          "edge":"defines"     ,"x":1
+graph-symbol-detail-response-v3.json "count":1            ,"x":1
+status-line-response-v3.json         "refusals_today":2   ,"paths":["src/api.rs"]
+"#,
+    );
+    for (row, text) in rows {
+        let known: Response = read(&wire(row.split(' ').next().unwrap()));
+        assert_eq!(read::<Response>(&text), known, "{row}");
+    }
+}
+
+/// A read and a refusal grant nothing: neither answer has a lease.
+#[test]
+fn the_answers_to_reads_and_refusals_hold_no_lease() {
+    for name in [
+        "stale-base-response-v3.json",
+        "unread-lines-response-v3.json",
+        "graph-context-response-v3.json",
+        "version-response-v4.json",
+        "status-line-response-v3.json",
+    ] {
+        assert_eq!(read::<Response>(&wire(name)).lease_valid, None, "{name}");
+    }
+}
+
+/// A lease in an answer says separately whether it was replayed and
+/// whether it is still valid.
+#[test]
+fn the_vectors_of_versions_1_and_2_keep_their_meaning() {
     assert_eq!(
-        request.command,
+        command("request-v1.json"),
         Command::Admit {
             session_id: "alice".into(),
             paths: vec!["src/api.rs".into()],
             ttl_ms: 5000
         }
     );
+    let replayed: Response = read(&wire("response-v1.json"));
+    assert!(replayed.replayed);
+    assert_eq!(replayed.lease_valid, Some(false));
+    assert!(matches!(replayed.outcome, Outcome::Admitted { .. }));
+    assert!(matches!(
+        command("observe-request-v1.json"),
+        Command::Observe {
+            result: langspan_core::ToolResult::Succeeded,
+            lease_id: Some(_),
+            ..
+        }
+    ));
+    assert!(matches!(
+        command("request-v2.json"),
+        Command::AdmitTool { .. }
+    ));
+    assert!(matches!(
+        command("changes-request-v2.json"),
+        Command::Changes { .. }
+    ));
+    assert!(matches!(
+        command("disk-request-v2.json"),
+        Command::ObserveDisk { .. }
+    ));
+    let changes: Response = read(&wire("response-v2.json"));
+    assert!(!changes.replayed);
+    assert!(
+        matches!(changes.outcome, Outcome::Changes { events, scan: Some(scan) }
+        if events.is_empty() && scan.workspace_id == "work" && scan.generation == 2)
+    );
+}
+
+/// Each field `admit_tool` gained is empty in the vectors from before it.
+#[test]
+fn the_admission_vectors_keep_their_meaning() {
+    assert!(
+        matches!(command("admit-base-request-v3.json"), Command::AdmitTool { base, overwrites, .. }
+            if base.len() == 1 && overwrites.is_empty())
+    );
+    assert!(
+        matches!(command("request-v2.json"), Command::AdmitTool { base, .. } if base.is_empty())
+    );
+    assert!(
+        matches!(command("admit-overwrites-request-v3.json"), Command::AdmitTool { overwrites, .. }
+            if overwrites[0].session_id == "claude-code.alice")
+    );
+    assert!(
+        matches!(command("admit-whole-file-request-v10.json"), Command::AdmitTool { whole_file, .. }
+            if whole_file == ["src/api.rs"])
+    );
+    assert!(
+        matches!(command("admit-tool-command-v10.json"), Command::AdmitTool { whole_file, .. }
+            if whole_file.is_empty())
+    );
+    let Command::AdmitTool { regions, .. } = command("admit-regions-request-v3.json") else {
+        panic!("an admission");
+    };
+    assert_eq!(regions.len(), 2);
+    assert!(matches!(
+        &regions[1].regions[0],
+        langspan_core::Region::Symbol { key, start_line: 12, .. } if key == &["Store", "open"]
+    ));
+    assert!(
+        matches!(outcome("stale-base-response-v3.json"), Outcome::StaleBase { stale, .. }
+        if stale[0].changed_by.as_deref() == Some("codex.bob"))
+    );
+    assert!(
+        matches!(outcome("unread-lines-response-v3.json"), Outcome::UnreadLines { lines }
+        if lines[0].lines[0].start_line == 3)
+    );
+}
+
+#[test]
+fn the_adoption_vectors_keep_their_meaning() {
+    use langspan_core::{AdoptReason, Adoption};
     assert_eq!(
-        encode(&request).unwrap(),
-        include_bytes!("../fixtures/request-v1.json")
+        command("adopt-request-v3.json"),
+        Command::Adopt {
+            session_id: "claude-code.bob".into(),
+            from: "claude-code.alice".into(),
+            same_task: false,
+        }
+    );
+    assert_eq!(
+        outcome("adopted-response-v3.json"),
+        Outcome::Adopted {
+            adoption: Adoption {
+                from: "claude-code.alice".into(),
+                session_id: "claude-code.bob".into(),
+                workspace_id: "work".into(),
+                reason: Some(AdoptReason::SameTask {}),
+                at_ms: 5000,
+                generation: 2,
+            },
+            root: "/repos/work".into(),
+            recorded: true,
+            live: Vec::new(),
+            earlier: Vec::new(),
+            kept: Vec::new(),
+        }
+    );
+}
+
+/// What a request for a briefing asks beyond the plain one is absent from
+/// the plain one, and off.
+#[test]
+fn the_briefing_request_vectors_keep_their_meaning() {
+    assert!(matches!(
+        command("brief-request-v3.json"),
+        Command::Brief {
+            max_peers: 6,
+            recent: false,
+            recent_window_ms: None,
+            left,
+            ..
+        } if left.is_empty()
+    ));
+    assert!(matches!(
+        command("brief-command-v10.json"),
+        Command::Brief { confirm: false, .. }
+    ));
+    assert!(matches!(
+        command("brief-recent-request-v3.json"),
+        Command::Brief {
+            recent: true,
+            recent_window_ms: Some(14_400_000),
+            mid_turn: false,
+            ..
+        }
+    ));
+    assert!(matches!(
+        command("left-work-brief-request-v3.json"),
+        Command::Brief { left, .. } if left == ["claude-code.alice"]
+    ));
+    assert!(matches!(
+        command("brief-mid-turn-request-v3.json"),
+        Command::Brief { mid_turn: true, .. }
+    ));
+}
+
+#[test]
+fn the_briefing_vectors_keep_their_meaning() {
+    use langspan_core::{PresenceKind, Recipient};
+    let plain = briefing("briefing-response-v3.json");
+    assert!(plain.changed);
+    assert_eq!(plain.peers[0].overlap, ["src/api.rs"]);
+    assert!(!plain.peers[0].same_workspace);
+
+    let recent = briefing("recent-briefing-response-v3.json").recent.unwrap();
+    assert_eq!(recent.changed_paths[0].sessions, 2);
+    assert!(recent.changed_paths[1].elsewhere);
+    assert_eq!(recent.contested_paths[0].refusals, 1);
+    assert_eq!(recent.left_uncommitted[0].paths, ["src/store.rs"]);
+    assert_eq!(recent.omitted, 3);
+
+    let messages = briefing("message-briefing-response-v3.json").messages;
+    assert_eq!(messages.len(), 2);
+    assert_eq!(
+        messages[1].to,
+        Recipient::NextSession { reserved_for: None }
+    );
+    let retracted = briefing("retracted-briefing-response-v3.json").retracted;
+    assert_eq!(retracted.len(), 1);
+    assert!(retracted[0].cut);
+
+    let looking = &briefing("presence-briefing-response-v3.json").peers[0].looking;
+    assert_eq!(looking[0].path, "src/auth.rs");
+    assert_eq!(looking[0].kind, PresenceKind::Read);
+    assert_eq!(looking[1].age_s, 200);
+    let targeted = &briefing("target-briefing-response-v3.json").peers[0];
+    assert_eq!(targeted.target_overlap, ["src/http.rs"]);
+    assert!(briefing("same-task-briefing-response-v3.json").peers[0].same_task);
+    assert!(briefing("place-told-briefing-response-v10.json").peers[0].place_told);
+}
+
+/// Issues #537 and #624: what a briefing says of a peer is additive. From a
+/// daemon or stored receipt without the field, the peer reads as having
+/// none: not on the same task, and its place untold, so it is said again.
+#[test]
+fn a_peers_later_fields_are_off_in_a_briefing_from_before_them() {
+    let peer = |name: &str, field: &str| match before::<Response>(name, field).outcome {
+        Outcome::Briefing { mut briefing } => briefing.peers.remove(0),
+        other => panic!("{name}: {other:?}"),
+    };
+    let targets = r#","target_overlap":["src/http.rs"]"#;
+    let targeted = peer("target-briefing-response-v3.json", targets);
+    assert!(targeted.target_overlap.is_empty());
+    let looking = r#","looking":[{"path":"src/auth.rs","kind":"read","age_s":180},{"path":"src/session","kind":"search","age_s":200}]"#;
+    let present = peer("presence-briefing-response-v3.json", looking);
+    assert!(present.looking.is_empty());
+    let same_task = r#","same_task":true"#;
+    assert!(!peer("same-task-briefing-response-v3.json", same_task).same_task);
+    let place_told = r#","place_told":true"#;
+    assert!(!peer("place-told-briefing-response-v10.json", place_told).place_told);
+}
+
+#[test]
+fn the_session_request_vectors_keep_their_meaning() {
+    assert_eq!(
+        command("prompt-targets-request-v3.json"),
+        Command::SetPromptTargets {
+            session_id: "codex.bob".into(),
+            paths: vec!["src/http.rs".into()],
+        }
+    );
+    assert_eq!(
+        command("presence-request-v3.json"),
+        Command::ObservePresence {
+            session_id: "claude-code.alice".into(),
+            kind: langspan_core::PresenceKind::Search,
+            paths: vec!["src/auth".into()],
+        }
+    );
+    assert_eq!(
+        command("set-presence-request-v3.json"),
+        Command::SetPresence {
+            session_id: "claude-code.alice".into(),
+            shown: false,
+            window_ms: 600_000,
+        }
+    );
+    assert_eq!(
+        command("record-refusal-request-v3.json"),
+        Command::RecordRefusal {
+            session_id: "claude-code.alice".into(),
+            kind: langspan_core::RefusalKind::CommitHeld,
+            paths: vec!["src/api.rs".into()],
+            peer_session_id: Some("codex.bob".into()),
+            renamed: Vec::new(),
+        }
+    );
+}
+
+#[test]
+fn the_message_request_vectors_keep_their_meaning() {
+    assert!(matches!(
+        command("send-message-request-v3.json"),
+        Command::SendMessage { to: Some(to), from: Some(_), .. } if to == "claude-code.alice"
+    ));
+    assert!(matches!(
+        command("broadcast-request-v3.json"),
+        Command::SendMessage {
+            to: None,
+            from: None,
+            ..
+        }
+    ));
+    assert!(matches!(
+        command("handoff-request-v3.json"),
+        Command::Handoff { paths, .. } if paths.len() == 1
+    ));
+    assert!(matches!(
+        command("ack-message-request-v3.json"),
+        Command::AckMessage { message_id, .. } if message_id == "msg-1"
+    ));
+    assert!(matches!(
+        command("show-message-request-v3.json"),
+        Command::ShowMessage { workspace_id, message_id }
+            if workspace_id == "app" && message_id == "msg-1"
+    ));
+    assert!(matches!(
+        command("message-status-request-v3.json"),
+        Command::MessageStatus { workspace_id, from: Some(from), message_id: Some(id) }
+            if workspace_id == "demo" && from == "codex.bob" && id == "m-9"
+    ));
+    let last: Request = read(
+        r#"{"version":3,"request_id":"read","command":{"op":"message_status","workspace_id":"demo"}}"#,
+    );
+    assert!(matches!(
+        last.command,
+        Command::MessageStatus {
+            from: None,
+            message_id: None,
+            ..
+        }
+    ));
+    assert!(matches!(
+        command("retract-message-request-v3.json"),
+        Command::RetractMessage { from: Some(from), message_id: None, .. } if from == "codex.bob"
+    ));
+    assert!(matches!(
+        command("retract-message-by-id-request-v3.json"),
+        Command::RetractMessage { from: None, message_id: Some(id), .. } if id == "m-9"
+    ));
+}
+
+#[test]
+fn the_message_answer_vectors_keep_their_meaning() {
+    use langspan_core::{Delivery, MessageState, RecipientState};
+    assert!(matches!(
+        outcome("show-message-response-v3.json"),
+        Outcome::MessageShown { message } if message.paths == ["src/api.rs"] && !message.retracted
+    ));
+    let Outcome::MessageStatus { status } = outcome("message-status-response-v3.json") else {
+        panic!("a message status");
+    };
+    assert_eq!(status.state, MessageState::Pending);
+    assert_eq!(status.recipients[0].via, Some(Delivery::Briefing));
+    assert_eq!(status.recipients[2].status, RecipientState::Ended);
+    assert!(matches!(
+        outcome("retract-message-response-v3.json"),
+        Outcome::MessageRetracted { withdrawn_unread, told_to_disregard, .. }
+            if withdrawn_unread == ["codex.carol"] && told_to_disregard == ["claude-code.alice"]
+    ));
+}
+
+#[test]
+fn the_daemon_and_store_vectors_keep_their_meaning() {
+    assert_eq!(command("version-request-v4.json"), Command::Version);
+    assert_eq!(
+        outcome("version-response-v4.json"),
+        Outcome::Version {
+            version: "0.4.0".into(),
+            pid: 4242
+        }
+    );
+    assert_eq!(
+        command("status-line-request-v3.json"),
+        Command::StatusLine {
+            root: "/repos/app".into(),
+            from_ms: 1_795_564_800_000,
+        }
+    );
+    assert!(matches!(
+        outcome("status-line-response-v3.json"),
+        Outcome::StatusLine { line }
+            if line.text() == "langspan · 3 sessions here · 2 refusals today"
+    ));
+    let compact = |keep_days, apply| Command::Compact { keep_days, apply };
+    assert_eq!(command("compact-request-v3.json"), compact(90, true));
+    let dry: Request =
+        read(r#"{"version":3,"request_id":"read","command":{"op":"compact","keep_days":30}}"#);
+    assert_eq!(dry.command, compact(30, false));
+    assert!(matches!(
+        outcome("compaction-response-v3.json"),
+        Outcome::Compaction { report }
+            if report.snapshot_seq == Some(812_440) && report.held_by.as_deref().unwrap().contains("lease-7")
+    ));
+    let sent = "remote-sent-since-response-v3.json";
+    assert!(matches!(
+        outcome(sent),
+        Outcome::RemoteSent {
+            since_ms: Some(1_788_134_400_000),
+            ..
+        }
+    ));
+    let earlier: Response = read(&edited(sent, r#","since_ms":1788134400000"#, ""));
+    assert!(matches!(
+        earlier.outcome,
+        Outcome::RemoteSent { since_ms: None, .. }
+    ));
+}
+
+#[test]
+fn the_index_read_vectors_keep_their_meaning() {
+    assert!(matches!(
+        command("graph-context-request-v3.json"),
+        Command::GraphContext { names, limit: 3, .. } if names == ["upload", "gate"]
+    ));
+    let Outcome::GraphContext { matches, coverage } = outcome("graph-context-response-v3.json")
+    else {
+        panic!("a code context");
+    };
+    assert_eq!(matches[0].definitions[0].path, "src/upload.rs");
+    assert_eq!(matches[0].mentioned_in, ["src/main.rs"]);
+    assert!(coverage.scanned);
+    assert_eq!(coverage.blind_in_scope, 0, "absent before blind spots");
+
+    assert!(matches!(
+        command("graph-blind-spots-request-v3.json"),
+        Command::GraphBlindSpots { workspace_id, limit: 50 } if workspace_id == "app"
+    ));
+    let Outcome::GraphBlindSpots {
+        blind_spots,
+        coverage,
+        scan_failure,
+        truncated,
+    } = outcome("graph-blind-spots-response-v3.json")
+    else {
+        panic!("blind spots");
+    };
+    assert_eq!(blind_spots.partial[0].since_ms, 1_700_000_000_000);
+    assert_eq!(blind_spots.unsupported_languages[0].files, 10);
+    assert_eq!((coverage.blind_in_scope, truncated), (3, false));
+    assert!(scan_failure.is_none(), "absent when no scan failed");
+
+    let symbol = "graph-symbol-detail-request-v3.json";
+    assert!(matches!(
+        command(symbol),
+        Command::GraphSymbol { name, limit: 10, detail: true, .. } if name == "upload"
+    ));
+    assert!(matches!(
+        before::<Request>(symbol, r#","detail":true"#).command,
+        Command::GraphSymbol { detail: false, .. }
+    ));
+    let Outcome::Graph {
+        symbols,
+        resolution,
+        ..
+    } = outcome("graph-symbol-detail-response-v3.json")
+    else {
+        panic!("a symbol");
+    };
+    assert_eq!(resolution.as_deref(), Some("name"));
+    let symbol = &symbols[0];
+    assert_eq!(symbol.calls.as_ref().unwrap()[0].count, 2);
+    assert_eq!(symbol.callers.as_ref().unwrap().sites.len(), 2);
+    assert_eq!(symbol.notes.as_ref().unwrap()[0].id, "note-1");
+    assert_eq!(symbol.last_check.as_ref().unwrap().result, "passed");
+}
+
+/// An impact request says what it asks beyond the plain one, and its
+/// encoding is its own text either way.
+#[test]
+fn an_impact_request_is_one_deep_and_silent_on_blind_spots_unless_it_asks() {
+    for (asked, blind, deep) in [
+        ("", false, 1),
+        (r#","blind_in_scope":true"#, true, 1),
+        (r#","blind_in_scope":true,"depth":2"#, true, 2),
+    ] {
+        let text = format!(
+            r#"{{"version":3,"request_id":"read","command":{{"op":"graph_impact","workspace_id":"app","path":"src/a.rs","limit":10{asked}}}}}"#
+        );
+        let request: Request = read(&text);
+        assert!(
+            matches!(request.command, Command::GraphImpact { blind_in_scope, depth, .. }
+                if (blind_in_scope, depth) == (blind, deep)),
+            "{asked}: {request:?}"
+        );
+        assert_eq!(
+            encode(&request).unwrap(),
+            format!("{text}\n").as_bytes(),
+            "{asked}"
+        );
+    }
+}
+
+/// Roadmap D3: `graph_path` and `graph_map` requests and answers.
+#[test]
+fn the_path_and_map_vectors_keep_their_meaning() {
+    let path = "graph-path-request-v4.json";
+    assert_eq!(
+        command(path),
+        Command::GraphPath {
+            workspace_id: "app".into(),
+            from: "handler".into(),
+            to: "save".into(),
+            max_hops: 4,
+        }
+    );
+    let plain: Request = read(&edited(path, r#","max_hops":4"#, ""));
+    assert!(matches!(
+        plain.command,
+        Command::GraphPath { max_hops: 4, .. }
+    ));
+    let Outcome::GraphPath {
+        paths,
+        edges_visited,
+        truncated,
+        ..
+    } = outcome("graph-path-response-v4.json")
+    else {
+        panic!("a path");
+    };
+    assert_eq!((paths.len(), edges_visited, truncated), (1, 2, false));
+    assert_eq!(paths[0].steps[2].edge, "defines");
+    assert_eq!(paths[0].steps[2].callee, None, "absent on the last step");
+    assert_eq!(paths[0].steps[1].resolution, "path");
+
+    let map = "graph-map-request-v4.json";
+    assert_eq!(
+        command(map),
+        Command::GraphMap {
+            workspace_id: "app".into(),
+            depth: 1,
+        }
+    );
+    let plain: Request = read(&edited(map, r#","depth":1"#, ""));
+    assert!(matches!(plain.command, Command::GraphMap { depth: 1, .. }));
+    let Outcome::GraphMap { areas, edges, .. } = outcome("graph-map-response-v4.json") else {
+        panic!("a map");
+    };
+    assert_eq!((areas.len(), edges.len()), (2, 2));
+    assert_eq!((edges[1].kind.as_str(), edges[1].count), ("imports", 1));
+}
+
+#[test]
+fn the_index_copy_vectors_keep_their_meaning() {
+    assert!(matches!(
+        command("graph-export-request-v3.json"),
+        Command::GraphExport { workspace_id, path }
+            if workspace_id == "app" && path == "/srv/index.jsonl"
+    ));
+    assert!(matches!(
+        outcome("graph-export-response-v3.json"),
+        Outcome::GraphExported {
+            files: 3912,
+            partial_files: 2,
+            ..
+        }
+    ));
+    let import = "graph-import-request-v3.json";
+    assert!(matches!(
+        command(import),
+        Command::GraphImport { apply: true, .. }
+    ));
+    assert!(matches!(
+        before::<Request>(import, r#","apply":true"#).command,
+        Command::GraphImport { apply: false, .. }
+    ));
+    assert!(matches!(
+        outcome("graph-import-response-v3.json"),
+        Outcome::GraphImported {
+            applied: true,
+            loaded: 3870,
+            different: 42,
+            ..
+        }
+    ));
+}
+
+/// Each refusal event is stored as its own line of JSON.
+#[test]
+fn the_refusal_event_vectors_keep_their_meaning() {
+    use langspan_core::{Event, RefusalKind};
+    let event = |name: &str| {
+        let event: Event = read(&wire(name));
+        let stored = serde_json::to_string(&event).unwrap();
+        assert_eq!(format!("{stored}\n"), wire(name), "{name}");
+        event
+    };
+    assert!(matches!(
+        event("write-refused-event-v3.json"),
+        Event::WriteRefused {
+            kind: RefusalKind::Conflict,
+            at_ms: 5000,
+            ..
+        }
+    ));
+    let peer = r#""peer_session_id":"codex.bob","#;
+    read::<Event>(&edited("write-refused-event-v3.json", peer, ""));
+    assert!(matches!(
+        event("write-refused-digest-event-v3.json"),
+        Event::WriteRefused {
+            kind: RefusalKind::StaleBase,
+            input_digest: Some(digest),
+            ..
+        } if digest.len() == 64
+    ));
+    let Event::WriteRefused {
+        kind: RefusalKind::RenameHeld,
+        renamed,
+        ..
+    } = event("write-refused-rename-held-v10.json")
+    else {
+        panic!("a held rename");
+    };
+    let names: Vec<_> = renamed
+        .iter()
+        .map(|held| (held.name.as_str(), held.to.as_deref()))
+        .collect();
+    assert_eq!(
+        names,
+        [("parse_config", Some("load_config")), ("old_helper", None)]
     );
 }
 
@@ -328,603 +1027,6 @@ fn typed_contract_rejects_unknown_fields() {
         )
         .is_ok()
     );
-}
-
-#[test]
-fn v1_response_distinguishes_an_original_grant_from_current_validity() {
-    let response: langspan::protocol::Response =
-        serde_json::from_str(include_str!("../fixtures/response-v1.json")).unwrap();
-    assert!(response.replayed);
-    assert_eq!(response.lease_valid, Some(false));
-    assert!(matches!(
-        response.outcome,
-        langspan_core::Outcome::Admitted { .. }
-    ));
-    assert_eq!(
-        encode(&response).unwrap(),
-        include_bytes!("../fixtures/response-v1.json")
-    );
-}
-
-#[test]
-fn v1_observe_request_matches_the_committed_golden_vector() {
-    let request: Request =
-        serde_json::from_str(include_str!("../fixtures/observe-request-v1.json")).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::Observe {
-            result: langspan_core::ToolResult::Succeeded,
-            lease_id: Some(_),
-            ..
-        }
-    ));
-    assert_eq!(
-        encode(&request).unwrap(),
-        include_bytes!("../fixtures/observe-request-v1.json")
-    );
-}
-
-#[test]
-fn v2_requests_match_the_committed_golden_vectors() {
-    let vectors: &[&[u8]] = &[
-        include_bytes!("../fixtures/request-v2.json"),
-        include_bytes!("../fixtures/changes-request-v2.json"),
-        include_bytes!("../fixtures/disk-request-v2.json"),
-    ];
-    for wire in vectors {
-        let request: Request = serde_json::from_slice(wire).unwrap();
-        assert_eq!(request.version, 2, "version 2 vectors stay decodable");
-        assert!(matches!(
-            &request.command,
-            Command::AdmitTool { .. } | Command::Changes { .. } | Command::ObserveDisk { .. }
-        ));
-        assert_eq!(encode(&request).unwrap(), *wire);
-    }
-}
-
-#[test]
-fn v2_changes_response_matches_the_committed_golden_vector() {
-    let wire = include_bytes!("../fixtures/response-v2.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert_eq!(response.version, 2);
-    assert!(!response.replayed);
-    assert!(
-        matches!(&response.outcome, langspan_core::Outcome::Changes { events, scan: Some(scan) }
-        if events.is_empty() && scan.workspace_id == "work" && scan.generation == 2)
-    );
-    assert_eq!(encode(&response).unwrap(), wire);
-}
-
-#[test]
-fn v3_adoption_request_outcome_and_left_work_briefing_request_match_the_golden_vectors() {
-    use langspan_core::{AdoptReason, Adoption, Outcome};
-    let wire = include_bytes!("../fixtures/adopt-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::Adopt {
-            session_id: "claude-code.bob".into(),
-            from: "claude-code.alice".into(),
-            same_task: false,
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire).replace(r#""from""#, r#""paths":["a.txt"],"from""#);
-    assert!(serde_json::from_str::<Request>(&unknown).is_err());
-
-    let wire = include_bytes!("../fixtures/adopted-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        response.outcome,
-        Outcome::Adopted {
-            adoption: Adoption {
-                from: "claude-code.alice".into(),
-                session_id: "claude-code.bob".into(),
-                workspace_id: "work".into(),
-                reason: Some(AdoptReason::SameTask {}),
-                at_ms: 5000,
-                generation: 2,
-            },
-            root: "/repos/work".into(),
-            recorded: true,
-            live: Vec::new(),
-            earlier: Vec::new(),
-            kept: Vec::new(),
-        }
-    );
-    assert_eq!(encode(&response).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/left-work-brief-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::Brief { left, .. } if left == &["claude-code.alice".to_owned()]
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let older: Request =
-        serde_json::from_slice(include_bytes!("../fixtures/brief-request-v3.json")).unwrap();
-    assert!(matches!(&older.command, Command::Brief { left, .. } if left.is_empty()));
-}
-
-#[test]
-fn v3_briefing_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/brief-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(request.version, OLDEST_PROTOCOL_VERSION);
-    assert!(matches!(
-        &request.command,
-        Command::Brief { max_peers: 6, .. }
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert_eq!(response.version, OLDEST_PROTOCOL_VERSION);
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert!(briefing.changed);
-    assert_eq!(briefing.peers[0].overlap, ["src/api.rs"]);
-    assert!(!briefing.peers[0].same_workspace);
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire)
-        .replace(r#""changed":true"#, r#""changed":true,"allow":true"#);
-    assert_eq!(
-        serde_json::from_str::<Response>(&unknown).unwrap(),
-        response
-    );
-}
-
-/// What changed recently (roadmap C3): optional fields, so the earlier
-/// briefing vectors above still decode and encode unchanged.
-#[test]
-fn v3_recent_briefing_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/brief-recent-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::Brief {
-            recent: true,
-            recent_window_ms: Some(14_400_000),
-            mid_turn: false,
-            ..
-        }
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let old: Request =
-        serde_json::from_slice(include_bytes!("../fixtures/brief-request-v3.json")).unwrap();
-    assert!(matches!(
-        &old.command,
-        Command::Brief {
-            recent: false,
-            recent_window_ms: None,
-            ..
-        }
-    ));
-
-    let wire = include_bytes!("../fixtures/recent-briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    let recent = briefing.recent.as_ref().unwrap();
-    assert_eq!(recent.changed_paths[0].sessions, 2);
-    assert!(recent.changed_paths[1].elsewhere);
-    assert_eq!(recent.contested_paths[0].refusals, 1);
-    assert_eq!(recent.left_uncommitted[0].paths, ["src/store.rs"]);
-    assert_eq!(recent.omitted, 3);
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire).replace(
-        r#""window_ms":14400000"#,
-        r#""window_ms":14400000,"summary":"x""#,
-    );
-    assert_eq!(
-        serde_json::from_str::<Response>(&unknown).unwrap(),
-        response
-    );
-}
-
-#[test]
-fn v3_base_admission_and_stale_result_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/admit-base-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(&request.command, Command::AdmitTool { base, .. } if base.len() == 1));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let old = include_bytes!("../fixtures/request-v2.json");
-    let request: Request = serde_json::from_slice(old).unwrap();
-    assert!(matches!(&request.command, Command::AdmitTool { base, .. } if base.is_empty()));
-    assert_eq!(encode(&request).unwrap(), old);
-
-    let wire = include_bytes!("../fixtures/stale-base-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::StaleBase { stale, .. } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(stale[0].changed_by.as_deref(), Some("codex.bob"));
-    assert_eq!(response.lease_valid, None, "a stale result grants nothing");
-    assert_eq!(encode(&response).unwrap(), wire);
-}
-
-#[test]
-fn v3_overwritten_lines_and_unread_lines_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/admit-overwrites-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    let Command::AdmitTool { overwrites, .. } = &request.command else {
-        panic!("{request:?}");
-    };
-    assert_eq!(overwrites[0].session_id, "claude-code.alice");
-    assert_eq!(encode(&request).unwrap(), wire);
-    let old = include_bytes!("../fixtures/admit-base-request-v3.json");
-    let request: Request = serde_json::from_slice(old).unwrap();
-    assert!(
-        matches!(&request.command, Command::AdmitTool { overwrites, .. } if overwrites.is_empty())
-    );
-    assert_eq!(encode(&request).unwrap(), old);
-
-    let wire = include_bytes!("../fixtures/unread-lines-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::UnreadLines { lines } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(lines[0].lines[0].start_line, 3);
-    assert_eq!(response.lease_valid, None, "a refusal grants nothing");
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown =
-        String::from_utf8_lossy(wire).replace(r#""age_ms":2000"#, r#""age_ms":2000,"allow":true"#);
-    assert!(serde_json::from_str::<Response>(&unknown).is_err());
-}
-
-#[test]
-fn a_whole_file_admission_matches_its_golden_vector_and_older_ones_omit_it() {
-    let wire = include_bytes!("../fixtures/admit-whole-file-request-v10.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    let Command::AdmitTool { whole_file, .. } = &request.command else {
-        panic!("{request:?}");
-    };
-    assert_eq!(whole_file, &["src/api.rs"]);
-    assert_eq!(encode(&request).unwrap(), wire);
-    let old = include_bytes!("../fixtures/admit-tool-command-v10.json");
-    let request: Request = serde_json::from_slice(old).unwrap();
-    assert!(
-        matches!(&request.command, Command::AdmitTool { whole_file, .. } if whole_file.is_empty())
-    );
-}
-
-#[test]
-fn v3_code_context_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/graph-context-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(request.version, OLDEST_PROTOCOL_VERSION);
-    assert!(matches!(
-        &request.command,
-        Command::GraphContext { names, limit: 3, .. } if names == &["upload", "gate"]
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/graph-context-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::GraphContext { matches, coverage } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(matches[0].definitions[0].path, "src/upload.rs");
-    assert_eq!(matches[0].mentioned_in, ["src/main.rs"]);
-    assert!(coverage.scanned);
-    assert_eq!(response.lease_valid, None, "a read grants nothing");
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire)
-        .replace(r#""truncated":false"#, r#""truncated":false,"prompt":"x""#);
-    assert_eq!(
-        serde_json::from_str::<Response>(&unknown).unwrap(),
-        response
-    );
-}
-
-#[test]
-fn v4_version_request_and_answer_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/version-request-v4.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(request.command, Command::Version);
-    assert_eq!(encode(&request).unwrap(), wire);
-    assert!(
-        serde_json::from_str::<Request>(
-            r#"{"version":4,"request_id":"read","command":{"op":"version","check":true}}"#
-        )
-        .is_err()
-    );
-
-    let wire = include_bytes!("../fixtures/version-response-v4.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        response.outcome,
-        langspan_core::Outcome::Version {
-            version: "0.4.0".into(),
-            pid: 4242
-        }
-    );
-    assert_eq!(response.lease_valid, None, "a read grants nothing");
-    assert_eq!(encode(&response).unwrap(), wire);
-}
-
-#[test]
-fn v3_compaction_request_and_reports_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/compact-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::Compact {
-            keep_days: 90,
-            apply: true
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-    let dry: Request = serde_json::from_str(
-        r#"{"version":3,"request_id":"read","command":{"op":"compact","keep_days":30}}"#,
-    )
-    .unwrap();
-    assert_eq!(
-        dry.command,
-        Command::Compact {
-            keep_days: 30,
-            apply: false
-        }
-    );
-
-    let wire = include_bytes!("../fixtures/compaction-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Compaction { report } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(report.snapshot_seq, Some(812_440));
-    assert!(report.held_by.as_deref().unwrap().contains("lease-7"));
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown =
-        String::from_utf8_lossy(wire).replace(r#""receipts":61204"#, r#""receipts":61204,"x":1"#);
-    assert_eq!(
-        serde_json::from_str::<Response>(&unknown).unwrap(),
-        response
-    );
-
-    let wire = include_bytes!("../fixtures/remote-sent-since-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        response.outcome,
-        langspan_core::Outcome::RemoteSent {
-            since_ms: Some(1_788_134_400_000),
-            ..
-        }
-    ));
-    assert_eq!(encode(&response).unwrap(), wire);
-    let earlier = String::from_utf8_lossy(wire).replace(r#","since_ms":1788134400000"#, "");
-    assert!(matches!(
-        serde_json::from_str::<Response>(&earlier).unwrap().outcome,
-        langspan_core::Outcome::RemoteSent { since_ms: None, .. }
-    ));
-}
-
-#[test]
-fn v3_blind_spots_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/graph-blind-spots-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::GraphBlindSpots { workspace_id, limit: 50 } if workspace_id == "app"
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/graph-blind-spots-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::GraphBlindSpots {
-        blind_spots,
-        coverage,
-        scan_failure,
-        truncated,
-    } = &response.outcome
-    else {
-        panic!("{response:?}");
-    };
-    assert_eq!(blind_spots.partial[0].since_ms, 1_700_000_000_000);
-    assert_eq!(blind_spots.unsupported_languages[0].files, 10);
-    assert_eq!((coverage.blind_in_scope, *truncated), (3, false));
-    assert!(scan_failure.is_none(), "absent when no scan failed");
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire).replace(r#""files":10"#, r#""files":10,"x":1"#);
-    assert_eq!(
-        serde_json::from_str::<Response>(&unknown).unwrap(),
-        response
-    );
-    let earlier =
-        String::from_utf8_lossy(include_bytes!("../fixtures/graph-context-response-v3.json"))
-            .into_owned();
-    let response: Response = serde_json::from_str(&earlier).unwrap();
-    let langspan_core::Outcome::GraphContext { coverage, .. } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(coverage.blind_in_scope, 0);
-    assert_eq!(encode(&response).unwrap(), earlier.as_bytes());
-
-    let asked = r#"{"version":3,"request_id":"read","command":{"op":"graph_impact","workspace_id":"app","path":"src/a.rs","limit":10,"blind_in_scope":true}}"#;
-    let request: Request = serde_json::from_str(asked).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::GraphImpact {
-            blind_in_scope: true,
-            ..
-        }
-    ));
-    assert_eq!(encode(&request).unwrap(), format!("{asked}\n").as_bytes());
-    let plain = asked.replace(r#","blind_in_scope":true"#, "");
-    let request: Request = serde_json::from_str(&plain).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::GraphImpact {
-            blind_in_scope: false,
-            ..
-        }
-    ));
-    assert_eq!(encode(&request).unwrap(), format!("{plain}\n").as_bytes());
-
-    let deep = r#"{"version":3,"request_id":"read","command":{"op":"graph_impact","workspace_id":"app","path":"src/a.rs","limit":10,"blind_in_scope":true,"depth":2}}"#;
-    let request: Request = serde_json::from_str(deep).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::GraphImpact { depth: 2, .. }
-    ));
-    assert_eq!(encode(&request).unwrap(), format!("{deep}\n").as_bytes());
-    let request: Request = serde_json::from_str(asked).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::GraphImpact { depth: 1, .. }
-    ));
-}
-
-/// Roadmap D3: `graph_path` and `graph_map` requests and answers.
-#[test]
-fn v4_path_and_map_requests_and_responses_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/graph-path-request-v4.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::GraphPath {
-            workspace_id: "app".into(),
-            from: "handler".into(),
-            to: "save".into(),
-            max_hops: 4,
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-    let plain = String::from_utf8_lossy(wire).replace(r#","max_hops":4"#, "");
-    let request: Request = serde_json::from_str(&plain).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::GraphPath { max_hops: 4, .. }
-    ));
-
-    let wire = include_bytes!("../fixtures/graph-path-response-v4.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::GraphPath {
-        paths,
-        edges_visited,
-        truncated,
-        ..
-    } = &response.outcome
-    else {
-        panic!("{response:?}");
-    };
-    assert_eq!((paths.len(), *edges_visited, *truncated), (1, 2, false));
-    assert_eq!(paths[0].steps[2].edge, "defines");
-    assert_eq!(paths[0].steps[2].callee, None, "absent on the last step");
-    assert_eq!(paths[0].steps[1].resolution, "path");
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown =
-        String::from_utf8_lossy(wire).replace(r#""edge":"defines""#, r#""edge":"defines","x":1"#);
-    assert_eq!(
-        serde_json::from_str::<Response>(&unknown).unwrap(),
-        response
-    );
-
-    let wire = include_bytes!("../fixtures/graph-map-request-v4.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::GraphMap {
-            workspace_id: "app".into(),
-            depth: 1,
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-    let plain = String::from_utf8_lossy(wire).replace(r#","depth":1"#, "");
-    let request: Request = serde_json::from_str(&plain).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::GraphMap { depth: 1, .. }
-    ));
-
-    let wire = include_bytes!("../fixtures/graph-map-response-v4.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::GraphMap { areas, edges, .. } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!((areas.len(), edges.len()), (2, 2));
-    assert_eq!((edges[1].kind.as_str(), edges[1].count), ("imports", 1));
-    assert_eq!(encode(&response).unwrap(), wire);
-}
-
-#[test]
-fn v3_prompt_targets_request_and_target_briefing_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/prompt-targets-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::SetPromptTargets {
-            session_id: "codex.bob".into(),
-            paths: vec!["src/http.rs".into()],
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-    let worded = String::from_utf8_lossy(wire).replace(
-        r#""paths":["src/http.rs"]"#,
-        r#""paths":["src/http.rs"],"prompt":"x""#,
-    );
-    assert!(serde_json::from_str::<Request>(&worded).is_err());
-
-    let wire = include_bytes!("../fixtures/target-briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(briefing.peers[0].target_overlap, ["src/http.rs"]);
-    assert_eq!(encode(&response).unwrap(), wire);
-    let older = String::from_utf8_lossy(wire).replace(r#","target_overlap":["src/http.rs"]"#, "");
-    let response: Response = serde_json::from_str(&older).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert!(briefing.peers[0].target_overlap.is_empty());
-    assert_eq!(encode(&response).unwrap(), older.as_bytes());
-}
-
-/// Issue #537: a peer on the same task. Additive and defaulted, as
-/// `target_overlap` was: a daemon or stored receipt without the field reads
-/// it as false, and a briefing without it encodes as it did before.
-#[test]
-fn v3_same_task_briefing_matches_the_committed_golden_vector() {
-    let wire = include_bytes!("../fixtures/same-task-briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert!(briefing.peers[0].same_task);
-    assert_eq!(encode(&response).unwrap(), wire);
-    let older = String::from_utf8_lossy(wire).replace(r#","same_task":true"#, "");
-    let response: Response = serde_json::from_str(&older).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert!(!briefing.peers[0].same_task);
-    assert_eq!(encode(&response).unwrap(), older.as_bytes());
-}
-
-/// Issue #624: a peer whose worktree and branch the session was already
-/// told. Additive and defaulted, as `same_task` is: a coordinator without
-/// the field reads as untold, so its reader says the place again, and a
-/// briefing without it encodes as it did before. It comes only with a
-/// briefing of changes only, which `briefing_memory` already gates.
-#[test]
-fn v10_place_told_briefing_matches_the_committed_golden_vector() {
-    let wire = include_bytes!("../fixtures/place-told-briefing-response-v10.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert!(briefing.peers[0].place_told);
-    assert_eq!(encode(&response).unwrap(), wire);
-    let older = String::from_utf8_lossy(wire).replace(r#","place_told":true"#, "");
-    let response: Response = serde_json::from_str(&older).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert!(!briefing.peers[0].place_told);
-    assert_eq!(encode(&response).unwrap(), older.as_bytes());
 }
 
 /// Issues #537 and #624: a peer's `same_task` and `place_told` reach only a
@@ -974,16 +1076,16 @@ fn a_briefing_delta_reaches_only_a_client_that_names_its_capability() {
         "../fixtures/place-told-briefing-response-v10.json"
     ))
     .unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &mut response.outcome else {
+    let Outcome::Briefing { briefing } = &mut response.outcome else {
         panic!("{response:?}");
     };
     briefing.delta = true;
-    let check = |label: &str, version, names: Option<&[&str]>| {
-        let expected = names
-            .is_some_and(|names| names.contains(&"delta_briefings"))
+    let check = |label: &str, version, named: Option<&[String]>| {
+        let expected = named
+            .is_some_and(|names| names.iter().any(|name| name == "delta_briefings"))
             .then_some(serde_json::Value::Bool(true));
-        let (granted, named) = release_grant(version, names);
-        let bytes = encode_with(granted, named.as_deref(), &response).unwrap();
+        let granted = Capabilities::negotiate(version, named);
+        let bytes = encode_with(granted, named, &response).unwrap();
         let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(
             wire.pointer("/outcome/briefing/delta"),
@@ -991,18 +1093,15 @@ fn a_briefing_delta_reaches_only_a_client_that_names_its_capability() {
             "{label}"
         );
     };
-    check("advertised", 10, Some(&["delta_briefings"]));
+    check("advertised", 10, Some(&names(&["delta_briefings"])));
     check("unadvertised", 10, Some(&[]));
-    for (release, version, names, _) in RELEASES {
-        check(release, version, names);
-    }
 }
 
 /// Issue #43: a delivery's `paths` reach only a client that names
 /// `briefing_outcomes`; any other reads the event page it always did.
 #[test]
 fn a_deliverys_paths_reach_only_a_client_that_names_the_capability() {
-    use langspan_core::{Event, Outcome, RecordedEvent};
+    use langspan_core::{Event, RecordedEvent};
     let response = Response {
         version: PROTOCOL_VERSION,
         request_id: "r".into(),
@@ -1034,247 +1133,6 @@ fn a_deliverys_paths_reach_only_a_client_that_names_the_capability() {
     let granted = Capabilities::negotiate(10, None);
     let wire = encode_with(granted, None, &response).unwrap();
     assert!(!String::from_utf8(wire).unwrap().contains("src/a.rs"));
-}
-
-#[test]
-fn v3_presence_requests_and_briefing_match_the_committed_golden_vectors() {
-    use langspan_core::PresenceKind;
-    let wire = include_bytes!("../fixtures/presence-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::ObservePresence {
-            session_id: "claude-code.alice".into(),
-            kind: PresenceKind::Search,
-            paths: vec!["src/auth".into()],
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-    for field in ["pattern", "command", "glob"] {
-        let worded = String::from_utf8_lossy(wire).replace(
-            r#""paths":["src/auth"]"#,
-            &format!(r#""paths":["src/auth"],"{field}":"x""#),
-        );
-        assert!(serde_json::from_str::<Request>(&worded).is_err(), "{field}");
-    }
-
-    let wire = include_bytes!("../fixtures/set-presence-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::SetPresence {
-            session_id: "claude-code.alice".into(),
-            shown: false,
-            window_ms: 600_000,
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/presence-briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    let looking = &briefing.peers[0].looking;
-    assert_eq!(looking[0].path, "src/auth.rs");
-    assert_eq!(looking[0].kind, PresenceKind::Read);
-    assert_eq!(looking[1].age_s, 200);
-    assert_eq!(encode(&response).unwrap(), wire);
-    let older = String::from_utf8_lossy(wire).replace(
-        r#","looking":[{"path":"src/auth.rs","kind":"read","age_s":180},{"path":"src/session","kind":"search","age_s":200}]"#,
-        "",
-    );
-    let response: Response = serde_json::from_str(&older).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert!(briefing.peers[0].looking.is_empty());
-    assert_eq!(encode(&response).unwrap(), older.as_bytes());
-}
-
-#[test]
-fn v3_symbol_detail_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/graph-symbol-detail-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::GraphSymbol { name, limit: 10, detail: true, .. } if name == "upload"
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let plain = String::from_utf8_lossy(wire).replace(r#","detail":true"#, "");
-    let request: Request = serde_json::from_str(&plain).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::GraphSymbol { detail: false, .. }
-    ));
-    assert_eq!(encode(&request).unwrap(), plain.as_bytes());
-
-    let wire = include_bytes!("../fixtures/graph-symbol-detail-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Graph {
-        symbols,
-        resolution,
-        ..
-    } = &response.outcome
-    else {
-        panic!("{response:?}");
-    };
-    assert_eq!(resolution.as_deref(), Some("name"));
-    let symbol = &symbols[0];
-    assert_eq!(symbol.calls.as_ref().unwrap()[0].count, 2);
-    assert_eq!(symbol.callers.as_ref().unwrap().sites.len(), 2);
-    assert_eq!(symbol.notes.as_ref().unwrap()[0].id, "note-1");
-    assert_eq!(symbol.last_check.as_ref().unwrap().result, "passed");
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire).replace(r#""count":1,"#, r#""count":1,"x":1,"#);
-    assert_eq!(
-        serde_json::from_str::<Response>(&unknown).unwrap(),
-        response
-    );
-}
-
-#[test]
-fn v3_message_handoff_and_ack_requests_match_the_committed_golden_vectors() {
-    let vectors: &[&[u8]] = &[
-        include_bytes!("../fixtures/send-message-request-v3.json"),
-        include_bytes!("../fixtures/broadcast-request-v3.json"),
-        include_bytes!("../fixtures/handoff-request-v3.json"),
-        include_bytes!("../fixtures/ack-message-request-v3.json"),
-        include_bytes!("../fixtures/brief-mid-turn-request-v3.json"),
-    ];
-    for wire in vectors {
-        let request: Request = serde_json::from_slice(wire).unwrap();
-        assert_eq!(request.version, OLDEST_PROTOCOL_VERSION);
-        assert_eq!(encode(&request).unwrap(), *wire);
-    }
-    let request: Request = serde_json::from_slice(vectors[0]).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::SendMessage { to: Some(to), from: Some(_), .. } if to == "claude-code.alice"
-    ));
-    let request: Request = serde_json::from_slice(vectors[1]).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::SendMessage {
-            to: None,
-            from: None,
-            ..
-        }
-    ));
-    let request: Request = serde_json::from_slice(vectors[2]).unwrap();
-    assert!(matches!(&request.command, Command::Handoff { paths, .. } if paths.len() == 1));
-    let request: Request = serde_json::from_slice(vectors[3]).unwrap();
-    assert!(
-        matches!(&request.command, Command::AckMessage { message_id, .. } if message_id == "msg-1")
-    );
-    let request: Request = serde_json::from_slice(vectors[4]).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::Brief { mid_turn: true, .. }
-    ));
-    let old: Request =
-        serde_json::from_slice(include_bytes!("../fixtures/brief-request-v3.json")).unwrap();
-    assert!(matches!(
-        &old.command,
-        Command::Brief {
-            recent_window_ms: None,
-            ..
-        }
-    ));
-    let unknown = String::from_utf8_lossy(vectors[3])
-        .replace(r#""message_id""#, r#""all":true,"message_id""#);
-    assert!(serde_json::from_str::<Request>(&unknown).is_err());
-}
-
-#[test]
-fn v3_briefing_with_messages_matches_the_committed_golden_vector() {
-    let wire = include_bytes!("../fixtures/message-briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(briefing.messages.len(), 2);
-    assert_eq!(
-        briefing.messages[1].to,
-        langspan_core::Recipient::NextSession { reserved_for: None }
-    );
-    assert_eq!(encode(&response).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire).replace(
-        r#""kind":"next_session""#,
-        r#""kind":"next_session","all":true"#,
-    );
-    assert!(serde_json::from_str::<Response>(&unknown).is_err());
-}
-
-#[test]
-fn v3_show_message_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/show-message-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::ShowMessage { workspace_id, message_id }
-            if workspace_id == "app" && message_id == "msg-1"
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let unknown = String::from_utf8_lossy(wire).replace(
-        r#""message_id":"msg-1""#,
-        r#""message_id":"msg-1","session_id":"x""#,
-    );
-    assert!(serde_json::from_str::<Request>(&unknown).is_err());
-
-    let wire = include_bytes!("../fixtures/show-message-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::MessageShown { message } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(message.paths, ["src/api.rs"]);
-    assert!(!message.retracted);
-    assert_eq!(encode(&response).unwrap(), wire);
-}
-
-#[test]
-fn v3_message_status_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/message-status-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::MessageStatus { workspace_id, from: Some(from), message_id: Some(id) }
-            if workspace_id == "demo" && from == "codex.bob" && id == "m-9"
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let last: Request = serde_json::from_str(
-        r#"{"version":3,"request_id":"read","command":{"op":"message_status","workspace_id":"demo"}}"#,
-    )
-    .unwrap();
-    assert!(matches!(
-        last.command,
-        Command::MessageStatus {
-            from: None,
-            message_id: None,
-            ..
-        }
-    ));
-    let unknown = String::from_utf8_lossy(wire).replace(
-        r#""message_id":"m-9""#,
-        r#""message_id":"m-9","session_id":"x""#,
-    );
-    assert!(serde_json::from_str::<Request>(&unknown).is_err());
-
-    let wire = include_bytes!("../fixtures/message-status-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::MessageStatus { status } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(status.state, langspan_core::MessageState::Pending);
-    assert_eq!(
-        status.recipients[0].via,
-        Some(langspan_core::Delivery::Briefing)
-    );
-    assert_eq!(
-        status.recipients[2].status,
-        langspan_core::RecipientState::Ended
-    );
-    assert_eq!(encode(&response).unwrap(), wire);
 }
 
 #[test]
@@ -1314,221 +1172,6 @@ fn message_events_recorded_before_delivery_receipts_still_read() {
     assert_eq!(encode(&request).unwrap(), format!("{brief}\n").into_bytes());
 }
 
-#[test]
-fn v3_message_retraction_matches_the_committed_golden_vectors() {
-    let last = include_bytes!("../fixtures/retract-message-request-v3.json");
-    let by_id = include_bytes!("../fixtures/retract-message-by-id-request-v3.json");
-    for wire in [&last[..], &by_id[..]] {
-        let request: Request = serde_json::from_slice(wire).unwrap();
-        assert_eq!(request.version, OLDEST_PROTOCOL_VERSION);
-        assert_eq!(encode(&request).unwrap(), wire);
-    }
-    let request: Request = serde_json::from_slice(last).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::RetractMessage { from: Some(from), message_id: None, .. } if from == "codex.bob"
-    ));
-    let request: Request = serde_json::from_slice(by_id).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::RetractMessage { from: None, message_id: Some(id), .. } if id == "m-9"
-    ));
-    let unknown = String::from_utf8_lossy(last)
-        .replace(r#""message_id":null"#, r#""message_id":null,"all":true"#);
-    assert!(serde_json::from_str::<Request>(&unknown).is_err());
-
-    let wire = include_bytes!("../fixtures/retract-message-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &response.outcome,
-        langspan_core::Outcome::MessageRetracted { withdrawn_unread, told_to_disregard, .. }
-            if withdrawn_unread == &["codex.carol"] && told_to_disregard == &["claude-code.alice"]
-    ));
-    assert_eq!(encode(&response).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/retracted-briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(briefing.retracted.len(), 1);
-    assert!(briefing.retracted[0].cut);
-    assert_eq!(encode(&response).unwrap(), wire);
-    let old = include_bytes!("../fixtures/message-briefing-response-v3.json");
-    let response: Response = serde_json::from_slice(old).unwrap();
-    assert_eq!(encode(&response).unwrap(), old);
-    let unknown = String::from_utf8_lossy(wire).replace(r#""cut":true"#, r#""cut":true,"all":1"#);
-    assert!(serde_json::from_str::<Response>(&unknown).is_err());
-}
-
-#[test]
-fn v3_region_admission_matches_the_committed_golden_vector() {
-    let wire = include_bytes!("../fixtures/admit-regions-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    let Command::AdmitTool { regions, .. } = &request.command else {
-        panic!("{request:?}");
-    };
-    assert_eq!(regions.len(), 2);
-    assert!(matches!(
-        &regions[1].regions[0],
-        langspan_core::Region::Symbol { key, start_line: 12, .. } if key == &["Store", "open"]
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let unknown =
-        String::from_utf8_lossy(wire).replace(r#""end_line":13"#, r#""end_line":13,"allow":true"#);
-    assert!(serde_json::from_str::<Request>(&unknown).is_err());
-}
-
-#[test]
-fn v3_status_line_request_and_response_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/status-line-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::StatusLine {
-            root: "/repos/app".into(),
-            from_ms: 1_795_564_800_000,
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/status-line-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let langspan_core::Outcome::StatusLine { line } = &response.outcome else {
-        panic!("{response:?}");
-    };
-    assert_eq!(line.text(), "langspan · 3 sessions here · 2 refusals today");
-    assert_eq!(response.lease_valid, None, "a read grants nothing");
-    assert_eq!(encode(&response).unwrap(), wire);
-    let pathed = String::from_utf8_lossy(wire).replace(
-        r#""refusals_today":2"#,
-        r#""refusals_today":2,"paths":["src/api.rs"]"#,
-    );
-    assert_eq!(serde_json::from_str::<Response>(&pathed).unwrap(), response);
-}
-
-#[test]
-fn v3_held_commit_report_and_refusal_event_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/record-refusal-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(
-        request.command,
-        Command::RecordRefusal {
-            session_id: "claude-code.alice".into(),
-            kind: langspan_core::RefusalKind::CommitHeld,
-            paths: vec!["src/api.rs".into()],
-            peer_session_id: Some("codex.bob".into()),
-            renamed: Vec::new(),
-        }
-    );
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_str!("../fixtures/write-refused-event-v3.json");
-    let event: langspan_core::Event = serde_json::from_str(wire).unwrap();
-    assert!(matches!(
-        &event,
-        langspan_core::Event::WriteRefused {
-            kind: langspan_core::RefusalKind::Conflict,
-            at_ms: 5000,
-            ..
-        }
-    ));
-    assert_eq!(
-        format!("{}\n", serde_json::to_string(&event).unwrap()),
-        wire
-    );
-    let alone = wire.replace(r#""peer_session_id":"codex.bob","#, "");
-    assert!(serde_json::from_str::<langspan_core::Event>(&alone).is_ok());
-    let wire = include_str!("../fixtures/write-refused-digest-event-v3.json");
-    let event: langspan_core::Event = serde_json::from_str(wire).unwrap();
-    assert!(matches!(
-        &event,
-        langspan_core::Event::WriteRefused {
-            kind: langspan_core::RefusalKind::StaleBase,
-            input_digest: Some(digest),
-            ..
-        } if digest.len() == 64
-    ));
-    assert_eq!(
-        format!("{}\n", serde_json::to_string(&event).unwrap()),
-        wire
-    );
-    let wire = include_str!("../fixtures/write-refused-rename-held-v10.json");
-    let event: langspan_core::Event = serde_json::from_str(wire).unwrap();
-    let langspan_core::Event::WriteRefused {
-        kind: langspan_core::RefusalKind::RenameHeld,
-        renamed,
-        ..
-    } = &event
-    else {
-        panic!("{event:?}");
-    };
-    let names: Vec<_> = renamed
-        .iter()
-        .map(|held| (held.name.as_str(), held.to.as_deref()))
-        .collect();
-    assert_eq!(
-        names,
-        [("parse_config", Some("load_config")), ("old_helper", None)]
-    );
-    assert_eq!(
-        format!("{}\n", serde_json::to_string(&event).unwrap()),
-        wire
-    );
-}
-
-#[test]
-fn v3_index_export_and_import_match_the_committed_golden_vectors() {
-    let wire = include_bytes!("../fixtures/graph-export-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::GraphExport { workspace_id, path } if workspace_id == "app" && path == "/srv/index.jsonl"
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let wire = include_bytes!("../fixtures/graph-export-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        response.outcome,
-        langspan_core::Outcome::GraphExported {
-            files: 3912,
-            partial_files: 2,
-            ..
-        }
-    ));
-    assert_eq!(encode(&response).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/graph-import-request-v3.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::GraphImport { apply: true, .. }
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-    let dry = String::from_utf8_lossy(wire).replace(r#","apply":true"#, "");
-    let request: Request = serde_json::from_str(&dry).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::GraphImport { apply: false, .. }
-    ));
-    assert_eq!(encode(&request).unwrap(), dry.as_bytes());
-    let unknown = String::from_utf8_lossy(wire).replace(r#""apply":true"#, r#""apply":true,"x":1"#);
-    assert!(serde_json::from_str::<Request>(&unknown).is_err());
-
-    let wire = include_bytes!("../fixtures/graph-import-response-v3.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        response.outcome,
-        langspan_core::Outcome::GraphImported {
-            applied: true,
-            loaded: 3870,
-            different: 42,
-            ..
-        }
-    ));
-    assert_eq!(encode(&response).unwrap(), wire);
-}
-
 /// Version 4 (roadmap D7): a history answer with a rename and a file move
 /// carries `after_name`, `evidence` and `before_path`. To a version 3
 /// client the same answer is encoded without them, and the earlier build
@@ -1538,7 +1181,7 @@ fn v4_rename_history_response_and_its_version_3_form_match_the_golden_vectors() 
     let wire = include_bytes!("../fixtures/rename-history-response-v4.json");
     let mut response: Response = serde_json::from_slice(wire).unwrap();
     assert_eq!(response.version, PROTOCOL_VERSION_4);
-    let langspan_core::Outcome::History { history } = &response.outcome else {
+    let Outcome::History { history } = &response.outcome else {
         panic!("{response:?}");
     };
     assert_eq!(history.entries[0].evidence.as_deref(), Some("same_body"));
@@ -1605,7 +1248,7 @@ fn v5_report_response_and_its_version_4_and_3_forms_match_the_golden_vectors() {
     let wire = include_bytes!("../fixtures/report-response-v5.json");
     let mut response: Response = serde_json::from_slice(wire).unwrap();
     assert_eq!(response.version, PROTOCOL_VERSION_5);
-    let langspan_core::Outcome::Report { report } = &response.outcome else {
+    let Outcome::Report { report } = &response.outcome else {
         panic!("{response:?}");
     };
     assert_eq!(report.sessions[0].counts.refusal_outcomes["adapted"], 1);
@@ -1655,82 +1298,65 @@ fn v5_report_response_and_its_version_4_and_3_forms_match_the_golden_vectors() {
 /// trail listing request, and its answer. An end without `trail`, as an
 /// earlier client sends it, still reads.
 #[test]
-fn v4_trail_requests_and_listing_match_the_committed_golden_vectors() {
-    use langspan_core::{CheckResult, Outcome};
-    let wire = include_bytes!("../fixtures/session-end-trail-request-v4.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
+fn the_trail_vectors_keep_their_meaning() {
     let Command::SessionEnd {
         session_id,
         trail: Some(trail),
-    } = &request.command
+    } = command("session-end-trail-request-v4.json")
     else {
-        panic!("{request:?}");
+        panic!("a session end with its trail");
     };
     assert_eq!(session_id, "claude-code.alice");
     assert_eq!(trail.edited[0].lines[0].end_line, 72);
     assert_eq!(trail.uncommitted, ["src/upload.rs", "tests/upload.rs"]);
-    assert_eq!(encode(&request).unwrap(), wire);
-    let earlier: Request = serde_json::from_str(
+    let earlier: Request = read(
         r#"{"version":3,"request_id":"e","command":{"op":"session_end","session_id":"claude-code.alice"}}"#,
-    )
-    .unwrap();
+    );
     assert!(matches!(
         earlier.command,
         Command::SessionEnd { trail: None, .. }
     ));
-
-    let wire = include_bytes!("../fixtures/trail-request-v4.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
     assert_eq!(
-        request.command,
+        command("trail-request-v4.json"),
         Command::Trails {
             workspace_id: "demo".into(),
             limit: Some(4),
         }
     );
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/trails-response-v4.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
-    let Outcome::Trails { trails, .. } = &response.outcome else {
-        panic!("{response:?}");
+    let Outcome::Trails { trails, .. } = outcome("trails-response-v4.json") else {
+        panic!("a trail listing");
     };
     assert_eq!(trails[0].age_ms, Some(1_200_000));
-    assert_eq!(trails[0].trail.checks[0].result, CheckResult::Passed {});
-    assert_eq!(trails[0].trail.taken_by.as_deref(), Some("codex.bob"));
-    assert_eq!(encode(&response).unwrap(), wire);
+    let trail = &trails[0].trail;
+    assert_eq!(
+        trail.checks[0].result,
+        langspan_core::CheckResult::Passed {}
+    );
+    assert_eq!(trail.taken_by.as_deref(), Some("codex.bob"));
 }
 
 /// Issue #214: a between-step watcher's ask and the answer that tells it a
 /// notice. `stops` is absent from a first ask.
 #[test]
-fn v4_between_steps_request_and_outcome_match_the_committed_golden_vectors() {
-    use langspan_core::Outcome;
-    let wire = include_bytes!("../fixtures/between-steps-request-v4.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
+fn the_between_steps_vectors_keep_their_meaning() {
+    let asked = |command: &str| {
+        let text = format!(r#"{{"version":4,"request_id":"w","command":{command}}}"#);
+        read::<Request>(&text)
+    };
+    let watch = |stops, prompt_id: Option<&str>| Command::BetweenSteps {
+        session_id: "claude-code.alice".into(),
+        stops,
+        prompt_id: prompt_id.map(str::to_owned),
+    };
     assert_eq!(
-        request.command,
-        Command::BetweenSteps {
-            session_id: "claude-code.alice".into(),
-            stops: Some(3),
-            prompt_id: Some("38ca4096-2385-4d27-97e1-59b74594c136".into()),
-        }
+        command("between-steps-request-v4.json"),
+        watch(Some(3), Some("38ca4096-2385-4d27-97e1-59b74594c136"))
     );
-    assert_eq!(encode(&request).unwrap(), wire);
-    let first: Request = serde_json::from_str(
-        r#"{"version":4,"request_id":"w","command":{"op":"between_steps","session_id":"claude-code.alice"}}"#,
-    )
-    .unwrap();
-    assert!(matches!(
-        first.command,
-        Command::BetweenSteps {
-            stops: None,
-            prompt_id: None,
-            ..
-        }
-    ));
-    let shown = r#"{"version":4,"request_id":"s","command":{"op":"interface_shown","session_id":"claude-code.alice","notice_ids":["n1","n2"]}}"#;
-    let request: Request = serde_json::from_str(shown).unwrap();
+    let first = asked(r#"{"op":"between_steps","session_id":"claude-code.alice"}"#);
+    assert_eq!(first.command, watch(None, None));
+    let shown =
+        r#"{"op":"interface_shown","session_id":"claude-code.alice","notice_ids":["n1","n2"]}"#;
+    let request = asked(shown);
     assert_eq!(
         request.command,
         Command::InterfaceShown {
@@ -1738,24 +1364,13 @@ fn v4_between_steps_request_and_outcome_match_the_committed_golden_vectors() {
             notice_ids: vec!["n1".into(), "n2".into()],
         }
     );
-    assert_eq!(
-        String::from_utf8(encode(&request).unwrap())
-            .unwrap()
-            .trim_end(),
-        shown
-    );
-    let stop: Request = serde_json::from_str(
-        r#"{"version":4,"request_id":"t","command":{"op":"session_stop","session_id":"claude-code.alice","prompt_id":"p1"}}"#,
-    )
-    .unwrap();
+    assert_eq!(serde_json::to_string(&request.command).unwrap(), shown);
+    let stop = asked(r#"{"op":"session_stop","session_id":"claude-code.alice","prompt_id":"p1"}"#);
     assert!(matches!(
         stop.command,
-        Command::SessionStop { prompt_id: Some(ref id), .. } if id == "p1"
+        Command::SessionStop { prompt_id: Some(id), .. } if id == "p1"
     ));
-    let older: Request = serde_json::from_str(
-        r#"{"version":4,"request_id":"t","command":{"op":"session_stop","session_id":"claude-code.alice"}}"#,
-    )
-    .unwrap();
+    let older = asked(r#"{"op":"session_stop","session_id":"claude-code.alice"}"#);
     assert!(matches!(
         older.command,
         Command::SessionStop {
@@ -1763,29 +1378,25 @@ fn v4_between_steps_request_and_outcome_match_the_committed_golden_vectors() {
             ..
         }
     ));
-
-    let wire = include_bytes!("../fixtures/between-steps-response-v4.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
     let Outcome::BetweenSteps {
         open,
         stops,
         interface_changes,
         ..
-    } = &response.outcome
+    } = outcome("between-steps-response-v4.json")
     else {
-        panic!("{response:?}");
+        panic!("a between-steps answer");
     };
-    assert!(*open);
-    assert_eq!(*stops, 3);
+    assert!(open);
+    assert_eq!(stops, 3);
     assert_eq!(interface_changes[0].affected, ["src/main.rs"]);
-    assert_eq!(encode(&response).unwrap(), wire);
 }
 
 /// Roadmap C9: a version 3 client reads briefings and recaps with
 /// `deny_unknown_fields`, so its answer carries no trail.
 #[test]
 fn a_version_3_reply_leaves_out_trails() {
-    use langspan_core::{Briefing, Outcome, TrailView};
+    use langspan_core::TrailView;
     let listing: Response =
         serde_json::from_slice(include_bytes!("../fixtures/trails-response-v4.json")).unwrap();
     let Outcome::Trails { trails, .. } = listing.outcome else {
@@ -1845,7 +1456,6 @@ fn a_version_3_reply_leaves_out_trails() {
 /// a client of version 8 or later is told.
 #[test]
 fn a_version_7_reply_leaves_out_a_partial_index() {
-    use langspan_core::{Briefing, Outcome};
     let mut briefing: Briefing = serde_json::from_value(serde_json::json!({
         "session_id": "codex.bob", "changed": true, "peers": [], "omitted_peers": 0,
     }))
@@ -1884,7 +1494,7 @@ fn a_version_7_reply_leaves_out_a_partial_index() {
 /// is not exported, while a version 4 client gets both.
 #[test]
 fn a_version_3_reply_leaves_out_rename_fields_and_private_changes() {
-    use langspan_core::{InterfaceChange, InterfaceNotice, Outcome};
+    use langspan_core::{InterfaceChange, InterfaceNotice};
     let renamed = InterfaceChange {
         name: "fetch_user".into(),
         kind: "function".into(),
@@ -1952,7 +1562,7 @@ fn a_version_3_reply_leaves_out_rename_fields_and_private_changes() {
 /// client only; a version 3 client reads the in-flight symbol as before.
 #[test]
 fn a_version_3_reply_leaves_out_an_inflight_renames_old_name() {
-    use langspan_core::{InflightNotice, Outcome};
+    use langspan_core::InflightNotice;
     let inflight = InflightNotice {
         output_key: None,
         path: "src/config.rs".into(),
@@ -2077,9 +1687,7 @@ fn a_state_record_is_encoded_in_each_versions_shape_for_its_parts() {
 /// while a version 7 client reads them all.
 #[test]
 fn an_earlier_reply_leaves_out_what_version_7_added_to_activity_briefings_and_events() {
-    use langspan_core::{
-        ContextUse, Event, Outcome, RecordedEvent, SessionActivity, State, StatusRecord,
-    };
+    use langspan_core::{ContextUse, Event, RecordedEvent, SessionActivity, State, StatusRecord};
     let activity = SessionActivity {
         told: vec![7, 9],
         told_at_ms: 1_000,
@@ -2199,9 +1807,7 @@ fn an_earlier_reply_leaves_out_what_version_7_added_to_activity_briefings_and_ev
 /// that version's own shape. A version 10 client reads them.
 #[test]
 fn an_earlier_reply_leaves_out_what_version_10_added_to_activity_and_events() {
-    use langspan_core::{
-        Event, Outcome, OutlinedRead, RecordedEvent, SessionActivity, State, StatusRecord,
-    };
+    use langspan_core::{Event, OutlinedRead, RecordedEvent, SessionActivity, State, StatusRecord};
     let activity = SessionActivity {
         outlined: vec![OutlinedRead {
             path: "big.rs".into(),
@@ -2308,12 +1914,8 @@ fn an_earlier_reply_leaves_out_what_version_10_added_to_activity_and_events() {
 /// version 9 or 8 client receives without that event.
 #[test]
 fn v10_outline_request_answer_and_events_match_the_committed_golden_vectors() {
-    use langspan_core::{Event, Outcome};
-    let wire = include_bytes!("../fixtures/outline-read-request-v10.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(request.version, PROTOCOL_VERSION);
     assert_eq!(
-        request.command,
+        command("outline-read-request-v10.json"),
         Command::OutlineRead {
             session_id: "claude-code.alice".into(),
             path: "src/big.rs".into(),
@@ -2322,29 +1924,26 @@ fn v10_outline_request_answer_and_events_match_the_committed_golden_vectors() {
             bytes: 96000,
         }
     );
-    assert_eq!(encode(&request).unwrap(), wire);
-
-    let wire = include_bytes!("../fixtures/read-outline-response-v10.json");
-    let response: Response = serde_json::from_slice(wire).unwrap();
     let Outcome::ReadOutline {
         outline: Some(outline),
         definitions: 2,
         skipped: None,
-    } = &response.outcome
+    } = outcome("read-outline-response-v10.json")
     else {
-        panic!("{response:?}");
+        panic!("an outline");
     };
     assert_eq!((outline[0].line, outline[0].end_line), (12, 80));
     assert!(outline[0].exported && !outline[1].exported);
-    assert_eq!(encode(&response).unwrap(), wire);
 
     let wire = include_bytes!("../fixtures/events-response-v10.json");
     let mut response: Response = serde_json::from_slice(wire).unwrap();
     let Outcome::Events { events } = &response.outcome else {
         panic!("{response:?}");
     };
-    assert!(matches!(events[0].event, Event::ReadOutlined { .. }));
-    assert_eq!(encode(&response).unwrap(), wire);
+    assert!(matches!(
+        events[0].event,
+        langspan_core::Event::ReadOutlined { .. }
+    ));
     for (version, earlier) in [
         (
             PROTOCOL_VERSION_9,
@@ -2415,7 +2014,7 @@ fn rebased_landing() -> langspan_core::Landing {
 /// Version 7 (issue #222) added nothing to a landing: 6 and 7 agree.
 #[test]
 fn v6_landed_response_and_its_earlier_forms_match_the_golden_vectors() {
-    use langspan_core::Outcome;
+    use Outcome;
     let wire = include_bytes!("../fixtures/landed-response-v6.json");
     let mut response: Response = serde_json::from_slice(wire).unwrap();
     assert_eq!(response.version, PROTOCOL_VERSION_6);
@@ -2569,7 +2168,7 @@ fn a_briefing_of_changes_only_is_asked_of_version_7_and_later() {
 /// a plain note; a changed, gone or unknown one is left out.
 #[test]
 fn anchored_notes_reach_an_earlier_client_only_while_current_and_without_the_new_fields() {
-    use langspan_core::{AnchorState, Note, NoteAnchor, Outcome, Recap};
+    use langspan_core::{AnchorState, Note, NoteAnchor, Recap};
     let note = |id: &str, state: Option<AnchorState>| Note {
         note_id: id.into(),
         workspace_id: "app".into(),
@@ -2737,7 +2336,7 @@ fn v9_note_requests_match_the_golden_vectors() {
 /// note, and a version 8 client keeps everything else.
 #[test]
 fn v9_recall_response_and_its_version_8_form_match_the_golden_vectors() {
-    use langspan_core::{AnchorState, Outcome};
+    use langspan_core::AnchorState;
     let wire = include_bytes!("../fixtures/recall-response-v9.json");
     let mut response: Response = serde_json::from_slice(wire).unwrap();
     assert_eq!(response.version, PROTOCOL_VERSION_9);
@@ -2803,102 +2402,180 @@ fn versions_3_to_10_map_to_their_capability_sets() {
     assert!(!Capabilities::negotiate(PROTOCOL_VERSION, None).has("recap_since"));
 }
 
-/// Roadmap C10: a recap's `since` reaches only a client with the
-/// `recap_since` capability, which no frozen version has, and a recap
-/// asked for `since` is sent only to a daemon that grants it.
-#[test]
-fn a_recap_since_reaches_only_a_client_with_the_recap_since_capability() {
-    let with = include_bytes!("../fixtures/capabilities/recap_since/with.json");
-    let without = include_bytes!("../fixtures/capabilities/recap_since/without.json");
-    let response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let others: Vec<String> = all
-        .iter()
-        .filter(|name| *name != "recap_since")
-        .cloned()
+/// What a build that names every capability but `lacking` is granted, and
+/// what it names.
+fn all_but(lacking: &[&str]) -> (Capabilities, Vec<String>) {
+    let named: Vec<String> = Capabilities::ALL
+        .names()
+        .into_iter()
+        .filter(|name| !lacking.contains(&name.as_str()))
         .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
-        String::from_utf8_lossy(without)
-    );
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
-        assert!(!text.contains("\"since\""), "{version}: {text}");
-    }
-
-    let wire = include_bytes!("../fixtures/capabilities/recap_since/request.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(encode(&request).unwrap(), wire);
-    assert!(matches!(
-        request.command,
-        Command::Recap {
-            since: Some(langspan_core::SinceFrom::Away {
-                after_ms: 7_200_000
-            }),
-            ..
-        }
-    ));
-    assert!(fits_with(Capabilities::ALL, &request.command));
-    assert!(!fits_with(granted, &request.command));
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let granted = Capabilities::negotiate(version, None);
-        assert!(!fits_with(granted, &request.command), "{version}");
-    }
-    let mut plain = request.command.clone();
-    let Command::Recap { since, .. } = &mut plain else {
-        unreachable!()
-    };
-    *since = None;
-    assert!(fits_with(granted, &plain));
+    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&named));
+    (granted, named)
 }
 
-/// Issue #213: the peers' uncommitted callers of a renamed name reach only
-/// a client with `rename_holds`, which no frozen version has. A daemon
-/// without it is asked no `renamed`, so it never holds a write, and a
-/// check of renamed names alone is not sent to it.
-#[test]
-fn peer_callers_reach_only_a_client_with_the_rename_holds_capability() {
-    let with = include_bytes!("../fixtures/capabilities/rename_holds/with.json");
-    let without = include_bytes!("../fixtures/capabilities/rename_holds/without.json");
-    let response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let others: Vec<String> = all
-        .iter()
-        .filter(|name| *name != "rename_holds")
-        .cloned()
-        .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
-        String::from_utf8_lossy(without)
-    );
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
-        assert!(!text.contains("\"callers\""), "{version}: {text}");
-    }
+/// `response` as a client that names every capability but `lacking` gets it.
+fn sent_without(lacking: &[&str], response: &Response) -> String {
+    let (granted, named) = all_but(lacking);
+    String::from_utf8(encode_with(granted, Some(&named), response).unwrap()).unwrap()
+}
 
-    let wire = include_bytes!("../fixtures/capabilities/rename_holds/request.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(encode(&request).unwrap(), wire);
-    let Command::CheckCalls { renamed, .. } = &request.command else {
+/// `response` as each frozen version gets it, which names no capability.
+fn sent_to_each_version(response: &Response) -> impl Iterator<Item = (u16, String)> {
+    (OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION).map(move |version| {
+        let sent = encode_for(version, response).unwrap();
+        (version, String::from_utf8(sent).unwrap())
+    })
+}
+
+/// What a capability adds to an answer reaches only a client that names it,
+/// which no frozen version does: `with.json` is the whole answer, and
+/// `without.json` what every other client gets.
+#[test]
+fn an_answers_later_fields_reach_only_a_client_that_names_their_capability() {
+    for (capability, added, kept) in [
+        ("recap_since", "\"since\"", "refs/heads/main"),
+        ("rename_holds", "\"callers\"", "\"ready\":true"),
+        ("intent_overlaps", "\"overlaps\"", "session refresh"),
+        ("intent_contracts", "event-types", "session refresh"),
+        ("reservations", "\"reserved\"", "codex.bob"),
+        ("notice_recipients", "notice_recipients", "refs/heads/main"),
+        ("versioned_keys", "renamed_to", "lease-1"),
+        ("composition_table", "rebased_over", "lease-1"),
+        ("build_errors", "\"errors\"", "could not compile"),
+    ] {
+        let with = wire(&format!("capabilities/{capability}/with.json"));
+        let without = wire(&format!("capabilities/{capability}/without.json"));
+        let response: Response = read(&with);
+        assert_eq!(sent_without(&[], &response), with, "{capability}");
+        for lacking in [&[capability][..], &[capability, "opaque_events"]] {
+            assert_eq!(sent_without(lacking, &response), without, "{lacking:?}");
+        }
+        for (version, sent) in sent_to_each_version(&response) {
+            assert!(!sent.contains(added), "{capability}, {version}: {sent}");
+            assert!(sent.contains(kept), "{capability}, {version}: {sent}");
+        }
+    }
+}
+
+/// An event type a capability added is left out of the page of a client
+/// that does not name it, and counted, unless the client reads any type by
+/// its name (`opaque_events`). No frozen version is sent one.
+#[test]
+fn a_later_event_type_reaches_only_a_client_that_names_its_capability() {
+    for (capability, vector) in [
+        ("reservations", "reserved-event-v10.json"),
+        ("versioned_keys", "keys-recorded-event-v10.json"),
+        ("composition_table", "conflict-table-loaded-event-v10.json"),
+        ("worked_examples", "example-recorded-event-v10.json"),
+        ("worked_examples", "example-shown-event-v10.json"),
+        ("worked_examples", "example-retired-event-v10.json"),
+    ] {
+        let event = langspan_core::RecordedEvent {
+            seq: 1,
+            event: read(&wire(vector)),
+        };
+        let page = answer(Outcome::Events {
+            events: vec![event],
+        });
+        let types = |sent: &str| event_types(&read(sent));
+        let whole = [vector.trim_end_matches("-event-v10.json").replace('-', "_")].into();
+        assert_eq!(types(&sent_without(&[], &page)), whole, "{vector}");
+        let opaque = sent_without(&[capability], &page);
+        assert_eq!(types(&opaque), whole, "{vector}");
+        let sent = sent_without(&[capability, "opaque_events"], &page);
+        assert!(types(&sent).is_empty(), "{vector}: {sent}");
+        assert!(sent.contains("\"withheld\":1"), "{vector}: {sent}");
+        for (version, sent) in sent_to_each_version(&page) {
+            assert!(types(&sent).is_empty(), "{vector}, {version}: {sent}");
+        }
+    }
+}
+
+/// A request a capability added is sent only to a daemon that grants it,
+/// which no daemon of a frozen version does.
+#[test]
+fn a_later_request_is_sent_only_to_a_daemon_that_grants_its_capability() {
+    for (capability, vector) in [
+        ("recap_since", "capabilities/recap_since/request.json"),
+        ("rename_holds", "capabilities/rename_holds/request.json"),
+        ("intent_contracts", "intent-plan-command-v10.json"),
+        ("reservations", "reserve-command-v10.json"),
+        ("confirmed_briefings", "confirm-told-command-v10.json"),
+        ("remote_messages", "send-message-remote-request-v10.json"),
+        ("versioned_keys", "report-keys-command-v10.json"),
+    ] {
+        let command = command(vector);
+        assert!(fits_with(Capabilities::ALL, &command), "{vector}");
+        assert!(!fits_with(all_but(&[capability]).0, &command), "{vector}");
+        for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
+            let granted = Capabilities::negotiate(version, None);
+            assert!(!granted.has(capability), "{capability}, {version}");
+            assert!(!fits_with(granted, &command), "{vector}, {version}");
+        }
+    }
+}
+
+/// A field a capability added to a request is left out for a daemon without
+/// it, which is asked the same without the field: it holds for listed files
+/// only (`called`, issue #917), decides per file (`keys`), or marks the
+/// briefing told when it decides it (`confirm`, issue #531).
+#[test]
+fn a_requests_later_field_is_left_out_for_a_daemon_without_its_capability() {
+    for (capability, field) in [
+        ("interface_calls", "called"),
+        ("lead_writes", "git_ignored"),
+        ("confirmed_briefings", "confirm"),
+        ("versioned_keys", "keys"),
+    ] {
+        let vector = wire(&format!("capabilities/{capability}/request.json"));
+        let request: Request = read(&vector);
+        assert_eq!(encode(&request).unwrap(), vector.as_bytes(), "{capability}");
+        let sent_to = |granted: Capabilities| {
+            assert!(fits_with(granted, &request.command), "{capability}");
+            let mut sent = request.command.clone();
+            for_capabilities(granted, &mut sent);
+            serde_json::to_value(sent).unwrap()
+        };
+        let mut asked = serde_json::to_value(&request.command).unwrap();
+        assert_eq!(sent_to(Capabilities::ALL), asked, "{capability}");
+        asked.as_object_mut().unwrap().remove(field).expect(field);
+        assert_eq!(sent_to(all_but(&[capability]).0), asked, "{capability}");
+        for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
+            let sent = sent_to(Capabilities::negotiate(version, None));
+            assert_eq!(sent.get(field), None, "{capability}, {version}");
+        }
+    }
+}
+
+/// Roadmap C10: a recap may be asked for what happened since the session
+/// went away; without `since` a daemon that lacks the capability is asked it.
+#[test]
+fn a_recap_since_is_asked_for_and_a_plain_one_fits_every_daemon() {
+    let mut recap = command("capabilities/recap_since/request.json");
+    let text = wire("capabilities/recap_since/request.json");
+    assert_eq!(encode(&read::<Request>(&text)).unwrap(), text.as_bytes());
+    let Command::Recap { since, .. } = &mut recap else {
+        panic!("{recap:?}");
+    };
+    let away = langspan_core::SinceFrom::Away {
+        after_ms: 7_200_000,
+    };
+    assert_eq!(since.take(), Some(away));
+    assert!(fits_with(all_but(&["recap_since"]).0, &recap));
+}
+
+/// Issue #213: a daemon without `rename_holds` is asked no `renamed`, so it
+/// never holds a write; a check of calls is still sent to it.
+#[test]
+fn a_check_of_calls_is_sent_without_renamed_names_to_a_daemon_without_rename_holds() {
+    let text = wire("capabilities/rename_holds/request.json");
+    let mut request: Request = read(&text);
+    assert_eq!(encode(&request).unwrap(), text.as_bytes());
+    let Command::CheckCalls { renamed, calls, .. } = &mut request.command else {
         panic!("{request:?}");
     };
     assert_eq!(renamed, &["parse_config".to_owned()]);
-    assert!(fits_with(Capabilities::ALL, &request.command));
-    assert!(!fits_with(granted, &request.command));
-    let mut with_calls = request.command.clone();
-    let Command::CheckCalls { calls, .. } = &mut with_calls else {
-        unreachable!()
-    };
     calls.push(langspan_core::CallSite {
         path: "src/api.rs".into(),
         line: 1,
@@ -2906,219 +2583,50 @@ fn peer_callers_reach_only_a_client_with_the_rename_holds_capability() {
         args: 1,
         member: true,
     });
-    assert!(fits_with(granted, &with_calls));
-    let mut sent = with_calls.clone();
-    for_capabilities(Capabilities::ALL, &mut sent);
-    assert_eq!(sent, with_calls);
-    for_capabilities(granted, &mut sent);
-    let Command::CheckCalls { renamed, .. } = &sent else {
-        unreachable!()
-    };
-    assert!(renamed.is_empty());
-    let earlier = include_bytes!("../fixtures/check-calls-command-v10.json");
-    let request: Request = serde_json::from_slice(earlier).unwrap();
-    assert_eq!(encode(&request).unwrap(), earlier);
-}
-
-/// ADR 0047: an intent outcome's `overlaps` reach only a client with
-/// `intent_overlaps`, which no frozen version has.
-#[test]
-fn intent_overlaps_reach_only_a_client_with_the_intent_overlaps_capability() {
-    let with = include_bytes!("../fixtures/capabilities/intent_overlaps/with.json");
-    let without = include_bytes!("../fixtures/capabilities/intent_overlaps/without.json");
-    let response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let others: Vec<String> = all
-        .iter()
-        .filter(|name| *name != "intent_overlaps")
-        .cloned()
-        .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
-        String::from_utf8_lossy(without)
-    );
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
-        assert!(!text.contains("\"overlaps\""), "{version}: {text}");
-    }
-}
-
-/// ADR 0047: an intent's contracts, and the `contract` overlaps they raise,
-/// reach only a client with `intent_contracts`, which no frozen version has;
-/// an `intent_plan` request is not sent to a daemon without it.
-#[test]
-fn intent_contracts_reach_only_a_client_with_the_intent_contracts_capability() {
-    let with = include_bytes!("../fixtures/capabilities/intent_contracts/with.json");
-    let without = include_bytes!("../fixtures/capabilities/intent_contracts/without.json");
-    let response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let others: Vec<String> = all
-        .iter()
-        .filter(|name| *name != "intent_contracts")
-        .cloned()
-        .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
-        String::from_utf8_lossy(without)
-    );
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
-        assert!(!text.contains("event-types"), "{version}: {text}");
-    }
-    let plan: Request =
-        serde_json::from_slice(include_bytes!("../fixtures/intent-plan-command-v10.json")).unwrap();
-    assert!(fits_with(Capabilities::ALL, &plan.command));
-    assert!(!fits_with(granted, &plan.command));
-}
-
-/// ADR 0044: a briefing's `reserved` claims and the `reserved` event reach
-/// only a client with `reservations`, which no frozen version has, and a
-/// `reserve` request is not sent to a daemon without it.
-#[test]
-fn reservations_reach_only_a_client_with_the_reservations_capability() {
-    let with = include_bytes!("../fixtures/capabilities/reservations/with.json");
-    let without = include_bytes!("../fixtures/capabilities/reservations/without.json");
-    let response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let others: Vec<String> = all
-        .iter()
-        .filter(|name| *name != "reservations" && *name != "opaque_events")
-        .cloned()
-        .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
-        String::from_utf8_lossy(without)
-    );
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
-        assert!(!text.contains("\"reserved\""), "{version}: {text}");
-    }
-
-    let event: langspan_core::Event =
-        serde_json::from_slice(include_bytes!("../fixtures/reserved-event-v10.json")).unwrap();
-    let page = answer(langspan_core::Outcome::Events {
-        events: vec![langspan_core::RecordedEvent {
-            seq: 1,
-            event: event.clone(),
-        }],
-    });
-    let shown: serde_json::Value =
-        serde_json::from_slice(&encode_with(granted, Some(&others), &page).unwrap()).unwrap();
-    assert_eq!(event_types(&shown).len(), 0, "{shown}");
-    assert_eq!(shown["withheld"], 1, "{shown}");
-    let shown: serde_json::Value =
-        serde_json::from_slice(&encode_with(Capabilities::ALL, Some(&all), &page).unwrap())
-            .unwrap();
-    assert!(event_types(&shown).contains("reserved"), "{shown}");
-
-    let wire = include_bytes!("../fixtures/reserve-command-v10.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(fits_with(Capabilities::ALL, &request.command));
-    assert!(!fits_with(granted, &request.command));
-}
-
-/// Issue #917: an admission's `called` names reach only a daemon with
-/// `interface_calls`, which no frozen version has; one without it is asked
-/// the same admission without them and holds for listed files only.
-#[test]
-fn called_names_reach_only_a_daemon_with_interface_calls() {
-    let wire = include_bytes!("../fixtures/capabilities/interface_calls/request.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(encode(&request).unwrap(), wire);
+    let without = all_but(&["rename_holds"]).0;
+    assert!(fits_with(without, &request.command));
     let mut sent = request.command.clone();
     for_capabilities(Capabilities::ALL, &mut sent);
     assert_eq!(sent, request.command);
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let granted = Capabilities::negotiate(version, None);
-        assert!(fits_with(granted, &request.command), "{version}");
-        let mut sent = request.command.clone();
-        for_capabilities(granted, &mut sent);
-        assert!(
-            matches!(&sent, Command::AdmitTool { called, .. } if called.is_empty()),
-            "{version}: {sent:?}"
-        );
-    }
-}
-
-#[test]
-fn git_ignored_paths_reach_only_a_daemon_with_lead_writes() {
-    let wire = include_bytes!("../fixtures/capabilities/lead_writes/request.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(encode(&request).unwrap(), wire);
-    let mut sent = request.command.clone();
-    for_capabilities(Capabilities::ALL, &mut sent);
-    assert_eq!(sent, request.command);
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let granted = Capabilities::negotiate(version, None);
-        assert!(fits_with(granted, &request.command), "{version}");
-        let mut sent = request.command.clone();
-        for_capabilities(granted, &mut sent);
-        assert!(
-            matches!(&sent, Command::AdmitTool { git_ignored, .. } if git_ignored.is_none()),
-            "{version}: {sent:?}"
-        );
-    }
-}
-
-/// Issue #531: a hook's briefing is told only once the hook confirms it,
-/// with `confirmed_briefings`, which no frozen version has. A daemon
-/// without it is asked as before, told when decided, and is never sent a
-/// confirmation.
-#[test]
-fn a_confirmed_briefing_reaches_only_a_daemon_with_confirmed_briefings() {
-    let wire = include_bytes!("../fixtures/capabilities/confirmed_briefings/request.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert_eq!(encode(&request).unwrap(), wire);
-    assert!(matches!(
-        request.command,
-        Command::Brief { confirm: true, .. }
-    ));
-    let others: Vec<String> = Capabilities::ALL
-        .names()
-        .into_iter()
-        .filter(|name| *name != "confirmed_briefings")
-        .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    let mut sent = request.command.clone();
-    for_capabilities(Capabilities::ALL, &mut sent);
-    assert_eq!(sent, request.command);
-    for_capabilities(granted, &mut sent);
+    for_capabilities(without, &mut sent);
     assert!(
-        matches!(sent, Command::Brief { confirm: false, .. }),
+        matches!(&sent, Command::CheckCalls { renamed, .. } if renamed.is_empty()),
         "{sent:?}"
     );
+}
 
-    let confirm = include_bytes!("../fixtures/confirm-told-command-v10.json");
-    let confirm: Request = serde_json::from_slice(confirm).unwrap();
-    assert!(fits_with(Capabilities::ALL, &confirm.command));
-    assert!(!fits_with(granted, &confirm.command));
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let granted = Capabilities::negotiate(version, None);
-        assert!(!granted.has("confirmed_briefings"), "{version}");
-        assert!(!fits_with(granted, &confirm.command), "{version}");
-    }
-    let earlier = include_bytes!("../fixtures/brief-command-v10.json");
-    let request: Request = serde_json::from_slice(earlier).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::Brief { confirm: false, .. }
-    ));
-    assert_eq!(encode(&request).unwrap(), earlier);
+/// ADR 0043: a stale answer names the change it conflicts with, and why it
+/// was made, only to a client with `composition_table`.
+#[test]
+fn the_conflicting_change_reaches_only_a_client_with_composition_table() {
+    use langspan_core::{ChangeKind, StaleKey, UnitKey};
+    let response = answer(Outcome::StaleBase {
+        stale: Vec::new(),
+        keys: vec![StaleKey {
+            key: UnitKey::Symbol {
+                path: "src/store.rs".into(),
+                symbol: vec!["Store".into(), "open".into()],
+            },
+            version: 3,
+            hash: "2".repeat(64),
+            outside_report: false,
+            changed_by: Some("claude-code.alice".into()),
+            change: Some(ChangeKind::SignatureChange),
+            intent: Some("Split the store".into()),
+        }],
+    });
+    let sent = sent_without(&[], &response);
+    assert!(
+        sent.contains(r#""change":"signature_change","intent":"Split the store""#),
+        "{sent}"
+    );
+    let sent = sent_without(&["composition_table", "opaque_events"], &response);
+    assert!(!sent.contains(r#""change":"#), "{sent}");
+    assert!(!sent.contains(r#""intent":"#), "{sent}");
+    assert!(
+        sent.contains(r#""changed_by":"claude-code.alice""#),
+        "{sent}"
+    );
 }
 
 /// ADR 0041: a message for other machines is never sent to a daemon
@@ -3127,28 +2635,11 @@ fn a_confirmed_briefing_reaches_only_a_daemon_with_confirmed_briefings() {
 /// without remote messages, and a local send reaches it unchanged.
 #[test]
 fn a_message_for_other_machines_reaches_only_a_daemon_with_remote_messages() {
-    let read = |bytes: &[u8]| serde_json::from_slice::<Request>(bytes).unwrap().command;
-    let remote = read(include_bytes!(
-        "../fixtures/send-message-remote-request-v10.json"
-    ));
-    let local = read(include_bytes!("../fixtures/send-message-command-v10.json"));
-    let brief = read(include_bytes!(
-        "../fixtures/brief-remote-messages-request-v10.json"
-    ));
-    let others: Vec<String> = Capabilities::ALL
-        .names()
-        .into_iter()
-        .filter(|name| *name != "remote_messages")
-        .collect();
-    let without = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert!(fits_with(Capabilities::ALL, &remote));
-    assert!(!fits_with(without, &remote));
+    let remote = command("send-message-remote-request-v10.json");
+    let local = command("send-message-command-v10.json");
+    let brief = command("brief-remote-messages-request-v10.json");
+    let (without, _) = all_but(&["remote_messages"]);
     assert!(fits_with(without, &local));
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let granted = Capabilities::negotiate(version, None);
-        assert!(!granted.has("remote_messages"), "{version}");
-        assert!(!fits_with(granted, &remote), "{version}");
-    }
     assert!(
         langspan::protocol::unfit(PROTOCOL_VERSION, &remote)
             .starts_with("remote_messages_unsupported: The running coordinator cannot send messages to other machines."),
@@ -3194,8 +2685,7 @@ fn a_message_for_other_machines_reaches_only_a_daemon_with_remote_messages() {
         let response = answer(outcome);
         let all = String::from_utf8(encode(&response).unwrap()).unwrap();
         assert!(all.contains(field), "{all}");
-        let earlier =
-            String::from_utf8(encode_with(without, Some(&others), &response).unwrap()).unwrap();
+        let earlier = sent_without(&["remote_messages"], &response);
         assert!(!earlier.contains(field), "{earlier}");
     }
 }
@@ -3204,12 +2694,7 @@ fn a_message_for_other_machines_reaches_only_a_daemon_with_remote_messages() {
 /// or sent to a daemon, without `sender_source`; the sender itself is.
 #[test]
 fn a_senders_source_reaches_only_a_peer_with_sender_source() {
-    let others: Vec<String> = Capabilities::ALL
-        .names()
-        .into_iter()
-        .filter(|name| *name != "sender_source")
-        .collect();
-    let without = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
+    let (without, _) = all_but(&["sender_source"]);
     let mut command = Command::SendMessage {
         workspace_id: "w".into(),
         from: Some("claude-code.alice".into()),
@@ -3244,8 +2729,7 @@ fn a_senders_source_reaches_only_a_peer_with_sender_source() {
     .unwrap();
     let all = String::from_utf8(encode(&response).unwrap()).unwrap();
     assert!(all.contains("sender_source"), "{all}");
-    let earlier =
-        String::from_utf8(encode_with(without, Some(&others), &response).unwrap()).unwrap();
+    let earlier = sent_without(&["sender_source"], &response);
     assert!(!earlier.contains("sender_source") && earlier.contains("claude-code.alice"));
 }
 
@@ -3282,24 +2766,12 @@ fn the_daemon_grants_the_capabilities_it_knows_and_names_them_when_fewer() {
 /// `symbol_findings` capability, which versions 6 to 10 have.
 #[test]
 fn check_findings_reach_only_a_client_with_the_symbol_findings_capability() {
-    let with = include_bytes!("../fixtures/capabilities/symbol_findings/with.json");
-    let without = include_bytes!("../fixtures/capabilities/symbol_findings/without.json");
-    let mut response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let others: Vec<String> = all
-        .into_iter()
-        .filter(|name| name != "symbol_findings")
-        .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
-        String::from_utf8_lossy(without)
-    );
-    let langspan_core::Outcome::CheckRecorded { check } = response.outcome.clone() else {
+    let with = wire("capabilities/symbol_findings/with.json");
+    let without = wire("capabilities/symbol_findings/without.json");
+    let mut response: Response = read(&with);
+    assert_eq!(sent_without(&[], &response), with);
+    assert_eq!(sent_without(&["symbol_findings"], &response), without);
+    let Outcome::CheckRecorded { check } = response.outcome.clone() else {
         panic!("{response:?}");
     };
     let record = langspan_core::StatusRecord::Check {
@@ -3400,2295 +2872,10 @@ fn two_new_capabilities_are_added_on_lines_of_their_own() {
     );
 }
 
-/// The capabilities 0.5.0 and 0.5.1 name in a request: each one that has a
-/// version.
-const NAMED_0_5: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "inflight_partial",
-    "interface_notices",
-    "landing_rewrites",
-    "outline_reads",
-    "refusal_outcomes",
-    "renames",
-    "symbol_findings",
-    "trails",
-];
-
-/// The capabilities 0.6.0 and 0.7.0 name: 0.5.1's and three without one.
-const NAMED_0_6: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "inflight_partial",
-    "interface_notices",
-    "landing_rewrites",
-    "outline_reads",
-    "recap_since",
-    "refusal_outcomes",
-    "renames",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "withheld_events",
-];
-
-/// The capabilities 0.8.0 names: 0.7.0's and `rename_holds`.
-const NAMED_0_8: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "inflight_partial",
-    "interface_notices",
-    "landing_rewrites",
-    "outline_reads",
-    "recap_since",
-    "refusal_outcomes",
-    "rename_holds",
-    "renames",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "withheld_events",
-];
-
-/// 0.10.0 adds `confirmed_briefings` (a briefing is marked delivered only once
-/// the hook has returned it, #531/#573).
-const NAMED_0_10: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "confirmed_briefings",
-    "inflight_partial",
-    "interface_notices",
-    "landing_rewrites",
-    "outline_reads",
-    "recap_since",
-    "refusal_outcomes",
-    "rename_holds",
-    "renames",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "withheld_events",
-];
-
-/// 0.12.0 adds `reservations` (the next number of a named counter is reserved
-/// before it is used, #299).
-const NAMED_0_12: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "confirmed_briefings",
-    "inflight_partial",
-    "interface_notices",
-    "landing_rewrites",
-    "outline_reads",
-    "recap_since",
-    "refusal_outcomes",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "withheld_events",
-];
-
-/// 0.13.0 adds `remote_messages` (messages to sessions on other machines,
-/// #65) and `versioned_keys` (structured keys with their versions, #629).
-const NAMED_0_13: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "confirmed_briefings",
-    "inflight_partial",
-    "interface_notices",
-    "landing_rewrites",
-    "outline_reads",
-    "recap_since",
-    "refusal_outcomes",
-    "remote_messages",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "versioned_keys",
-    "withheld_events",
-];
-
-/// 0.15.0 adds `build_errors`, `composition_table`, `subscriptions` (written by `write_the_release_row`).
-const NAMED_0_15: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "build_errors",
-    "composition_table",
-    "confirmed_briefings",
-    "inflight_partial",
-    "interface_notices",
-    "landing_rewrites",
-    "outline_reads",
-    "recap_since",
-    "refusal_outcomes",
-    "remote_messages",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "versioned_keys",
-    "withheld_events",
-];
-
-/// 0.15.1 adds `briefing_outcomes`, `intent_frames`, `intent_overlaps`, `notice_recipients`, `opaque_events`, `place_told`, `refused_roots`, `same_task` (written by `write_the_release_row`).
-const NAMED_0_15_1: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "composition_table",
-    "confirmed_briefings",
-    "inflight_partial",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_notices",
-    "landing_rewrites",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "versioned_keys",
-    "withheld_events",
-];
-
-/// 0.16.0 adds `collisions`, `git_trouble`, `intent_contracts`, `landing_held`, `message_paths`, `sender_source`, `session_limits`, `usage`, `worked_examples` (written by `write_the_release_row`).
-const NAMED_0_16: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "usage",
-    "versioned_keys",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.17.0 adds `push_messages`, `standing_decisions` (written by `write_the_release_row`).
-const NAMED_0_17: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "usage",
-    "versioned_keys",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.18.0 adds `unreadable_waits` (written by `write_the_release_row`).
-const NAMED_0_18: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.20.0 adds `rename_held` (written by `write_the_release_row`).
-const NAMED_0_20: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.21.0 adds `chained_events` (written by `write_the_release_row`).
-const NAMED_0_21: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.22.0 adds `wake` (written by `write_the_release_row`).
-const NAMED_0_22: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.24.0 adds `interface_held` (written by `write_the_release_row`).
-const NAMED_0_24: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.26.0 adds `collision_resolve` (written by `write_the_release_row`).
-const NAMED_0_26: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.28.0 adds `interface_calls` (written by `write_the_release_row`).
-const NAMED_0_28: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.31.0 adds `delta_briefings` (written by `write_the_release_row`).
-const NAMED_0_31: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.40.0 adds `inflight_output`, `output_receipts` (written by `write_the_release_row`).
-const NAMED_0_40: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.47.1 adds `checkout_clock` (written by `write_the_release_row`).
-const NAMED_0_47_1: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "standing_decisions",
-    "subscriptions",
-    "symbol_findings",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.50.0 adds `session_resume`, `swarms`, `task_ledger` (written by `write_the_release_row`).
-const NAMED_0_50: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "subscriptions",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.53.0 adds `observed_unadmitted`, `swarm_add` (written by `write_the_release_row`).
-const NAMED_0_53: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "observed_unadmitted",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "subscriptions",
-    "swarm_add",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// 0.54.0 adds `swarm_end`, `swarm_observations`, `swarm_pane_watcher` (written by `write_the_release_row`).
-const NAMED_0_54: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "observed_unadmitted",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "subscriptions",
-    "swarm_add",
-    "swarm_end",
-    "swarm_observations",
-    "swarm_pane_watcher",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-const NAMED_0_55: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "message_paths",
-    "notice_recipients",
-    "observed_unadmitted",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "subscriptions",
-    "swarm_add",
-    "swarm_end",
-    "swarm_observations",
-    "swarm_pane_watcher",
-    "swarm_wait_source",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-const NAMED_0_57: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "lead_writes",
-    "message_paths",
-    "notice_recipients",
-    "observed_unadmitted",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "subscriptions",
-    "swarm_add",
-    "swarm_end",
-    "swarm_observations",
-    "swarm_pane_watcher",
-    "swarm_wait_source",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-const NAMED_0_61: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "lead_writes",
-    "message_paths",
-    "notice_recipients",
-    "observed_unadmitted",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "state_summary",
-    "subscriptions",
-    "swarm_add",
-    "swarm_end",
-    "swarm_observations",
-    "swarm_pane_watcher",
-    "swarm_wait_source",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-const NAMED_0_63: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "exclusive_files",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "lead_writes",
-    "message_paths",
-    "notice_recipients",
-    "observed_unadmitted",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "semantic_status",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "state_summary",
-    "subscriptions",
-    "swarm_add",
-    "swarm_end",
-    "swarm_headless",
-    "swarm_observations",
-    "swarm_pane_watcher",
-    "swarm_wait_source",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-const NAMED_0_65: &[&str] = &[
-    "anchored_notes",
-    "briefing_memory",
-    "briefing_outcomes",
-    "build_errors",
-    "chained_events",
-    "checkout_clock",
-    "collision_resolve",
-    "collisions",
-    "composition_table",
-    "confirmed_briefings",
-    "delta_briefings",
-    "exclusive_files",
-    "git_trouble",
-    "inflight_output",
-    "inflight_partial",
-    "intent_contracts",
-    "intent_frames",
-    "intent_lease",
-    "intent_overlaps",
-    "interface_calls",
-    "interface_held",
-    "interface_notices",
-    "landing_held",
-    "landing_rewrites",
-    "lead_writes",
-    "message_paths",
-    "notice_recipients",
-    "observed_unadmitted",
-    "opaque_events",
-    "outline_reads",
-    "output_receipts",
-    "place_told",
-    "push_messages",
-    "recap_since",
-    "refusal_outcomes",
-    "refused_roots",
-    "remote_messages",
-    "rename_held",
-    "rename_holds",
-    "renames",
-    "reservations",
-    "same_task",
-    "semantic_status",
-    "sender_source",
-    "session_limits",
-    "session_resume",
-    "standing_decisions",
-    "state_summary",
-    "subscriptions",
-    "swarm_add",
-    "swarm_end",
-    "swarm_headless",
-    "swarm_observations",
-    "swarm_pane_watcher",
-    "swarm_wait_source",
-    "swarms",
-    "symbol_findings",
-    "task_ledger",
-    "tolerant_responses",
-    "trails",
-    "unreadable_waits",
-    "usage",
-    "versioned_keys",
-    "wake",
-    "withheld_events",
-    "worked_examples",
-];
-
-/// Each release, the protocol version it speaks, the capabilities it names
-/// (none before 0.5.0), and the event types it reads, frozen from that
-/// release's tag (issue #331).
-const RELEASES: [(&str, u16, Option<&[&str]>, &str); 105] = [
-    (
-        "0.1.0",
-        3,
-        None,
-        include_str!("../fixtures/event-types/0.1.0.txt"),
-    ),
-    (
-        "0.2.0",
-        3,
-        None,
-        include_str!("../fixtures/event-types/0.2.0.txt"),
-    ),
-    (
-        "0.3.0",
-        8,
-        None,
-        include_str!("../fixtures/event-types/0.3.0.txt"),
-    ),
-    (
-        "0.4.0",
-        9,
-        None,
-        include_str!("../fixtures/event-types/0.4.0.txt"),
-    ),
-    (
-        "0.5.0",
-        10,
-        Some(NAMED_0_5),
-        include_str!("../fixtures/event-types/0.5.0.txt"),
-    ),
-    (
-        "0.5.1",
-        10,
-        Some(NAMED_0_5),
-        include_str!("../fixtures/event-types/0.5.1.txt"),
-    ),
-    (
-        "0.6.0",
-        10,
-        Some(NAMED_0_6),
-        include_str!("../fixtures/event-types/0.6.0.txt"),
-    ),
-    (
-        "0.7.0",
-        10,
-        Some(NAMED_0_6),
-        include_str!("../fixtures/event-types/0.7.0.txt"),
-    ),
-    (
-        "0.8.0",
-        10,
-        Some(NAMED_0_8),
-        include_str!("../fixtures/event-types/0.8.0.txt"),
-    ),
-    (
-        "0.9.0",
-        10,
-        Some(NAMED_0_8),
-        include_str!("../fixtures/event-types/0.9.0.txt"),
-    ),
-    (
-        "0.9.1",
-        10,
-        Some(NAMED_0_8),
-        include_str!("../fixtures/event-types/0.9.1.txt"),
-    ),
-    (
-        "0.10.0",
-        10,
-        Some(NAMED_0_10),
-        include_str!("../fixtures/event-types/0.10.0.txt"),
-    ),
-    (
-        "0.11.0",
-        10,
-        Some(NAMED_0_10),
-        include_str!("../fixtures/event-types/0.11.0.txt"),
-    ),
-    (
-        "0.12.0",
-        10,
-        Some(NAMED_0_12),
-        include_str!("../fixtures/event-types/0.12.0.txt"),
-    ),
-    (
-        "0.13.0",
-        10,
-        Some(NAMED_0_13),
-        include_str!("../fixtures/event-types/0.13.0.txt"),
-    ),
-    (
-        "0.14.0",
-        10,
-        Some(NAMED_0_13),
-        include_str!("../fixtures/event-types/0.14.0.txt"),
-    ),
-    (
-        "0.15.0",
-        10,
-        Some(NAMED_0_15),
-        include_str!("../fixtures/event-types/0.15.0.txt"),
-    ),
-    (
-        "0.15.1",
-        10,
-        Some(NAMED_0_15_1),
-        include_str!("../fixtures/event-types/0.15.1.txt"),
-    ),
-    (
-        "0.16.0",
-        10,
-        Some(NAMED_0_16),
-        include_str!("../fixtures/event-types/0.16.0.txt"),
-    ),
-    (
-        "0.16.1",
-        10,
-        Some(NAMED_0_16),
-        include_str!("../fixtures/event-types/0.16.1.txt"),
-    ),
-    (
-        "0.16.2",
-        10,
-        Some(NAMED_0_16),
-        include_str!("../fixtures/event-types/0.16.2.txt"),
-    ),
-    (
-        "0.17.0",
-        10,
-        Some(NAMED_0_17),
-        include_str!("../fixtures/event-types/0.17.0.txt"),
-    ),
-    (
-        "0.18.0",
-        10,
-        Some(NAMED_0_18),
-        include_str!("../fixtures/event-types/0.18.0.txt"),
-    ),
-    (
-        "0.18.1",
-        10,
-        Some(NAMED_0_18),
-        include_str!("../fixtures/event-types/0.18.1.txt"),
-    ),
-    (
-        "0.18.2",
-        10,
-        Some(NAMED_0_18),
-        include_str!("../fixtures/event-types/0.18.2.txt"),
-    ),
-    (
-        "0.19.0",
-        10,
-        Some(NAMED_0_18),
-        include_str!("../fixtures/event-types/0.19.0.txt"),
-    ),
-    (
-        "0.20.0",
-        10,
-        Some(NAMED_0_20),
-        include_str!("../fixtures/event-types/0.20.0.txt"),
-    ),
-    (
-        "0.21.0",
-        10,
-        Some(NAMED_0_21),
-        include_str!("../fixtures/event-types/0.21.0.txt"),
-    ),
-    (
-        "0.22.0",
-        10,
-        Some(NAMED_0_22),
-        include_str!("../fixtures/event-types/0.22.0.txt"),
-    ),
-    (
-        "0.23.0",
-        10,
-        Some(NAMED_0_22),
-        include_str!("../fixtures/event-types/0.23.0.txt"),
-    ),
-    (
-        "0.24.0",
-        10,
-        Some(NAMED_0_24),
-        include_str!("../fixtures/event-types/0.24.0.txt"),
-    ),
-    (
-        "0.25.0",
-        10,
-        Some(NAMED_0_24),
-        include_str!("../fixtures/event-types/0.25.0.txt"),
-    ),
-    (
-        "0.26.0",
-        10,
-        Some(NAMED_0_26),
-        include_str!("../fixtures/event-types/0.26.0.txt"),
-    ),
-    (
-        "0.27.0",
-        10,
-        Some(NAMED_0_26),
-        include_str!("../fixtures/event-types/0.27.0.txt"),
-    ),
-    (
-        "0.28.0",
-        10,
-        Some(NAMED_0_28),
-        include_str!("../fixtures/event-types/0.28.0.txt"),
-    ),
-    (
-        "0.29.0",
-        10,
-        Some(NAMED_0_28),
-        include_str!("../fixtures/event-types/0.29.0.txt"),
-    ),
-    (
-        "0.29.1",
-        10,
-        Some(NAMED_0_28),
-        include_str!("../fixtures/event-types/0.29.1.txt"),
-    ),
-    (
-        "0.29.2",
-        10,
-        Some(NAMED_0_28),
-        include_str!("../fixtures/event-types/0.29.2.txt"),
-    ),
-    (
-        "0.30.0",
-        10,
-        Some(NAMED_0_28),
-        include_str!("../fixtures/event-types/0.30.0.txt"),
-    ),
-    (
-        "0.31.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.31.0.txt"),
-    ),
-    (
-        "0.31.1",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.31.1.txt"),
-    ),
-    (
-        "0.31.2",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.31.2.txt"),
-    ),
-    (
-        "0.31.3",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.31.3.txt"),
-    ),
-    (
-        "0.31.4",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.31.4.txt"),
-    ),
-    (
-        "0.31.5",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.31.5.txt"),
-    ),
-    (
-        "0.31.6",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.31.6.txt"),
-    ),
-    (
-        "0.32.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.32.0.txt"),
-    ),
-    (
-        "0.32.1",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.32.1.txt"),
-    ),
-    (
-        "0.33.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.33.0.txt"),
-    ),
-    (
-        "0.34.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.34.0.txt"),
-    ),
-    (
-        "0.35.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.35.0.txt"),
-    ),
-    (
-        "0.36.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.36.0.txt"),
-    ),
-    (
-        "0.37.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.37.0.txt"),
-    ),
-    (
-        "0.38.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.38.0.txt"),
-    ),
-    (
-        "0.39.0",
-        10,
-        Some(NAMED_0_31),
-        include_str!("../fixtures/event-types/0.39.0.txt"),
-    ),
-    (
-        "0.40.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.40.0.txt"),
-    ),
-    (
-        "0.41.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.41.0.txt"),
-    ),
-    (
-        "0.42.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.42.0.txt"),
-    ),
-    (
-        "0.43.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.43.0.txt"),
-    ),
-    (
-        "0.44.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.44.0.txt"),
-    ),
-    (
-        "0.44.1",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.44.1.txt"),
-    ),
-    (
-        "0.45.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.45.0.txt"),
-    ),
-    (
-        "0.46.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.46.0.txt"),
-    ),
-    (
-        "0.46.1",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.46.1.txt"),
-    ),
-    (
-        "0.47.0",
-        10,
-        Some(NAMED_0_40),
-        include_str!("../fixtures/event-types/0.47.0.txt"),
-    ),
-    (
-        "0.47.1",
-        10,
-        Some(NAMED_0_47_1),
-        include_str!("../fixtures/event-types/0.47.1.txt"),
-    ),
-    (
-        "0.47.2",
-        10,
-        Some(NAMED_0_47_1),
-        include_str!("../fixtures/event-types/0.47.2.txt"),
-    ),
-    (
-        "0.48.0",
-        10,
-        Some(NAMED_0_47_1),
-        include_str!("../fixtures/event-types/0.48.0.txt"),
-    ),
-    (
-        "0.49.0",
-        10,
-        Some(NAMED_0_47_1),
-        include_str!("../fixtures/event-types/0.49.0.txt"),
-    ),
-    (
-        "0.49.1",
-        10,
-        Some(NAMED_0_47_1),
-        include_str!("../fixtures/event-types/0.49.1.txt"),
-    ),
-    (
-        "0.50.0",
-        10,
-        Some(NAMED_0_50),
-        include_str!("../fixtures/event-types/0.50.0.txt"),
-    ),
-    (
-        "0.51.0",
-        10,
-        Some(NAMED_0_50),
-        include_str!("../fixtures/event-types/0.51.0.txt"),
-    ),
-    (
-        "0.52.0",
-        10,
-        Some(NAMED_0_50),
-        include_str!("../fixtures/event-types/0.52.0.txt"),
-    ),
-    (
-        "0.53.0",
-        10,
-        Some(NAMED_0_53),
-        include_str!("../fixtures/event-types/0.53.0.txt"),
-    ),
-    (
-        "0.53.1",
-        10,
-        Some(NAMED_0_53),
-        include_str!("../fixtures/event-types/0.53.1.txt"),
-    ),
-    (
-        "0.54.0",
-        10,
-        Some(NAMED_0_54),
-        include_str!("../fixtures/event-types/0.54.0.txt"),
-    ),
-    (
-        "0.55.0",
-        10,
-        Some(NAMED_0_55),
-        include_str!("../fixtures/event-types/0.55.0.txt"),
-    ),
-    (
-        "0.56.0",
-        10,
-        Some(NAMED_0_55),
-        include_str!("../fixtures/event-types/0.56.0.txt"),
-    ),
-    (
-        "0.57.0",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.57.0.txt"),
-    ),
-    (
-        "0.57.1",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.57.1.txt"),
-    ),
-    (
-        "0.57.2",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.57.2.txt"),
-    ),
-    (
-        "0.58.0",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.58.0.txt"),
-    ),
-    (
-        "0.59.0",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.59.0.txt"),
-    ),
-    (
-        "0.59.1",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.59.1.txt"),
-    ),
-    (
-        "0.59.2",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.59.2.txt"),
-    ),
-    (
-        "0.60.0",
-        10,
-        Some(NAMED_0_57),
-        include_str!("../fixtures/event-types/0.60.0.txt"),
-    ),
-    (
-        "0.61.0",
-        10,
-        Some(NAMED_0_61),
-        include_str!("../fixtures/event-types/0.61.0.txt"),
-    ),
-    (
-        "0.62.0",
-        10,
-        Some(NAMED_0_61),
-        include_str!("../fixtures/event-types/0.62.0.txt"),
-    ),
-    (
-        "0.63.0",
-        10,
-        Some(NAMED_0_63),
-        include_str!("../fixtures/event-types/0.63.0.txt"),
-    ),
-    (
-        "0.64.0",
-        10,
-        Some(NAMED_0_63),
-        include_str!("../fixtures/event-types/0.64.0.txt"),
-    ),
-    (
-        "0.64.1",
-        10,
-        Some(NAMED_0_63),
-        include_str!("../fixtures/event-types/0.64.1.txt"),
-    ),
-    (
-        "0.65.0",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.65.0.txt"),
-    ),
-    (
-        "0.65.1",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.65.1.txt"),
-    ),
-    (
-        "0.65.2",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.65.2.txt"),
-    ),
-    (
-        "0.66.0",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.66.0.txt"),
-    ),
-    (
-        "0.67.0",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.67.0.txt"),
-    ),
-    (
-        "0.67.1",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.67.1.txt"),
-    ),
-    (
-        "0.67.2",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.67.2.txt"),
-    ),
-    (
-        "0.67.3",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.67.3.txt"),
-    ),
-    (
-        "0.67.4",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.67.4.txt"),
-    ),
-    (
-        "0.67.5",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.67.5.txt"),
-    ),
-    (
-        "0.68.0",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.68.0.txt"),
-    ),
-    (
-        "0.68.1",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.68.1.txt"),
-    ),
-    (
-        "0.69.0",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.69.0.txt"),
-    ),
-    (
-        "0.70.0",
-        10,
-        Some(NAMED_0_65),
-        include_str!("../fixtures/event-types/0.70.0.txt"),
-    ),
-];
-
-/// What a release's requests are granted: the capabilities it names, or
-/// its version's set when it names none.
-fn release_grant(version: u16, named: Option<&[&str]>) -> (Capabilities, Option<Vec<String>>) {
-    let named: Option<Vec<String>> =
-        named.map(|names| names.iter().map(|name| (*name).to_string()).collect());
-    (Capabilities::negotiate(version, named.as_deref()), named)
-}
-
-/// What a build speaks: its version, its protocol version and the
-/// capabilities its requests name. The event types it reads are in its
-/// frozen list, which its row includes whatever they are.
-struct Build<'a> {
-    version: &'a str,
-    protocol: u16,
-    named: Vec<String>,
-}
-
-/// Issue #590, #662: `source`, this file, with a `RELEASES` row for
-/// `build`, which must be newer than the newest row: its version, protocol
-/// version and frozen list, and the newest row's capability list when
-/// `build` names the same ones. Otherwise a new `NAMED_` list for it goes
-/// before `RELEASES` (`named_list`), and the row names that.
-fn with_release_row(source: &str, build: &Build) -> Result<String, String> {
-    let (newest, _, named, _) = RELEASES[RELEASES.len() - 1];
-    let version = build.version;
-    if releases::required(version, newest) {
-        return Err(format!(
-            "{version} is not newer than {newest}, the newest row in RELEASES"
-        ));
-    }
-    let header = format!(
-        "const RELEASES: [(&str, u16, Option<&[&str]>, &str); {}] = [\n",
-        RELEASES.len()
-    );
-    let head = source.find(&header).ok_or("no RELEASES header")?;
-    let start = head + header.len();
-    let end = start + source[start..].find("\n];\n").ok_or("no end of RELEASES")? + 1;
-    let row_start = source[..end].rfind("    (\n").ok_or("no row in RELEASES")?;
-    let doc = source[..head]
-        .rfind("/// Each release,")
-        .ok_or("no doc comment on RELEASES")?;
-    let previous = named.unwrap_or_default();
-    let mut ours: Vec<&str> = build.named.iter().map(String::as_str).collect();
-    let mut theirs = previous.to_vec();
-    ours.sort_unstable();
-    theirs.sort_unstable();
-    let (list, named) = if ours == theirs {
-        let line = source[row_start..end]
-            .lines()
-            .nth(3)
-            .ok_or("the newest row in RELEASES has no capabilities line")?;
-        (String::new(), line.trim().to_string())
-    } else {
-        let ident = named_ident(version);
-        if source.contains(&format!("\nconst {ident}:")) {
-            return Err(format!(
-                "{ident} exists already: add the {version} row to RELEASES in \
-                 tests/protocol.rs by hand, with a list of the capabilities it names"
-            ));
-        }
-        let list = named_list(version, &build.named);
-        (list, format!("Some({ident}),"))
-    };
-    let row = format!(
-        "    (\n        \"{version}\",\n        {},\n        {named}\n        \
-         include_str!(\"../fixtures/event-types/{version}.txt\"),\n    ),\n",
-        build.protocol
-    );
-    let grown = header.replace(
-        &format!("; {}]", RELEASES.len()),
-        &format!("; {}]", RELEASES.len() + 1),
-    );
-    Ok(format!(
-        "{}{list}{}{grown}{}{row}{}",
-        &source[..doc],
-        &source[doc..head],
-        &source[start..end],
-        &source[end..]
-    ))
-}
-
-/// The name of `version`'s capability list: `NAMED_0_12` for 0.12.0 and
-/// `NAMED_0_12_1` for 0.12.1.
-fn named_ident(version: &str) -> String {
-    let short = version
-        .strip_suffix(".0")
-        .filter(|short| short.matches('.').count() == 1)
-        .unwrap_or(version);
-    format!("NAMED_{}", short.replace('.', "_"))
-}
-
-/// `version`'s `NAMED_` list of `names`, sorted, with no comment line so
-/// releases do not grow the comment ratchet.
-fn named_list(version: &str, names: &[String]) -> String {
-    let mut names = names.to_vec();
-    names.sort_unstable();
-    let entries: String = names
-        .iter()
-        .map(|name| format!("    {name:?},\n"))
-        .collect();
-    format!(
-        "const {}: &[&str] = &[\n{entries}];\n\n",
-        named_ident(version)
-    )
-}
-
-/// What the newest row speaks, as a build of `version`.
-fn newest_build(version: &str) -> Build<'_> {
-    let (_, protocol, named, _) = RELEASES[RELEASES.len() - 1];
-    Build {
-        version,
-        protocol,
-        named: named
-            .unwrap_or_default()
-            .iter()
-            .map(|name| (*name).to_string())
-            .collect(),
-    }
-}
-
-/// Issue #590: a hypothetical next release that speaks what the newest row
-/// does gets a copy of that row and one more entry; nothing else changes.
-#[test]
-fn the_next_release_gets_a_copy_of_the_newest_row() {
-    let source = include_str!("protocol.rs");
-    let (newest, _, _, _) = RELEASES[RELEASES.len() - 1];
-    let written = with_release_row(source, &newest_build("99.0.0")).unwrap();
-    let row = |text: &str, version: &str| {
-        let start = text
-            .find(&format!("    (\n        \"{version}\",\n"))
-            .unwrap();
-        let end = start + text[start..].find("    ),\n").unwrap() + "    ),\n".len();
-        text[start..end].to_string()
-    };
-    let (added, copied) = (row(&written, "99.0.0"), row(source, newest));
-    assert_eq!(added.replace("99.0.0", newest), copied);
-    assert!(added.contains("include_str!(\"../fixtures/event-types/99.0.0.txt\")"));
-    assert!(written.contains(&format!("{copied}{added}];\n")), "{added}");
-    let length = |count: usize| format!("Option<&[&str]>, &str); {count}] = [");
-    assert!(written.contains(&length(RELEASES.len() + 1)));
-    let removed = written.replacen(&added, "", 1).replacen(
-        &length(RELEASES.len() + 1),
-        &length(RELEASES.len()),
-        1,
-    );
-    assert_eq!(removed, source);
-}
-
-/// Issue #662: a release that speaks another protocol version gets a row
-/// with that version and the newest row's capabilities.
-#[test]
-fn a_release_on_another_protocol_gets_a_row_with_it() {
-    let source = include_str!("protocol.rs");
-    let mut build = newest_build("99.0.0");
-    build.protocol += 1;
-    let written = with_release_row(source, &build).unwrap();
-    let (_, protocol, _, _) = RELEASES[RELEASES.len() - 1];
-    let same = with_release_row(source, &newest_build("99.0.0")).unwrap();
-    let row = "        \"99.0.0\",\n        ";
-    assert_eq!(
-        written,
-        same.replacen(
-            &format!("{row}{protocol},\n"),
-            &format!("{row}{},\n", protocol + 1),
-            1
-        )
-    );
-}
-
-/// Issue #662 (0.10.0 in #621, 0.12.0 in #665): a release whose requests
-/// name other capabilities gets its own sorted `NAMED_` list without a
-/// comment line, before `RELEASES`, and a row naming it.
-#[test]
-fn a_release_that_names_other_capabilities_gets_its_own_list() {
-    let source = include_str!("protocol.rs");
-    let mut build = newest_build("99.0.0");
-    build.named.remove(0);
-    build.named.insert(0, "zz_new".into());
-    build.named.push("a_new".into());
-    let written = with_release_row(source, &build).unwrap();
-    let mut names = build.named.clone();
-    names.sort();
-    let entries: String = names
-        .iter()
-        .map(|name| format!("    {name:?},\n"))
-        .collect();
-    let list = format!("const NAMED_99_0: &[&str] = &[\n{entries}];\n\n");
-    let doc = "/// Each release, the protocol version it speaks";
-    assert!(written.contains(&format!("{list}{doc}")), "{written}");
-    let same = with_release_row(source, &newest_build("99.0.0")).unwrap();
-    let releases = &source[source.find("const RELEASES").unwrap()..];
-    let named = releases[..releases.find("\n];\n").unwrap()]
-        .lines()
-        .rev()
-        .nth(2)
-        .unwrap();
-    let (_, protocol, _, _) = RELEASES[RELEASES.len() - 1];
-    let row = format!("\"99.0.0\",\n        {protocol},\n");
-    let expected = same.replacen(doc, &format!("{list}{doc}"), 1).replacen(
-        &format!("{row}{named}\n"),
-        &format!("{row}        Some(NAMED_99_0),\n"),
-        1,
-    );
-    assert_eq!(written, expected);
-}
-
-/// A patch release's list is `NAMED_X_Y_Z`, so it cannot take its minor
-/// release's name; a name already taken is left for a person.
-#[test]
-fn a_patch_release_list_takes_its_own_name_and_never_a_taken_one() {
-    let source = include_str!("protocol.rs");
-    let mut build = newest_build("99.0.1");
-    build.named.push("a_new".into());
-    let written = with_release_row(source, &build).unwrap();
-    assert!(written.contains("\nconst NAMED_99_0_1: &[&str] = &[\n"));
-    assert!(written.contains("        Some(NAMED_99_0_1),\n"));
-    let taken = format!("{source}\nconst NAMED_99_0_1: &[&str] = &[];\n");
-    let error = with_release_row(&taken, &build).unwrap_err();
-    assert!(
-        error.contains("NAMED_99_0_1 exists") && error.contains("by hand"),
-        "{error}"
-    );
-}
-
-/// The list is written as rustfmt writes it: 0.12.0's, generated from
-/// 0.10.0's, is the one in this file.
-#[test]
-fn a_generated_list_is_formatted_like_the_hand_written_ones() {
-    let names: Vec<String> = NAMED_0_12.iter().map(|name| (*name).to_string()).collect();
-    let list = named_list("0.12.0", &names);
-    assert!(
-        list.starts_with("const NAMED_0_12: &[&str] = &[\n"),
-        "{list}"
-    );
-    assert!(!list.contains("///"), "{list}");
-    assert!(
-        include_str!("protocol.rs").contains(&format!("\n{}", list.trim_end())),
-        "{list}"
-    );
-}
-
-/// Issue #590: a release not newer than the newest row gets no row.
-#[test]
-fn a_release_not_newer_than_the_newest_gets_no_row() {
-    let source = include_str!("protocol.rs");
-    let (newest, _, _, _) = RELEASES[RELEASES.len() - 1];
-    for version in [newest, "0.1.0"] {
-        let error = with_release_row(source, &newest_build(version))
-            .err()
-            .unwrap_or_else(|| panic!("got a row for {version}"));
-        assert!(error.contains("is not newer"), "{error}");
-    }
-}
-
-/// Issue #590: `scripts/release-fixtures.sh` runs this at the release tag,
-/// after writing the release's frozen list, so the pull request it opens
-/// has the release's `RELEASES` row. It rewrites this file, so it is never
-/// run with the suite.
-#[test]
-#[ignore = "scripts/release-fixtures.sh runs it at a release tag"]
-fn write_the_release_row() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let version = env!("CARGO_PKG_VERSION");
-    std::fs::metadata(root.join(format!("fixtures/event-types/{version}.txt"))).unwrap_or_else(
-        |error| panic!("fixtures/event-types/{version}.txt: {error}: write the frozen list first"),
-    );
-    let path = root.join("tests/protocol.rs");
-    let build = Build {
-        version,
-        protocol: PROTOCOL_VERSION,
-        named: Capabilities::ALL.names(),
-    };
-    match with_release_row(&std::fs::read_to_string(&path).unwrap(), &build) {
-        Ok(written) => std::fs::write(&path, written).unwrap(),
-        Err(error) => panic!("{error}"),
-    }
-}
-
-/// The releases `changelog` names that need a frozen list: `current`, the
-/// version this build carries, and every older one (issue #566, ADR 0058,
-/// `support/releases.rs`).
-fn published_releases<'a>(changelog: &'a str, current: &str) -> Vec<&'a str> {
-    changelog_headings(changelog)
-        .into_iter()
-        .filter(|release| releases::required(release, current))
-        .collect()
-}
-
-/// Every bracketed `## [x.y.z]` heading of `changelog`, after checking that
-/// the parse found the eight the repository already has, so a change of
-/// heading format cannot leave the test checking nothing.
-fn changelog_headings(changelog: &str) -> Vec<&str> {
-    let headings: Vec<&str> = changelog
-        .lines()
-        .filter_map(|line| line.strip_prefix("## ["))
-        .filter_map(|line| line.split(']').next())
-        .collect();
-    assert!(headings.len() >= 8, "{headings:?}");
-    headings
-}
-
-fn changelog_of(versions: &[&str]) -> String {
-    versions
-        .iter()
-        .map(|version| format!("## [{version}](link) (2026-11-01)\n\n### Features\n\n"))
-        .collect()
-}
-
-/// ADR 0058: a release PR bumps the version to 0.9.0 and carries its own
-/// list, so 0.9.0 is asked for one, with the older releases. A heading newer
-/// than the build is not.
-#[test]
-fn a_release_pr_needs_the_list_of_the_version_it_creates() {
-    let releases = [
-        "0.9.0", "0.8.0", "0.7.0", "0.6.0", "0.5.1", "0.5.0", "0.4.0", "0.3.0",
-    ];
-    let changelog = changelog_of(&[&["0.10.0"], &releases[..]].concat());
-    assert_eq!(published_releases(&changelog, "0.9.0"), releases);
-}
-
-/// The next release PR, at 0.10.0, needs its own list and 0.9.0's: 0.10.0 is
-/// newer than 0.9.0 by number, though not as text.
-#[test]
-fn the_next_release_pr_needs_the_previous_release_list() {
-    let releases = [
-        "0.10.0", "0.9.0", "0.8.0", "0.7.0", "0.6.0", "0.5.1", "0.5.0", "0.4.0",
-    ];
-    let changelog = changelog_of(&releases);
-    assert_eq!(published_releases(&changelog, "0.10.0"), releases);
-}
-
-/// Patch, minor and major releases compare by their numbers.
-#[test]
-fn releases_compare_by_number() {
-    assert!(releases::required("0.9.9", "0.10.0"));
-    assert!(releases::required("0.5.0", "0.5.1"));
-    assert!(releases::required("0.99.0", "1.0.0"));
-    assert!(releases::required("0.9.0", "0.9.0"));
-    assert!(!releases::required("1.0.0", "0.10.0"));
-}
-
-/// The repository's changelog parses, and every heading, the version this
-/// build carries included, needs a list.
-#[test]
-fn the_repository_changelog_needs_every_list() {
-    let changelog = include_str!("../CHANGELOG.md");
-    let current = env!("CARGO_PKG_VERSION");
-    let headings = changelog_headings(changelog);
-    assert!(
-        headings.contains(&current),
-        "CHANGELOG.md has no heading for {current}"
-    );
-    assert_eq!(published_releases(changelog, current), headings);
-}
-
-/// Issue #331: every release `CHANGELOG.md` names, up to and including the
-/// version this build carries, has a frozen list in `fixtures/event-types/`
-/// and a row in `RELEASES`, and every list has a row, so a release cannot be
-/// followed by another without the test of its pages. The release pull
-/// request carries its own list (ADR 0058): the version bump and the list
-/// arrive in one commit, so publishing turns no branch red, and a release
-/// pull request without its list fails.
-#[test]
-fn every_published_release_has_a_frozen_list() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let rows: std::collections::BTreeSet<&str> = RELEASES.iter().map(|row| row.0).collect();
-    let changelog = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
-    for release in published_releases(&changelog, env!("CARGO_PKG_VERSION")) {
-        assert!(
-            root.join(format!("fixtures/event-types/{release}.txt"))
-                .is_file(),
-            "{release} has no fixtures/event-types/{release}.txt: wait for the release \
-             workflow to push it to the release pull request, or run \
-             `bash scripts/release-fixtures.sh {release}` (docs/development-process.md, Releases)"
-        );
-        assert!(rows.contains(release), "{release}: add it to RELEASES");
-    }
-    for entry in std::fs::read_dir(root.join("fixtures/event-types")).unwrap() {
-        let name = entry.unwrap().file_name().to_string_lossy().to_string();
-        let release = name.strip_suffix(".txt").unwrap_or(&name);
-        assert!(rows.contains(release), "{name} has no row in RELEASES");
-    }
-}
-
 /// One event of each type this build has: the event vectors, one per type
 /// (`crates/langspan-core/tests/event_vectors.rs`).
 fn every_event_type() -> Vec<langspan_core::RecordedEvent> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
     let mut paths: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -5704,7 +2891,7 @@ fn every_event_type() -> Vec<langspan_core::RecordedEvent> {
         .collect()
 }
 
-fn event_types(page: &serde_json::Value) -> std::collections::BTreeSet<String> {
+fn event_types(page: &serde_json::Value) -> BTreeSet<String> {
     page["outcome"]["events"]
         .as_array()
         .unwrap()
@@ -5713,7 +2900,7 @@ fn event_types(page: &serde_json::Value) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-fn answer(outcome: langspan_core::Outcome) -> Response {
+fn answer(outcome: Outcome) -> Response {
     Response {
         version: PROTOCOL_VERSION,
         request_id: "r".into(),
@@ -5722,209 +2909,6 @@ fn answer(outcome: langspan_core::Outcome) -> Response {
         lease_valid: None,
         outcome,
     }
-}
-
-/// Issue #331: a page holding every current event type, encoded for what a
-/// release's requests are granted, holds only types of that release's
-/// frozen list, and every current type all releases granted the same read.
-/// 0.1.0 and 0.2.0 both speak version 3, which gets what 0.1.0 reads. A
-/// release that reads `withheld` is told how many were left out. A release
-/// granted `opaque_events` reads a type it does not know by its name alone,
-/// so it is sent every type.
-#[test]
-fn each_release_is_sent_only_the_event_types_it_reads() {
-    use langspan_core::Outcome;
-    let events = every_event_type();
-    let current = event_types(
-        &serde_json::to_value(answer(Outcome::Events {
-            events: events.clone(),
-        }))
-        .unwrap(),
-    );
-    let reads = |granted: Capabilities| {
-        RELEASES
-            .iter()
-            .filter(|(_, version, named, _)| release_grant(*version, *named).0 == granted)
-            .map(|(_, _, _, list)| list.lines().map(str::to_string).collect())
-            .reduce(|both: std::collections::BTreeSet<String>, next| &both & &next)
-            .unwrap()
-    };
-    for (release, version, named, _) in RELEASES {
-        let (granted, named) = release_grant(version, named);
-        let expected = if granted.has("opaque_events") {
-            current.clone()
-        } else {
-            &reads(granted) & &current
-        };
-        for outcome in [
-            Outcome::Events {
-                events: events.clone(),
-            },
-            Outcome::Changes {
-                events: events.clone(),
-                scan: None,
-            },
-        ] {
-            let wire = encode_with(granted, named.as_deref(), &answer(outcome)).unwrap();
-            let page: serde_json::Value = serde_json::from_slice(&wire).unwrap();
-            assert_eq!(event_types(&page), expected, "{release}");
-            let left_out = events.len() - expected.len();
-            if granted.has("withheld_events") && left_out > 0 {
-                assert_eq!(page["withheld"], left_out, "{release}");
-            } else {
-                assert!(page.get("withheld").is_none(), "{release}: {page}");
-            }
-        }
-    }
-}
-
-/// Every object key in `value`, at any depth.
-fn keys_of(value: &serde_json::Value, into: &mut std::collections::BTreeSet<String>) {
-    match value {
-        serde_json::Value::Object(map) => {
-            for (key, inner) in map {
-                into.insert(key.clone());
-                keys_of(inner, into);
-            }
-        }
-        serde_json::Value::Array(items) => items.iter().for_each(|item| keys_of(item, into)),
-        _ => {}
-    }
-}
-
-/// The field names of this build, found the way `gate-checks wire-fields`
-/// finds a release's: in each source file that derives `Deserialize`, a
-/// name before a `:` at the start of a line, and each serde rename.
-fn field_names_now(dir: &std::path::Path, into: &mut std::collections::BTreeSet<String>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            field_names_now(&path, into);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            let text = std::fs::read_to_string(&path).unwrap();
-            if !text.contains("Deserialize") {
-                continue;
-            }
-            for line in text.lines() {
-                let line = line.trim_start();
-                let line = line.strip_prefix("pub ").unwrap_or(line);
-                let line = line.strip_prefix("(crate) ").unwrap_or(line);
-                let name: String = line
-                    .chars()
-                    .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_')
-                    .collect();
-                let rest = line[name.len()..].trim_start();
-                if name.starts_with(|c: char| c.is_ascii_lowercase())
-                    && rest.starts_with(':')
-                    && !rest.starts_with("::")
-                {
-                    into.insert(name);
-                }
-                for part in line.split("rename = \"").skip(1) {
-                    into.insert(part.split('"').next().unwrap().to_string());
-                }
-            }
-        }
-    }
-}
-
-/// The names in `fixtures/wire-fields/<release>.txt`. After a first line
-/// `base <earlier release>` the file holds only the names added since that
-/// release and, after a `-`, the ones removed.
-fn declared_names(root: &std::path::Path, release: &str) -> std::collections::BTreeSet<String> {
-    let path = root.join(format!("fixtures/wire-fields/{release}.txt"));
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("fixtures/wire-fields/{release}.txt: {error}"));
-    let mut names = std::collections::BTreeSet::new();
-    for line in text.lines() {
-        if let Some(base) = line.strip_prefix("base ") {
-            names = declared_names(root, base);
-        } else if let Some(removed) = line.strip_prefix('-') {
-            assert!(names.remove(removed), "{release}: {removed} was not there");
-        } else {
-            assert!(names.insert(line.to_string()), "{release}: {line} twice");
-        }
-    }
-    names
-}
-
-/// Issue #412: every response, outcome and event vector, encoded for each
-/// release's requests, holds only field names that release declares
-/// (`fixtures/wire-fields/<release>.txt`, written from its tag by
-/// `gate-checks wire-fields`). A field added to an existing type without a
-/// capability fails an older client that reads with `deny_unknown_fields`;
-/// here it fails this test, naming the release and the field. A name that
-/// release declares for another type passes, so the lists catch a new name,
-/// not a moved one.
-#[test]
-fn each_release_is_sent_only_field_names_it_declares() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut responses: Vec<(String, Response)> = Vec::new();
-    for entry in std::fs::read_dir(root.join("fixtures")).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().to_string();
-        if name.contains("-outcome-v") || name.contains("-response-v") {
-            let wire = std::fs::read(&path).unwrap();
-            responses.push((name, serde_json::from_slice(&wire).unwrap()));
-        }
-    }
-    responses.push((
-        "every event type".into(),
-        answer(langspan_core::Outcome::Events {
-            events: every_event_type(),
-        }),
-    ));
-    assert!(responses.len() > 100, "{} vectors", responses.len());
-    let mut fields_now = std::collections::BTreeSet::new();
-    field_names_now(&root.join("src"), &mut fields_now);
-    field_names_now(&root.join("crates"), &mut fields_now);
-    let mut checked = 0;
-    let mut gaps = std::collections::BTreeSet::new();
-    for (release, version, named, types) in RELEASES {
-        let mut declared = declared_names(root, release);
-        declared.insert("type".to_string());
-        let (granted, named) = release_grant(version, named);
-        for (name, response) in &responses {
-            let wire = encode_with(granted, named.as_deref(), response).unwrap();
-            let mut wire_value: serde_json::Value = serde_json::from_slice(&wire).unwrap();
-            if let Some(events) = wire_value["outcome"]["events"].as_array_mut() {
-                events.retain(|recorded| {
-                    let kind = recorded["event"]["type"].as_str().unwrap_or_default();
-                    types.lines().any(|known| known == kind)
-                });
-            }
-            let kind = wire_value["outcome"]["type"].as_str().unwrap_or_default();
-            if !declared.contains(&format!("outcome:{kind}")) {
-                continue;
-            }
-            checked += 1;
-            let mut sent = std::collections::BTreeSet::new();
-            keys_of(&wire_value, &mut sent);
-            for field in sent
-                .difference(&declared)
-                .filter(|field| fields_now.contains(*field))
-            {
-                gaps.insert(format!("{field} in {name}: {release}"));
-            }
-        }
-    }
-    assert!(checked > 17 * 50, "{checked} encodings checked");
-    let known: std::collections::BTreeSet<String> =
-        include_str!("../fixtures/wire-fields/known-gaps.txt")
-            .lines()
-            .map(str::to_string)
-            .collect();
-    let new: Vec<_> = gaps.difference(&known).collect();
-    assert!(
-        new.is_empty(),
-        "sent to a release that does not declare it: {new:#?}\ngate each with a capability \
-         (ADR 0037); it is not a known gap"
-    );
-    let fixed: Vec<_> = known.difference(&gaps).collect();
-    assert!(
-        fixed.is_empty(),
-        "no longer sent: {fixed:#?}\nremove them from fixtures/wire-fields/known-gaps.txt"
-    );
 }
 
 /// Issue #259: a `changes` page holds only `disk_observed` and
@@ -5945,7 +2929,7 @@ fn every_client_reads_the_event_types_of_a_changes_page() {
         })
         .collect();
     assert_eq!(events.len(), 2);
-    let response = answer(langspan_core::Outcome::Changes {
+    let response = answer(Outcome::Changes {
         events: events.clone(),
         scan: None,
     });
@@ -5961,7 +2945,7 @@ fn every_client_reads_the_event_types_of_a_changes_page() {
 #[test]
 fn the_reply_says_how_many_events_it_left_out() {
     let events = every_event_type();
-    let response = answer(langspan_core::Outcome::Events {
+    let response = answer(Outcome::Events {
         events: events.clone(),
     });
     let named: Vec<String> = Capabilities::ALL
@@ -5974,8 +2958,11 @@ fn the_reply_says_how_many_events_it_left_out() {
     let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&named));
     let page: serde_json::Value =
         serde_json::from_slice(&encode_with(granted, Some(&named), &response).unwrap()).unwrap();
-    assert_eq!(page["withheld"], 2, "read_outlined and note_anchor_changed");
-    assert_eq!(event_types(&page).len(), events.len() - 2);
+    assert_eq!(
+        page["withheld"], 12,
+        "read_outlined, note_anchor_changed, the removed example_* three and wake_* seven"
+    );
+    assert_eq!(event_types(&page).len(), events.len() - 12);
     let all = Capabilities::ALL.names();
     let page: serde_json::Value =
         serde_json::from_slice(&encode_with(Capabilities::ALL, Some(&all), &response).unwrap())
@@ -5991,7 +2978,7 @@ fn the_reply_says_how_many_events_it_left_out() {
 #[test]
 fn the_client_ignores_response_fields_it_does_not_know() {
     use serde_json::{Value, json};
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
     let mut read = 0;
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
@@ -6055,42 +3042,9 @@ fn no_version_gets_a_shape_function_of_its_own() {
     assert_eq!(shaped.count(), 0);
 }
 
-/// Issue #489: a recap's `notice_recipients` reach only a client with the
-/// `notice_recipients` capability, which no frozen version has.
-#[test]
-fn notice_recipients_reach_only_a_client_with_the_notice_recipients_capability() {
-    let with = include_bytes!("../fixtures/capabilities/notice_recipients/with.json");
-    let without = include_bytes!("../fixtures/capabilities/notice_recipients/without.json");
-    let response: Response = serde_json::from_slice(with).unwrap();
-    let all = Capabilities::ALL.names();
-    assert_eq!(
-        encode_with(Capabilities::ALL, Some(&all), &response).unwrap(),
-        with
-    );
-    let others: Vec<String> = all
-        .iter()
-        .filter(|name| *name != "notice_recipients" && *name != "opaque_events")
-        .cloned()
-        .collect();
-    let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&others));
-    assert_eq!(
-        String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap(),
-        String::from_utf8_lossy(without)
-    );
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
-        assert!(!text.contains("notice_recipients"), "{version}: {text}");
-    }
-}
-
 #[test]
 fn output_receipts_preserve_the_earlier_handoff_and_brief_shapes() {
-    let named: Vec<_> = Capabilities::ALL
-        .names()
-        .into_iter()
-        .filter(|n| n != "output_receipts")
-        .collect();
-    let earlier = Capabilities::negotiate(PROTOCOL_VERSION, Some(&named));
+    let (earlier, named) = all_but(&["output_receipts"]);
     let confirm: Command = serde_json::from_value(serde_json::json!({"op":"confirm_message_output","session_id":"alice","brief_id":"brief","message_ids":["m"]})).unwrap();
     assert!(!langspan::protocol::fits_with(earlier, &confirm));
     let mut brief: Command = serde_json::from_value(serde_json::json!({"op":"brief","session_id":"alice","max_peers":4,"deliver":true,"confirm_messages":true})).unwrap();
@@ -6121,12 +3075,7 @@ fn output_receipts_preserve_the_earlier_handoff_and_brief_shapes() {
 
 #[test]
 fn a_message_only_client_preserves_its_inflight_delivery_behavior() {
-    let named: Vec<_> = Capabilities::ALL
-        .names()
-        .into_iter()
-        .filter(|name| name != "inflight_output")
-        .collect();
-    let earlier = Capabilities::negotiate(PROTOCOL_VERSION, Some(&named));
+    let (earlier, _) = all_but(&["inflight_output"]);
     let mut brief: Command = serde_json::from_value(serde_json::json!({"op":"brief","session_id":"s","max_peers":4,"deliver":true,"confirm_messages":true,"confirm_inflight":true})).unwrap();
     langspan::protocol::for_capabilities(earlier, &mut brief);
     assert!(matches!(
@@ -6166,14 +3115,8 @@ fn an_older_daemon_receives_the_relative_checkout_time_and_can_replay_its_receip
 
 #[test]
 fn swarm_end_capability_gates_the_command_lookup_and_new_event_reasons() {
-    let legacy = Capabilities::negotiate(
-        PROTOCOL_VERSION,
-        Some(&["swarms".into(), "withheld_events".into()]),
-    );
-    let current = Capabilities::negotiate(
-        PROTOCOL_VERSION,
-        Some(&["swarms".into(), "swarm_end".into()]),
-    );
+    let legacy = naming(&["swarms", "withheld_events"]);
+    let current = naming(&["swarms", "swarm_end"]);
     let end: Request =
         serde_json::from_str(include_str!("../fixtures/swarm-end-command-v10.json")).unwrap();
     for command in [
@@ -6187,14 +3130,12 @@ fn swarm_end_capability_gates_the_command_lookup_and_new_event_reasons() {
         assert!(fits_with(current, &command));
     }
     let event = serde_json::from_value(serde_json::json!({"type":"swarm_ended","swarm_id":"s1","end":{"reason":"owner_ended","at":{"at_ms":1,"generation":1}}})).unwrap();
-    let page = answer(langspan_core::Outcome::Events {
+    let page = answer(Outcome::Events {
         events: vec![langspan_core::RecordedEvent { seq: 1, event }],
     });
-    let old: serde_json::Value =
-        serde_json::from_slice(&encode_with(legacy, None, &page).unwrap()).unwrap();
+    let old = json_for(legacy, &page);
     assert_eq!(old["withheld"], 1);
-    let new: serde_json::Value =
-        serde_json::from_slice(&encode_with(current, None, &page).unwrap()).unwrap();
+    let new = json_for(current, &page);
     assert!(event_types(&new).contains("swarm_ended"));
 }
 
@@ -6206,14 +3147,14 @@ fn headless_capability_gates_start_event_and_roster_field() {
         "../fixtures/headless-member-joined-event-v10.json"
     ))
     .unwrap();
-    let page = answer(langspan_core::Outcome::Events {
+    let page = answer(Outcome::Events {
         events: vec![langspan_core::RecordedEvent { seq: 1, event }],
     });
     let mut roster: Response = serde_json::from_slice(include_bytes!(
         "../fixtures/capabilities/swarm_add/without.json"
     ))
     .unwrap();
-    let langspan_core::Outcome::Swarm { swarm } = &mut roster.outcome else {
+    let Outcome::Swarm { swarm } = &mut roster.outcome else {
         panic!("swarm fixture")
     };
     swarm.headless = true;

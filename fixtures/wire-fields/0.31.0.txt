@@ -1,4 +1,0 @@
-base 0.30.0
-delta
-mergeable
-merged_back

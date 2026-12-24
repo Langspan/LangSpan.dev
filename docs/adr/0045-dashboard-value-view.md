@@ -14,7 +14,7 @@ places values as text.
 render the same projection, and each source reports its own state. Review both
 surfaces with the same inputs and time. Identify the source of each figure in the
 rendered result. Revisit if the two views disagree or a figure lacks a source.
-[Value view](../feature-map.md#value-view)
+[Product value](../feature-map.md#product-value)
 
 ## Context
 

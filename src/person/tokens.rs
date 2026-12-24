@@ -33,7 +33,7 @@ const DAY_MS: i64 = 86_400_000;
 pub(crate) const CONFOUNDERS: [&str; 4] = [
     "Tokens are every Claude Code session in this folder, including work on other repositories and work never merged.",
     "A merged change is one first-parent commit; changes differ in size and difficulty.",
-    "The trend reflects the whole process (models, prompts, tasks, people), not LangSpan alone; the coordination benchmark is the controlled measurement.",
+    "The trend reflects the whole process (models, prompts, tasks, people), not LangSpan alone.",
     "Other hosts' sessions and deleted transcripts are not counted.",
 ];
 

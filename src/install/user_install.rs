@@ -9,7 +9,6 @@
 //! replace it, and uninstall leaves it alone.
 
 pub mod detect;
-pub(crate) mod retired;
 
 use crate::hosts::vendor::Vendor;
 use serde_json::{Map, Value, json};
@@ -303,11 +302,6 @@ fn plan_json(vendor: Vendor, existing: Value, server: Option<&McpServer>) -> Res
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn legacy_codex_read_only_profile(state: &Path) -> Result<String, crate::Error> {
-    codex_read_only_profile(&super::resolved(state))
-}
-
-#[cfg(target_os = "macos")]
 pub(crate) fn codex_read_only_profile(state: &Path) -> Result<String, crate::Error> {
     let permission = |dir: &Path| -> Result<String, crate::Error> {
         let socket = dir.join("daemon.sock");
@@ -587,7 +581,7 @@ const WORKER_COMMIT_GRANTS: [&str; 2] = ["worker-commit-policy.json", "worker-co
 
 /// What a whole `uninstall` leaves (issue #292): the binary, and the state
 /// directory unless `--purge` removes it.
-pub struct Leftover {
+pub(crate) struct Leftover {
     /// The state directory, when it exists.
     state_dir: Option<PathBuf>,
     purge: bool,
@@ -598,7 +592,7 @@ impl Leftover {
     /// (no `--hosts`) names what is left, since the other hosts' hooks
     /// still use the binary and the state directory. `--purge` needs one,
     /// and removes only an empty directory or one a coordinator used.
-    pub fn check(
+    pub(crate) fn check(
         state_dir: &Path,
         purge: bool,
         install: bool,
@@ -634,7 +628,7 @@ impl Leftover {
     /// only the worker-commit grants in it. Returns
     /// how many removals there are and the lines to print: after `apply`,
     /// what is left and the commands that remove it.
-    pub fn finish(
+    pub(crate) fn finish(
         &self,
         executable: &Path,
         apply: bool,
@@ -733,7 +727,7 @@ pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
 }
 
 /// Whether a `statusLine` value is the one LangSpan writes.
-pub fn is_langspan_status_line(value: &Value) -> bool {
+pub(crate) fn is_langspan_status_line(value: &Value) -> bool {
     value.get("type").and_then(Value::as_str) == Some("command")
         && value
             .get("command")

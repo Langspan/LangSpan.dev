@@ -44,21 +44,16 @@ pub mod checks;
 
 pub mod briefing;
 
-pub mod dashboard;
 pub mod person;
 pub mod usage;
 
 pub mod hook;
 mod hook_workspace;
 
-pub mod refactor;
-
 pub mod swarm;
 
 pub mod daemon;
 
 pub mod mcp;
-
-pub mod tui;
 
 pub mod cli;

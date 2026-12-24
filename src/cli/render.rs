@@ -1,7 +1,6 @@
 //! What the `langspan` command prints.
 
 mod decisions;
-mod examples;
 mod graph;
 mod intents;
 mod landing;
@@ -456,9 +455,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::FlakyTestForgotten {
             test, forgotten, ..
         } => println!("Forgot {test:?}: {forgotten}."),
-        Outcome::Examples { .. }
-        | Outcome::ExampleRetired { .. }
-        | Outcome::ExampleShown { .. } => examples::print(&response.outcome),
         Outcome::Readiness { ready, reason, .. } => println!("Ready: {ready}. {reason}."),
         Outcome::Landed { landing } => println!(
             "Landing {} on {} recorded.",
