@@ -256,8 +256,10 @@ Git's listings may have any length. A scan reads files for half a second, or
 as long as it took to find out which, at most four seconds. What is left is counted
 as `omitted`, the scan is partial and says so, and the next goes on from there:
 first what changed, then what was never read. When Git takes longer than the
-deadline (four seconds), what is known is kept and the next scan of that
-checkout may take twice as long, up to 32 s. A file that changes while it is
+deadline (four seconds), what is known is kept and the scans of that checkout
+may take twice as long from then on, up to 32 s; a session that asked for the
+scan need not ask again. However long looking at the files took, a scan that got
+there reads for half a second. A file that changes while it is
 read is left for the next scan.
 
 The last scan stays in memory for the comparison with the next. A scan of more

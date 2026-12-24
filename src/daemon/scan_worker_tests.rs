@@ -87,6 +87,20 @@ fn a_first_map_reads_on_without_asking_git_again() {
 }
 
 #[test]
+fn a_checkout_that_took_longer_keeps_the_time_it_needed() {
+    let (base, root) = repository("patience");
+    let mut kept = Kept::new(quick(base.join("index"), None));
+    kept.patience = Duration::ZERO;
+    assert!(kept.scan(&root, None).is_err());
+    kept.patience = PATIENCE * 2;
+    for _ in 0..3 {
+        kept.scan(&root, None).unwrap();
+        assert_eq!(kept.patience, PATIENCE * 2);
+    }
+    fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
 fn a_checkout_where_git_is_slow_puts_off_only_itself() {
     let asked = Asked::default();
     let now = Instant::now();

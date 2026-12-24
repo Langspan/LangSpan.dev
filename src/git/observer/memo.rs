@@ -330,20 +330,22 @@ impl Memo {
         waiting
     }
 
-    /// Read `waiting` in order, and say which of them are left unread. One
-    /// file is read even past the slice, so that every scan gets further.
+    /// Read `waiting` in order, and say which are left unread. One file is read
+    /// even past the slice, one slice past the deadline: every scan gets further.
     fn read_waiting(
         &mut self,
         folder: &OwnedFd,
         waiting: Vec<Waiting>,
         deadline: Instant,
     ) -> Result<HashSet<String>, GitError> {
-        check_deadline(deadline)?;
         let now = Instant::now();
         let half = deadline.saturating_duration_since(now) / 2;
         let spent = self.began.elapsed();
         let slice = self.slice.map(|slice| slice.max(spent.min(slice * 8)));
-        let until = now + slice.unwrap_or(half).min(half);
+        let least = self.slice.unwrap_or_default();
+        let until = now + slice.unwrap_or(half).min(half).max(least);
+        let deadline = deadline.max(until);
+        check_deadline(deadline)?;
         let object_length = self.found.as_ref().map(|found| found.place.object_length);
         let mut bytes = Vec::new();
         let mut left = HashSet::new();

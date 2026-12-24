@@ -968,6 +968,19 @@ fn reading_has_its_slice_after_every_file_was_looked_at() {
 }
 
 #[test]
+fn a_scan_in_slices_reads_one_even_when_looking_took_all_its_time() {
+    let repo = Repo::new("late");
+    let mut memo = Memo {
+        slice: Some(Duration::from_secs(1)),
+        ..repo.quick()
+    };
+    memo.begin(crate::store::wall_now_ms(), true);
+    memo.look(&repo.root, far()).unwrap();
+    let read = memo.read(Instant::now()).map(Option::unwrap);
+    assert_eq!(read.map_err(String::from), Ok(repo.fresh()));
+}
+
+#[test]
 fn a_scan_that_had_no_time_to_read_is_not_a_success() {
     let repo = Repo::new("no-time");
     let mut memo = repo.quick();

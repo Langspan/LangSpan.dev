@@ -116,8 +116,8 @@ impl Asked {
         }
     }
 }
-const PATIENCE: Duration = Duration::from_secs(4);
-const MOST_PATIENCE: Duration = Duration::from_secs(32);
+pub(super) const PATIENCE: Duration = Duration::from_secs(4);
+pub(super) const MOST_PATIENCE: Duration = Duration::from_secs(32);
 /// The longest one scan reads files: the next goes on, and another checkout
 /// need not wait for all of a large one.
 const SLICE: Duration = Duration::from_millis(500);
@@ -175,10 +175,9 @@ impl Kept {
         let ask = others || glance.is_none() || glance != self.glance;
         let scanned = observer::scan_with_memo(root, deadline, &mut self.memo, ask);
         self.glance = glance.filter(|_| scanned.is_ok());
-        self.patience = match scanned {
-            Err(_) if Instant::now() >= deadline => (self.patience * 2).min(MOST_PATIENCE),
-            _ => PATIENCE,
-        };
+        if scanned.is_err() && Instant::now() >= deadline {
+            self.patience = (self.patience * 2).min(MOST_PATIENCE);
+        }
         Ok(scanned?)
     }
 }

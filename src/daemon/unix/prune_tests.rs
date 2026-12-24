@@ -670,6 +670,47 @@ fn looks_of_many_seconds_leave_time_for_everything_else() {
 }
 
 #[test]
+fn a_session_that_asked_for_a_look_gets_it_after_one_that_ran_out_of_time() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids = ["asked", "two", "three", "four"];
+    for (took, again) in [(8_000, true), (32_000, false), (20, false)] {
+        let (mut h, dirs) = Harness::new(&format!("late-{took}"), &ids.map(|id| (id, body)));
+        for _ in 0..=ids.len() {
+            let (_, of) = h.next_job();
+            let snapshot = snapshot_of(&dirs[&of.workspace_id], body);
+            h.end(of, 20, Ok(snapshot));
+        }
+        let register = Command::SessionRegister {
+            session_id: "s".into(),
+            workspace_id: "asked".into(),
+            parent: None,
+            headless: false,
+        };
+        h.request("begins", register);
+        let prompt = Command::SessionPrompt {
+            session_id: "s".into(),
+            summary: "work".into(),
+            line_digests: Vec::new(),
+        };
+        h.request("asks", prompt);
+        let mut looks = Vec::new();
+        while looks.len() < 4 {
+            let (_, of) = h.next_job();
+            looks.push(of.workspace_id.clone());
+            let first = of.workspace_id == "asked" && !looks[1..].contains(&of.workspace_id);
+            let failed = if first { took } else { 1_000 };
+            h.end(of, failed, Err("no time"));
+        }
+        let asked = looks.iter().filter(|id| *id == "asked").count();
+        assert_eq!(asked >= 2, again, "after {took} ms: {looks:?}");
+    }
+}
+
+#[test]
 fn turns_come_more_often_in_many_checkouts_until_nothing_stirs_for_two_minutes() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()

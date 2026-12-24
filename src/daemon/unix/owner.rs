@@ -6,6 +6,7 @@ use super::{
     retired, scan_due, scan_timing_of, stale_report, touched_workspace,
 };
 use super::{AskedToStop, Inputs, auto_check, auto_check_message};
+use crate::daemon::scan_worker::{MOST_PATIENCE, PATIENCE};
 use crate::daemon::subscriptions::Hub;
 use crate::time::clock::Clock;
 use langspan_core::{Command, Outcome};
@@ -386,7 +387,8 @@ impl Owner {
             let rest = rest_of_turn(took, self.scan_every, stirs, checkouts);
             self.next_scan = ended + rest;
         }
-        if goes_on && !self.urgent.contains(&workspace_id) {
+        let late = found.is_none() && (PATIENCE..MOST_PATIENCE).contains(&took);
+        if (goes_on || self.was_urgent && late) && !self.urgent.contains(&workspace_id) {
             self.urgent.push_back(workspace_id.clone());
         }
         let parts = &mut self.parts;
