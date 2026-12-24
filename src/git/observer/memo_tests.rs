@@ -821,6 +821,28 @@ fn tracked_files_that_return_to_a_repository_inside_are_seen() {
     assert_eq!(repo.remembering(&mut memo), fresh);
 }
 
+/// A file as young as the copy keeps the new copy from being used again, so
+/// the one before it stays, with the index it was made for.
+#[test]
+fn an_index_that_goes_back_to_what_the_copy_holds_is_seen() {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = Repo::new("back");
+    let mut memo = repo.quick();
+    repo.settle_in_copy(&mut memo);
+    for mode in [0o755, 0o644] {
+        let path = repo.root.join("src/a.rs");
+        let within = crate::store::wall_now_ms() % 1000;
+        std::thread::sleep(Duration::from_millis(1000 - within));
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        repo.write("src/b.rs", "pub fn young() {}\n");
+        repo.git(&["add", "src"]);
+        for _ in 0..2 {
+            std::thread::sleep(Duration::from_millis(15));
+            assert_eq!(repo.remembering(&mut memo), repo.fresh(), "{mode:o}");
+        }
+    }
+}
+
 /// Numbers that depend on the seed alone (xorshift).
 struct Dice(u64);
 
