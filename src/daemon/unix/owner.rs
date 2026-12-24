@@ -174,10 +174,8 @@ impl Owner {
     }
 
     pub(super) fn wait(&self) -> Duration {
-        let idle = if self.compaction.is_busy() { 5 } else { 100 };
-        self.parts
-            .store
-            .maintenance_wait(Duration::from_millis(idle))
+        let busy = self.compaction.is_busy() || self.parts.store.compacting().is_some();
+        Duration::from_millis(if busy { 5 } else { 100 })
     }
 
     pub(super) fn step(&mut self, clock: &impl Clock, job: Option<Job>) -> Flow {
@@ -192,10 +190,7 @@ impl Owner {
         self.take_scan(now);
         self.index_waiting();
         let parts = &mut self.parts;
-        if parts
-            .store
-            .compaction_due(self.next_compaction, clock.instant())
-        {
+        if clock.instant() >= self.next_compaction {
             self.next_compaction = clock.instant() + COMPACTION_EVERY;
             self.compaction
                 .start(&parts.store, &parts.database, parts.retention_days);
@@ -332,7 +327,7 @@ impl Owner {
     }
 
     fn maintain(&mut self, now: u64) {
-        match self.parts.store.maintain(now) {
+        match self.parts.store.refresh(now) {
             Ok(()) => {
                 self.last_maintenance_error = None;
             }

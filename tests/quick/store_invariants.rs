@@ -750,7 +750,6 @@ impl StoreHarness {
 
         let verdict = verify(&self.path).expect("verify chain");
         prop_assert!(verdict.ok, "chain::verify failed: {verdict:?}");
-        prop_assert_eq!(verdict.unchained, 0);
         prop_assert_eq!(verdict.broken_at, None);
         Ok(())
     }
@@ -1144,7 +1143,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let user_version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("user_version");
-        assert_eq!(user_version, 5);
+        assert_eq!(user_version, 6);
         let mode: String = conn
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .expect("journal_mode");
@@ -1175,9 +1174,9 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         .execute("VACUUM INTO ?1", [bad_db.to_str().expect("utf8")])
         .expect("copy seeded db");
     let events_before = event_count(&bad_db);
-    let bad_versions = [i32::MIN, -2, -1]
+    let bad_versions = [i32::MIN, -2, -1, 1, 4, 5]
         .into_iter()
-        .chain(6..=20_i32)
+        .chain(7..=20_i32)
         .chain(std::iter::once(i32::MAX));
     for bad_version in bad_versions {
         Connection::open(&bad_db)
@@ -2486,7 +2485,6 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
         verdict_after_compact.ok,
         "verify failed after compacting legacy rows: {verdict_after_compact:?}"
     );
-    assert_eq!(verdict_after_compact.unchained, 0);
     assert_eq!(verdict_after_compact.broken_at, None);
     assert_eq!(verdict_after_compact.head, verdict_before_compact.head);
 

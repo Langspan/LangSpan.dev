@@ -26,13 +26,12 @@ pub fn with_tripwire(tags: &[String], tripwire: bool) -> Vec<String> {
 /// An event's place in the log's chain, for a client granted
 /// `chained_events` (ADR 0043, "The audit log"): `digest` is
 /// `store::chain::link` of `prev_digest` and `stored`, the row's JSON exactly
-/// as hashed. Both digests are `None` while the row waits to be chained;
-/// `stored` is `None` for an event shown redacted, whose stored JSON is not
+/// as hashed. `stored` is `None` for an event shown redacted, whose stored JSON is not
 /// sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Link {
-    pub(crate) digest: Option<String>,
-    pub(crate) prev_digest: Option<String>,
+    pub(crate) digest: String,
+    pub(crate) prev_digest: String,
     pub(crate) stored: Option<String>,
 }
 
@@ -78,9 +77,9 @@ fn with_links(value: &mut Value, links: &BTreeMap<u64, Link>) {
             continue;
         };
         for (key, field) in [
-            ("digest", &link.digest),
-            ("prev_digest", &link.prev_digest),
-            ("stored", &link.stored),
+            ("digest", Some(&link.digest)),
+            ("prev_digest", Some(&link.prev_digest)),
+            ("stored", link.stored.as_ref()),
         ] {
             if let Some(text) = field {
                 fields.insert(key.into(), text.clone().into());

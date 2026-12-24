@@ -195,7 +195,7 @@ start loads the newest snapshot and replays only the events after it.
 | Rule | Detail |
 | --- | --- |
 | Snapshot check | Read back, with the later events applied, it must give the state the daemon holds, or the compaction stops with `snapshot_mismatch` and deletes nothing. |
-| Stops before | Anything still open: an admission, a push turn or a waiting landing. The report says which (`held_by`). For the first week after an update from 0.70.0 or earlier, also the snapshot the store had then: the report names the time from which older events go. |
+| Stops before | Anything still open: an admission, a push turn or a waiting landing. The report says which (`held_by`). |
 | Retries | A retry whose receipt was removed is answered as a new request. |
 | Ages | Wall-clock times recorded with each event and receipt. |
 | Disk | The file gets smaller after the deletions, down to a fifth of free space. A file made by 0.70.0 or earlier keeps its size and reuses the freed space. |
@@ -214,29 +214,15 @@ ok: 52911 events, head 9b1f…
 ```
 
 Write the head down somewhere else to check later that nothing before it
-changed. An edited, deleted or unchained row is named by sequence (`broken at
-event N`) and the command exits 1; `--json` gives `ok`, `events`, `head`,
-`broken_at` and `unchained`. The chain survives compaction. It shows a change;
+changed. An edited, deleted row is named by sequence (`broken at
+event N`) and the command exits 1; `--json` gives `ok`, `events`, `head` and
+`broken_at`. The chain survives compaction. It shows a change;
 it does not stop your own account from making one.
 
-### Upgrading a store
+### A store of another format
 
-Stores last written before `0.70.0` are refused on open. Start `0.70.0` once on
-the store, then this build. To begin again instead, stop the daemon and move only
-these files out of the state directory: `state.sqlite3`, and
-`state.sqlite3-wal` and `state.sqlite3-shm` if present
-([Upgrading from before 0.70.0](retries-and-recovery.md#upgrading-from-before-0700)).
-If a store still holds unchained rows, the coordinator listens first and finishes chaining them in
-the background, 512 at a time between requests, so startup doesn't hold up the
-hooks.
-
-| Aspect | Detail |
-| --- | --- |
-| Log | `event_log_chaining` on stderr as it starts and every 5 seconds, then `event_log_chained`. |
-| New events | Events written meanwhile wait after the old ones. |
-| `verify` meanwhile | Reports the events that check, then `N newer events are not chained yet` (`unchained` in `--json`), and exits 0. |
-| Compaction | The daily compaction waits until the chain has caught up. |
-| Schema | Fresh stores create the `digest` column and `chain_gaps` table directly at schema version 5 ([ADR 0038](../adr/0038-store-rollback.md)). |
+A build opens stores of its own format only; one an older or a newer build
+wrote is refused as it is ([what to do](retries-and-recovery.md#a-store-of-another-format)).
 
 `langspan doctor` shows the same head (`Event log: N events chained, head
 …`), the events still being chained, or where the chain breaks, as a problem to

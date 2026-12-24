@@ -42,7 +42,6 @@ impl Clock {
 pub struct Options {
     pub candidate: PathBuf,
     pub gate_checks: Option<PathBuf>,
-    pub fixture: PathBuf,
     pub ceilings: PathBuf,
     pub runs: usize,
     pub clock: Clock,
@@ -217,7 +216,7 @@ pub fn measure(options: &Options) -> Result<Measured, String> {
             .map_err(|error| format!("read {}: {error}", options.ceilings.display()))?,
     )
     .map_err(|error| format!("{}: {error}", options.ceilings.display()))?;
-    let sandbox = Sandbox::new("perf", &[])?;
+    let mut sandbox = Sandbox::new()?;
     let result = (|| {
         let mut measured = Measured {
             rows: Vec::new(),
@@ -254,7 +253,7 @@ pub fn measure(options: &Options) -> Result<Measured, String> {
                     .into(),
             ),
         }
-        crate::upgrade::unpack_store(&sandbox, &options.fixture)?;
+        sandbox.seed(&langspan)?;
         let (_, runs) = samples(&sandbox, options.runs, options.clock, || {
             let mut command = sandbox.command(&langspan, &sandbox.home);
             command.arg("replay");

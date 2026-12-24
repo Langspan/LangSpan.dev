@@ -272,7 +272,7 @@ fn pass(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader) -> Result<boo
                     subscriptions,
                     seq: *seq,
                     digest: digest.clone(),
-                    prev_digest: link.and_then(|l| l.prev_digest.clone()),
+                    prev_digest: link.map(|l| l.prev_digest.clone()),
                     stored: link.and_then(|l| l.stored.clone()),
                     event: Box::new(event.clone()),
                 };

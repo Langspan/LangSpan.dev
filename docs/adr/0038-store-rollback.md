@@ -44,9 +44,7 @@ sequence that failed: the store is damaged, not newer. No event is appended
 and nothing is reset in either case. Tests (`tests/quick/store.rs`):
 `an_earlier_build_refuses_a_newer_store_with_one_line_naming_the_build_needed`
 (a recorded 99.1.0 and an event kind this build has no variant for),
-`the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one`,
-and `stores_written_by_the_release_before_still_open`, which checks that a
-golden store from before the table gains it.
+`the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one`.
 
 ## Compatibility policy
 
@@ -58,8 +56,7 @@ What a build promises to builds before and after it.
   doesn't know in responses and reads an event it doesn't know as an opaque
   one ([ADR 0015](0015-version-tolerance.md)).
 - **The store is forward-compatible, and backward only while readable.**
-  A build opens every store last written by a release from the floor (below)
-  on; the golden stores in `tests/fixtures/store-VERSION/` hold that. An earlier build opens a later
+  A build opens stores of its own format, `user_version`, only. An earlier build opens a later
   build's store until the later build writes an event kind or field it lacks;
   from then on, a build with this ADR refuses with the line above. Releases up
   to 0.5.1 have no `newest_writer` table and can't be changed: they stop with
@@ -135,6 +132,13 @@ and the refusal says so. An unfinished `0.53` upgrade and a store without `oldes
 `events.digest` or `chain_gaps` can no longer occur, and their checks are
 removed. Events that older releases wrote stay in an upgraded store as they
 are, so a field added to an event since then stays optional.
+
+**Amended 24 December 2026 (one format).** Nobody uses LangSpan yet, so a build
+opens stores of its own format only and nothing carries an older one along:
+any other `user_version` is refused untouched, naming the store file and
+whether an older or a newer build wrote it. The version floor,
+`oldest_writer`, the background chaining of events without a digest and the
+golden stores are removed; `events.digest` is `NOT NULL`.
 
 **Amended 8 December 2026 (state files outside the store).** Landing,
 hook and ownership state lives in files beside the store, and an

@@ -79,21 +79,9 @@ Tests (`tests/quick/store.rs`):
 `a_prepared_form_that_does_not_read_back_whole_is_not_stored_and_its_retry_is_refused`
 and `a_retry_whose_events_a_compaction_removed_is_refused`.
 
-**Golden stores.** `tests/fixtures/store-0.70.0/` holds the two coordinators'
-state files from a run of `scripts/demo-two-developers.sh` on release 0.70.0,
-the oldest whose stores this build opens. Every later build must open them
-(`stores_written_by_the_release_before_still_open`). A release that changes the
-event format adds a directory of its own with `scripts/golden-stores.sh
-VERSION`, which builds `langspan` from tag `vVERSION` with its lockfile and
-runs that tag's own demonstration with it. The stores of the releases before
-0.70.0 were removed with the floor on 23 December 2026
-([ADR 0038](0038-store-rollback.md)).
-Event types the demonstration does not produce (for example `scan_failed`,
-`message_sent`, `checkout_changed`) are not covered by these fixtures.
-Each store's events, folded by the core's `apply`, must also give the state
-committed beside it, `<store>.state.json`
-(`every_golden_store_replays_to_its_committed_state`, `tests/quick/golden_stores.rs`).
-A synthetic log in the core's suite applies every event type
+**No golden stores.** A build opens stores of its own format only
+([ADR 0038](0038-store-rollback.md)), so no store of an earlier release is kept
+as a test. A synthetic log in the core's suite applies every event type
 (`crates/langspan-core/tests/core/replay.rs`, issue #317).
 
 **Peers' publications ignore fields this build does not know.** The receiving
@@ -174,5 +162,3 @@ is not built.
 - A field a later daemon adds to a response-only object is invisible to this
   client, not an error. One it adds to a stored type still needs a
   capability, until those readers are tolerant too.
-- The golden stores are binary SQLite files in the repository, about 280 KiB
-  a release; they hold temporary demo paths and no personal data.

@@ -1,7 +1,5 @@
 //! Read in memory or by one short program: no test here starts a coordinator.
 
-#[path = "support/golden_stores.rs"]
-mod stores;
 mod support;
 
 #[path = "quick/cla.rs"]
@@ -28,8 +26,6 @@ mod event_replay;
 mod file_durability;
 #[path = "quick/git_output.rs"]
 mod git_output;
-#[path = "quick/golden_stores.rs"]
-mod golden_stores;
 #[path = "quick/homebrew_formula.rs"]
 mod homebrew_formula;
 #[path = "quick/hook_deadline.rs"]

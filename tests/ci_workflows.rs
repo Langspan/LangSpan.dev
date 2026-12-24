@@ -601,8 +601,6 @@ fn the_release_is_smoked_from_its_own_archives() {
         "target: aarch64-apple-darwin",
         "ref: ${{ env.TAG }}",
         "$SMOKE packaged --release-dir",
-        "$SMOKE upgrade --binary \"$CANDIDATE\"\n",
-        "$SMOKE upgrade --binary \"$CANDIDATE\" --from-npm-latest",
         "$SMOKE perf --binary \"$CANDIDATE\"",
     ] {
         assert!(smoke.contains(part), "smoke lacks {part}: {smoke}");
@@ -3811,7 +3809,7 @@ fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
     for (path, test) in [
         (
             "src/store/sim_tests.rs",
-            "fn the_store_refuses_a_pre_floor_writer_without_writing()",
+            "fn the_store_refuses_an_older_format_without_writing()",
         ),
         (
             "src/store/sim_tests.rs",

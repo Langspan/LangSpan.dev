@@ -530,10 +530,8 @@ each subscription `event` frame carries, beside `seq` and `event`:
 | `prev_digest` | The digest it chains from. |
 | `stored` | The event's JSON exactly as hashed, as a string. |
 
-A coordinator MUST send all three, except that it leaves out `digest` and
-`prev_digest` on an event it has not chained yet (the reference chains the
-events an earlier build wrote in the background), and `stored` on an event
-it shows redacted (the reference removes secrets from a check's output when
+A coordinator MUST send all three, except that it leaves out `stored` on an
+event it shows redacted (the reference removes secrets from a check's output when
 it shows one). A client that names no `chained_events` is sent none of them
 on a page.
 
