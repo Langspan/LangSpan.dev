@@ -209,6 +209,22 @@ fn setup_writes_where_grok_looks_and_ignores_a_grok_home_it_cannot_use() {
             assert_eq!(there.is_file(), own, "{value}: Grok reads its named home");
             assert_eq!(h.home.join(file).is_file(), !own, "{value}");
         }
+        if own {
+            let doctor = h
+                .process(env!("CARGO_BIN_EXE_langspan"))
+                .args(["doctor", "--state-dir"])
+                .arg(&h.state)
+                .env("PATH", &bin)
+                .env("GROK_HOME", &grok_home)
+                .output()
+                .unwrap();
+            let found = String::from_utf8(doctor.stdout).unwrap();
+            let there = format!(
+                "ok grok: LangSpan's hooks are in {}",
+                grok_home.join("hooks/langspan.json").display()
+            );
+            assert!(found.contains(&there), "{found}");
+        }
         if value == "absolute-file" {
             assert_eq!(fs::read(grok_home).unwrap(), b"keep");
         }
