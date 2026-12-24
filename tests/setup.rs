@@ -680,6 +680,44 @@ fn a_coordinator_keeps_none_of_the_files_of_the_hook_that_started_it() {
     assert_eq!(daemons_for(&base.0).len(), 1);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_throttled_caller_starts_a_coordinator_of_normal_priority_or_doctor_says_so() {
+    let says = "runs at background priority";
+    for (throttle, is_lifted) in [(&["-b"][..], true), (&["-c", "background"], false)] {
+        let base = Base::new();
+        let status = base.command(&["status"], None);
+        let mut throttled = Process::new("/usr/sbin/taskpolicy");
+        throttled.args(throttle).arg(status.get_program());
+        for (name, value) in status.get_envs() {
+            match value {
+                Some(value) => throttled.env(name, value),
+                None => throttled.env_remove(name),
+            };
+        }
+        let output = throttled.args(status.get_args()).output().unwrap();
+        assert!(output.status.success(), "{}", text(&output));
+        let [pid] = daemons_for(&base.0)[..] else {
+            panic!("one coordinator");
+        };
+        let listed = Process::new("/bin/ps")
+            .args(["-M", "-o", "pri=", "-p", &pid.to_string()])
+            .output()
+            .unwrap();
+        let listed = text(&listed);
+        let priorities = listed.lines().filter_map(|line| {
+            let last = line.split_whitespace().next_back()?;
+            last.trim_end_matches(char::is_alphabetic)
+                .parse::<u32>()
+                .ok()
+        });
+        let throttled = priorities.filter(|priority| *priority <= 4).count();
+        assert_eq!(throttled == 0, is_lifted, "{throttle:?}: {listed}");
+        let doctor = text(&base.run(&["doctor"], None));
+        assert_eq!(doctor.contains(says), !is_lifted, "{doctor}");
+    }
+}
+
 #[test]
 fn an_mcp_call_that_finds_no_coordinator_starts_one_and_is_answered() {
     let base = Base::new();

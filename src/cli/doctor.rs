@@ -411,7 +411,10 @@ fn version_of_the_running(state_dir: &std::path::Path) -> ((bool, String), Optio
     let answer = match ask(state_dir, "read".into(), Command::Version) {
         Ok(Outcome::Version { version, pid }) => {
             let restart = restart_hint(Some(pid));
-            let finding = coordinator_version(&version, pid, cli, &restart);
+            let mut finding = coordinator_version(&version, pid, cli, &restart);
+            if crate::process::is_throttled(pid) {
+                finding.1 += " It runs at background priority, a limit of the program that started it, so every agent waits longer. Stop it; a hook from a normal terminal then starts one without the limit.";
+            }
             return (finding, Some((version, pid)));
         }
         Ok(Outcome::Error { message, .. }) => message,

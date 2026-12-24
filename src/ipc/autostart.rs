@@ -339,7 +339,14 @@ fn probe_deadline(deadline: Instant) -> Instant {
 /// Only bash reads a descriptor of two digits here.
 const WITHOUT_OTHER_FILES: &str = r#"for f in /dev/fd/*; do f=${f##*/}
 case $f in [0-2] | *[!0-9]*) ;; ?) eval "exec $f>&-" ;; *) [ -z "$BASH_VERSION" ] || eval "exec $f>&-" ;; esac; done
-exec "$0" "$@""#;
+"#;
+#[cfg(target_os = "macos")]
+const WITHOUT_THROTTLE: &str = r#"background=4
+[ "$(/bin/ps -o pri= -p $$)" -gt $background ] || [ ! -x /usr/bin/perl ] ||
+exec /usr/bin/perl -e 'my $PRIO_DARWIN_PROCESS = 4; setpriority($PRIO_DARWIN_PROCESS, 0, 0); exec @ARGV' /usr/sbin/taskpolicy -a "$0" "$@"
+"#;
+#[cfg(not(target_os = "macos"))]
+const WITHOUT_THROTTLE: &str = "";
 
 fn start(
     state_dir: &Path,
@@ -382,7 +389,8 @@ fn start(
     let mut note = log.try_clone()?;
     let child = crate::process::group::GroupCommand::configured("/bin/sh".as_ref(), |command| {
         command
-            .args(["-c", WITHOUT_OTHER_FILES])
+            .arg("-c")
+            .arg([WITHOUT_OTHER_FILES, WITHOUT_THROTTLE, r#"exec "$0" "$@""#].concat())
             .arg(executable)
             .arg("daemon")
             .arg("--state-dir")

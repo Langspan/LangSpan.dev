@@ -245,6 +245,22 @@ fn own(sample: Sample) -> std::io::Result<Sample> {
     Ok(sample)
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn is_throttled(pid: u32) -> bool {
+    const BACKGROUND: u32 = 4;
+    let args = ["-o", "pri=", "-p", &pid.to_string()];
+    macos::listing("/bin/ps", &args, std::time::Duration::from_secs(1)).is_ok_and(|priority| {
+        priority
+            .trim()
+            .parse::<u32>()
+            .is_ok_and(|it| it <= BACKGROUND)
+    })
+}
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn is_throttled(_: u32) -> bool {
+    false
+}
+
 pub fn identify(pid: u32) -> Result<ProcessIdentity, String> {
     #[cfg(target_os = "linux")]
     {
