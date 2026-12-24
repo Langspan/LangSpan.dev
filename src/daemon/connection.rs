@@ -7,6 +7,7 @@ use super::unix::{Activity, Config, Job, error, is_question, too_busy};
 use crate::protocol::{self, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request};
 use crate::store::chain::read_links;
 use langspan_core::{Command, ErrorCode, Outcome};
+use rustix::process::{Resource, getrlimit};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -38,9 +39,10 @@ pub(super) async fn accept_socket(
 ) -> Result<(), crate::Error> {
     crate::ipc::autostart::became_ready(&context.directory);
     let mut served = tokio::task::JoinSet::new();
+    let descriptors = getrlimit(Resource::Nofile).current.unwrap_or(u64::MAX);
     loop {
         let accepted = tokio::select! {
-            accepted = listener.accept() => accepted,
+            accepted = listener.accept(), if (served.len() as u64) < descriptors / 2 => accepted,
             Some(_) = served.join_next() => continue,
         };
         context.activity.touch();
