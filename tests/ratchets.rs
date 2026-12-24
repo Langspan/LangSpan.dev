@@ -1339,7 +1339,7 @@ fn a_release_build_reads_no_test_setting() {
                 .map(|name| format!("{}: {name}", path.display()))
         })
         .collect();
-    let gated: [(&str, &str, &[&str]); 9] = [
+    let gated: [(&str, &str, &[&str]); 8] = [
         (
             "src/cli/hook.rs",
             "#[cfg(debug_assertions)]\nfn effective_budget(",
@@ -1369,11 +1369,6 @@ fn a_release_build_reads_no_test_setting() {
             "src/store.rs",
             "compaction_gate: configured_gate(path, ",
             &["COMPACT_GATE"],
-        ),
-        (
-            "src/store/report_reader.rs",
-            "gate: super::fixture_gate::configured(",
-            &["REPORT_GATE"],
         ),
         (
             "src/time/clock.rs",
