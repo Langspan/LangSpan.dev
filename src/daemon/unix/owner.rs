@@ -11,7 +11,11 @@ use langspan_core::{Command, LivenessStatus, Outcome};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     path::{Path, PathBuf},
-    sync::{Weak, mpsc},
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
@@ -31,6 +35,7 @@ pub(super) struct Parts {
     /// Every open connection has a clone.
     pub(super) clients: Weak<()>,
     pub(super) activity: Activity,
+    pub(super) is_landing: Arc<AtomicBool>,
     pub(super) retention_days: u32,
 }
 
@@ -99,6 +104,7 @@ fn matters_to_its_caller_alone(command: &Command) -> bool {
 fn is_needed(parts: &Parts, now: u64) -> bool {
     let state = parts.store.state();
     parts.clients.strong_count() > 1
+        || parts.is_landing.load(Ordering::Relaxed)
         || (state.session_liveness().values())
             .any(|agent| agent.status != langspan_core::LivenessStatus::Exited)
         || (state.leases().values()).any(|hold| langspan_core::live_lease(state, hold, now))

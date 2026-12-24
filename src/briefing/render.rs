@@ -550,10 +550,6 @@ pub(crate) fn render_peers_placed(
         placing.task_end = line.len();
         placing.kept = kept_bytes(&line, PEER_LINE_LIMIT);
         if line.ends_with(':') {
-            if !peer.ended && peer.liveness != Some(langspan_core::LivenessStatus::Unknown) {
-                omitted += 1;
-                continue;
-            }
             line.pop();
             line.push('.');
         }

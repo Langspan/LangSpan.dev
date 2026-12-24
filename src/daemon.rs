@@ -29,7 +29,7 @@ mod unix {
     use super::index_worker::{
         IndexJob, IndexWork, PruneJob, PruneResult, index_worker, open_index,
     };
-    use super::line_worker::start_line_worker;
+    use super::line_worker::start_line_workers;
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
     use super::scan_worker::{self, ScanResult};
@@ -392,6 +392,7 @@ mod unix {
             StateAnchor::of(&directory).map_err(|e| format!("read the state directory: {e}"))?;
         let idle_limit = idle_limit();
         let activity = Activity::new();
+        let is_landing = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let lock = open_private(&directory.join("daemon.lock"))?;
         crate::ipc::autostart::take(&lock, starting + Duration::from_millis(100))
             .map_err(|error| format!("another daemon may own this state directory: {error}"))?;
@@ -459,6 +460,7 @@ mod unix {
             idle_limit,
             clients,
             activity: owner_activity,
+            is_landing: is_landing.clone(),
             retention_days,
         };
         std::thread::Builder::new()
@@ -487,7 +489,7 @@ mod unix {
         {
             let (sender, directory) = (sender.clone(), directory.clone());
             let every = Duration::from_millis(config.host_check_ms);
-            start_line_worker(sender.clone(), directory.clone(), activity.clone())?;
+            start_line_workers(sender.clone(), directory.clone(), is_landing)?;
             std::thread::Builder::new()
                 .name("langspan-hosts".into())
                 .spawn(move || host_worker(sender, directory, generation, every))?;

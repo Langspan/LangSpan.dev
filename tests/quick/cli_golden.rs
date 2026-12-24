@@ -191,6 +191,7 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["status", "--apply"],
     &["status", "--limit", "5"],
     &["setup", "--apply"],
+    &["setup", "--presence", "off"],
     &["setup", "--json"],
     &["mcp", "--host", "elsewhere"],
     &[

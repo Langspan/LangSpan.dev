@@ -2,7 +2,7 @@ use super::Job;
 use super::owner::{Flow, Parts};
 use super::prune_tests::Harness;
 use langspan_core::{Command, LivenessStatus, Outcome, ProcessIdentity};
-use std::time::Duration;
+use std::{sync::atomic::Ordering, time::Duration};
 
 const LIMIT_MS: u64 = 20_000;
 
@@ -82,6 +82,14 @@ impl Idle {
 async fn it_stays_while_an_agents_process_lives() {
     let mut one = Idle::with_agent("agent", LivenessStatus::Alive);
     one.stays_until(|one| one.agent("later", LivenessStatus::Exited));
+}
+
+#[tokio::test]
+async fn it_stays_while_work_waits_to_land() {
+    let mut one = Idle::new("landing");
+    let is_landing = one.parts().is_landing.clone();
+    is_landing.store(true, Ordering::Relaxed);
+    one.stays_until(|_| is_landing.store(false, Ordering::Relaxed));
 }
 
 #[tokio::test]

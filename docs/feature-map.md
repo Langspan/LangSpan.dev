@@ -342,7 +342,7 @@ For tool builders and audits: the MCP server, the protocol and the event log eve
 
 - **Status:** released
 - **Where you meet it:** `langspan request JSON`
-- **Code:** `src/protocol.rs`, `src/protocol`, `src/cli/request.rs`
+- **Code:** `src/protocol.rs`, `src/cli/request.rs`
 - **Docs:** [docs/protocol/README.md](protocol/README.md)
 - **Tests:** `tests/quick/protocol.rs`, `tests/protocol_conformance.rs`, `docs/protocol/vectors`
 - **Verify:** cargo nextest run --locked --test protocol_conformance
