@@ -1791,50 +1791,106 @@ fn the_full_lane_runs_every_shard_the_partition_counts() {
     }
 }
 
+const CARGO_THAT_BUILDS_NOTHING: &str = r#"#!/bin/sh
+set -eu
+archive= all=root
+previous=
+for word; do
+  [ "$previous" != --archive-file ] || archive=$word
+  [ "$word" != --workspace ] || all=workspace
+  previous=$word
+done
+case " $* " in
+" nextest archive "*) cp "$LISTS/$all.json" "$archive" ;;
+*" --extract-to . "*" --no-run ")
+  mkdir -p target/nextest
+  cp "$archive" target/nextest/binaries-metadata.json
+  cp "$LISTS/cargo.json" target/nextest/cargo-metadata.json ;;
+" test --doc "*) ;;
+*) exec "$REAL_CARGO" "$@" ;;
+esac
+"#;
+
 fn write_test_workspace(dir: &Path) -> Vec<String> {
     let package = |name: &str| {
         format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n")
     };
-    let tests = |file: &str, count: usize| {
-        let names: Vec<String> = (0..count).map(|n| format!("{file}_{n}")).collect();
-        let bodies = names.iter().map(|name| {
-            format!(
-                "#[test]\nfn {name}() {{\n    use std::io::Write;\n    let ran = std::env::var(\"RAN\").unwrap();\n    let mut ran = std::fs::OpenOptions::new().append(true).open(ran).unwrap();\n    ran.write_all(b\"{name}\\n\").unwrap();\n}}\n"
-            )
-        });
-        (bodies.collect::<String>(), names)
-    };
-    let mut all = Vec::new();
-    for (path, name, count) in [
-        ("src/lib.rs", "lib", 1),
-        ("tests/many.rs", "many", 5),
-        ("crates/inner/src/lib.rs", "inner", 3),
+    let members = "[workspace]\nmembers = [\"crates/inner\"]\n";
+    for (file, text) in [
+        ("Cargo.toml", package("langspan") + members),
+        ("crates/inner/Cargo.toml", package("inner")),
+        ("src/lib.rs", String::new()),
+        ("tests/many.rs", String::new()),
+        ("crates/inner/src/lib.rs", String::new()),
     ] {
-        let (text, names) = tests(name, count);
-        let path = dir.join(path);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
+        let file = dir.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    let listed = Command::new(env!("CARGO"))
+        .args(["metadata", "--format-version", "1", "--offline"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(listed.status.success(), "{listed:?}");
+    let lists = dir.join("lists");
+    fs::create_dir(&lists).unwrap();
+    fs::write(lists.join("cargo.json"), &listed.stdout).unwrap();
+    let listed: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let id = |package: &str| {
+        let mut all = listed["packages"].as_array().unwrap().iter();
+        all.find(|one| one["name"] == package).unwrap()["id"].clone()
+    };
+    let (mut all, mut programs) = (Vec::new(), serde_json::Map::new());
+    for (binary, package, kind, name, count) in [
+        ("langspan", "langspan", "lib", "lib", 1),
+        ("langspan::many", "langspan", "test", "many", 5),
+        ("inner", "inner", "lib", "inner", 3),
+    ] {
+        let names: Vec<_> = (0..count).map(|n| format!("{name}_{n}")).collect();
+        let shown = names.join(": test\\n");
+        let program = lists.join(name);
+        let text = format!(
+            "#!/bin/sh\ncase \" $* \" in\n*\" --ignored \"*) ;;\n*\" --list \"*) printf '{shown}: test\\n' ;;\n*) echo \"$2\" >> \"$RAN\" ;;\nesac\n"
+        );
+        support::write_executable(&program, text);
+        programs.insert(
+            binary.into(),
+            serde_json::json!({
+                "binary-id": binary, "binary-name": name, "package-id": id(package),
+                "kind": kind, "binary-path": program, "build-platform": "target",
+            }),
+        );
+        if package == "langspan" {
+            let root = serde_json::Value::from(programs.clone());
+            write_program_list(dir, "root", &root);
+        }
         all.extend(names);
     }
-    let root = format!(
-        "{}[workspace]\nmembers = [\"crates/inner\"]\n",
-        package("langspan")
-    );
-    fs::write(dir.join("Cargo.toml"), root).unwrap();
-    fs::write(dir.join("crates/inner/Cargo.toml"), package("inner")).unwrap();
-    let lock = "version = 4\n\n[[package]]\nname = \"inner\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"langspan\"\nversion = \"0.0.0\"\n";
-    fs::write(dir.join("Cargo.lock"), lock).unwrap();
-    fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    write_program_list(dir, "workspace", &programs.into());
     all.sort();
     all
 }
 
+fn write_program_list(dir: &Path, name: &str, programs: &serde_json::Value) {
+    let list = serde_json::json!({
+        "rust-build-meta": {
+            "target-directory": dir.join("target"), "base-output-directories": ["debug"],
+            "non-test-binaries": {}, "linked-paths": [],
+        },
+        "rust-binaries": programs,
+    });
+    fs::write(dir.join(format!("lists/{name}.json")), list.to_string()).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
-fn slow_every_test_of_the_workspace_runs_in_exactly_one_shard() {
+fn every_test_of_the_workspace_runs_in_exactly_one_shard() {
     let dir = temp_dir("shards-cover");
     let every_test = write_test_workspace(&dir);
-    fs::create_dir_all(dir.join("scripts")).unwrap();
+    for made in ["scripts", "bin", "target/debug"] {
+        fs::create_dir_all(dir.join(made)).unwrap();
+    }
     for script in ["check.sh", "test-foreign-home.sh"] {
         fs::copy(
             root().join("scripts").join(script),
@@ -1847,6 +1903,10 @@ fn slow_every_test_of_the_workspace_runs_in_exactly_one_shard() {
         "echo /cache/key/gate-checks\n",
     )
     .unwrap();
+    support::write_executable(dir.join("bin/cargo"), CARGO_THAT_BUILDS_NOTHING);
+    support::write_executable(dir.join("target/debug/langspan"), "#!/bin/sh\n");
+    let path = std::env::var("PATH").unwrap();
+    let path = format!("{}:{path}", dir.join("bin").display());
     let ran = dir.join("ran");
     let run = |script: &str, archive: &Path, env: &[(&str, &str)]| {
         let mut command = Command::new("sh");
@@ -1859,6 +1919,9 @@ fn slow_every_test_of_the_workspace_runs_in_exactly_one_shard() {
         let out = command
             .arg(format!("scripts/{script}"))
             .current_dir(&dir)
+            .env("PATH", &path)
+            .env("REAL_CARGO", env!("CARGO"))
+            .env("LISTS", dir.join("lists"))
             .env("CARGO_TARGET_DIR", dir.join("target"))
             .env("LANGSPAN_TEST_ARCHIVE", archive)
             .env("RAN", &ran)
@@ -1870,7 +1933,8 @@ fn slow_every_test_of_the_workspace_runs_in_exactly_one_shard() {
     let archive = dir.join("tests.tar.zst");
     let archive_stage = [("LANGSPAN_TEST_STAGE", "archive")];
     run("test-foreign-home.sh", &archive, &archive_stage);
-    fs::write(&ran, "").unwrap();
+    assert!(!ran.exists(), "the build lane ran a test");
+    let mut parts = Vec::new();
     for shard in 1..=2 {
         let partition = format!("slice:{shard}/2");
         let lane = [
@@ -1878,11 +1942,13 @@ fn slow_every_test_of_the_workspace_runs_in_exactly_one_shard() {
             ("LANGSPAN_TEST_PARTITION", partition.as_str()),
         ];
         run("check.sh", &archive, &lane);
+        parts.push(fs::read_to_string(&ran).unwrap().lines().count());
     }
     let ran = fs::read_to_string(&ran).unwrap();
     let mut ran: Vec<&str> = ran.lines().collect();
     ran.sort();
     assert_eq!(ran, every_test);
+    assert!(0 < parts[0] && parts[0] < parts[1], "{parts:?}");
     let _ = fs::remove_dir_all(&dir);
 }
 
