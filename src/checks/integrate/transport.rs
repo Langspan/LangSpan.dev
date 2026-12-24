@@ -105,7 +105,15 @@ pub(crate) fn push_candidate(
     let target = format!("{commit}:{destination}");
     let (status, out, said) = git::network_output_in_c(
         root,
-        &["push", "--porcelain", "--quiet", revision(remote)?, &target],
+        &[
+            "-c",
+            crate::git::PUSH_CHECKED,
+            "push",
+            "--porcelain",
+            "--quiet",
+            revision(remote)?,
+            &target,
+        ],
         deadline,
         64 * 1024,
     )?;

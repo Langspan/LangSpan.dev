@@ -25,6 +25,7 @@ pub fn in_home<'a>(
         .env("CODEX_HOME", home.join(".codex"))
         .env("GEMINI_CLI_HOME", home)
         .env_remove("HERMES_HOME")
+        .env_remove("GIT_CONFIG_GLOBAL")
         .env_remove("LANGSPAN_STATE_DIR")
         .env_remove("XDG_STATE_HOME")
         .env_remove("CLAUDE_PROJECT_DIR")
@@ -119,7 +120,8 @@ pub fn write_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<str>
     write_new_executable(path, body);
 }
 
-/// For a program tracked in a repository or moved without its text.
+/// For a program tracked in a repository, moved without its text, or whose
+/// text LangSpan reads.
 #[track_caller]
 pub fn write_new_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<[u8]>) {
     let path = path.as_ref();

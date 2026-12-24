@@ -276,13 +276,10 @@ impl Session<'_> {
         call: Option<&ShellCall>,
         pre_tool_context: bool,
     ) -> Reply {
-        let mut routed = None;
-        if let Some(call) = call {
-            match super::push_route::route(self.config, call, self.deadline) {
-                super::push_route::Routed::Denied(reply) => return reply,
-                super::push_route::Routed::Passed(detail) => routed = Some(detail),
-                super::push_route::Routed::NotAPush => {}
-            }
+        if let Some(call) = call
+            && let Some(reply) = super::push_route::check(self.config, call, self.deadline)
+        {
+            return reply;
         }
         let mut guarded = None;
         if let Some(call) = call {
@@ -358,7 +355,7 @@ impl Session<'_> {
         }
         let started = crate::shell::start(&self.config.state_dir, &ids.operation_id, &record);
         let mut reply = self.shell_decided(decided, note, started, &record);
-        for detail in [routed, guarded, rewrite].into_iter().flatten() {
+        for detail in [guarded, rewrite].into_iter().flatten() {
             reply.detail = format!("{}; {detail}", reply.detail);
         }
         if pre_tool_context
