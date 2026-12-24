@@ -34,7 +34,7 @@ impl World {
         git(&person, &["push", "-q", "origin", "main"]);
     }
 
-    fn uninstall(&self, purge: bool) -> (bool, String) {
+    pub(crate) fn uninstall(&self, purge: bool) -> (bool, String) {
         let mut langspan = self.command(support::langspan_executable(), &self.base);
         langspan.args(["uninstall", "--apply", "--home"]);
         langspan.arg(&self.base).arg("--state-dir");

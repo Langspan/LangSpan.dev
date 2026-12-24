@@ -127,6 +127,23 @@ fn a_checkout_where_git_is_slow_puts_off_only_itself() {
     );
 }
 
+#[test]
+fn many_checkouts_are_not_asked_about_all_at_once() {
+    let asked = Asked::default();
+    for root in 0..20 {
+        let answer = Answer {
+            told: None,
+            due: Instant::now(),
+        };
+        asked.all().insert(root.to_string().into(), answer);
+    }
+    let took = Duration::from_millis(150);
+    asked.take(Path::new("0"), None, took);
+    let pause = asked.pause(took);
+    assert!(pause >= took * 200, "{pause:?} after one of {took:?}");
+    assert!(asked.pause(MOST_PATIENCE) <= ASK_EVERY);
+}
+
 /// Git waits here for somebody to open a pipe that a setting names.
 #[test]
 fn a_look_does_not_wait_for_an_asking_that_is_held() {
