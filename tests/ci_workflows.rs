@@ -612,6 +612,109 @@ fn a_failed_install_of_latest_stops_the_next_release() {
     assert!(stop < green.find("scripts/green-sha.sh").unwrap());
 }
 
+const FAKE_GH_POLICY: &str = r##"#!/bin/sh
+case "$2" in
+  */releases/latest) json='{"tag_name":"v1.0.0"}' ;;
+  */environments/next-policy-review) json=$STUB_REVIEW ;;
+esac
+printf '%s\n' "$json" | jq -r "$4"
+"##;
+
+/// Runs release.yml's `policy` step on a release that changed `path` since
+/// v1.0.0: whether it passed, and what it answered.
+fn policy_since_the_last_release(path: &str, review: &str) -> (bool, String) {
+    let dir = temp_dir("release-policy");
+    let git = |args: &[&str]| {
+        let done = Command::new("git").current_dir(&dir).args(args).output();
+        assert!(done.unwrap().status.success(), "{args:?}");
+    };
+    let write = |path: &str, text: &str| {
+        let file = dir.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    write(
+        ".langspan/promotion.json",
+        r#"{"workflow":"check.yml","hosted_policy":["scripts/a.sh","tools/gate"]}"#,
+    );
+    write("scripts/a.sh", "one\n");
+    git(&["init", "--quiet"]);
+    git(&["config", "user.name", "t"]);
+    git(&["config", "user.email", "t@example.com"]);
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "one"]);
+    git(&["tag", "v1.0.0"]);
+    write(path, "two\n");
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "two"]);
+    fs::create_dir(dir.join("bin")).unwrap();
+    support::write_prewarmed_executable(dir.join("bin/gh"), FAKE_GH_POLICY);
+    let answer = dir.join("answer");
+    fs::write(&answer, "").unwrap();
+    let out = Command::new("bash")
+        .args([
+            "-c",
+            &step_script("release.yml", "name: Compare hosted policy"),
+        ])
+        .current_dir(&dir)
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                dir.join("bin").display(),
+                std::env::var("PATH").unwrap()
+            ),
+        )
+        .env("GH_REPO", "o/r")
+        .env("STUB_REVIEW", review)
+        .env("GITHUB_OUTPUT", &answer)
+        .env("GITHUB_STEP_SUMMARY", dir.join("summary"))
+        .output()
+        .unwrap();
+    let said = fs::read_to_string(&answer).unwrap().trim().to_owned();
+    let _ = fs::remove_dir_all(&dir);
+    (out.status.success(), said)
+}
+
+/// A release that changes hosted policy waits for the owner, in an
+/// environment that really has a reviewer; any other release does not.
+#[test]
+fn a_release_that_changes_hosted_policy_waits_for_the_owner() {
+    let reviewed = r#"{"protection_rules":[{"type":"required_reviewers"}]}"#;
+    let open = r#"{"protection_rules":[]}"#;
+    let said = |text: &str| (true, text.to_owned());
+    assert_eq!(
+        policy_since_the_last_release("src/lib.rs", open),
+        said("changed=false")
+    );
+    for path in [
+        "scripts/a.sh",
+        "tools/gate/src/main.rs",
+        ".langspan/promotion.json",
+        ".github/workflows/check.yml",
+    ] {
+        assert_eq!(
+            policy_since_the_last_release(path, reviewed),
+            said("changed=true"),
+            "{path}"
+        );
+    }
+    assert_eq!(
+        policy_since_the_last_release("scripts/a.sh", open),
+        (false, String::new())
+    );
+    let text = workflow("release.yml");
+    let review = job(&text, "policy-review");
+    assert!(review.contains("needs: [release-please, policy]"));
+    assert!(
+        review.contains("environment: ${{ needs.policy.outputs.changed == 'false' && 'release' || 'next-policy-review' }}"),
+        "{review}"
+    );
+    let publish = job(&text, "publish");
+    let needs = publish.lines().find(|line| line.contains("needs: ["));
+    assert!(needs.unwrap().contains("policy-review"), "{publish}");
+}
+
 const FAKE_GH_GREEN: &str = r##"#!/bin/sh
 case "$2" in *"${STUB_FAIL:-none}"*) echo "gh: HTTP 502 for $2" >&2; exit 1 ;; esac
 case "$2" in
@@ -700,7 +803,7 @@ fn release_publishes_latest_only_when_the_release_parent_is_green_on_every_platf
     let publish = job(&text, "publish");
     assert!(
         publish.contains(
-            "\n    needs: [release-please, platforms-green, build, smoke, sbom, sbom-attestation]\n"
+            "\n    needs: [release-please, policy-review, platforms-green, build, smoke, sbom, sbom-attestation]\n"
         ),
         "{publish}"
     );

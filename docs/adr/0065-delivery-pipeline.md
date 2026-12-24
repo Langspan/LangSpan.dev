@@ -25,7 +25,7 @@ LangSpan's `promote` command, its follower and its hold on landings were removed
 
 ## Amendment: one release channel, 23 December 2026
 
-The `@next` pre-releases and the daily `@latest` train that promoted them were removed. A release is the merged release pull request: its first parent must be green on Linux, Windows and macOS, and its own archives must pass the smoke tests that `@next` ran before. The check of the published npm package and its kill switch moved into `release.yml` too. Where this record says `@next`, it describes the earlier design.
+The `@next` pre-releases and the daily `@latest` train that promoted them were removed. A release is the merged release pull request: its first parent must be green on Linux, Windows and macOS, and its own archives must pass the smoke tests that `@next` ran before. A change of hosted policy since the last release still waits for the owner, as it did for `@next` and for each `@latest` the train promoted; it now also waits when a person merges the release pull request. The check of the published npm package and its kill switch moved into `release.yml` too. Where this record says `@next`, it describes the earlier design.
 
 ## Context
 

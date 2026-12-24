@@ -43,13 +43,14 @@ An agent takes its own change through, with no owner click: run `sh scripts/land
 
 release-please keeps a release pull request open on `main` ([`release.yml`](../.github/workflows/release.yml)). Merging it releases. A release adds nothing to the tests; when it changes the event format, add its stores by hand with `bash scripts/golden-stores.sh VERSION` ([ADR 0015](adr/0015-version-tolerance.md)). [CONTRIBUTING.md](../CONTRIBUTING.md) explains how each title type affects the version.
 
-`release.yml` publishes the draft Release only when two jobs passed; otherwise the Release stays a draft and nothing reaches npm:
+`release.yml` publishes the draft Release only when three jobs passed; otherwise the Release stays a draft and nothing reaches npm:
 - `platforms-green`: the release commit's first parent passed Linux, Windows and macOS post-merge, and no issue titled `@latest paused` is open;
+- `policy-review`: no [hosted policy](security/threat-model.md#hosted-policy-the-changes-that-wait-for-the-owner) path changed since the last release, or the owner reviewed the change. The run then waits in the environment `next-policy-review`, and its `policy` job lists the paths;
 - `smoke`: on Linux and macOS, the release's own archives install and run, upgrade an older store and stay within the time limits ([`tools/release-smoke`](../tools/release-smoke/README.md)).
 
 After npm publishes, `verify-latest` installs `langspan@latest` from npm into an empty home and runs it. A failure opens the `@latest paused` issue, the kill switch, which names the rollback, `npm dist-tag add langspan@<previous> latest`. No release is published until that issue is closed.
 
-Fuzzing, the simulation and the load run test `main` every night and do not hold a release. A failed fuzz or load run opens an issue; a failed simulation shows only in its run (`dst-nightly.yml`), so look at it before merging the release pull request.
+Fuzzing, the simulation and the load run test `main` every night and do not hold a release. A failed run of any of them opens an issue. Look for one before merging the release pull request.
 
 ### Withdraw a release
 

@@ -853,18 +853,19 @@ input is that file, written by the gate, and a second gate run on the base.
 ### Hosted policy: the changes that wait for the owner
 
 `hosted_policy` in `.langspan/promotion.json` lists the files whose change
-needs the owner's review. Three readers compare a change with the listed
-paths. The first two add `.github`, `.langspan` and the security code; the
-third adds `check.yml`:
+needs the owner's review. Four readers compare a change with the listed
+paths. `content.yml` and `scripts/ci-changes.sh` add `.github`, `.langspan`
+and the security code; the other two add `check.yml`:
 
 | Reader | What a changed path does |
 | --- | --- |
 | `content.yml` | Fails the push of a `land/` branch, so the change needs a pull request. |
 | `scripts/ci-changes.sh` | Gives the pull request the full test suite. |
 | `gate-checks test-integrity` | Keeps the reviewer app from clearing a finding; a person has to. |
+| `release.yml`, job `policy` | Holds a release until the owner approves it, when a listed path differs from the last published release. It reads the list of that release, so a change cannot take its own path off it. |
 
-A listed path that is already on `main` stops nothing: a release publishes it
-once the release pull request is merged. The list holds two sets and
+Nothing in the list stops a landing on `main`: a listed path that landed
+waits at the next release. The list holds two sets and
 nothing else, and `tests/ci_workflows.rs` fails when an entry is outside
 both.
 
@@ -1569,7 +1570,9 @@ Each job of `release.yml` and what its token may write:
 | `sbom` | Nothing (`contents: read`). | `cargo cyclonedx` from the tag, for each target. |
 | `sbom-attestation` | `id-token: write` and `attestations: write`, to sign. | Nothing it compiles. |
 | `smoke` | Nothing (`contents: read`). | `tools/release-smoke` and `packaging/npm/stage.js` from the tag, and the built binary: its npm package installed and run, an upgrade of a golden store and of one the published `langspan@latest` wrote, and the time limits. `publish` waits on it. |
-| `platforms-green` | `actions: write`, only to dispatch `macos-postmerge.yml` on `main` for the release commit's first parent and rerun a cancelled check of it; `contents: read`; `issues: read`, for the kill switch. | Stops while an `@latest paused` issue is open; then `scripts/green-sha.sh` from the workflow run’s main commit. `publish` waits on it, so a candidate not green on Linux, Windows and macOS post-merge leaves the release a draft. |
+| `platforms-green` | `actions: write`, only to dispatch `macos-postmerge.yml` on `main` for the release commit's first parent and rerun a canceled check of it; `contents: read`; `issues: read`, for the kill switch. | Stops while an `@latest paused` issue is open; then `scripts/green-sha.sh` from the workflow run’s main commit. `publish` waits on it, so a candidate not green on Linux, Windows and macOS post-merge leaves the release a draft. |
+| `policy` | Nothing (`actions: read`, `contents: read`). | `git diff` of the hosted-policy paths between the last release and the tag. On a change it fails unless the environment `next-policy-review` has required reviewers. |
+| `policy-review` | Nothing (`permissions: {}`). | Nothing. It enters `next-policy-review`, where the owner approves, unless `policy` found no change; `publish` waits on it. |
 | `publish` | `contents: write`, `id-token: write` and `attestations: write`. | Upload of the built assets, signing, and publication of the draft. |
 | `verify-published` | Nothing (`contents: read`, `attestations: read`). | The published install script and binary, downloaded from the release. |
 | `homebrew-tap` | Nothing with `GITHUB_TOKEN` (`contents: read`, `attestations: read`); after every `verify-published` job passed, the release GitHub App's token for `Langspan/homebrew-tap` only, with `contents: write`. | `scripts/homebrew-formula.sh` from the tag, through a sparse checkout, on the release's `SHA256SUMS` once each archive matched it and passed `gh attestation verify`; then `gh api` writes `Formula/langspan.rb` on the tap's `main`. Nothing from the tap is cloned or run. |
@@ -1585,7 +1588,7 @@ Each job of `release.yml` and what its token may write:
 | **Tampering**: a release changed after publication | Assets are attached to a draft and only then published, so the release can be immutable (a repository setting). | Until immutable releases are switched on, a maintainer can replace assets; the attestations would then no longer match. |
 | **Repudiation** | The provenance names the workflow, commit and run; the run log is kept by GitHub. | Log retention is GitHub's. |
 | **Information disclosure**: build paths or tokens in the binary or logs | Paths remapped with `--remap-path-prefix`; checkouts do not persist credentials. Actions secrets hold one GitHub App private key, the release app's, used only to mint short-lived installation tokens: for this repository in `release-please` (contents, pull requests and issues write), and for `Langspan/homebrew-tap` alone in `homebrew-tap` (contents write). No other job receives an App token, and no app OAuth client secret is used. `prune-landed-branches.yml` holds only `GITHUB_TOKEN` with `contents: write` and `pull-requests: read`, runs no repository code, and deletes a branch only when it is not `trunk`, `main`, `cla-signatures` or `dependabot/*`, `git cherry` shows every commit on `trunk`, its tip is a day old, no open pull request has it as head or base, its tip has not moved and it holds no merge commit `trunk` lacks; it deletes at most 25 a run and logs `DELETED <branch> <tip sha>`. | A branch deleted in error by `prune-landed-branches.yml` is restored by pushing the logged sha back. Anyone who can change `release.yml` on `main` can use the release app's key. A leaked release key mints tokens until revoked in the app's settings, including for the tap, whose formula every `brew upgrade` installs from; a formula is Ruby that Homebrew runs as the user. |
-| **Elevation of privilege**: a pull request or a dependency gains write access | `permissions: {}` at the top of each workflow; each job names its own. Release jobs never run on `pull_request`. Signing permissions are only in jobs that compile nothing. | Whoever may merge the release pull request starts publication. |
+| **Elevation of privilege**: a pull request or a dependency gains write access | `permissions: {}` at the top of each workflow; each job names its own. Release jobs never run on `pull_request`. Signing permissions are only in jobs that compile nothing. | Whoever may merge the release pull request starts publication; the owner still approves it when hosted policy changed. |
 | **Tampering**: `verify-published` runs a downloaded installer and binary | Before running anything, the job checks the archive and `install.sh` against `SHA256SUMS` and runs `gh attestation verify` on the archive for this repository's `release.yml`, with and without the attached bundle and for the SBOM. The install runs with `HOME` in the runner's temporary folder, and its token is read-only (`contents: read`, `attestations: read`). It takes only the demonstration script from the tag, through a sparse checkout without persisted credentials. | `install.sh` is checked only against `SHA256SUMS` from the same release, so a replaced release could run its own script; on a hosted runner that script holds only the read-only token, and the job's failure then triggers `withdraw`. |
 | **Tampering**: the Homebrew formula installs other bytes | `homebrew-tap` runs only after every `verify-published` job passed, and writes only this release's four archive URLs with the checksums from a `SHA256SUMS` that each downloaded archive matched and whose archives passed `gh attestation verify`. `scripts/homebrew-formula.sh` accepts only a `vX.Y.Z` tag and writes nothing when an archive's checksum is missing or malformed. Homebrew checks each download against the formula's SHA-256. | Anyone with write access to the tap can change the formula; Homebrew doesn't check attestations, so a user who wants that check runs `gh attestation verify` on the archive. |
 | **Elevation of privilege**: `withdraw` edits releases and opens issues | It runs only when `verify-published` failed, checks out nothing and runs only `gh` with a token scoped to `contents: write` and `issues: write`. The tag comes from the release-please job's output and reaches the shell through `env`, not through expression interpolation; the issue body holds only the tag, the run URL and fixed text. | The token could edit any release or issue in this repository for the job's 5 minutes; only the fixed `gh` commands in `release.yml` hold it. |
@@ -1671,7 +1674,9 @@ workflow's file name. The owner sets up:
    `npm-publish.yml` if it is added, bound to `npm-release`;
 3. `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` as secrets of the
    `release` environment, limited to `main`, with no repository copy
-   (#1456), so no other branch's workflow can read the key.
+   (#1456), so no other branch's workflow can read the key;
+4. the `next-policy-review` environment with the owner as required reviewer.
+   Its name is from the removed `@next` channel.
 
 The `release tags` ruleset lets only the release app create, move or delete
 a tag `v*`. The jobs that mint the app's token in `release.yml` read its two

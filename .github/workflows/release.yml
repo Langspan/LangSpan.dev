@@ -5,7 +5,8 @@ name: Release
 # creates the tag vX.Y.Z at once and a draft Release. The jobs below then build
 # the binaries from that tag, run the two-developer demonstration on each,
 # write checksums, an SBOM per target and attestations, attach them to the
-# draft and publish it, once smoke passed on the packed archives.
+# draft and publish it, once smoke passed on the packed archives and the
+# owner reviewed any change of hosted policy since the last release.
 # verify-published then downloads each archive, checks it and runs the
 # demonstration again; withdraw handles a failure, and after a pass
 # homebrew-tap updates the Homebrew formula and npm calls npm-publish.yml to
@@ -287,9 +288,71 @@ jobs:
             { echo "the release candidate $parent is not green on Linux, Windows and macOS post-merge; the draft Release stays a draft" >&2; exit 1; }
           echo "The release candidate $parent passed Linux, Windows and macOS post-merge." >> "$GITHUB_STEP_SUMMARY"
 
+  # A path on the hosted-policy list that changed since the last release holds
+  # this one for the owner
+  # (docs/security/threat-model.md#hosted-policy-the-changes-that-wait-for-the-owner).
+  # The list is the last release's, so a change cannot take its own path off.
+  policy:
+    name: Hosted policy since the last release
+    needs: release-please
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # the review environment's protection rules
+      contents: read
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+          fetch-depth: 0 # the last release's tag
+          persist-credentials: false
+      - id: compare
+        name: Compare hosted policy with the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          base=$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name')
+          policy=$(git show "refs/tags/$base:.langspan/promotion.json")
+          workflow=$(jq -er '.workflow | strings' <<< "$policy")
+          hosted=$(jq -er '.hosted_policy | if type == "array" and length > 0 and all(type == "string") then .[] else error("hosted_policy must be a list of paths") end' <<< "$policy")
+          paths=()
+          while IFS= read -r path; do paths+=("$path"); done <<< "$hosted"
+          changed=$(git --literal-pathspecs diff --name-only "refs/tags/$base" HEAD -- \
+            .langspan/promotion.json ".github/workflows/$workflow" "${paths[@]}")
+          if [ -z "$changed" ]; then
+            echo "Hosted policy is as in $base." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf 'Hosted policy changed since %s; the owner reviews these before anything is published:\n\n%s\n' "$base" "$changed" | tee -a "$GITHUB_STEP_SUMMARY"
+          # GitHub creates a missing environment, without protection.
+          reviewers=$(gh api "repos/$GH_REPO/environments/next-policy-review" \
+            --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length')
+          [ "$reviewers" -gt 0 ] ||
+            { echo "the next-policy-review environment has no required reviewers" >&2; exit 1; }
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+  # Waits for the owner unless `policy` said nothing changed. It always runs:
+  # a skipped job would skip publish.
+  policy-review:
+    name: Owner review of hosted policy
+    needs: [release-please, policy]
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    environment: ${{ needs.policy.outputs.changed == 'false' && 'release' || 'next-policy-review' }}
+    steps:
+      - run: echo "Hosted policy is unchanged or reviewed."
+
   publish:
     name: Checksums, provenance and publish
-    needs: [release-please, platforms-green, build, smoke, sbom, sbom-attestation]
+    needs: [release-please, policy-review, platforms-green, build, smoke, sbom, sbom-attestation]
     if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
