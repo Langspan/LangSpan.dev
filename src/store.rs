@@ -389,6 +389,7 @@ pub struct Store {
     /// The newest events `today` and `report` read: `TODAY_EVENTS`, which
     /// a test lowers to cross it with a short log.
     today_events: usize,
+    newest: std::cell::RefCell<reads::Newest>,
     /// The older intent and registration events a report folds at most:
     /// `REPORT_HISTORY_EVENTS`, which a test lowers likewise.
     report_history_events: usize,
@@ -538,6 +539,7 @@ impl Store {
             deleting: None,
             head,
             today_events: TODAY_EVENTS,
+            newest: std::cell::RefCell::default(),
             report_history_events: langspan_core::REPORT_HISTORY_EVENTS,
         };
         let anchor = ClockAnchor {
