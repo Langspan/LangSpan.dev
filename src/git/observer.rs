@@ -169,7 +169,7 @@ pub fn scan_with_limits(
     deadline: Instant,
     limits: Limits,
 ) -> Result<Snapshot, String> {
-    let snapshot = scan_with_memo(root, deadline, &mut memo::Memo::within(limits), true)?;
+    let snapshot = scan_with_memo(root, deadline, &mut memo::Memo::within(limits), true, &[])?;
     Ok(std::sync::Arc::unwrap_or_clone(snapshot))
 }
 
@@ -181,6 +181,13 @@ struct Candidates {
 }
 
 impl Listing {
+    /// What the index holds at `path`, where Git looked and found the same.
+    fn unchanged(&self, path: &str) -> Option<&Entry> {
+        let indexed = self.index.get(path)?;
+        let differs = indexed.conflicted || self.status.reported.contains_key(path);
+        (!indexed.assumed && !differs).then_some(&indexed.entry)
+    }
+
     fn candidates(&self) -> Candidates {
         let (untracked, head_files) = (&self.status.untracked, &self.status.head_files);
         let mut found = Candidates {
@@ -333,12 +340,13 @@ const LOOKS: u32 = 3;
 /// used `memo`. Once every file has been read its answer is the one a scan
 /// without a memo gives; until then it names what is still unread. What a
 /// scan that fails has learnt is kept for the next. Unless `ask`, the files are
-/// those Git listed last.
+/// those Git listed last. What the memos of `others` read is not read again.
 pub(crate) fn scan_with_memo(
     root: &Path,
     deadline: Instant,
     memo: &mut memo::Memo,
     mut ask: bool,
+    others: &[&memo::Memo],
 ) -> Result<std::sync::Arc<Snapshot>, crate::git::GitError> {
     check_deadline(deadline)?;
     let mut looks = LOOKS;
@@ -346,9 +354,9 @@ pub(crate) fn scan_with_memo(
         let refs = memo.refs();
         let before = memo::stamps(&refs);
         if ask {
-            memo.look(root, deadline)?;
+            memo.look(root, deadline, others)?;
         }
-        let read = memo.read(deadline)?;
+        let read = memo.read(deadline, others)?;
         (ask, looks) = (true, looks - 1);
         if looks == 0 || before == memo::stamps(&refs) {
             return Ok(memo.publish(read));
@@ -362,7 +370,8 @@ pub(crate) fn untracked(
     deadline: Instant,
 ) -> Result<BTreeSet<String>, crate::git::GitError> {
     let place = status::Place::of(root, (deadline, Limits::default()))?;
-    Ok(status::ask(&place, &place.index, deadline)?.untracked)
+    let filters = crate::git::filter_overrides(&place.identity.root, deadline)?;
+    Ok(status::ask(&place, &filters, &place.index, deadline)?.untracked)
 }
 
 pub(crate) fn regular_content(
@@ -537,7 +546,7 @@ struct Listing {
 /// a commit that `known` has not is opened for its tree.
 fn branches(
     root: &Path,
-    known: &[BranchRecord],
+    known: &[&[BranchRecord]],
     deadline: Instant,
 ) -> Result<Vec<BranchRecord>, crate::git::GitError> {
     let arguments = [
@@ -548,9 +557,8 @@ fn branches(
     ];
     let listed = crate::git::output(root, &raw(&arguments), deadline, usize::MAX)?;
     let mut branches = parse_branches(&listed)?;
-    let known = known
-        .iter()
-        .map(|old| (old.commit.clone(), old.tree.clone()));
+    let known = known.iter().copied().flatten();
+    let known = known.map(|old| (old.commit.clone(), old.tree.clone()));
     let mut trees: BTreeMap<String, String> = known.collect();
     let commits = branches.iter().map(|branch| &branch.commit);
     let new: BTreeSet<_> = commits
@@ -689,6 +697,8 @@ struct Indexed {
     conflicted: bool,
     /// Outside a sparse checkout (`S` in `ls-files -t`).
     skip_worktree: bool,
+    /// Git was told to take it as unchanged, and does not look at it.
+    assumed: bool,
 }
 
 fn fields(record: &[u8]) -> Result<(Vec<&str>, &[u8]), String> {
@@ -703,12 +713,6 @@ fn fields(record: &[u8]) -> Result<(Vec<&str>, &[u8]), String> {
         metadata.split_ascii_whitespace().collect(),
         path.strip_prefix(b"\t").unwrap_or(path),
     ))
-}
-
-fn sparse(root: &Path, within: (Instant, Limits)) -> Result<bool, String> {
-    let name = "core.sparseCheckout";
-    let arguments = ["config", "--type=bool", "--default=false", "--get", name];
-    Ok(git_output(root, &arguments, within)? == b"true\n")
 }
 
 fn index(
@@ -735,6 +739,7 @@ fn index(
                 entry,
                 conflicted: stage != "0",
                 skip_worktree: status.eq_ignore_ascii_case("S"),
+                assumed: status.starts_with(|tag: char| tag.is_ascii_lowercase()),
             });
         Ok(())
     })?;
@@ -780,8 +785,10 @@ enum Content {
     Read(ReadFile),
 }
 
+#[derive(Clone)]
 struct ReadFile {
     digest: [u8; 32],
+    size: u64,
     kind: FileKind,
     executable: bool,
     /// The bytes as a Git blob ID, when the caller asked for one.
@@ -859,6 +866,7 @@ fn observe_file(
         check_deadline(deadline)?;
         Ok(Some(Content::Read(ReadFile {
             digest: crate::ids::sha256::digest(bytes),
+            size: bytes.len() as u64,
             kind,
             executable,
             blob: blob_object_length

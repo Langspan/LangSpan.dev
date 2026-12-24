@@ -21,6 +21,18 @@ impl Index {
         self.forget_those("NOT IN", live)
     }
 
+    /// Keeps what is known of the workspace, and claims none of it as current
+    /// until its next scan, as `Index::open` does for all.
+    pub(crate) fn unlook(&mut self, workspace_id: &str) -> Result<(), Failure> {
+        self.settled.remove(workspace_id);
+        self.watched.remove(workspace_id);
+        self.connection.execute(
+            "DELETE FROM scan_summary WHERE workspace_id = ?1",
+            [workspace_id],
+        )?;
+        Ok(())
+    }
+
     pub(crate) fn forget(&mut self, workspaces: &[String]) -> Result<u32, Failure> {
         self.forget_those("IN", workspaces)
     }

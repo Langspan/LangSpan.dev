@@ -81,3 +81,36 @@ fn an_urgent_rescan_skips_the_tick_but_never_overlaps_a_running_scan() {
     assert!(!scan_due(later, now, true, false));
     assert!(scan_due(later, now, false, false));
 }
+
+#[test]
+fn a_turn_rests_forty_nine_times_its_look_and_two_seconds_at_most_while_something_stirs() {
+    let ms = Duration::from_millis;
+    let rest = |took, quiet, checkouts| {
+        owner::rest_of_turn(ms(took), ms(2000), ms(quiet), checkouts).as_millis()
+    };
+    assert_eq!(
+        [1, 10, 20, 41].map(|took| rest(took, 0, 1)),
+        [50, 490, 980, 2000]
+    );
+    assert_eq!(
+        [500, 1000, 9000].map(|took| rest(took, 0, 1)),
+        [2000, 4000, 30_000]
+    );
+    assert_eq!(
+        [2, 5, 50].map(|checkouts| rest(20, 0, checkouts)),
+        [480, 180, 180]
+    );
+    let quiet = [4_000, 40_000, 120_000, 9_000_000];
+    assert_eq!(
+        quiet.map(|quiet| rest(20, quiet, 1)),
+        [1000, 10_000, 30_000, 30_000]
+    );
+    assert_eq!(
+        quiet.map(|quiet| rest(4100, quiet, 1)),
+        [16_400, 16_400, 30_000, 36_900]
+    );
+    assert_eq!(
+        quiet.map(|quiet| rest(20, quiet, 3)),
+        [1000, 10_000, 10_000, 10_000]
+    );
+}

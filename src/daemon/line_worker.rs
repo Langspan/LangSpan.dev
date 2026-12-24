@@ -1,17 +1,26 @@
 use super::{
     host_worker::panic_in_thread_for_test,
-    unix::{Activity, Job, ask},
+    unix::{Job, ask},
 };
-use std::{path::PathBuf, sync::mpsc, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    time::{Duration, Instant},
+};
 
-pub(super) fn start_line_worker(
+pub(super) fn start_line_workers(
     sender: mpsc::Sender<Job>,
     directory: PathBuf,
-    activity: Activity,
+    is_landing: Arc<AtomicBool>,
 ) -> std::io::Result<()> {
     const EVERY: Duration = Duration::from_millis(500);
     let bell = crate::ownership::own_folder::Bell::hang(&directory);
-    let mut keeper = crate::checks::landing::Keeper::new(directory);
+    let mut keeper = crate::checks::landing::Keeper::new(directory.clone());
+    let mut clearer = crate::checks::landing::Clearer::new(directory);
     let state = move |sessions: &std::collections::BTreeSet<&str>| {
         let read = |command| {
             ask(&sender, "read".into(), command)
@@ -20,16 +29,21 @@ pub(super) fn start_line_worker(
         let kinds = ["session_liveness", "activity"];
         crate::ipc::client::records_of(&kinds, sessions, read).ok()
     };
-    let work = move || {
+    let land = move || {
         panic_in_thread_for_test();
         loop {
-            if keeper.look() {
-                activity.touch();
-            }
-            keeper.clear(&state);
+            is_landing.store(keeper.look(), Ordering::Relaxed);
             bell.wait(EVERY);
         }
     };
-    let thread = std::thread::Builder::new().name("langspan-line".into());
-    thread.spawn(work).map(drop)
+    let clear = move || {
+        panic_in_thread_for_test();
+        loop {
+            clearer.clear(&state);
+            crate::process::bounded::wait_for_deadline(Instant::now() + EVERY);
+        }
+    };
+    let thread = |name: &str| std::thread::Builder::new().name(name.into());
+    thread("langspan-line").spawn(land)?;
+    thread("langspan-clear").spawn(clear).map(drop)
 }

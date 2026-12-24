@@ -79,7 +79,9 @@ pub use rank::{
 pub use recall::{
     RECALL_LIMIT, RECALL_QUERY_BYTES, RECALL_WORDS, Recall, RecalledNote, recall as recall_notes,
 };
-pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
+pub use rename_holds::{
+    HeldRename, MAX_RENAMED, PeerCallers, live_sessions, live_workspaces, validate_renamed,
+};
 pub use retention::*;
 pub use route::Route;
 pub(crate) use sessions::activity::*;
@@ -428,12 +430,12 @@ fn decide_checked(
             path,
             changes,
             dependents,
+            unwatched,
         } => notices::decide_observe_interface(
             state,
             workspace_id,
             path,
-            changes,
-            dependents,
+            (changes, dependents, *unwatched),
             request_id,
             now_ms,
         ),

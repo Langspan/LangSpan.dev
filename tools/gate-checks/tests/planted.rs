@@ -200,7 +200,6 @@ fn each_ratchet_names_the_place_of_its_planted_break_and_what_to_do() {
     for (number, [path, text, wanted]) in planted.into_iter().enumerate() {
         let tree = Tree::clean(&number.to_string());
         tree.write(path, &format!("\n{text}\n"));
-        tree.git(&["add", "-A"]);
         let (code, out) = tree.check();
         assert_eq!(code, Some(1), "{path} {text}: {out}");
         let failed = out.lines().filter(|line| line.starts_with("FAILED: "));
@@ -209,6 +208,42 @@ fn each_ratchet_names_the_place_of_its_planted_break_and_what_to_do() {
         assert_eq!(failed.len(), edges, "{path} {text}: {out}");
         let named = |line: &&str| line[8..].starts_with(wanted);
         assert!(failed.iter().any(named), "{path} {text}: {out}");
+    }
+}
+
+#[test]
+fn a_test_file_that_no_program_includes_is_named() {
+    let tree = Tree::clean("orphans");
+    tree.write(
+        "tests/a.rs",
+        "#[path = \"shared/by_path.rs\"]\nmod other;\nmod folder;\n",
+    );
+    tree.write("tests/shared/by_path.rs", "mod beside;\n");
+    tree.write("tests/folder/mod.rs", "mod near;\n");
+    tree.write("tests/folder/near.rs", "mod below;\n");
+    for path in ["other", "shared/beside", "folder/near/below"] {
+        tree.write(&format!("tests/{path}.rs"), "fn a() {}\n");
+    }
+    assert_eq!(tree.check().0, Some(0), "{}", tree.check().1);
+    tree.write("tests/gone/parent.rs", "mod written;\n");
+    tree.write("tests/gone/parent/written.rs", "fn a() {}\n");
+    tree.write("tests/folder/near/said.rs", "fn a() {}\n");
+    tree.write(
+        "tests/folder/near.rs",
+        "mod below;\nconst A: &str = \"mod x;\"; // mod said;\n",
+    );
+    let (code, out) = tree.check();
+    assert_eq!(code, Some(1), "{out}");
+    let named = |line: &&str| line.contains("no test program includes it");
+    let named: Vec<&str> = out.lines().filter(named).collect();
+    assert_eq!(named.len(), 3, "{out}");
+    for file in [
+        "gone/parent.rs",
+        "gone/parent/written.rs",
+        "folder/near/said.rs",
+    ] {
+        let wanted = format!("FAILED: tests/{file}: ");
+        assert!(named.iter().any(|line| line.starts_with(&wanted)), "{out}");
     }
 }
 

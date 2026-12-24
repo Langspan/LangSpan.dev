@@ -24,12 +24,13 @@ mod unix {
     use super::connection::{Context, accept_socket};
     use super::host_worker::host_worker;
     use super::index_queries::{
-        checked_calls, graph_context, graph_query, observe_elsewhere, prepare_brief,
+        checked_calls, graph_context, graph_query, inflight_worktrees, observe_elsewhere,
+        prepare_brief,
     };
     use super::index_worker::{
         IndexJob, IndexWork, PruneJob, PruneResult, index_worker, open_index,
     };
-    use super::line_worker::start_line_worker;
+    use super::line_worker::start_line_workers;
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
     use super::scan_worker::{self, ScanResult};
@@ -199,7 +200,7 @@ mod unix {
         }
     }
 
-    /// How often the writer starts a Git scan, and how long after a
+    /// The longest rest between two quick Git scans, and how long after a
     /// workspace's last scan a hook's urgent rescan may run (#146): 2 s and
     /// 5 s, or `LANGSPAN_TEST_SCAN_EVERY_MS` (50 to 2000 ms) with the urgent
     /// wait kept at 5/2 of it, so a test need not sit through real scan
@@ -392,6 +393,7 @@ mod unix {
             StateAnchor::of(&directory).map_err(|e| format!("read the state directory: {e}"))?;
         let idle_limit = idle_limit();
         let activity = Activity::new();
+        let is_landing = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let lock = open_private(&directory.join("daemon.lock"))?;
         crate::ipc::autostart::take(&lock, starting + Duration::from_millis(100))
             .map_err(|error| format!("another daemon may own this state directory: {error}"))?;
@@ -459,6 +461,7 @@ mod unix {
             idle_limit,
             clients,
             activity: owner_activity,
+            is_landing: is_landing.clone(),
             retention_days,
         };
         std::thread::Builder::new()
@@ -487,7 +490,7 @@ mod unix {
         {
             let (sender, directory) = (sender.clone(), directory.clone());
             let every = Duration::from_millis(config.host_check_ms);
-            start_line_worker(sender.clone(), directory.clone(), activity.clone())?;
+            start_line_workers(sender.clone(), directory.clone(), is_landing)?;
             std::thread::Builder::new()
                 .name("langspan-hosts".into())
                 .spawn(move || host_worker(sender, directory, generation, every))?;
@@ -622,28 +625,49 @@ mod unix {
         crate::time::clock::now_ms()
     }
 
-    /// The workspace a request is about, when it is one where a session is
-    /// acting: a registration, an edit, a prompt.
-    fn touched_workspace(state: &State, command: &Command) -> Option<String> {
+    /// The checkouts a request is about, and whether a session acts there: a
+    /// registration, an edit, a prompt. A renamed name is about every worktree
+    /// of the repository, and being alive about none.
+    fn touched_workspaces(state: &State, command: &Command) -> (Vec<String>, bool) {
+        let of_session = |id: &str| {
+            let session = state.sessions().get(id);
+            session.map(|session| session.workspace_id.clone())
+        };
         match command {
             Command::WorkspaceRegister { workspace_id, .. }
-            | Command::WorkspaceMove { workspace_id, .. } => Some(workspace_id.clone()),
+            | Command::WorkspaceMove { workspace_id, .. } => (vec![workspace_id.clone()], true),
+            Command::SessionRegister { workspace_id, .. }
+            | Command::GraphReferences { workspace_id, .. }
+            | Command::GraphContext { workspace_id, .. } => (vec![workspace_id.clone()], false),
             Command::AdmitTool { session_id, .. }
             | Command::ObserveTool { session_id, .. }
-            | Command::SessionPrompt { session_id, .. } => state
-                .sessions()
-                .get(session_id)
-                .map(|session| session.workspace_id.clone()),
-            _ => None,
+            | Command::SessionPrompt { session_id, .. } => {
+                (of_session(session_id).into_iter().collect(), true)
+            }
+            Command::CheckCalls {
+                session_id,
+                renamed,
+                ..
+            } if !renamed.is_empty() => {
+                let own = of_session(session_id).unwrap_or_default();
+                let others = inflight_worktrees(state, &own).into_iter();
+                (others.map(|(other, _)| other.clone()).collect(), false)
+            }
+            Command::ObserveSessionLiveness { .. } => (Vec::new(), false),
+            _ => {
+                let acting = langspan_core::acting_session(command);
+                (acting.and_then(of_session).into_iter().collect(), false)
+            }
         }
     }
 
     /// The next workspace after `after`, in ID order and wrapping around,
-    /// whose root is a directory now. One whose root is missing, such as a
+    /// that has a live session and whose root is a directory now. One whose root is missing, such as a
     /// removed worktree or one on an unmounted volume, is not scanned until
     /// it is back.
     pub(super) fn next_workspace(state: &State, after: Option<&str>) -> Option<(String, PathBuf)> {
         use std::ops::Bound::{Excluded, Unbounded};
+        let live = langspan_core::live_workspaces(state);
         let later = after.into_iter().flat_map(|cursor| {
             state
                 .workspaces()
@@ -651,7 +675,9 @@ mod unix {
         });
         later
             .chain(state.workspaces())
-            .find(|(_, workspace)| Path::new(&workspace.root).is_dir())
+            .find(|(id, workspace)| {
+                live.contains(id.as_str()) && Path::new(&workspace.root).is_dir()
+            })
             .map(|(id, workspace)| (id.to_string(), PathBuf::from(&workspace.root)))
     }
 

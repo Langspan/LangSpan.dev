@@ -173,7 +173,7 @@ impl Index {
                 None => BTreeMap::new(),
             };
         Ok(self
-            .symbols_in(workspace_id, path, u32::MAX)?
+            .symbols_in(workspace_id, path)?
             .into_iter()
             .filter(|s| s.exported)
             .filter_map(|s| {

@@ -19,6 +19,10 @@ const CLEAR_AFTER_AN_ERROR: Duration = Duration::from_secs(60 * 60);
 pub(crate) struct Keeper {
     state_dir: PathBuf,
     landers: BTreeMap<PathBuf, Lander>,
+}
+
+pub(crate) struct Clearer {
+    state_dir: PathBuf,
     clear_at: Instant,
     kept: BTreeMap<PathBuf, (Stamp, Instant)>,
 }
@@ -57,8 +61,6 @@ impl Keeper {
         Self {
             state_dir,
             landers: BTreeMap::new(),
-            clear_at: Instant::now() + clear_every(),
-            kept: BTreeMap::new(),
         }
     }
 
@@ -90,6 +92,40 @@ impl Keeper {
             self.landers.insert(own, lander);
         }
         is_landing
+    }
+
+    fn start(&self, own: &Path, root: &Path) -> Result<Child, crate::Error> {
+        let program = crate::install::installed_executable(&std::env::current_exe()?)?;
+        let log = own.join("lander.log");
+        let full = fs::metadata(&log).is_ok_and(|log| log.len() > LOG_LIMIT);
+        let log = fs::File::options()
+            .create(true)
+            .append(!full)
+            .write(true)
+            .truncate(full)
+            .open(log)?;
+        let errors = log.try_clone()?;
+        let lander = GroupCommand::configured(&program, |command| {
+            command
+                .arg("--state-dir")
+                .arg(&self.state_dir)
+                .args(LAND_AS_LONG_AS)
+                .current_dir(root)
+                .stdin(Stdio::null())
+                .stdout(log)
+                .stderr(errors);
+        });
+        Ok(lander.spawn_detached()?)
+    }
+}
+
+impl Clearer {
+    pub(crate) fn new(state_dir: PathBuf) -> Self {
+        Self {
+            state_dir,
+            clear_at: Instant::now() + clear_every(),
+            kept: BTreeMap::new(),
+        }
     }
 
     pub(crate) fn clear(&mut self, state: impl FnOnce(&BTreeSet<&str>) -> Option<State>) {
@@ -142,30 +178,6 @@ impl Keeper {
                 Err(why) => warn("folder_not_cleared", &folder, &why),
             }
         }
-    }
-
-    fn start(&self, own: &Path, root: &Path) -> Result<Child, crate::Error> {
-        let program = crate::install::installed_executable(&std::env::current_exe()?)?;
-        let log = own.join("lander.log");
-        let full = fs::metadata(&log).is_ok_and(|log| log.len() > LOG_LIMIT);
-        let log = fs::File::options()
-            .create(true)
-            .append(!full)
-            .write(true)
-            .truncate(full)
-            .open(log)?;
-        let errors = log.try_clone()?;
-        let lander = GroupCommand::configured(&program, |command| {
-            command
-                .arg("--state-dir")
-                .arg(&self.state_dir)
-                .args(LAND_AS_LONG_AS)
-                .current_dir(root)
-                .stdin(Stdio::null())
-                .stdout(log)
-                .stderr(errors);
-        });
-        Ok(lander.spawn_detached()?)
     }
 }
 

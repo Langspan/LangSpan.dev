@@ -150,14 +150,17 @@ pub(super) fn settle(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
 
 pub(super) fn clear(state_dir: &Path, path: &Path) -> Result<bool, Error> {
     let folder = Folder::at(state_dir, path)?;
+    if folder.place.is_called() {
+        return Ok(false);
+    }
+    for cache in outside_git(path)?.0 {
+        fs::remove_dir_all(cache)?;
+    }
     let _lock = folder.place.lock()?;
     if folder.place.is_called() {
         return Ok(false);
     }
-    let (caches, others) = outside_git(path)?;
-    for cache in caches {
-        fs::remove_dir_all(cache)?;
-    }
+    let (_, others) = outside_git(path)?;
     if !folder.is_done()? || others && !folder.is_over(retention_days(state_dir))? {
         return Ok(false);
     }

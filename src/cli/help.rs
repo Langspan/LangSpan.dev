@@ -7,7 +7,7 @@ Usage: langspan --help
 
   setup [--home DIR] [--hosts ...] [--yes] [--verbose]
         [--trust-codex-hooks SET] [--grok yes|no] [--prompt-summary off]
-        [--presence off] [--presence-minutes N] [--statusline on|off]
+        [--statusline on|off]
                                  From nothing to coordinated sessions: shows one plan
                                  (the hosts found, the files `install` changes,
                                  the state directory), asks once, applies it, starts
@@ -238,8 +238,7 @@ Usage: langspan --help
   request JSON                   Send one complete request envelope
   hook claude-code|codex|antigravity [--event NAME] [--caller grok]
        [--workspace ID --root DIR] [--ttl-ms N] [--budget-ms N]
-       [--prompt-summary off] [--code-briefing off] [--presence off]
-       [--presence-minutes N]
+       [--prompt-summary off] [--code-briefing off]
                                  PreToolUse/PostToolUse(Failure) adapter for Edit,
                                  Write, MultiEdit, NotebookEdit, Read and Bash
                                  (Codex: apply_patch and Bash; Antigravity:

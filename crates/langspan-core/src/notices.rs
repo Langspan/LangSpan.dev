@@ -347,7 +347,7 @@ pub fn inflight_told(state: &State, session_id: &str, item: &InflightSymbol) -> 
 
 /// The worktree root and reporting session of an in-flight symbol, from
 /// projected state; `None` when its workspace is not registered.
-pub fn inflight_notice(state: &State, item: &InflightSymbol) -> Option<InflightNotice> {
+pub(crate) fn inflight_notice(state: &State, item: &InflightSymbol) -> Option<InflightNotice> {
     let workspace = state.workspaces.get(&item.workspace_id)?;
     let session = state
         .activity
@@ -914,8 +914,7 @@ pub(crate) fn decide_observe_interface(
     state: &State,
     workspace_id: &String,
     path: &String,
-    changes: &Vec<InterfaceChange>,
-    dependents: &Vec<String>,
+    (changes, dependents, unwatched): (&Vec<InterfaceChange>, &Vec<String>, bool),
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
@@ -927,12 +926,12 @@ pub(crate) fn decide_observe_interface(
         changes: changes.clone(),
         dependents: dependents.clone(),
         elsewhere: Vec::new(),
-        by_session: delivery::interface_change_author(
-            state,
-            &WorkspaceId::from(workspace_id.as_str()),
-            path,
-            now_ms,
-        ),
+        by_session: (!unwatched)
+            .then(|| {
+                let workspace = WorkspaceId::from(workspace_id.as_str());
+                delivery::interface_change_author(state, &workspace, path, now_ms)
+            })
+            .flatten(),
         at_ms: now_ms,
         generation: state.generation,
     };

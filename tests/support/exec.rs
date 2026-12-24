@@ -228,6 +228,9 @@ pub fn link_program(from: &std::path::Path, to: &std::path::Path) {
     use std::os::unix::fs::MetadataExt;
     let name = from.file_name().unwrap().to_str().unwrap();
     let built = std::fs::metadata(from).unwrap();
+    if built.permissions().readonly() && linked_exec::link(from, to) {
+        return;
+    }
     let version = format!("{name}@{}.{}", built.mtime(), built.mtime_nsec());
     let shared = linked_exec::prepared(&version, |fresh| {
         for old in std::fs::read_dir(linked_exec::shared_dir()).unwrap() {

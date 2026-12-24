@@ -74,6 +74,7 @@ fn renamed() -> State {
             .of("parse_config", "function", "renamed"),
         ],
         dependents: vec!["src/main.rs".into()],
+        unwatched: false,
     };
     ok(run(&mut state, "notice-1", notice, 20));
     state
@@ -353,6 +354,7 @@ fn files_found_for_a_replaced_notice_change_nothing_when_replayed() {
         path: "src/config.rs".into(),
         changes: notice(&state).changes.clone(),
         dependents: Vec::new(),
+        unwatched: false,
     };
     ok(run(&mut state, "notice-2", newer, 40));
     let before = state.clone();

@@ -7,6 +7,11 @@
 # by event: none on a pull request, so a flaky test shows, and 2 on
 # main, where a test that passes on a later try is named by `gate-checks flaky-tests`. A test that fails every try fails the run.
 nextest-version = { required = "0.9.152" }
+experimental = ["setup-scripts"]
+
+# Keeps debug/langspan one file that macOS examines once, before any test's limit runs.
+[scripts.setup.start-programs-once]
+command = "sh scripts/start-programs-once.sh"
 
 [profile.default]
 # Every failing test shows in one run, not only the first.
@@ -20,6 +25,10 @@ slow-timeout = { period = "60s", terminate-after = 3 }
 # A test whose child process still holds its output 1 s after the test ends
 # has left a process behind: that fails the test.
 leak-timeout = { period = "1s", result = "fail" }
+
+[[profile.default.scripts]]
+platform = { host = 'cfg(target_os = "macos")' }
+setup = "start-programs-once"
 
 # The slow tests start first, so that a CI shard
 # doesn't end waiting on one that started last.

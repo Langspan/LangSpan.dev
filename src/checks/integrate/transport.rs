@@ -209,6 +209,19 @@ mod write_status_tests {
     ];
 
     #[test]
+    fn the_push_whose_answer_is_read_runs_in_the_c_locale() {
+        let show = [
+            "-c",
+            "alias.show-it=!echo $LC_ALL $LANG.$LANGUAGE",
+            "show-it",
+        ];
+        let soon = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let here = std::path::Path::new("/");
+        let (_, out, _) = crate::git::network_output_in_c(here, &show, soon, 1024).unwrap();
+        assert_eq!(out, b"C C.\n");
+    }
+
+    #[test]
     fn the_status_comes_from_the_porcelain_line_for_the_destination() {
         for (out, want) in GIT_2_50_PORCELAIN {
             let got = write_status(out.as_bytes(), "refs/heads/trunk").map(|(status, _)| status);

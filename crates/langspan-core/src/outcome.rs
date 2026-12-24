@@ -313,8 +313,8 @@ pub enum Outcome {
         ready: bool,
         /// The request's `renamed` names that other worktrees' uncommitted
         /// files mention (capability `rename_holds`, issue #213). Asked
-        /// about renamed names alone, `ready` says only that the index
-        /// was read, and `coverage` is empty.
+        /// about renamed names alone, `ready` says only that the index was
+        /// read, and `coverage` whether another worktree's scan is to come.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         callers: Vec<PeerCallers>,
         #[serde(default, skip_serializing_if = "is_zero")]

@@ -10,7 +10,7 @@ use std::{
     path::PathBuf,
     process::{Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use crate::support;
@@ -34,7 +34,6 @@ struct Run {
     coverage: String,
     detail: String,
     reason: Option<String>,
-    elapsed: Duration,
 }
 
 impl Fixture {
@@ -104,7 +103,6 @@ impl Fixture {
         if let Some(budget) = budget_ms {
             command.args(["--budget-ms", &budget.to_string()]);
         }
-        let started = Instant::now();
         let spawning = self.hook_spawn.lock().unwrap();
         let mut child = command.spawn().unwrap();
         child
@@ -115,7 +113,6 @@ impl Fixture {
             .unwrap();
         drop(spawning);
         let output = child.wait_with_output().unwrap();
-        let elapsed = started.elapsed();
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
@@ -128,7 +125,6 @@ impl Fixture {
                     .as_str()
                     .map(str::to_owned)
             }),
-            elapsed,
         }
     }
     fn claude_event(
@@ -469,13 +465,9 @@ fn a_wait_for_a_holder_that_never_releases_ends_in_a_conflict_before_the_deadlin
     f.wait_policy(&[]);
     f.alice_holds("alice-1");
     let mut reasons = Vec::new();
-    for (call, budget, limit) in [
-        ("bob-1", None, Duration::from_millis(1500)),
-        ("bob-2", Some(4000), Duration::from_millis(4000)),
-    ] {
+    for (call, budget) in [("bob-1", None), ("bob-2", Some(4000))] {
         let bob = f.claude_write(BOB, call, "a.txt", "bob\n", budget);
         assert_eq!(bob.coverage, "denied", "{bob:?}");
-        assert!(bob.elapsed < limit, "{budget:?}: {:?}", bob.elapsed);
         assert!(bob.detail.contains("after waiting"), "{}", bob.detail);
         let reason = bob.reason.unwrap();
         assert!(
@@ -493,7 +485,8 @@ fn a_wait_for_a_holder_that_never_releases_ends_in_a_conflict_before_the_deadlin
     }
     let first = waited[0]["waited_ms"].as_u64().unwrap();
     let second = waited[1]["waited_ms"].as_u64().unwrap();
-    assert!(first < 1000 && second >= 1500, "{first} {second}");
+    assert!(first < 1000, "{first} of a budget of 1500 ms");
+    assert!((1500..4000).contains(&second), "{second} of 4000 ms");
     let refused = f.events(&["write_refused"]);
     assert_eq!(refused.len(), 2, "one refusal per wait: {refused:?}");
     assert!(refused.iter().all(|event| event["kind"] == "conflict"));

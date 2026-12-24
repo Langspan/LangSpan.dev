@@ -13,16 +13,20 @@
 //! day old are removed at a later mark.
 
 use super::{
-    Identities, REASON_LIMIT, Reply, Session, failure_reply, file_content, held_once, quoted,
-    session_label, truncate, wire_id,
+    Failure, Identities, REASON_LIMIT, Reply, Session, failure_reply, file_content, held_once,
+    quoted, session_label, truncate, wire_id,
 };
 use langspan_core::{Command, HeldRename, Outcome, PeerCallers, RefusalKind};
 #[cfg(test)]
 use std::path::PathBuf;
-use std::{path::Path, time::Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const HELD_RENAME: &str = "LangSpan: rename held once.";
 const DIR: &str = "rename-held";
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 mod continuation;
 mod visibility;
@@ -31,6 +35,33 @@ use visibility::PrivateScope;
 impl Session<'_> {
     pub(super) fn replayed_rename(&self, ids: &Identities, input: &str) -> Option<Reply> {
         continuation::replay(&self.config.state_dir, &self.rename_receipt_id(ids, input))
+    }
+
+    /// Asks again while a scan runs that may still find callers.
+    fn settled_check(
+        &self,
+        ids: &Identities,
+        page: usize,
+        names: &[String],
+        start_by: Instant,
+    ) -> Result<Outcome, Failure> {
+        let mut asked = 0;
+        loop {
+            let id = [self.source, &ids.operation_id, &format!("{page}.{asked}")];
+            let command = Command::CheckCalls {
+                session_id: ids.session_id.clone(),
+                calls: Vec::new(),
+                renamed: names.to_vec(),
+            };
+            let outcome = (self.call_by(wire_id("rename-check", &id), command, start_by))?.outcome;
+            let next = Instant::now() + LOOK_AGAIN;
+            let to_come = matches!(&outcome, Outcome::CallBreaks { coverage, ready: true, .. } if coverage.scan_running);
+            if !to_come || next + LOOK_AGAIN >= start_by {
+                return Ok(outcome);
+            }
+            crate::process::bounded::wait_for_deadline(next);
+            asked += 1;
+        }
     }
 
     fn rename_receipt_id(&self, ids: &Identities, input: &str) -> String {
@@ -206,19 +237,7 @@ impl Session<'_> {
         names: &[String],
         start_by: Instant,
     ) -> Result<Option<(Vec<PeerCallers>, u32)>, crate::Error> {
-        let checked = self.call_by(
-            wire_id(
-                "rename-check",
-                &[self.source, &ids.operation_id, &page.to_string()],
-            ),
-            Command::CheckCalls {
-                session_id: ids.session_id.clone(),
-                calls: Vec::new(),
-                renamed: names.to_vec(),
-            },
-            start_by,
-        );
-        match checked.map(|response| response.outcome) {
+        match self.settled_check(ids, page, names, start_by) {
             Ok(Outcome::CallBreaks { ready: false, .. }) => Ok(None),
             Ok(Outcome::CallBreaks {
                 callers, unchecked, ..

@@ -23,6 +23,23 @@ fn a_peer_whose_only_news_is_its_status_is_said() {
     assert_eq!(placed.peers.len(), 1, "placed, so it stays told");
 }
 
+#[test]
+fn a_peer_whose_only_news_is_its_branch_is_named_with_it() {
+    let mut moved = peer("bob", "src/a.rs");
+    moved.summary = None;
+    moved.same_workspace = false;
+    moved.branch_ref = Some("refs/heads/feature".into());
+    moved.editing.clear();
+    moved.recent.clear();
+    moved.overlap.clear();
+    let mut delta = briefing(vec![moved]);
+    delta.delta = true;
+    let (text, placed) = render_peers_placed(&delta, BRIEFING_LIMIT, None);
+    assert!(text.contains(r#" on branch "feature"."#), "{text}");
+    assert!(!text.contains("other session"), "{text}");
+    assert_eq!(placed.peers.len(), 1, "placed, so it is not told again");
+}
+
 /// Issue #624: where a peer works is said once per context. A line whose
 /// place was told names the session alone; one in this checkout still says
 /// so, since a file it edits here is held.

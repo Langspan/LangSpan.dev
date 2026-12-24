@@ -95,7 +95,7 @@ fn register(store: &mut Store, scratch: &std::path::Path, workspaces: usize) {
                 },
             ),
         ] {
-            let done = store.execute(&id, &command, &command, 1).unwrap();
+            let done = store.execute(&id, &command, &command, now_ms()).unwrap();
             assert!(!matches!(done.outcome, Outcome::Error { .. }), "{id}");
         }
     }
@@ -143,6 +143,7 @@ fn prompted(
         idle_limit: None,
         clients: Default::default(),
         activity: Activity::new(),
+        is_landing: Arc::default(),
         retention_days: langspan_core::MIN_RETENTION_DAYS,
     };
     let mut owner = Owner::start(parts, &clock);

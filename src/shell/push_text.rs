@@ -361,3 +361,7 @@ fn runs_text(words: &[Word]) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/properties/shell.rs"]
+mod properties;

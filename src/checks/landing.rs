@@ -23,7 +23,7 @@ pub use commits::land_commits;
 #[cfg(unix)]
 pub(crate) use line::line;
 #[cfg(unix)]
-pub(crate) use line_keeper::Keeper;
+pub(crate) use line_keeper::{Clearer, Keeper};
 
 use crate::{
     ipc::client,

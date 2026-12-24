@@ -1,4 +1,4 @@
-user_version = 11
+user_version = 12
 
 -- index files_by_baseline on files
 CREATE INDEX files_by_baseline ON files(baseline) WHERE baseline IS NOT content;
@@ -16,7 +16,8 @@ CREATE INDEX mentions_by_content ON mentions(content);
 CREATE INDEX symbols_by_content ON symbols(content);
 
 -- table contents on contents
-CREATE TABLE contents (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE);
+CREATE TABLE contents (
+    id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, partial INTEGER NOT NULL);
 
 -- table files on files
 CREATE TABLE files (
