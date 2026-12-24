@@ -280,6 +280,24 @@ fn a_log_grown_during_a_long_read_is_cut_back_after_it() {
 }
 
 #[test]
+fn a_resume_inside_the_deleted_range_is_not_followed() {
+    let log = Log::new("resume");
+    let path = log.path("store");
+    log.fill("store");
+    let mut store = log.open("store");
+    let reader = super::super::EventReader::open(&path).unwrap();
+    let head = store.compaction_basis(7).unwrap().head.unsigned_abs();
+    assert_eq!(reader.kept().unwrap(), (1, head));
+    begin(&mut store, &path);
+    let followed = (store.compacted_seq + 1, head);
+    assert_eq!(reader.kept().unwrap(), followed, "before the first slice");
+    finish(&mut store);
+    let marker = rows(&path, "SELECT CAST(min(seq) AS TEXT) FROM events")[0].clone();
+    assert!(marker.parse::<u64>().unwrap() < followed.0);
+    assert_eq!(reader.kept().unwrap(), followed);
+}
+
+#[test]
 fn a_new_file_gives_its_free_pages_back_in_small_steps() {
     let log = Log::new("give-back");
     log.fill("store");
