@@ -671,7 +671,8 @@ pub type Ran = (std::process::ExitStatus, Vec<u8>, Vec<u8>);
 /// the result, and so the evidence for it, does not depend on them. Renames
 /// are followed, bounded: inexact renames are looked for among at most 1000
 /// files on each side (exact renames are always found). Conflicts are
-/// marked in the plain two-sided style that `hunks` reads.
+/// marked in the plain two-sided style that
+/// `checks::integrate::hunks` reads.
 pub(crate) const MERGE_SETTINGS: [&str; 8] = [
     "-c",
     "merge.renames=true",

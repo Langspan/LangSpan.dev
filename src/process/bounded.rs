@@ -215,9 +215,11 @@ pub(crate) fn exchange<T: Send + 'static>(
     + 'static,
 ) -> Result<T, crate::Error> {
     let mut command = Command::new(program);
-    command.stderr(Stdio::null());
     configure(&mut command);
-    command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     let (mut child, group) = super::group::spawn(&mut command)?;
     let (tx, rx) = mpsc::channel();
     let result = (|| {
