@@ -63,8 +63,7 @@ fn found(root: &Path, main: &str) -> Vec<(&'static str, &'static str, Vec<&'stat
     all
 }
 
-/// The default branch is asked from the remote, as the clone may be older than its name.
-pub(super) fn default_target(root: &Path) -> Result<(String, String), Error> {
+pub(super) fn target_the_remote_names(root: &Path) -> Result<(String, String), Error> {
     let remotes = run(root, &["remote"])?;
     let mut remotes = remotes.lines();
     let remote = remotes

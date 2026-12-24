@@ -83,7 +83,7 @@ pub(super) fn named(at: &Path, commit: &str) -> String {
 
 fn from_head(root: &Path) -> Result<(String, String), Error> {
     if !found_check::has(root, "HEAD", CONFIG_PATH) {
-        return found_check::default_target(root);
+        return found_check::target_the_remote_names(root);
     }
     let config = gate::read(root, "HEAD", soon())?;
     Ok((config.remote, config.onto))
