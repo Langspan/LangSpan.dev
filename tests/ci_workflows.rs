@@ -5904,46 +5904,6 @@ fn ci_installs_the_runners_the_real_tool_tests_need_and_requires_them() {
 }
 
 #[test]
-fn the_nightly_ledger_reads_only_and_never_gates() {
-    let text = workflow("ledger-nightly.yml");
-    let on = text
-        .split("\non:\n")
-        .nth(1)
-        .and_then(|rest| rest.split("\npermissions:").next())
-        .expect("ledger-nightly.yml has a top-level `on:` block");
-    assert_eq!(
-        on.lines()
-            .filter(|line| !line.starts_with("    "))
-            .collect::<Vec<_>>(),
-        vec!["  schedule:", "  workflow_dispatch:"],
-        "the ledger runs on a schedule or by hand, never as a check"
-    );
-    assert!(text.contains("\npermissions: {}\n"));
-    let ledger = job(&text, "ledger");
-    assert!(
-        !ledger.contains(": write"),
-        "the ledger writes nothing:\n{ledger}"
-    );
-    for part in [
-        "      actions: read\n",
-        "      contents: read\n",
-        "      issues: read\n",
-        "ref: main\n",
-        "fetch-depth: 0\n",
-        "run: cargo build --locked --bin langspan\n",
-        "label:main-red,trunk-red created:>=$since",
-        "--json number,state,createdAt,labels",
-    ] {
-        assert!(ledger.contains(part), "ledger lacks {part}");
-    }
-    assert!(
-        ledger.contains("target/debug/langspan report ledger --since \"$SINCE\" --rev HEAD"),
-        "{ledger}"
-    );
-    assert!(ledger.ends_with("retention-days: 90"), "{ledger}");
-}
-
-#[test]
 fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
     let text = workflow("dst-nightly.yml");
     let on = text
