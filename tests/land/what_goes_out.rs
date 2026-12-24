@@ -49,3 +49,26 @@ fn a_push_sends_nothing_that_the_yes_does_not_name() {
     let options = fs::read_to_string(world.base.join("hub/options")).unwrap();
     assert!(["", "0"].contains(&options.trim()), "{options}");
 }
+
+#[test]
+fn a_commit_taken_off_main_during_the_check_does_not_come_back() {
+    let world = World::new();
+    let person = world.person();
+    world.made("secret.txt", "x\n");
+    git(&person, &["push", "-q", "origin", "main"]);
+    let mine = world.made("mine.txt", "x\n");
+    world.during("rm \"$HOME/during\"; git -C \"$HOME/hub\" update-ref refs/heads/main main^\n");
+    let (done, said) = world.land(&[&mine]);
+    assert!(done && said.contains("moved during the check"), "{said}");
+    assert_eq!(world.on_main(), ["mine.txt", "base"]);
+}
+
+#[test]
+fn a_main_deleted_during_the_check_is_not_made_again() {
+    let world = World::new();
+    let mine = world.made("mine.txt", "x\n");
+    world.during("git -C \"$HOME/hub\" update-ref -d refs/heads/main\n");
+    let (done, said) = world.land(&[&mine]);
+    assert!(!done, "{said}");
+    assert_eq!(world.hub(&["for-each-ref"]), "");
+}

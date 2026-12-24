@@ -95,17 +95,24 @@ impl Refusal {
 }
 
 /// Push `commit` to the remote's `onto` branch, and nothing that the owner's settings add.
-/// Never forced: if the branch moved since `remote_tip`, the remote refuses. Their pre-push hooks
+/// Nothing is rewritten: the branch must still be at `main`, which `commit` descends from. Their hooks
 /// run, as for any push of their code; `no_hook_file` says that the file is LangSpan's own.
 pub(crate) fn push_candidate(
     root: &Path,
     (remote, address, onto): (&str, &str, &str),
-    commit: &str,
+    (main, commit): (&str, &str),
     no_hook_file: bool,
     deadline: Instant,
 ) -> Result<Option<Refusal>, Error> {
     let destination = format!("refs/heads/{}", revision(onto)?);
+    if !super::is_ancestor(root, main, commit, deadline)? {
+        return Ok(Some(Refusal {
+            cause: format!("{commit} does not descend from {main}"),
+            status: WriteStatus::Stale,
+        }));
+    }
     let target = format!("{commit}:{destination}");
+    let still = format!("--force-with-lease={destination}:{main}");
     let no_file = if no_hook_file {
         ["-c", "core.hooksPath=/dev/null"].as_slice()
     } else {
@@ -117,6 +124,7 @@ pub(crate) fn push_candidate(
         "--quiet",
         "--no-follow-tags",
         "--recurse-submodules=no",
+        &still,
         address,
         &target,
     ];

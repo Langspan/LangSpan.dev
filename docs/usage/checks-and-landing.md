@@ -130,7 +130,7 @@ flowchart LR
 | Another landing is at work | Waits for it. Commits that wait together are checked together. |
 | The check fails | Finds the commit that breaks it, takes only that one out and lands the rest. |
 | A commit clashes with the branch | Names the files and pushes nothing of it. Repair, commit, land again. |
-| The branch moved during the check | Applies the commits again and runs the check again. |
+| The branch moved during the check, also if you took commits off it | Applies the commits again and runs the check again. What you took off doesn't come back. |
 | The branch itself fails its check | Lands nothing and says so. |
 | The disk is almost full | The check does not start. No commit is blamed. |
 | The remote accepts only pull requests | Pushes nothing, says so and names `gh pr create`. |

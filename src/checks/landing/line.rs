@@ -340,7 +340,12 @@ impl Place {
         }
     }
 
-    fn push(&self, Passed(commit, _): Passed, agreed: &Agreed) -> Result<Option<String>, Error> {
+    fn push(
+        &self,
+        main: &str,
+        Passed(commit, _): Passed,
+        agreed: &Agreed,
+    ) -> Result<Option<String>, Error> {
         if self.was_on && self.is_off() {
             return Err("the line is off: nothing is pushed".into());
         }
@@ -350,7 +355,7 @@ impl Place {
         let Target { push, is_one_place } = agreed.still(self)?;
         for address in &push {
             let to = (&**remote, &**address, &**onto);
-            let why = match push_candidate(&self.root, to, &commit, no_hook_file, soon()) {
+            let why = match push_candidate(&self.root, to, (main, &commit), no_hook_file, soon()) {
                 Ok(None) => continue,
                 Ok(Some(refusal)) if refusal.stale() => return Ok(None),
                 Ok(Some(refusal)) if !refusal.is_final() => refusal.cause.into(),
@@ -798,10 +803,14 @@ impl Place {
             Err(missing) => return Ok(Next::Rest(Some(missing.says()))),
         };
         let by = (&agreed, main);
+        let mut on_main = main.to_owned();
         let mut push = |passed: Passed, count: usize| {
             let onto = &self.onto;
             let (commit, left) = (passed.0.clone(), passed.1.clone());
-            let moved = self.push(passed, &agreed)?;
+            let moved = self.push(&on_main, passed, &agreed)?;
+            if let Some(now) = &moved {
+                on_main.clone_from(now);
+            }
             *taken &= moved.is_none();
             say(match moved.is_some() {
                 true => {
