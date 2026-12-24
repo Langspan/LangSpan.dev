@@ -419,7 +419,7 @@ impl<'a> Git<'a> {
             if let Some(hook) = name.strip_suffix(".event") {
                 set(&format!("{hook}.enabled"), "false".into());
             } else if name.ends_with(".driver") {
-                set(name, format!("{{ {value}\n}} </dev/null >&2"));
+                set(name, format!("{{ {value}\n}} >&2"));
             } else {
                 git.partial = true;
             }

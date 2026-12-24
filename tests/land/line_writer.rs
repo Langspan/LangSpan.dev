@@ -432,17 +432,23 @@ fn a_bad_piece_among_fifty_comes_back_alone() {
         1,
     );
     commits[40] = repo.object(&odd);
+    commits[10] = commits[10].to_uppercase();
 
     let answers = finish(&writer, &commits);
     let landed = answers.iter().filter(|one| is_landed(one)).count();
-    assert_eq!(landed, 47, "{answers:?}");
-    for (bad, reason) in [(20, "not a merge"), (30, &*lost), (40, "No space")] {
+    assert_eq!(landed, 46, "{answers:?}");
+    for (bad, reason) in [
+        (10, "there is no commit"),
+        (20, "not a merge"),
+        (30, &*lost),
+        (40, "No space"),
+    ] {
         let Answer::Refused(why) = &answers[bad] else {
             panic!("{answers:?}");
         };
         assert!(why.contains(reason), "{why}");
     }
-    assert_eq!(repo.authors().len(), 47);
+    assert_eq!(repo.authors().len(), 46);
 }
 
 #[test]
@@ -479,6 +485,30 @@ fn an_amended_commit_adds_only_the_difference() {
     assert_eq!(repo.show("x").as_deref(), Some("1\n2"));
     let message = repo.run(&["log", "-1", "--format=%B", LINE]);
     assert_eq!(message, format!("work of one\n\nLangSpan-Piece: {commit}"));
+}
+
+#[test]
+fn a_clash_is_only_kept_with_all_its_objects() {
+    let repo = Repo::new(&[("x", "0\n")]);
+    let writer = repo.writer();
+    repo.land(&writer, &repo.commit("one", &[("x", Some("1\n"))]));
+    let two = repo.commit("two", &[("x", Some("2\n")), ("y", Some("lost\n"))]);
+    let lost = repo.run(&["rev-parse", &format!("{two}:y")]);
+    let file = repo
+        .work()
+        .join(".git/objects")
+        .join(&lost[..2])
+        .join(&lost[2..]);
+    fs::rename(&file, repo.base.join("lost")).unwrap();
+    let answer = writer.finish(piece(&two));
+    assert!(
+        matches!(&answer, Answer::Refused(why) if why.contains(&lost)),
+        "{answer:?}"
+    );
+    assert_eq!(repo.out(), [].into());
+    fs::rename(repo.base.join("lost"), &file).unwrap();
+    assert_eq!(writer.finish(piece(&two)), Answer::Clash(vec!["x".into()]));
+    assert_eq!(repo.out(), [two].into());
 }
 
 #[test]
@@ -595,7 +625,7 @@ fn a_piece_that_main_has_does_not_land_again() {
         let main = repo.commit("main", &[("m", Some("1\n"))]);
         let merged = if copied {
             let text = repo.run(&["cat-file", "commit", &on_line]) + "\n";
-            repo.object(&text.replace(&repo.start, &main))
+            repo.object(&(text.replace(&repo.start, &main) + "(cherry picked from commit 1)\n"))
         } else {
             let tree = format!("{one}^{{tree}}");
             repo.run(&["commit-tree", &tree, "-p", &main, "-p", &one, "-m", "merge"])
@@ -604,6 +634,8 @@ fn a_piece_that_main_has_does_not_land_again() {
             .commits(&[("main", &merged, vec![("x", None)])])
             .remove(0);
         repo.move_main(&gone);
+        let only_main = writer.finish(piece(&main));
+        assert_eq!(only_main, Answer::Already(main));
         let Answer::Already(_) = writer.finish(piece(&one)) else {
             panic!("landed twice");
         };
@@ -634,6 +666,15 @@ fn what_is_not_the_pieces_fault_is_said_with_the_file() {
         "{answer:?}"
     );
     fs::remove_file(held).unwrap();
+
+    let other = format!("refs/langspan/base/{}", commits[0]);
+    repo.run(&["update-ref", &other, &commits[0]]);
+    let answer = writer.finish(piece(&commits[1]));
+    assert!(
+        matches!(&answer, Answer::NotNow(why) if why.contains("made again")),
+        "{answer:?}"
+    );
+    assert_eq!(writer.remake(&[]).unwrap(), []);
 
     let store = git.join("objects");
     let folders = [
@@ -722,9 +763,9 @@ fn pieces_of_one_group_see_the_attributes_of_those_before() {
             &repo.commit(name, &[("log", Some(&format!("{name}\n")))]),
         );
     }
-    repo.move_main(&repo.commit("main", &[("m", Some("1\n"))]));
+    repo.move_main(&repo.commit("main", &[("log", Some("main\n"))]));
     assert_eq!(writer.remake(&[]).unwrap(), []);
-    assert_eq!(repo.show("log").as_deref(), Some("one\ntwo"));
+    assert_eq!(repo.show("log").as_deref(), Some("main\none\ntwo"));
     assert_eq!(repo.authors(), ["attributes", "one", "two"]);
 }
 
@@ -1047,61 +1088,67 @@ fn a_writer_killed_at_every_step_loses_nothing() {
 #[ignore = "a measurement"]
 fn pieces_at_one_instant() {
     let repo = Repo::new(&[]);
-    let paths: Vec<_> = (0..5_000).map(|n| format!("d{}/f{n}", n / 50)).collect();
-    let all = paths.iter().map(|path| (&**path, Some("text\n"))).collect();
-    let main = repo.commits(&[("all", &repo.start, all)]).remove(0);
-    repo.run(&["update-ref", MAIN, &main]);
+    let paths: Vec<_> = (0..50_000)
+        .map(|n| format!("d{}/f{n}", n % 5_000))
+        .collect();
+    let all = paths.iter().map(|path| (&**path, Some(&**path))).collect();
+    repo.move_main(&repo.commits(&[("all", &repo.start, all)]).remove(0));
     let writer = repo.writer();
     let timed = |what: &str, call: &dyn Fn()| {
         let begin = Instant::now();
         call();
         eprintln!("{what}: {} ms", begin.elapsed().as_millis());
     };
-    let land = |run: usize, count: usize, kept: &str| {
-        let tip = repo.run(&["for-each-ref", "--format=%(objectname)", LINE, MAIN]);
-        let (tip, text) = (
-            tip.lines().last().unwrap(),
-            format!("run {run} of {count}{kept}\n"),
-        );
-        let work = paths.iter().take(count);
-        let work = work.map(|path| ("a", tip, vec![(&**path, Some(&*text))]));
-        let works: Vec<Work> = work.collect();
-        let commits = repo.commits(&works);
-        timed(&format!("{count} at once{kept}"), &|| {
+    let unused = std::cell::RefCell::new(paths.iter());
+    let land = |count: usize, from: &str, what: &str| {
+        let from = repo.run(&["rev-parse", from]);
+        let mut unused = unused.borrow_mut();
+        let files: Vec<_> = unused.by_ref().take(count * 3).collect();
+        let texts: Vec<_> = files
+            .iter()
+            .map(|path| format!("{path}\n").repeat(200))
+            .collect();
+        let files: Vec<_> = files.iter().zip(&texts).collect();
+        let works = files.chunks(3).map(|three| {
+            let three = three
+                .iter()
+                .map(|(path, text)| (path.as_str(), Some(text.as_str())));
+            ("a", &*from, three.collect())
+        });
+        let loose = ["-c", "fastimport.unpackLimit=1000000"];
+        let commits = repo.import(&works.collect::<Vec<Work>>(), &loose);
+        timed(&format!("{count} at once{what}"), &|| {
             assert!(finish(&writer, &commits).iter().all(is_landed));
         });
         commits
     };
-    for run in 0..5 {
-        for count in [1, 20, 100, 1_000] {
-            let commits = land(run, count, "");
-            if count == 100 {
-                timed("one of 100 out", &|| {
-                    assert_eq!(writer.remake(&commits[1..2]).unwrap(), []);
-                });
-            }
-            repo.run(&["update-ref", MAIN, LINE]);
+    land(1_000, MAIN, " (first)");
+    let old = &*format!("{LINE}~1000");
+    for (from, what) in [(LINE, ""), (old, ", begun 1,000 commits ago")] {
+        for _ in 0..9 {
+            land(1, from, what);
+        }
+        for _ in 0..5 {
+            repo.move_main(LINE);
+            writer.remake(&[]).unwrap();
+            let commits = land(100, from, what);
+            timed(&format!("one of 100 out{what}"), &|| {
+                assert_eq!(writer.remake(&commits[1..2]).unwrap(), []);
+            });
         }
     }
-    for run in 5..14 {
-        land(run, 1, "");
+    let kept = (0..10_000).map(|n| format!("create {OUT}{n:040x} {}\n", repo.start));
+    plain_git(
+        &repo.work(),
+        &["update-ref", "--stdin"],
+        &kept.collect::<String>(),
+    );
+    for _ in 0..9 {
+        land(1, LINE, ", 10,000 kept");
     }
-    for run in 5..15 {
-        land(run, 1_000, "");
-    }
-    let kept = repo.run(&["rev-list", "--max-count=10000", LINE]);
-    let kept = kept.lines().map(|one| format!("create {OUT}{one} {one}\n"));
-    fs::write(repo.base.join("refs"), kept.collect::<String>()).unwrap();
-    let mut refs = Command::new("git");
-    refs.args(["update-ref", "--stdin"])
-        .current_dir(repo.work());
-    refs.stdin(fs::File::open(repo.base.join("refs")).unwrap());
-    assert!(refs.status().unwrap().success());
-    for kept in [", 10,000 kept", ", 10,000 kept, after git gc"] {
-        for run in 0..9 {
-            land(run, 1, kept);
-        }
-        repo.run(&["gc", "-q"]);
+    repo.run(&["gc", "-q"]);
+    for _ in 0..9 {
+        land(1, LINE, ", 10,000 kept, after git gc");
     }
     repo.whole();
 }
