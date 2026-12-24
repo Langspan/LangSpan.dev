@@ -1415,6 +1415,42 @@ fn a_session_starting_late_on_each_host_is_told_what_changed_recently() {
 }
 
 #[test]
+fn the_git_processes_of_a_start_do_not_grow_with_the_files_changed_recently() {
+    let started = |count: usize| {
+        let mut f = Fixture::new();
+        f.start();
+        let paths: Vec<String> = (0..count).map(|n| format!("n{n}.txt")).collect();
+        for path in &paths {
+            fs::write(f.root().join(path), "before\n").unwrap();
+        }
+        git(&f.root(), &["add", "."]);
+        git(&f.root(), &["commit", "-qm", "files"]);
+        for path in &paths {
+            claude_writes(&f, ALICE, path, path, "alice\n");
+        }
+        for path in &paths[1..] {
+            fs::write(f.root().join(path), "before\n").unwrap();
+        }
+        f.lifecycle("claude-code", "SessionEnd", ALICE, &f.root());
+        f.lifecycle("claude-code", "SessionStart", CAROL, &f.root());
+        let trace = f.base.join("trace");
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .arg("--state-dir")
+            .arg(f.state_dir())
+            .args(["brief", &format!("claude-code.{CAROL}"), "--recent"])
+            .args(["--json", "--request-id", "look"])
+            .env("GIT_TRACE2_EVENT", &trace)
+            .output()
+            .unwrap();
+        let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(left_paths(&reply), ["n0.txt"], "{reply}");
+        let trace = fs::read_to_string(trace).unwrap();
+        trace.matches("\"event\":\"start\"").count()
+    };
+    assert_eq!(started(2), started(7));
+}
+
+#[test]
 fn brief_recent_shows_the_section_without_delivering_and_uses_the_configured_window() {
     let mut f = Fixture::new();
     fs::create_dir(f.state_dir()).unwrap();
