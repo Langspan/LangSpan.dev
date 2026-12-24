@@ -120,7 +120,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::CheckWrite { .. }
         | Command::CheckCalls { .. }
         | Command::AcknowledgeInterface { .. }
-        | Command::BetweenSteps { .. }
         | Command::InterfaceShown { .. }
         | Command::OutlineRead { .. }
         | Command::Complete { .. }

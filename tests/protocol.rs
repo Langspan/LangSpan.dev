@@ -812,25 +812,14 @@ fn message_events_recorded_before_delivery_receipts_still_read() {
     assert_eq!(encode(&request).unwrap(), format!("{brief}\n").into_bytes());
 }
 
-/// Issue #214: a between-step watcher's ask and the answer that tells it a
-/// notice. `stops` is absent from a first ask.
+/// Issue #214: a hook's report of the notices it showed, and the prompt a
+/// stop ended, which an older hook leaves out.
 #[test]
-fn the_between_steps_vectors_keep_their_meaning() {
+fn a_shown_report_and_a_stop_keep_their_meaning() {
     let asked = |command: &str| {
         let text = format!(r#"{{"version":10,"request_id":"w","command":{command}}}"#);
         read::<Request>(&text)
     };
-    let watch = |stops, prompt_id: Option<&str>| Command::BetweenSteps {
-        session_id: "claude-code.alice".into(),
-        stops,
-        prompt_id: prompt_id.map(str::to_owned),
-    };
-    assert_eq!(
-        command("between-steps-request-v10.json"),
-        watch(Some(3), Some("38ca4096-2385-4d27-97e1-59b74594c136"))
-    );
-    let first = asked(r#"{"op":"between_steps","session_id":"claude-code.alice"}"#);
-    assert_eq!(first.command, watch(None, None));
     let shown =
         r#"{"op":"interface_shown","session_id":"claude-code.alice","notice_ids":["n1","n2"]}"#;
     let request = asked(shown);
@@ -855,18 +844,6 @@ fn the_between_steps_vectors_keep_their_meaning() {
             ..
         }
     ));
-    let Outcome::BetweenSteps {
-        open,
-        stops,
-        interface_changes,
-        ..
-    } = outcome("between-steps-response-v10.json")
-    else {
-        panic!("a between-steps answer");
-    };
-    assert!(open);
-    assert_eq!(stops, 3);
-    assert_eq!(interface_changes[0].affected, ["src/main.rs"]);
 }
 
 /// Roadmap A11's golden vectors: the hook's `outline_read` request, the

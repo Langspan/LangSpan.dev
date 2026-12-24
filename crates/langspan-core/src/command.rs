@@ -959,26 +959,10 @@ pub enum Command {
         session_id: String,
         notice_ids: Vec<String>,
     },
-    /// The interface notices owed to a running session that no briefing or
-    /// earlier delivery told it, for a host's between-step mechanism
-    /// (issue #214). Records only what it tells. `stops` is the count an
-    /// earlier answer gave: once the session finished a reply since, its
-    /// turn is over and nothing is told. Never the session at work: a
-    /// waiting watcher does not count as activity. `prompt_id` is the
-    /// host's ID of the prompt the watcher started at: once that prompt's
-    /// reply finished, even before the watcher's first answer, its turn is
-    /// over.
-    BetweenSteps {
-        session_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        stops: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        prompt_id: Option<String>,
-    },
     /// The session's hook placed these interface notices of a briefing in
-    /// its context (`Briefing::interface_notice_ids`), so no between-step
-    /// watcher tells them again (issue #214). A hook reports only the ones
-    /// its rendered text showed.
+    /// its context (`Briefing::interface_notice_ids`), so no hold tells
+    /// them again (issue #214). A hook reports only the ones its rendered
+    /// text showed.
     InterfaceShown {
         session_id: String,
         notice_ids: Vec<String>,

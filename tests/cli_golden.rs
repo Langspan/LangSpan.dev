@@ -290,7 +290,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["hook", "antigravity", "--event", "Nothing"],
     &["hook", "claude-code", "--event", "PreToolUse"],
     &["hook", "claude-code", "--workspace", "w"],
-    &["hook", "codex", "--mode", "between-steps"],
     &["hook", "claude-code", "--ttl-ms", "0"],
     &["hook", "claude-code", "--presence", "maybe"],
     &["request", "not json"],

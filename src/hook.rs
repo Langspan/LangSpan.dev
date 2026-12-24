@@ -14,7 +14,6 @@ use std::{
 mod admit;
 pub mod antigravity;
 mod baseline;
-pub mod between_steps;
 pub mod claude_code;
 pub mod codex;
 mod decision_hold;

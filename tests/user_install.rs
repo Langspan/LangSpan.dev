@@ -940,11 +940,8 @@ fn an_unknown_option_neither_ends_the_hook_nor_hides_the_entry_from_setup() {
     home.start();
     let path = home.home().join(".claude/settings.json");
     let installed = fs::read_to_string(&path).unwrap();
-    let (watch, option) = (" --mode between-steps", " --from-another-version on");
-    let other = installed
-        .replace(" # langspan", &format!("{option} # langspan"))
-        .replace(&format!("{watch}{option}"), &format!("{option}{watch}"));
-    assert!(other.contains(&format!("{option}{watch}")), "{other}");
+    let other = installed.replace(" # langspan", " --from-another-version on # langspan");
+    assert_ne!(other, installed);
     fs::write(&path, &other).unwrap();
 
     let repo = home.repo("project");
@@ -2940,10 +2937,13 @@ fn an_update_from_0_70_0_takes_over_its_claude_code_and_codex_settings() {
     for ((_, file), before) in files.iter().zip(&before) {
         let after = read(file);
         assert!(!after.contains(OLD), "{file}: {after}");
+        let watchers = before.matches("--mode between-steps").count();
+        assert_eq!(watchers, usize::from(*file == ".claude/settings.json"));
+        assert!(!after.contains("between-steps") && !after.contains("asyncRewake"));
         assert_eq!(
             after.matches(own.to_str().unwrap()).count(),
-            before.matches(OLD).count(),
-            "{file}: each entry is taken over, none doubled or lost"
+            before.matches(OLD).count() - watchers,
+            "{file}: each entry but the removed watcher's is taken over, none doubled or lost"
         );
     }
     run(&["uninstall"]);

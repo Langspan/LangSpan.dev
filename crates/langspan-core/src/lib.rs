@@ -707,11 +707,6 @@ fn decide_checked(
             digest,
             ..
         } => notices::decide_outline_read(state, session_id, path, digest),
-        Command::BetweenSteps {
-            session_id,
-            stops,
-            prompt_id,
-        } => notices::decide_between_steps(state, session_id, stops, prompt_id, now_ms),
         Command::ObserveInterface {
             workspace_id,
             path,

@@ -121,8 +121,8 @@ flowchart LR
 arrives with the write it refuses.*
 
 Every briefing labels peers' text as coordination data, not instructions, and
-caps its length. Interface notices after a tool call are told between steps
-on Claude Code. [Automatic peer briefings](../usage/automatic-peer-briefings.md)
+caps its length. On Claude Code, interface notices also arrive after each
+batch of tool calls. [Automatic peer briefings](../usage/automatic-peer-briefings.md)
 lists what each briefing contains.
 
 ## What stays on your machine

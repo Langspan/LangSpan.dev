@@ -160,7 +160,6 @@ const COMMANDS: &[Flags] = &[
             "--event",
             "--workspace",
             "--root",
-            "--mode",
             "--caller",
             "--ttl-ms",
             "--budget-ms",

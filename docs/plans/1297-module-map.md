@@ -13,7 +13,7 @@ The baseline is trunk `151484f3`. Trunk still had the same source paths at `6145
 
 ## Unambiguous move plan
 
-1. Move `src/hook_workspace/watch_turn.rs` to `src/between_steps/watch_turn.rs`. The hook records a prompt or stop. The watcher takes the polling lock and reads the boundary. Both callers now name the watcher. Workspace resolution keeps its deadline and registration logic. [Watcher lifetime](../usage/automatic-peer-briefings.md#when-the-watcher-exits)
+1. Move `src/hook_workspace/watch_turn.rs` to `src/between_steps/watch_turn.rs`. The hook records a prompt or stop. The watcher takes the polling lock and reads the boundary. Both callers now name the watcher. Workspace resolution keeps its deadline and registration logic. The watcher was removed on 23 December 2026.
 
 The implementation moved byte for byte and has its own dependency node. Planting `use crate::mcp::serve;` in it produced a cycle failure before and after the move. The watcher role permits the hook and watcher to reach the turn marker. All five watcher lifetime cases passed. [Watcher lifetime tests](../../tests/between_steps/lifetime.rs)
 

@@ -259,7 +259,6 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--wait-ms", Some("100")),
     ("--max-hops", Some("2")),
     ("--caller", Some("grok")),
-    ("--mode", Some("between-steps")),
     ("--outline-reads", Some("on")),
     ("--evidence", Some("text")),
     ("--pr", None),

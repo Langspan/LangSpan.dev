@@ -718,6 +718,9 @@ fn a_new_tool_attempt_can_register_after_a_parent_lease_delayed_its_worktree() {
 #[cfg(target_os = "linux")]
 #[test]
 fn advisory_liveness_rejection_does_not_suppress_admission_or_observation() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
     let f = Fixture::new();
     let executable = f.base.join("codex");
     support::link_program(&std::env::current_exe().unwrap(), &executable);
@@ -752,8 +755,10 @@ fn advisory_liveness_process_fixture() {
     }
     let mut f = Fixture::new();
     f.start();
-    let mut other = Process::new("sleep").arg("30").spawn().unwrap();
-    let process = langspan::process::identify(other.id()).unwrap();
+    let another_users = langspan_core::ProcessIdentity {
+        pid: 1,
+        start_token: "0".repeat(64),
+    };
     for (id, command) in [
         (
             "fixture-workspace",
@@ -775,7 +780,7 @@ fn advisory_liveness_process_fixture() {
             "fixture-liveness",
             Command::ObserveSessionLiveness {
                 session_id: format!("codex.{CODEX_SESSION}"),
-                process,
+                process: another_users,
                 status: langspan_core::LivenessStatus::Alive,
             },
         ),
@@ -783,15 +788,11 @@ fn advisory_liveness_process_fixture() {
         let response = client::call(&f.state_dir(), &request(id, command)).unwrap();
         assert!(!matches!(response.outcome, Outcome::Error { .. }));
     }
-    other.kill().unwrap();
-    other.wait().unwrap();
-    support::wait_for("observed exit", Duration::from_secs(20), || {
-        let state = client::full_state(&f.state_dir()).map_err(|error| error.to_string())?;
-        let status = state.session_liveness()[&format!("codex.{CODEX_SESSION}")].status;
-        (status == langspan_core::LivenessStatus::Exited)
-            .then_some(())
-            .ok_or_else(|| format!("{status:?}"))
-    });
+    let state = client::full_state(&f.state_dir()).unwrap();
+    assert_eq!(
+        state.session_liveness()[&format!("codex.{CODEX_SESSION}")].status,
+        langspan_core::LivenessStatus::Unknown
+    );
     let pre = f
         .hook(
             "codex",

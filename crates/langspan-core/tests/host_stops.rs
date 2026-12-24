@@ -397,3 +397,37 @@ fn a_peers_briefing_names_the_limited_session_once_until_it_prompts_again() {
     let after = brief(&mut state, "b3", 90);
     assert!(after.peers.iter().all(|p| p.limited.is_none()));
 }
+
+/// A stop names the prompt whose reply ended, when the host gave one: an
+/// older record without it still reads, and an unusable ID is refused.
+#[test]
+fn a_stop_records_the_prompt_it_ended_and_older_records_read_without_one() {
+    let mut state = ready();
+    let stop = |prompt: &str| Command::SessionStop {
+        session_id: "alice".into(),
+        failure: None,
+        prompt_id: Some(prompt.into()),
+    };
+    let (refused, events) = run(&mut state, "s1", stop("bad id"), 10);
+    assert!(
+        matches!(&refused, Outcome::Error { code, .. } if code == "invalid_request_id"),
+        "{refused:?}"
+    );
+    assert!(events.is_empty());
+    let (_, events) = run(&mut state, "s2", stop("prompt-1"), 20);
+    let line = serde_json::to_string(&events[0]).unwrap();
+    assert!(line.ends_with(r#""prompt_id":"prompt-1"}"#), "{line}");
+    let older = line.replace(r#","prompt_id":"prompt-1""#, "");
+    let older: Event = serde_json::from_str(&older).unwrap();
+    assert!(
+        matches!(
+            older,
+            Event::SessionStopped {
+                prompt_id: None,
+                ..
+            }
+        ),
+        "{older:?}"
+    );
+    langspan_core::apply(&mut state, &older).unwrap();
+}

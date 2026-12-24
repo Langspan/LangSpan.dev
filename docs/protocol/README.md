@@ -259,7 +259,8 @@ The coordinator records the observation at the request's time, answers
 `session_liveness` with it, and logs `session_liveness_observed`. Liveness
 MUST NOT extend, release or reactivate a lease. A coordinator MUST refuse an
 observation of another process than the one already observed for the session
-in this generation with `process_identity_mismatch`.
+in this generation with `process_identity_mismatch`, unless that one is
+recorded as `exited` and the other is `alive`: the session was resumed.
 
 ### `admit`
 

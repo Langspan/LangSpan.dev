@@ -180,7 +180,8 @@ session. There is no new MCP process-binding tool.
 `SessionLivenessObserved` records `alive`, `exited` or `unknown`, with observation
 time and daemon generation. PID reuse is not the same process incarnation. A
 different current-generation binding is rejected rather than silently replacing
-the old one. On a Claude Code `SessionStart` with `source: "resume"`, the
+the old one, unless the old one is recorded as exited and the new one is alive:
+a session resumed in a new process, of any host, is live again. On a Claude Code `SessionStart` with `source: "resume"`, the
 daemon samples the bound process and the new host. If the former exited and
 the latter is alive, `SessionResumed` replaces the binding and invalidates
 that session's active leases in one transition. A duplicate start for the
@@ -469,8 +470,7 @@ platform release commitments and the license remain outside this local slice.
 
 Codex has no between-step delivery (issue #214). Its hooks run at a session's
 start, a prompt, a tool call and a reply's end, so an interface notice reaches
-a Codex session at its next hook call. The Claude Code watcher is described in
-[ADR 0002](0002-claude-code-adapter.md).
+a Codex session at its next hook call.
 
 ## Codex mid-turn context on a completed patch
 

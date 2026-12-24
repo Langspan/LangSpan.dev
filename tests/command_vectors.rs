@@ -125,7 +125,6 @@ vectors! {
         CheckWrite => "check-write-command-v10.json",
         CheckCalls => "check-calls-command-v10.json",
         AcknowledgeInterface => "acknowledge-interface-command-v10.json",
-        BetweenSteps => "between-steps-command-v10.json",
         InterfaceShown => "interface-shown-command-v10.json",
         OutlineRead => "outline-read-command-v10.json",
         Complete => "complete-command-v10.json",

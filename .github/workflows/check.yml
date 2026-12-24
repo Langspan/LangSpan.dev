@@ -589,7 +589,7 @@ jobs:
       # No test took over 10 s unless it is named `slow_…` (issue #311,
       # docs/development-process.md#slow-tests). It reports without failing
       # the job until the slow tests in files this change left alone (the
-      # benchmark harness, between_steps, the Codex capture, four in
+      # benchmark harness, the Codex capture, four in
       # graph.rs and one unit test) are shortened or named.
       - name: Check that no untagged test took over 10 s
         if: success()

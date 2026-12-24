@@ -176,7 +176,6 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 | `swarm/ID/launch.json`, `swarm/panes/KEY` | Refused | None to meet |
 | `swarm/calls/ID` | Ignored | Refused |
 | `swarm/choice.json` | Ignored | None to meet |
-| `watchers/SESSION/turn` | None to meet | Refused |
 | `rename-continuations/…`, `rename-receipts/…`, `waited-refused/…`, `setup-connections/…` | Skipped | Skipped |
 | `config.json` | Refused, naming the key to remove | None to meet |
 | `.langspan/land.json` (repository) | Hand-edited: the parse error, with the revision advice added | Refused, naming the revision |
@@ -185,7 +184,8 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 On 23 December 2026 `langspan dispatch` was removed. No build after 0.70.0
 reads `dispatch/`, `worker-commit-policy.json`, `issue-areas.json`,
 `.langspan/wsjf.json` or `.langspan/work-mix.json`; a file left there changes
-nothing. An earlier build still reads its own.
+nothing. An earlier build still reads its own. The same holds for
+`watchers/`, which the between-steps watcher wrote until that day.
 
 "Ignored" fields are dropped if this build rewrites the file. These files
 hold progress and evidence that this build acts on only through fields it

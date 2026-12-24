@@ -7,8 +7,6 @@ pub(crate) mod vendor;
 
 pub(crate) const SKILL_SOURCE: &str = include_str!("skill.md");
 
-use std::time::Duration;
-
 pub(crate) const CLAUDE_CODE_SOURCE: &str = langspan_core::CLAUDE_CODE_HOST;
 /// The core names a Codex session by this prefix of its ID (issue #129).
 pub(crate) const CODEX_SOURCE: &str = langspan_core::CODEX_HOST;
@@ -19,13 +17,6 @@ pub(crate) const ANTIGRAVITY_SOURCE: &str = langspan_core::ANTIGRAVITY_HOST;
 /// the ones `UserHome::files` reads. Directory names only, never a secret.
 /// A coordinator started on demand makes the same ones absolute.
 pub(crate) const HOST_DIRS: [&str; 2] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];
-
-/// How long one watcher runs at most. A longer turn falls back to the next
-/// hook's briefing for what changes after this.
-pub const WATCH_LIMIT: Duration = Duration::from_secs(20 * 60);
-/// The hook entry's `timeout`, in seconds: past `WATCH_LIMIT`, so the host
-/// never stops a watcher that is about to stop itself.
-pub const WATCHER_TIMEOUT_SECONDS: u64 = WATCH_LIMIT.as_secs() + 60;
 
 /// A host's name as people know it.
 pub(crate) fn display_name(host: &str) -> String {

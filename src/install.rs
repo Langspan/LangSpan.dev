@@ -1738,84 +1738,43 @@ mod tests {
         assert!(installed_executable(&missing).is_err());
     }
 
-    /// The between-step watcher entries (issue #214) in `settings`.
-    fn watchers(settings: &Value) -> Vec<Value> {
-        managed_hooks(settings, |hook| {
-            hook["command"]
-                .as_str()
-                .is_some_and(|command| command.contains(" --mode between-steps"))
-        })
-    }
-
+    /// The background watcher an earlier build wrote beside its prompt hook
+    /// goes at the next install and at an uninstall; one the owner wrote, or
+    /// one that differs, stays.
     #[test]
-    fn a_claude_code_install_adds_one_background_watcher_beside_its_prompt_hook() {
+    fn an_earlier_builds_background_watcher_is_taken_out_and_the_owners_own_is_not() {
         let project = plan(None, Some(&registration("/r"))).unwrap();
         let user =
             plan_user_for(Vendor::ClaudeCode, None, Some(&user("/opt/bin/langspan"))).unwrap();
-        for (settings, ours) in [
-            (
-                &project,
-                &(|hook: &Value| is_managed_for(Vendor::ClaudeCode, hook))
-                    as &dyn Fn(&Value) -> bool,
-            ),
-            (&user, &|hook: &Value| {
-                is_user_managed_for(Vendor::ClaudeCode, hook)
-            }),
-        ] {
-            let found = watchers(settings);
-            assert_eq!(found.len(), 1, "{settings:#}");
-            let watcher = &found[0];
-            assert_eq!(watcher["asyncRewake"], json!(true));
-            assert_eq!(
-                watcher["timeout"],
-                json!(crate::hosts::WATCHER_TIMEOUT_SECONDS)
-            );
-            let group = &settings["hooks"]["UserPromptSubmit"][0]["hooks"];
-            assert_eq!(group.as_array().unwrap().len(), 2, "{group:#}");
-            assert!(ours(&group[0]), "the prompt hook comes first");
-            assert_eq!(group[1], *watcher);
-            let prompt = group[0]["command"].as_str().unwrap();
-            let command = watcher["command"].as_str().unwrap();
-            let (body, marker) = prompt.split_at(prompt.find(" # langspan-managed").unwrap());
-            assert_eq!(command, format!("{body} --mode between-steps{marker}"));
-            let all: usize = settings["hooks"]
-                .as_object()
-                .unwrap()
-                .values()
-                .flat_map(|groups| groups.as_array().unwrap())
-                .flat_map(|group| group["hooks"].as_array().unwrap())
-                .filter(|hook| hook.get("asyncRewake").is_some())
-                .count();
-            assert_eq!(all, 1);
-        }
-        let twice = plan(Some(project.clone()), Some(&registration("/r"))).unwrap();
+        let entry = |settings: &Value, background: bool, mode: &str| {
+            let command = settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"].clone();
+            let command = command.as_str().unwrap();
+            let (body, mark) = command.split_at(command.find(" # langspan-managed").unwrap());
+            json!({"type": "command", "command": format!("{body} --mode {mode}{mark}"),
+                "asyncRewake": background, "timeout": 1260})
+        };
+        let with = |settings: &Value, entry: Value| {
+            let mut settings = settings.clone();
+            let group = &mut settings["hooks"]["UserPromptSubmit"][0]["hooks"];
+            group.as_array_mut().unwrap().push(entry);
+            settings
+        };
+        let old = with(&project, entry(&project, true, "between-steps"));
         assert_eq!(
-            twice, project,
-            "reinstalling replaces rather than duplicates"
+            plan(Some(old.clone()), Some(&registration("/r"))).unwrap(),
+            project
         );
-        assert!(watchers(&plan(Some(project), None).unwrap()).is_empty());
-        let removed = plan_user_for(Vendor::ClaudeCode, Some(user), None).unwrap();
-        assert!(watchers(&removed).is_empty(), "{removed:#}");
-        for vendor in [Vendor::Codex, Vendor::Antigravity] {
-            let settings = plan_for(vendor, None, Some(&registration("/r"))).unwrap();
-            assert!(watchers(&settings).is_empty(), "{}", vendor.name());
-        }
-    }
-
-    #[test]
-    fn a_hand_written_watcher_like_entry_is_not_taken_for_langspan_s() {
-        let registered = plan(None, Some(&registration("/r"))).unwrap();
-        let watcher = watchers(&registered)[0].clone();
-        let mut sync = watcher.clone();
-        sync.as_object_mut().unwrap().remove("asyncRewake");
-        let mut other = watcher.clone();
-        other["command"] = json!(
-            watcher["command"]
-                .as_str()
-                .unwrap()
-                .replace("--mode between-steps", "--mode between-steps-2")
+        assert_eq!(
+            plan(Some(old), None).unwrap(),
+            plan(Some(project.clone()), None).unwrap()
         );
-        let owners = json!({"hooks": {"UserPromptSubmit": [{"hooks": [sync, other]}]}});
+        let old = with(&user, entry(&user, true, "between-steps"));
+        let left = plan_user_for(Vendor::ClaudeCode, Some(old), None).unwrap();
+        assert!(!left.to_string().contains("between-steps"), "{left:#}");
+        let owners = json!({"hooks": {"UserPromptSubmit": [{"hooks": [
+            entry(&project, false, "between-steps"),
+            entry(&project, true, "between-steps-2"),
+        ]}]}});
         assert_eq!(plan(Some(owners.clone()), None).unwrap(), owners);
     }
 

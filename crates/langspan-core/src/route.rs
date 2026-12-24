@@ -147,7 +147,6 @@ impl Command {
             | Command::SetPolicy { .. }
             | Command::RecordWait { .. }
             | Command::AcknowledgeInterface { .. }
-            | Command::BetweenSteps { .. }
             | Command::InterfaceShown { .. }
             | Command::OutlineRead { .. }
             | Command::Complete { .. }
