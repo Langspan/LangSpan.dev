@@ -734,7 +734,7 @@ pub(super) fn read_exact_version(
 
 /// The indexable part of a complete scan: regular files in a supported
 /// language, with the digest the scan recorded.
-pub fn indexable(snapshot: &crate::git::observer::Snapshot) -> BTreeMap<String, String> {
+fn indexable(snapshot: &crate::git::observer::Snapshot) -> BTreeMap<String, String> {
     snapshot
         .files
         .iter()
@@ -747,7 +747,7 @@ pub fn indexable(snapshot: &crate::git::observer::Snapshot) -> BTreeMap<String, 
 
 /// Unread files kept by path, per workspace. Past this the scan's counts
 /// still hold, but those paths are not named.
-pub const MAX_UNREAD: usize = 4096;
+const MAX_UNREAD: usize = 4096;
 
 /// What the last complete scan listed but the index cannot read.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]

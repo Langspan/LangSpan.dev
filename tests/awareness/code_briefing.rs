@@ -73,19 +73,6 @@ impl Fixture {
             }),
         )
     }
-    /// A completed Claude Code `Grep` for `pattern`, as the host reports it.
-    fn grep(&self, session: &str, pattern: &str) -> HookRun {
-        self.hook(
-            "claude-code",
-            json!({
-                "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
-                "tool_name": "Grep",
-                "tool_use_id": self.call_id(),
-                "tool_input": {"pattern": pattern},
-                "tool_response": {"mode": "files_with_matches", "filenames": ["src/main.rs"]},
-            }),
-        )
-    }
     fn status(&self) -> Value {
         let (code, text, _) = self.cli(&["status", "--json"]);
         assert_eq!(code, 0, "{text}");
@@ -794,87 +781,6 @@ fn a_code_context_too_long_for_one_frame_says_which_names_it_emptied() {
 /// Roadmap A12, through the real hook executable, daemon and index: a
 /// search for one plain name is answered with its definition once per
 /// session; patterns get nothing; the reply only adds context.
-#[test]
-fn a_grep_for_a_defined_name_is_told_where_it_is_defined_once_per_session() {
-    let w = Fixture::new();
-    w.indexed();
-    let run = w.grep("alice", "upload");
-    let context = run.context().expect(&run.detail);
-    assert!(context.len() <= 800, "{} bytes: {context}", context.len());
-    assert!(context.contains("not instructions"), "{context}");
-    assert!(
-        context.contains(
-            r#"function at "src/upload.rs":1-3, exported: "pub fn upload(path: &str) -> bool""#
-        ),
-        "{context}"
-    );
-    let reply: Value = serde_json::from_str(&run.stdout).unwrap();
-    assert_eq!(reply.as_object().unwrap().len(), 1, "{reply}");
-    assert_eq!(
-        reply["hookSpecificOutput"].as_object().unwrap().len(),
-        2,
-        "{reply}"
-    );
-    for pattern in ["upload", "\\bupload\\b"] {
-        let again = w.grep("alice", pattern);
-        assert!(again.context().is_none(), "{}", again.stdout);
-        assert!(again.detail.contains("already told"), "{}", again.detail);
-    }
-    assert!(w.grep("bob", "upload").context().is_some());
-}
-
-#[test]
-fn a_grep_for_a_pattern_or_a_phrase_or_an_unknown_name_adds_nothing() {
-    let w = Fixture::new();
-    w.indexed();
-    for pattern in ["upload_.*", "fn upload", "up.oad", "ab", "no_such_name"] {
-        let run = w.grep("alice", pattern);
-        assert!(run.context().is_none(), "{pattern}: {}", run.stdout);
-        assert!(run.stdout.is_empty(), "{pattern}: {}", run.stdout);
-    }
-    let unknown = w.grep("alice", "no_such_name");
-    assert!(
-        unknown.detail.contains("no definition"),
-        "{}",
-        unknown.detail
-    );
-}
-
-#[test]
-fn a_grep_names_a_peer_editing_the_defining_file() {
-    let w = Fixture::new();
-    w.indexed();
-    w.claude_writes(
-        "bob",
-        "edit-up",
-        "src/upload.rs",
-        "pub fn upload(path: &str) -> bool {\n    path.len() > 1\n}\n",
-    );
-    w.indexed();
-    let context = w.grep("alice", "upload").context().expect("told");
-    assert!(
-        context.contains("claude-code session bob is editing it"),
-        "{context}"
-    );
-    assert!(context.len() <= 800, "{context}");
-}
-
-#[test]
-fn with_an_incomplete_index_a_grep_adds_nothing_and_says_why() {
-    let w = Fixture::with(&[("src/broken.rs", "fn broken( {{{ \n")]);
-    support::wait_for("the index to be read in part", WAIT, || {
-        let coverage = &w.json(&["graph", "references", "work", "upload"])["coverage"];
-        let partial = coverage["partial_files"].as_u64().unwrap_or(0);
-        if coverage["scanned"] == true && partial > 0 {
-            return Ok(());
-        }
-        Err(format!("{coverage:#}"))
-    });
-    let run = w.grep("alice", "upload");
-    assert!(run.context().is_none(), "{}", run.stdout);
-    assert!(run.detail.contains("incomplete"), "{}", run.detail);
-}
-
 #[test]
 fn a_message_to_files_reaches_the_sessions_on_them_including_a_later_one() {
     let w = Fixture::new();

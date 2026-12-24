@@ -4,8 +4,8 @@
 use crate::records;
 
 use langspan_core::{
-    Briefing, Command, ContextUse, Event, InterfaceChange, MAX_TOLD, Outcome, PresenceKind, State,
-    ToolResult, apply, briefing_keys, decide,
+    Briefing, Command, ContextUse, Event, InterfaceChange, MAX_TOLD, Outcome, State, ToolResult,
+    apply, briefing_keys, decide,
 };
 use records::{Brief, ok, run};
 
@@ -187,33 +187,6 @@ fn an_interface_change_repeats_only_after_the_session_edits_an_affected_file_aga
 }
 
 #[test]
-fn where_a_peer_looks_waits_untold_mid_turn_and_is_told_at_the_next_prompt() {
-    let mut state = ready();
-    edited(&mut state, "bob", "src/a.rs", 1_000);
-    assert_eq!(names(&prompt(&mut state, "alice", 2_000)), ["bob"]);
-    ok(run(
-        &mut state,
-        "look-bob",
-        Command::ObservePresence {
-            session_id: "bob".into(),
-            kind: PresenceKind::Search,
-            paths: vec!["src/z.rs".into()],
-        },
-        3_000,
-    ));
-    let mid = brief_as(&mut state, "alice", 4_000, true, true);
-    assert!(!mid.changed, "{mid:?}");
-    let next = prompt(&mut state, "alice", 5_000);
-    assert!(next.changed);
-    let looking: Vec<&str> = next.peers[0]
-        .looking
-        .iter()
-        .map(|looked| looked.path.as_str())
-        .collect();
-    assert_eq!(looking, ["src/z.rs"]);
-}
-
-#[test]
 fn a_full_view_on_request_tells_everything_and_a_look_from_outside_tells_nothing() {
     let mut state = ready();
     edited(&mut state, "bob", "src/a.rs", 1_000);
@@ -239,16 +212,15 @@ fn a_full_view_on_request_tells_everything_and_a_look_from_outside_tells_nothing
 }
 
 #[test]
-fn a_delivery_stored_before_told_keys_reads_and_the_next_briefing_is_the_full_view() {
+fn a_delivery_that_names_nothing_told_leaves_the_next_briefing_the_full_view() {
     let mut state = ready();
     edited(&mut state, "bob", "src/a.rs", 1_000);
-    let older: Event = serde_json::from_value(serde_json::json!({
+    let empty: Event = serde_json::from_value(serde_json::json!({
         "type": "briefing_delivered",
         "session_id": "alice",
-        "signature": "0123456789abcdef",
     }))
     .unwrap();
-    apply(&mut state, &older).unwrap();
+    apply(&mut state, &empty).unwrap();
     assert!(state.activity()["alice"].told.is_empty());
     let next = prompt(&mut state, "alice", 2_000);
     assert_eq!(names(&next), ["bob"]);
@@ -373,10 +345,8 @@ fn a_delivery_names_at_most_max_told_keys() {
     let mut state = ready();
     let delivered = |told: usize| Event::BriefingDelivered {
         session_id: "alice".into(),
-        signature: None,
         told: (0..told as u64).collect(),
         told_at_ms: Some(1),
-        paths: Vec::new(),
     };
     apply(&mut state, &delivered(MAX_TOLD)).unwrap();
     assert_eq!(state.activity()["alice"].told.len(), MAX_TOLD);
@@ -539,31 +509,17 @@ fn every_kind_of_item_the_hook_could_not_place_is_told_again() {
         },
         1_002,
     ));
-    ok(run(
-        &mut state,
-        "look-bob",
-        Command::ObservePresence {
-            session_id: "bob".into(),
-            kind: PresenceKind::Search,
-            paths: vec!["src/z.rs".into()],
-        },
-        1_003,
-    ));
     let first = brief_as(&mut state, "alice", 2_000, false, false);
     assert_eq!(first.interface_changes.len(), 1, "{first:?}");
     assert_eq!(first.notes.len(), 1, "{first:?}");
-    assert_eq!(first.peers[0].looking.len(), 1, "{first:?}");
     let mut placed = first.clone();
     placed.interface_changes.clear();
     placed.notes.clear();
-    placed.peers[0].looking.clear();
     ok(forget_unplaced(&mut state, "alice", &first, &placed, 2_000));
     let next = prompt(&mut state, "alice", 3_000);
     assert_eq!(next.interface_changes.len(), 1, "{next:?}");
     assert_eq!(next.notes.len(), 1, "{next:?}");
-    assert_eq!(next.peers.len(), 1, "{next:?}");
-    assert_eq!(next.peers[0].looking.len(), 1, "{next:?}");
-    assert!(next.peers[0].recent.is_empty(), "Bob's file stays told");
+    assert!(next.peers.is_empty(), "Bob's file stays told: {next:?}");
 }
 
 /// Forgetting is bounded, for a current session only, and a retry, or a

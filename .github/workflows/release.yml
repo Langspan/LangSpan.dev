@@ -166,8 +166,7 @@ jobs:
 
   # The packed release itself, before anyone can install it. Each platform
   # packs the npm package from the archives as npm-publish.yml stages it,
-  # installs it and runs it end to end, then upgrades a golden store and one
-  # written by the release npm lists as latest, and checks the time limits.
+  # installs it and runs it end to end, then checks the time limits.
   smoke:
     name: Smoke ${{ matrix.platform }}
     needs: [release-please, build]
@@ -219,12 +218,6 @@ jobs:
       # every fault; any failure fails the job and so stops publish.
       - name: Packaged-binary smoke
         run: $SMOKE packaged --release-dir "$RUNNER_TEMP/release" --npm-tarball "$RUNNER_TEMP/release/langspan-${TAG#v}.tgz"
-      - name: Upgrade smoke on the golden store
-        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
-        run: $SMOKE upgrade --binary "$CANDIDATE"
-      - name: Upgrade smoke from langspan@latest
-        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
-        run: $SMOKE upgrade --binary "$CANDIDATE" --from-npm-latest
 
   # @latest publishes only when the commit its tag names passed Rust checks
   # (Linux) and macOS post-merge on main (scripts/green-sha.sh).

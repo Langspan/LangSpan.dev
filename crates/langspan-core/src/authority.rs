@@ -24,22 +24,9 @@ pub enum Authority {
 /// The class of `command`.
 pub fn authority(command: &Command) -> Authority {
     match command {
-        Command::AutoCheckEnable { .. } => Authority::OwnerGrant,
         Command::SetPolicy { .. } => Authority::OwnerGrant,
         Command::WorkspaceRemove { .. } | Command::Compact { .. } => Authority::OwnerGrant,
-        Command::SwarmStop { .. } => Authority::Coordination,
-        Command::TaskAdd { .. }
-        | Command::TaskList { .. }
-        | Command::TaskUpdate { .. }
-        | Command::SwarmEnd { .. }
-        | Command::SwarmAdd { .. }
-        | Command::SwarmHeadless { .. }
-        | Command::SwarmStart { .. }
-        | Command::SwarmGet { .. }
-        | Command::ObserveSwarm { .. }
-        | Command::SwarmAttach { .. }
-        | Command::ObserveSessionWaiting { .. }
-        | Command::WorkspaceRegister { .. }
+        Command::WorkspaceRegister { .. }
         | Command::WorkspaceRegisterVerified { .. }
         | Command::WorkspaceList { .. }
         | Command::WorkspaceMove { .. }
@@ -58,9 +45,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::AdmitTool { .. }
         | Command::ObserveSource { .. }
         | Command::RecordCheck { .. }
-        | Command::FlakyTests { .. }
-        | Command::ForgetFlakyTest { .. }
-        | Command::AutoCheckDisable { .. }
         | Command::CheckStatus { .. }
         | Command::LandingReadiness { .. }
         | Command::RecordLanding { .. }
@@ -79,9 +63,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ConfirmMessageOutput { .. }
         | Command::AckMessage { .. }
         | Command::ShowMessage { .. }
-        | Command::MessageStatus { .. }
         | Command::Handoff { .. }
-        | Command::RetractMessage { .. }
         | Command::ObserveScan { .. }
         | Command::ObserveCheckout { .. }
         | Command::ObserveCheckoutRun { .. }
@@ -107,8 +89,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveWorkspaceGit { .. }
         | Command::SessionPrompt { .. }
         | Command::SetPromptTargets { .. }
-        | Command::ObservePresence { .. }
-        | Command::SetPresence { .. }
         | Command::SessionEnd { .. }
         | Command::EndDeadSession { .. }
         | Command::SessionStop { .. }
@@ -120,10 +100,8 @@ pub fn authority(command: &Command) -> Authority {
         | Command::NoteAnchorsPrepared { .. }
         | Command::Status
         | Command::StatusRecords { .. }
-        | Command::Dashboard
         | Command::Version
-        | Command::Events { .. }
-        | Command::Changes { .. } => Authority::Coordination,
+        | Command::Events { .. } => Authority::Coordination,
     }
 }
 
@@ -134,7 +112,6 @@ pub fn owner_grant_effect(command: &Command) -> Option<&'static str> {
         return None;
     }
     Some(match command {
-        Command::AutoCheckEnable { .. } => "runs a program after a session's writes",
         Command::SetPolicy { .. } => "changes the policy every session's admission meets",
         Command::WorkspaceRemove { .. } => "ends a workspace's sessions, notes and messages",
         Command::Compact { .. } => "deletes events and receipts",
@@ -153,7 +130,6 @@ mod tests {
     #[test]
     fn owner_grants_are_the_commands_that_act_beyond_coordination_state() {
         for json in [
-            r#"{"op":"auto_check_enable","workspace_id":"w","name":"t","argv":["true"],"timeout_s":1}"#,
             r#"{"op":"set_policy","workspace_id":"w","case":"conflict","policy":"refuse"}"#,
             r#"{"op":"workspace_remove","workspace_id":"w"}"#,
             r#"{"op":"compact","keep_days":30}"#,
@@ -167,9 +143,5 @@ mod tests {
         }
         assert_eq!(authority(&Command::Status), Authority::Coordination);
         assert_eq!(owner_grant_effect(&Command::Status), None);
-        let disable = Command::AutoCheckDisable {
-            workspace_id: "w".into(),
-        };
-        assert_eq!(authority(&disable), Authority::Coordination);
     }
 }

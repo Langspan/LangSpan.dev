@@ -79,7 +79,6 @@ fn a_stop_releases_only_the_sessions_own_open_tool_admissions() {
     let Outcome::SessionStopped {
         session_id,
         released,
-        wrote: false,
     } = outcome
     else {
         panic!("{outcome:?}");
@@ -203,7 +202,6 @@ fn a_tool_batch_is_recorded_with_the_operations_it_contained() {
         Outcome::ToolBatchObserved {
             session_id: "alice".into(),
             calls: 2,
-            wrote: false,
         }
     );
     assert_eq!(

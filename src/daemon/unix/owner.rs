@@ -1,11 +1,10 @@
 use super::{
     Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, MAX_HELD,
     PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, WATCH_EVERY,
-    auto_check_of, boundary_session, handle, indexed_workspaces, interface_message, next_workspace,
-    observe_elsewhere, panic_for_test, rest_after, retired, scan_due, scan_timing_of, stale_report,
-    touched_workspaces,
+    handle, indexed_workspaces, next_workspace, observe_elsewhere, panic_for_test, rest_after,
+    retired, scan_due, scan_timing_of, stale_report, touched_workspaces,
 };
-use super::{AskedToStop, Inputs, auto_check, auto_check_message};
+use super::{AskedToStop, Inputs};
 use crate::daemon::scan_worker::{MOST_PATIENCE, PATIENCE};
 use crate::daemon::subscriptions::Hub;
 use crate::time::clock::Clock;
@@ -25,7 +24,6 @@ pub(super) struct Parts {
     pub(super) directory: PathBuf,
     pub(super) liveness_worker: LivenessWorker,
     pub(super) workspace_reader: Reader,
-    pub(super) check_sender: mpsc::SyncSender<auto_check::Message>,
     pub(super) hub: Hub,
     pub(super) scan_sender: mpsc::SyncSender<crate::daemon::scan_worker::ScanJob>,
     pub(super) scan_results: mpsc::Receiver<ScanResult>,
@@ -37,8 +35,6 @@ pub(super) struct Parts {
     pub(super) held: Arc<Semaphore>,
     pub(super) max_clients: usize,
     pub(super) activity: Activity,
-    pub(super) check_runs: auto_check::Runs,
-    pub(super) write_counts: auto_check::WriteCounts,
     pub(super) retention_days: u32,
 }
 
@@ -102,7 +98,6 @@ fn is_needed(parts: &Parts, now: u64) -> bool {
     let state = parts.store.state();
     parts.slots.available_permits() < parts.max_clients
         || parts.held.available_permits() < MAX_HELD
-        || parts.check_runs.any()
         || (state.session_liveness().values())
             .any(|agent| agent.status != langspan_core::LivenessStatus::Exited)
         || (state.leases().values()).any(|hold| langspan_core::live_lease(state, hold, now))
@@ -191,10 +186,8 @@ impl Owner {
     }
 
     pub(super) fn wait(&self) -> Duration {
-        let idle = if self.compaction.is_busy() { 5 } else { 100 };
-        self.parts
-            .store
-            .maintenance_wait(Duration::from_millis(idle))
+        let busy = self.compaction.is_busy() || self.parts.store.compacting().is_some();
+        Duration::from_millis(if busy { 5 } else { 100 })
     }
 
     pub(super) fn step(&mut self, clock: &impl Clock, job: Option<Job>) -> Flow {
@@ -209,10 +202,7 @@ impl Owner {
         self.take_scan(now);
         self.index_waiting();
         let parts = &mut self.parts;
-        if parts
-            .store
-            .compaction_due(self.next_compaction, clock.instant())
-        {
+        if clock.instant() >= self.next_compaction {
             self.next_compaction = clock.instant() + COMPACTION_EVERY;
             self.compaction
                 .start(&parts.store, &parts.database, parts.retention_days);
@@ -267,12 +257,6 @@ impl Owner {
         }
         self.start_scan(clock);
         self.flush_prune(clock);
-        let parts = &mut self.parts;
-        let counts = parts.store.state().writes();
-        let mut published = parts.write_counts.lock().unwrap_or_else(|e| e.into_inner());
-        if *published != *counts {
-            published.clone_from(counts);
-        }
         Flow::Continue
     }
 
@@ -294,8 +278,6 @@ impl Owner {
             let store = &mut parts.store;
             let graph_reader = self.graph_reader.as_ref();
             let (touched, acts) = touched_workspaces(store.state(), &job.request.command);
-            let check_before = auto_check_of(store.state(), &job.request.command);
-            let boundary = boundary_session(&job.request.command);
             let response = handle(store, graph_reader, &parts.directory, job.request, inputs);
             let removed = (!response.replayed)
                 .then(|| match &response.outcome {
@@ -316,23 +298,6 @@ impl Owner {
                     _ => None,
                 })
                 .flatten();
-            let messages = [
-                auto_check_message(
-                    store.state(),
-                    graph_reader,
-                    check_before,
-                    boundary,
-                    &response,
-                ),
-                interface_message(store.state(), graph_reader, &response),
-            ];
-            for message in messages.into_iter().flatten() {
-                if let Err(error) = parts.check_sender.try_send(message) {
-                    crate::text::log_line::log_json(
-                        &serde_json::json!({"level":"warn","event":"auto_check_unavailable","detail":error.to_string()}),
-                    );
-                }
-            }
             for id in touched {
                 let looked = self.looked.get(&id);
                 if (acts || looked.is_none_or(|at| now >= *at + self.scan_every))
@@ -353,7 +318,7 @@ impl Owner {
     }
 
     fn maintain(&mut self, now: u64) {
-        match self.parts.store.maintain(now) {
+        match self.parts.store.refresh(now) {
             Ok(()) => {
                 self.last_maintenance_error = None;
             }

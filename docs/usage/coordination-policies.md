@@ -148,7 +148,7 @@ A refused wait is also a `write_refused` event of its kind.
 | `refused_conflict` | The holder was still there at the end of the wait. |
 | `refused_stale` | A file changed while the edit waited. |
 | `refused_unread` | The edit would change lines another live session wrote, unread. |
-| `refused_unreadable` | A file could no longer be read. Recorded as a `stale_base` refusal, and sent only to a client that names the `unreadable_waits` capability. |
+| `refused_unreadable` | A file could no longer be read. Recorded as a `stale_base` refusal. |
 
 A conflict, stale or unread-lines refusal is settled by the session's next
 admitted tool write or its stop. A session keeps at most 8 unsettled

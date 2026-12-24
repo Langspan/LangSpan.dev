@@ -131,22 +131,19 @@ impl Transcript {
     /// log on every run and answers that use the index are complete.
     fn wait_for_scan(&self, workspace: &str) {
         let deadline = Instant::now() + Duration::from_secs(10);
+        let database = self.base.join("state/state.sqlite3");
         loop {
-            let (_, stdout, _) = self.run(&["changes", workspace, "--json"]);
-            let answer: Value = serde_json::from_str(&stdout).unwrap_or(Value::Null);
+            let (_, scan) = support::scanned(&database, workspace, 0);
             let (_, symbols, _) = self.run(&["graph", "references", workspace, "parse", "--json"]);
             let symbols: Value = serde_json::from_str(&symbols).unwrap_or(Value::Null);
-            if !answer["outcome"]["scan"].is_null()
+            if scan.is_some()
                 && symbols["outcome"]["symbols"]
                     .as_array()
                     .is_some_and(|found| !found.is_empty())
             {
                 return;
             }
-            assert!(
-                Instant::now() < deadline,
-                "no scan of {workspace}: {stdout}"
-            );
+            assert!(Instant::now() < deadline, "no scan of {workspace}");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -213,31 +210,21 @@ cases! {
     Status => "status",
     StatusRecords => "status --all",
     Events => "events",
-    Changes => "changes",
     WorkspaceGit => "observe workspace git",
     SessionPrompted => "session prompt",
     PromptTargets => "set prompt targets",
-    PresenceObserved => "observe presence",
-    Presence => "set presence",
     SessionEnded => "session end",
     Adopted => "adopt",
     SessionStopped => "session stop",
     ToolBatchObserved => "observe tool batch",
-    AutoCheck => "auto check enable",
-    AutoCheckDisabled => "auto check disable",
-    Swarm => "swarm",
-    TaskLedger => "task ledger",
     Briefing => "brief",
     StaleBase => "admit tool, stale base",
     UnreadLines => "admit tool, unread lines",
     InterfaceHeld => "admit tool, interface held",
-    LeadWrite => "admit tool, lead write",
     SourceObserved => "observe source",
     Compaction => "compact",
     CheckRecorded => "record check",
     Checks => "check status",
-    FlakyTests => "flaky tests",
-    FlakyTestForgotten => "forget flaky test",
     Readiness => "landing readiness",
     Landed => "record landing",
     Turn => "take turn",
@@ -257,8 +244,6 @@ cases! {
     MessageSent => "message",
     MessageAcknowledged => "ack",
     MessageShown => "messages show",
-    MessageStatus => "messages status",
-    MessageRetracted => "messages retract",
     ScanObserved => "observe scan",
     HostsObserved => "observe hosts",
     CheckoutObserved => "observe checkout",
@@ -271,7 +256,6 @@ cases! {
     Policy => "policy",
     Holders => "holders",
     WaitRecorded => "record wait",
-    Dashboard => "dashboard",
     Version => "version",
     Graph => "graph references",
     GraphContext => "graph context",
@@ -461,16 +445,6 @@ fn transcript_of_the_coordination_commands() {
         json!({"op": "set_prompt_targets", "session_id": "s2", "paths": ["src/lib.rs"]}),
     );
     t.request(
-        "observe presence",
-        "r-h6",
-        json!({"op": "observe_presence", "session_id": "s2", "kind": "search", "paths": ["src"]}),
-    );
-    t.request(
-        "set presence",
-        "r-h7",
-        json!({"op": "set_presence", "session_id": "s2", "shown": true, "window_ms": 600000}),
-    );
-    t.request(
         "holders",
         "read",
         json!({"op": "holders", "session_id": "s2", "paths": ["src/lib.rs"]}),
@@ -508,7 +482,6 @@ fn transcript_of_the_coordination_commands() {
             "r-p1",
         ],
     );
-    t.case("changes", &["changes", "w", "--limit", "3"]);
     t.case("events", &["events", "--limit", "3"]);
     t.request(
         "observe",
@@ -594,13 +567,11 @@ fn transcript_of_the_coordination_commands() {
     );
     let message = string(&message, &["message", "message_id"]).to_owned();
     t.case("messages show", &["messages", "show", "w", &message]);
-    t.case("messages status", &["messages", "status", "w", &message]);
     t.case("brief", &["brief", "s2", "--request-id", "r-b1"]);
     t.request("offer message for hook output", "r-b-out",
         json!({"op":"brief","session_id":"s2","max_peers":4,"deliver":true,"confirm_messages":true}));
     t.request("confirm hook output", "r-b-confirm",
         json!({"op":"confirm_message_output","session_id":"s2","brief_id":"r-b-out","message_ids":[message]}));
-    t.case("ack", &["ack", "s2", &message, "--request-id", "r-m2"]);
     t.case(
         "handoff",
         &[
@@ -611,18 +582,10 @@ fn transcript_of_the_coordination_commands() {
             "r-m3",
         ],
     );
-    t.case(
-        "messages retract",
-        &[
-            "messages",
-            "retract",
-            "w",
-            "last",
-            "--from",
-            "s1",
-            "--request-id",
-            "r-m4",
-        ],
+    t.request(
+        "ack",
+        "r-m2",
+        json!({"op":"ack_message","session_id":"s2","message_id":message}),
     );
     t.request(
         "session end",
@@ -642,7 +605,7 @@ fn transcript_of_the_coordination_commands() {
     );
     t.case("status", &["status"]);
     t.case("status --all", &["status", "--all"]);
-    t.case("compact", &["compact"]);
+    t.request("compact", "r-c1", json!({"op":"compact","keep_days":90}));
     t.case("workspace remove", &["workspace", "remove", "w"]);
     std::fs::rename(t.work(), t.base.join("moved")).unwrap();
     let moved = t.base.join("moved").display().to_string();
@@ -664,7 +627,7 @@ fn transcript_of_the_coordination_commands() {
 }
 
 /// Graph queries, checks and landing turns, interface notices, the scan's
-/// and hosts' observations, remote awareness and the dashboard (issue #325).
+/// and hosts' observationsand remote awareness (issue #325).
 // Unix only: it waits for the Git observer's source-graph scan, which runs on Unix only.
 #[cfg(unix)]
 #[test]
@@ -710,121 +673,6 @@ fn transcript_of_the_remaining_outcomes() {
         "read",
         json!({"op": "landing_readiness", "workspace_id": "w", "name": "unit", "tree_oid": tree}),
     );
-    t.request(
-        "flaky tests",
-        "read",
-        json!({"op": "flaky_tests", "workspace_id": "w"}),
-    );
-    t.request(
-        "forget flaky test",
-        "r-k2",
-        json!({"op": "forget_flaky_test", "workspace_id": "w", "test": "parses"}),
-    );
-    t.request(
-        "auto check enable",
-        "r-k3",
-        json!({"op": "auto_check_enable", "workspace_id": "w", "name": "auto", "argv": ["true"],
-            "timeout_s": 30}),
-    );
-    t.request(
-        "auto check disable",
-        "r-k4",
-        json!({"op": "auto_check_disable", "workspace_id": "w"}),
-    );
-    t.request(
-        "swarm",
-        "r-swarm",
-        json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"w","members":[
-            {"name":"claude-1","host":"claude-code","session_id":"claude-code.crew1","lead":true}]}),
-    );
-    t.request(
-        "register swarm lead",
-        "r-ledger-register",
-        json!({"op":"session_register","session_id":"claude-code.crew1","workspace_id":"w"}),
-    );
-    t.request(
-        "join swarm",
-        "r-ledger-join",
-        json!({"op":"swarm_attach","session_id":"claude-code.crew1","swarm_id":"s1"}),
-    );
-    t.case(
-        "task ledger",
-        &[
-            "task",
-            "add",
-            "Check the parser",
-            "--session",
-            "claude-code.crew1",
-            "--request-id",
-            "r-ledger",
-        ],
-    );
-    let lead = "claude-code.crew1";
-    let list = ["task", "list", "--session", lead];
-    let (code, listed, _) = t.run(&list);
-    assert_eq!(code, Some(0));
-    for word in ["t1", "open", "Check the parser"] {
-        assert!(listed.contains(word), "{listed}");
-    }
-    let ledger = t.case("list swarm tasks", &list);
-    assert_eq!(ledger["tasks"].as_array().unwrap().len(), 1, "retried add");
-    let after = t.case(
-        "list after last task",
-        &["task", "list", "--session", lead, "--after", "t1"],
-    );
-    assert_eq!(after["tasks"], json!([]));
-    let outsider = t.case("refuse nonmember", &["task", "list", "--session", "s2"]);
-    assert_eq!(outsider["code"], "not_swarm_member");
-    let refused = t.case(
-        "refuse unverified task",
-        &[
-            "task",
-            "done",
-            "t1",
-            "--session",
-            lead,
-            "--request-id",
-            "r-early",
-        ],
-    );
-    assert_eq!(refused["code"], "invalid_task");
-    for (id, args, expected) in [
-        ("r-claim", vec!["claim", "t1"], "claimed"),
-        (
-            "r-block",
-            vec!["block", "t1", "--reason", "Needs a fixture"],
-            "blocked",
-        ),
-        ("r-resume", vec!["claim", "t1"], "claimed"),
-        (
-            "r-verify",
-            vec!["verify", "t1", "--evidence", "Parser test passed"],
-            "verified",
-        ),
-        ("r-done", vec!["done", "t1"], "done"),
-        ("r-reopen", vec!["reopen", "t1"], "open"),
-    ] {
-        let mut words = vec!["task"];
-        words.extend(args);
-        words.extend(["--session", lead, "--request-id", id]);
-        let outcome = t.case("change swarm task", &words);
-        assert_eq!(outcome["tasks"][0]["state"], expected);
-        let (_, listed, _) = t.run(&list);
-        for field in ["owner", "reason", "evidence"] {
-            if let Some(value) = outcome["tasks"][0][field].as_str() {
-                assert!(listed.contains(value), "{field}: {listed}");
-            }
-        }
-    }
-    let refused = t.request(
-        "admit tool, lead write",
-        "r-lead-write",
-        json!({"op": "admit_tool", "session_id": lead, "paths": ["src/lib.rs"], "ttl_ms": 30000,
-            "operation": {"operation_id": "op-lead", "source": "cli", "tool": "Write",
-                "input_digest": "c".repeat(64)},
-            "git_ignored": []}),
-    );
-    assert_eq!(refused["paths"], json!(["src/lib.rs"]), "{refused}");
     let check_id = check["check"]["check_id"]
         .as_str()
         .unwrap_or("check")
@@ -985,77 +833,6 @@ fn transcript_of_the_remaining_outcomes() {
 
     t.case(
         "state summary request",
-        &["request", r#"{"version":10,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0},"capabilities":["state_summary"]}"#],
+        &["request", r#"{"version":10,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0}}"#],
     );
-    t.request("dashboard", "read", json!({"op": "dashboard"}));
-}
-
-/// `task release` gives a claimed task back to the pool. Another member who
-/// is not the lead gets the ledger's refusal.
-// Unix only, like the other transcripts: they share one daemon harness.
-#[cfg(unix)]
-#[test]
-fn task_release_returns_an_owned_task_to_the_pool() {
-    let mut t = Transcript::new("release");
-    let work = t.work().display().to_string();
-    t.run(&["workspace", "add", "w", &work, "--request-id", "r-ws"]);
-    let (lead, owner, peer) = ("claude-code.lead", "claude-code.owner", "claude-code.peer");
-    t.request(
-        "swarm",
-        "r-swarm",
-        json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"w","members":[
-            {"name":"lead","host":"claude-code","session_id":lead,"lead":true},
-            {"name":"owner","host":"claude-code","session_id":owner,"lead":false},
-            {"name":"peer","host":"claude-code","session_id":peer,"lead":false}]}),
-    );
-    for (i, id) in [lead, owner, peer].into_iter().enumerate() {
-        t.request(
-            "register swarm lead",
-            &format!("r-reg{i}"),
-            json!({"op":"session_register","session_id":id,"workspace_id":"w"}),
-        );
-        t.request(
-            "join swarm",
-            &format!("r-join{i}"),
-            json!({"op":"swarm_attach","session_id":id,"swarm_id":"s1"}),
-        );
-    }
-    t.case(
-        "task ledger",
-        &[
-            "task",
-            "add",
-            "Check",
-            "--session",
-            lead,
-            "--request-id",
-            "r-add",
-        ],
-    );
-    let state = |t: &mut Transcript, id: &str, session: &str, rid: &str, action: &str| {
-        t.case(
-            "change swarm task",
-            &[
-                "task",
-                action,
-                id,
-                "--session",
-                session,
-                "--request-id",
-                rid,
-            ],
-        )
-    };
-    assert_eq!(
-        state(&mut t, "t1", owner, "r-claim", "claim")["tasks"][0]["state"],
-        "claimed"
-    );
-    let refused = state(&mut t, "t1", peer, "r-peer", "release");
-    assert_eq!(refused["code"], "invalid_task", "{refused}");
-    let released = state(&mut t, "t1", owner, "r-release", "release");
-    assert_eq!(released["tasks"][0]["state"], "open", "{released}");
-    assert!(released["tasks"][0]["owner"].is_null(), "{released}");
-    let (code, _, stderr) = t.run(&["task", "release", "t1", "--session", owner]);
-    assert_eq!(code, Some(1), "release needs --request-id");
-    assert!(stderr.contains("--request-id"), "{stderr}");
 }

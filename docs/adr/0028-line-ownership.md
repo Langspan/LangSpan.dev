@@ -308,10 +308,7 @@ were taken at their smallest:
   hook reads only the directories of the files the call writes, so its cost
   grows with that file's entries, not with the journal (the commit guard
   and `commit --mine` still read the whole workspace's, at most the
-  journal's bound of 4,096). Entries an earlier version kept in one flat
-  directory were moved into the per-path directories on the first access
-  until 8 December 2026; they have all expired since, so a flat directory is
-  now left alone and not read. On 25 November 2026, PR #57 compared LangSpan 0.1.0
+  journal's bound of 4,096). On 25 November 2026, PR #57 compared LangSpan 0.1.0
   release builds before and after the per-path change on an Apple M6
   (12 cores, 16 GB, macOS 27.2) with the launch validation's growth run (one session
   writing 50 files in turn, 4,300 turns, 300 PreToolUse Write calls per

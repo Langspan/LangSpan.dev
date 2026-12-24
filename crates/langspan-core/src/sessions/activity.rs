@@ -40,14 +40,6 @@ pub(crate) fn last_peer_edit<'a>(
         .max_by_key(|(id, at)| (*at, smallest_id_first(id)))
 }
 
-/// Whether the session wrote a file since its last tool batch or stop.
-pub(crate) fn wrote_since_boundary(state: &State, session_id: &str) -> bool {
-    state
-        .activity
-        .get(session_id)
-        .is_some_and(|activity| activity.wrote_since_boundary)
-}
-
 pub(crate) fn editing_paths(state: &State, id: &str, now_ms: u64) -> Vec<String> {
     state
         .leases
@@ -181,30 +173,4 @@ pub(crate) fn activity_mut<'a>(state: &'a mut State, session_id: &str) -> &'a mu
     }
     activity.ended = false;
     activity
-}
-
-/// A session's presence setting: its own, or the default.
-pub(crate) fn presence_setting(state: &State, session_id: &str) -> PresenceSetting {
-    state.presence.get(session_id).copied().unwrap_or_default()
-}
-
-/// Record that a session looked at `paths`: newest first, one entry per path.
-pub(crate) fn look(
-    activity: &mut SessionActivity,
-    kind: PresenceKind,
-    paths: &[String],
-    at_ms: u64,
-) {
-    for path in paths.iter().rev() {
-        activity.looking.retain(|looked| looked.path != *path);
-        activity.looking.insert(
-            0,
-            LookedPath {
-                path: path.clone(),
-                kind,
-                at_ms,
-            },
-        );
-    }
-    activity.looking.truncate(MAX_LOOKING);
 }

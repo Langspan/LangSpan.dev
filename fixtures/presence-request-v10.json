@@ -1,1 +1,0 @@
-{"version":10,"request_id":"presence-1","command":{"op":"observe_presence","session_id":"claude-code.alice","kind":"search","paths":["src/auth"]}}

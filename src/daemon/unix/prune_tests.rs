@@ -61,7 +61,6 @@ pub(super) struct Harness {
     owner_rx: mpsc::Receiver<Job>,
     scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
     scan_results: mpsc::SyncSender<ScanResult>,
-    _checks: mpsc::Receiver<auto_check::Message>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -114,14 +113,12 @@ impl Harness {
         let (owner_tx, owner_rx) = mpsc::sync_channel::<Job>(64);
         let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
         let (scan_results, scan_results_rx) = mpsc::sync_channel(1);
-        let (check_sender, checks) = mpsc::sync_channel(256);
         let (index_sender, index_rx) = mpsc::sync_channel(1);
         let worker_tx = owner_tx.clone();
         let worker = std::thread::spawn(move || {
             index_worker(index_rx, worker_tx, index, generation);
         });
         let clock = ManualClock::new();
-        let check_runs = auto_check::Runs::default();
         let max_clients = 8;
         let parts = Parts {
             hub: Hub::start(&directory, &store).unwrap(),
@@ -131,7 +128,6 @@ impl Harness {
             database: directory.join("state.sqlite3"),
             graph_path: graph_path.clone(),
             directory,
-            check_sender,
             scan_sender,
             scan_results: scan_results_rx,
             index_sender,
@@ -142,8 +138,6 @@ impl Harness {
             held: Arc::new(Semaphore::new(MAX_HELD)),
             max_clients,
             activity: Activity::new(),
-            check_runs,
-            write_counts: auto_check::WriteCounts::default(),
             retention_days: langspan_core::MIN_RETENTION_DAYS,
         };
         let owner = Owner::start(parts, &clock);
@@ -156,7 +150,6 @@ impl Harness {
                 owner_rx,
                 scan_jobs,
                 scan_results,
-                _checks: checks,
                 worker: Some(worker),
             },
             dirs,

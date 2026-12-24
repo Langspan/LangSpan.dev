@@ -48,22 +48,6 @@ vectors! {
         AdmitTool => "admit-tool-command-v10.json",
         ObserveSource => "observe-source-command-v10.json",
         RecordCheck => "record-check-command-v10.json",
-        FlakyTests => "flaky-tests-command-v10.json",
-        ForgetFlakyTest => "forget-flaky-test-command-v10.json",
-        AutoCheckEnable => "auto-check-enable-command-v10.json",
-        AutoCheckDisable => "auto-check-disable-command-v10.json",
-        TaskAdd => "task-add-command-v10.json",
-        TaskList => "task-list-command-v10.json",
-        TaskUpdate => "task-update-command-v10.json",
-        SwarmHeadless => "swarm-headless-command-v10.json",
-        SwarmStart => "swarm-start-command-v10.json",
-        SwarmEnd => "swarm-end-command-v10.json",
-        SwarmAdd => "swarm-add-command-v10.json",
-        SwarmGet => "swarm-get-command-v10.json",
-        ObserveSwarm => "observe-swarm-command-v10.json",
-        SwarmAttach => "swarm-attach-command-v10.json",
-        SwarmStop => "swarm-stop-command-v10.json",
-        ObserveSessionWaiting => "observe-session-waiting-command-v10.json",
         CheckStatus => "check-status-command-v10.json",
         LandingReadiness => "landing-readiness-command-v10.json",
         RecordLanding => "record-landing-command-v10.json",
@@ -82,9 +66,7 @@ vectors! {
         AckMessage => "ack-message-command-v10.json",
         ConfirmMessageOutput => "confirm-message-output-command-v10.json",
         ShowMessage => "show-message-command-v10.json",
-        MessageStatus => "message-status-command-v10.json",
         Handoff => "handoff-command-v10.json",
-        RetractMessage => "retract-message-command-v10.json",
         ObserveScan => "observe-scan-command-v10.json",
         ObserveCheckout => "observe-checkout-command-v10.json",
         ObserveCheckoutRun => "observe-checkout-run-command-v10.json",
@@ -111,8 +93,6 @@ vectors! {
         ObserveWorkspaceGit => "observe-workspace-git-command-v10.json",
         SessionPrompt => "session-prompt-command-v10.json",
         SetPromptTargets => "set-prompt-targets-command-v10.json",
-        ObservePresence => "observe-presence-command-v10.json",
-        SetPresence => "set-presence-command-v10.json",
         SessionEnd => "session-end-command-v10.json",
         EndDeadSession => "end-dead-session-command-v10.json",
         SessionStop => "session-stop-command-v10.json",
@@ -121,10 +101,8 @@ vectors! {
         Adopt => "adopt-command-v10.json",
         Status => "status-command-v10.json",
         StatusRecords => "status-records-command-v10.json",
-        Dashboard => "dashboard-command-v10.json",
         Version => "version-command-v10.json",
         Events => "events-command-v10.json",
-        Changes => "changes-command-v10.json",
         Compact => "compact-command-v10.json",
     }
     not_on_wire {
@@ -176,17 +154,11 @@ fn recorded_route(op: &str) -> Route {
         "check_calls" => Route::Index,
         op if op.starts_with("graph_") => Route::Index,
         "state_summary" => Route::Store,
-        "events"
-        | "status_records"
-        | "changes"
-        | "compact"
-        | "show_message"
-        | "message_status"
-        | "retract_message"
-        | "confirm_message_output" => Route::Store,
-        "status" | "dashboard" | "status_line" | "check_status" | "flaky_tests"
-        | "landing_readiness" | "turn_queue" | "workspace_list" | "policy" | "holders"
-        | "recall" | "decisions" | "task_list" | "swarm_get" => Route::Read,
+        "events" | "status_records" | "compact" | "show_message" | "confirm_message_output" => {
+            Route::Store
+        }
+        "status" | "status_line" | "check_status" | "landing_readiness" | "turn_queue"
+        | "workspace_list" | "policy" | "holders" | "recall" | "decisions" => Route::Read,
         "workspace_remove" => Route::Read,
         _ => Route::Decide,
     }
@@ -298,25 +270,12 @@ fn an_adoption_of_the_same_task_only_round_trips_byte_for_byte() {
 }
 
 #[test]
-fn a_rejoining_member_sends_its_pane_and_name() {
-    let wire = include_bytes!("../../fixtures/swarm-rebind-request-v10.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::SwarmAttach { member: Some(member), pane_id: Some(pane_id), .. }
-            if member == "claude-1" && pane_id == "%3"
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-}
-
-#[test]
-fn the_state_summary_request_names_its_own_capability() {
+fn the_state_summary_request_reads() {
     let wire = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/fixtures/state-summary-request-v10.json"
     ))
     .unwrap();
     let request: Request = serde_json::from_slice(&wire).unwrap();
-    assert_eq!(request.capabilities.unwrap(), ["state_summary"]);
     assert!(matches!(request.command, Command::StateSummary { .. }));
 }

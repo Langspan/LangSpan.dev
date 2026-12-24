@@ -49,21 +49,14 @@ impl Command {
             Command::Events { .. }
             | Command::StateSummary { .. }
             | Command::StatusRecords { .. }
-            | Command::Changes { .. }
             | Command::Compact { .. }
             | Command::ConfirmMessageOutput { .. }
-            | Command::RetractMessage { .. }
-            | Command::ShowMessage { .. }
-            | Command::MessageStatus { .. } => Route::Store,
+            | Command::ShowMessage { .. } => Route::Store,
             Command::WorkspaceRemove { apply: false, .. } => Route::Read,
             Command::WorkspaceRemove { apply: true, .. } => Route::Decide,
-            Command::TaskList { .. }
-            | Command::SwarmGet { .. }
-            | Command::Status
-            | Command::Dashboard
+            Command::Status
             | Command::StatusLine { .. }
             | Command::CheckStatus { .. }
-            | Command::FlakyTests { .. }
             | Command::LandingReadiness { .. }
             | Command::TurnQueue { .. }
             | Command::WorkspaceList { .. }
@@ -89,19 +82,6 @@ impl Command {
             | Command::AdmitTool { .. }
             | Command::ObserveSource { .. }
             | Command::RecordCheck { .. }
-            | Command::ForgetFlakyTest { .. }
-            | Command::AutoCheckEnable { .. }
-            | Command::AutoCheckDisable { .. }
-            | Command::TaskAdd { .. }
-            | Command::TaskUpdate { .. }
-            | Command::SwarmEnd { .. }
-            | Command::SwarmAdd { .. }
-            | Command::SwarmHeadless { .. }
-            | Command::SwarmStart { .. }
-            | Command::ObserveSwarm { .. }
-            | Command::SwarmAttach { .. }
-            | Command::SwarmStop { .. }
-            | Command::ObserveSessionWaiting { .. }
             | Command::RecordLanding { .. }
             | Command::TakeTurn { .. }
             | Command::ReleaseTurn { .. }
@@ -133,8 +113,6 @@ impl Command {
             | Command::ObserveWorkspaceGit { .. }
             | Command::SessionPrompt { .. }
             | Command::SetPromptTargets { .. }
-            | Command::ObservePresence { .. }
-            | Command::SetPresence { .. }
             | Command::SessionEnd { .. }
             | Command::EndDeadSession { .. }
             | Command::SessionStop { .. }

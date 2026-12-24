@@ -44,9 +44,6 @@ impl Base {
         assert!(output.status.success(), "{args:?}: {output:?}");
         String::from_utf8(output.stdout).unwrap()
     }
-    fn stdout_any(&self, args: &[&str]) -> String {
-        String::from_utf8(self.langspan(args).stdout).unwrap()
-    }
 }
 
 impl Drop for Base {
@@ -120,80 +117,6 @@ fn doctor_names_a_user_level_mcp_server_without_its_hooks() {
     assert!(!output.status.success(), "{text}");
 }
 
-/// Needs a real coordinator: `doctor` reads its state.
-/// The coordinator gets the test's home too, so its host worker never
-/// reads the machine's own host files.
-#[test]
-fn doctor_against_a_coordinator() {
-    let base = Base::new();
-    let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
-    support::in_home(&mut daemon, &base.home())
-        .env("LANGSPAN_AUTOSTART", "off")
-        .arg("daemon")
-        .arg("--state-dir")
-        .arg(support::socket_fits(base.state()))
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let _daemon = support::Owned::spawn(&mut daemon);
-    support::daemon_ready(&base.state());
-    let gone = base.0.join("gone");
-    fs::create_dir(&gone).unwrap();
-    base.stdout(&[
-        "workspace",
-        "add",
-        "app",
-        gone.to_str().unwrap(),
-        "--request-id",
-        "r-app",
-    ]);
-
-    fs::remove_dir(&gone).unwrap();
-    let output = base.langspan(&["doctor", "--all"]);
-    let text = String::from_utf8(output.stdout).unwrap();
-    let line = line_with(&text, "Workspace app: its root");
-    assert!(line.contains("no longer exists"), "{line}");
-    let first = assert_stale_suggestion_follows_id_and_root(line, "app");
-    assert!(!line.starts_with("ok "), "{line}");
-    assert_eq!(
-        line,
-        line_with(
-            &base.stdout_any(&["doctor", "--all"]),
-            "Workspace app: its root"
-        ),
-        "the suggestion holds no clock, so every doctor run names the same request IDs"
-    );
-
-    support::owner_grants(&base.state(), true);
-    base.stdout(&[
-        "workspace",
-        "remove",
-        "app",
-        "--apply",
-        "--request-id",
-        &format!("remove-app-{first}"),
-    ]);
-    let elsewhere = base.0.join("gone-elsewhere");
-    fs::create_dir(&elsewhere).unwrap();
-    base.stdout(&[
-        "workspace",
-        "add",
-        "app",
-        elsewhere.to_str().unwrap(),
-        "--request-id",
-        "r-app-again",
-    ]);
-    fs::remove_dir(&elsewhere).unwrap();
-    let text = base.stdout_any(&["doctor", "--all"]);
-    let second = assert_stale_suggestion_follows_id_and_root(
-        line_with(&text, "Workspace app: its root"),
-        "app",
-    );
-    assert_ne!(
-        first, second,
-        "a workspace re-added at another root gets new request IDs"
-    );
-}
-
 struct Registered {
     base: Base,
     _daemon: support::Owned,
@@ -217,7 +140,7 @@ impl Registered {
 
     fn add(&self, id: &str) -> PathBuf {
         let root = self.base.0.join(id);
-        fs::create_dir(&root).unwrap();
+        fs::create_dir_all(&root).unwrap();
         let root = fs::canonicalize(root).unwrap();
         let (text, request) = (root.to_str().unwrap(), format!("add-{id}"));
         self.base
@@ -243,32 +166,22 @@ impl Registered {
 #[test]
 fn doctor_leads_with_its_own_workspace_and_counts_the_others() {
     let f = Registered::start();
+    support::git(&f.base.0, &["init", "--quiet", "own"]);
     let own = f.add("own");
-    support::git(&own, &["init", "--quiet"]);
     for n in 0..50 {
         fs::remove_dir(f.add(&format!("gone-{n:02}"))).unwrap();
     }
-    support::wait_for("the scan", std::time::Duration::from_secs(20), || {
-        let (_, text) = f.doctor_in(&own);
-        let scanned = text.contains("Workspace own: scanned");
-        scanned.then_some(()).ok_or(text)
-    });
     let (code, text) = f.doctor_in(&own);
     assert_eq!(code, Some(0), "{text}");
-    assert!(text.starts_with("ok Workspace own: scanned"), "{text}");
     assert!(!text.contains("gone-"), "{text}");
-    let others = line_with(&text, "50 other workspace(s)");
-    let why = "The folder of 50 was not found (deleted, moved, or on a disk that is not connected)";
+    let others = line_with(&text, "other workspace(s)");
+    let why = "The folder of 50 other workspace(s) was not found (deleted, moved, or on a disk that is not connected)";
     assert!(others.contains(why), "{others}");
     let moved = others
         .find("`langspan workspace move ID NEW_ROOT`")
         .unwrap();
     let removed = others.find("`langspan workspace remove ID`").unwrap();
     assert!(moved < removed, "{others}");
-    assert!(!others.contains("--request-id"), "{others}");
-    let every = f.base.stdout_any(&["doctor", "--all"]);
-    let stale = every.matches("no longer exists, so the workspace is stale");
-    assert_eq!(stale.count(), 50);
 }
 
 #[test]
@@ -288,10 +201,7 @@ fn doctor_in_a_renamed_checkout_says_how_to_move_its_workspace() {
     assert_eq!(code, Some(1), "{text}");
     let first = text.lines().next().unwrap();
     assert!(first.starts_with("FIX "), "{text}");
-    let command = format!(
-        "langspan workspace move 'app' '{}' --request-id ",
-        new.display()
-    );
+    let command = format!("`langspan workspace move 'app' '{}'`", new.display());
     assert!(first.contains(&command), "{first}");
 
     let plain = old.with_file_name("plain");
@@ -301,10 +211,7 @@ fn doctor_in_a_renamed_checkout_says_how_to_move_its_workspace() {
     support::git(&plain, &["init", "--quiet"]);
     let (code, text) = f.doctor_in(&plain);
     assert_eq!(code, Some(1), "{text}");
-    let command = format!(
-        "langspan workspace move ID '{}' --request-id ",
-        plain.display()
-    );
+    let command = format!("`langspan workspace move ID '{}'`", plain.display());
     let first = text.lines().next().unwrap();
     assert!(
         first.contains(&command),
@@ -322,89 +229,7 @@ fn doctor_in_a_renamed_checkout_says_how_to_move_its_workspace() {
         .collect();
     f.base.stdout(&words);
     let (_, text) = f.doctor_in(&new);
-    assert!(text.contains("Workspace app: "), "{text}");
-}
-
-#[test]
-fn doctor_suggests_request_ids_within_the_cap_for_a_128_character_workspace_id() {
-    let base = Base::new();
-    let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
-    support::in_home(&mut daemon, &base.home())
-        .env("LANGSPAN_AUTOSTART", "off")
-        .arg("daemon")
-        .arg("--state-dir")
-        .arg(support::socket_fits(base.state()))
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let _daemon = support::Owned::spawn(&mut daemon);
-    support::daemon_ready(&base.state());
-    let id = "w".repeat(128);
-    let gone = base.0.join("gone-long");
-    fs::create_dir(&gone).unwrap();
-    base.stdout(&[
-        "workspace",
-        "add",
-        &id,
-        gone.to_str().unwrap(),
-        "--request-id",
-        "r-long",
-    ]);
-    fs::remove_dir(&gone).unwrap();
-    let text = base.stdout_any(&["doctor", "--all"]);
-    let line = line_with(&text, &format!("Workspace {id}: its root"));
-    let suggested: Vec<&str> = line
-        .split("--request-id '")
-        .skip(1)
-        .filter_map(|rest| rest.split_once('\'').map(|(request_id, _)| request_id))
-        .collect();
-    assert_eq!(suggested.len(), 2, "{line}");
-    for request_id in &suggested {
-        assert!(
-            (1..=128).contains(&request_id.len()),
-            "a suggested request ID must pass the 128-character cap: {request_id}"
-        );
-    }
-    support::owner_grants(&base.state(), true);
-    base.stdout(&[
-        "workspace",
-        "remove",
-        &id,
-        "--apply",
-        "--request-id",
-        suggested[1],
-    ]);
-}
-
-fn id_and_root_hash(id: &str, root: &str) -> String {
-    use sha2::Digest;
-    let digest = sha2::Sha256::digest(format!("{id}\0{root}").as_bytes());
-    digest
-        .iter()
-        .take(4)
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-#[track_caller]
-fn assert_stale_suggestion_follows_id_and_root(line: &str, id: &str) -> String {
-    let root = line
-        .split_once("its root \"")
-        .and_then(|(_, rest)| rest.split_once('"'))
-        .map(|(root, _)| root)
-        .unwrap_or_else(|| panic!("{line}"));
-    let hash = id_and_root_hash(id, root);
-    let move_at = line
-        .find(&format!("`langspan workspace move '{id}' NEW_ROOT --request-id 'move-{id}-{hash}'`"))
-        .unwrap_or_else(|| panic!("doctor suggests moving first, with a request ID from the workspace's ID and root (issue #1267): {line}"));
-    let remove_at = line
-        .find(&format!("`langspan workspace remove '{id}' --apply --request-id 'remove-{id}-{hash}'`"))
-        .unwrap_or_else(|| panic!("doctor names the removal, with a request ID from the workspace's ID and root (issue #1267): {line}"));
-    assert!(move_at < remove_at, "{line}");
-    assert!(
-        line.contains("replayed"),
-        "doctor says what to do when the reply is a replay: {line}"
-    );
-    hash
+    assert!(!text.contains("workspace move 'app'"), "{text}");
 }
 
 #[test]

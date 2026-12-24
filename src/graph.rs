@@ -21,7 +21,7 @@ use write::{add_file_and_say_if_known, write_file, write_scan_blind};
 const SCHEMA: i64 = 12;
 /// Files parsed in one pass. The rest wait for the next.
 pub const FILES_PER_PASS: usize = 1000;
-pub const MAX_RESULTS: u32 = 200;
+pub(crate) const MAX_RESULTS: u32 = 200;
 
 pub struct Index {
     connection: Connection,
@@ -74,7 +74,7 @@ mod query;
 mod write;
 
 pub use head::InflightRow;
-pub use write::{MAX_UNREAD, ScanBlind, ScanView, indexable};
+pub use write::{ScanBlind, ScanView};
 
 impl Index {
     /// Bring one workspace's index up to `scan.files`, the indexable paths

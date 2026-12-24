@@ -53,9 +53,8 @@ To check the setup at any time, run:
 langspan doctor
 ```
 
-Each line starts with `ok`, or with `FIX` and the command that fixes it.
-On a new install, `doctor` reports that no workspace is registered yet; your
-first agent session registers one. [Troubleshooting](troubleshooting.md)
+It names each fault with the command that fixes it, or says `Nothing needs
+attention.` Your first agent session registers the workspace. [Troubleshooting](troubleshooting.md)
 explains each problem.
 
 ## 3. Start a team

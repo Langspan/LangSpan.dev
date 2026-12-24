@@ -565,28 +565,5 @@ fn a_waiting_landing_can_be_cancelled_and_a_restart_empties_the_line() {
     ));
 }
 
-#[test]
-fn the_dashboard_shows_each_push_turn_and_its_line() {
-    let mut state = ready();
-    wait(&mut state, "a", false, 60_000, 10);
-    wait(&mut state, "b", false, 60_000, 20);
-    let Outcome::Dashboard { dashboard } = decide(&state, &Command::Dashboard, "read", 30).outcome
-    else {
-        panic!()
-    };
-    assert_eq!(dashboard.push_turns.len(), 1);
-    let row = &dashboard.push_turns[0];
-    assert_eq!(
-        (row.onto.as_str(), row.holder.as_deref(), row.held_ms),
-        ("main", Some("a"), Some(20))
-    );
-    assert_eq!(row.holder_session.as_deref(), Some("s-a"));
-    assert_eq!(row.waiting.len(), 1);
-    assert_eq!(
-        (row.waiting[0].ticket.as_str(), row.waiting[0].waited_ms),
-        ("b", 10)
-    );
-}
-
 #[path = "turns/schedules.rs"]
 mod schedules;

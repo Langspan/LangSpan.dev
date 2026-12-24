@@ -179,14 +179,3 @@ fn a_path_message_cannot_also_name_a_session() {
         Outcome::Error { .. }
     ));
 }
-
-/// The name an earlier build addressed a message to, beside its files.
-#[test]
-fn a_stored_name_beside_the_files_is_read_past_and_not_kept() {
-    let kept = r#"{"kind":"paths","paths":["a.rs"],"at_ms":1,"generation":1}"#;
-    let stored = kept.replace("}", r#","symbol":"send"}"#);
-    let read: Recipient = serde_json::from_str(&stored).unwrap();
-    assert_eq!(serde_json::to_string(&read).unwrap(), kept);
-    let unknown = kept.replace("}", r#","other":"send"}"#);
-    assert!(serde_json::from_str::<Recipient>(&unknown).is_err());
-}

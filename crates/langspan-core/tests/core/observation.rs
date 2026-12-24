@@ -14,10 +14,7 @@ use langspan_core::{
 fn authority(state: &State) -> serde_json::Value {
     let mut record = serde_json::to_value(SnapshotRecord::of(state)).unwrap();
     let top = record.as_object_mut().unwrap();
-    top.remove("first_writes");
-    top.remove("write_runs");
     let fields = top["state"].as_object_mut().unwrap();
-    fields.remove("writes");
     fields.remove("activity");
     record
 }

@@ -109,32 +109,6 @@
     "summary": {}
   }
 }
-## dashboard
-{
-  "events": [],
-  "outcome": {
-    "type": "dashboard",
-    "dashboard": {
-      "agents": [
-        {
-          "host": "claude-code",
-          "session": "alice",
-          "session_id": "claude-code.alice",
-          "workspace_id": "app",
-          "task": null,
-          "intent": null,
-          "editing": [
-            "src/api.rs"
-          ],
-          "state": "editing",
-          "active_age_ms": null
-        }
-      ],
-      "denials": null,
-      "push_turns": []
-    }
-  }
-}
 ## status-line
 {
   "events": [],
@@ -178,15 +152,6 @@
   }
 }
 ## events
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "storage_operation",
-    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
-  }
-}
-## changes
 {
   "events": [],
   "outcome": {

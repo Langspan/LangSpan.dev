@@ -6,6 +6,8 @@
 ([ADR 0032](0032-cursor-adapter.md), [ADR 0053](0053-hermes-agent-adapter.md)),
 and with it `langspan guidance --format cursor-rules`.
 
+**Amended 24 December 2026.** `langspan guidance` was removed: nothing called it.
+
 ## Context
 
 The launch hosts were Claude Code, Codex, Gemini CLI and Cursor. Claude Code

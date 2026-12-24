@@ -1,19 +1,14 @@
 mod feature_map;
 mod roadmap;
 
-use crate::py::{os_error, read_text, repr, splitlines, strip};
-use regex::Regex;
+use crate::py::{os_error, read_text, repr, strip};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
 pub const MCP_DOC: &str = "docs/usage/mcp.md";
-pub const CAPABILITY_DOC: &str = "docs/adr/0037-protocol-capabilities.md";
 pub const ROADMAP_DOC: &str = "docs/roadmap.md";
 const TOOLS_DIR: &str = "docs/tables/mcp-tools";
-const CAPABILITIES_DIR: &str = "docs/tables/capabilities";
-pub const PROTOCOL: &str = "crates/langspan-core/src/protocol.rs";
 pub const FEATURE_MAP: &str = "docs/feature-map.json";
 pub const FEATURE_PAGE: &str = "docs/feature-map.md";
 pub const ISSUES: &str = "https://github.com/Langspan/LangSpan.dev/issues";
@@ -33,9 +28,6 @@ options:
   --roadmap ISSUES.json
                         rewrite the roadmap index from gh's issue list
   --date DATE           the date the index names (default: today)";
-
-static CAPABILITY_LINE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"^\s*"(\w+)",\s*$"#).expect("pattern"));
 
 fn read(root: &Path, relative: &str) -> Result<String, String> {
     read_text(&root.join(relative))
@@ -85,58 +77,12 @@ fn listdir(root: &Path, directory: &str) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-fn capabilities(root: &Path) -> Result<BTreeSet<String>, String> {
-    let text = read(root, PROTOCOL)?;
-    let span = text.find("pub const CAPABILITIES").and_then(|start| {
-        text[start..]
-            .find("];")
-            .map(|length| &text[start..start + length])
-    });
-    let Some(span) = span else {
-        return Err(format!("{PROTOCOL}: no `pub const CAPABILITIES` array"));
-    };
-    let mut found = BTreeSet::new();
-    for line in splitlines(span).into_iter().skip(1) {
-        let Some(found_line) = CAPABILITY_LINE.captures(line) else {
-            return Err(format!(
-                "{PROTOCOL}: can't read the CAPABILITIES line {}",
-                repr(strip(line))
-            ));
-        };
-        found.insert(found_line[1].to_owned());
-    }
-    Ok(found)
-}
-
 fn mcp_table(root: &Path) -> Result<Vec<String>, String> {
     let mut body = vec![
         "| Tool | Operation |".to_owned(),
         "| --- | --- |".to_owned(),
     ];
     for (name, cell) in entries(root, TOOLS_DIR)? {
-        body.push(format!("| `{name}` | {cell} |"));
-    }
-    Ok(body)
-}
-
-fn capability_table(root: &Path) -> Result<Vec<String>, String> {
-    let cells = entries(root, CAPABILITIES_DIR)?;
-    let known = capabilities(root)?;
-    if let Some(missing) = known.iter().find(|name| !cells.contains_key(*name)) {
-        return Err(format!(
-            "capability {missing} has no {CAPABILITIES_DIR}/{missing}.txt; write the fields it adds there"
-        ));
-    }
-    if let Some(extra) = cells.keys().find(|name| !known.contains(*name)) {
-        return Err(format!(
-            "{CAPABILITIES_DIR}/{extra}.txt names no capability in {PROTOCOL}; remove it"
-        ));
-    }
-    let mut body = vec![
-        "| Capability | Fields it adds |".to_owned(),
-        "| --- | --- |".to_owned(),
-    ];
-    for (name, cell) in &cells {
         body.push(format!("| `{name}` | {cell} |"));
     }
     Ok(body)
@@ -182,10 +128,7 @@ pub fn replace(
 }
 
 fn tables(root: &Path) -> Result<Vec<(&'static str, String)>, String> {
-    let bodies = [
-        (MCP_DOC, TOOLS_DIR, mcp_table(root)?),
-        (CAPABILITY_DOC, CAPABILITIES_DIR, capability_table(root)?),
-    ];
+    let bodies = [(MCP_DOC, TOOLS_DIR, mcp_table(root)?)];
     let mut built = Vec::new();
     for (relative, source, body) in bodies {
         let header = format!("{BEGIN} from {source}/; edit those files, not this table -->");

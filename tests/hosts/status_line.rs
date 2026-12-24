@@ -234,7 +234,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
         json!({
             "workspace_id": "work", "sessions_here": 3,
             "refusals_today": 1, "coordinator": "running",
-            "summary": {"active":3,"waiting":0,"needs_human":0,"total":3,"settled":1,"snoozed":0,
+            "summary": {"active":3,"waiting":0,"total":3,"settled":1,"snoozed":0,
             "refusals_today":1},
         })
     );
@@ -592,18 +592,18 @@ fn statusline_honors_width_before_columns_and_ignores_color_settings() {
 }
 
 #[test]
-fn the_line_drops_the_refusals_before_what_needs_a_person() {
+fn the_line_drops_the_refusals_before_the_waiting_sessions() {
     use langspan::person::status_line::summary_text;
     use langspan_core::StateSummary;
     for (n, attention, refusals) in [
         (0, "all clear", ""),
-        (1, "1 needs you", " · 1 refusal today"),
-        (2, "2 need you", " · 2 refusals today"),
+        (1, "1 waiting", " · 1 refusal today"),
+        (2, "2 waiting", " · 2 refusals today"),
     ] {
         let summary = StateSummary {
-            needs_human: n,
+            waiting: n,
             active: n,
-            total: n,
+            total: 2 * n,
             refusals_today: n,
             ..Default::default()
         };

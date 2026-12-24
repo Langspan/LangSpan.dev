@@ -294,7 +294,6 @@ fn setup_yes_starts_a_coordinator_and_a_second_run_changes_nothing() {
         "{shown}"
     );
     assert!(shown.contains("langspan doctor:"), "{shown}");
-    assert!(shown.contains("ok Coordinator reachable"), "{shown}");
     assert!(!shown.contains("FIX"), "{shown}");
     assert!(shown.contains("Nothing needs attention."), "{shown}");
     let doctor = base.run(&["doctor", "--home", &home], None);

@@ -215,7 +215,7 @@ pub fn subscribe(
     if let Some(after) = after_seq {
         command["after_seq"] = after.into();
     }
-    json!({"version":10,"request_id":id,"capabilities":["subscriptions"],"command":command})
+    json!({"version":10,"request_id":id,"command":command})
 }
 
 /// A file key with every key below it.

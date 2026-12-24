@@ -35,7 +35,6 @@ namespace	store	infrastructure
 namespace	graph	infrastructure
 namespace	shell	infrastructure
 namespace	install	infrastructure
-role	install::guidance	module
 role	install::setup_connection	module
 role	install::binary_version	module
 role	install::user_install	module
@@ -55,11 +54,9 @@ allow	store	git::observer
 allow	graph	git
 allow	graph	git::observer
 allow	install	fs::settings_file
-allow	install::guidance	fs::settings_file
 allow	install::user_install	fs
 allow	install::setup_connection	fs
 allow	install::user_install	install
-allow	install::guidance	install
 
 # application
 role	ownership::journal	module
@@ -72,8 +69,6 @@ role	ownership::rewrite_hold	feature
 role	ownership::worktree	feature
 role	checks::integrate	module
 role	checks::landing	module
-role	checks::auto_check	module
-role	checks::test_output	module
 namespace	checks	application
 namespace	briefing	application
 role	briefing::context	feature
@@ -94,10 +89,6 @@ allow	ownership::adopt	ownership
 allow	briefing	ownership
 allow	ownership::formatter	ownership
 allow	ownership	ownership::reformat
-allow	checks::auto_check	checks::integrate
-allow	checks::auto_check	checks::landing
-allow	checks::auto_check	checks::test_output
-allow	checks::integrate	checks::test_output
 allow	checks::integrate	ownership::journal
 allow	checks::landing	checks::integrate
 allow	checks::landing	ownership

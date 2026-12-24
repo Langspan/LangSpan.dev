@@ -83,7 +83,6 @@ mod tests {
             target_overlap: Vec::new(),
             more_shared: 0,
             relation: None,
-            looking: Vec::new(),
             place_told: false,
         };
         assert_eq!(task_key(&peer), Some(peer_task_key("bob", "Fix parser")));

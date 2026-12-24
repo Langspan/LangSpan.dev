@@ -31,7 +31,6 @@ and a check that shows it working.
 
 ### [The LangSpan skill](usage/connect-a-native-agent.md#the-langspan-skill)
 
-### [A LangSpan block in the repository's AGENTS.md](usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd)
 
 ## [Source versions](usage/source-versions.md)
 
@@ -58,14 +57,6 @@ and a check that shows it working.
 ### [Check before a write on a host without hooks](usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks)
 
 ## [Checks and landing](usage/checks-and-landing.md)
-
-### [Automatic checks after a session's writes](usage/checks-and-landing.md#automatic-checks-after-a-sessions-writes)
-
-#### [Which tests a write broke](usage/checks-and-landing.md#which-tests-a-write-broke)
-
-#### [The wider check after an interface change](usage/checks-and-landing.md#the-wider-check-after-an-interface-change)
-
-#### [Tests that flip on unchanged code](usage/checks-and-landing.md#tests-that-flip-on-unchanged-code)
 
 ## [Commits in a shared checkout](usage/commits-in-a-shared-checkout.md)
 
@@ -110,12 +101,10 @@ time:
 | `adoption_chain` | No | Too many earlier adoptions or subagents lead to that session; commit part of the work first. |
 | `adoption_changed` | No | The adoption's record no longer matches the coordinator's state; adopt again with a new request ID. |
 | `already_adopted` | No | Another session already adopted that session's work. |
-| `already_retracted` | No | The message was already withdrawn. |
 | `coordination_unavailable` | Same ID | The coordinator did not answer in time, or its queue is unavailable; the outcome is unknown. |
 | `different_repository` | No | The new root is a checkout of another repository. |
 | `different_task` | No | An adoption of the same task only, but that session's task line is not this session's. |
 | `event_too_large` | No | The resulting event exceeds the event-page transport budget; send a smaller request. |
-| `host_not_offered` | No | The swarm requested a harness that is not offered. |
 | `index_unavailable` | Same ID | The source index is busy or not available. |
 | `internal` | No | A request reached a part of the coordinator that does not answer it; report it as a bug. |
 | `invalid_adoption` | No | A session cannot adopt its own work. |
@@ -126,7 +115,6 @@ time:
 | `invalid_branch_ref` | No | A branch is not a valid `refs/heads/` name. |
 | `invalid_calls` | No | A write check's calls or renamed names are out of bounds. |
 | `invalid_check` | No | A check's name, command or definition findings are out of bounds. |
-| `invalid_check_report` | No | A check report's sessions, classes, interface details or output are invalid. |
 | `invalid_checkout` | No | A checkout change names nothing that changed. |
 | `invalid_command` | No | A checkout run's command is too long or has control characters. |
 | `invalid_content_digest` | No | A file content digest is not 64 hexadecimal characters. |
@@ -156,25 +144,20 @@ time:
 | `invalid_path` | No | A path is not a normalized relative path, is repeated, or is missing. |
 | `invalid_paths` | No | A request names too few or too many paths. |
 | `invalid_policy` | No | A coordination policy value is not allowed. |
-| `invalid_presence` | No | A read is recorded as presence instead of an observed version. |
 | `invalid_process_identity` | No | A process identity lacks a PID or start token. |
 | `invalid_query` | No | A recall query is empty, too long or has too many words. |
 | `invalid_reason` | No | A landing leaves the queue for a reason the caller cannot give. |
 | `invalid_refusal` | No | Only a held commit is reported as a refusal. |
 | `invalid_regions` | No | An admission's line regions are invalid. |
-| `invalid_request` | No | The request does not parse as a typed request, or a field is out of bounds. |
+| `invalid_request` | No | The request does not parse as a typed request, as from a session that started before LangSpan was updated (restart the session), or a field is out of bounds. |
 | `invalid_request_id` | No | A request ID is invalid. |
 | `invalid_retention` | No | The retention period is outside its range. |
 | `invalid_root` | No | A root is not a nonempty canonical absolute path. |
 | `invalid_session` | No | A session names itself as its parent. |
-| `invalid_subscription` | No | A `subscribe` request lacks the `subscriptions` capability, names no key or more than 64, a bad symbol key, `after_seq` after the connection's first subscription, an `after_seq` the log cannot follow (past its newest event, before the events it still keeps, or more than 4,096 events behind), or a request ID the connection already uses. |
+| `invalid_subscription` | No | A `subscribe` request names no key or more than 64, a bad symbol key, `after_seq` after the connection's first subscription, an `after_seq` the log cannot follow (past its newest event, before the events it still keeps, or more than 4,096 events behind), or a request ID the connection already uses. |
 | `invalid_summary` | No | A summary is too long or not one line. |
-| `invalid_swarm` | No | The reservation is invalid, or the swarm or member cannot take the requested step. |
 | `invalid_symbol` | No | A symbol is not one name of 1 to 200 bytes. |
 | `invalid_tag` | No | A tag or tag list is invalid. |
-| `invalid_task` | No | The task ID, text, count or requested change is invalid. |
-| `invalid_test_name` | No | A test name is invalid. |
-| `invalid_test_results` | No | Test results do not match their run. |
 | `invalid_told` | No | A delivery tells too few or too many notices. |
 | `invalid_ttl` | No | A lease or push-turn duration is out of range. |
 | `invalid_turn` | No | A landing both renews and waits for a turn. |
@@ -189,15 +172,11 @@ time:
 | `not_checkout_top` | No | The root is not the top directory of its checkout. |
 | `not_holder` | No | Only the session holding the lease can do that. |
 | `not_queued` | No | The landing is no longer waiting for the push turn. |
-| `not_sender` | No | Only the sender, or the owner, can withdraw a message. |
-| `not_swarm_lead` | New ID | Ask the joined lead to add the member. |
-| `not_swarm_member` | New ID | Join a running swarm before using its task ledger. |
 | `old_root_exists` | No | A move without `--switch` names an old root that still exists. |
 | `old_root_missing` | No | A move with `--switch` names an old root that no longer exists. |
 | `other_workspace` | No | That session worked in another workspace. |
 | `owner_grant_off` | No | The command needs the owner's own action: `"owner_grants": true` in the state directory's `config.json`. |
 | `policy_fixed` | No | That coordination policy is fixed. |
-| `presence_off` | No | This session's presence is off. |
 | `process_identity_mismatch` | No | The session already names another process. |
 | `read_timeout` | Same ID | The request was not received before the I/O deadline. |
 | `receipt_unreadable` | No | The request ID's earlier outcome cannot be read by this build or worked out again from the coordinator's log; the request was already recorded and is not run again. Check its effect in the current state before sending it again. |
@@ -205,14 +184,11 @@ time:
 | `request_id_conflict` | No | The request ID belongs to a different command; use a new ID. |
 | `response_too_large` | No | The response exceeds 64 KiB; page it or ask for less. |
 | `root_derived_id` | No | User-level hooks derive the workspace's ID from its old root, which still exists; move or delete that checkout first. |
-| `secret_in_command` | No | The command holds what looks like a secret and was not recorded. |
-| `secret_in_test_name` | No | A test name holds what looks like a secret. |
-| `sender_not_in_workspace` | No | The sending or withdrawing session belongs to another workspace. |
+| `sender_not_in_workspace` | No | The sending session belongs to another workspace. |
 | `session_conflict` | No | The session ID is bound to another workspace. |
 | `session_ended` | No | The session has ended. |
 | `session_live` | New ID | That session has not ended yet. |
 | `session_not_found` | No | The session is not registered. |
-| `session_replaced` | No | A restarted swarm member replaced this session. Continue in the member's current session. |
 | `snapshot_mismatch` | No | Compaction found a snapshot that does not match the daemon's state; nothing was deleted. |
 | `stale_lease` | No | The lease belongs to a previous daemon generation. |
 | `stale_liveness_observation` | No | A liveness observation is older than the evidence held. |
@@ -234,7 +210,7 @@ time:
 | `unknown_session` | No | A checkout run names an unregistered session. |
 | `unknown_workspace` | No | The workspace is not registered. |
 | `unsupported_version` | No | The request's protocol version is not served; restart the daemon after upgrading. |
-| `workspace_busy` | New ID | A running swarm, admission or landing holds the workspace. |
+| `workspace_busy` | New ID | An admission or landing holds the workspace. |
 | `workspace_changed` | No | The workspace moved, switched or was removed after the report was observed; observe the current registration again. |
 | `workspace_conflict` | No | The ID or root is bound to another workspace, or overlaps one. |
 | `workspace_in_use` | New ID | A current admission in an overlapping workspace covers this root. |

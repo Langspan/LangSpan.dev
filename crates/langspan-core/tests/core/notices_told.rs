@@ -109,24 +109,22 @@ fn told(events: &[Event]) -> Vec<(Vec<String>, NoticeVia)> {
         .collect()
 }
 
-/// By a hold, or by the watcher of an earlier build that wrote the log.
 #[test]
 fn a_notice_told_outside_a_briefing_is_left_out_of_the_next_one() {
-    for via in [NoticeVia::Admission, NoticeVia::BetweenSteps] {
-        let mut state = ready();
-        edited(&mut state, "alice", "src/api.rs", 1_000);
-        notice(&mut state, "n1", &["src/api.rs"], 2_000);
-        let mut untold = state.clone();
-        let event = Event::InterfaceNoticesTold {
-            session_id: "alice".into(),
-            notice_ids: vec!["n1".into()],
-            via,
-        };
-        apply(&mut state, &event).unwrap();
-        let briefing = brief(&mut state, "b1", 4_000);
-        assert!(briefing.interface_changes.is_empty(), "{briefing:?}");
-        assert_eq!(brief(&mut untold, "b1", 4_000).interface_changes.len(), 1);
-    }
+    let via = NoticeVia::Admission;
+    let mut state = ready();
+    edited(&mut state, "alice", "src/api.rs", 1_000);
+    notice(&mut state, "n1", &["src/api.rs"], 2_000);
+    let mut untold = state.clone();
+    let event = Event::InterfaceNoticesTold {
+        session_id: "alice".into(),
+        notice_ids: vec!["n1".into()],
+        via,
+    };
+    apply(&mut state, &event).unwrap();
+    let briefing = brief(&mut state, "b1", 4_000);
+    assert!(briefing.interface_changes.is_empty(), "{briefing:?}");
+    assert_eq!(brief(&mut untold, "b1", 4_000).interface_changes.len(), 1);
 }
 
 #[test]

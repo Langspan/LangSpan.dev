@@ -164,7 +164,7 @@ const HOSTED_PUBLISH: [&str; 12] = [
     "scripts/green-sha.sh",
 ];
 
-const HOSTED_GATE: [&str; 19] = [
+const HOSTED_GATE: [&str; 18] = [
     "tests/critical_flows",
     "tools/gate-checks",
     "scripts/gate-checks.sh",
@@ -172,7 +172,6 @@ const HOSTED_GATE: [&str; 19] = [
     ".github/workflows/decision-oracle.yml",
     "scripts/frozen-decision-oracle.sh",
     ".langspan/decision-approvals.json",
-    ".langspan/decision-approvals/swarm.golden",
     ".claude/settings.json",
     ".claude/hooks",
     "scripts/check.sh",
@@ -598,8 +597,6 @@ fn the_release_is_smoked_from_its_own_archives() {
         "target: aarch64-apple-darwin",
         "ref: ${{ env.TAG }}",
         "$SMOKE packaged --release-dir",
-        "$SMOKE upgrade --binary \"$CANDIDATE\"\n",
-        "$SMOKE upgrade --binary \"$CANDIDATE\" --from-npm-latest",
     ] {
         assert!(smoke.contains(part), "smoke lacks {part}: {smoke}");
     }
@@ -3455,7 +3452,7 @@ fn check_sh_ignores_a_process_it_did_not_start_that_names_the_target_directory()
 fn ci_requires_the_runners_the_real_tool_tests_need() {
     assert!(
         workflow("check.yml").contains("\n  LANGSPAN_REQUIRE_TOOLS: \"1\"\n"),
-        "check.yml lets tests/awareness/auto_checks.rs skip a missing runner"
+        "check.yml lets a test of a real tool skip when the tool is missing"
     );
 }
 
@@ -3557,7 +3554,7 @@ fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
     for (path, test) in [
         (
             "src/store/sim_tests.rs",
-            "fn the_store_refuses_a_pre_floor_writer_without_writing()",
+            "fn the_store_refuses_an_older_format_without_writing()",
         ),
         (
             "src/store/sim_tests.rs",

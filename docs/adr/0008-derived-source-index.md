@@ -443,9 +443,7 @@ cursor, so every page follows the same lineage.
 A notice's request ID includes the index pass that found it, so a move or
 content change that repeats an earlier one (`a → b → a → b`) is recorded
 again, and a redelivery of one notice is still a replay.
-`graph symbol OLD --renamed` follows recorded renames of one kind to the
-newest name. A
-rename across files other than such a move is never inferred.
+A rename across files other than such a move is never inferred.
 
 Signatures are compared in a normalized form and shown as written (added 24
 November 2026, backlog item 15). The comparison removes whitespace next to
@@ -699,12 +697,7 @@ the window next reaches it. `graph inflight WORKSPACE` answers the same
 comparison for any file of the workspace, read-only, from the first 128
 symbols of each other worktree and 256 in all. Neither a worktree nor
 an asking workspace without a complete scan contributes anything; an empty
-answer still carries the asking workspace's coverage. A briefing whose
-comparison met such a worktree, or whose own workspace has none, says in one
-line that the index has not finished scanning every worktree yet, instead of
-saying nothing (issue #262); the line is not news by itself, so it rides with
-a briefing delivered for another reason. It is the briefing's
-`inflight_partial`. Its answer keeps the
+answer still carries the asking workspace's coverage. Its answer keeps the
 leading items that fit one response frame and is marked `truncated` when any
 are left out. Tests:
 `another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_mentions_it`,

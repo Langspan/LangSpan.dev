@@ -394,12 +394,8 @@ fn a_shell_commands_changes_found_while_the_coordinator_was_down_are_recorded_on
     assert_eq!(f.observations(ALICE, "e.txt").len(), 1, "recorded once");
 }
 
-/// A read kept while the coordinator was down keeps its own session's
-/// presence setting: a session with presence off whose report is sent again
-/// by another session's hook run, with the default setting, is not shown as
-/// looking at what it read, and the version it read is still recorded.
 #[test]
-fn a_kept_read_is_sent_again_with_its_own_sessions_presence_setting() {
+fn a_kept_read_is_sent_again_and_its_version_recorded() {
     let mut f = Fixture::new();
     let (code, text) = f.cli(&[
         "workspace",
@@ -412,7 +408,7 @@ fn a_kept_read_is_sent_again_with_its_own_sessions_presence_setting() {
     assert_eq!(code, 0, "{text}");
     f.stop();
     let down = f.run_with(
-        &["--presence", "off"],
+        &[],
         json!({
             "session_id": ALICE, "cwd": f.work(), "hook_event_name": "PostToolUse",
             "tool_name": "Read", "tool_use_id": "alice-read",
@@ -434,14 +430,7 @@ fn a_kept_read_is_sent_again_with_its_own_sessions_presence_setting() {
     let status: Value = serde_json::from_str(&text).unwrap();
     let state = &status["outcome"]["state"];
     let alice = format!("claude-code.{ALICE}");
-    assert_eq!(state["presence"][&alice]["shown"], json!(false), "{state}");
     let activity = &state["activity"][&alice];
-    assert!(
-        activity["looking"]
-            .as_array()
-            .is_none_or(|looking| looking.is_empty()),
-        "{activity}"
-    );
     assert!(
         activity["known"]
             .as_array()
@@ -450,6 +439,4 @@ fn a_kept_read_is_sent_again_with_its_own_sessions_presence_setting() {
             .any(|known| known["path"] == "a.txt"),
         "{activity}"
     );
-    let context = f.prompt(BOB).context.unwrap_or_default();
-    assert!(!context.contains("looking at"), "{context}");
 }

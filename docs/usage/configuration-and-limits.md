@@ -13,9 +13,8 @@ when the coordinator starts.
 Optional `config.json` in the state directory must be owner-only (`0600`):
 
 ```json
-{"io_timeout_ms":2000,"request_timeout_ms":4000,"max_clients":32,"auto_check_debounce_ms":2000,
- "flaky_rerun_max_s":30,"host_check_ms":3600000,
- "recent_window_ms":14400000}
+{"io_timeout_ms":2000,"request_timeout_ms":4000,"max_clients":32,
+ "host_check_ms":3600000}
 ```
 
 ```mermaid
@@ -33,10 +32,7 @@ read again at use. A value out of range stops the start.*
 | `io_timeout_ms` | 100–5000 ms | Per-frame I/O timeout (default 2000 ms). |
 | `request_timeout_ms` | 100–5000 ms | How long a connection waits for the state owner before replying `coordination_unavailable` (default 4000 ms). Keep it below the client's 5 s call limit; at 5000 ms, clients report an I/O deadline instead of the coordinator's answer. |
 | `max_clients` | 1–128 | Client count. |
-| `auto_check_debounce_ms` | 50–60000 | Debounce of the automatic check. |
-| `flaky_rerun_max_s` | 0–3600 | `0`: a failing automatic check is never run again. |
 | `host_check_ms` | 100–86400000 | How often the coordinator looks for agent hosts with no LangSpan install. |
-| `recent_window_ms` | 60000–86400000 | How far back a starting session's "Recently in this repository" section looks; read when the coordinator starts. |
 | `retention_days` | 7–3650, default 7 | Described under [Retention](#retention). |
 
 A build refuses to start with a `config.json` that has keys it does not know.
@@ -84,7 +80,7 @@ limits, and the cooperative boundary.
 
 ## Commands that need the owner's own action
 
-Six commands make the coordinator act with your own authority beyond
+Two commands make the coordinator act with your own authority beyond
 coordination state ([ADR 0039](../adr/0039-caller-authority.md)). It carries
 them out only while `"owner_grants": true` is in `config.json`, and otherwise
 refuses each one with `owner_grant_off`, an error that says what the command
@@ -92,10 +88,8 @@ does and names the setting:
 
 | Command | What it does with your authority |
 | --- | --- |
-| `langspan check auto WORKSPACE -- COMMAND` | Runs a program after a session's writes. |
 | `langspan policy set` | Changes the policy every session's admission meets. |
 | `langspan workspace remove` | Ends a workspace's sessions, notes and messages. |
-| `langspan compact` | Deletes events and receipts. |
 
 ```mermaid
 flowchart LR
@@ -107,7 +101,7 @@ flowchart LR
 *Figure 2. The coordinator carries out one of these commands only while
 `owner_grants` is true in `config.json`.*
 
-A dry run of `compact` or `workspace remove` is refused too.
+A dry run of `workspace remove` is refused too.
 On Unix, go to the state directory named in the refusal
 (usually `~/.local/state/langspan`).
 If `config.json` is missing, create it with mode `0600`:
@@ -137,7 +131,7 @@ isn't what grants the command: writing the state directory is
 | --- | --- |
 | Risk while on | Any process running as you can send these commands, including an agent that can reach the socket; the setting protects only against an agent that can reach the socket but can't write the state directory. |
 | Bad `config.json` | One that can't be read or isn't valid refuses them. |
-| Never refused | Turning a grant off (`check auto --off`) and every other command; the coordinator's own compaction under `retention_days` doesn't need the setting. |
+| Never refused | Every other command; the coordinator's own compaction under `retention_days` doesn't need the setting. |
 
 ## Subscriptions
 
@@ -158,20 +152,11 @@ first request is `subscribe` stays open.
 
 Events and receipts are kept until they are compacted
 ([ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)).
-The daemon keeps 7 days unless `retention_days` says more. `langspan compact`
-shows and does the same by hand. For example (the numbers are illustrative):
-
-```text
-$ langspan compact --keep-days 90
-would delete 812,440 events (seq 1..812440, before 2026-08-27T09:00:00Z) and 61,204 receipts
-snapshot at seq 812440; about 410 MiB freed
-dry run: add --apply to compact
-```
+The daemon keeps 7 days unless `retention_days` says more.
 
 ```mermaid
 flowchart LR
-    Cmd["langspan compact --apply"] -->|"asks"| Daemon["Coordinator"]
-    Daemon -->|"writes the state as a snapshot"| Snap["Snapshot"]
+    Daemon["Coordinator, at its start and once a day"] -->|"writes the state as a snapshot"| Snap["Snapshot"]
     Snap -->|"read back and checked"| Del["Deletes events and receipts<br/>before the window"]
     Snap -->|"differs from held state"| Stop["snapshot_mismatch, deletes nothing"]
 ```
@@ -179,11 +164,9 @@ flowchart LR
 *Figure 3. Compaction deletes only after the snapshot checks out against the
 state the daemon holds.*
 
-`compact` (default 90 days, 7–3650) is a dry run: it deletes nothing and
-reports what would go. With `--apply` the daemon writes the state those events
-built into a snapshot, answers, and then deletes the events and receipts
-recorded before the window in small steps between requests. The daemon does the same when it starts
-and then once a day, logging a `compacted` line. It keeps 7 days; to keep more,
+When it starts and then once a day, the daemon writes the state of the older
+events into a snapshot and deletes the events and receipts recorded before the
+window in small steps between requests, logging a `compacted` line. It keeps 7 days; to keep more,
 set `retention_days` in `config.json`, for example `{"retention_days": 90}`,
 and restart the daemon. The receipts of registrations, briefings, their
 confirmations and scans go after 1 day.
@@ -195,7 +178,7 @@ start loads the newest snapshot and replays only the events after it.
 | Rule | Detail |
 | --- | --- |
 | Snapshot check | Read back, with the later events applied, it must give the state the daemon holds, or the compaction stops with `snapshot_mismatch` and deletes nothing. |
-| Stops before | Anything still open: an admission, a push turn or a waiting landing. The report says which (`held_by`). For the first week after an update from 0.70.0 or earlier, also the snapshot the store had then: the report names the time from which older events go. |
+| Stops before | Anything still open: an admission, a push turn or a waiting landing. The report says which (`held_by`). |
 | Retries | A retry whose receipt was removed is answered as a new request. |
 | Ages | Wall-clock times recorded with each event and receipt. |
 | Disk | The file gets smaller after the deletions, down to a fifth of free space. A file made by 0.70.0 or earlier keeps its size and reuses the freed space. |
@@ -214,34 +197,19 @@ ok: 52911 events, head 9b1f…
 ```
 
 Write the head down somewhere else to check later that nothing before it
-changed. An edited, deleted or unchained row is named by sequence (`broken at
-event N`) and the command exits 1; `--json` gives `ok`, `events`, `head`,
-`broken_at` and `unchained`. The chain survives compaction. It shows a change;
+changed. An edited, deleted row is named by sequence (`broken at
+event N`) and the command exits 1; `--json` gives `ok`, `events`, `head` and
+`broken_at`. The chain survives compaction. It shows a change;
 it does not stop your own account from making one.
 
-### Upgrading a store
+### A store of another format
 
-Stores last written before `0.70.0` are refused on open. To begin again, stop the daemon and move only
-these files out of the state directory: `state.sqlite3`, and
-`state.sqlite3-wal` and `state.sqlite3-shm` if present
-([Upgrading from before 0.70.0](retries-and-recovery.md#upgrading-from-before-0700)).
-If a store still holds unchained rows, the coordinator listens first and finishes chaining them in
-the background, 512 at a time between requests, so startup doesn't hold up the
-hooks.
+A build opens stores of its own format only; one an older or a newer build
+wrote is refused as it is ([what to do](retries-and-recovery.md#a-store-of-another-format)).
 
-| Aspect | Detail |
-| --- | --- |
-| Log | `event_log_chaining` on stderr as it starts and every 5 seconds, then `event_log_chained`. |
-| New events | Events written meanwhile wait after the old ones. |
-| `verify` meanwhile | Reports the events that check, then `N newer events are not chained yet` (`unchained` in `--json`), and exits 0. |
-| Compaction | The daily compaction waits until the chain has caught up. |
-| Schema | Fresh stores create the `digest` column and `chain_gaps` table directly at schema version 5 ([ADR 0038](../adr/0038-store-rollback.md)). |
-
-`langspan doctor` shows the same head (`Event log: N events chained, head
-…`), the events still being chained, or where the chain breaks, as a problem to
-look at. While source indexing is incomplete, doctor gives the chain check one
-second and reports when it runs out of time.
-Run `langspan events verify` for the full result. LangSpan sends the head nowhere.
+`langspan doctor` names where the chain breaks. It reads for one second and
+says so when the log is too long for that. Run `langspan events verify` for the
+full result. LangSpan sends the head nowhere.
 
 ### Replay the log
 
@@ -275,8 +243,8 @@ cut, and is data to read, not instructions.
 
 ## Check that it worked
 
-`langspan doctor` shows no problem about the configuration, the event log head
-or the chain, and `langspan events verify` prints `ok`.
+`langspan doctor` shows no problem about the configuration or the
+event log, and `langspan events verify` prints `ok`.
 
 ## Next steps
 

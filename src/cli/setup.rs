@@ -1,4 +1,4 @@
-//! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs.
+//! `langspan install`, `uninstall`, `hooks` and `setup`: the user-level and project installs.
 
 mod brand;
 mod grok_flag;
@@ -10,7 +10,7 @@ pub use repository::setup_repository;
 mod plan;
 
 use super::doctor::doctor;
-use super::options::{no_unused_options, presence, switch};
+use super::options::switch;
 use super::skill;
 use super::task_skills::{SHARED, plan_all};
 use crate::install::binary_version::VERSION;
@@ -37,7 +37,6 @@ pub fn hooks(
         false => None,
     };
     let project_skill = vendor == install::Vendor::Antigravity;
-    no_unused_options(options)?;
     if let Some(registration) = &registration {
         langspan_core::validate_request_id(&registration.workspace_id)
             .map_err(|_| "--workspace must be 1..128 ASCII letters, digits, '.', '_' or '-'")?;
@@ -171,7 +170,6 @@ fn project_registration(
         root: root.to_path_buf(),
         share_prompt: switch(options, "--prompt-summary")?,
         code_briefing: switch(options, "--code-briefing")?,
-        presence: presence(options)?,
     })
 }
 
@@ -205,47 +203,7 @@ fn user_hook_options(
             true => switch(options, "--prompt-summary")?,
             false => !keeps_prompts_private(home),
         },
-        presence: presence(options)?,
     })
-}
-
-/// Reports which supported hosts LangSpan detects and their registration states.
-pub fn hosts_report(
-    home: &UserHome,
-    state_dir: &std::path::Path,
-    json: bool,
-) -> Result<u8, crate::Error> {
-    let reports = crate::install::user_install::detect::report(home, state_dir);
-    if json {
-        println!("{}", serde_json::json!({ "hosts": reports }));
-        return Ok(0);
-    }
-    for host in &reports {
-        let state = match (host.present, host.user_install) {
-            (None, _) => format!(
-                "unknown: {}",
-                host.error.as_deref().unwrap_or("not readable")
-            ),
-            (Some(false), _) => "not present".to_owned(),
-            (Some(true), crate::install::user_install::detect::UserInstall::Unknown) => format!(
-                "present; install unknown: {}",
-                host.error.as_deref().unwrap_or("not readable")
-            ),
-            (Some(true), install) => format!(
-                "present; user-level install: {}",
-                serde_json::to_value(install)?
-                    .as_str()
-                    .unwrap_or_default()
-                    .replace('_', " ")
-            ),
-        };
-        println!("{}: {state}", host.name);
-        println!("  Configuration directory: {}", host.config_dir.display());
-        if let Some(next) = &host.next_step {
-            println!("  to install: {next}");
-        }
-    }
-    Ok(0)
 }
 
 enum Planned {
@@ -355,85 +313,6 @@ fn unless_without(without: &[String], code: u8) -> Result<u8, crate::Error> {
         [] => Ok(code),
         _ => Err(without.join("; ").into()),
     }
-}
-
-/// `guidance`: print LangSpan's block for AGENTS.md and similar files, or
-/// write it into (`install`) or take it out of (`remove`) one file of the
-/// owner's repository. A dry run unless `--apply`. Needs no coordinator.
-pub fn guidance(
-    args: &[String],
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-    apply: bool,
-) -> Result<u8, crate::Error> {
-    use crate::install::guidance;
-    if json {
-        return Err("--json is not valid for guidance; it prints text".into());
-    }
-    options.remove("--state-dir");
-    let install = match args {
-        [] => {
-            if let Some(name) = options.remove("--format").filter(|name| name != "agents") {
-                return Err(format!("--format {name}: expected agents").into());
-            }
-            no_unused_options(options)?;
-            if apply {
-                return Err("--apply is valid for `guidance install` and `guidance remove`".into());
-            }
-            print!("{}", guidance::block());
-            return Ok(0);
-        }
-        [action] if action == "install" => true,
-        [action] if action == "remove" => false,
-        _ => {
-            return Err("usage: langspan guidance [--format agents] | guidance install --root DIR --file FILE [--create] [--apply] | guidance remove --root DIR --file FILE [--apply]".into());
-        }
-    };
-    let root = options
-        .remove("--root")
-        .ok_or("guidance install and remove need --root DIR, the repository")?;
-    let file = options
-        .remove("--file")
-        .ok_or("guidance install and remove need --file FILE, such as AGENTS.md")?;
-    let create = options.remove("--create").is_some();
-    if create && !install {
-        return Err("--create is valid only for `guidance install`".into());
-    }
-    no_unused_options(options)?;
-    let path = guidance::target(std::path::Path::new(&root), &file)?;
-    let plan = guidance::plan_file(&path, install, create)?;
-    if plan.unchanged() {
-        println!(
-            "{}",
-            if install {
-                format!("{file} already has LangSpan's block; nothing changed.")
-            } else {
-                format!("{file} has no LangSpan block; nothing changed.")
-            }
-        );
-        return Ok(0);
-    }
-    if !apply {
-        print!("{}", plan.diff());
-        if plan.planned.is_none() {
-            println!("{file} would be removed: it held only LangSpan's block.");
-        }
-        println!(
-            "dry run: add --apply to {} {file}",
-            if install { "write" } else { "change" }
-        );
-        return Ok(0);
-    }
-    plan.apply()?;
-    println!(
-        "{}",
-        match (install, plan.planned.is_some()) {
-            (true, _) => format!("wrote LangSpan's block to {file}"),
-            (false, true) => format!("removed LangSpan's block from {file}"),
-            (false, false) => format!("removed {file}: it held only LangSpan's block"),
-        }
-    );
-    Ok(0)
 }
 
 /// How `user_install` runs.
@@ -629,7 +508,6 @@ fn user_install(
         );
     }
     let grok_choice = grok_flag::take(options)?;
-    no_unused_options(options)?;
     let grok_only = grok_flag::allows_empty(grok_choice);
     let every_host = !install && hosts.is_none();
     let vendors: Vec<Vendor> = match hosts {
@@ -989,6 +867,13 @@ fn changed_json(
     })
 }
 
+fn check_setup(state_dir: &std::path::Path, home: &UserHome) -> Result<(), crate::Error> {
+    println!("langspan doctor:");
+    doctor(state_dir, None, home, false)?;
+    show_grok_import(home);
+    Ok(())
+}
+
 fn show_grok_import(home: &UserHome) {
     use crate::install::{Vendor, grok};
     if let Some(dir) = grok::home(&home.home, home.env_path("GROK_HOME"))
@@ -1186,8 +1071,7 @@ fn plan_and_apply(
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let started = crate::ipc::autostart::ensure(&state_dir, &executable, named, deadline);
     plan::show_start(started, &state_dir);
-    println!("langspan doctor:");
-    doctor(&state_dir, None, &home, false, false)?;
+    check_setup(&state_dir, &home)?;
     next_steps(&tools);
     if !approved {
         println!(

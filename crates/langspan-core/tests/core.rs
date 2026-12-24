@@ -1,5 +1,3 @@
-#[path = "support/logged.rs"]
-mod logged;
 #[path = "support/records.rs"]
 mod records;
 #[path = "support/snapshot.rs"]
@@ -13,32 +11,22 @@ mod adoption;
 mod anchored_notes;
 #[path = "core/architecture.rs"]
 mod architecture;
-#[path = "core/auto_checks.rs"]
-mod auto_checks;
 #[path = "core/briefing.rs"]
 mod briefing;
 #[path = "core/briefing_changes.rs"]
 mod briefing_changes;
 #[path = "core/briefing_reach.rs"]
 mod briefing_reach;
-#[path = "core/build_errors.rs"]
-mod build_errors;
 #[path = "core/call_breaks.rs"]
 mod call_breaks;
-#[path = "core/changes.rs"]
-mod changes;
 #[path = "core/checkout_runs.rs"]
 mod checkout_runs;
 #[path = "core/checks.rs"]
 mod checks;
-#[path = "core/collisions.rs"]
-mod collisions;
 #[path = "core/coordination.rs"]
 mod coordination;
 #[path = "core/coordination_policy.rs"]
 mod coordination_policy;
-#[path = "core/dashboard.rs"]
-mod dashboard;
 #[path = "core/disk_observation.rs"]
 mod disk_observation;
 #[path = "core/elsewhere.rs"]
@@ -49,10 +37,6 @@ mod embedding;
 mod error_codes;
 #[path = "core/event_vectors.rs"]
 mod event_vectors;
-#[path = "core/failure_classes.rs"]
-mod failure_classes;
-#[path = "core/flaky_tests.rs"]
-mod flaky_tests;
 #[path = "core/graph_context.rs"]
 mod graph_context;
 #[path = "core/hook_liveness.rs"]
@@ -97,8 +81,6 @@ mod recall;
 mod recap;
 #[path = "core/regions.rs"]
 mod regions;
-#[path = "core/removed_features.rs"]
-mod removed_features;
 #[path = "core/renames.rs"]
 mod renames;
 #[path = "core/replay.rs"]
@@ -121,10 +103,6 @@ mod status;
 mod status_line;
 #[path = "core/subscriptions.rs"]
 mod subscriptions;
-#[path = "core/swarms.rs"]
-mod swarms;
-#[path = "core/task_ledger.rs"]
-mod task_ledger;
 #[path = "core/tolerant_responses.rs"]
 mod tolerant_responses;
 #[path = "core/tool_identity.rs"]
@@ -137,8 +115,6 @@ mod turns;
 mod uncoordinated;
 #[path = "core/whole_file_write.rs"]
 mod whole_file_write;
-#[path = "core/wider_checks.rs"]
-mod wider_checks;
 #[path = "core/workspace_lifecycle.rs"]
 mod workspace_lifecycle;
 #[path = "core/workspace_links.rs"]

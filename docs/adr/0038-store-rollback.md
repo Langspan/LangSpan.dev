@@ -45,9 +45,7 @@ and nothing is reset in either case. Tests:
 `s8_schema_versions_wal_synchronous_and_newer_build_refusal` in
 `tests/quick/store_invariants.rs` (later versions and an event kind this build
 has no variant for), and in `tests/quick/store.rs`
-`the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one`,
-and `stores_written_by_the_release_before_still_open`, which checks that a
-golden store from before the table gains it.
+`the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one`.
 
 ## Compatibility policy
 
@@ -56,11 +54,9 @@ What a build promises to builds before and after it.
 - **Clients.** The daemon answers protocol version 10 and no other (since 23
   December 2026; before, versions 3 to 10, each in its own shape). It sends
   every client the whole answer. A client of this build ignores fields it
-  doesn't know in responses and reads an event it doesn't know as an opaque
-  one ([ADR 0015](0015-version-tolerance.md)).
+  doesn't know in responses ([ADR 0015](0015-version-tolerance.md)).
 - **The store is forward-compatible, and backward only while readable.**
-  A build opens every store last written by a release from the floor (below)
-  on; the golden stores in `tests/fixtures/store-VERSION/` hold that. An earlier build opens a later
+  A build opens stores of its own format, `user_version`, only. An earlier build opens a later
   build's store until the later build writes an event kind or field it lacks;
   from then on, a build with this ADR refuses with the line above. Releases up
   to 0.5.1 have no `newest_writer` table and can't be changed: they stop with
@@ -79,12 +75,12 @@ What a build promises to builds before and after it.
   key to roll back. A key is retired by first accepting and ignoring it for at
   least one release, with a line in the release notes, and only then
   rejecting it.
-- **Release notes.** A release that adds or changes a protocol capability or
+- **Release notes.** A release that adds or changes the protocol
   version, an event kind or a stored field, or the schema marker says so in
   its notes, since each limits which earlier build can read what it writes.
 
 **Amended 4 December 2026.** When the stored schema, wire version or fields,
-event kinds or capabilities change, name the compatibility impact in the
+or event kinds change, name the compatibility impact in the
 release notes. A reviewer checks what the change means for older builds.
 Revisit if an earlier binary refuses a store for a reason the notes omitted.
 
@@ -136,6 +132,13 @@ later. An unfinished `0.53` upgrade and a store without `oldest_writer`,
 removed. Events that older releases wrote stay in an upgraded store as they
 are, so a field added to an event since then stays optional.
 
+**Amended 24 December 2026 (one format).** Nobody uses LangSpan yet, so a build
+opens stores of its own format only and nothing carries an older one along:
+any other `user_version` is refused untouched, naming the store file and
+whether an older or a newer build wrote it. The version floor,
+`oldest_writer`, the background chaining of events without a digest and the
+golden stores are removed; `events.digest` is `NOT NULL`.
+
 **Amended 8 December 2026 (state files outside the store).** Landing,
 hook and ownership state lives in files beside the store, and an
 earlier build can meet a field, enum variant or version a newer build wrote
@@ -163,7 +166,6 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 | `land-batch/WORKSPACE/*.json`, `done/*.json` | Ignored; inside `process`, skipped with the line and kept | None to meet |
 | `land-queue/*.json` | Not read since held landings were removed; the files are left alone | Same |
 | `land-gate-WORKSPACE.log` failure record | Ignored | None to meet |
-| `promotion-proof/lsh1-full-*` (read when checking saved proof) | Ignored | Skipped |
 | `land-gate-base/BASE.json` | Not read, with one warning line naming the file; the base is asked again | Same |
 | `land-submissions/WORKSPACE/KEY/receipt.json` | A new top-level field is ignored; a new field in its `Command` is refused | Refused, including a new command |
 | `.langspan/promotion.json` (repository) | Hand-edited: "`.langspan/promotion.json` at REVISION is not valid: …", with the revision advice added | Same |

@@ -9,13 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::HeldRename;
 use crate::{
-    AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, InterfaceChange,
-    LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase,
-    PresenceKind, ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin,
-    SymbolFindings, TestResults, ToolIdentity, ToolResult, TurnQueueing, WaitResult, WiderCheck,
-    WrittenLines, is_false, is_zero_u64,
+    AnchorIndex, CallSite, CheckResult, FileState, InflightSymbol, InterfaceChange, LandingAttempt,
+    LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase, ProcessIdentity,
+    RefusalKind, Rewritten, ScanCoverage, SourceOrigin, SymbolFindings, ToolIdentity, ToolResult,
+    TurnQueueing, WaitResult, WrittenLines, is_false, is_zero_u64,
 };
-use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 
 #[cfg(doc)]
 use crate::State;
@@ -155,8 +153,7 @@ pub enum Command {
     },
     /// The hook placed these items of a `Brief` with `confirm` in the
     /// session's context and is returning it (issue #531): they are told.
-    /// At most `MAX_TOLD` keys, from `briefing_keys`. Capability
-    /// `confirmed_briefings`.
+    /// At most `MAX_TOLD` keys, from `briefing_keys`.
     ConfirmTold {
         session_id: String,
         keys: Vec<u64>,
@@ -212,15 +209,13 @@ pub enum Command {
         /// The names the written text calls, at most `MAX_CALL_SITES`. A
         /// write calling a name that another session's interface notice
         /// changed is held as a write to a listed file is, before any scan
-        /// lists the file (issue #917). Capability `interface_calls`.
+        /// lists the file (issue #917).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         called: Vec<String>,
         #[serde(default, skip_serializing_if = "is_false")]
         exclusive_files: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         revalidated_from: Vec<ObservedFile>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        git_ignored: Option<Vec<String>>,
     },
     ObserveSource {
         session_id: String,
@@ -236,135 +231,10 @@ pub enum Command {
         inputs: Vec<String>,
         result: CheckResult,
         duration_ms: u64,
-        /// For an automatic check: the sessions to tell, and its output's
-        /// end.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        report: Option<Box<CheckReport>>,
-        /// The tests its output named, for a working-tree check that passed
-        /// or failed.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        tests: Option<TestResults>,
-        /// The tests of a second run on the same tree, made to learn which
-        /// tests flip; its result is not recorded.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        rerun: Option<TestResults>,
-        /// With `rerun`: the workspace's [`State::writes`] when the first
-        /// run's tree was taken. The rerun is compared only if no write was
-        /// recorded since, even one the tree no longer shows.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        writes_before: Option<u64>,
-        /// With `tests`: the command's identity, 64 lowercase hex digits
-        /// that differ for any two argument vectors. `command` is a cut and
-        /// redacted summary, which two commands can share; results are
-        /// compared only when this is equal.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        command_id: Option<String>,
         /// For a combined check asked for them: what comparing the
         /// branches' definitions found, kept with the record.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         symbol_findings: Option<Box<SymbolFindings>>,
-    },
-    /// Read-only: the tests known to flip on unchanged code, of check `name`
-    /// or of every check.
-    FlakyTests {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-    },
-    /// Clear what was learned about `test`, in check `name` or in every
-    /// check.
-    ForgetFlakyTest {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-        test: String,
-    },
-    /// Run `argv` automatically after a session's writes in the workspace,
-    /// recorded as check `name`. Replaces any earlier automatic check.
-    AutoCheckEnable {
-        workspace_id: String,
-        name: String,
-        argv: Vec<String>,
-        timeout_s: u32,
-        /// The wider check to run after it when the session's writes
-        /// changed an indexed interface that other files mention.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        on_interface_change: Option<Box<WiderCheck>>,
-    },
-    AutoCheckDisable {
-        workspace_id: String,
-    },
-    TaskAdd {
-        session_id: String,
-        title: String,
-    },
-    TaskUpdate {
-        session_id: String,
-        task_id: String,
-        action: TaskAction,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        evidence: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        reason: Option<String>,
-    },
-    TaskList {
-        session_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        after: Option<String>,
-    },
-    SwarmStart {
-        swarm_id: String,
-        workspace_id: String,
-        members: Vec<SwarmReservation>,
-    },
-    /// The live roster in one workspace, even when its dashboard row was omitted.
-    SwarmGet {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        swarm_id: Option<String>,
-        workspace_id: crate::WorkspaceId,
-    },
-    ObserveSwarm {
-        swarm_id: String,
-        step: SwarmStep,
-    },
-    SwarmEnd {
-        swarm_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        by: Option<crate::SessionId>,
-        #[serde(default)]
-        confirmed: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        summary: Option<String>,
-    },
-    SwarmAdd {
-        swarm_id: String,
-        by: crate::SessionId,
-        host: String,
-        session_id: String,
-    },
-    SwarmHeadless {
-        session_id: crate::SessionId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        start: Option<String>,
-    },
-    SwarmAttach {
-        session_id: crate::SessionId,
-        swarm_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        member: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pane_id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        join_event: Option<String>,
-    },
-    SwarmStop {
-        swarm_id: String,
-    },
-    ObserveSessionWaiting {
-        session_id: String,
-        waiting: Option<WaitKind>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        wait_source: Option<String>,
     },
     /// Read-only: every record for the workspace and whether it applies to
     /// `tree_oid`.
@@ -520,16 +390,6 @@ pub enum Command {
         workspace_id: String,
         message_id: String,
     },
-    /// Read-only: who was given a sent message (roadmap E12).
-    /// `message_id` absent means the newest message `from` sent, or the
-    /// owner's newest when `from` is absent too.
-    MessageStatus {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        from: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        message_id: Option<String>,
-    },
     /// Leave one line for the next other session that starts or is
     /// prompted in this session's workspace. Leases, intents and activity
     /// are unchanged.
@@ -537,16 +397,6 @@ pub enum Command {
         session_id: String,
         text: String,
         paths: Vec<String>,
-    },
-    /// Withdraw a sent message or handoff: `message_id` absent means the
-    /// newest message `from` sent. `from` is the sender, or absent for the
-    /// owner, who may withdraw any message.
-    RetractMessage {
-        workspace_id: String,
-        from: Option<String>,
-        message_id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        sender_source: Option<String>,
     },
     /// The observer's latest attempt: a failure with its reason, or `None`
     /// for a completed scan.
@@ -783,22 +633,6 @@ pub enum Command {
         session_id: String,
         paths: Vec<String>,
     },
-    /// Paths a search or shell command looked at: 1 to `PRESENCE_PATHS`
-    /// relative paths, never the pattern or the command. `kind` is `search`
-    /// or `shell`; reads arrive as `observe_source`.
-    ObservePresence {
-        session_id: String,
-        kind: PresenceKind,
-        paths: Vec<String>,
-    },
-    /// Whether peers are shown where this session looks, and how old a
-    /// peer's presence this session is shown (`window_ms`,
-    /// `MIN_PRESENCE_WINDOW_MS` to `BRIEF_HORIZON_MS`).
-    SetPresence {
-        session_id: String,
-        shown: bool,
-        window_ms: u64,
-    },
     EndDeadSession {
         session_id: String,
         ended_by: String,
@@ -836,14 +670,10 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "is_false")]
         mid_turn: bool,
         /// Add what changed recently in the repository (roadmap C3). Set
-        /// by session-start hooks and `langspan brief --recent` only; never
+        /// by session-start hooks and `langspan brief` only; never
         /// with `mid_turn`.
         #[serde(default, skip_serializing_if = "is_false")]
         recent: bool,
-        /// How far back `recent` looks. The daemon sets it from its
-        /// configuration; absent means `RECENT_WINDOW_MS`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        recent_window_ms: Option<u64>,
         /// True when the session asked through the MCP tool
         /// `langspan_brief`, so a message it carries is recorded as
         /// delivered that way (roadmap E12).
@@ -863,7 +693,7 @@ pub enum Command {
         /// With `deliver`, a hook's briefing (issue #531): what it shows for
         /// the first time is told only once the hook sends `ConfirmTold`,
         /// so a hook that times out before it returns the text leaves it
-        /// untold. Capability `confirmed_briefings`.
+        /// untold.
         #[serde(default, skip_serializing_if = "is_false")]
         confirm: bool,
         /// The hook confirms the messages in this brief after writing its complete reply.
@@ -889,8 +719,7 @@ pub enum Command {
     /// Prepared adapter input only, as `WorkspaceRegisterVerified`: the
     /// receipt stores the original `Brief`. `inflight` is what the daemon's
     /// source index found other worktrees have in flight that the session's
-    /// workspace mentions (roadmap C7), and `inflight_partial` that the
-    /// index had not finished a first scan of a worktree it reads.
+    /// workspace mentions (roadmap C7).
     #[serde(skip)]
     BriefPrepared {
         session_id: String,
@@ -898,7 +727,6 @@ pub enum Command {
         deliver: bool,
         mid_turn: bool,
         recent: bool,
-        recent_window_ms: Option<u64>,
         mcp: bool,
         left: Vec<String>,
         changes_only: bool,
@@ -911,8 +739,6 @@ pub enum Command {
         #[serde(default)]
         confirm_inflight: bool,
         inflight: Vec<InflightSymbol>,
-        #[serde(default)]
-        inflight_partial: bool,
         /// Names of anchored notes that the session's files mention, as
         /// the index found them (roadmap E1).
         mentioned: BTreeSet<String>,
@@ -953,21 +779,12 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         page_bytes: Option<u32>,
     },
-    /// Read-only: a bounded view of every run and session, the push turns,
-    /// the recorded denials and the open collisions.
-    #[serde(deserialize_with = "no_fields")]
-    Dashboard,
     /// Read-only: the version the running coordinator was built as and its
     /// process ID, for `doctor` (roadmap I5). Answered by the daemon, never
     /// recorded. A daemon from before it answers with an error.
     #[serde(deserialize_with = "no_fields")]
     Version,
     Events {
-        after: u64,
-        limit: u32,
-    },
-    Changes {
-        workspace_id: String,
         after: u64,
         limit: u32,
     },

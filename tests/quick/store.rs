@@ -1,4 +1,3 @@
-use crate::stores;
 use crate::support;
 
 use langspan::store::Store;
@@ -71,319 +70,6 @@ fn register(store: &mut Store) {
 }
 
 #[test]
-fn swarm_start_receipt_survives_restart_and_the_dashboard_shows_it() {
-    use langspan::protocol::Request;
-    let request: Request = serde_json::from_slice(include_bytes!(
-        "../../fixtures/swarm-start-command-v10.json"
-    ))
-    .unwrap();
-    let command = request.command;
-    let db = Database::new();
-    let mut store = Store::open(&db.path()).unwrap();
-    execute(
-        &mut store,
-        "register-app",
-        Command::WorkspaceRegister {
-            workspace_id: "app".into(),
-            root: "/work/app".into(),
-        },
-        0,
-    );
-    let started = store.execute("start", &command, &command, 1).unwrap();
-    assert!(matches!(started.outcome, Outcome::Swarm { .. }) && !started.replayed);
-    drop(store);
-    let mut store = Store::open(&db.path()).unwrap();
-    let replay = store.execute("start", &command, &command, 2).unwrap();
-    assert!(replay.replayed);
-    assert_eq!(replay.outcome, started.outcome);
-    let page = execute(
-        &mut store,
-        "events",
-        Command::Events {
-            after: 0,
-            limit: 100,
-        },
-        3,
-    );
-    let Outcome::Events { events } = page else {
-        panic!("expected an event page")
-    };
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| matches!(e.event, langspan_core::Event::SwarmStarted { .. }))
-            .count(),
-        1
-    );
-
-    let Outcome::Dashboard { dashboard } = execute(&mut store, "dashboard", Command::Dashboard, 4)
-    else {
-        panic!("expected a dashboard")
-    };
-    assert_eq!(dashboard.swarms[0].swarm.swarm_id, "s1");
-}
-
-#[test]
-fn member_rebind_replays_its_receipt_and_invalidates_the_old_grant() {
-    use serde_json::{Value, json};
-    let db = Database::new();
-    let mut store = Store::open(&db.path()).unwrap();
-    let old = "claude-code.first";
-    let new = "claude-code.second";
-    let register = |id| json!({"op":"session_register","workspace_id":"w","session_id":id});
-    let attach = |id| json!({"op":"swarm_attach","swarm_id":"s","session_id":id,"member":"worker","pane_id":"%1"});
-    let send = |store: &mut Store, key, value: Value| {
-        let cmd: Command = serde_json::from_value(value).unwrap();
-        store.execute(key, &cmd, &cmd, 1).unwrap()
-    };
-    for (key, cmd) in [
-        (
-            "workspace",
-            json!({"op":"workspace_register","workspace_id":"w","root":"/repo"}),
-        ),
-        (
-            "swarm",
-            json!({"op":"swarm_start","workspace_id":"w","swarm_id":"s","members":[{"name":"worker","host":"claude-code","lead":true,"session_id":old}]}),
-        ),
-        (
-            "pane",
-            json!({"op":"observe_swarm","swarm_id":"s","step":{"step":"started","member":"worker","pane_id":"%1","pid":1}}),
-        ),
-        ("old", register(old)),
-        ("join", attach(old)),
-        (
-            "add",
-            json!({"op":"task_add","session_id":old,"title":"Parser"}),
-        ),
-        (
-            "claim",
-            json!({"op":"task_update","session_id":old,"task_id":"t1","action":"claim"}),
-        ),
-        ("new", register(new)),
-    ] {
-        assert!(
-            !matches!(send(&mut store, key, cmd).outcome, Outcome::Error { .. }),
-            "{key}"
-        );
-    }
-    let grant = admission(old, "parser.rs", 1000);
-    assert_eq!(
-        store
-            .execute("grant", &grant, &grant, 1)
-            .unwrap()
-            .lease_valid,
-        Some(true)
-    );
-    let bound = send(&mut store, "bind", attach(new));
-    assert!(matches!(bound.outcome, Outcome::Swarm { .. }));
-    let old_grant = store.execute("grant", &grant, &grant, 2).unwrap();
-    assert!(old_grant.replayed);
-    assert_eq!(old_grant.lease_valid, Some(false));
-    drop(store);
-    let mut store = Store::open(&db.path()).unwrap();
-    let retry = send(&mut store, "bind", attach(new));
-    assert!(retry.replayed);
-    assert_eq!(retry.outcome, bound.outcome);
-    send(&mut store, "new-generation", register(new));
-    assert_eq!(
-        send(&mut store, "duplicate", attach(new)).outcome,
-        bound.outcome
-    );
-    let listed = send(
-        &mut store,
-        "list",
-        json!({"op":"task_list","session_id":new}),
-    )
-    .outcome;
-    assert!(
-        matches!(listed,Outcome::TaskLedger{tasks,..} if tasks.len()==1 && tasks[0].owner.as_deref()==Some(new))
-    );
-    let page = send(
-        &mut store,
-        "events",
-        json!({"op":"events","after":0,"limit":100}),
-    )
-    .outcome;
-    assert!(
-        matches!(page,Outcome::Events{events} if events.iter().filter(|r|matches!(r.event,langspan_core::Event::SwarmMemberRebound{..})).count()==1)
-    );
-}
-
-#[test]
-fn swarm_terminal_and_server_loss_receipts_replay_once_after_restart() {
-    use langspan::protocol::Request;
-    use langspan_core::{Event, SwarmEnd, SwarmExitReason, SwarmStep, SwarmTarget, SwarmTerminal};
-    let db = Database::new();
-    let mut store = Store::open(&db.path()).unwrap();
-    let request: Request =
-        serde_json::from_str(include_str!("../../fixtures/swarm-start-command-v10.json")).unwrap();
-    execute(
-        &mut store,
-        "workspace",
-        Command::WorkspaceRegister {
-            workspace_id: "app".into(),
-            root: "/work/app".into(),
-        },
-        0,
-    );
-    let started = execute(&mut store, "start", request.command, 1);
-    assert!(matches!(started,Outcome::Swarm{swarm} if swarm.terminal.is_none()));
-    let observe = |step| Command::ObserveSwarm {
-        swarm_id: "s1".into(),
-        step,
-    };
-    let opened = observe(SwarmStep::Opened {
-        terminal: SwarmTerminal {
-            socket_path: "/tmp/owner".into(),
-            control_pane: "%4".into(),
-            window_id: "@3".into(),
-            target: SwarmTarget::Enclosing {
-                session_id: "$2".into(),
-            },
-        },
-    });
-    let original = execute(&mut store, "opened", opened.clone(), 2);
-    drop(store);
-    let mut store = Store::open(&db.path()).unwrap();
-    assert_eq!(
-        execute(
-            &mut store,
-            "read",
-            Command::SwarmGet {
-                swarm_id: None,
-                workspace_id: "app".into()
-            },
-            3
-        ),
-        original
-    );
-    let retry = store.execute("opened", &opened, &opened, 4).unwrap();
-    assert!(retry.replayed);
-    assert_eq!(retry.outcome, original);
-    let gone = observe(SwarmStep::ServerGone);
-    assert!(
-        matches!(execute(&mut store,"opened",gone.clone(),5),Outcome::Error{code,..} if code=="request_id_conflict")
-    );
-    let ended = execute(&mut store, "loss", gone.clone(), 6);
-    assert!(
-        matches!(&ended,Outcome::Swarm{swarm} if matches!(swarm.ended,Some(SwarmEnd{reason:SwarmExitReason::ServerGone,..})))
-    );
-    drop(store);
-    let mut store = Store::open(&db.path()).unwrap();
-    let retry = store.execute("loss", &gone, &gone, 7).unwrap();
-    assert!(retry.replayed);
-    assert_eq!(retry.outcome, ended);
-    let Outcome::Events { events } = execute(
-        &mut store,
-        "events",
-        Command::Events {
-            after: 0,
-            limit: 100,
-        },
-        8,
-    ) else {
-        panic!("expected events");
-    };
-    let observations: Vec<_> = events
-        .iter()
-        .filter_map(|r| match &r.event {
-            Event::SwarmOpened { .. } => Some("opened"),
-            Event::SwarmMemberExited {
-                reason: Some(SwarmExitReason::ServerGone),
-                ..
-            } => Some("exited"),
-            Event::SwarmEnded { .. } => Some("ended"),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(observations, ["opened", "exited", "ended"]);
-}
-
-#[test]
-fn task_retries_after_restart_keep_one_event_and_the_original_reply() {
-    use langspan::protocol::Request;
-    use langspan_core::Event;
-    use serde_json::json;
-
-    let db = Database::new();
-    let mut store = Store::open(&db.path()).unwrap();
-    let id = "claude-code.swarm1";
-    for (key, command) in [
-        (
-            "workspace",
-            json!({"op":"workspace_register","workspace_id":"app","root":"/work/app"}),
-        ),
-        (
-            "start",
-            json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"app","members":[{"name":"lead","host":"claude-code","session_id":id,"lead":true}]}),
-        ),
-        (
-            "register",
-            json!({"op":"session_register","session_id":id,"workspace_id":"app"}),
-        ),
-        (
-            "attach",
-            json!({"op":"swarm_attach","session_id":id,"swarm_id":"s1"}),
-        ),
-    ] {
-        assert!(!matches!(
-            execute(&mut store, key, serde_json::from_value(command).unwrap(), 1),
-            Outcome::Error { .. }
-        ));
-    }
-    let mut receipts = Vec::new();
-    for wire in [
-        include_str!("../../fixtures/task-add-command-v10.json"),
-        include_str!("../../fixtures/task-update-command-v10.json"),
-        include_str!("../../fixtures/task-list-command-v10.json"),
-    ] {
-        let req: Request = serde_json::from_str(wire).unwrap();
-        let first = store
-            .execute(&req.request_id, &req.command, &req.command, 2)
-            .unwrap();
-        assert!(!first.replayed && matches!(first.outcome, Outcome::TaskLedger { .. }));
-        if !matches!(req.command, Command::TaskList { .. }) {
-            receipts.push((req, first.outcome));
-        }
-    }
-    drop(store);
-    let mut store = Store::open(&db.path()).unwrap();
-    for (req, expected) in receipts {
-        let reply = store
-            .execute(&req.request_id, &req.command, &req.command, 3)
-            .unwrap();
-        assert!(reply.replayed);
-        assert_eq!(reply.outcome, expected);
-    }
-    let page = execute(
-        &mut store,
-        "events",
-        Command::Events {
-            after: 0,
-            limit: 100,
-        },
-        4,
-    );
-    let Outcome::Events { events } = page else {
-        panic!("expected events")
-    };
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| matches!(e.event, Event::TaskAdded { .. }))
-            .count(),
-        1
-    );
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| matches!(e.event, Event::TaskChanged { .. }))
-            .count(),
-        1
-    );
-}
-
-#[test]
 fn semantic_tool_input_is_part_of_durable_retry_identity() {
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();
@@ -405,7 +91,6 @@ fn semantic_tool_input_is_part_of_durable_retry_identity() {
         called: Vec::new(),
         exclusive_files: false,
         revalidated_from: Vec::new(),
-        git_ignored: None,
     };
     assert!(matches!(
         execute(&mut store, "tool-admit", command.clone(), 1),
@@ -428,7 +113,7 @@ fn semantic_tool_input_is_part_of_durable_retry_identity() {
 }
 
 #[test]
-fn observation_pages_fit_frames_and_the_cursor_loses_no_records() {
+fn a_page_of_observations_fits_a_frame() {
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();
     register(&mut store);
@@ -450,38 +135,6 @@ fn observation_pages_fit_frames_and_the_cursor_loses_no_records() {
             Outcome::DiskObserved { .. }
         ));
     }
-    let mut after = 0;
-    let mut count = 0;
-    loop {
-        let outcome = execute(
-            &mut store,
-            "read-changes",
-            Command::Changes {
-                workspace_id: "workspace".into(),
-                after,
-                limit: 1000,
-            },
-            31,
-        );
-        assert!(
-            langspan::protocol::encode(&outcome).is_ok(),
-            "page exceeds transport frame"
-        );
-        let Outcome::Changes { events, .. } = outcome else {
-            panic!("missing changes projection: {outcome:?}")
-        };
-        if events.is_empty() {
-            break;
-        }
-        assert!(
-            events.len() < 30,
-            "byte budget must page before count limit"
-        );
-        assert!(events.iter().all(|event| event.seq > after));
-        after = events.last().unwrap().seq;
-        count += events.len();
-    }
-    assert_eq!(count, 30);
     let events = execute(
         &mut store,
         "events-read",
@@ -523,28 +176,6 @@ fn scan_fixture(digest: char, dirty: bool) -> langspan::git::observer::Snapshot 
     }
 }
 
-fn changes(
-    store: &mut Store,
-) -> (
-    Vec<langspan_core::RecordedEvent>,
-    Option<langspan_core::ScanSummary>,
-) {
-    let outcome = execute(
-        store,
-        "read-scan",
-        Command::Changes {
-            workspace_id: "workspace".into(),
-            after: 0,
-            limit: 1000,
-        },
-        100,
-    );
-    let Outcome::Changes { events, scan } = outcome else {
-        panic!("unexpected changes outcome: {outcome:?}")
-    };
-    (events, scan)
-}
-
 #[test]
 fn complete_git_scan_retains_baseline_across_restart_without_claiming_an_author() {
     let database = Database::new();
@@ -557,14 +188,14 @@ fn complete_git_scan_retains_baseline_across_restart_without_claiming_an_author(
         "HEAD and local branch baseline"
     );
     assert!(
-        changes(&mut store)
+        support::scanned(&database.path(), "workspace", 0)
             .0
             .iter()
             .all(|event| matches!(event.event, langspan_core::Event::BranchObserved { .. }))
     );
     let changed = scan_fixture('b', true);
     assert_eq!(store.record_scan("workspace", &changed, 2).unwrap(), 1);
-    let (events, summary) = changes(&mut store);
+    let (events, summary) = support::scanned(&database.path(), "workspace", 0);
     let observation = events
         .iter()
         .find_map(|event| match &event.event {
@@ -580,7 +211,7 @@ fn complete_git_scan_retains_baseline_across_restart_without_claiming_an_author(
         observation.related_operation_ids.is_empty(),
         "filesystem timing is not an author proof"
     );
-    assert_eq!(summary.unwrap().observed_at_ms, 2);
+    assert_eq!(summary.unwrap().files, changed.files);
     drop(store);
     let mut reopened = Store::open(&database.path()).unwrap();
     assert_eq!(
@@ -588,8 +219,6 @@ fn complete_git_scan_retains_baseline_across_restart_without_claiming_an_author(
         0,
         "restart must not duplicate unchanged facts"
     );
-    let (_, summary) = changes(&mut reopened);
-    assert_eq!(summary.unwrap().generation, reopened.state().generation());
 }
 
 #[test]
@@ -599,7 +228,7 @@ fn initial_dirty_file_has_unknown_before_and_symlink_identity_survives() {
     register(&mut store);
     let mut snapshot = scan_fixture('a', true);
     store.record_scan("workspace", &snapshot, 1).unwrap();
-    let (events, _) = changes(&mut store);
+    let (events, _) = support::scanned(&database.path(), "workspace", 0);
     assert!(events.iter().any(|event| matches!(&event.event, langspan_core::Event::DiskObserved {observation} if observation.before.is_none())));
     snapshot.files.get_mut("a.rs").unwrap().kind = langspan::git::observer::FileKind::Symlink;
     assert_eq!(
@@ -607,7 +236,7 @@ fn initial_dirty_file_has_unknown_before_and_symlink_identity_survives() {
         1,
         "same digest with different file kind is a change"
     );
-    let (events, _) = changes(&mut store);
+    let (events, _) = support::scanned(&database.path(), "workspace", 0);
     let json = serde_json::to_string(&events.last().unwrap().event).unwrap();
     assert!(
         json.contains("symlink"),
@@ -634,7 +263,13 @@ fn scan_projection_and_events_commit_together_or_leave_the_previous_scan() {
         before,
         "rolled-back snapshot must not leave orphan change facts"
     );
-    assert_eq!(changes(&mut store).1.unwrap().observed_at_ms, 1);
+    assert_eq!(
+        support::scanned(&database.path(), "workspace", 0)
+            .1
+            .unwrap()
+            .files,
+        scan_fixture('a', false).files
+    );
     database
         .connection()
         .execute_batch("DROP TRIGGER reject_scan")
@@ -657,7 +292,11 @@ fn scan_from_a_different_root_cannot_replace_the_registered_workspace() {
     let before = event_count(&database.connection());
     assert!(store.record_scan("workspace", &snapshot, 1).is_err());
     assert_eq!(event_count(&database.connection()), before);
-    assert!(changes(&mut store).1.is_none());
+    assert!(
+        support::scanned(&database.path(), "workspace", 0)
+            .1
+            .is_none()
+    );
 }
 
 fn admission(session: &str, path: &str, ttl_ms: u64) -> Command {
@@ -964,24 +603,6 @@ fn open_fails_without_appending(path: &Path) {
 }
 
 #[test]
-fn opening_a_store_drops_the_indexes_of_removed_features() {
-    let database = Database::new();
-    drop(Store::open(&database.path()).unwrap());
-    let connection = Connection::open(database.path()).unwrap();
-    let removed = "events_report_state events_write_refused events_grant_session events_usage events_git_trouble receipts_conflict_seq";
-    for name in removed.split(' ') {
-        let create = format!("CREATE INDEX {name} ON receipts(request_id)");
-        connection.execute_batch(&create).unwrap();
-    }
-    drop(Store::open(&database.path()).unwrap());
-    let left = "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND instr(?1, name)";
-    let left: i64 = connection
-        .query_row(left, [removed], |row| row.get(0))
-        .unwrap();
-    assert_eq!(left, 0);
-}
-
-#[test]
 fn malformed_events_fail_closed_instead_of_resetting_history() {
     let database = Database::new();
     {
@@ -1021,26 +642,6 @@ fn the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one() {
         assert!(store.state().sessions().contains_key("session"), "{marked}");
         drop(store);
         assert_eq!(newest_writer(&database), expected, "{marked}");
-    }
-    for rejected in ["0.0.1", "not a version"] {
-        let database = Database::new();
-        {
-            let mut store = Store::open(&database.path()).unwrap();
-            register(&mut store);
-        }
-        database
-            .connection()
-            .execute("UPDATE newest_writer SET version = ?1", [rejected])
-            .unwrap();
-        let error = Store::open(&database.path())
-            .err()
-            .expect("below-floor or invalid newest_writer must be refused")
-            .to_string();
-        assert!(
-            error.contains("LangSpan 0.70.0 or later"),
-            "{rejected}: {error}"
-        );
-        assert_eq!(newest_writer(&database), rejected, "{rejected}");
     }
 }
 
@@ -1537,23 +1138,6 @@ fn a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_settled()
 }
 
 #[test]
-fn opening_a_store_of_an_earlier_build_marks_it_as_one_that_build_cannot_open() {
-    let database = Database::new();
-    drop(Store::open(&database.path()).unwrap());
-    let marker = |connection: &Connection| -> i64 {
-        connection
-            .pragma_query_value(None, "user_version", |row| row.get(0))
-            .unwrap()
-    };
-    database
-        .connection()
-        .execute_batch("PRAGMA user_version = 4")
-        .unwrap();
-    drop(Store::open(&database.path()).unwrap());
-    assert_eq!(marker(&database.connection()), 5);
-}
-
-#[test]
 fn a_store_with_a_receipt_of_the_removed_sharing_still_opens() {
     let database = Database::new();
     drop(Store::open(&database.path()).unwrap());
@@ -1572,64 +1156,19 @@ fn a_store_with_a_receipt_of_the_removed_sharing_still_opens() {
     Store::open(&database.path()).expect("a store from the previous build opens");
 }
 
-/// State files a release's coordinators wrote. This build
-/// must open them: removing an event variant, renaming one, or making a field
-/// required that an older event lacks fails here.
-#[test]
-fn stores_written_by_the_release_before_still_open() {
-    for (release, golden) in stores::golden_stores() {
-        let name = golden.display();
-        let database = Database::new();
-        fs::copy(&golden, database.path()).unwrap();
-        assert!(event_count(&database.connection()) > 0);
-        let store = Store::open(&database.path())
-            .unwrap_or_else(|e| panic!("{name}'s store no longer opens: {e}"));
-        let state = store.state();
-        assert!(
-            !state.workspaces().is_empty() && !state.sessions().is_empty(),
-            "{name}'s history was not replayed"
-        );
-        drop(store);
-        assert_eq!(newest_writer(&database), env!("CARGO_PKG_VERSION"));
-        assert_eq!(oldest_writer(&database), release);
-    }
+/// Writes a store at `path` of a format this build does not open.
+fn write_store_of_an_older_format(path: &Path) {
+    let mut store = Store::open(path).unwrap();
+    register(&mut store);
+    drop(store);
+    set_format(&Connection::open(path).unwrap(), 5);
 }
 
-/// `release-smoke upgrade` starts from the store its fixture holds, and runs
-/// only where a release is made: a floor above that store fails here first.
-#[test]
-fn the_release_smoke_test_starts_from_a_store_this_build_opens() {
-    let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/release-smoke");
-    let source = fs::read_to_string(tool.join("src/upgrade.rs")).unwrap();
-    let named = source.split_once("join(\"fixtures/golden-").unwrap().1;
-    let release = named.split_once('"').unwrap().0;
-    let fixture = tool.join(format!("fixtures/golden-{release}"));
-    let database = Database::new();
-    let unpacked = std::process::Command::new("tar")
-        .arg("-xzf")
-        .arg(fixture.join("state.tar.gz"))
-        .arg("-C")
-        .arg(database.path().parent().unwrap())
-        .status()
-        .unwrap();
-    assert!(unpacked.success());
-    fs::rename(
-        database.path().with_file_name("state.sqlite3"),
-        database.path(),
-    )
-    .unwrap();
-    assert_eq!(newest_writer(&database), release);
-    Store::open(&database.path())
-        .unwrap_or_else(|e| panic!("golden-{release} no longer opens: {e}"));
-}
-
-/// Writes a store at `path` whose newest writer is a release this build no
-/// longer opens.
-fn write_store_below_the_floor(path: &Path) {
-    fs::copy(&stores::golden_stores()[0].1, path).unwrap();
-    Connection::open(path)
-        .unwrap()
-        .execute("UPDATE newest_writer SET version = '0.69.0'", [])
+fn set_format(connection: &Connection, format: u32) {
+    connection
+        .execute_batch(&format!(
+            "PRAGMA journal_mode = DELETE; PRAGMA user_version = {format};"
+        ))
         .unwrap();
 }
 
@@ -1647,11 +1186,6 @@ fn a_check_command_recorded_before_redaction_is_redacted_when_shown() {
         result: langspan_core::CheckResult::Passed {},
         duration_ms: 5,
         symbol_findings: None,
-        report: None,
-        tests: None,
-        rerun: None,
-        writes_before: None,
-        command_id: None,
     };
     {
         let mut store = Store::open(&database.path()).unwrap();
@@ -1682,7 +1216,6 @@ fn a_check_command_recorded_before_redaction_is_redacted_when_shown() {
     let shown = [
         serde_json::to_string(&execute(&mut store, "read", status, 2)).unwrap(),
         serde_json::to_string(&execute(&mut store, "read", events, 2)).unwrap(),
-        serde_json::to_string(&execute(&mut store, "read", Command::Dashboard, 2)).unwrap(),
         serde_json::to_string(&replayed.outcome).unwrap(),
     ];
     for shown in &shown {
@@ -1706,11 +1239,6 @@ fn old_check(command: String) -> Command {
         result: langspan_core::CheckResult::Passed {},
         duration_ms: 5,
         symbol_findings: None,
-        report: None,
-        tests: None,
-        rerun: None,
-        writes_before: None,
-        command_id: None,
     }
 }
 
@@ -1805,13 +1333,9 @@ fn store_records_and_replays_each_command_by_its_route() {
     ));
     let unrecorded = [
         "status",
-        "dashboard",
         "status_line",
         "state_summary",
-        "task_list",
-        "swarm_get",
         "check_status",
-        "flaky_tests",
         "landing_readiness",
         "turn_queue",
         "workspace_list",
@@ -1822,10 +1346,8 @@ fn store_records_and_replays_each_command_by_its_route() {
         "decisions",
         "events",
         "status_records",
-        "changes",
         "compact",
         "show_message",
-        "message_status",
         "session_seen",
         "observe_note_anchors",
     ];
@@ -1854,72 +1376,7 @@ fn store_records_and_replays_each_command_by_its_route() {
     }
 }
 
-fn oldest_writer(database: &Database) -> String {
-    database
-        .connection()
-        .query_row("SELECT version FROM oldest_writer", [], |row| row.get(0))
-        .unwrap()
-}
-
-fn seed_v4_store_sql(path: &Path, newest: Option<&str>, events: &[&str]) {
-    let conn = Connection::open(path).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE events (
-            seq INTEGER PRIMARY KEY AUTOINCREMENT,
-            event_json TEXT NOT NULL,
-            recorded_at_ms INTEGER,
-            digest TEXT
-         );
-         CREATE TABLE receipts (
-            request_id TEXT PRIMARY KEY NOT NULL,
-            command_json TEXT NOT NULL,
-            outcome_json TEXT NOT NULL,
-            recorded_at_ms INTEGER
-         );
-         CREATE TABLE git_snapshots (
-            workspace_id TEXT PRIMARY KEY NOT NULL,
-            snapshot_json TEXT NOT NULL,
-            summary_json TEXT NOT NULL
-         );
-         CREATE TABLE snapshots (
-            seq INTEGER PRIMARY KEY NOT NULL,
-            state_json TEXT NOT NULL,
-            cutoff_ms INTEGER NOT NULL,
-            created_at_ms INTEGER NOT NULL
-         );
-         CREATE TABLE chain_gaps (
-            seq INTEGER PRIMARY KEY NOT NULL,
-            from_digest TEXT NOT NULL,
-            digest TEXT NOT NULL
-         );
-         PRAGMA user_version = 4;",
-    )
-    .unwrap();
-    if let Some(version) = newest {
-        for table in ["newest_writer", "oldest_writer"] {
-            conn.execute_batch(&format!(
-                "CREATE TABLE {table} (
-                    id INTEGER PRIMARY KEY CHECK (id = 1),
-                    version TEXT NOT NULL
-                 );
-                 INSERT INTO {table} (id, version) VALUES (1, '{version}');"
-            ))
-            .unwrap();
-        }
-    }
-    let mut prev = langspan::store::chain::GENESIS.to_string();
-    for event in events {
-        let digest = langspan::store::chain::link(&prev, event);
-        conn.execute(
-            "INSERT INTO events (event_json, recorded_at_ms, digest) VALUES (?1, 1000, ?2)",
-            rusqlite::params![event, digest],
-        )
-        .unwrap();
-        prev = digest;
-    }
-}
-
-fn assert_upgrade_floor_refusal(error: &str, expected_writer: &str, path: &Path) {
+fn assert_format_refusal(error: &str, path: &Path) {
     assert!(!error.contains('\n'), "expected single-line error: {error}");
     let name = path
         .file_name()
@@ -1941,8 +1398,7 @@ fn assert_upgrade_floor_refusal(error: &str, expected_writer: &str, path: &Path)
         );
     }
     for needle in [
-        expected_writer,
-        "LangSpan 0.70.0 or later",
+        "an older LangSpan wrote this store",
         "stop the daemon",
         &path.display().to_string(),
         &wal,
@@ -1957,41 +1413,71 @@ fn assert_upgrade_floor_refusal(error: &str, expected_writer: &str, path: &Path)
     }
 }
 
+/// An event of a type this build does not know, or with a field it does not
+/// know, stops the open: it is never left out of the state.
 #[test]
-fn a_store_last_written_before_the_floor_is_refused_untouched() {
-    for version in ["0.69.9", "0.52.9"] {
+fn a_store_with_an_event_this_build_cannot_read_is_refused_and_keeps_it() {
+    for event in [
+        r#"{"type":"from_a_later_build","at_ms":1}"#,
+        r#"{"type":"workspace_removed","workspace_id":"workspace","later":1}"#,
+    ] {
         let database = Database::new();
         let path = database.path();
-        seed_v4_store_sql(
-            &path,
-            Some(version),
-            &[r#"{"type":"booted","generation":1}"#],
-        );
-        let before = fs::read(&path).unwrap();
+        let mut store = Store::open(&path).unwrap();
+        register(&mut store);
+        drop(store);
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute(
+                "INSERT INTO events (event_json, recorded_at_ms, digest) VALUES (?1, 1, ?1)",
+                [event],
+            )
+            .unwrap();
+        let sequence = connection.last_insert_rowid();
         let error = Store::open(&path)
             .err()
-            .expect("older store must be refused")
+            .expect("the store must not open")
             .to_string();
-        assert_upgrade_floor_refusal(&error, &format!("LangSpan {version}"), &path);
-        assert_eq!(
-            fs::read(&path).unwrap(),
-            before,
-            "refused {version} store was modified"
+        assert!(
+            error.contains(&format!("invalid persisted event at sequence {sequence}")),
+            "{error}"
         );
-        assert!(!database.directory.join("state.sqlite-wal").exists());
-        assert!(!database.directory.join("state.sqlite-shm").exists());
+        let kept: String = connection
+            .query_row(
+                "SELECT event_json FROM events WHERE seq = ?1",
+                [sequence],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, event);
     }
+}
+
+#[test]
+fn a_store_of_an_older_format_is_refused_untouched() {
+    let database = Database::new();
+    let path = database.path();
+    write_store_of_an_older_format(&path);
+    let before = fs::read(&path).unwrap();
+    let error = Store::open(&path)
+        .err()
+        .expect("an older store must be refused")
+        .to_string();
+    assert_format_refusal(&error, &path);
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        before,
+        "the refused store was modified"
+    );
+    assert!(!database.directory.join("state.sqlite-wal").exists());
+    assert!(!database.directory.join("state.sqlite-shm").exists());
 
     use std::os::unix::fs::PermissionsExt;
     let base = support::scratch_dir("langspan-floor-daemon");
     let state_dir = base.join("state");
     support::private_dir(&state_dir);
     let store_path = state_dir.join("state.sqlite3");
-    seed_v4_store_sql(
-        &store_path,
-        Some("0.69.0"),
-        &[r#"{"type":"booted","generation":1}"#],
-    );
+    write_store_of_an_older_format(&store_path);
     fs::set_permissions(&store_path, fs::Permissions::from_mode(0o600)).unwrap();
     let before = fs::read(&store_path).unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
@@ -2006,124 +1492,28 @@ fn a_store_last_written_before_the_floor_is_refused_untouched() {
         stderr.contains("open coordination store:"),
         "expected normal open-failure path: {stderr}"
     );
-    assert_upgrade_floor_refusal(stderr.trim(), "LangSpan 0.69.0", &store_path);
+    assert_format_refusal(stderr.trim(), &store_path);
     assert_eq!(fs::read(&store_path).unwrap(), before);
     let _ = fs::remove_dir_all(&base);
 }
 
 #[test]
-fn a_store_without_a_newest_writer_is_refused_untouched() {
-    let no_table = Database::new();
-    seed_v4_store_sql(
-        &no_table.path(),
-        None,
-        &[r#"{"type":"booted","generation":1}"#],
-    );
-    let before = fs::read(no_table.path()).unwrap();
-    let error = Store::open(&no_table.path())
-        .err()
-        .expect("store without newest_writer table must be refused")
-        .to_string();
-    assert_upgrade_floor_refusal(
-        &error,
-        "an unknown LangSpan version (none recorded)",
-        &no_table.path(),
-    );
-    assert_eq!(fs::read(no_table.path()).unwrap(), before);
-
-    let empty_table = Database::new();
-    seed_v4_store_sql(
-        &empty_table.path(),
-        Some("0.70.0"),
-        &[r#"{"type":"booted","generation":1}"#],
-    );
-    empty_table
-        .connection()
-        .execute("DELETE FROM newest_writer", [])
-        .unwrap();
-    let before = fs::read(empty_table.path()).unwrap();
-    let error = Store::open(&empty_table.path())
-        .err()
-        .expect("store with empty newest_writer table must be refused")
-        .to_string();
-    assert_upgrade_floor_refusal(
-        &error,
-        "an unknown LangSpan version (none recorded)",
-        &empty_table.path(),
-    );
-    assert_eq!(fs::read(empty_table.path()).unwrap(), before);
-}
-
-#[test]
-fn a_fresh_store_records_current_version_as_oldest_writer() {
+fn a_fresh_store_records_the_build_that_wrote_it() {
     let database = Database::new();
     let store = Store::open(&database.path()).unwrap();
     assert_eq!(store.state().generation(), 1);
     drop(store);
     assert_eq!(newest_writer(&database), env!("CARGO_PKG_VERSION"));
-    assert_eq!(oldest_writer(&database), env!("CARGO_PKG_VERSION"));
-
-    let base = support::scratch_dir("langspan-oldest-doctor");
-    let state_dir = base.join("state");
-    support::private_dir(&state_dir);
-    let store = Store::open(&state_dir.join("state.sqlite3")).unwrap();
-    drop(store);
-    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-    command.env("LANGSPAN_AUTOSTART", "off");
-    support::in_home(&mut command, &base.join("home"));
-    let output = command
-        .args(["doctor", "--json", "--state-dir"])
-        .arg(&state_dir)
-        .output()
-        .unwrap();
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let found = json["findings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|item| item["detail"].as_str())
-        .find(|detail| detail.starts_with("Store writers:"));
-    let expected = format!(
-        "Store writers: oldest {}, newest {}.",
-        env!("CARGO_PKG_VERSION"),
-        env!("CARGO_PKG_VERSION")
-    );
-    assert_eq!(found, Some(expected.as_str()), "{json}");
-    let _ = fs::remove_dir_all(&base);
 }
 
 #[test]
-fn an_event_without_the_fields_added_later_still_replays() {
-    let database = Database::new();
-    let legacy_events = [
-        r#"{"type":"booted","generation":1}"#,
-        r#"{"type":"workspace_registered","workspace":{"workspace_id":"work","root":"/work"}}"#,
-        r#"{"type":"session_registered","session":{"session_id":"alice","workspace_id":"work","generation":1}}"#,
-        r#"{"type":"session_registered","session":{"session_id":"bob","workspace_id":"work","generation":1}}"#,
-        r#"{"type":"message_sent","message":{"message_id":"msg-legacy-1","workspace_id":"work","from":"alice","to":{"kind":"session","session_id":"bob"},"text":"legacy message without at_ms or generation","paths":["src/lib.rs"]}}"#,
-    ];
-    seed_v4_store_sql(&database.path(), Some("0.70.0"), &legacy_events);
-    let store = Store::open(&database.path()).expect("0.70.0 store with legacy event opens");
-    assert!(store.state().workspaces().contains_key("work"));
-    assert!(store.state().sessions().contains_key("alice"));
-    assert!(store.state().sessions().contains_key("bob"));
-    let held = store.state().messages();
-    let messages = held.get("work").expect("workspace messages replayed");
-    assert!(
-        messages.iter().any(|msg| msg.message_id == "msg-legacy-1"
-            && msg.text == "legacy message without at_ms or generation"),
-        "{messages:?}"
-    );
-}
-
-#[test]
-fn wal_mode_floor_check_preserves_refused_wal_and_reads_uncheckpointed_upgrade() {
+fn the_format_check_preserves_a_refused_wal_and_reads_an_uncheckpointed_one() {
     let work_refuse = support::scratch_dir("langspan-b1-work-refuse");
     let refuse_base = support::scratch_dir("langspan-b1-refuse");
     let refuse_dir = refuse_base.join("state");
     support::private_dir(&refuse_dir);
     let work_db = work_refuse.join("state.sqlite3");
-    write_store_below_the_floor(&work_db);
+    write_store_of_an_older_format(&work_db);
     {
         let writer = Connection::open(&work_db).unwrap();
         let mode: String = writer
@@ -2135,7 +1525,7 @@ fn wal_mode_floor_check_preserves_refused_wal_and_reads_uncheckpointed_upgrade()
             .unwrap();
         writer
             .execute(
-                "INSERT INTO events (event_json, recorded_at_ms, digest) VALUES (?1, 1000, NULL)",
+                "INSERT INTO events (event_json, recorded_at_ms) VALUES (?1, 1000)",
                 [r#"{"type":"booted","generation":999}"#],
             )
             .unwrap();
@@ -2166,9 +1556,9 @@ fn wal_mode_floor_check_preserves_refused_wal_and_reads_uncheckpointed_upgrade()
 
     let error = Store::open(&refuse_db)
         .err()
-        .expect("0.69.0 WAL store must be refused")
+        .expect("the older WAL store must be refused")
         .to_string();
-    assert_upgrade_floor_refusal(&error, "LangSpan 0.69.0", &refuse_db);
+    assert_format_refusal(&error, &refuse_db);
     assert!(
         fs::read(&refuse_db).unwrap() == before_db,
         "refused WAL store main file was modified"
@@ -2196,7 +1586,7 @@ fn wal_mode_floor_check_preserves_refused_wal_and_reads_uncheckpointed_upgrade()
             .unwrap();
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_upgrade_floor_refusal(stderr.trim(), "LangSpan 0.69.0", &refuse_db);
+        assert_format_refusal(stderr.trim(), &refuse_db);
         assert!(
             fs::read(&refuse_db).unwrap() == before_db,
             "daemon refusal modified main file"
@@ -2214,7 +1604,7 @@ fn wal_mode_floor_check_preserves_refused_wal_and_reads_uncheckpointed_upgrade()
     fs::create_dir_all(&work_accept).unwrap();
     fs::create_dir_all(&accept_dir).unwrap();
     let work_db = work_accept.join("state.sqlite3");
-    write_store_below_the_floor(&work_db);
+    write_store_of_an_older_format(&work_db);
     {
         let writer = Connection::open(&work_db).unwrap();
         let mode: String = writer
@@ -2224,9 +1614,7 @@ fn wal_mode_floor_check_preserves_refused_wal_and_reads_uncheckpointed_upgrade()
         writer
             .execute_batch("PRAGMA wal_autocheckpoint = 0;")
             .unwrap();
-        writer
-            .execute("UPDATE newest_writer SET version = '0.70.0'", [])
-            .unwrap();
+        writer.execute_batch("PRAGMA user_version = 6;").unwrap();
         let work_wal = work_accept.join("state.sqlite3-wal");
         assert!(fs::metadata(&work_wal).unwrap().len() > 0);
         fs::copy(&work_db, accept_dir.join("state.sqlite3")).unwrap();
@@ -2238,30 +1626,25 @@ fn wal_mode_floor_check_preserves_refused_wal_and_reads_uncheckpointed_upgrade()
     fs::create_dir_all(&main_only_dir).unwrap();
     let main_only_db = main_only_dir.join("state.sqlite3");
     fs::copy(accept_dir.join("state.sqlite3"), &main_only_db).unwrap();
-    let main_only_version: String = Connection::open(&main_only_db)
+    let main_only: i64 = Connection::open(&main_only_db)
         .unwrap()
-        .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
+        .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
     assert_eq!(
-        main_only_version, "0.69.0",
-        "0.70.0 row must live ONLY in the uncheckpointed -wal"
+        main_only, 5,
+        "the current format must live ONLY in the uncheckpointed -wal"
     );
     let _ = fs::remove_dir_all(&main_only_dir);
 
     let accept_db = accept_dir.join("state.sqlite3");
-    let store = Store::open(&accept_db)
-        .expect("store whose 0.70.0 newest_writer is only in -wal must open");
+    let store = Store::open(&accept_db).expect("a store whose format is only in -wal must open");
     assert!(!store.state().workspaces().is_empty());
     drop(store);
     let conn = Connection::open(&accept_db).unwrap();
     let newest: String = conn
         .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
         .unwrap();
-    let oldest: String = conn
-        .query_row("SELECT version FROM oldest_writer", [], |row| row.get(0))
-        .unwrap();
     assert_eq!(newest, env!("CARGO_PKG_VERSION"));
-    assert_eq!(oldest, "0.70.0");
     drop(conn);
     let _ = fs::remove_dir_all(&accept_dir);
 }
@@ -2276,71 +1659,17 @@ fn a_zero_byte_store_file_initializes_as_a_fresh_store() {
     assert_eq!(store.state().generation(), 1);
     drop(store);
     assert_eq!(newest_writer(&database), env!("CARGO_PKG_VERSION"));
-    assert_eq!(oldest_writer(&database), env!("CARGO_PKG_VERSION"));
 }
 
 #[test]
-fn a_non_text_newest_writer_value_is_refused_as_unrecognized() {
-    let blob_db = Database::new();
-    seed_v4_store_sql(
-        &blob_db.path(),
-        Some("0.70.0"),
-        &[r#"{"type":"booted","generation":1}"#],
-    );
-    blob_db
-        .connection()
-        .execute(
-            "UPDATE newest_writer SET version = X'0102' WHERE id = 1",
-            [],
-        )
-        .unwrap();
-    let before = fs::read(blob_db.path()).unwrap();
-    let error = Store::open(&blob_db.path())
-        .err()
-        .expect("blob newest_writer must be refused")
-        .to_string();
-    assert!(
-        error.contains("an unrecognized LangSpan version"),
-        "expected unrecognized version refusal, got: {error}"
-    );
-    assert!(error.contains("LangSpan 0.70.0 or later"), "{error}");
-    assert_eq!(fs::read(blob_db.path()).unwrap(), before);
-
-    let int_db = Database::new();
-    seed_v4_store_sql(
-        &int_db.path(),
-        None,
-        &[r#"{"type":"booted","generation":1}"#],
-    );
-    int_db
-        .connection()
-        .execute_batch(
-            "CREATE TABLE newest_writer (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL);
-             INSERT INTO newest_writer (id, version) VALUES (1, 70);",
-        )
-        .unwrap();
-    let before = fs::read(int_db.path()).unwrap();
-    let error = Store::open(&int_db.path())
-        .err()
-        .expect("integer newest_writer must be refused")
-        .to_string();
-    assert!(
-        error.contains("an unrecognized LangSpan version"),
-        "expected unrecognized version refusal, got: {error}"
-    );
-    assert!(error.contains("LangSpan 0.70.0 or later"), "{error}");
-    assert_eq!(fs::read(int_db.path()).unwrap(), before);
-}
-
-#[test]
-fn doctor_reports_below_floor_store_as_not_ok_without_modifying_it() {
+fn doctor_reports_a_store_of_an_older_format_as_not_ok_without_modifying_it() {
     let base = support::scratch_dir("langspan-n3-doctor");
     let work_dir = base.join("work");
     let state_dir = base.join("state");
     fs::create_dir_all(&work_dir).unwrap();
     support::private_dir(&state_dir);
     let work_db = work_dir.join("state.sqlite3");
-    write_store_below_the_floor(&work_db);
+    write_store_of_an_older_format(&work_db);
     {
         let writer = Connection::open(&work_db).unwrap();
         let _: String = writer
@@ -2351,7 +1680,7 @@ fn doctor_reports_below_floor_store_as_not_ok_without_modifying_it() {
             .unwrap();
         writer
             .execute(
-                "INSERT INTO events (event_json, recorded_at_ms, digest) VALUES (?1, 1000, NULL)",
+                "INSERT INTO events (event_json, recorded_at_ms) VALUES (?1, 1000)",
                 [r#"{"type":"booted","generation":999}"#],
             )
             .unwrap();
@@ -2384,16 +1713,16 @@ fn doctor_reports_below_floor_store_as_not_ok_without_modifying_it() {
         .find(|item| {
             item["detail"]
                 .as_str()
-                .is_some_and(|detail| detail.starts_with("Store writers:"))
+                .is_some_and(|detail| detail.starts_with("Store:"))
         })
-        .unwrap_or_else(|| panic!("expected Store writers finding in {json}"));
+        .unwrap_or_else(|| panic!("expected a Store finding in {json}"));
     assert_eq!(
         finding["ok"].as_bool(),
         Some(false),
-        "below-floor store must be not-ok in doctor: {finding}"
+        "a store of an older format must be not-ok in doctor: {finding}"
     );
     let detail = finding["detail"].as_str().unwrap();
-    assert_upgrade_floor_refusal(detail, "LangSpan 0.69.0", &store_path);
+    assert_format_refusal(detail, &store_path);
     assert!(fs::read(&store_path).unwrap() == before_db);
     assert!(fs::read(&wal_path).unwrap() == before_wal);
     let _ = fs::remove_dir_all(&base);
@@ -2406,7 +1735,7 @@ fn a_refused_wal_mode_store_without_sidecars_gains_none() {
     let state_dir = base.join("state");
     support::private_dir(&state_dir);
     let store_path = state_dir.join("state.sqlite3");
-    write_store_below_the_floor(&store_path);
+    write_store_of_an_older_format(&store_path);
     fs::set_permissions(&store_path, fs::Permissions::from_mode(0o600)).unwrap();
     let mode: String = Connection::open(&store_path)
         .unwrap()
@@ -2428,7 +1757,7 @@ fn a_refused_wal_mode_store_without_sidecars_gains_none() {
         .unwrap();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_upgrade_floor_refusal(stderr.trim(), "LangSpan 0.69.0", &store_path);
+    assert_format_refusal(stderr.trim(), &store_path);
     assert_eq!(fs::read(&store_path).unwrap(), before);
     assert!(!wal.exists(), "daemon refusal created -wal");
     assert!(!shm.exists(), "daemon refusal created -shm");
@@ -2449,9 +1778,9 @@ fn a_refused_wal_mode_store_without_sidecars_gains_none() {
         .find(|item| {
             item["detail"]
                 .as_str()
-                .is_some_and(|detail| detail.starts_with("Store writers:"))
+                .is_some_and(|detail| detail.starts_with("Store:"))
         })
-        .unwrap_or_else(|| panic!("expected Store writers finding in {json}"));
+        .unwrap_or_else(|| panic!("expected a Store finding in {json}"));
     assert_eq!(writers["ok"].as_bool(), Some(false), "{writers}");
     assert_eq!(fs::read(&store_path).unwrap(), before);
     assert!(!wal.exists(), "doctor created -wal");

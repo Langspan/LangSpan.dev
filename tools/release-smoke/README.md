@@ -1,10 +1,8 @@
 # release-smoke
 
-`release-smoke` tests the artifact LangSpan ships, not the tree `cargo test` builds (issue #1409, Part A). It has three commands:
+`release-smoke` tests the artifact LangSpan ships, not the tree `cargo test` builds (issue #1409, Part A). It has one command:
 
 - `release-smoke packaged` installs a candidate the way the npm package does and runs it end to end.
-- `release-smoke upgrade` runs a candidate on a store an earlier release wrote.
-- `release-smoke golden` writes a new golden store from a released binary.
 
 This crate is its own Cargo workspace, so a plain `cargo test` at the repository root never builds it. Every command runs on macOS and Linux.
 
@@ -58,25 +56,6 @@ release-smoke packaged --release-dir dist --npm-tarball langspan-0.57.0.tgz --re
 
 With `--release-dir`, the release archive must also hold `LICENSE`, `NOTICE`, `README.md`, `CHANGELOG.md` and `THIRD-PARTY-LICENSES.html`. With `--binary`, the test builds the archive itself, so it does not check the notices file.
 
-## The upgrade smoke test
-
-```sh
-release-smoke upgrade --binary target/release/langspan --report upgrade.tsv
-```
-
-It restores the golden store in `fixtures/golden-0.70.0`, which LangSpan 0.70.0 wrote. Its README says how it was made. In a fresh `HOME`, the test then:
-
-- runs `events verify` on the restored store;
-- runs `replay`, which must show the store's note, message and intent;
-- starts the candidate's coordinator on the store, which migrates it if its schema is older;
-- moves workspace `app` to a checkout of its own and waits for its scan. It reads the event log 1000 events at a time from where it left off, and pauses 25 ms when a read reaches the end of the log;
-- runs `doctor`, which must find no problem;
-- runs `replay` again.
-
-`--fixture DIR` uses another golden store.
-
-With `--from-npm-latest`, the test installs the published `langspan@latest` from npm into the new `HOME`. It records the same kinds of state with that release, then runs the candidate on that store. This mode needs the npm registry and GitHub. When `npm view langspan@latest` cannot reach the registry, the test reports `skip` with the reason and exits 0. That covers a failed name lookup, a refused, reset or timed-out connection, and an unreachable network. Any other `npm view` error fails the step `npm-latest` with npm's message, such as `E404` when the registry has no `langspan` or `E401` when it requires authentication. `--npm-registry URL` points it at a mirror.
-
 ## The time limits
 
 `startup-time` and `replay-time` run the installed binary itself, without the npm wrapper. The first run is not counted, because it includes the operating system's first-run checks. The limits are `STARTUP_LIMIT` and `REPLAY_LIMIT` in `src/packaged.rs`. To change one, measure on the release's runners and leave room for a slow one.
@@ -95,14 +74,7 @@ The first command runs the fast checks. The second runs the end-to-end cases:
 - a tarball without `package/install.js` fails at `tarball-contents`;
 - an archive without `NOTICE` fails before anything is installed;
 - an archive whose `langspan` is packed 0644 fails before anything is installed;
-- the golden store passes `upgrade`;
-- a store with one field changed in place fails at `events-verify`;
-- a store whose schema version says 99 fails when the coordinator opens it;
 - a candidate over a time limit fails at `startup-time` or `replay-time`, judged by a given time and not by the machine's load;
-- `--from-npm-latest` skips, with its reason, when the registry is unreachable;
-- `--from-npm-latest` fails with npm's `E404` or `E401` when a local test registry answers 404 or 401.
-
-The fast checks include the golden archive's tar headers: every owner and group field must be numeric or empty, and no header field may equal the current `$USER`. An archive packed with the host's names fails the same check.
 
 ## The report format
 
@@ -110,4 +82,4 @@ The fast checks include the golden archive's tar headers: every owner and group 
 
 ## In CI
 
-`release.yml` runs `packaged` and both `upgrade` forms on each release's own archives, on Linux and macOS, before it publishes the release. `check.yml` runs the end-to-end tests on `main`, each night and on a manual run.
+`release.yml` runs `packaged` on each release's own archives, on Linux and macOS, before it publishes the release. `check.yml` runs the end-to-end tests on `main`, each night and on a manual run.

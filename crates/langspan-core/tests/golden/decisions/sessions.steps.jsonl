@@ -22,11 +22,6 @@
 {"name":"prompt-unknown-session","now_ms":4100,"command":{"op":"session_prompt","session_id":"codex.nobody","summary":"Anything"}}
 {"name":"prompt-targets-alice","now_ms":4200,"command":{"op":"set_prompt_targets","session_id":"claude-code.alice","paths":["src/api.rs"]}}
 {"name":"prompt-targets-escaping-path","now_ms":4300,"command":{"op":"set_prompt_targets","session_id":"claude-code.alice","paths":["../outside.rs"]}}
-{"name":"presence-bob-searches","now_ms":4350,"command":{"op":"observe_presence","session_id":"codex.bob","kind":"search","paths":["src/api.rs"]}}
-{"name":"presence-bob-reads","now_ms":4400,"command":{"op":"observe_presence","session_id":"codex.bob","kind":"read","paths":["src/api.rs"]}}
-{"name":"presence-unknown-session","now_ms":4500,"command":{"op":"observe_presence","session_id":"codex.nobody","kind":"read","paths":["src/api.rs"]}}
-{"name":"set-presence-alice","now_ms":4600,"command":{"op":"set_presence","session_id":"claude-code.alice","shown":true,"window_ms":60000}}
-{"name":"set-presence-unknown-session","now_ms":4700,"command":{"op":"set_presence","session_id":"codex.nobody","shown":true,"window_ms":60000}}
 {"name":"stop-bob","now_ms":5000,"command":{"op":"session_stop","session_id":"codex.bob"}}
 {"name":"stop-unknown-session","now_ms":5100,"command":{"op":"session_stop","session_id":"codex.nobody"}}
 {"name":"end-bob","now_ms":5200,"command":{"op":"session_end","session_id":"codex.bob"}}

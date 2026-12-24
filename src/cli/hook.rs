@@ -1,7 +1,7 @@
 //! `langspan hook`: the driver each host's hook runs, one event per process.
 
 use crate::flags::{ParsedOptions, number, parse_options, state_dir, without_unknown};
-use langspan::cli::options::{presence, switch};
+use langspan::cli::options::switch;
 use langspan::cli::setup::start_coordinator;
 use langspan::hook::{antigravity, claude_code, codex};
 use langspan::install::Vendor;
@@ -87,7 +87,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                     );
                 }
             };
-        let presence = presence(&mut options)?;
         let mut config = langspan::hook::Config {
             user_level,
             native_grok,
@@ -95,8 +94,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             budget: std::time::Duration::from_millis(number(&mut options, "--budget-ms", 1500)?),
             share_prompt: switch(&mut options, "--prompt-summary")?,
             code_briefing: switch(&mut options, "--code-briefing")?,
-            presence: presence.shown,
-            presence_window_ms: presence.window_ms(),
             ..langspan::hook::Config::new(state_dir(&mut options)?, workspace_id, root, vendor)
         };
         let deadline = hook_deadline(&mut config)?;
@@ -162,14 +159,7 @@ fn write_reply(
         );
         return 1;
     }
-    for (command, lock) in reply.message_output {
-        if let langspan_core::Command::ObserveSessionWaiting { session_id, .. } = &command {
-            drop(lock);
-            let id = crate::check::unique("waiting", &[session_id]);
-            let request = langspan::protocol::Request::new(id, command);
-            let _ = langspan::ipc::client::call_until(&config.state_dir, &request, deadline);
-            continue;
-        }
+    for (command, _lock) in reply.message_output {
         let langspan_core::Command::ConfirmMessageOutput {
             session_id,
             brief_id,
@@ -366,8 +356,6 @@ mod tests {
             budget: Duration::from_millis(budget_ms),
             share_prompt: false,
             code_briefing: false,
-            presence: false,
-            presence_window_ms: 0,
         }
     }
 

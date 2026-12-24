@@ -38,8 +38,7 @@ use crate::support;
 #[cfg(unix)]
 use langspan::daemon::{coordinator_wire_id, internal_request_id};
 use langspan::protocol::{
-    CAPABILITIES, Capabilities, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response, encode,
-    read_frame,
+    MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response, encode, read_frame,
 };
 use langspan::store::chain::{GENESIS, link, verify};
 use langspan::store::rebuild::state_at;
@@ -47,10 +46,9 @@ use langspan::store::{PAGE_BUDGET_BYTES, Store, event_fits_page};
 #[cfg(unix)]
 use langspan::{ipc::autostart, ipc::client};
 use langspan_core::{
-    AutoCheck, CheckResult, Command, ErrorCode, Event, FileKind, FileState, LeaseStatus,
-    LivenessStatus, ObservedFile, Outcome, ProcessIdentity, SnapshotRecord, SourceOrigin, State,
-    SymbolFinding, SymbolFindingKind, SymbolFindings, ToolIdentity, TurnQueueing,
-    validate_request_id,
+    CheckResult, Command, ErrorCode, Event, FileKind, FileState, LeaseStatus, LivenessStatus,
+    ObservedFile, Outcome, ProcessIdentity, SnapshotRecord, SourceOrigin, State, SymbolFinding,
+    SymbolFindingKind, SymbolFindings, ToolIdentity, TurnQueueing, validate_request_id,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -504,7 +502,6 @@ impl StoreHarness {
                         called: Vec::new(),
                         exclusive_files: false,
                         revalidated_from: Vec::new(),
-                        git_ignored: None,
                     }
                 } else {
                     Command::Admit {
@@ -619,11 +616,6 @@ impl StoreHarness {
                     inputs: Vec::new(),
                     result: CheckResult::Passed {},
                     duration_ms: 5,
-                    report: None,
-                    tests: None,
-                    rerun: None,
-                    writes_before: None,
-                    command_id: None,
                     symbol_findings: None,
                 });
             }
@@ -745,7 +737,6 @@ impl StoreHarness {
 
         let verdict = verify(&self.path).expect("verify chain");
         prop_assert!(verdict.ok, "chain::verify failed: {verdict:?}");
-        prop_assert_eq!(verdict.unchained, 0);
         prop_assert_eq!(verdict.broken_at, None);
         Ok(())
     }
@@ -1023,7 +1014,6 @@ fn gen_command() -> impl Strategy<Value = Command> {
                 called: Vec::new(),
                 exclusive_files: false,
                 revalidated_from: Vec::new(),
-                git_ignored: None,
             }
         ),
         (s.clone(), p.clone(), 0_u8..4).prop_map(|(session, path, tag)| Command::IntentSet {
@@ -1139,7 +1129,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let user_version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("user_version");
-        assert_eq!(user_version, 5);
+        assert_eq!(user_version, 6);
         let mode: String = conn
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .expect("journal_mode");
@@ -1170,9 +1160,9 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         .execute("VACUUM INTO ?1", [bad_db.to_str().expect("utf8")])
         .expect("copy seeded db");
     let events_before = event_count(&bad_db);
-    let bad_versions = [i32::MIN, -2, -1]
+    let bad_versions = [i32::MIN, -2, -1, 1, 4, 5]
         .into_iter()
-        .chain(6..=20_i32)
+        .chain(7..=20_i32)
         .chain(std::iter::once(i32::MAX));
     for bad_version in bad_versions {
         Connection::open(&bad_db)
@@ -1182,12 +1172,17 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let err = Store::open(&bad_db)
             .err()
             .expect("unsupported schema version must be refused");
+        let writer = if bad_version > 6 {
+            "a newer"
+        } else {
+            "an older"
+        };
         assert!(
             err.to_string()
                 .contains("unsupported SQLite schema version")
                 && err
                     .to_string()
-                    .contains(&format!("a newer LangSpan wrote {}", bad_db.display())),
+                    .contains(&format!("{writer} LangSpan wrote this store")),
             "version {bad_version}: unexpected error {err}"
         );
         assert_eq!(
@@ -1542,18 +1537,41 @@ fn s10_frame_boundaries_around_64_kib() {
     assert!(encode(&oversized).is_err());
 }
 
-fn s11_boundary_auto_check(last_arg_len: usize) -> Command {
-    let mut argv: Vec<String> = (0..24)
-        .map(|i| format!("{i:02}-{}", "a".repeat(997)))
-        .collect();
-    argv.push("x".repeat(last_arg_len));
-    Command::AutoCheckEnable {
-        workspace_id: "w1".into(),
-        name: "boundary-check".into(),
-        argv,
-        timeout_s: 60,
-        on_interface_change: None,
+/// Reads of `count` files whose paths are near their 512-byte limit, the
+/// last one's `last` bytes long.
+fn s11_reads(count: usize, last: usize, fill: &str) -> Vec<ObservedFile> {
+    let path = |i: usize| match i + 1 == count {
+        true => format!("{i:02}{}", "z".repeat(last - 2)),
+        false => format!("{i:02}{}", fill.repeat(498)),
+    };
+    (0..count)
+        .map(|i| ObservedFile {
+            path: path(i),
+            state: FileState::Present {
+                digest: format!("{i:064x}"),
+                kind: FileKind::Regular,
+            },
+        })
+        .collect()
+}
+
+fn s11_observe(files: Vec<ObservedFile>) -> Command {
+    Command::ObserveSource {
+        session_id: "alice".into(),
+        files,
+        origin: SourceOrigin::Read,
     }
+}
+
+fn s11_observed(session: &str, files: Vec<ObservedFile>, at_ms: u64, generation: u64) -> String {
+    serde_json::to_string(&Event::SourceObserved {
+        session_id: session.into(),
+        files,
+        origin: SourceOrigin::Read,
+        at_ms,
+        generation,
+    })
+    .expect("json")
 }
 
 fn s11_drain_event_pages(store: &mut Store, after_seq: u64) -> Vec<u64> {
@@ -1599,9 +1617,8 @@ fn s11_drain_event_pages(store: &mut Store, after_seq: u64) -> Vec<u64> {
     chained_seqs
 }
 
-/// Verifies S11: oversized commands (including the historical `AutoCheckEnable`
-/// counterexample of 49 args of 1,004 bytes, plus `ObserveSource` and
-/// `RecordCheck` with `symbol_findings`) are refused cleanly with `event_too_large`
+/// Verifies S11: oversized commands (`ObserveSource` and `RecordCheck` with
+/// `symbol_findings`) are refused cleanly with `event_too_large`
 /// before committing any event or receipt; events up to the exact `chained_events`
 /// boundary (`2 * json.len() + 256 <= 48 * 1024`, i.e., 24,448 bytes) commit
 /// and advance both `events` and `chained_events` cursors cleanly.
@@ -1613,23 +1630,15 @@ fn s11_oversized_events_are_refused_and_event_pages_always_advance() {
     setup_workspace(&mut store);
     let before_seq = StoreHarness::max_seq(&path);
 
-    let big_check = Command::AutoCheckEnable {
-        workspace_id: "w1".into(),
-        name: "big-check".into(),
-        argv: (0..49)
-            .map(|i| format!("{i:04}-{}", "a".repeat(999)))
-            .collect(),
-        timeout_s: 60,
-        on_interface_change: None,
-    };
-    let wire = encode(&Request::new("enable-big", big_check.clone()))
+    let big_read = s11_observe(s11_reads(60, 490, "a"));
+    let wire = encode(&Request::new("read-big", big_read.clone()))
         .expect("request fits within 64 KiB wire frame");
     assert!(wire.len() <= MAX_FRAME_BYTES);
 
     let events_before = event_count(&path);
     let state_before = store.state().clone();
     let refused = store
-        .execute("enable-big", &big_check, &big_check, 1)
+        .execute("read-big", &big_read, &big_read, 1)
         .expect("refusal returns Outcome::Error");
     assert!(!refused.replayed);
     assert!(
@@ -1638,30 +1647,15 @@ fn s11_oversized_events_are_refused_and_event_pages_always_advance() {
         refused.outcome
     );
     assert_eq!(event_count(&path), events_before);
-    assert_eq!(receipt_count(&path, "enable-big"), 0);
+    assert_eq!(receipt_count(&path, "read-big"), 0);
     assert_eq!(store.state(), &state_before);
 
-    let small_check = Command::AutoCheckEnable {
-        workspace_id: "w1".into(),
-        name: "small-check".into(),
-        argv: vec!["cargo".into(), "test".into()],
-        timeout_s: 60,
-        on_interface_change: None,
-    };
+    let small_read = s11_observe(s11_reads(1, 10, "a"));
     let ok = store
-        .execute("enable-big", &small_check, &small_check, 2)
+        .execute("read-big", &small_read, &small_read, 2)
         .expect("valid smaller command succeeds with unused request ID");
-    assert!(matches!(ok.outcome, Outcome::AutoCheck { .. }));
+    assert!(matches!(ok.outcome, Outcome::SourceObserved { .. }));
 
-    let large_files: Vec<ObservedFile> = (0..60)
-        .map(|i| ObservedFile {
-            path: format!("src/pkg_{i:02}/{}.rs", "d".repeat(450)),
-            state: FileState::Present {
-                digest: format!("{i:064x}"),
-                kind: FileKind::Regular,
-            },
-        })
-        .collect();
     let large_findings: Vec<SymbolFinding> = (0..28)
         .map(|i| SymbolFinding {
             finding: SymbolFindingKind::BothChanged,
@@ -1680,41 +1674,26 @@ fn s11_oversized_events_are_refused_and_event_pages_always_advance() {
             takes: None,
         })
         .collect();
-    let other_oversized = [
-        (
-            "big-source",
-            Command::ObserveSource {
-                session_id: "alice".into(),
-                files: large_files,
-                origin: SourceOrigin::Read,
-            },
-        ),
-        (
-            "big-record-check",
-            Command::RecordCheck {
-                workspace_id: "w1".into(),
-                name: "big-combined".into(),
-                command: "cargo test".into(),
-                tree_oid: "a".repeat(40),
-                head_oid: None,
-                inputs: vec!["b".repeat(40)],
-                result: CheckResult::Passed {},
-                duration_ms: 10,
-                report: None,
-                tests: None,
-                rerun: None,
-                writes_before: None,
-                command_id: None,
-                symbol_findings: Some(Box::new(SymbolFindings {
-                    findings: large_findings,
-                    more: 0,
-                    files_indexed: 1,
-                    files_skipped: 0,
-                    note: None,
-                })),
-            },
-        ),
-    ];
+    let other_oversized = [(
+        "big-record-check",
+        Command::RecordCheck {
+            workspace_id: "w1".into(),
+            name: "big-combined".into(),
+            command: "cargo test".into(),
+            tree_oid: "a".repeat(40),
+            head_oid: None,
+            inputs: vec!["b".repeat(40)],
+            result: CheckResult::Passed {},
+            duration_ms: 10,
+            symbol_findings: Some(Box::new(SymbolFindings {
+                findings: large_findings,
+                more: 0,
+                files_indexed: 1,
+                files_skipped: 0,
+                note: None,
+            })),
+        },
+    )];
     for (req_id, cmd) in other_oversized {
         let frame = encode(&Request::new(req_id, cmd.clone())).expect("fits wire frame");
         assert!(frame.len() <= MAX_FRAME_BYTES);
@@ -1735,65 +1714,27 @@ fn s11_oversized_events_are_refused_and_event_pages_always_advance() {
     assert!(event_fits_page(max_json_bytes));
     assert!(!event_fits_page(max_json_bytes + 1));
 
-    let sample_cmd = s11_boundary_auto_check(1);
-    let Command::AutoCheckEnable {
-        workspace_id,
-        name,
-        argv,
-        timeout_s,
-        ..
-    } = sample_cmd
-    else {
-        unreachable!();
-    };
-    let sample_len = serde_json::to_string(&Event::AutoCheckEnabled {
-        check: AutoCheck {
-            workspace_id,
-            name,
-            argv,
-            timeout_s,
-            on_interface_change: None,
-        },
-    })
-    .expect("json")
-    .len();
-    let exact_arg_len = 1 + (max_json_bytes - sample_len);
+    let generation = store.state().generation();
+    let sample = s11_observed("alice", s11_reads(40, 2, "a"), 10, generation);
+    let exact = 2 + (max_json_bytes - sample.len());
 
-    for (idx, last_len) in (exact_arg_len - 4..=exact_arg_len + 4).enumerate() {
+    for (idx, last) in (exact - 4..=exact + 4).enumerate() {
         let req_id = format!("boundary-{idx}");
-        let cmd = s11_boundary_auto_check(last_len);
-        let Command::AutoCheckEnable {
-            workspace_id,
-            name,
-            argv,
-            timeout_s,
-            ..
-        } = cmd.clone()
-        else {
-            unreachable!();
-        };
-        let json_len = serde_json::to_string(&Event::AutoCheckEnabled {
-            check: AutoCheck {
-                workspace_id,
-                name,
-                argv,
-                timeout_s,
-                on_interface_change: None,
-            },
-        })
-        .expect("json")
-        .len();
+        let files = s11_reads(40, last, "a");
+        let at_ms = 10 + idx as u64;
+        let json_len = s11_observed("alice", files.clone(), at_ms, generation).len();
+        let cmd = s11_observe(files);
         let should_fit = json_len <= max_json_bytes;
         assert_eq!(event_fits_page(json_len), should_fit);
 
         let events_before = event_count(&path);
         let state_before = store.state().clone();
         let exec = store
-            .execute(&req_id, &cmd, &cmd, 10 + idx as u64)
+            .execute(&req_id, &cmd, &cmd, at_ms)
             .expect("boundary execute");
         if should_fit {
             assert!(
-                matches!(exec.outcome, Outcome::AutoCheck { .. }),
+                matches!(exec.outcome, Outcome::SourceObserved { .. }),
                 "len {json_len} should commit, got {:?}",
                 exec.outcome
             );
@@ -1817,15 +1758,12 @@ fn s11_oversized_events_are_refused_and_event_pages_always_advance() {
 
 #[derive(Debug, Clone)]
 enum S11Op {
-    AutoCheck { args: usize, arg_len: usize },
     Source { count: usize, path_pad: usize },
     RecordCheck { findings: usize, sig_len: usize },
 }
 
 fn s11_op() -> impl Strategy<Value = S11Op> {
     prop_oneof![
-        (1_usize..=52, 950_usize..=1010)
-            .prop_map(|(args, arg_len)| S11Op::AutoCheck { args, arg_len }),
         (1_usize..=64, 10_usize..=460)
             .prop_map(|(count, path_pad)| S11Op::Source { count, path_pad }),
         (1_usize..=30, 10_usize..=250)
@@ -1859,15 +1797,6 @@ proptest! {
         for (step, op) in ops.iter().enumerate() {
             let req_id = format!("s11p-{step}");
             let cmd = match *op {
-                S11Op::AutoCheck { args, arg_len } => Command::AutoCheckEnable {
-                    workspace_id: "w1".into(),
-                    name: format!("c-{step}"),
-                    argv: (0..args)
-                        .map(|i| format!("{i:02}-{}", "a".repeat(arg_len.saturating_sub(3))))
-                        .collect(),
-                    timeout_s: 60,
-                    on_interface_change: None,
-                },
                 S11Op::Source { count, path_pad } => Command::ObserveSource {
                     session_id: "alice".into(),
                     files: (0..count)
@@ -1890,11 +1819,6 @@ proptest! {
                     inputs: vec![format!("{:040x}", step + 1)],
                     result: CheckResult::Passed {},
                     duration_ms: 10,
-                    report: None,
-                    tests: None,
-                    rerun: None,
-                    writes_before: None,
-                    command_id: None,
                     symbol_findings: Some(Box::new(SymbolFindings {
                         findings: (0..findings)
                             .map(|i| SymbolFinding {
@@ -1961,7 +1885,7 @@ proptest! {
 #[test]
 fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
     use langspan::git::observer::{BranchRecord, FileKind as ObsFileKind, FileVersion, Snapshot};
-    use langspan_core::{ScanCoverage, ScanSummary};
+    use langspan_core::ScanCoverage;
 
     let scratch = Scratch::new("s11-scan");
     let path = scratch.db("state.sqlite");
@@ -2050,19 +1974,16 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
     assert_eq!(receipt_count(&path, "direct-big-uncoord"), 0);
     assert_eq!(store.state(), &direct_state_before);
 
-    let read_git_snapshot = |db: &Path| -> (Snapshot, ScanSummary) {
+    let read_git_snapshot = |db: &Path| -> Snapshot {
         let conn = Connection::open(db).expect("open sqlite");
-        let (snap_json, sum_json): (String, String) = conn
+        let stored: String = conn
             .query_row(
-                "SELECT snapshot_json, summary_json FROM git_snapshots WHERE workspace_id = 'w1'",
+                "SELECT snapshot_json FROM git_snapshots WHERE workspace_id = 'w1'",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| row.get(0),
             )
             .expect("git_snapshots row");
-        (
-            serde_json::from_str(&snap_json).expect("decode snapshot"),
-            serde_json::from_str(&sum_json).expect("decode summary"),
-        )
+        serde_json::from_str(&stored).expect("decode snapshot")
     };
 
     let huge_coverage = ScanCoverage {
@@ -2096,24 +2017,8 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
         .expect("oversized scan delta must split and commit atomically");
     assert_eq!(observed, 8, "all 8 disk changes must be observed");
 
-    let (saved_snapshot, saved_summary) = read_git_snapshot(&path);
+    let saved_snapshot = read_git_snapshot(&path);
     assert_eq!(saved_snapshot.files, changed.files);
-    assert_eq!(saved_summary.observed_at_ms, 2);
-    let bounded_coverage = saved_summary
-        .coverage
-        .expect("summary retains bounded coverage");
-    assert_eq!(bounded_coverage.omitted, 2);
-    assert_eq!(bounded_coverage.too_large, 8);
-    assert_eq!(bounded_coverage.submodules, 8);
-    assert_eq!(bounded_coverage.skip_worktree, 1);
-    assert!(event_fits_page(
-        serde_json::to_string(&Event::ScanCoverageObserved {
-            workspace_id: "w1".into(),
-            coverage: Some(bounded_coverage.clone()),
-        })
-        .expect("json")
-        .len()
-    ));
 
     let mut disk_paths = BTreeSet::new();
     let mut uncoord_events = 0usize;
@@ -2194,7 +2099,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
             deliver: true,
             mid_turn: false,
             recent: false,
-            recent_window_ms: None,
             mcp: false,
             left: Vec::new(),
             changes_only: false,
@@ -2213,6 +2117,10 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
     }
     assert_eq!(delivered_paths, expected_paths);
 
+    let bounded_coverage = ScanCoverage {
+        omitted: 2,
+        ..ScanCoverage::default()
+    };
     let observe_cov = Command::ObserveScan {
         workspace_id: "w1".into(),
         failure: None,
@@ -2236,23 +2144,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
         events_before_rescan,
         "rescan must not re-emit already-recorded changes"
     );
-    let changes = Command::Changes {
-        workspace_id: "w1".into(),
-        after: 0,
-        limit: 1,
-    };
-    let rescanned = store
-        .execute("changes-after-rescan", &changes, &changes, 3)
-        .expect("changes")
-        .outcome;
-    let Outcome::Changes {
-        scan: Some(rescan_summary),
-        ..
-    } = rescanned
-    else {
-        panic!("expected Changes with a scan, got {rescanned:?}");
-    };
-    assert_eq!(rescan_summary.observed_at_ms, 3);
     let cov_rescan = store
         .execute("scan-cov-2", &observe_cov, &observe_cov, 3)
         .expect("rescan coverage");
@@ -2300,42 +2191,14 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
     let path = scratch.db("state.sqlite");
     let wall = Wall::at(START_WALL_MS);
 
-    {
+    let generation = {
         let mut store = wall.open(&path);
         setup_workspace(&mut store);
-        let reg_w2 = Command::WorkspaceRegister {
-            workspace_id: "w2".into(),
-            root: "/repo/w2".into(),
-        };
-        store
-            .execute("reg-w2", &reg_w2, &reg_w2, 0)
-            .expect("reg w2");
-    }
+        store.state().generation()
+    };
 
-    let legacy_chained_only = Event::AutoCheckEnabled {
-        check: AutoCheck {
-            workspace_id: "w2".into(),
-            name: "legacy-chained-only".into(),
-            argv: (0..26)
-                .map(|i| format!("{i:04}-{}", "c".repeat(999)))
-                .collect(),
-            timeout_s: 60,
-            on_interface_change: None,
-        },
-    };
-    let legacy_both_oversized = Event::AutoCheckEnabled {
-        check: AutoCheck {
-            workspace_id: "w1".into(),
-            name: "legacy-both-oversized".into(),
-            argv: (0..49)
-                .map(|i| format!("{i:04}-{}", "a".repeat(999)))
-                .collect(),
-            timeout_s: 60,
-            on_interface_change: None,
-        },
-    };
-    let chained_only_json = serde_json::to_string(&legacy_chained_only).expect("json");
-    let both_oversized_json = serde_json::to_string(&legacy_both_oversized).expect("json");
+    let chained_only_json = s11_observed("bob", s11_reads(41, 490, "c"), 1, generation);
+    let both_oversized_json = s11_observed("alice", s11_reads(64, 490, "\u{1}"), 1, generation);
     assert!(!event_fits_page(chained_only_json.len()));
     assert!(chained_only_json.len() + 64 <= PAGE_BUDGET_BYTES);
     assert!(!event_fits_page(both_oversized_json.len()));
@@ -2377,22 +2240,8 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
     );
 
     let mut store = wall.open(&path);
-    assert_eq!(
-        store
-            .state()
-            .auto_checks()
-            .get("w2")
-            .map(|c| c.name.as_str()),
-        Some("legacy-chained-only")
-    );
-    assert_eq!(
-        store
-            .state()
-            .auto_checks()
-            .get("w1")
-            .map(|c| c.name.as_str()),
-        Some("legacy-both-oversized")
-    );
+    assert_eq!(store.state().activity()["bob"].known.len(), 41);
+    assert_eq!(store.state().activity()["alice"].known.len(), 64);
 
     let chained_err = store
         .chained_events(chained_only_seq - 1, 1)
@@ -2495,7 +2344,6 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
         verdict_after_compact.ok,
         "verify failed after compacting legacy rows: {verdict_after_compact:?}"
     );
-    assert_eq!(verdict_after_compact.unchained, 0);
     assert_eq!(verdict_after_compact.broken_at, None);
     assert_eq!(verdict_after_compact.head, verdict_before_compact.head);
 
@@ -2509,52 +2357,8 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
     let (_, rebuilt_state) = state_at(&path, None).expect("state_at after compact");
     assert_eq!(rebuilt_state, expected_state);
     let reopened = wall.open(&path);
-    assert_eq!(
-        reopened
-            .state()
-            .auto_checks()
-            .get("w2")
-            .map(|c| c.name.as_str()),
-        Some("legacy-chained-only")
-    );
-    assert_eq!(
-        reopened
-            .state()
-            .auto_checks()
-            .get("w1")
-            .map(|c| c.name.as_str()),
-        Some("legacy-both-oversized")
-    );
-}
-
-proptest! {
-    #![proptest_config(ProptestConfig {
-        cases: 256,
-        failure_persistence: Some(Box::new(FileFailurePersistence::Direct(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/proptest-regressions/store_invariants.txt"
-        )))),
-        ..ProptestConfig::default()
-    })]
-
-    /// S12 named negotiation: naming any subset of capabilities plus unknown
-    /// names grants exactly the known named capabilities in table order.
-    #[test]
-    fn s12_named_capabilities_grant_exact_known_subset(
-        mask in any::<u128>(),
-        unknown in prop::collection::vec("unknown_[a-z]{1,8}", 0..4),
-    ) {
-        let mut asked: Vec<String> = CAPABILITIES
-            .iter()
-            .enumerate()
-            .filter(|(bit, _)| (mask >> bit) & 1 == 1)
-            .map(|(_, name)| (*name).to_owned())
-            .collect();
-        let expected = asked.clone();
-        asked.extend(unknown);
-        let granted = Capabilities::negotiate(Some(&asked));
-        prop_assert_eq!(granted.names(), expected);
-    }
+    assert_eq!(reopened.state().activity()["bob"].known.len(), 41);
+    assert_eq!(reopened.state().activity()["alice"].known.len(), 64);
 }
 
 /// Verifies S14 using the production coordinator ID helpers
@@ -3151,20 +2955,20 @@ fn s13_live_coordinator_readers_and_chained_events_write_nothing() {
         let frame = serde_json::json!({
             "version": PROTOCOL_VERSION,
             "request_id": "ro-events",
-            "capabilities": ["chained_events"],
+            "chained": true,
             "command": {"op": "events", "after": 0, "limit": 100}
         });
-        writeln!(stream, "{frame}").expect("write chained_events request");
-        let reply_bytes = read_frame(stream).expect("read chained_events reply");
+        writeln!(stream, "{frame}").expect("write chained events request");
+        let reply_bytes = read_frame(stream).expect("read chained events reply");
         let reply: serde_json::Value =
-            serde_json::from_slice(&reply_bytes).expect("parse chained_events reply");
+            serde_json::from_slice(&reply_bytes).expect("parse chained events reply");
         let events = reply["outcome"]["events"].as_array().expect("events array");
         assert!(!events.is_empty());
         assert!(
             events
                 .iter()
                 .all(|e| e["digest"].as_str().is_some_and(|d| d.len() == 64)),
-            "chained_events must attach 64-hex digest links from EventReader: {reply}"
+            "`chained` must attach 64-hex digest links from EventReader: {reply}"
         );
     }
     assert_eq!(

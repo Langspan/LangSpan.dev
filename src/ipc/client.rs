@@ -79,7 +79,7 @@ pub(crate) static START: std::sync::OnceLock<fn(&Path, std::time::Instant) -> bo
 /// Calls to the coordinator's Unix socket.
 mod ipc {
     use super::{ClientError, corrupt};
-    use crate::protocol::{PROTOCOL_VERSION, Request, Response, encode, read_frame};
+    use crate::protocol::{Request, Response, encode, read_frame};
     use langspan_core::{ErrorCode, Outcome};
     use rustix::{
         event::{PollFd, PollFlags, Timespec, poll},
@@ -125,7 +125,7 @@ mod ipc {
         let mut request = request.clone();
         crate::text::redact::redact_command(&mut request.command);
         let mut starts = 0;
-        let (response, fewer) = loop {
+        let response = loop {
             match exchange(state_dir, &request, deadline) {
                 Err(ClientError::Unavailable(_))
                     if starts < MOST_STARTS
@@ -139,14 +139,13 @@ mod ipc {
                 answer => break answer?,
             }
         };
-        // A daemon that refuses the request, and names an earlier version or
-        // the capabilities it knows of those asked for (ADR 0037), is of an
-        // earlier build: nothing took effect, and a restart is the way on.
-        let refused = matches!(&response.outcome, Outcome::Error { code, message }
+        // This build's daemon reads every request this build sends. One that
+        // does not, or that speaks another version, is of another build:
+        // nothing took effect, and a restart is the way on.
+        let refused = matches!(&response.outcome, Outcome::Error { code, .. }
             if code == ErrorCode::UnsupportedVersion.as_str()
-                || code == ErrorCode::InvalidRequest.as_str()
-                || message.starts_with("The sender source is "));
-        if refused && (fewer || response.version < PROTOCOL_VERSION) {
+                || code == ErrorCode::InvalidRequest.as_str() && response.request_id.is_empty());
+        if refused {
             let why = crate::protocol::unread_by_another_version(&request.command);
             return Err(ClientError::Refused(why));
         }
@@ -158,22 +157,15 @@ mod ipc {
         Ok(response)
     }
 
-    /// One request and its answer, and whether the daemon granted fewer
-    /// capabilities than the request named.
+    /// One request and its answer.
     fn exchange(
         state_dir: &Path,
         request: &Request,
         deadline: Instant,
-    ) -> Result<(Response, bool), ClientError> {
+    ) -> Result<Response, ClientError> {
         let bytes = encode(request).map_err(|e| ClientError::Refused(e.to_string()))?;
         let frame = exchange_frame(state_dir, &bytes, deadline)?;
-        let mut value: serde_json::Value = serde_json::from_slice(&frame).map_err(corrupt)?;
-        // A response's fields this build does not know are ignored as it is
-        // read (`tolerant_responses`).
-        let fewer = value
-            .as_object_mut()
-            .is_some_and(|fields| fields.shift_remove("capabilities").is_some());
-        let response: Response = serde_json::from_value(value).map_err(corrupt)?;
+        let response: Response = serde_json::from_slice(&frame).map_err(corrupt)?;
         // A daemon answers a request it could not read (or a frame it did
         // not take) without the request ID, as an error: it never reached
         // the command, so nothing took effect and the error is the answer.
@@ -185,7 +177,7 @@ mod ipc {
             ));
         }
         remaining(deadline).map_err(|e| lost(&e, e.to_string()))?;
-        Ok((response, fewer))
+        Ok(response)
     }
 
     pub(crate) fn exchange_frame(
@@ -375,6 +367,7 @@ mod ipc {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::protocol::PROTOCOL_VERSION;
 
         #[test]
         fn a_call_waits_five_seconds_for_the_coordinator() {
@@ -439,7 +432,7 @@ mod ipc {
             )
             .unwrap();
             let peer = std::thread::spawn(move || drop(listener.accept().unwrap()));
-            let request = crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
+            let request = crate::protocol::Request::new("read", langspan_core::Command::Version);
             let error = call(&dir, &request).unwrap_err();
             peer.join().unwrap();
             std::fs::remove_dir_all(&dir).unwrap();
@@ -451,7 +444,7 @@ mod ipc {
 
         #[test]
         fn a_past_deadline_is_timed_out_before_anything_is_sent() {
-            let request = crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
+            let request = crate::protocol::Request::new("read", langspan_core::Command::Version);
             let error =
                 call_until(Path::new("/nonexistent"), &request, Instant::now()).unwrap_err();
             assert!(matches!(error, ClientError::TimedOut(_)), "{error:?}");
@@ -540,7 +533,7 @@ mod ipc {
 
         #[test]
         fn a_state_directory_without_a_daemon_is_unavailable() {
-            let request = crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
+            let request = crate::protocol::Request::new("read", langspan_core::Command::Version);
             let error = call(Path::new("/nonexistent/langspan-state"), &request).unwrap_err();
             assert!(matches!(error, ClientError::Unavailable(_)), "{error:?}");
             assert!(
@@ -573,7 +566,7 @@ mod ipc {
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 listener.accept().is_ok()
             });
-            let request = Request::new("read", langspan_core::Command::Dashboard);
+            let request = Request::new("read", langspan_core::Command::Version);
             let result = call(&dir, &request).map_err(|error| error.to_string());
             let asked_again = peer.join().unwrap();
             std::fs::remove_dir_all(&dir).unwrap();
@@ -629,33 +622,28 @@ mod ipc {
             }
         }
 
-        /// A daemon that speaks an earlier version, or lacks a capability
-        /// this build names, and cannot read the request: the client says to
-        /// restart it and does not ask again.
+        /// A daemon that speaks another version, or cannot read the request:
+        /// the client says to restart it and does not ask again.
         #[test]
         fn a_daemon_of_an_earlier_build_is_told_to_restart_not_asked_again() {
-            let fewer = Some(["swarms"]);
-            for (name, version, code, capabilities) in [
-                ("earlier", PROTOCOL_VERSION - 1, "unsupported_version", None),
-                ("fewer", PROTOCOL_VERSION, "invalid_request", fewer),
-                ("owner", PROTOCOL_VERSION, "invalid_message", fewer),
+            for (name, version, code) in [
+                ("earlier", PROTOCOL_VERSION - 1, "unsupported_version"),
+                ("unread", PROTOCOL_VERSION, "invalid_request"),
             ] {
-                let mut reply = serde_json::json!({"version": version, "request_id": "",
+                let reply = serde_json::json!({"version": version, "request_id": "",
                     "replayed": false, "generation": 0, "lease_valid": null,
-                    "outcome": {"type": "error", "code": code, "message": "The sender source is given"}});
-                if let Some(names) = capabilities {
-                    reply["capabilities"] = serde_json::json!(names);
-                }
+                    "outcome": {"type": "error", "code": code, "message": "not read"}});
                 let (result, asked_again) = answer_once(name, reply);
                 assert!(!asked_again, "{name} asked again");
                 let error = result.unwrap_err();
                 for part in [
-                    "cannot read the request \"dashboard\"",
+                    "cannot read the request \"version\"",
                     concat!(
                         "version ",
                         env!("CARGO_PKG_VERSION"),
                         ", are different versions"
                     ),
+                    "If this session started before LangSpan was updated, restart the session",
                     "restart the daemon",
                 ] {
                     assert!(error.contains(part), "{name}: {error}");

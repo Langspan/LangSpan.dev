@@ -6,9 +6,6 @@ const USAGE: &str = "\
 Usage:
   release-smoke packaged --binary FILE [--source DIR] [--report FILE] [--keep]
   release-smoke packaged --release-dir DIR [--npm-tarball FILE] [--source DIR] [--report FILE] [--keep]
-  release-smoke upgrade --binary FILE [--fixture DIR] [--report FILE] [--keep]
-  release-smoke upgrade --binary FILE --from-npm-latest [--npm-registry URL] [--report FILE] [--keep]
-  release-smoke golden --binary RELEASED --out DIR
 
 packaged installs the candidate the way the npm package does, into a fresh HOME
 with a scrubbed environment, and runs --version, the coordinator, doctor, a
@@ -20,13 +17,6 @@ builds them. --source is the LangSpan checkout that holds packaging/npm
 step: suite, step, pass|fail|skip, milliseconds, detail. --keep keeps the
 scratch directory, which a failed run always keeps.
 
-upgrade restores a golden store an earlier release wrote (default:
-fixtures/golden-0.70.0) and runs events verify, replay, the coordinator, doctor
-and replay on it with the candidate. --from-npm-latest instead installs
-langspan@latest from npm, records state with it and runs the candidate on that;
-without the registry it reports skip and exits 0.
-
-golden records a store with a released binary and writes it as a fixture.
 ";
 
 struct Flags {
@@ -116,6 +106,10 @@ fn packaged(args: &[String]) -> Result<ExitCode, String> {
     emit("packaged", outcome, flags.one("--report")?)
 }
 
+fn absolute(path: &str) -> Result<PathBuf, String> {
+    std::path::absolute(path).map_err(|error| format!("resolve {path}: {error}"))
+}
+
 fn emit(
     command: &str,
     outcome: release_smoke::packaged::Outcome,
@@ -138,58 +132,10 @@ fn emit(
     }
 }
 
-fn absolute(path: &str) -> Result<PathBuf, String> {
-    std::path::absolute(path).map_err(|error| format!("resolve {path}: {error}"))
-}
-
-fn golden(args: &[String]) -> Result<ExitCode, String> {
-    let flags = Flags::parse(args, &[], &["--binary", "--out"])?;
-    let binary = flags
-        .one("--binary")?
-        .ok_or("golden needs --binary RELEASED")?;
-    let out = flags.one("--out")?.ok_or("golden needs --out DIR")?;
-    let outcome = release_smoke::upgrade::golden(&absolute(binary)?, &absolute(out)?);
-    emit("golden", outcome, None)
-}
-
-fn upgrade(args: &[String]) -> Result<ExitCode, String> {
-    use release_smoke::upgrade::{self, Options};
-    let flags = Flags::parse(
-        args,
-        &["--keep", "--from-npm-latest"],
-        &["--binary", "--fixture", "--report", "--npm-registry"],
-    )?;
-    if flags.one("--npm-registry")?.is_some() && !flags.has("--from-npm-latest") {
-        return Err("--npm-registry applies only with --from-npm-latest".into());
-    }
-    let options = Options {
-        npm_registry: flags.one("--npm-registry")?.map(str::to_owned),
-        candidate: absolute(
-            flags
-                .one("--binary")?
-                .ok_or("upgrade needs --binary CANDIDATE")?,
-        )?,
-        fixture: match flags.one("--fixture")? {
-            Some(dir) => absolute(dir)?,
-            None => upgrade::default_fixture(),
-        },
-        from_npm_latest: flags.has("--from-npm-latest"),
-        keep: flags.has("--keep"),
-    };
-    let outcome = if options.from_npm_latest {
-        upgrade::run_from_npm_latest(&options)
-    } else {
-        upgrade::run(&options)
-    };
-    emit("upgrade", outcome, flags.one("--report")?)
-}
-
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("packaged") => packaged(&args[1..]),
-        Some("golden") => golden(&args[1..]),
-        Some("upgrade") => upgrade(&args[1..]),
         Some("--help" | "-h") => {
             print!("{USAGE}");
             Ok(ExitCode::SUCCESS)

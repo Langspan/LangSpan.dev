@@ -43,9 +43,8 @@ env:
   # and macos-tests); the checks Linux and macOS pass only when the build and
   # every shard passed (scripts/ci-shard-results.sh).
   FAST_LANE: &fast-lane ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land/')) }}
-  # tests/awareness/auto_checks.rs runs real cargo, go and pytest checks. Without a
-  # runner a test skips locally and says so; here it fails instead, so a
-  # green run means they ran (the steps below install Go and pytest).
+  # Without `script` tests/coordinator/owner_grants.rs skips a test locally and
+  # says so; here it fails instead, so a green run means it ran.
   LANGSPAN_REQUIRE_TOOLS: "1"
   # cargo-nextest (.config/nextest.toml) writes
   # target/nextest/<profile>/junit.xml. No retry on a pull request, so a
@@ -243,21 +242,6 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
-      # A changed test file runs its whole program, and some tests in it run a
-      # real go or pytest (LANGSPAN_REQUIRE_TOOLS).
-      - name: Install Go for the changed tests
-        if: steps.changes.outputs.changed_binaries != ''
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.24"
-          cache: false
-      - name: Install pytest for the changed tests
-        if: steps.changes.outputs.changed_binaries != ''
-        run: |
-          python3 -m venv "$RUNNER_TEMP/pytest"
-          "$RUNNER_TEMP/pytest/bin/python3" -m pip install --disable-pip-version-check pytest==8.4.2
-          echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
       - name: Check formatting, dependencies, lint and real integration tests
         if: steps.changes.outputs.code == 'true'
         env:
@@ -466,7 +450,7 @@ jobs:
           cargo fmt --manifest-path tools/gate-checks/Cargo.toml --all -- --check
           cargo clippy --manifest-path tools/gate-checks/Cargo.toml --all-targets --locked -- -D warnings
           cargo nextest run --manifest-path tools/gate-checks/Cargo.toml --locked
-      # tools/release-smoke, the packaged and upgrade checks release.yml
+      # tools/release-smoke, the packaged checks release.yml
       # runs on each release, is a workspace of its own too. Its fast tests
       # run here; release-smoke below runs its end-to-end tests.
       - name: Check tools/release-smoke
@@ -477,6 +461,13 @@ jobs:
           cargo fmt --manifest-path tools/release-smoke/Cargo.toml --all -- --check
           cargo clippy --manifest-path tools/release-smoke/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path tools/release-smoke/Cargo.toml --locked
+      # The nightly fuzz run alone builds these targets; a removed parser shows
+      # here, before the night.
+      - name: Check that the fuzz targets compile
+        if: steps.changes.outputs.code == 'true'
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/fuzz
+        run: cargo check --manifest-path fuzz/Cargo.toml --locked
   # The full lane's tests, in shards of the archive the build job made:
   # nextest's slice:K/N gives each test to exactly one shard. Each shard runs
   # on its own standard runner, under the foreign home, with retries and
@@ -498,8 +489,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      # The tests run real cargo and rustfmt (tests/awareness/auto_checks.rs,
-      # tests/hosts/shell_concurrent_edits.rs), and nextest runs through cargo.
+      # The tests run real cargo and rustfmt
+      # (tests/hosts/shell_concurrent_edits.rs), and nextest runs through cargo.
       - name: Install the toolchain from rust-toolchain.toml
         run: |
           rustup --version
@@ -530,22 +521,6 @@ jobs:
         run: |
           chmod 0755 "$RUNNER_TEMP/cargo-nextest"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      # Go and pytest for the tests in tests/awareness/auto_checks.rs that run a
-      # real `go test` and pytest; LANGSPAN_REQUIRE_TOOLS fails them without
-      # these. pytest goes into a
-      # virtual environment whose python3 comes first on PATH.
-      - name: Install Go for the real go test check
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.24"
-          cache: false
-      - name: Install pytest for the real pytest check
-        run: |
-          python3 -m venv "$RUNNER_TEMP/pytest"
-          "$RUNNER_TEMP/pytest/bin/python3" -m pip install --disable-pip-version-check pytest==8.4.2
-          echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
-          go version
       - name: Run this shard of the tests
         env:
           LANGSPAN_CHECK_LANE: shard
@@ -778,18 +753,6 @@ jobs:
         run: |
           chmod 0755 "$RUNNER_TEMP/cargo-nextest"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Install Go for the real go test check
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.24"
-          cache: false
-      - name: Install pytest for the real pytest check
-        run: |
-          python3 -m venv "$RUNNER_TEMP/pytest"
-          "$RUNNER_TEMP/pytest/bin/python3" -m pip install --disable-pip-version-check pytest==8.4.2
-          echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
-          go version
       - name: Run this shard of the tests
         env:
           LANGSPAN_CHECK_LANE: shard
@@ -850,8 +813,8 @@ jobs:
         run: bash scripts/ci-shard-results.sh "$RUNNER_TEMP/junit"
   # tools/release-smoke's end-to-end tests (`--ignored`) against a release
   # build of langspan, on Linux and macOS: an intact package installs and
-  # runs, a broken one fails where it should, the golden store upgrades and
-  # the time limits fail what is slower. A release build takes minutes, so they run on
+  # runs, a broken one fails where it should and the time limits fail
+  # what is slower. A release build takes minutes, so they run on
   # main, nightly and on a manual run; release.yml runs the same commands on
   # every release before it publishes. Not a required check, and
   # nightly-report does not wait for it: a failure shows in the run, and

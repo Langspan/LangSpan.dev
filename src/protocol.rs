@@ -1,4 +1,4 @@
-//! Version 10 of the local IPC contract, with named capabilities (ADR 0037).
+//! Version 10 of the local IPC contract, one shape for every client (ADR 0037).
 //! One bounded JSON line per connection.
 
 use serde::Serialize;
@@ -7,11 +7,9 @@ use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read};
 
 mod subscribe;
-pub(crate) use subscribe::{
-    Frame, ResyncReason, SUBSCRIPTIONS, SubscribeCommand, SubscribeRequest,
-};
+pub(crate) use subscribe::{Frame, ResyncReason, SubscribeCommand, SubscribeRequest};
 
-pub use langspan_core::{CAPABILITIES, Capabilities, PROTOCOL_VERSION, Request, Response};
+pub use langspan_core::{PROTOCOL_VERSION, Request, Response};
 
 /// `tags` of a note, with the tag that makes it a tripwire (roadmap B12)
 /// when asked. The coordinator reads the tag by name.
@@ -23,40 +21,28 @@ pub fn with_tripwire(tags: &[String], tripwire: bool) -> Vec<String> {
     tags
 }
 
-/// An event's place in the log's chain, for a client granted
-/// `chained_events` (ADR 0043, "The audit log"): `digest` is
+/// An event's place in the log's chain, for a request with
+/// `chained` (ADR 0043, "The audit log"): `digest` is
 /// `store::chain::link` of `prev_digest` and `stored`, the row's JSON exactly
-/// as hashed. Both digests are `None` while the row waits to be chained;
-/// `stored` is `None` for an event shown redacted, whose stored JSON is not
+/// as hashed. `stored` is `None` for an event shown redacted, whose stored JSON is not
 /// sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Link {
-    pub(crate) digest: Option<String>,
-    pub(crate) prev_digest: Option<String>,
+    pub(crate) digest: String,
+    pub(crate) prev_digest: String,
     pub(crate) stored: Option<String>,
 }
 
 /// `response` as one frame, with each event of a page given its `links`
-/// entry. When the client named a capability this build does not know, the
-/// frame also carries `capabilities`, the names granted.
+/// entry.
 pub(crate) fn encode_answer(
-    named: Option<&[String]>,
     response: &Response,
     links: &BTreeMap<u64, Link>,
 ) -> Result<Vec<u8>, crate::Error> {
-    let unknown = named.is_some_and(|named| {
-        named
-            .iter()
-            .any(|name| !CAPABILITIES.contains(&name.as_str()))
-    });
-    if !unknown && links.is_empty() {
+    if links.is_empty() {
         return encode(response);
     }
     let mut value = serde_json::to_value(response)?;
-    if unknown && let Value::Object(fields) = &mut value {
-        let granted = Capabilities::negotiate(named).names();
-        fields.insert("capabilities".into(), granted.into());
-    }
     with_links(&mut value, links);
     encode(&value)
 }
@@ -78,9 +64,9 @@ fn with_links(value: &mut Value, links: &BTreeMap<u64, Link>) {
             continue;
         };
         for (key, field) in [
-            ("digest", &link.digest),
-            ("prev_digest", &link.prev_digest),
-            ("stored", &link.stored),
+            ("digest", Some(&link.digest)),
+            ("prev_digest", Some(&link.prev_digest)),
+            ("stored", link.stored.as_ref()),
         ] {
             if let Some(text) = field {
                 fields.insert(key.into(), text.clone().into());
@@ -94,7 +80,7 @@ pub fn unread_by_another_version(command: &langspan_core::Command) -> String {
     let command = serde_json::to_value(command).unwrap_or_default();
     let op = command.get("op").unwrap_or(&Value::Null);
     format!(
-        "the running daemon cannot read the request {op}: it and this program, version {}, are different versions of LangSpan; restart the daemon, then this program",
+        "the running daemon cannot read the request {op}: it and this program, version {}, are different versions of LangSpan. If this session started before LangSpan was updated, restart the session; otherwise restart the daemon",
         env!("CARGO_PKG_VERSION")
     )
 }
@@ -123,10 +109,6 @@ pub fn read_frame(reader: impl Read) -> io::Result<Vec<u8>> {
 }
 
 #[cfg(test)]
-#[path = "../tests/properties/answers.rs"]
-mod properties;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use langspan_core::Command;
@@ -144,37 +126,7 @@ mod tests {
                 "version": PROTOCOL_VERSION,
                 "request_id": "r-1",
                 "command": serde_json::to_value(Command::Status).unwrap(),
-                "capabilities": Capabilities::OWN.names(),
             })
         );
-        let omitted: Vec<String> = Capabilities::ALL
-            .names()
-            .into_iter()
-            .filter(|name| !Capabilities::OWN.has(name))
-            .collect();
-        assert_eq!(omitted, ["chained_events"]);
-    }
-
-    /// ADR 0037: a client that names a capability this build does not know
-    /// is told those granted; any other gets the plain answer, whole,
-    /// whatever it named.
-    #[test]
-    fn an_answer_names_what_was_granted_only_when_that_is_fewer() {
-        let request: Request =
-            serde_json::from_slice(include_bytes!("../fixtures/capabilities/request.json"))
-                .unwrap();
-        let named = request.capabilities.as_deref();
-        assert_eq!(Capabilities::negotiate(named), Capabilities::ALL);
-        let answer = include_bytes!("../fixtures/capabilities/answer.json");
-        let mut value: serde_json::Value = serde_json::from_slice(answer).unwrap();
-        value.as_object_mut().unwrap().shift_remove("capabilities");
-        let response: Response = serde_json::from_value(value).unwrap();
-        let sent =
-            |named: Option<&[String]>| encode_answer(named, &response, &BTreeMap::new()).unwrap();
-        assert_eq!(sent(named), answer);
-        let whole = encode(&response).unwrap();
-        assert_eq!(sent(Some(&Capabilities::ALL.names())), whole);
-        assert_eq!(sent(Some(&[])), whole);
-        assert_eq!(sent(None), whole);
     }
 }

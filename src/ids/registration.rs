@@ -5,8 +5,7 @@
 /// A `workspace move` and a `workspace remove` each end the lifetime, even
 /// when the ID comes back to the same root (switched back, or registered
 /// again). What a daemon worker learned during one lifetime (a scan, an
-/// index pass, an automatic check) carries it, and the state owner records
-/// it only while the workspace still has it.
+/// index pass) carries it, and the state owner records it only while the workspace still has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Registration {
     pub workspace_id: String,

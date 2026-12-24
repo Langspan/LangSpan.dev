@@ -214,11 +214,7 @@ fn setup_writes_where_grok_looks_and_ignores_a_grok_home_it_cannot_use() {
                 .output()
                 .unwrap();
             let found = String::from_utf8(doctor.stdout).unwrap();
-            let there = format!(
-                "ok grok: LangSpan's hooks are in {}",
-                grok_home.join("hooks/langspan.json").display()
-            );
-            assert!(found.contains(&there), "{found}");
+            assert!(!found.contains("grok: "), "{found}");
         }
         if value == "absolute-file" {
             assert_eq!(fs::read(grok_home).unwrap(), b"keep");
@@ -434,31 +430,11 @@ fn grok_import_on_warns_without_adding_a_doctor_failure() {
     fs::write(h.home.join(".claude.json"), "{}").unwrap();
     let (_daemon, _repo) = h.start();
     let install = h.cli(&["install", "--apply"]);
-    let doctor = h.cli(&["doctor"]);
-    for text in [&install, &doctor] {
-        assert!(has_snippet(text), "{text}");
-        assert!(
-            text.contains(h.home.join(CONFIG).to_str().unwrap()),
-            "{text}"
-        );
-        assert!(text.contains(".claude/settings.json"), "{text}");
-    }
+    assert!(has_snippet(&install), "{install}");
+    let config = h.home.join(CONFIG);
+    assert!(install.contains(config.to_str().unwrap()), "{install}");
+    assert!(install.contains(".claude/settings.json"), "{install}");
     assert!(install.to_lowercase().contains("warn"), "{install}");
-    assert!(
-        doctor
-            .lines()
-            .any(|line| line.contains("warn") && line.contains("grok:")),
-        "{doctor}"
-    );
-    assert!(!doctor.contains("FIX grok:"), "{doctor}");
-    fs::write(h.home.join(CONFIG), SNIPPET).unwrap();
-    let import_off = h.cli(&["doctor"]);
-    assert_eq!(
-        import_off.lines().last(),
-        Some("Nothing needs attention."),
-        "{import_off}"
-    );
-    fs::remove_file(h.home.join(CONFIG)).unwrap();
     assert!(
         h.cli_command(&["doctor"])
             .output()
@@ -469,7 +445,7 @@ fn grok_import_on_warns_without_adding_a_doctor_failure() {
 }
 
 #[test]
-fn import_off_uses_the_explicit_home_config_and_doctor_reports_it() {
+fn import_off_uses_the_explicit_home_config() {
     let h = Home::with_grok();
     for config in [
         SNIPPET,
@@ -486,11 +462,6 @@ fn import_off_uses_the_explicit_home_config_and_doctor_reports_it() {
                 line.contains("warn") && line.contains("grok")
             }),
             "{install}"
-        );
-        let doctor = h.cli(&["doctor"]);
-        assert!(
-            doctor.contains("ok grok: Claude Code hook import is off"),
-            "{doctor}"
         );
     }
 }
@@ -511,13 +482,7 @@ fn doctor_reports_missing_and_installed_native_hooks_only_when_grok_exists() {
     );
     h.cli(&["install", "--apply"]);
     let after = h.cli(&["doctor"]);
-    assert!(
-        after.contains(&format!(
-            "ok grok: LangSpan's hooks are in {}",
-            path.display()
-        )),
-        "{after}"
-    );
+    assert!(!after.contains("grok:"), "{after}");
 }
 
 fn prompt_count(events: &[RecordedEvent], attributed: &str) -> usize {
@@ -580,10 +545,9 @@ fn exported_grok_hook_event_warns_in_doctor() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(
         text.lines()
-            .any(|line| line.contains("warn") && line.contains("GROK_HOOK_EVENT")),
+            .any(|line| line.starts_with("FIX GROK_HOOK_EVENT is set")),
         "{text}"
     );
-    assert_eq!(text.lines().last(), plain.lines().last());
 }
 
 #[test]

@@ -4,10 +4,10 @@
 use std::collections::BTreeSet;
 
 use crate::{
-    BRIEF_HORIZON_MS, BranchObservation, COVERAGE_PATHS, CheckoutChange, CheckoutRun, CoreError,
-    DiskObservation, FileState, LeaseStatus, MAX_CHECKOUT_COMMAND_BYTES, MAX_INTENT_SUMMARY_BYTES,
-    MAX_PROMPT_TARGETS, MIN_PRESENCE_WINDOW_MS, PRESENCE_PATHS, PresenceKind, PresenceSetting,
-    ScanCoverage, Session, SessionLiveness, State, ToolIdentity, Workspace, validate_oid,
+    BranchObservation, COVERAGE_PATHS, CheckoutChange, CheckoutRun, CoreError, DiskObservation,
+    FileState, LeaseStatus, MAX_CHECKOUT_COMMAND_BYTES, MAX_INTENT_SUMMARY_BYTES,
+    MAX_PROMPT_TARGETS, ScanCoverage, Session, SessionLiveness, State, ToolIdentity, Workspace,
+    validate_oid,
 };
 
 pub fn validate_request_id(id: &str) -> Result<(), CoreError> {
@@ -185,34 +185,6 @@ pub(crate) fn prompt_target_paths(paths: &[String]) -> Result<Vec<String>, CoreE
         &format!("A prompt names at most {MAX_PROMPT_TARGETS} target paths"),
     )?;
     Ok(paths)
-}
-
-/// Presence paths, sorted and without repeats: 1 to `PRESENCE_PATHS`
-/// normalized relative paths, for a search or a shell command.
-pub(crate) fn presence_paths(
-    kind: PresenceKind,
-    paths: &[String],
-) -> Result<Vec<String>, CoreError> {
-    ensure(
-        kind != PresenceKind::Read,
-        "invalid_presence",
-        "A read is recorded as an observed source version, not as presence",
-    )?;
-    let paths = normalized_paths(paths)?;
-    ensure(
-        paths.len() <= PRESENCE_PATHS,
-        "too_many_paths",
-        &format!("A presence record names at most {PRESENCE_PATHS} paths"),
-    )?;
-    Ok(paths)
-}
-
-pub(crate) fn validate_presence_setting(setting: &PresenceSetting) -> Result<(), CoreError> {
-    ensure(
-        (MIN_PRESENCE_WINDOW_MS..=BRIEF_HORIZON_MS).contains(&setting.window_ms),
-        "invalid_limit",
-        "A presence window is between 1 and 30 minutes",
-    )
 }
 
 pub(crate) fn normalized_related_ids(ids: &[String]) -> Result<Vec<String>, CoreError> {
@@ -663,5 +635,20 @@ pub(crate) fn error(code: &str, message: &str) -> CoreError {
     CoreError {
         code: code.into(),
         message: message.into(),
+    }
+}
+
+impl crate::AttemptResult {
+    /// Sorted, deduplicated valid conflict paths, capped at `MAX_CONFLICT_PATHS`.
+    pub fn not_combinable(paths: &[String]) -> Self {
+        let mut paths: Vec<String> = paths
+            .iter()
+            .filter(|p| validate_relative_path(p).is_ok())
+            .cloned()
+            .collect();
+        paths.sort();
+        paths.dedup();
+        paths.truncate(MAX_CONFLICT_PATHS);
+        Self::NotCombinable { paths }
     }
 }

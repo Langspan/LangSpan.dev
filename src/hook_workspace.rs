@@ -163,8 +163,6 @@ pub(crate) fn resolve_event_workspace(
             resolved.workspace_id = registration.workspace_id;
             resolved.share_prompt &= registration.share_prompt;
             resolved.code_briefing &= registration.code_briefing;
-            resolved.presence &= registration.presence.shown;
-            resolved.presence_window_ms = registration.presence.window_ms();
         }
         _ => {
             resolved.workspace_id = wire_id(
