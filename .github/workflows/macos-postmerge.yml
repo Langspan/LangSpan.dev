@@ -189,7 +189,7 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
-      - name: Check formatting, dependencies, lint, real integration tests and the demonstration
+      - name: Check formatting, dependencies, lint and real integration tests
         env:
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_CHECK_LINT: "false"
