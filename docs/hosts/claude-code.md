@@ -5,8 +5,7 @@ other agents in the same repository.
 **Covers:** installing LangSpan for Claude Code, what a Claude Code session
 gets, how to check it, how to remove it, and its limits.
 **Before you start:** install the `langspan` binary
-([install guide](../install.md)) and start Claude Code once, so that
-`~/.claude.json` exists.
+([install guide](../install.md)).
 
 Status: verified on a real host
 ([evidence](../evidence/m2-claude-code/README.md)).
@@ -101,7 +100,7 @@ langspan uninstall --hosts claude-code
 langspan uninstall --hosts claude-code --apply
 ```
 
-Your own settings stay byte for byte, and `~/.claude.json` is never removed.
+Your own settings stay, and `~/.claude.json` goes only when nothing else was in it.
 To remove LangSpan entirely, see [the quickstart](../quickstart.md#remove-langspan).
 
 ## Limits
@@ -110,8 +109,6 @@ To remove LangSpan entirely, see [the quickstart](../quickstart.md#remove-langsp
   program, or a shell write the parser can't name, can bypass it.
 - Claude Code reads its hooks when a session starts. Start a new session
   after you install or upgrade.
-- If `~/.claude.json` is missing, install writes the hooks but not the MCP
-  server. Start Claude Code once, close it, and run setup again.
 
 ## Next
 

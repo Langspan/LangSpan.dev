@@ -66,7 +66,7 @@ to check the connection. [Codex permissions](https://learn.chatgpt.com/docs/perm
 | Other settings | Other settings and hooks are preserved. |
 | Unknown MCP entry | An existing `langspan` MCP entry the installer does not recognize stops installation before any file is written. |
 | Codex trust | Codex runs new or changed hooks only after you approve them: `langspan setup` shows them and asks, or review them in Codex with `/hooks`. |
-| Missing `~/.claude.json` | LangSpan does not create it. Installation writes the Claude hooks but skips MCP registration; start Claude Code once, close it, then preview and apply the install again. |
+| Missing `~/.claude.json` | LangSpan creates it with only its own entry; Claude Code adds its own settings when you first start it. |
 
 User-level hooks find the Git repository from the agent's working directory and
 do nothing outside a repository. An existing LangSpan project install takes
@@ -92,7 +92,7 @@ coordinator, and only a genuinely different directory is reported.
 | `--purge` | Removes the state directory as well, and the program when it is the install script's `~/.local/bin/langspan`; it refuses a directory that holds no `daemon.lock` and isn't empty, and it isn't valid with `--hosts`, since the other hosts' hooks still use that directory. |
 | Emptied files | A hooks or MCP file left holding nothing else (`{}`, or empty text) is removed rather than left behind. Running it again after an upgrade also removes such a file an earlier version left behind. |
 | Your settings | A file with any of your own settings in it keeps them byte for byte. |
-| `~/.claude.json` | Never removed. |
+| `~/.claude.json` | Removed only when nothing but LangSpan's entry was in it. |
 
 ### An agent tool installed later
 

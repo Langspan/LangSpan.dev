@@ -680,50 +680,15 @@ pub fn user_install(
         }
         let original = crate::fs::settings_file::read_bytes(&files.mcp)?;
         match vendor {
-            Vendor::ClaudeCode => match hooks::parse_json(&files.mcp, original.as_deref())? {
-                // Claude Code creates this file itself and keeps its account
-                // and project state in it; LangSpan never creates it.
-                None if install => notes.push(format!(
-                    "{} does not exist yet, so the MCP server was not registered. Start Claude Code once, then run this again.",
-                    files.mcp.display()
-                )),
-                None => {}
-                Some(existing) => {
-                    let planned = user_install::plan_claude(existing.clone(), server)
-                        .map_err(|e| format!("{}: {e}", files.mcp.display()))?;
-                    let shown = match planned
-                        .get("mcpServers")
-                        .and_then(|servers| servers.get(user_install::SERVER_NAME))
-                    {
-                        Some(entry) => format!(
-                            "  \"mcpServers\": {{ \"{}\": {} }}\n(only this entry changes; the rest of the file is kept as it is and not shown)",
-                            user_install::SERVER_NAME,
-                            serde_json::to_string(entry)?
-                        ),
-                        None => format!(
-                            "  without \"mcpServers\".\"{}\"\n(only this entry changes; the rest of the file is kept as it is and not shown)",
-                            user_install::SERVER_NAME
-                        ),
-                    };
-                    let path = files.mcp.clone();
-                    let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
-                        let existing = hooks::parse_json(&path, now)?.ok_or_else(|| {
-                            format!("{} was removed while LangSpan was writing it; nothing was written", path.display())
-                        })?;
-                        let planned = user_install::plan_claude(existing, server)
-                            .map_err(|e| format!("{}: {e}", path.display()))?;
-                        hooks::json_bytes(&planned)
-                    };
-                    plans.push(FilePlan {
-                        path: files.mcp.clone(),
-                    holds: TOOLS,
-                        planned: Planned::Json(Some(existing), planned, Some(shown)),
-                        original,
-                        replan: Box::new(replan),
-                        remove: RemovePolicy::Never,
-                    });
-                }
-            },
+            Vendor::ClaudeCode if install || original.is_some() => {
+                plans.push(claude_tools(
+                    files.mcp.clone(),
+                    original,
+                    server,
+                    hooks_remove,
+                )?);
+            }
+            Vendor::ClaudeCode => {}
             Vendor::Antigravity => {
                 let plan_mcp = move |existing: Option<serde_json::Value>| {
                     user_install::plan_antigravity(existing, server)
@@ -794,7 +759,11 @@ pub fn user_install(
                 if install && matches!(mode, Mode::DryRun | Mode::Apply) {
                     notes.push("Codex runs a new or changed hook only after you review and trust it with /hooks.".into());
                 } else if let Some(settings) = hooks::read(&files.hooks)?.filter(|_| !install) {
-                    notes.extend(crate::swarm::requirements::codex::kept_approval(&files.hooks, &files.mcp, &settings));
+                    notes.extend(crate::swarm::requirements::codex::kept_approval(
+                        &files.hooks,
+                        &files.mcp,
+                        &settings,
+                    ));
                 }
             }
         }
@@ -855,6 +824,49 @@ pub fn user_install(
     }
     let codex_hooks = changed_json(plans, &host_files, &home.files(Vendor::Codex).hooks);
     Ok((changed, codex_hooks, output.lines.into_inner()))
+}
+
+fn claude_tools<'a>(
+    path: PathBuf,
+    original: Option<Vec<u8>>,
+    server: Option<&'a crate::install::user_install::McpServer>,
+    remove: RemovePolicy,
+) -> Result<FilePlan<'a>, crate::Error> {
+    use crate::install::{self as hooks, user_install};
+    let existing = hooks::parse_json(&path, original.as_deref())?;
+    let fresh = existing.is_none().then(|| serde_json::json!({}));
+    let target = path.clone();
+    let plan = move |now: Option<serde_json::Value>| -> Result<serde_json::Value, crate::Error> {
+        let now = now.or_else(|| fresh.clone()).ok_or_else(|| {
+            format!(
+                "{} was removed while LangSpan was writing it; nothing was written",
+                target.display()
+            )
+        })?;
+        user_install::plan_claude(now, server)
+            .map_err(|e| format!("{}: {e}", target.display()).into())
+    };
+    let planned = plan(existing.clone())?;
+    let name = user_install::SERVER_NAME;
+    let entry = match planned.get("mcpServers").and_then(|all| all.get(name)) {
+        Some(entry) => format!(
+            "\"mcpServers\": {{ \"{name}\": {} }}",
+            serde_json::to_string(entry)?
+        ),
+        None => format!("without \"mcpServers\".\"{name}\""),
+    };
+    let shown = format!(
+        "  {entry}\n(only this entry changes; the rest of the file is kept as it is and not shown)"
+    );
+    let target = path.clone();
+    Ok(FilePlan {
+        path,
+        holds: TOOLS,
+        planned: Planned::Json(existing, planned, Some(shown)),
+        original,
+        replan: Box::new(move |now| hooks::json_bytes(&plan(hooks::parse_json(&target, now)?)?)),
+        remove,
+    })
 }
 
 const HOOKS: &str = "LangSpan's hooks, which run it while the tool works";

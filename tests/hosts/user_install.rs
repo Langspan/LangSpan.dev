@@ -1373,6 +1373,31 @@ fn the_start_skill_calls_the_program_that_wrote_it_whatever_is_first_on_path() {
 }
 
 #[test]
+fn claude_code_that_was_never_started_gets_its_tools_too() {
+    let home = Home::new();
+    home.write(".claude/settings.json", "{}\n");
+    let file = home.home().join(".claude.json");
+    let hosts = ["--hosts", "claude-code", "--apply"];
+    home.ok(&[&["install"][..], &hosts].concat());
+    let mut written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(written.as_object().unwrap().len(), 1, "{written}");
+    assert!(written["mcpServers"]["langspan"]["command"].is_string());
+    assert_eq!(
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    home.ok(&[&["uninstall"][..], &hosts].concat());
+    assert!(!file.exists(), "nothing but the entry was in it");
+
+    home.ok(&[&["install"][..], &hosts].concat());
+    written["numStartups"] = 1.into();
+    fs::write(&file, written.to_string()).unwrap();
+    home.ok(&[&["uninstall"][..], &hosts].concat());
+    let kept: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(kept, json!({"numStartups": 1}));
+}
+
+#[test]
 fn an_uninstall_dry_run_shows_each_section_file_with_its_own_remaining_text() {
     use langspan::cli::skill;
     let home = Home::new();
