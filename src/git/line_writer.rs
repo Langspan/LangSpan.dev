@@ -20,7 +20,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     fs::{self, File},
-    io::{self, BufRead, Seek, Write},
+    io::{self, BufRead, Read, Seek, Write},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError, mpsc},
@@ -99,7 +99,7 @@ pub struct LineWriter {
     objects: PathBuf,
     waiting: Mutex<Vec<Waiting>>,
     /// Whose turn it is to write. The file stays locked while the writer lives
-    /// or a Git process that has it as its input.
+    /// or a Git process of its, which has it as its input or for its errors.
     turn: Mutex<File>,
 }
 
@@ -704,12 +704,16 @@ impl<'a> Git<'a> {
 
     /// Whole trees merged one after the other: what the line is with each
     /// change, or the files where that does not fit.
-    fn merge(&self, start: &str, changes: &[Change]) -> Result<Vec<Put>, crate::Error> {
+    fn merge(&mut self, start: &str, changes: &[Change]) -> Result<Vec<Put>, crate::Error> {
+        self.turn.set_len(0)?;
+        self.turn.rewind()?;
+        let errors = self.turn.try_clone()?;
         let settings = self.settings.iter().map(String::as_str);
         let merge = ["merge-tree", "--stdin", "--name-only", "--no-messages"];
         let configure = |command: &mut std::process::Command| {
             command
                 .current_dir(&self.writer.git)
+                .stderr(errors)
                 .args(settings.chain(merge));
             command
                 .envs(self.environment())
@@ -719,7 +723,7 @@ impl<'a> Git<'a> {
         let changes = changes.map(|change| (change.base.clone(), change.commit.clone()));
         let (changes, mut ours): (Vec<_>, _) = (changes.collect(), start.to_owned());
         let deadline = Instant::now() + GIT_LIMIT;
-        bounded::exchange(
+        let merged = bounded::exchange(
             Path::new("git"),
             configure,
             deadline,
@@ -756,6 +760,12 @@ impl<'a> Git<'a> {
                 }
                 Ok(merged)
             },
-        )
+        );
+        merged.map_err(|error| {
+            let mut errors = Vec::new();
+            let _ = self.turn.rewind();
+            let _ = self.turn.read_to_end(&mut errors);
+            format!("{error}: {}", said(&errors)).into()
+        })
     }
 }
