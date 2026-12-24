@@ -81,7 +81,7 @@ esac
 partition=${LANGSPAN_TEST_PARTITION:-}
 if [ "$lane" = shard ]; then
   case $partition in
-    slice:[1-9]*/[1-9]* | time:[1-9]*/[1-9]*) ;;
+    slice:[1-9]*/[1-9]*) ;;
     *)
       echo "check.sh: LANGSPAN_TEST_PARTITION is '$partition'; the shard lane needs slice:K/N" >&2
       exit 2
@@ -139,7 +139,7 @@ fi
 # A shard runs its part of the tests the build lane archived, under the
 # same foreign home, and nothing else: the build lane ran the other checks.
 if [ "$lane" = shard ]; then
-  LANGSPAN_TEST_SHARD=${partition#*:} sh "$policy_scripts/test-foreign-home.sh"
+  LANGSPAN_TEST_SHARD=${partition#slice:} sh "$policy_scripts/test-foreign-home.sh"
   if [ "${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}" != true ]; then
     leftovers
   fi
