@@ -28,7 +28,11 @@ const FILES: &[(&str, &str)] = &[
     ("README.md", "hello\n"),
     ("src/lib.rs", "fn greet() {}\n"),
     ("notes.txt", "alpha\nbeta\n"),
+    ("cart.py", CART),
 ];
+
+/// `cart.py` as the captured Grok Build session found it.
+const CART: &str = "TAX = 0.2\n\n\ndef total(prices):\n    subtotal = sum(prices)\n    return round(subtotal * (1 + TAX), 2)\n";
 
 impl World {
     /// These files in a plain directory: no Git here.
@@ -121,6 +125,33 @@ impl World {
             last = Some(self.hook("codex", self.codex_captured(number)));
         }
         last.unwrap()
+    }
+    /// Event `number` (from 1) of the real Grok Build capture, in this
+    /// fixture's checkout.
+    fn grok_captured(&self, number: usize) -> Value {
+        let line = include_str!("../fixtures/grok-build-1.0.116.jsonl")
+            .lines()
+            .nth(number - 1)
+            .unwrap()
+            .replace("/work/demo", self.work().to_str().unwrap());
+        serde_json::from_str(&line).unwrap()
+    }
+    fn grok(&self, event: &Value) -> HookRun {
+        let (state, work) = (self.state_dir(), self.work());
+        let extra = ["--caller", "grok"];
+        support::hook_run(&state, "claude-code", "work", &work, &extra, event)
+    }
+    /// Make the edit of the captured `search_replace` event `number`.
+    fn grok_edits(&self, number: usize) {
+        let input = &self.grok_captured(number)["tool_input"];
+        let (old, new) = (&input["old_string"], &input["new_string"]);
+        let path = self.work().join("cart.py");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(
+            path,
+            text.replace(old.as_str().unwrap(), new.as_str().unwrap()),
+        )
+        .unwrap();
     }
     /// The capture's peer: the Claude Code `Write` of `notes.txt` that
     /// `scripts/capture-codex.sh` sends between the two Codex turns, with the
@@ -233,6 +264,113 @@ fn coordination(events: impl IntoIterator<Item = Value>) -> Vec<String> {
 
 fn claude(session: &str) -> String {
     format!("claude-code.{session}")
+}
+
+/// The captured Grok Build session and its two subagents.
+const GROK: &str = "claude-code.00000000-0000-7000-8000-00000000000a";
+const GROK_FIRST: &str = "claude-code.00000000-0000-7000-8000-00000000000b";
+const GROK_SECOND: &str = "claude-code.00000000-0000-7000-8000-00000000000c";
+
+#[test]
+fn a_captured_grok_session_is_followed_through_its_own_tools_and_subagents() {
+    let f = World::new();
+    let mut answers = Vec::new();
+    for number in 1..=29 {
+        let event = f.grok_captured(number);
+        let before = event["hook_event_name"] == "PreToolUse";
+        let tool = event["tool_name"].as_str().unwrap_or_default().to_owned();
+        if number == 10 || number == 22 {
+            f.grok_edits(number);
+        }
+        let run = f.grok(&event);
+        if !(before && matches!(tool.as_str(), "read_file" | "grep")) {
+            assert_ne!(run.coverage, "unsupported", "event {number}: {run:?}");
+        }
+        if !tool.is_empty() || number == 13 || number == 23 {
+            answers.push((number, run.coverage));
+        }
+        if number == 9 {
+            let held = [(vec!["cart.py".to_owned()], LeaseStatus::Active)];
+            assert_eq!(f.leases(GROK_FIRST), held);
+        }
+    }
+    let of = |number| {
+        let found = answers.iter().find(|(at, _)| *at == number);
+        found.unwrap().1.as_str()
+    };
+    for (number, coverage) in [
+        (4, "read_recorded"),
+        (8, "read_recorded"),
+        (9, "admitted"),
+        (10, "observed"),
+        (13, "subagent_ended"),
+        (20, "read_recorded"),
+        (21, "admitted"),
+        (22, "observed"),
+        (23, "subagent_ended"),
+    ] {
+        assert_eq!(of(number), coverage, "event {number}: {answers:?}");
+    }
+    let state = f.state();
+    let mut sessions: Vec<_> = state
+        .sessions()
+        .values()
+        .map(|session| (session.session_id.as_str(), session.parent.as_deref()))
+        .collect();
+    sessions.sort_unstable();
+    assert_eq!(
+        sessions,
+        [
+            (GROK, None),
+            (GROK_FIRST, Some(GROK)),
+            (GROK_SECOND, Some(GROK))
+        ]
+    );
+}
+
+#[test]
+fn a_grok_edit_of_a_held_file_is_denied_in_the_form_groks_guide_gives() {
+    let f = World::new();
+    f.grok(&f.grok_captured(4));
+    let held = f.claude_tool(BOB, None, "PreToolUse", "call-b", "cart.py");
+    assert_eq!(held.coverage, "admitted", "{held:?}");
+    let run = f.grok(&f.grok_captured(9));
+    assert_eq!(run.coverage, "denied", "{run:?}");
+    assert_eq!(run.event_name().as_deref(), Some("PreToolUse"));
+    assert_eq!(run.decision().as_deref(), Some("deny"));
+    let reply: Value = serde_json::from_str(&run.stdout).unwrap();
+    let reason = &reply["hookSpecificOutput"]["permissionDecisionReason"];
+    assert!(reason.as_str().unwrap().contains("cart.py"), "{reply}");
+}
+
+/// From Grok's guide, not captured: a tool input over 128 KiB comes with its
+/// long texts cut and `toolInputTruncated` set. `write` is from the guide too.
+#[test]
+fn a_grok_edit_whose_text_was_cut_holds_the_whole_file() {
+    for (tool, input) in [
+        (
+            "search_replace",
+            json!({"old_string": "TAX = 0.2", "new_string": "TAX = 0.25"}),
+        ),
+        ("write", json!({"content": "TAX = 0.25\n"})),
+    ] {
+        let regions = |cut: bool| {
+            let f = World::new();
+            f.grok(&f.grok_captured(8));
+            let mut event = f.grok_captured(9);
+            let file = event["tool_input"]["file_path"].clone();
+            event["tool_name"] = json!(tool);
+            event["tool_input"] = input.clone();
+            event["tool_input"]["file_path"] = file;
+            event["toolInputTruncated"] = json!(cut);
+            let run = f.grok(&event);
+            assert_eq!(run.coverage, "admitted", "{tool}: {run:?}");
+            let state = f.state();
+            state.leases().values().next().unwrap().regions.clone()
+        };
+        assert!(regions(false).is_some(), "{tool}: its lines are known");
+        assert_eq!(regions(true), None, "{tool}: the cut text was read");
+    }
 }
 
 #[test]

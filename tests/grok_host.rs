@@ -321,6 +321,7 @@ fn grok_native_hook_groups_round_trip_without_the_claude_watcher_or_post_tool_ba
         .unwrap()
         .remove("PostToolBatch")
         .unwrap();
+    expected["SubagentStart"] = expected["SubagentStop"].clone();
     let watcher = h.prompt_command(CLAUDE, true);
     assert!(watcher.contains("--mode between-steps"));
 

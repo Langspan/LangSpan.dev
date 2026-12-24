@@ -1022,11 +1022,7 @@ fn grok_findings(home: &UserHome) -> Vec<(bool, String)> {
     let path = grok::hooks_path(&dir);
     let location = path.display();
     let native = match install::read(&path) {
-        Ok(Some(settings))
-            if install::missing_events(Vendor::ClaudeCode, &settings, grok::managed)
-                .into_iter()
-                .all(|event| !grok::supports_event(event)) =>
-        {
+        Ok(Some(settings)) if grok::complete(&settings, grok::managed) => {
             (true, format!("grok: LangSpan's hooks are in {location}"))
         }
         Ok(_) => (

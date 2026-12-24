@@ -727,11 +727,19 @@ pub fn missing_events(
     ours: impl Fn(&Value) -> bool,
 ) -> Vec<&'static str> {
     let table = vendor.installed_table(settings);
-    vendor
-        .hook_events()
-        .into_iter()
+    missing_of(&vendor.hook_events(), &settings[table], ours)
+}
+
+fn missing_of(
+    events: &[&'static str],
+    hooks: &Value,
+    ours: impl Fn(&Value) -> bool,
+) -> Vec<&'static str> {
+    events
+        .iter()
+        .copied()
         .filter(|event| {
-            !settings[table][*event]
+            !hooks[*event]
                 .as_array()
                 .into_iter()
                 .flatten()

@@ -17,6 +17,8 @@ runner reserves these variables and strips overrides from hook definitions.
 
 - Grok Build 1.0.104 bundled user guide, `10-hooks.md`, sections “Hook
   Events”, “Unsupported Handler Fields” and “Runner-injected variables”.
+- Grok Build 1.0.116 bundled user guide, `10-hooks.md`, sections “Input”
+  and “Output (Blocking Hooks)”.
 - Grok Build 1.0.104 bundled user guide, `26-config-reference.md`, entry
   for `compat.claude.hooks` and its environment override.
 
@@ -30,8 +32,9 @@ Setup installs hooks at `hooks/langspan.json` under the detected home.
 First run and setup also recognize the Grok executable before its home
 exists. When Grok is selected, the plan includes its hooks at the same
 path. Applying the plan creates the directory.
-It copies the Claude Code user-level hook groups for events Grok lists.
-It leaves out `PostToolBatch` and the between-steps watcher. Each command
+It copies the Claude Code user-level hook groups for events Grok lists and
+adds `SubagentStart`. It leaves out `PostToolBatch` and the between-steps
+watcher. Each command
 carries `--caller grok` and the marker `# langspan-managed:grok:v1`.
 Uninstall removes those entries and deletes the file if they were its
 only contents.
@@ -40,6 +43,32 @@ only contents.
 
 The coordinator records these sessions as Claude Code. Issue #1201 tracks
 native Grok attribution.
+
+A Grok subagent has a `session_id` of its own. `SubagentStart` arrives in
+the parent's session and names the subagent in `agent_id`; no later event
+names the parent. LangSpan registers the subagent below its parent at that
+event, and the coordinator keeps a session's parent when the session is
+registered again without one. `SubagentStop` arrives in the subagent's own
+session, with the same ID in `agent_id`, and ends that session.
+
+### Tools
+
+Grok matches the Claude Code tool names in the hook groups against its own
+tools, but sends its own names and fields. The hook reads them as the
+Claude Code tool of the same kind:
+
+| Grok Build | Read as | Fields |
+| --- | --- | --- |
+| `search_replace` | `Edit` | `file_path`, `old_string`, `new_string`, `replace_all` |
+| `write` | `Write` | `file_path`, `content` |
+| `read_file` | `Read` | `target_file`, `offset`, `limit` |
+| `grep` | `Grep` | `pattern`, `path` |
+| `run_terminal_command` | `Bash` | `command` |
+
+When Grok cuts a tool input over 128 KiB (`toolInputTruncated`), the edit
+holds the whole file and the cut text is not read. A refusal uses
+`hookSpecificOutput` with `permissionDecision: "deny"` and a reason, the
+form Grok's guide gives under “Output (Blocking Hooks)”.
 
 ### The Grok env guard
 
@@ -64,10 +93,24 @@ hooks = false
 An empty `GROK_CLAUDE_HOOKS_ENABLED` counts as unset. The config then
 decides whether Grok imports the hooks.
 
+## What a real session showed
+
+A headless Grok Build 1.0.116 session on 23 December 2026 edited one file
+through two subagents. Until then the hook turned every Grok edit away as
+an unknown tool. [`fixtures/grok-build-1.0.116.jsonl`](../../fixtures/grok-build-1.0.116.jsonl)
+holds 29 of its 53 events in their order. User-level hooks ran in headless
+mode, and `PreToolUse` came before each change reached the disk. The
+left-out events are reads of LangSpan's own skills, a directory listing and
+the subagent launches, five of which Grok's own auto mode denied. Paths and
+IDs are replaced; nothing else is changed.
+
 ## What is unverified
 
-No live Grok session was run for this decision. Folder trust and hook
-behavior in headless `grok -p` remain unverified.
+- That Grok obeys the refusal: nothing was refused in that session.
+- `write` and the cut tool input: both follow Grok's guide.
+- The field that marks a background shell command. LangSpan treats each
+  command as one that has ended when its result arrives.
+- Folder trust for hooks of a project.
 
 ## Consequences
 

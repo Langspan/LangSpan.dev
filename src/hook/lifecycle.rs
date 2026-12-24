@@ -83,6 +83,9 @@ pub(crate) fn lifecycle_event(
                 Err(reply) => reply,
             });
         }
+        "SubagentStart" if config.native_grok => {
+            return Some(subagent_started(&event, source, config, deadline));
+        }
         _ => return None,
     };
     if event.agent_id.is_some() {
@@ -131,6 +134,30 @@ pub(crate) fn lifecycle_event(
         );
     }
     Some(reply)
+}
+
+/// Registers a Grok Build subagent below the session that starts it: no later
+/// event of the subagent names its parent.
+fn subagent_started(
+    event: &LifecycleEvent,
+    source: &str,
+    config: &Config,
+    deadline: Instant,
+) -> Reply {
+    let usable = |id: &Option<String>| id.clone().filter(|id| valid_host_id(id));
+    let (Some(host), Some(agent)) = (usable(&event.session_id), usable(&event.agent_id)) else {
+        return Reply::none("unsupported", "subagent start lacks a usable identity");
+    };
+    let config = match resolve_workspace(config, event.cwd.as_deref(), deadline) {
+        Ok(config) => config,
+        Err(reply) => return reply,
+    };
+    let parent = format!("{source}.{host}");
+    let session = Session::new(&config, deadline, source, Some(&parent), false);
+    match session.attach(&identities_for(source, &agent, "subagent-start")) {
+        Ok(_) => Reply::none("subagent_started", "subagent recorded below its parent"),
+        Err(failure) => failure_reply(failure),
+    }
 }
 
 /// What a submitted prompt contributes, within the settings of the workspace
@@ -640,13 +667,14 @@ fn since_section(
 /// The LangSpan host identity an event belongs to, and the parent's
 /// LangSpan session ID for a subagent. A Claude Code subagent's events carry
 /// the parent's `session_id` and the subagent's own `agent_id`; each
-/// subagent is a session of its own. `None` when the agent ID cannot make one.
+/// subagent is a session of its own. A Grok Build subagent already has its own
+/// `session_id`, which its stop repeats as `agent_id`. `None` when the agent ID cannot make one.
 pub fn own_session(
     source: &str,
     host_session: &str,
     agent: Option<&str>,
 ) -> Option<(String, Option<String>)> {
-    match agent {
+    match agent.filter(|agent| *agent != host_session) {
         None => Some((host_session.to_owned(), None)),
         Some(agent) => subagent_session(host_session, agent)
             .map(|own| (own, Some(format!("{source}.{host_session}")))),

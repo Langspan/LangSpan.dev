@@ -22,6 +22,18 @@ const CODEX: [&str; 3] = [
     include_str!("../../fixtures/codex-0.172.0/post-apply-patch-mid-turn.json"),
 ];
 
+/// A real Grok Build session. A read or a search is recorded once it is
+/// done, so the event before one is no supported event.
+fn grok() -> Vec<&'static str> {
+    include_str!("../../fixtures/grok-build-1.0.116.jsonl")
+        .lines()
+        .filter(|event| {
+            !(event.contains(r#""PreToolUse""#)
+                && (event.contains(r#""read_file""#) || event.contains(r#""grep""#)))
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Host {
     ClaudeCode,
@@ -30,10 +42,11 @@ enum Host {
 }
 
 impl Host {
-    fn seeds(self) -> &'static [&'static str] {
+    fn seeds(self) -> Vec<&'static str> {
         match self {
-            Self::ClaudeCode | Self::Grok => &CLAUDE_CODE,
-            Self::Codex => &CODEX,
+            Self::ClaudeCode => CLAUDE_CODE.to_vec(),
+            Self::Grok => grok(),
+            Self::Codex => CODEX.to_vec(),
         }
     }
 

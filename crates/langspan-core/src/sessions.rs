@@ -907,12 +907,13 @@ pub(crate) fn decide_session_register(
         .sessions
         .get(session_id)
         .filter(|old| old.workspace_id == *workspace_id && old.generation == state.generation);
+    let known_parent = || state.sessions.get(session_id)?.parent.clone();
     let anchor = state.clock_anchor;
     let session = Session {
         session_id: session_id.clone(),
         workspace_id: workspace_id.clone(),
         generation: state.generation,
-        parent: parent.clone(),
+        parent: parent.clone().or_else(known_parent),
         headless: *headless,
         last_contact_wall_ms: previous.map_or_else(
             || anchor.map_or(0, |a| a.wall(now_ms.max(a.clock_ms))),

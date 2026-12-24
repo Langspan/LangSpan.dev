@@ -43,6 +43,9 @@ struct HostEvent {
     error: Option<String>,
     /// Present when the event fired inside a subagent or in-process teammate.
     agent_id: Option<String>,
+    /// Grok Build cut long texts of a tool input over 128 KiB.
+    #[serde(default, rename = "toolInputTruncated")]
+    input_cut: bool,
     /// A Notification's kind, such as `permission_prompt` or `idle_prompt`;
     /// its message text is never read.
     notification_type: Option<String>,
@@ -50,6 +53,25 @@ struct HostEvent {
 
 fn unsupported(detail: impl Into<String>) -> Reply {
     Reply::none("unsupported", detail)
+}
+
+/// Gives a Grok Build tool call the name and fields Claude Code uses for the
+/// same tool ([ADR 0066](../../docs/adr/0066-grok-build-native-hooks.md)).
+fn from_grok(event: &mut HostEvent) {
+    let tool = match event.tool_name.as_deref() {
+        Some("search_replace") => "Edit",
+        Some("write") => "Write",
+        Some("read_file") => READ_TOOL,
+        Some("grep") => SEARCH_TOOL,
+        Some("run_terminal_command") => crate::hook::SHELL_TOOL,
+        _ => return,
+    };
+    event.tool_name = Some(tool.into());
+    if let Some(Value::Object(input)) = &mut event.tool_input
+        && let Some(file) = input.remove("target_file")
+    {
+        input.insert("file_path".into(), file);
+    }
 }
 
 /// Validates host session/tool IDs and resolves subagent identity (`session_id` + `agent_id`).
@@ -203,8 +225,11 @@ fn dispatch(
     {
         return Ok(reply);
     }
-    let event: HostEvent = serde_json::from_slice(&bytes)
+    let mut event: HostEvent = serde_json::from_slice(&bytes)
         .map_err(|_| Reply::none("unknown", "malformed host event"))?;
+    if config.native_grok {
+        from_grok(&mut event);
+    }
     if let Some(host_session) = event.session_id.as_deref() {
         let detail = match event.hook_event_name.as_str() {
             "Notification" => event.notification_type.as_deref(),
@@ -285,6 +310,7 @@ fn tool_call(
             paths: vec![key.clone()],
             input_fingerprint: crate::hook::input_fingerprint(tool, input),
             edits: replacements(tool, input)
+                .filter(|_| !event.input_cut)
                 .map(|edit| vec![(key.clone(), edit)])
                 .unwrap_or_default(),
             phase,
@@ -457,9 +483,13 @@ fn shell_result(
                     .and_then(Value::as_str)
                     .unwrap_or_default()
             };
+            let grok = text("output_for_prompt");
             Some(crate::hook::ShellResult {
-                exit: None,
-                output: format!("{}\n{}", text("stdout"), text("stderr")),
+                exit: response
+                    .get("exit_code")
+                    .and_then(Value::as_i64)
+                    .and_then(|code| code.try_into().ok()),
+                output: format!("{}\n{}{grok}", text("stdout"), text("stderr")),
             })
         }
         Phase::Post(ToolResult::Failed) => {

@@ -25,7 +25,11 @@ When the Grok home exists, this writes LangSpan's native Grok hooks to
 
 The native hooks admit or refuse edits and brief the session, as they do
 for Claude Code. The coordinator records Grok sessions as Claude Code
-sessions (issue #1201).
+sessions (issue #1201). Each subagent Grok starts is a session of its own
+below yours, so two of them are kept apart like two agents.
+
+A real Grok Build 1.0.116 session showed these events. No edit was refused in
+it, so whether Grok stops at a refusal is not proven yet.
 
 ## In a swarm
 
