@@ -344,7 +344,7 @@ impl<'a> Session<'a> {
             return;
         }
         let resumed =
-            Vendor::from_name(self.source).is_some_and(|host| host.reports_resume(start_source));
+            Vendor::of_source(self.source).is_some_and(|host| host.reports_resume(start_source));
         let reached = self.reached.get();
         let watched = !resumed && self.host_is_watched(ids);
         if watched && reached {

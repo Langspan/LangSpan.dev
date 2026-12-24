@@ -417,8 +417,9 @@ async fn the_status_view_and_every_status_page_fit_one_reply() {
 async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
     let world = World::start();
     let home = world.base.join("home");
-    let work = world.base.join("work");
+    let work = world.base.join("checkout");
     fs::create_dir_all(home.join(".claude")).unwrap();
+    fs::create_dir(&work).unwrap();
 
     let pad = "w".repeat(160);
     for index in 0..260 {
@@ -430,6 +431,22 @@ async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
         });
         fs::remove_dir(&dir).unwrap();
     }
+
+    let stale = |text: &str| {
+        for index in 0..150 {
+            fs::write(work.join(format!("stale-{index:03}.txt")), text).unwrap();
+        }
+    };
+    support::git(&work, &["init", "-q"]);
+    for text in [
+        "fn kept_line() {}\n",
+        "fn kept_line() {}\nfn gained_line() {}\n",
+    ] {
+        stale(text);
+        support::git(&work, &["add", "."]);
+        support::git(&work, &["commit", "-qm", "gain"]);
+    }
+    stale("fn kept_line() {}\n");
 
     let Outcome::Status {
         summary: Some(summary),
@@ -499,12 +516,10 @@ async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
             )
         })
         .collect();
-    assert_eq!(
+    assert!(
         expected
             .iter()
-            .filter(|(_, detail)| detail.contains("no longer exists"))
-            .count(),
-        260,
+            .any(|(_, detail)| detail.contains("The folder of 260 was not found")),
         "doctor must recover every registered root omitted from status",
     );
     assert!(

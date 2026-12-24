@@ -28,7 +28,7 @@ pub fn subagent_session(host_session: &str, agent_id: &str) -> Option<String> {
 }
 
 pub fn headless_host(source: &str) -> bool {
-    Vendor::from_name(source).is_some_and(Vendor::headless)
+    Vendor::of_source(source).is_some_and(Vendor::headless)
 }
 
 fn coordination_deadline(phase: Phase, deadline: Instant) -> Instant {

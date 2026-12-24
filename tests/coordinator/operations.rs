@@ -119,6 +119,8 @@ impl World {
         let mut args = vec!["doctor"];
         if root {
             args.extend(["--root", work.to_str().unwrap()]);
+        } else {
+            args.push("--all");
         }
         self.cli(&args)
     }

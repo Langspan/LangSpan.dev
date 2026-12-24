@@ -23,14 +23,15 @@ fn run_doctor(
     json: bool,
 ) -> Result<u8, langspan::Error> {
     let root = options.remove("--root").map(PathBuf::from);
+    let every = options.remove("--all").is_some();
     no_unused_options(options)?;
     match rest {
         [] => {
             let home = UserHome::new(home_option)?;
-            doctor(state_dir, root.as_deref(), &home, json)
+            doctor(state_dir, root.as_deref(), &home, every, json)
         }
         ["restore", paths @ ..] => doctor_restore(state_dir, root.as_deref(), paths, apply, json),
-        _ => Err("usage: langspan doctor [--root DIR] [--home DIR] or doctor restore [--root DIR] [--apply] [PATH...]".into()),
+        _ => Err("usage: langspan doctor [--root DIR] [--home DIR] [--all] or doctor restore [--root DIR] [--apply] [PATH...]".into()),
     }
 }
 
@@ -52,6 +53,31 @@ fn setup_command(
         );
     }
     setup(options, json)
+}
+
+fn help_asked(input: &[String]) -> Option<String> {
+    let mut words: Vec<&str> = input.iter().map(String::as_str).collect();
+    words.truncate(
+        words
+            .iter()
+            .position(|word| *word == "--")
+            .unwrap_or(words.len()),
+    );
+    let asked = words.len();
+    words.retain(|word| !matches!(*word, "--help" | "-h"));
+    let by_option = words.len() < asked;
+    if words.first() == Some(&"--state-dir") {
+        words.drain(..words.len().min(2));
+    }
+    let by_word = words.first() == Some(&"help");
+    if by_word {
+        words.remove(0);
+    }
+    if words.is_empty() && (by_word || by_option || input.is_empty()) {
+        return Some(HELP.to_owned());
+    }
+    let command = (by_word || by_option).then(|| crate::help::of_command(&words))?;
+    command.or_else(|| by_option.then(|| HELP.to_owned()))
 }
 
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
@@ -78,13 +104,8 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         }
         return langspan::cli::setup::overview(input.get(1)).map(Some);
     }
-    if input.is_empty()
-        || input
-            .iter()
-            .take_while(|word| word.as_str() != "--")
-            .any(|word| word == "--help" || word == "-h")
-    {
-        if let Err(error) = std::io::stdout().lock().write_all(HELP.as_bytes())
+    if let Some(text) = help_asked(input) {
+        if let Err(error) = std::io::stdout().lock().write_all(text.as_bytes())
             && error.kind() != ErrorKind::BrokenPipe
         {
             return Err(error.into());

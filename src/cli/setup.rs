@@ -1208,7 +1208,7 @@ fn plan_and_apply(
         }
     }
     println!("langspan doctor:");
-    doctor(&state_dir, None, &home, false)?;
+    doctor(&state_dir, None, &home, false, false)?;
     next_steps(&tools);
     if !approved {
         println!(
