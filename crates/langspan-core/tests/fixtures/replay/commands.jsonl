@@ -127,7 +127,7 @@
 {"id":"ses-bob-2","at_ms":10,"command":{"op":"session_register","session_id":"bob","workspace_id":"work"}}
 {"id":"seen-bob","at_ms":11,"command":{"op":"session_seen","session_id":"bob"}}
 {"id":"reserve-bob","at_ms":12,"command":{"op":"reserve","session_id":"bob","key":"adr","after":39}}
-{"id":"keys-bob","at_ms":13,"command":{"op":"report_keys","session_id":"bob","keys":[{"key":{"type":"symbol","path":"src/api.rs","symbol":["parse"]},"kind":"body_edit","hash":"1111111111111111111111111111111111111111111111111111111111111111"}]}}
+{"event":{"type":"keys_recorded","workspace_id":"work","session_id":"bob","keys":[{"key":{"type":"symbol","path":"src/api.rs","symbol":["parse"]},"hash":"1111111111111111111111111111111111111111111111111111111111111111","version":1,"kind":"body_edit"}]}}
 #
 # Messages to other machines (ADR 0041): one sent, one received and told.
 {"id":"remote-messages-on","at_ms":13,"command":{"op":"remote_enable","workspace_id":"work","remote":"origin","participant":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Alice","share_task":false,"share_messages":true}}
@@ -135,8 +135,8 @@
 {"id":"peer-message","at_ms":14,"command":{"op":"observe_remote","workspace_id":"work","publication":{"participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Bob","sequence":4,"work":[],"messages":[{"message_id":"m-bob","text":"Hold off on the upload API."}]}}}
 {"id":"brief-bob-remote","at_ms":16,"command":{"op":"brief","session_id":"bob","max_peers":4,"deliver":true,"remote_messages":true}}
 #
-# The store records the conflict table's SHA-256 with each boot (ADR 0043);
-# here at the end, so the lines above keep their numbers.
+# What earlier builds logged for removed features: at the end, so the lines
+# above keep their numbers.
 {"event":{"type":"conflict_table_loaded","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
 {"event":{"type":"example_recorded","example":{"example_id":"example-1","workspace_id":"work","session_id":"dana","task":"Add the invoices endpoint","check_name":"tests","files":["src/api/invoices.rs","src/api/mod.rs"],"added":[{"name":"list_invoices","path":"src/api/invoices.rs","signature":"pub fn list_invoices(page: Page) -> Json<Vec<Invoice>>"}],"used":[{"name":"paginate","path":"src/api/mod.rs","signature":"pub fn paginate<T>(items: Vec<T>, page: Page) -> Vec<T>"}],"recorded_wall_ms":1800000000000,"offered_wall_ms":1800000000000}}}
 {"event":{"type":"example_shown","workspace_id":"work","example_id":"example-1","session_id":"bob","wall_ms":1800000060000}}

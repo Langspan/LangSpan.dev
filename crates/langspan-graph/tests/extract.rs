@@ -1547,7 +1547,7 @@ fn rust_enum_variants_keep_their_declaring_enum_and_visibility() {
 }
 
 #[test]
-fn any_rust_visibility_is_exported_and_only_bare_pub_is_public() {
+fn any_rust_visibility_is_exported() {
     let source = r#"
 pub fn open() {}
 pub(crate) fn inside() {}
@@ -1564,27 +1564,27 @@ pub(crate) const CAP: usize = 1;
 pub(crate) mod inner {}
 "#;
     let graph = extract(Language::Rust, source.as_bytes()).unwrap();
-    let found: Vec<(&str, bool, bool)> = graph
+    let found: Vec<(&str, bool)> = graph
         .symbols
         .iter()
-        .map(|symbol| (symbol.name.as_str(), symbol.exported, symbol.public))
+        .map(|symbol| (symbol.name.as_str(), symbol.exported))
         .collect();
     assert_eq!(
         found,
         [
-            ("open", true, true),
-            ("inside", true, false),
-            ("parent", true, false),
-            ("scoped", true, false),
-            ("hidden", false, false),
-            ("Fast", true, false),
-            ("Mode", true, false),
-            ("Kind", true, true),
-            ("Slow", true, true),
-            ("total", true, true),
-            ("audit", true, false),
-            ("CAP", true, false),
-            ("inner", true, false),
+            ("open", true),
+            ("inside", true),
+            ("parent", true),
+            ("scoped", true),
+            ("hidden", false),
+            ("Fast", true),
+            ("Mode", true),
+            ("Kind", true),
+            ("Slow", true),
+            ("total", true),
+            ("audit", true),
+            ("CAP", true),
+            ("inner", true),
         ]
     );
 }
@@ -1612,7 +1612,6 @@ fn a_typescript_declaration_inside_a_body_or_a_private_member_is_not_exported() 
             ("shared", SymbolKind::Function, true),
         ]
     );
-    assert!(typescript.symbols.iter().all(|s| s.public == s.exported));
 }
 
 #[test]
@@ -1634,5 +1633,4 @@ fn a_python_function_inside_a_function_is_not_exported() {
             ("helper", SymbolKind::Method, false),
         ]
     );
-    assert!(python.symbols.iter().all(|s| s.public == s.exported));
 }

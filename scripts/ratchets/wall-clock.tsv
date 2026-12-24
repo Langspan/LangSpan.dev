@@ -12,7 +12,6 @@ src/git/remote.rs	1
 src/hook/lifecycle.rs	2
 src/hook/spool.rs	1
 src/hook/swarm.rs	1
-src/hook/workspace.rs	1
 src/mcp.rs	1
 src/ownership/journal.rs	1
 src/shell.rs	1

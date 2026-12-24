@@ -383,7 +383,7 @@ cases! {
     ],
     "admission" => [
         IntentSet, IntentPlan, IntentEnd, Reserve, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
-        SetPolicy, ObserveSource, ReportKeys, OutlineRead, Observe, ObserveTool, ObserveToolBatch,
+        SetPolicy, ObserveSource, OutlineRead, Observe, ObserveTool, ObserveToolBatch,
         Complete,
     ],
     "observation" => [

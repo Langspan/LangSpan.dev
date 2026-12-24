@@ -61,7 +61,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::AdmitExpected { .. }
         | Command::AdmitTool { .. }
         | Command::ObserveSource { .. }
-        | Command::ReportKeys { .. }
         | Command::RemoteDisable { .. }
         | Command::RemoteOutbox { .. }
         | Command::RemotePublished { .. }

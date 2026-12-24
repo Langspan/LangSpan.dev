@@ -10,11 +10,11 @@ use serde::{Deserialize, Serialize};
 use crate::HeldRename;
 use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, IntentPart,
-    InterfaceChange, KeyReport, KeyedWrite, LandingAttempt, LeftQueue, LivenessStatus,
-    ObservedFile, PathRegions, PlanUnit, Policy, PolicyCase, PresenceKind, ProcessIdentity,
-    Publication, RefusalKind, Rewritten, ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings,
-    TestResults, ToSymbol, TokenCounts, ToolIdentity, ToolResult, TrailFacts, TurnQueueing,
-    WaitResult, WiderCheck, WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
+    InterfaceChange, LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions,
+    PlanUnit, Policy, PolicyCase, PresenceKind, ProcessIdentity, Publication, RefusalKind,
+    Rewritten, ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings, TestResults, ToSymbol,
+    TokenCounts, ToolIdentity, ToolResult, TrailFacts, TurnQueueing, WaitResult, WiderCheck,
+    WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
 };
 use crate::{GitTroubleKind, GitVerb};
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
@@ -233,11 +233,6 @@ pub enum Command {
         /// on disk, is refused once as `stale_base`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         whole_file: Vec<String>,
-        /// Per-key bases and kinds of change (ADR 0043, "The unit"). A path
-        /// with a key is decided per key instead of per file. Capability
-        /// `versioned_keys`.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        keys: Vec<KeyedWrite>,
         /// The names the written text calls, at most `MAX_CALL_SITES`. A
         /// write calling a name that another session's interface notice
         /// changed is held as a write to a listed file is, before any scan
@@ -255,12 +250,6 @@ pub enum Command {
         session_id: String,
         files: Vec<ObservedFile>,
         origin: SourceOrigin,
-    },
-    /// A completed write's changed keys, their resulting hashes and those of
-    /// the keys enclosing them. Capability `versioned_keys`.
-    ReportKeys {
-        session_id: String,
-        keys: Vec<KeyReport>,
     },
     RemoteEnable {
         workspace_id: String,

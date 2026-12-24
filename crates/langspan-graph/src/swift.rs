@@ -133,7 +133,6 @@ fn enum_cases(entry: Node, source: &[u8], graph: &mut FileGraph) {
                 SIGNATURE_BYTES,
             ),
             exported,
-            public: exported,
             bytes: name.start_byte()..end.max(name.start_byte()),
             block: None,
             block_digest: None,

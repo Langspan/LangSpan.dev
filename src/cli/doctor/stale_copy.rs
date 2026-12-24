@@ -568,11 +568,8 @@ pub(super) fn restore(
     };
     let deadline = Instant::now() + GIT_TIMEOUT;
     let top = git::identity(&start, deadline)?.root;
-    let status = match crate::ipc::client::status_from(
-        state_dir,
-        &["workspaces", "leases", "adoptions", "activity"],
-    ) {
-        Ok((state, _)) => Some(state),
+    let status = match crate::ipc::client::full_state(state_dir) {
+        Ok(state) => Some(state),
         Err(error) if apply => {
             return Err(format!("Cannot check current file holds before restore: {error}").into());
         }
@@ -582,6 +579,10 @@ pub(super) fn restore(
         .as_ref()
         .and_then(|s| workspace_for_root(s, &top).map(|id| (s, id)));
     let flagged = detect(state_dir, &top, workspace);
+    let unsure = |item: &StaleCopy| matches!(item.writer, LastWriter::UnknownLiveness(_));
+    if apply && workspace.is_some() && flagged.iter().any(unsure) {
+        return Err("Cannot check which sessions are live before restore; run it again".into());
+    }
     let requested = normalize_requested_paths(&top, paths)?;
     let explicit = !requested.is_empty();
     let active_leases = active_lease_holders(workspace);

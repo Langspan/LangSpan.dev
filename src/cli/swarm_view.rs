@@ -300,9 +300,8 @@ pub(super) fn held(
         }
     }
     if let Some(denials) = &dashboard.denials {
-        let plain = denials.conflicts.iter().filter(|c| c.semantic.is_none());
         refused.extend(
-            (denials.semantic_conflicts.iter().chain(plain))
+            (denials.conflicts.iter())
                 .filter(|row| here(&row.session_id))
                 .map(refusal),
         );
@@ -358,14 +357,12 @@ fn ago(age_ms: Option<u64>) -> String {
 
 fn refusal(row: &DenialRow) -> String {
     let holders = row.holders.join(", ");
-    let held = match &row.semantic {
-        Some(s) => format!(
-            "refused {}: {holders} was changing {} in {}",
-            s.requested_scope, s.symbol, s.holder_scope
-        ),
-        None => format!("refused {}: {holders} was editing it", row.paths.join(", ")),
-    };
-    format!("{} {held}{}", row.session_id, ago(row.age_ms))
+    format!(
+        "{} refused {}: {holders} was editing it{}",
+        row.session_id,
+        row.paths.join(", "),
+        ago(row.age_ms)
+    )
 }
 
 pub(super) struct Named {

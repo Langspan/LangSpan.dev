@@ -54,7 +54,6 @@ pub(super) struct Context {
     pub(super) slots: Arc<Semaphore>,
     pub(super) held: Arc<Semaphore>,
     pub(super) activity: Activity,
-    pub(super) semantic_blocking: bool,
 }
 
 impl Context {
@@ -74,7 +73,6 @@ impl Context {
             slots,
             held,
             activity,
-            semantic_blocking: false,
         }
     }
 }

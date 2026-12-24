@@ -225,7 +225,6 @@ cases! {
     Reserved => "reserve",
     Admitted => "admit",
     Conflict => "admit, conflict",
-    SemanticConflict => "admit, semantic conflict",
     Completed => "complete",
     Observed => "observe",
     DiskObserved => "observe disk",
@@ -254,7 +253,6 @@ cases! {
     InterfaceHeld => "admit tool, interface held",
     LeadWrite => "admit tool, lead write",
     SourceObserved => "observe source",
-    KeysReported => "report keys",
     RemoteLink => "remote enable",
     RemoteDisabled => "remote disable",
     RemoteOutbox => "remote outbox",
@@ -351,7 +349,7 @@ fn every_outcome_has_a_transcript_case() {
 fn exit_code_of(response: &Value) -> i32 {
     match response["outcome"]["type"].as_str() {
         Some("error") => 1,
-        Some("conflict" | "semantic_conflict") => 2,
+        Some("conflict") => 2,
         Some("stale_base" | "unread_lines" | "interface_held" | "lead_write") => 4,
         Some("admitted") if response["lease_valid"] != Value::Bool(true) => 3,
         _ => 0,
@@ -1058,18 +1056,6 @@ fn transcript_of_the_remaining_outcomes() {
         "r-v2",
         admit("op-2", "b", json!([])),
     );
-    let open = json!({"type": "symbol", "path": "src/lib.rs", "symbol": ["parse"]});
-    t.request(
-        "report keys",
-        "r-vk1",
-        json!({"op": "report_keys", "session_id": "s2", "keys": [{"key": open,
-            "kind": "body_edit", "hash": digest("d"),
-            "enclosing": [{"key": {"type": "file", "path": "src/lib.rs"}, "hash": digest("a")}]}]}),
-    );
-    let mut stale_key = admit("op-k2", "a", json!([]));
-    stale_key["keys"] = json!([{"key": open, "kind": "body_edit", "base_version": 1,
-        "base_hash": digest("d"), "observed_hash": digest("e")}]);
-    t.request("admit tool, stale key", "r-vk2", stale_key);
     t.run(&["session", "start", "s3", "w", "--request-id", "r-s3"]);
     let real = sha256_hex(&t.work().join("src/lib.rs"));
     let mut unread = admit(
@@ -1308,136 +1294,6 @@ fn named_stop_reports_the_unknown_run_in_the_current_workspace() {
             "{error}"
         );
     }
-}
-
-#[cfg(unix)]
-struct FixtureTranscript {
-    base: PathBuf,
-    server: Option<std::thread::JoinHandle<()>>,
-}
-
-#[cfg(unix)]
-impl FixtureTranscript {
-    fn new(fixture: &'static str, replies: usize) -> Self {
-        use std::io::{BufRead, BufReader, Write};
-        use std::os::unix::fs::PermissionsExt;
-        use std::os::unix::net::UnixListener;
-
-        let base = support::scratch_dir("lst-fix");
-        std::fs::create_dir_all(base.join("home")).unwrap();
-        let state = base.join("state");
-        support::private_dir(&state);
-        let sock = support::socket_fits(state).join("daemon.sock");
-        let listener = UnixListener::bind(&sock).unwrap();
-        std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let server = std::thread::spawn(move || {
-            let template: Value = serde_json::from_str(fixture).unwrap();
-            for index in 0..replies {
-                let (mut stream, _) = listener.accept().unwrap();
-                let mut line = String::new();
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                reader.read_line(&mut line).unwrap();
-                let request: Value = serde_json::from_str(&line).unwrap();
-                let mut response = template.clone();
-                response["version"] = request["version"].clone();
-                response["request_id"] = request["request_id"].clone();
-                response["replayed"] = json!(index > 0);
-                let mut bytes = serde_json::to_vec(&response).unwrap();
-                bytes.push(b'\n');
-                stream.write_all(&bytes).unwrap();
-            }
-        });
-        Self {
-            base,
-            server: Some(server),
-        }
-    }
-
-    fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
-        let output = support::in_home(&mut command, &self.base.join("home"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env("TZ", "UTC")
-            .env("LANGSPAN_STATE_DIR", self.base.join("state"))
-            .current_dir(&self.base)
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
-        (
-            output.status.code(),
-            String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(output.stderr).unwrap(),
-        )
-    }
-
-    fn case(&mut self, title: &str, args: &[&str]) -> (String, Value) {
-        let (code, stdout, stderr) = self.run(args);
-        let json_args: Vec<&str> = args.iter().copied().chain(["--json"]).collect();
-        let (json_code, json_stdout, json_stderr) = self.run(&json_args);
-        let response: Value = serde_json::from_str(&json_stdout).unwrap_or_else(|error| {
-            panic!(
-                "`langspan {args:?} --json` printed no JSON ({error}): {json_stdout}{json_stderr}"
-            )
-        });
-        let outcome: Outcome = serde_json::from_value(response["outcome"].clone())
-            .unwrap_or_else(|error| panic!("{title}: not an outcome ({error}): {response}"));
-        assert_eq!(case_of(&outcome), title);
-        assert_eq!(
-            json_code,
-            Some(exit_code_of(&response)),
-            "{title}: {response}"
-        );
-        assert_eq!(code, json_code, "{title}: exit with and without --json");
-        assert!(!stdout.trim().is_empty(), "{title}: no human output");
-        assert!(
-            stderr.is_empty() && json_stderr.is_empty(),
-            "{title} logged: {stderr}{json_stderr}"
-        );
-        (stdout, response["outcome"].clone())
-    }
-}
-
-#[cfg(unix)]
-impl Drop for FixtureTranscript {
-    fn drop(&mut self) {
-        if let Some(server) = self.server.take() {
-            let _ = server.join();
-        }
-        let _ = std::fs::remove_dir_all(&self.base);
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn semantic_conflict_transcript_verifies_summary_json_and_exit_code() {
-    let mut t = FixtureTranscript::new(
-        include_str!("../fixtures/semantic-conflict-outcome-v10.json"),
-        2,
-    );
-    let (human, outcome) = t.case(
-        "admit, semantic conflict",
-        &[
-            "admit",
-            "codex.bob",
-            "src/status.rs",
-            "--request-id",
-            "r-sem",
-        ],
-    );
-    let summary = "claude-code.alice holds exported symbol Clock in src/core.rs, which src/status.rs uses; retry after 80 ms or wait for release.";
-    assert!(human.contains(summary), "{human}");
-    assert_eq!(outcome["type"], "semantic_conflict");
-    assert_eq!(outcome["holder_session_id"], "claude-code.alice");
-    assert_eq!(outcome["symbol"], "Clock");
-    assert_eq!(
-        outcome["edge"],
-        json!({"relation": "uses", "symbol": "Clock", "hops": 1})
-    );
-    assert_eq!(outcome["requestedScope"], "src/status.rs");
-    assert_eq!(outcome["holderScope"], "src/core.rs");
-    assert_eq!(outcome["retry_after_ms"], 80);
-    assert_eq!(outcome["summary"], summary);
 }
 
 #[cfg(unix)]

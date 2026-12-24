@@ -14,7 +14,7 @@ Baseline `f8894b55`.
 | Complete the owner's current lease | `crates/langspan-core/src/admission.rs::decide_complete`, `crates/langspan-core/src/admission.rs::apply_lease_ended` |
 | Advance the clock to the next command and apply due expiry events | `crates/langspan-core/src/lib.rs::expiry_events` |
 | Observe the session's process | `crates/langspan-core/src/sessions/process.rs::apply` |
-| Boot into a new generation and invalidate active leases | `src/store.rs::boot_events`, `crates/langspan-core/src/lib.rs::apply` |
+| Boot into a new generation and invalidate active leases | `src/store.rs::open_with`, `crates/langspan-core/src/lib.rs::apply` |
 | Check the validity of a replayed grant | `src/store.rs::lease_valid` |
 
 ## Bounds and results

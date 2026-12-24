@@ -51,7 +51,7 @@ pub use crate::hosts::port::{Config, Identities, LifecycleKind, Phase, Reply, Sh
 use crate::hosts::vendor::Vendor;
 use crate::ids::{file_key, prompt_event_id, valid_host_id};
 pub use crate::ids::{user_workspace_id, wire_id, workspace_request_id};
-use crate::ownership::worktree::located_files;
+use crate::ownership::worktree::{fitted, located_files};
 use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
 pub use crate::text::age;
 pub(crate) use crate::text::{SUMMARY_LIMIT, clean, quoted, truncate};
