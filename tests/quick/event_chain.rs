@@ -3,7 +3,6 @@
 //! row that does not. These tests use a real SQLite file and edit it
 //! directly to stand in for tampering: persistence is what they verify.
 
-use crate::stores;
 use crate::support;
 
 use langspan::store::Store;
@@ -141,173 +140,24 @@ fn deleting_a_row_in_the_middle_names_the_next_event() {
     assert_eq!(verdict.broken_at, Some(next as u64));
 }
 
-/// Chain every row of the store at `path` that waits, as the coordinator
-/// does: a batch each time it maintains the store between requests.
-fn chain_rest(store: &mut Store, path: &Path) {
-    for _ in 0..100 {
-        if verify(path).unwrap().unchained == 0 {
-            return;
-        }
-        store.maintain(1).unwrap();
-    }
-    panic!("rows still wait after 100 batches");
-}
-
-fn chain_all(path: &Path, wall: &Arc<AtomicU64>) {
-    chain_rest(&mut open(path, wall), path);
-}
-
-/// A row an earlier build wrote has no digest. After the newest chained row
-/// it waits to be chained, which `verify` says, and the coordinator chains
-/// it; before a chained row it stays a break, and a start does not hide it.
+/// A row without a digest is a break like a wrong one.
 #[test]
-fn rows_without_a_digest_are_chained_at_the_end_and_reported_in_the_middle() {
+fn a_row_without_a_digest_is_a_break() {
     let directory = Directory::new();
-    let wall = Arc::new(AtomicU64::new(1));
-    populated(&directory.store(), &wall);
-    let head = ok(&directory.store()).head;
+    populated(&directory.store(), &Arc::new(AtomicU64::new(1)));
+    let seq = rows(&directory.store())[1].0;
     let connection = Connection::open(directory.store()).unwrap();
-    connection
-        .execute(
-            "INSERT INTO events(event_json) VALUES ('{\"type\":\"booted\",\"generation\":9}')",
-            [],
-        )
-        .unwrap();
-    let waiting = ok(&directory.store());
-    assert_eq!(
-        (waiting.head.clone(), waiting.unchained),
-        (head, 1),
-        "{waiting:?}"
-    );
+    let null = connection.execute("UPDATE events SET digest = NULL WHERE seq = ?1", [seq]);
     assert!(
-        waiting
-            .text()
-            .ends_with("; 1 newer events are not chained yet (the coordinator chains them in the background; verify again once it has run)"),
-        "{}",
-        waiting.text()
+        null.is_err(),
+        "the store itself refuses an event without a digest"
     );
-    chain_all(&directory.store(), &wall);
-    assert_eq!(ok(&directory.store()).unchained, 0);
-
-    let middle = rows(&directory.store())[1].0;
     connection
-        .execute("UPDATE events SET digest = NULL WHERE seq = ?1", [middle])
+        .execute("UPDATE events SET digest = '' WHERE seq = ?1", [seq])
         .unwrap();
-    chain_all(&directory.store(), &wall);
     assert_eq!(
         verify(&directory.store()).unwrap().broken_at,
-        Some(middle as u64)
-    );
-}
-
-fn unchained_log(path: &Path, wall: &Arc<AtomicU64>) {
-    populated(path, wall);
-    let mut store = open(path, wall);
-    for n in 0..1_100 {
-        session(&mut store, &format!("s{n}"));
-    }
-    drop(store);
-    Connection::open(path)
-        .unwrap()
-        .execute("UPDATE events SET digest = NULL", [])
-        .unwrap();
-}
-
-fn unchained_rows(path: &Path) -> usize {
-    rows(path).iter().filter(|row| row.2.is_none()).count()
-}
-
-/// Issue #700: opening a store from before the chain reads only its newest
-/// row and chains nothing, so the coordinator listens at once however long
-/// the log is. Each step chains one batch of 512 rows in its own
-/// transaction; rows written meanwhile wait after the old ones; a restart
-/// part way resumes after the last batch; the whole log then checks, and
-/// the schema marker is still 4, so a build that reads marker 4 still
-/// opens the store (ADR 0038). A real file, because what is verified is
-/// what each step leaves on disk.
-#[test]
-fn an_upgrade_chains_old_events_a_batch_at_a_time_after_the_store_opens() {
-    let directory = Directory::new();
-    let wall = Arc::new(AtomicU64::new(1));
-    unchained_log(&directory.store(), &wall);
-    let mut store = open(&directory.store(), &wall);
-    let count = event_count(&directory.store());
-    assert!(count > 1_100, "{count}");
-    assert_eq!(unchained_rows(&directory.store()) as u64, count);
-    let waiting = ok(&directory.store());
-    assert_eq!((waiting.events, waiting.unchained), (0, count));
-
-    session(&mut store, "while-chaining");
-    let count = event_count(&directory.store());
-    assert_eq!(unchained_rows(&directory.store()) as u64, count);
-    for _ in 0..10 {
-        store.maintain(1).unwrap();
-        if (unchained_rows(&directory.store()) as u64) < count {
-            break;
-        }
-    }
-    assert_eq!(
-        unchained_rows(&directory.store()) as u64,
-        count - 512,
-        "one batch"
-    );
-    drop(store);
-
-    let mut store = open(&directory.store(), &wall);
-    assert_eq!(
-        unchained_rows(&directory.store()) as u64,
-        count - 512 + 2,
-        "the new boot waits too"
-    );
-    chain_rest(&mut store, &directory.store());
-    session(&mut store, "after");
-    drop(store);
-    let verdict = ok(&directory.store());
-    assert_eq!(
-        (verdict.events, verdict.unchained),
-        (event_count(&directory.store()), 0)
-    );
-    let version: i64 = Connection::open(directory.store())
-        .unwrap()
-        .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(version, 5);
-}
-
-/// A compaction records the digest of each run it deletes, so one asked for
-/// while old rows wait chains them first. Otherwise a run from the chained
-/// rows into the waiting ones would leave no gap, and the rows it keeps
-/// would not check.
-#[test]
-fn a_compaction_while_rows_wait_chains_them_first() {
-    let directory = Directory::new();
-    let start = 1_700_000_000_000;
-    let wall = Arc::new(AtomicU64::new(start));
-    unchained_log(&directory.store(), &wall);
-    wall.store(start + 30 * DAY_MS, Ordering::Relaxed);
-    let mut store = open(&directory.store(), &wall);
-    session(&mut store, "new");
-    let total = event_count(&directory.store());
-    for _ in 0..10 {
-        store.maintain(start + 30 * DAY_MS).unwrap();
-        if (unchained_rows(&directory.store()) as u64) < total {
-            break;
-        }
-    }
-    assert!(
-        unchained_rows(&directory.store()) > 512,
-        "one batch of three"
-    );
-    let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
-        panic!("expected a compaction report");
-    };
-    assert!(report.events > 512, "{report:?}");
-    chain_rest(&mut store, &directory.store());
-    drop(store);
-    let verdict = ok(&directory.store());
-    assert_eq!(
-        (verdict.events, verdict.unchained),
-        (event_count(&directory.store()), 0)
+        Some(seq as u64)
     );
 }
 
@@ -387,32 +237,6 @@ fn deleting_the_kept_row_before_a_compaction_gap_breaks_the_chain() {
     assert_eq!(verdict.broken_at, Some(next as u64), "{verdict:?}");
 }
 
-/// The golden stores (`tests/fixtures/store-<release>/`): `verify` accepts
-/// each without writing it, and once this build opens it, every old event and
-/// the new boot check are chained.
-#[test]
-fn every_golden_store_is_chained_when_this_build_opens_it() {
-    for (_, fixture) in stores::golden_stores() {
-        let name = fixture.display();
-        let directory = Directory::new();
-        fs::copy(&fixture, directory.store()).unwrap();
-        let before = event_count(&directory.store());
-        let verdict = ok(&directory.store());
-        assert_eq!(verdict.events, before, "{name}");
-        assert_eq!(
-            fs::read(&fixture).unwrap(),
-            fs::read(directory.store()).unwrap(),
-            "{name}: verify wrote to the store"
-        );
-        chain_rest(
-            &mut Store::open(&directory.store()).unwrap(),
-            &directory.store(),
-        );
-        let verdict = ok(&directory.store());
-        assert_eq!(verdict.events, before + 2, "{name}");
-    }
-}
-
 fn event_count(path: &Path) -> u64 {
     Connection::open(path)
         .unwrap()
@@ -460,7 +284,6 @@ fn events_verify_prints_the_verdict_and_exits_1_when_broken() {
     let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(answer["ok"], true);
     assert_eq!(answer["head"].as_str().map(str::len), Some(64));
-    assert_eq!(answer["unchained"], 0);
 
     Connection::open(directory.store())
         .unwrap()

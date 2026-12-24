@@ -76,7 +76,8 @@ pub use lifecycle::*;
 use observe::*;
 #[cfg(test)]
 use prompt::PROMPT_SCAN_BYTES;
-pub use prompt::{PromptLines, prompt_identifiers, prompt_qualifiers, prompt_target_paths};
+pub use prompt::PromptLines;
+pub(crate) use prompt::{prompt_identifiers, prompt_qualifiers, prompt_target_paths};
 pub(crate) use push_route::PUSH_ROUTED;
 pub use push_route::pre_push;
 pub use reads::*;

@@ -6,64 +6,22 @@
 use serde::{Deserialize, Serialize};
 
 use crate::HeldRename;
-use crate::TokenCounts;
-use crate::{WakeEnded, WakeRun, WakeSetting};
 
 use crate::{
     Adoption, AnchorState, AutoCheck, BranchObservation, CheckNotice, CheckRecord, CheckoutChange,
     CheckoutRun, ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, KeptTests,
-    Landing, LandingAttempt, Lease, LeftQueue, LimitKind, Message, Note, NoteAnchor, NoticeVia,
-    Observation, ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RefusalKind,
-    RemoteLink, RemotePeer, Reservation, ScanCoverage, ScanFailure, Session, SessionLiveness,
-    SettledOutcome, SourceOrigin, Stamp, TestResults, Trail, Turn, TurnWaiter, UncoordinatedChange,
-    UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile, is_false,
+    Landing, LandingAttempt, Lease, LeftQueue, Message, Note, NoteAnchor, NoticeVia, Observation,
+    ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RefusalKind, ScanCoverage,
+    ScanFailure, Session, SessionLiveness, SettledOutcome, SourceOrigin, Stamp, TestResults, Turn,
+    TurnWaiter, UncoordinatedChange, UninstalledHost, WaitResult, Workspace, WorkspaceGit,
+    WorktreeFile, is_false,
 };
-
-/// A definition by its name, file and signature, as the index gave them.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct ExampleDefinition {
-    pub name: String,
-    pub path: String,
-    /// The declaration up to its body, on one line. Repository text: data.
-    pub signature: String,
-}
-
-/// A finished, checked task as a build that kept worked examples logged it.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct Example {
-    pub example_id: String,
-    pub workspace_id: String,
-    pub session_id: String,
-    /// The session's task line: its prompt summary.
-    pub task: String,
-    /// The check that passed after its last write.
-    pub check_name: String,
-    /// Files the session changed, sorted, at most 8.
-    pub files: Vec<String>,
-    /// Definitions it added or whose signature it changed, outside test
-    /// files, sorted, at most 8.
-    pub added: Vec<ExampleDefinition>,
-    /// Definitions those call that it did not add, sorted, at most 8.
-    pub used: Vec<ExampleDefinition>,
-    /// Wall clock, for the age shown to people and for expiry.
-    pub recorded_wall_ms: u64,
-    /// Wall clock of its last offer, or of its recording before one.
-    pub offered_wall_ms: u64,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Event {
     Booted {
         generation: u64,
-    },
-    /// The rules a generation of an earlier build decided stale writes by, a
-    /// removed feature. It changes nothing.
-    ConflictTableLoaded {
-        /// SHA-256 of the table's bytes, in lowercase hexadecimal.
-        sha256: String,
     },
     /// The daemon's clock read with the wall clock as a generation started,
     /// so its times can be placed on a day (the status line).
@@ -104,16 +62,6 @@ pub enum Event {
         holder_session_id: Option<String>,
         waited_ms: u64,
         result: WaitResult,
-        at_ms: u64,
-        generation: u64,
-    },
-    /// Usage is removed: read from an earlier build's log, and changes nothing.
-    UsageRecorded {
-        session_id: String,
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        model: Option<String>,
-        tokens: TokenCounts,
         at_ms: u64,
         generation: u64,
     },
@@ -179,10 +127,6 @@ pub enum Event {
     IntentEnded {
         session_id: String,
     },
-    /// Of a removed feature: a session took the next number of a counter.
-    Reserved {
-        reservation: Reservation,
-    },
     LeaseGranted {
         lease: Lease,
     },
@@ -203,15 +147,6 @@ pub enum Event {
     },
     WorkspaceGitObserved {
         git: WorkspaceGit,
-    },
-    /// Removed: read from an earlier build's log, and changes nothing.
-    GitTroubleObserved {
-        session_id: String,
-        workspace_id: String,
-        kind: crate::GitTroubleKind,
-        verb: crate::GitVerb,
-        at_ms: u64,
-        generation: u64,
     },
     SessionPrompted {
         session_id: String,
@@ -254,17 +189,6 @@ pub enum Event {
     SessionAdopted {
         adoption: Adoption,
     },
-    /// What a session left as it ended (roadmap C9). Replaces an earlier
-    /// trail of the same session.
-    TrailRecorded {
-        trail: Trail,
-    },
-    /// `session_id` was told the trail `from` left.
-    TrailTaken {
-        workspace_id: String,
-        from: String,
-        session_id: String,
-    },
     /// The host said the session finished its reply (Stop, StopFailure or
     /// SubagentStop). `released` are the tool admissions still open then,
     /// completed by this event's preceding `LeaseCompleted` events.
@@ -280,15 +204,6 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt_id: Option<String>,
     },
-    /// Of a removed feature.
-    SessionLimited {
-        session_id: String,
-        kind: LimitKind,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        resets_at_ms: Option<u64>,
-        at_ms: u64,
-        generation: u64,
-    },
     /// The host finished a batch of tool calls and is about to ask the model
     /// again (Claude Code's PostToolBatch). `operation_ids` name at most
     /// `MAX_BATCH_OPERATIONS` of the `calls`.
@@ -301,10 +216,6 @@ pub enum Event {
     },
     BriefingDelivered {
         session_id: String,
-        /// No longer written: a delivery that has one names all the session
-        /// had been told, not what it was told now.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        signature: Option<String>,
         /// The keys of the items the session was told now, at most
         /// `MAX_TOLD` (issue #222).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -313,9 +224,6 @@ pub enum Event {
         /// when it only forgot items that no longer apply.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         told_at_ms: Option<u64>,
-        /// No longer written: read from an earlier build's log, and unused.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        paths: Vec<String>,
     },
     /// A hook placed `bytes` of text in the session's context; `turn` when
     /// it did so at the start of a turn (a session start or a prompt), with
@@ -351,58 +259,12 @@ pub enum Event {
         notice_ids: Vec<String>,
         via: NoticeVia,
     },
-    /// Of a removed feature: a whole read answered with the file's outline.
-    ReadOutlined {
-        session_id: String,
-        path: String,
-        digest: String,
-    },
     SourceObserved {
         session_id: String,
         files: Vec<ObservedFile>,
         origin: SourceOrigin,
         at_ms: u64,
         generation: u64,
-    },
-    /// What versioned keys, a removed feature, logged. It changes nothing.
-    KeysRecorded {
-        workspace_id: String,
-        session_id: String,
-        #[serde(default, skip_serializing_if = "is_false")]
-        refused: bool,
-        keys: Vec<crate::RecordedKey>,
-    },
-    /// What sharing with other computers, a removed feature, logged: these
-    /// seven change nothing.
-    RemoteEnabled {
-        link: RemoteLink,
-    },
-    RemoteDisabled {
-        workspace_id: String,
-    },
-    RemotePublished {
-        workspace_id: String,
-        sequence: u64,
-        signature: String,
-        payload: Option<String>,
-        published_at_ms: Option<u64>,
-    },
-    RemoteObserved {
-        peer: RemotePeer,
-    },
-    RemoteForgotten {
-        workspace_id: String,
-        participant: String,
-    },
-    RemoteWithdrawn {
-        workspace_id: String,
-    },
-    RemoteMessageDelivered {
-        workspace_id: String,
-        participant: String,
-        message_id: String,
-        session_id: String,
-        text: String,
     },
     CheckRecorded {
         check: CheckRecord,
@@ -580,11 +442,6 @@ pub enum Event {
         message_id: String,
         by: Option<String>,
     },
-    /// The session was told to disregard a withdrawn message.
-    RetractionDelivered {
-        session_id: String,
-        message_id: String,
-    },
     ScanFailed {
         failure: ScanFailure,
     },
@@ -623,59 +480,5 @@ pub enum Event {
     /// configuration directory is gone.
     HostCleared {
         host: String,
-    },
-    /// Worked examples are removed. This event and the next two are read from
-    /// an earlier build's log and change nothing.
-    ExampleRecorded {
-        example: Example,
-    },
-    ExampleShown {
-        workspace_id: String,
-        example_id: String,
-        session_id: String,
-        wall_ms: u64,
-    },
-    ExampleRetired {
-        workspace_id: String,
-        example_id: String,
-    },
-    /// Wake is removed: this event and the next six are read from an earlier
-    /// build's log and change nothing.
-    WakeEnabled {
-        workspace_id: String,
-        setting: WakeSetting,
-    },
-    WakeDisabled {
-        workspace_id: String,
-    },
-    WakeStarted {
-        workspace_id: String,
-        run: WakeRun,
-    },
-    WakeBound {
-        workspace_id: String,
-        wake_id: String,
-        session_id: String,
-    },
-    WakeAnswered {
-        workspace_id: String,
-        wake_id: String,
-        text: String,
-    },
-    WakeFinished {
-        workspace_id: String,
-        ended: WakeEnded,
-    },
-    WakeFailed {
-        workspace_id: String,
-        ended: WakeEnded,
-    },
-    /// An event of a type this build cannot read, kept as its type name
-    /// (issue #413, ADR 0015). Only a client reading a page of events makes
-    /// one (`RecordedEvent`'s reader); the store never reads or applies it.
-    #[serde(skip_deserializing)]
-    Opaque {
-        /// The `type` the sender gave it.
-        name: String,
     },
 }

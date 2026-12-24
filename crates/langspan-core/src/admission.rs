@@ -12,11 +12,11 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Command, CoreError, Decision, Event, Outcome, PresenceKind, REFUSAL_PATHS, Rebased,
-    RefusalKind, SPARE_KNOWN, Session, SessionId, State, ToolIdentity, UnitKey, WorkspaceId,
-    activity_mut, current_session, drop_unowed, error, interface_hold, is_hex_digest,
-    known_session, known_versions, last_peer_edit, lines, look, normalized_files, normalized_paths,
-    policy, presence_setting, recent, status_line, validate::ensure, validate_batch,
+    Command, CoreError, Decision, Event, Outcome, PresenceKind, REFUSAL_PATHS, RefusalKind,
+    SPARE_KNOWN, Session, SessionId, State, ToolIdentity, WorkspaceId, activity_mut,
+    current_session, drop_unowed, error, interface_hold, is_hex_digest, known_session,
+    known_versions, last_peer_edit, lines, look, normalized_files, normalized_paths, policy,
+    presence_setting, recent, status_line, validate::ensure, validate_batch,
     validate_canonical_paths, validate_id, validate_known_workspace, validate_tool_identity,
     wrote_since_boundary,
 };
@@ -44,16 +44,6 @@ pub struct Lease {
     /// whole, which is also how a lease recorded before regions replays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regions: Vec<PathRegions>,
-    /// What versioned keys, a removed feature, left on a stored lease: this
-    /// and `rebased_over` load and are kept as they are, and decide nothing.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub renamed_to: Vec<UnitKey>,
-    #[serde(
-        rename = "rebased_over",
-        default,
-        skip_serializing_if = "Vec::is_empty"
-    )]
-    pub rebased: Vec<Rebased>,
 }
 
 /// Part of one file an edit was located in, by the hook, from the file as it
@@ -941,8 +931,6 @@ pub(crate) fn decide_admit(
         operation: args.operation,
         base_unknown,
         regions,
-        renamed_to: Vec::new(),
-        rebased: Vec::new(),
     };
     let granted = Event::LeaseGranted {
         lease: lease.clone(),

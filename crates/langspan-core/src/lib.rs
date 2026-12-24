@@ -32,7 +32,6 @@ mod rank;
 mod recall;
 mod recent;
 mod records;
-mod removed;
 mod rename_holds;
 mod replying;
 mod retention;
@@ -64,7 +63,7 @@ pub use decisions::{
     StandingDecision, reversals, validate_standing_decision,
 };
 pub use error_code::ErrorCode;
-pub use event::{Event, Example, ExampleDefinition};
+pub use event::Event;
 pub use flaky::{
     FLAKY_DECAY_RUNS, FLAKY_MIN_FLIPS, FLAKY_WINDOW_RUNS, FlakyCount, FlakyTest, LastTests,
     MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
@@ -84,7 +83,7 @@ pub use policy::{
     DEFAULT_WAIT_MS, MAX_UNSETTLED, MAX_WAIT_MS, Policy, PolicyCase, PolicyRow, SettledOutcome,
     UnsettledRefusal, WaitResult,
 };
-pub use protocol::{CAPABILITIES, Capabilities, PROTOCOL_VERSION, Request, Response};
+pub use protocol::{PROTOCOL_VERSION, Request, Response};
 pub use rank::{
     Dependent, QUALIFIER_BYTES, RANK_CANDIDATES, RankInputs, RankReason, is_qualifier,
     rank_definitions, rank_dependents, rank_inputs, validate_rank,
@@ -98,7 +97,6 @@ pub use recent::{
     RECENT_INTERFACES, RECENT_LEFT, RECENT_LEFT_CANDIDATES, RECENT_NOTICE_CHANGES,
     RECENT_WINDOW_MS, RecentChanges, RecentInterfaceChange,
 };
-pub use removed::*;
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
 pub use retention::*;
 pub use route::Route;
@@ -130,52 +128,10 @@ pub use workspaces::{
     MAX_ENDING_SESSIONS, MAX_WORKSPACE_PAGE, WorkspaceEnding, WorkspaceKept, WorkspaceSummary,
 };
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecordedEvent {
     pub seq: u64,
     pub event: Event,
-}
-
-/// A page's event as the wire holds it. Read from a daemon's answer, an event
-/// this build cannot read (a type it lacks, or a field of a type it has that
-/// it lacks) becomes `Event::Opaque` with its type name, so a page keeps
-/// every event it was sent (issue #413). The store reads `Event` itself,
-/// which stays strict.
-impl<'de> Deserialize<'de> for RecordedEvent {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        /// Only the type name: every other field is ignored.
-        #[derive(Deserialize)]
-        struct Named {
-            #[serde(rename = "type")]
-            name: String,
-        }
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Wire {
-            Known(Box<Event>),
-            Opaque(Named),
-        }
-        /// The fields of the event's link in the log's chain, sent to a
-        /// client that names `chained_events`, are read and not kept.
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Recorded {
-            seq: u64,
-            event: Wire,
-            #[serde(default, rename = "digest")]
-            _digest: Option<String>,
-            #[serde(default, rename = "prev_digest")]
-            _prev_digest: Option<String>,
-            #[serde(default, rename = "stored")]
-            _stored: Option<String>,
-        }
-        let Recorded { seq, event, .. } = Recorded::deserialize(deserializer)?;
-        let event = match event {
-            Wire::Known(event) => *event,
-            Wire::Opaque(Named { name }) => Event::Opaque { name },
-        };
-        Ok(Self { seq, event })
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -749,14 +705,6 @@ fn decide_checked(
     }
 }
 
-/// Why an opaque event, one a client could not read, is never replayed.
-fn unreadable_event(name: &str) -> CoreError {
-    error(
-        "unreadable_event",
-        &format!("A {name} event is of a type this build cannot replay; upgrade it"),
-    )
-}
-
 /// Replay an event, rejecting invalid references or transitions before mutation.
 /// Events carry decisions rather than a clock: expiry ordering is established by
 /// the writer calling `expiry_events` before command admission and persistence.
@@ -791,34 +739,11 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             message_id,
             by,
         } => messages::apply_message_retracted(state, workspace_id, message_id, by)?,
-        Event::RetractionDelivered {
-            session_id,
-            message_id,
-        } => messages::apply_retraction_delivered(state, session_id, message_id)?,
-        Event::RemoteEnabled { .. }
-        | Event::RemoteDisabled { .. }
-        | Event::RemotePublished { .. }
-        | Event::RemoteObserved { .. }
-        | Event::RemoteForgotten { .. }
-        | Event::RemoteWithdrawn { .. }
-        | Event::RemoteMessageDelivered { .. } => {}
         Event::CheckRecorded { check, tests } => checks::apply_check_recorded(state, check, tests)?,
         Event::AutoCheckEnabled { check } => checks::apply_auto_check_enabled(state, check)?,
         Event::AutoCheckDisabled { workspace_id } => {
             checks::apply_auto_check_disabled(state, workspace_id)?
         }
-        Event::WakeEnabled { .. }
-        | Event::WakeDisabled { .. }
-        | Event::WakeStarted { .. }
-        | Event::WakeBound { .. }
-        | Event::WakeAnswered { .. }
-        | Event::WakeFinished { .. }
-        | Event::WakeFailed { .. }
-        | Event::TrailRecorded { .. }
-        | Event::TrailTaken { .. }
-        | Event::UsageRecorded { .. }
-        | Event::GitTroubleObserved { .. }
-        | Event::SessionLimited { .. } => {}
         Event::CheckReported {
             session_ids,
             notice,
@@ -902,9 +827,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => observation::apply_scan_coverage_observed(state, workspace_id, coverage)?,
         Event::HostNotInstalled { host } => observation::apply_host_not_installed(state, host)?,
         Event::HostCleared { host } => observation::apply_host_cleared(state, host)?,
-        Event::ExampleRecorded { .. }
-        | Event::ExampleShown { .. }
-        | Event::ExampleRetired { .. } => {}
         Event::CheckoutChanged { change } => observation::apply_checkout_changed(state, change)?,
         Event::CheckoutRunObserved { run } => observation::apply_checkout_run_observed(state, run)?,
         Event::UncoordinatedChanged { change } => {
@@ -940,7 +862,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             notice_ids,
             via,
         } => notices::apply_interface_notices_told(state, session_id, notice_ids, via)?,
-        Event::ReadOutlined { .. } => {}
         Event::InflightDelivered { session_id, keys } => {
             notices::apply_inflight_delivered(state, session_id, keys)?
         }
@@ -965,7 +886,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => sessions::apply_session_seen(state, session_id, at_ms, generation)?,
         Event::IntentSet { intent } => sessions::apply_intent_set(state, intent)?,
         Event::IntentEnded { session_id } => sessions::apply_intent_ended(state, session_id)?,
-        Event::Reserved { .. } => {}
         Event::SessionPrompted {
             session_id,
             summary,
@@ -1074,14 +994,12 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         } => admission::apply_source_observed(state, session_id, files, origin, at_ms, generation)?,
-        Event::KeysRecorded { .. } | Event::ConflictTableLoaded { .. } => {}
         Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
             admission::apply_lease_ended(state, event, lease_id)?
         }
         Event::BriefingDelivered { .. } => briefing::apply_briefing_delivered(state, event)?,
         Event::Booted { generation } => boot::apply_boot(state, *generation)?,
         Event::ClockAnchored { anchor } => boot::apply_clock_anchor(state, anchor)?,
-        Event::Opaque { name } => return Err(unreadable_event(name)),
     }
     replying::apply(state, event);
     Ok(())

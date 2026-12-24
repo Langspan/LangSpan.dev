@@ -4,34 +4,9 @@ use super::{Execution, Store, StoreResult, retention};
 use langspan_core::{Command, Outcome, Route, decide};
 use rusqlite::{OptionalExtension, Transaction, params, types::Value};
 
-const SETTLEMENT_COLUMNS: [(&str, &str); 4] = [
-    ("prepared_json", "TEXT"),
-    ("before_seq", "INTEGER"),
-    ("decided_at_ms", "INTEGER"),
-    ("event_count", "INTEGER"),
-];
-
 pub(super) struct Settlement<'a> {
     pub prepared: &'a Command,
     pub decided_at_ms: u64,
-}
-
-pub(super) fn add_settlement_columns(connection: &rusqlite::Connection) -> StoreResult<()> {
-    for (column, kind) in SETTLEMENT_COLUMNS {
-        let present = connection
-            .query_row(
-                "SELECT 1 FROM pragma_table_info('receipts') WHERE name = ?1",
-                [column],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()?
-            .is_some();
-        if !present {
-            connection
-                .execute_batch(&format!("ALTER TABLE receipts ADD COLUMN {column} {kind}"))?;
-        }
-    }
-    Ok(())
 }
 
 pub(super) fn settlement_values(

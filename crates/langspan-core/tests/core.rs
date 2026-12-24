@@ -93,8 +93,6 @@ mod recall;
 mod recap;
 #[path = "core/regions.rs"]
 mod regions;
-#[path = "core/removed_features.rs"]
-mod removed_features;
 #[path = "core/renames.rs"]
 mod renames;
 #[path = "core/replay.rs"]

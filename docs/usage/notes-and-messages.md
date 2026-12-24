@@ -264,8 +264,7 @@ ends; for a message from the owner, for 30 minutes. That includes a session that
 file later. The sender never receives it, and each session receives it once.
 
 The briefing line reads `From session alice to sessions working on
-"src/api.rs": ...`. A client that does not know the recipient (capability
-`message_paths`) sees it as a message to every session. The send result's
+"src/api.rs": ...`. The send result's
 `now_concerned` lists the other sessions that would receive it at a briefing
 now. It is empty when none is concerned yet, and absent for a message to a
 session or to everyone.

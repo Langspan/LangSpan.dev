@@ -1,1 +1,0 @@
-optional `ttl_ms` on `intent_set` and `expires_at_ms` on the resulting intent

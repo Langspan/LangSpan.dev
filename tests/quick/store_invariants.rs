@@ -38,8 +38,7 @@ use crate::support;
 #[cfg(unix)]
 use langspan::daemon::{coordinator_wire_id, internal_request_id};
 use langspan::protocol::{
-    CAPABILITIES, Capabilities, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response, encode,
-    read_frame,
+    MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response, encode, read_frame,
 };
 use langspan::store::chain::{GENESIS, link, verify};
 use langspan::store::rebuild::state_at;
@@ -744,7 +743,6 @@ impl StoreHarness {
 
         let verdict = verify(&self.path).expect("verify chain");
         prop_assert!(verdict.ok, "chain::verify failed: {verdict:?}");
-        prop_assert_eq!(verdict.unchained, 0);
         prop_assert_eq!(verdict.broken_at, None);
         Ok(())
     }
@@ -1135,7 +1133,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         let user_version: i64 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("user_version");
-        assert_eq!(user_version, 5);
+        assert_eq!(user_version, 6);
         let mode: String = conn
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
             .expect("journal_mode");
@@ -1166,9 +1164,9 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
         .execute("VACUUM INTO ?1", [bad_db.to_str().expect("utf8")])
         .expect("copy seeded db");
     let events_before = event_count(&bad_db);
-    let bad_versions = [i32::MIN, -2, -1]
+    let bad_versions = [i32::MIN, -2, -1, 1, 4, 5]
         .into_iter()
-        .chain(6..=20_i32)
+        .chain(7..=20_i32)
         .chain(std::iter::once(i32::MAX));
     for bad_version in bad_versions {
         Connection::open(&bad_db)
@@ -2477,7 +2475,6 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
         verdict_after_compact.ok,
         "verify failed after compacting legacy rows: {verdict_after_compact:?}"
     );
-    assert_eq!(verdict_after_compact.unchained, 0);
     assert_eq!(verdict_after_compact.broken_at, None);
     assert_eq!(verdict_after_compact.head, verdict_before_compact.head);
 
@@ -2507,36 +2504,6 @@ fn s11_legacy_oversized_rows_open_report_budget_error_and_recover_via_compaction
             .map(|c| c.name.as_str()),
         Some("legacy-both-oversized")
     );
-}
-
-proptest! {
-    #![proptest_config(ProptestConfig {
-        cases: 256,
-        failure_persistence: Some(Box::new(FileFailurePersistence::Direct(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/proptest-regressions/store_invariants.txt"
-        )))),
-        ..ProptestConfig::default()
-    })]
-
-    /// S12 named negotiation: naming any subset of capabilities plus unknown
-    /// names grants exactly the known named capabilities in table order.
-    #[test]
-    fn s12_named_capabilities_grant_exact_known_subset(
-        mask in any::<u128>(),
-        unknown in prop::collection::vec("unknown_[a-z]{1,8}", 0..4),
-    ) {
-        let mut asked: Vec<String> = CAPABILITIES
-            .iter()
-            .enumerate()
-            .filter(|(bit, _)| (mask >> bit) & 1 == 1)
-            .map(|(_, name)| (*name).to_owned())
-            .collect();
-        let expected = asked.clone();
-        asked.extend(unknown);
-        let granted = Capabilities::negotiate(Some(&asked));
-        prop_assert_eq!(granted.names(), expected);
-    }
 }
 
 /// Verifies S14 using the production coordinator ID helpers
@@ -3133,20 +3100,20 @@ fn s13_live_coordinator_readers_and_chained_events_write_nothing() {
         let frame = serde_json::json!({
             "version": PROTOCOL_VERSION,
             "request_id": "ro-events",
-            "capabilities": ["chained_events"],
+            "chained": true,
             "command": {"op": "events", "after": 0, "limit": 100}
         });
-        writeln!(stream, "{frame}").expect("write chained_events request");
-        let reply_bytes = read_frame(stream).expect("read chained_events reply");
+        writeln!(stream, "{frame}").expect("write chained events request");
+        let reply_bytes = read_frame(stream).expect("read chained events reply");
         let reply: serde_json::Value =
-            serde_json::from_slice(&reply_bytes).expect("parse chained_events reply");
+            serde_json::from_slice(&reply_bytes).expect("parse chained events reply");
         let events = reply["outcome"]["events"].as_array().expect("events array");
         assert!(!events.is_empty());
         assert!(
             events
                 .iter()
                 .all(|e| e["digest"].as_str().is_some_and(|d| d.len() == 64)),
-            "chained_events must attach 64-hex digest links from EventReader: {reply}"
+            "`chained` must attach 64-hex digest links from EventReader: {reply}"
         );
     }
     assert_eq!(

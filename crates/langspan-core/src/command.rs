@@ -154,8 +154,7 @@ pub enum Command {
     },
     /// The hook placed these items of a `Brief` with `confirm` in the
     /// session's context and is returning it (issue #531): they are told.
-    /// At most `MAX_TOLD` keys, from `briefing_keys`. Capability
-    /// `confirmed_briefings`.
+    /// At most `MAX_TOLD` keys, from `briefing_keys`.
     ConfirmTold {
         session_id: String,
         keys: Vec<u64>,
@@ -211,7 +210,7 @@ pub enum Command {
         /// The names the written text calls, at most `MAX_CALL_SITES`. A
         /// write calling a name that another session's interface notice
         /// changed is held as a write to a listed file is, before any scan
-        /// lists the file (issue #917). Capability `interface_calls`.
+        /// lists the file (issue #917).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         called: Vec<String>,
         #[serde(default, skip_serializing_if = "is_false")]
@@ -786,7 +785,7 @@ pub enum Command {
         /// With `deliver`, a hook's briefing (issue #531): what it shows for
         /// the first time is told only once the hook sends `ConfirmTold`,
         /// so a hook that times out before it returns the text leaves it
-        /// untold. Capability `confirmed_briefings`.
+        /// untold.
         #[serde(default, skip_serializing_if = "is_false")]
         confirm: bool,
         /// The hook confirms the messages in this brief after writing its complete reply.

@@ -45,10 +45,8 @@ pub(super) fn fill_start(
 pub(crate) fn apply_briefing_delivered(state: &mut State, event: &Event) -> Result<(), CoreError> {
     let Event::BriefingDelivered {
         session_id,
-        signature,
         told,
         told_at_ms,
-        ..
     } = event
     else {
         return Ok(());
@@ -61,9 +59,6 @@ pub(crate) fn apply_briefing_delivered(state: &mut State, event: &Event) -> Resu
         ));
     }
     let activity = activity_mut(state, session_id);
-    if signature.is_some() {
-        activity.told.clear();
-    }
     let held: BTreeSet<u64> = activity.told.iter().copied().collect();
     (activity.told).extend(told.iter().filter(|key| !held.contains(key)));
     if let Some(at_ms) = told_at_ms {

@@ -19,7 +19,6 @@ BYTES_PER_TOKEN
 BranchObservation
 BranchTip
 Briefing
-CAPABILITIES
 CHECKOUT_RUN_GRACE_MS
 CLAUDE_CODE_HOST
 CODEX_HOST
@@ -29,8 +28,6 @@ CONTEXT_NAMES
 COVERAGE_PATHS
 CallBreak
 CallSite
-Capabilities
-ChangeKind
 ChangedPath
 CheckNotice
 CheckRecord
@@ -58,8 +55,6 @@ Dependent
 DiskObservation
 ErrorCode
 Event
-Example
-ExampleDefinition
 FILE_MOVED
 FLAKY_DECAY_RUNS
 FLAKY_MIN_FLIPS
@@ -69,8 +64,6 @@ FileKind
 FileState
 FlakyCount
 FlakyTest
-GitTroubleKind
-GitVerb
 GraphCoverage
 HeldRename
 INFLIGHT_BYTES
@@ -101,7 +94,6 @@ LeaseStatus
 LeftQueue
 LeftUncommitted
 LeftWork
-LimitKind
 LineRange
 LivenessStatus
 LookedPath
@@ -195,7 +187,6 @@ Outcome
 OverlapKind
 PRESENCE_PATHS
 PRESENCE_WINDOW_MS
-PROMOTION_CHECK
 PROTOCOL_VERSION
 PathRefusal
 PathRegions
@@ -229,7 +220,6 @@ REFUSAL_RETENTION_MS
 RETRACTED_TEXT_BYTES
 RankInputs
 RankReason
-Rebased
 Recall
 RecalledNote
 RecentChanges
@@ -241,13 +231,9 @@ RecipientState
 RecipientStatus
 RecordedDecision
 RecordedEvent
-RecordedKey
 RefusalKind
 Region
-RemoteLink
-RemotePeer
 Request
-Reservation
 Response
 Reversal
 ReversalKind
@@ -296,14 +282,10 @@ TestFailure
 TestHistory
 TestLearning
 TestResults
-TokenCounts
 ToldNotice
 ToolIdentity
 ToolResult
 TouchedPath
-Trail
-TrailCheck
-TrailFile
 Turn
 TurnQueueing
 TurnWaiter
@@ -314,10 +296,6 @@ UninstalledHost
 UnitKey
 UnsettledRefusal
 WaitResult
-WakeEnded
-WakeRun
-WakeSetting
-WakeStep
 WiderCheck
 Workspace
 WorkspaceEnding

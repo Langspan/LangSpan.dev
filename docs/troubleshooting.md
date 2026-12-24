@@ -102,21 +102,18 @@ FIX claude-code: the LangSpan skill in ~/.claude/skills/langspan/SKILL.md differ
 
 ## Store version errors
 
-### The store was written before 0.70.0
+### The store was written by an older build
 
 ```text
-open coordination store: this store was last written by LangSpan 0.69.0; this version opens stores last written by LangSpan 0.70.0 or later; stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart
+open coordination store: unsupported SQLite schema version 5; expected 6: an older LangSpan wrote this store; stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart to start with an empty store (this discards coordination history)
 ```
 
-**Cause:** the store was last written by a release before `0.70.0`, or names no
-release. The coordinator checks the store read-only and leaves `state.sqlite3`
-and `state.sqlite3-wal` untouched.
+**Cause:** the store has an earlier format. The coordinator checks the store
+read-only and leaves `state.sqlite3` and `state.sqlite3-wal` untouched.
 
-**Fix:** stop the coordinator, move only `state.sqlite3` (and `state.sqlite3-wal`,
-`state.sqlite3-shm` if present) out of the state directory so `config.json`,
-`graph.sqlite3`, and landing state stay intact, and restart the coordinator to
-start with an empty store. See
-[Upgrading from before 0.70.0](usage/retries-and-recovery.md#upgrading-from-before-0700).
+**Fix:** move aside only the files the line names, so `config.json`,
+`graph.sqlite3`, and landing state stay intact. See
+[A store of another format](usage/retries-and-recovery.md#a-store-of-another-format).
 
 ### The store was written by a newer build
 

@@ -51,15 +51,12 @@ a hook's briefing whose output was confirmed.
 
 ## Protocol and schema versions
 
-The current wire protocol is version 10 and the SQLite schema marker version 5. The daemon answers version 10 only, which every release since
-0.5.0 speaks. After an upgrade restart the daemon: a process of the build
-before that still runs keeps working with it, and a client whose request an
-older daemon cannot read says so and asks for the restart.
+The current wire protocol is version 10 and the SQLite schema marker version 6. The daemon answers version 10 only, which every release since
+0.5.0 speaks. After an upgrade restart the daemon: a client whose
+request a daemon of another build cannot read says so and asks for the restart.
 
-Each request names, in `capabilities`, the protocol features the client knows
-([ADR 0037](../adr/0037-protocol-capabilities.md)). The daemon sends every
-client the whole answer. A client ignores a field it does not know in a
-response, and reads an event of a type it does not know as an opaque one
+The daemon sends every client the whole answer. A client ignores a field it
+does not know in a response
 ([ADR 0015](../adr/0015-version-tolerance.md)); requests stay strict.
 
 ## Mixed versions after an upgrade
@@ -73,8 +70,8 @@ check.
 | Upgrade with Homebrew | `brew update && brew upgrade langspan`; without `brew update`, Homebrew may not see the tap's new release ([Homebrew](../install.md#use-homebrew)). |
 | Roll back | Keep the previous archive. |
 
-A build before schema marker 5 stops at a store that a later one opened,
-before it reads or writes anything there. With the same marker, the earlier
+A build stops at a store of another format, older or newer, before it reads or
+writes anything there. With the same format, the earlier
 build reads the store only until the later one records an event
 kind or field it doesn't know, which can happen within minutes. From then on
 an earlier build that has [ADR 0038](../adr/0038-store-rollback.md) refuses
@@ -92,18 +89,18 @@ command that reads it with one line naming that file; move only that file
 aside, or start the later build again.
 [ADR 0038](../adr/0038-store-rollback.md) is the compatibility policy.
 
-### Upgrading from before 0.70.0
+### A store of another format
 
-A store last written by a release before `0.70.0`, or that names no release, is
-refused at startup with one line naming the version that last wrote it and the
-store file path; `state.sqlite3` and `state.sqlite3-wal` stay untouched. To
-begin again, stop the daemon, move only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if
-present, out of the state directory, keeping `config.json`, `graph.sqlite3`,
-and landing state intact, and restart.
+A store another format of LangSpan wrote is refused at startup with one line
+that says whether an older or a newer build wrote it and names the store file;
+`state.sqlite3` and `state.sqlite3-wal` stay untouched. For a newer one, start
+that newer build. To begin again instead, stop the daemon, move only
+`state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present,
+out of the state directory, keeping `config.json`, `graph.sqlite3`, and landing
+state intact, and restart.
 
-Each store records its `newest_writer` and `oldest_writer`; `langspan doctor`
-reports them as `Store writers: oldest …, newest ….`, or the refusal reason for
-a store below the floor.
+`langspan doctor` names the build that last wrote the store (`Store: last
+written by LangSpan ….`), or the reason it is refused.
 
 ### Find a coordinator that runs the old binary
 

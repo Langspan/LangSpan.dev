@@ -45,7 +45,6 @@ async fn a_subscriber_that_stops_reading_is_sent_one_resync_and_closed() {
     let (rx, tx) = server.into_split();
     let request = json!({
         "version": protocol::PROTOCOL_VERSION, "request_id": "s-1",
-        "capabilities": ["subscriptions"],
         "command": {"op": "subscribe", "workspace_id": "app", "session_id": "bob",
                     "keys": [{"key": {"type": "file", "path": "src/a.rs"}, "below": true}]}
     });

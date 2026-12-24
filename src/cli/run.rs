@@ -28,7 +28,7 @@ fn run_doctor(
             let home = UserHome::new(home_option)?;
             doctor(state_dir, root.as_deref(), &home, every, json)
         }
-        _ => Err("usage: langspan doctor [--root DIR] [--home DIR] [--all]; `doctor restore` is gone: doctor names the Git command".into()),
+        _ => Err("usage: langspan doctor [--root DIR] [--home DIR] [--all]".into()),
     }
 }
 

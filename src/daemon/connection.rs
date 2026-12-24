@@ -8,8 +8,7 @@ use super::endpoint::{EndpointReader, EndpointWriter, Listener};
 use super::subscriptions::{Hub, Open, QUEUE_FRAMES, Subscribe, resync_line};
 use super::unix::{Activity, Config, Job, error, relayed, unsupported_version};
 use crate::protocol::{
-    self, Capabilities, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SUBSCRIPTIONS,
-    SubscribeCommand, SubscribeRequest,
+    self, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SubscribeCommand, SubscribeRequest,
 };
 use crate::store::EventReader;
 use langspan_core::{Command, ErrorCode, Outcome, Subscription, validate_request_id};
@@ -298,13 +297,11 @@ pub(super) fn owner_grant_refusal(
 /// The answer frame to one request frame, from the state owner.
 async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8> {
     let (sender, config, directory) = (&context.sender, &context.config, &context.directory);
-    // Read of a request that does not parse too, so that its client learns
-    // which this build lacks (ADR 0037).
-    let mut named: Option<Vec<String>> = None;
+    let mut chained = false;
     let mut reply = match read {
         Ok(bytes) => match serde_json::from_slice::<Request>(&bytes) {
             Ok(mut request) => 'reply: {
-                named.clone_from(&request.capabilities);
+                chained = request.chained;
                 let id = request.request_id.clone();
                 let refusal = owner_grant_refusal(directory, &id, &request.command);
                 crate::text::redact::redact_command(&mut request.command);
@@ -358,18 +355,12 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                     ),
                 }
             }
-            Err(_) => {
-                let request = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
-                let field = |key| request.as_ref().and_then(|request| request.get(key));
-                named = field("capabilities")
-                    .and_then(|names| serde_json::from_value(names.clone()).ok());
-                error(
-                    String::new(),
-                    0,
-                    ErrorCode::InvalidRequest,
-                    invalid_request(),
-                )
-            }
+            Err(_) => error(
+                String::new(),
+                0,
+                ErrorCode::InvalidRequest,
+                invalid_request(),
+            ),
         },
         Err(ReadFailure::Frame(e)) => {
             error(String::new(), 0, ErrorCode::InvalidFrame, e.to_string())
@@ -381,12 +372,11 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
             "JSON request was not received before the I/O deadline",
         ),
     };
-    let granted = Capabilities::negotiate(named.as_deref());
-    let links = match chain_links(directory, granted, &reply.outcome).await {
+    let links = match chain_links(directory, chained, &reply.outcome).await {
         Ok(links) => links,
         Err(why) => {
             let message = format!(
-                "the event log's chain could not be read ({why}); retry the request, or ask without chained_events"
+                "the event log's chain could not be read ({why}); retry the request, or ask without `chained`"
             );
             reply = error(
                 reply.request_id,
@@ -397,7 +387,7 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
             BTreeMap::new()
         }
     };
-    let bytes = protocol::encode_answer(named.as_deref(), &reply, &links).or_else(|_| {
+    let bytes = protocol::encode_answer(&reply, &links).or_else(|_| {
         let too_large = error(
             reply.request_id,
             reply.generation,
@@ -409,14 +399,14 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
     bytes.unwrap_or_default()
 }
 
-/// The chain's link of each event of `outcome`'s page, for a client
-/// granted `chained_events` (ADR 0043, "The audit log"), read beside the
+/// The chain's link of each event of `outcome`'s page, for a
+/// request with `chained` (ADR 0043, "The audit log"), read beside the
 /// state owner as a subscription's events are: a row is never changed once
 /// chained, so a read after the page's sees the same links, but for the rows
 /// a compaction deleted in between, which have none.
 async fn chain_links(
     directory: &Path,
-    granted: Capabilities,
+    chained: bool,
     outcome: &Outcome,
 ) -> Result<BTreeMap<u64, Link>, crate::Error> {
     let Outcome::Events { events } = outcome else {
@@ -425,7 +415,7 @@ async fn chain_links(
     let (Some(first), Some(last)) = (events.first(), events.last()) else {
         return Ok(BTreeMap::new());
     };
-    if !granted.has("chained_events") {
+    if !chained {
         return Ok(BTreeMap::new());
     }
     let (first, last, path) = (first.seq, last.seq, directory.join("state.sqlite3"));
@@ -561,16 +551,6 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
     if let Err(e) = validate_request_id(&request.request_id) {
         return refuse(ErrorCode::InvalidRequestId, e.message);
     }
-    if !request
-        .capabilities
-        .iter()
-        .any(|name| name == SUBSCRIPTIONS)
-    {
-        return refuse(
-            ErrorCode::InvalidSubscription,
-            format!("name the capability \"{SUBSCRIPTIONS}\" in `capabilities` to subscribe"),
-        );
-    }
     if stream.subscriptions == PER_CONNECTION {
         return refuse(
             ErrorCode::SubscriptionsFull,
@@ -599,7 +579,6 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
     if let Err(e) = subscription.validate() {
         return Some(refusal(bytes, e.code, e.message));
     }
-    let granted = Capabilities::negotiate(Some(&request.capabilities));
     let (reply, replied) = oneshot::channel();
     let open = stream.open.take();
     let opened = open.is_some();
@@ -609,7 +588,8 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
         version: request.version,
         subscription,
         after_seq,
-        granted,
+        chained: request.chained,
+        intents: request.intents,
         open,
         reply,
     });

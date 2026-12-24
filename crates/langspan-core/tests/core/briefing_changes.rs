@@ -238,16 +238,15 @@ fn a_full_view_on_request_tells_everything_and_a_look_from_outside_tells_nothing
 }
 
 #[test]
-fn a_delivery_stored_before_told_keys_reads_and_the_next_briefing_is_the_full_view() {
+fn a_delivery_that_names_nothing_told_leaves_the_next_briefing_the_full_view() {
     let mut state = ready();
     edited(&mut state, "bob", "src/a.rs", 1_000);
-    let older: Event = serde_json::from_value(serde_json::json!({
+    let empty: Event = serde_json::from_value(serde_json::json!({
         "type": "briefing_delivered",
         "session_id": "alice",
-        "signature": "0123456789abcdef",
     }))
     .unwrap();
-    apply(&mut state, &older).unwrap();
+    apply(&mut state, &empty).unwrap();
     assert!(state.activity()["alice"].told.is_empty());
     let next = prompt(&mut state, "alice", 2_000);
     assert_eq!(names(&next), ["bob"]);
@@ -372,10 +371,8 @@ fn a_delivery_names_at_most_max_told_keys() {
     let mut state = ready();
     let delivered = |told: usize| Event::BriefingDelivered {
         session_id: "alice".into(),
-        signature: None,
         told: (0..told as u64).collect(),
         told_at_ms: Some(1),
-        paths: Vec::new(),
     };
     apply(&mut state, &delivered(MAX_TOLD)).unwrap();
     assert_eq!(state.activity()["alice"].told.len(), MAX_TOLD);

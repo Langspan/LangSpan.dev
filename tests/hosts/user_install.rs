@@ -975,35 +975,6 @@ fn an_unknown_option_neither_ends_the_hook_nor_hides_the_entry_from_setup() {
     );
 }
 
-/// `--outline-reads on` of 0.70.0 answered a whole read with an outline.
-#[test]
-fn an_install_with_outline_reads_lets_every_read_go_and_loses_the_option() {
-    let mut home = Home::new();
-    home.claude_and_codex();
-    home.ok(&["install", "--apply"]);
-    home.start();
-    let path = home.home().join(".claude/settings.json");
-    let installed = fs::read_to_string(&path).unwrap();
-    let old = installed.replace(" # langspan", " --outline-reads on # langspan");
-    let old = old.replacen("|Bash\"", "|Bash|Read\"", 1);
-    fs::write(&path, &old).unwrap();
-
-    let repo = home.repo("project");
-    let mut read = edit(&repo.join("src"), &repo.join("src/a.rs"), "toolu_r1");
-    read["tool_name"] = json!("Read");
-    let command = home.installed_command(".claude/settings.json", "PreToolUse");
-    let (reply, coverage) = home.run_hook(&command, &repo, &read);
-    assert_eq!((reply.as_str(), coverage.as_str()), ("", "unsupported"));
-
-    let doctor = String::from_utf8(home.langspan(&["doctor"]).stdout).unwrap();
-    assert!(
-        doctor.contains("have --outline-reads, which this version does not write"),
-        "{doctor}"
-    );
-    home.ok(&["install", "--apply"]);
-    assert_eq!(fs::read_to_string(&path).unwrap(), installed);
-}
-
 #[test]
 fn an_mcp_entry_with_the_removed_push_option_is_replaced() {
     let home = Home::new();

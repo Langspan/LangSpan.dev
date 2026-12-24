@@ -2,7 +2,7 @@
 pub(crate) enum FaultPoint {
     AfterWal,
     AfterFreshSchema,
-    BetweenWriters,
+    AfterNewestWriter,
     BeforeBoot,
 }
 

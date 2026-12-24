@@ -38,7 +38,7 @@ mod unix {
     use super::workspace_reader::{Completed, Inputs, Reader};
     use crate::{checks::auto_check, fs::local};
     use crate::{
-        protocol::{self, PROTOCOL_VERSION, Request, Response},
+        protocol::{PROTOCOL_VERSION, Request, Response},
         store::{Execution, Store},
     };
     use langspan_core::{Command, ErrorCode, Outcome, Route, State};
@@ -102,10 +102,7 @@ mod unix {
                     if bytes.len() > 8192 {
                         return Err("config.json exceeds 8 KiB".into());
                     }
-                    let mut config: serde_json::Map<String, serde_json::Value> =
-                        serde_json::from_slice(&bytes)?;
-                    config.retain(|key, _| !local::REMOVED_SETTINGS.contains(&key.as_str()));
-                    serde_json::from_value(config.into()).map_err(|error| {
+                    serde_json::from_slice(&bytes).map_err(|error| {
                         crate::text::unknown_name(&error).map_or_else(
                             || crate::Error::from(error),
                             |key| {
@@ -886,7 +883,7 @@ mod unix {
         inputs: Inputs,
     ) -> Response {
         let version = request.version;
-        let granted = protocol::Capabilities::negotiate(request.capabilities.as_deref());
+        let chained = request.chained;
         let request_id = request.request_id;
         let command = request.command;
         if let Err((code, message)) = super::request_validation::validate(version, &request_id) {
@@ -1009,7 +1006,7 @@ mod unix {
                 {
                     super::repository::record(store, observation, now_ms());
                 }
-                if granted.has("chained_events") {
+                if chained {
                     chained_events(store, state_dir, &command, &mut execution.outcome);
                 }
                 if let Outcome::Workspaces { workspaces, .. } = &mut execution.outcome {
@@ -1030,8 +1027,6 @@ mod unix {
 
     mod owner;
 
-    #[cfg(test)]
-    mod capability_tests;
     #[cfg(test)]
     #[path = "../../../tests/properties/core_scan.rs"]
     mod core_properties;
@@ -1077,26 +1072,6 @@ pub use unix::run;
 
 #[cfg(test)]
 mod config_tests {
-    #[test]
-    fn a_config_that_still_names_a_removed_feature_loads_with_its_other_keys() {
-        let state = std::env::temp_dir().join(format!("ls-config-removed-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&state);
-        for removed in [
-            r#""dispatch":true"#,
-            r#""dispatch":false"#,
-            r#""remote_pass_ms":5000"#,
-            r#""websocket":{"address":"127.0.0.1:7341","origins":["http://localhost:5173"]}"#,
-            r#""notify":true,"notify_sound":true"#,
-            r#""notify_kind_interval_ms":1,"notify_hourly_limit":1,"notify_handoff_after_ms":1"#,
-            r#""outline_min_lines":0,"outline_min_bytes":0"#,
-        ] {
-            let text = format!(r#"{{{removed},"owner_grants":true}}"#);
-            crate::fs::local::replace_private(&state, "config.json", text.as_bytes()).unwrap();
-            assert!(super::unix::Config::read(&state).unwrap().owner_grants);
-        }
-        std::fs::remove_dir_all(state).unwrap();
-    }
-
     #[test]
     fn a_config_key_for_a_newer_build_is_refused_naming_the_file_and_key() {
         let state = std::env::temp_dir().join(format!("ls-config-newer-{}", std::process::id()));

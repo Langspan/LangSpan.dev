@@ -506,10 +506,6 @@ pub struct LandingAttempt {
 }
 
 pub const MAX_CHECKS: usize = 64;
-/// The CI verdict earlier versions' `promote` recorded. Nothing reads it now,
-/// but dropping records must stay as it was, so a stored log replays alike:
-/// the newest one in a workspace is never the one `MAX_CHECKS` drops.
-pub const PROMOTION_CHECK: &str = "promotion";
 pub const MAX_LANDINGS: usize = 32;
 /// The longest a push turn may be held without being released.
 pub const MAX_TURN_TTL_MS: u64 = 4 * 60 * 60 * 1000;
@@ -1436,13 +1432,7 @@ pub(crate) fn apply_check_recorded(
     let records = state.checks.entry(check.workspace_id.clone()).or_default();
     records.retain(|record| !(record.name == check.name && record.tree_oid == check.tree_oid));
     records.insert(0, check.clone());
-    let promotion = records
-        .iter()
-        .position(|record| record.name == PROMOTION_CHECK)
-        .filter(|at| *at >= MAX_CHECKS)
-        .map(|at| records.remove(at));
-    records.truncate(MAX_CHECKS - usize::from(promotion.is_some()));
-    records.extend(promotion);
+    records.truncate(MAX_CHECKS);
     // Kept only when no write was counted after the run took its
     // count; an earlier version also stored results whose count had
     // moved, and on replay they are no baseline either.

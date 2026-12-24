@@ -49,7 +49,7 @@ release-please keeps a release pull request open on `main` ([`release.yml`](../.
 `release.yml` publishes the draft Release only when three jobs passed; otherwise the Release stays a draft and nothing reaches npm:
 - `platforms-green`: the commit the release's tag names passed Linux and macOS post-merge, and no issue titled `@latest paused` is open;
 - `policy-review`: no [hosted policy](security/threat-model.md#hosted-policy-the-changes-that-wait-for-the-owner) path changed since the last release, or the owner reviewed the change. The run then waits in the environment `next-policy-review`, and its `policy` job lists the paths;
-- `smoke`: on Linux and macOS, the release's own archives install and run, upgrade an older store and stay within the time limits ([`tools/release-smoke`](../tools/release-smoke/README.md)).
+- `smoke`: on Linux and macOS, the release's own archives install and run and stay within the time limits ([`tools/release-smoke`](../tools/release-smoke/README.md)).
 
 After npm publishes, `verify-latest` installs `langspan@latest` from npm into an empty home and runs it. A failure opens the `@latest paused` issue, the kill switch, which names the rollback, `npm dist-tag add langspan@<previous> latest`. No release is published until that issue is closed.
 

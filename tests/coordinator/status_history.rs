@@ -102,8 +102,6 @@ impl Fixture {
                         operation: None,
                         base_unknown: Vec::new(),
                         regions: Vec::new(),
-                        renamed_to: Vec::new(),
-                        rebased: Vec::new(),
                         exclusive_files: false,
                     },
                 };

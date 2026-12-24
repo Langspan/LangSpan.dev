@@ -887,6 +887,6 @@ fn transcript_of_the_remaining_outcomes() {
 
     t.case(
         "state summary request",
-        &["request", r#"{"version":10,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0},"capabilities":["state_summary"]}"#],
+        &["request", r#"{"version":10,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0}}"#],
     );
 }
