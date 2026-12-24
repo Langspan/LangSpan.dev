@@ -102,10 +102,13 @@ pub(super) fn make(
     copy_included(&persons, &path)?;
     run(&path, &["update-ref", BASE, &tip])?;
     let folder = Folder::at(state_dir, &path)?;
-    // Git goes on with this log where the person's settings ask for none.
-    let log = folder.git.join("logs/HEAD");
-    fs::create_dir_all(log.parent().unwrap_or(&log))?;
-    File::options().create(true).append(true).open(log)?;
+    let git_goes_on_with_a_log_that_is_there = folder.git.join("logs/HEAD");
+    fs::create_dir_all(folder.git.join("logs"))?;
+    let log = File::options()
+        .create(true)
+        .append(true)
+        .open(git_goes_on_with_a_log_that_is_there);
+    log?;
     if let Some(session) = session {
         folder.note(SESSION, session)?;
     }
@@ -266,7 +269,6 @@ impl Folder {
         Ok(made.collect())
     }
 
-    /// Why nothing goes to main from here: a commit that Git did not note as made in this folder.
     fn somebody_elses(&self) -> Result<Option<String>, Error> {
         let made = self.fed(
             &["rev-list", "--reverse", "--parents", "--stdin"],
@@ -309,8 +311,7 @@ impl Folder {
         )))
     }
 
-    /// The commits Git's log of this `HEAD` calls new, also amended or rebased from an own one.
-    /// It guards against accidents, not against an agent that writes the log itself.
+    /// Guards against accidents, not against an agent that writes the log itself.
     fn made_here(&self) -> Result<BTreeSet<String>, Error> {
         let log = String::from_utf8_lossy(&head_log(&self.git)).into_owned();
         let (mut own, mut rebased) = (BTreeSet::new(), BTreeSet::new());
@@ -325,6 +326,10 @@ impl Folder {
             let what = how.split([' ', ':']).next().unwrap_or_default();
             let is_new = match what {
                 "commit" if how.starts_with("commit (amend)") => {
+                    if rebased.contains(&old) {
+                        rebased.insert(new);
+                        continue;
+                    }
                     own.contains(&old) || self.all_own(&format!("{old}^"), &old).unwrap_or(false)
                 }
                 "commit" => true,
@@ -341,7 +346,8 @@ impl Folder {
                 own.insert(new);
             }
         }
-        if !rebased.is_empty() {
+        let git_would_take_head_for_none = own.is_empty();
+        if !rebased.is_empty() && !git_would_take_head_for_none {
             let author = |ids: &BTreeSet<String>| {
                 let how = ["log", "--no-walk=unsorted", "--ignore-missing", "--stdin"];
                 let how = [how.as_slice(), &["--format=%H %at %ae"]].concat();
