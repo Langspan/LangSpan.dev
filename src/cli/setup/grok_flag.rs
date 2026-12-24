@@ -57,7 +57,7 @@ pub(super) fn standalone<'a>(
         return Ok(None);
     };
     Ok(Some(super::plan::hook_file(
-        (crate::install::grok::hooks_path(dir), super::HOOKS),
+        (crate::install::grok::hooks_path(dir), super::GROK),
         if install {
             RemovePolicy::Never
         } else {

@@ -93,7 +93,7 @@ a host reads its hooks when a session starts.
 ### The skill is out of date
 
 ```text
-FIX claude-code: the LangSpan skill in ~/.claude/skills/langspan/SKILL.md differs from this version's; run `langspan install --skill --hosts claude-code --apply` to replace it.
+FIX claude-code: the LangSpan skill in ~/.claude/skills/langspan/SKILL.md differs from this version's; run `langspan install --hosts claude-code --apply` to replace it.
 ```
 
 **Cause:** the skill was installed by another version, or edited by hand.

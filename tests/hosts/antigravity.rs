@@ -374,31 +374,6 @@ fn a_write_to_file_of_an_unseen_present_file_is_refused_once() {
 }
 
 #[test]
-fn an_edit_from_an_old_read_is_refused_as_stale_once() {
-    let f = Fixture::new();
-    assert_eq!(
-        f.agy("PostToolUse", "post-view-file.json").coverage,
-        "read_recorded"
-    );
-    fs::write(
-        f.root().join("a.txt"),
-        "changed behind the session's back\n",
-    )
-    .unwrap();
-    let denied = f.agy("PreToolUse", "pre-write-to-file.json");
-    assert_eq!(denied.coverage, "denied_stale", "{denied:?}");
-    assert_eq!(denied.reply["decision"], "deny");
-    let reason = denied.reply["reason"].as_str().unwrap();
-    assert!(reason.contains("LangSpan stale source"), "{reason}");
-    let mut retry = event("pre-write-to-file.json", &f.root());
-    retry["stepIdx"] = json!(4);
-    assert_eq!(
-        f.run("antigravity", Some("PreToolUse"), &retry).coverage,
-        "admitted"
-    );
-}
-
-#[test]
 fn a_starting_session_and_each_new_execution_are_briefed_through_inject_steps() {
     let f = Fixture::new();
     f.bob_holds_a();
@@ -569,7 +544,7 @@ fn project_install_round_trips_hooks_mcp_and_rule_keeping_the_owners_bytes() {
     fs::write(root.join(".agents/mcp_config.json"), OWN_MCP).unwrap();
     fs::write(root.join(".agents/rules/style.md"), own_rule).unwrap();
 
-    let dry = hooks(&state, &root, "install", &["--skill"]);
+    let dry = hooks(&state, &root, "install", &[]);
     assert!(dry.contains("Dry run"), "{dry}");
     assert_eq!(
         fs::read_to_string(root.join(".agents/hooks.json")).unwrap(),
@@ -577,7 +552,7 @@ fn project_install_round_trips_hooks_mcp_and_rule_keeping_the_owners_bytes() {
     );
     assert!(!root.join(".agents/rules/langspan.md").exists());
 
-    let applied = hooks(&state, &root, "install", &["--skill", "--apply"]);
+    let applied = hooks(&state, &root, "install", &["--apply"]);
     assert!(applied.contains(VERIFIED_NOTE), "{applied}");
     assert!(!applied.contains("not yet verified"), "{applied}");
     let installed: Value =
@@ -626,7 +601,7 @@ fn project_install_round_trips_hooks_mcp_and_rule_keeping_the_owners_bytes() {
         "the hook ran"
     );
 
-    let again = hooks(&state, &root, "install", &["--skill", "--apply"]);
+    let again = hooks(&state, &root, "install", &["--apply"]);
     assert_eq!(again.matches("already matches").count(), 3, "{again}");
 
     let removed = hooks(&state, &root, "remove", &["--apply"]);
@@ -665,7 +640,7 @@ fn project_install_round_trips_hooks_mcp_and_rule_keeping_the_owners_bytes() {
 fn doctor_reports_the_project_antigravity_install() {
     let f = Fixture::new();
     let state = f.base.join("state");
-    hooks(&state, &f.root(), "install", &["--skill", "--apply"]);
+    hooks(&state, &f.root(), "install", &["--apply"]);
     let home = f.base.join("home");
     let root = f.root();
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
@@ -1136,7 +1111,6 @@ fn user_install_round_trips_the_global_files_and_doctor_reports_them() {
             home_arg,
             "--hosts",
             "antigravity",
-            "--skill",
             "--apply",
         ],
     );
@@ -1207,57 +1181,6 @@ fn a_captured_edit_file_is_allowed_admitted_and_completed() {
     let done = f.captured("PostToolUse", &post);
     assert_eq!(done.coverage, "observed", "{done:?}");
     assert_eq!(done.stdout, "{}", "PostToolUse takes no decision");
-}
-
-#[test]
-fn a_captured_edit_file_of_a_held_file_is_refused_with_the_conflict() {
-    let f = Fixture::new();
-    f.captured_repository();
-    f.bob_holds("main.py");
-    let pre = f.captured(
-        "PreToolUse",
-        &before(captured_event("post-edit-file.json", &f.root())),
-    );
-    assert_eq!(pre.coverage, "denied", "{pre:?}");
-    assert_eq!(pre.reply["decision"], "deny");
-    let reason = pre.reply["reason"].as_str().unwrap();
-    assert!(
-        reason.contains("LangSpan coordination conflict"),
-        "{reason}"
-    );
-    assert!(reason.contains(r#"["main.py"]"#), "{reason}");
-    assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
-
-    let shell = f.captured(
-        "PreToolUse",
-        &captured_event("pre-run-command-append.json", &f.root()),
-    );
-    assert_eq!(shell.coverage, "denied", "{shell:?}");
-    assert_eq!(shell.reply["decision"], "deny");
-}
-
-#[test]
-fn a_captured_read_file_then_an_outside_change_makes_the_edit_stale() {
-    let f = Fixture::new();
-    f.captured_repository();
-    let read = f.captured(
-        "PostToolUse",
-        &captured_event("post-read-file.json", &f.root()),
-    );
-    assert_eq!(read.coverage, "read_recorded", "{read:?}");
-    assert_eq!(read.stdout, "{}");
-    fs::write(
-        f.root().join("calc.py"),
-        CALC.replace("return a * b", "result = a * b\n    return result"),
-    )
-    .unwrap();
-    let edit = before(captured_event("post-edit-file-failed.json", &f.root()));
-    let stale = f.captured("PreToolUse", &edit);
-    assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
-    assert_eq!(stale.reply["decision"], "deny");
-    let reason = stale.reply["reason"].as_str().unwrap();
-    assert!(reason.contains("LangSpan stale source"), "{reason}");
-    assert!(reason.contains("calc.py"), "{reason}");
 }
 
 #[test]

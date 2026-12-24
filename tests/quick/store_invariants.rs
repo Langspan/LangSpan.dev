@@ -862,6 +862,8 @@ proptest! {
             let verdict = verify(&path).expect("verify");
             prop_assert!(!verdict.ok, "editing row {seq} must fail verify");
             prop_assert_eq!(verdict.broken_at, Some(*seq as u64));
+            prop_assert_eq!(verdict.events, idx as u64);
+            prop_assert_eq!(verdict.head, None);
         }
     }
 
@@ -1172,7 +1174,10 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
             .expect("unsupported schema version must be refused");
         assert!(
             err.to_string()
-                .contains("unsupported SQLite schema version"),
+                .contains("unsupported SQLite schema version")
+                && err
+                    .to_string()
+                    .contains(&format!("a newer LangSpan wrote {}", bad_db.display())),
             "version {bad_version}: unexpected error {err}"
         );
         assert_eq!(
@@ -1224,7 +1229,17 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
             .find("aside")
             .unwrap_or_else(|| panic!("expected fallback move-aside guidance, got: {message}"));
         assert!(
-            primary_pos < aside_pos,
+            !message.contains('\n') && !message.contains("unknown variant"),
+            "one line, in words: {message}"
+        );
+        let newest: String = Connection::open(&future_db)
+            .expect("open")
+            .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
+            .expect("newest writer");
+        assert_eq!(newest, future_version, "the refusal kept the marker");
+        let stop = message.find("stop the daemon");
+        assert!(
+            stop.is_some_and(|stop| primary_pos < stop && stop < aside_pos),
             "upgrade guidance must precede fallback move-aside: {message}"
         );
         assert!(
@@ -1239,6 +1254,7 @@ fn s8_schema_versions_wal_synchronous_and_newer_build_refusal() {
             future_db.display().to_string(),
             format!("{name}-wal"),
             format!("{name}-shm"),
+            format!("this build ({})", env!("CARGO_PKG_VERSION")),
             "discards coordination history".to_string(),
         ] {
             assert!(

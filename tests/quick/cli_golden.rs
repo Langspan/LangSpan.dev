@@ -193,9 +193,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["status", "--limit", "5"],
     &["setup", "--apply"],
     &["setup", "--json"],
-    &["setup", "--skill"],
-    &["mcp", "--tools", "some"],
-    &["mcp", "--tools", "hooked"],
     &["mcp", "--host", "elsewhere"],
     &["admit", "s1", "a.rs"],
     &["workspace", "remove", "w", "--apply"],
@@ -251,7 +248,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["commit"],
     &["install", "--hosts", "nothing"],
     &["install", "--hosts", "claude-code", "--statusline", "maybe"],
-    &["install", "--mcp-tools", "some"],
     &["install", "--presence-minutes", "99"],
     &[
         "hooks",

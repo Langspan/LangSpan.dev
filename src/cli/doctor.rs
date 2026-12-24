@@ -223,7 +223,7 @@ pub fn findings(
                     }
                 }
                 let install = format!(
-                    "langspan hooks install {name} --workspace ID --root {} --skill --apply",
+                    "langspan hooks install {name} --workspace ID --root {} --apply",
                     root.display()
                 );
                 let path = crate::cli::skill::project_path(vendor, root);
@@ -646,7 +646,7 @@ fn user_skill_findings(
     let name = vendor.name();
     if crate::cli::skill::USER_HOSTS.contains(&vendor) {
         let path = crate::cli::skill::path(vendor, &files.config_dir);
-        let install = format!("langspan install --skill --hosts {name} --apply");
+        let install = format!("langspan install --hosts {name} --apply");
         let skill = skill_finding(vendor, &path, &install);
         findings.extend(skill.map(|text| (false, text)));
         if vendor == crate::install::Vendor::Codex
@@ -885,8 +885,7 @@ fn settings_problems(
     off.into_iter().chain(unwritten)
 }
 
-/// An outdated LangSpan skill in the file at `path`. Not installing it is a
-/// choice (it is off by default), not a problem.
+/// An outdated LangSpan skill in the file at `path`.
 fn skill_finding(
     vendor: crate::install::Vendor,
     path: &std::path::Path,

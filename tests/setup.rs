@@ -431,7 +431,7 @@ fn setup_refuses_a_state_directory_too_long_for_the_socket_and_changes_nothing()
 fn setup_refuses_apply_and_json() {
     let base = Base::new();
     let home = base.home().to_string_lossy().into_owned();
-    for extra in ["--apply", "--json", "--skill"] {
+    for extra in ["--apply", "--json"] {
         let output = base.run(&["setup", "--home", &home, extra], None);
         assert!(!output.status.success(), "{extra}: {}", text(&output));
     }
@@ -639,6 +639,47 @@ fn a_write_stored_just_before_the_coordinator_ended_is_not_done_twice() {
     assert!(text(&sent).contains("\"replayed\":true"), "{}", text(&sent));
     let events = text(&base.run(&["events", "--json"], None));
     assert_eq!(events.matches("message_sent").count(), 1, "{events}");
+}
+
+#[test]
+fn a_start_under_way_is_waited_for_and_one_that_ended_is_not() {
+    use langspan::ipc::autostart::{Outcome, ensure};
+    let base = Base::new();
+    let start = |state: &str, program: &Path, wait| {
+        let home = base.home();
+        let until = Instant::now() + Duration::from_millis(wait);
+        ensure(&base.0.join(state), program, Some(&home), until)
+    };
+    let slow = base.0.join("slow.sh");
+    let begins = format!(
+        "#!/bin/sh\n[ \"$1\" != daemon ] || sleep 1\nexec {} \"$@\"\n",
+        env!("CARGO_BIN_EXE_langspan")
+    );
+    support::write_executable(&slow, &begins);
+    let checked_by_macos = Process::new(&slow).arg("--version").output().unwrap();
+    assert!(checked_by_macos.status.success());
+    let first = start("slow", &slow, 100);
+    assert!(
+        matches!(first, Outcome::Started { ready: false, .. }),
+        "{first:?}"
+    );
+    assert_eq!(start("slow", &slow, 20_000), Outcome::Running);
+    assert_eq!(daemons_for(&base.0).len(), 1);
+
+    let broken = Path::new("/usr/bin/false");
+    let Outcome::Started { pid, ready: false } = start("broken", broken, 100) else {
+        panic!("nothing was started");
+    };
+    let pid = rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap();
+    support::wait_until("the start to end", Duration::from_secs(10), || {
+        rustix::process::test_kill_process(pid).is_err()
+    });
+    let asked = Instant::now();
+    assert_eq!(
+        start("broken", broken, 20_000),
+        Outcome::Skipped("started_recently")
+    );
+    assert!(asked.elapsed() < Duration::from_secs(5));
 }
 
 #[test]
@@ -949,12 +990,12 @@ fn mcp_with_a_tool_list_starts_a_coordinator_and_a_refused_one_does_not() {
             .stdin(Stdio::null());
         command.output().unwrap()
     };
-    let refused = mcp(&["--tools", "hooked"]);
+    let refused = mcp(&["--tools"]);
     assert!(!refused.status.success(), "{}", text(&refused));
     assert!(!state_dir.join("daemon.log").exists());
     assert!(daemons_for(&base.0).is_empty());
 
-    let served = mcp(&["--tools", "hooked", "--host", "claude-code"]);
+    let served = mcp(&[]);
     assert!(
         text(&served).contains("\"event\":\"coordinator_started\""),
         "{}",

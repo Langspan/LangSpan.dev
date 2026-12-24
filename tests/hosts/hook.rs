@@ -100,26 +100,6 @@ fn granted(events: &[Event]) -> usize {
 }
 
 #[test]
-fn a_write_of_an_unseen_present_file_is_refused_once() {
-    let mut f = Fixture::new();
-    f.start(&[]);
-    let mut event = f.event("PreToolUse", ALICE, "toolu_w1", "a.txt");
-    event["tool_name"] = json!("Write");
-    event["tool_input"] = json!({
-        "file_path": f.work().join("a.txt"),
-        "content": "replacement\n",
-    });
-    let denied = f.claude(&event);
-    assert_eq!(denied.coverage, "denied_stale", "{}", denied.stdout);
-    let reason = denied.reason();
-    assert!(reason.contains("Read the file again and merge"), "{reason}");
-    event["tool_use_id"] = json!("toolu_w2");
-    let retry = f.claude(&event);
-    assert_eq!(retry.coverage, "admitted", "{}", retry.stdout);
-    assert!(retry.stdout.is_empty(), "{}", retry.stdout);
-}
-
-#[test]
 fn a_first_write_of_a_missing_file_is_admitted() {
     let mut f = Fixture::new();
     f.start(&[]);

@@ -151,7 +151,8 @@ langspan hooks install claude-code \
 ```
 
 Inspect the dry run and add `--apply` to write it. The option also applies to
-the Codex installer. File activity and admission information remain available
+the Codex installer. `langspan install --prompt-summary off` sets it for every
+repository, and a later `install` keeps it until `--prompt-summary on`. File activity and admission information remain available
 when prompt summaries are off.
 
 ## Declared intent

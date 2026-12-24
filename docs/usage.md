@@ -23,8 +23,6 @@ and a check that shows it working.
 
 #### [A status line in Claude Code](usage/connect-a-native-agent.md#a-status-line-in-claude-code)
 
-#### [A shorter MCP tool list](usage/connect-a-native-agent.md#a-shorter-mcp-tool-list)
-
 ### [One project](usage/connect-a-native-agent.md#one-project)
 
 #### [Codex: start and resume at the resolved path](usage/connect-a-native-agent.md#codex-start-and-resume-at-the-resolved-path)
@@ -65,8 +63,6 @@ and a check that shows it working.
 ### [Take over an ended session's uncommitted work](usage/commits-in-a-shared-checkout.md#take-over-an-ended-sessions-uncommitted-work)
 
 ## [MCP](usage/mcp.md)
-
-### [A shorter list on hooked hosts](usage/mcp.md#a-shorter-list-on-hooked-hosts)
 
 ## [Move, switch and remove a workspace](usage/move-switch-and-remove-a-workspace.md)
 

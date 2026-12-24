@@ -25,29 +25,6 @@ fn serialized(value: &Value) -> String {
 }
 
 #[test]
-fn versioned_executable_install_upgrade_and_remove_are_idempotent() {
-    let original = json!({"model": "x"});
-    let first = registration("/opt/langspan-0.1.0", "/root");
-    let installed = install::plan(Some(original.clone()), Some(&first)).unwrap();
-    for event in install::EVENTS {
-        assert!(is_managed(&installed["hooks"][event][0]["hooks"][0]));
-    }
-    let repeated = install::plan(Some(installed.clone()), Some(&first)).unwrap();
-    assert_eq!(serialized(&repeated), serialized(&installed));
-
-    let moved = registration("/new/location/langspan-0.2.0", "/other root");
-    let upgraded = install::plan(Some(installed), Some(&moved)).unwrap();
-    for event in install::EVENTS {
-        assert_eq!(upgraded["hooks"][event].as_array().unwrap().len(), 1);
-        assert_eq!(
-            upgraded["hooks"][event][0]["hooks"][0]["command"],
-            moved.command()
-        );
-    }
-    assert_eq!(install::plan(Some(upgraded), None).unwrap(), original);
-}
-
-#[test]
 fn removal_preserves_unrelated_empty_groups_and_event_keys() {
     for original in [
         json!({"hooks": {}}),

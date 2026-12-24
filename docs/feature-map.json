@@ -59,7 +59,7 @@
           "name": "Status line",
           "status": "released",
           "summary": "One line in Claude Code's status line or your shell prompt: working sessions, human waits and today's refusals.",
-          "where": ["`langspan statusline`", "Claude Code's status line after `install --statusline on`"],
+          "where": ["`langspan statusline`", "Claude Code's status line after `langspan install`"],
           "commands": ["statusline"],
           "modules": ["src/person/status_line.rs", "crates/langspan-core/src/status_line.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code"],
@@ -328,7 +328,7 @@
           "commands": ["mcp"],
           "modules": ["src/mcp.rs", "src/mcp"],
           "docs": ["docs/usage/mcp.md"],
-          "tests": ["tests/hosts/mcp.rs", "tests/shipped/mcp_frame.rs", "tests/hosts/mcp_hooked.rs"],
+          "tests": ["tests/hosts/mcp.rs", "tests/shipped/mcp_frame.rs"],
           "verify": "an MCP client's tools/list on langspan mcp lists every tool in docs/usage/mcp.md"
         },
         {

@@ -91,7 +91,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 `status-line`: One line in Claude Code's status line or your shell prompt: working sessions, human waits and today's refusals.
 
 - **Status:** released
-- **Where you meet it:** `langspan statusline`, Claude Code's status line after `install --statusline on`
+- **Where you meet it:** `langspan statusline`, Claude Code's status line after `langspan install`
 - **Code:** `src/person/status_line.rs`, `crates/langspan-core/src/status_line.rs`
 - **Docs:** [docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code](usage/connect-a-native-agent.md#a-status-line-in-claude-code)
 - **Tests:** `tests/hosts/status_line.rs`
@@ -322,7 +322,7 @@ For tool builders and audits: the MCP server, the protocol and the event log eve
 - **Where you meet it:** `langspan mcp`, the MCP server `langspan` that `install` registers
 - **Code:** `src/mcp.rs`, `src/mcp`
 - **Docs:** [docs/usage/mcp.md](usage/mcp.md)
-- **Tests:** `tests/hosts/mcp.rs`, `tests/shipped/mcp_frame.rs`, `tests/hosts/mcp_hooked.rs`
+- **Tests:** `tests/hosts/mcp.rs`, `tests/shipped/mcp_frame.rs`
 - **Verify:** an MCP client's tools/list on langspan mcp lists every tool in docs/usage/mcp.md
 
 ### Event log
