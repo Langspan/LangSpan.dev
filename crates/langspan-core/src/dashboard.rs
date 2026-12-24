@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CollisionList, LivenessStatus, QueuedLanding, RefusedRow, State};
+use crate::{CollisionList, LivenessStatus, QueuedLanding, State};
 
 /// Agent rows in one view, at most.
 pub const DASHBOARD_AGENTS: usize = 50;
@@ -140,11 +140,6 @@ pub struct Dashboard {
     pub denials: Option<Denials>,
     /// Push turns held now or waited for.
     pub push_turns: Vec<PushTurnRow>,
-    /// Checkouts whose hooks were turned away because their workspace ID is
-    /// bound to another root (issue #714). Filled by the daemon; at most
-    /// `MAX_REFUSED`, and only for a client with `refused_roots`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub refused_roots: Vec<RefusedRow>,
     /// Open collisions of every workspace, at most `COLLISIONS_OPEN`
     /// (roadmap B19). Filled by the store, from the log.
     #[serde(default, skip_serializing_if = "CollisionList::is_empty")]
@@ -182,7 +177,7 @@ pub struct Unread {
 }
 
 /// Bytes a string takes encoded as JSON, an upper bound.
-pub(crate) fn encoded(text: &str) -> usize {
+fn encoded(text: &str) -> usize {
     2 + text
         .bytes()
         .map(|byte| match byte {
@@ -210,7 +205,7 @@ fn encoded_opts(texts: &[&Option<String>]) -> usize {
 }
 
 /// At most `DASHBOARD_TEXT` characters, cut with an ellipsis.
-pub(crate) fn clip(text: &str) -> String {
+fn clip(text: &str) -> String {
     if text.chars().count() <= DASHBOARD_TEXT {
         return text.into();
     }
@@ -427,7 +422,6 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
         .0,
         denials: None,
         push_turns: push_turn_rows(state, now_ms),
-        refused_roots: Vec::new(),
         collisions: CollisionList::default(),
         unread: Unread::default(),
     }

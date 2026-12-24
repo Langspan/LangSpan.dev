@@ -67,7 +67,6 @@ gen-docs`).
 | `output_receipts` | hook briefings with `confirm_messages`, the `handoff_offered` event and the `confirm_message_output` command (issue #1005) |
 | `place_told` | a briefing peer's `place_told` (issue #624) |
 | `push_messages` | `send_message`'s `now`, a sent message's `pushed` and `reason`, `ack_message`'s `pushed`, the `push` delivery of a `message_acknowledged` event, and a held connection that listens for pushed messages ([ADR 0048](0048-push-a-message-into-an-open-session.md), issue #21) |
-| `refused_roots` | the dashboard's `refused_roots` (issue #714) |
 | `remote_messages` | `send_message`'s `remote`, `brief`'s `remote_messages`, a briefing's `remote_messages`, and the `remote_message_delivered` event (issue #65) |
 | `rename_held` | the `rename_held` kind of a `write_refused` event and of `record_refusal`, with its `renamed` names: a write held once because it renames or removes a name other worktrees' uncommitted files still use (issue #810) |
 | `rename_holds` | a call-break answer's `callers`, and `check_calls`'s `renamed` (issue #213) |

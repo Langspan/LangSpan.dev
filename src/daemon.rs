@@ -9,7 +9,6 @@ mod index_worker;
 mod liveness_worker;
 mod plan_query;
 mod prepare;
-mod refusals;
 mod remote_worker;
 mod repository;
 mod request_id;

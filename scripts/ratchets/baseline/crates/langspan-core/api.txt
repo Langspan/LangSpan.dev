@@ -205,7 +205,6 @@ MAX_PROMPT_SUMMARY_BYTES
 MAX_PROMPT_TARGETS
 MAX_RECENT_WINDOW_MS
 MAX_REFUSALS
-MAX_REFUSED
 MAX_REGIONS
 MAX_REGION_LINE
 MAX_RENAMED
@@ -336,8 +335,6 @@ RecordedDecision
 RecordedEvent
 RecordedKey
 RefusalKind
-Refusals
-RefusedRow
 Region
 RemoteLink
 RemoteMessage

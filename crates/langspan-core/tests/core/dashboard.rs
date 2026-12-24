@@ -3,8 +3,8 @@
 use crate::records;
 
 use langspan_core::{
-    AgentRow, AgentState, Command, DASHBOARD_AGENTS, Dashboard, Event, Outcome, SessionActivity,
-    State, ToolResult, apply, decide,
+    AgentRow, AgentState, BRIEF_HORIZON_MS, Command, DASHBOARD_AGENTS, Dashboard, Event, Outcome,
+    SessionActivity, State, ToolResult, apply, decide,
 };
 
 #[path = "dashboard/reply_age.rs"]
@@ -232,6 +232,22 @@ fn a_session_in_a_long_command_stays_active_until_its_reply_stops() {
         later - 1,
     );
     assert_eq!(state_of(&state, alice), (AgentState::Idle, 0));
+}
+
+/// Issue #714: Claude Code stops a foreground command after ten minutes, so a
+/// session last heard at the start of one is still active then.
+#[test]
+fn a_session_is_active_for_the_briefing_horizon_after_its_last_hook() {
+    let mut state = ready();
+    let bob = "codex.bob-0987654321";
+    let seen = Command::SessionSeen {
+        session_id: bob.into(),
+    };
+    run(&mut state, "seen", seen, 1_000);
+    let at = |now| row_of(&view(&state, now), bob).state;
+    assert_eq!(at(1_000 + 10 * 60_000), AgentState::Active);
+    assert_eq!(at(1_000 + BRIEF_HORIZON_MS), AgentState::Active);
+    assert_eq!(at(1_001 + BRIEF_HORIZON_MS), AgentState::Idle);
 }
 
 fn register(state: &mut State, session: &str, workspace: &str) {
