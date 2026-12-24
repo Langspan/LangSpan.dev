@@ -104,7 +104,7 @@
   "outcome": {
     "type": "error",
     "code": "recipient_not_found",
-    "message": "The recipient is not a session of this workspace; `langspan recap WORKSPACE` lists them"
+    "message": "The recipient is not a session of this workspace; `langspan status` lists them"
   }
 }
 ## send-empty-text
@@ -277,7 +277,7 @@
   "outcome": {
     "type": "error",
     "code": "unknown_message",
-    "message": "No such message in this workspace: unknown, or dropped as the oldest of more than 64; `langspan recap WORKSPACE` lists those held"
+    "message": "No such message in this workspace: unknown, or dropped as the oldest of more than 64"
   }
 }
 ## show-message

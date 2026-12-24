@@ -610,7 +610,7 @@ pub(crate) fn retract(
             "unknown_message",
             match message_id {
                 Some(_) => {
-                    "No such message in this workspace: unknown, or dropped as the oldest of more than 64; `langspan recap WORKSPACE` lists those held"
+                    "No such message in this workspace: unknown, or dropped as the oldest of more than 64"
                 }
                 None => {
                     "This sender has none of the latest 64 messages sent in this workspace; withdraw an older one still held by its ID"
