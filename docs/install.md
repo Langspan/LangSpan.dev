@@ -82,7 +82,7 @@ The package needs Node.js 18 or later and supports the four targets above.
 
 The package holds a launcher, an install step and the SHA-256 of each archive of its release; it has no dependencies. When npm installs it, the install step downloads your target's archive from the package version's release and checks it against the digest the package holds before it extracts anything. That archive is the only download, and nothing is sent. A failed download or a checksum that doesn't match installs nothing, and the install fails with a message that says what to do. The launcher then runs that binary with your arguments, standard input and output, and ends with its exit status or signal. The install step doesn't run `langspan setup` or change any agent's configuration. With `--ignore-scripts`, npm skips it; run `npm rebuild langspan` to run it later.
 
-Each release is published to npm with provenance, after the release workflow has checked the published archives. npm's `latest` tag names the release these docs describe. The `next` tag names a pre-release built from `main`; install it with `npm install -g langspan@next`. The [threat model](security/threat-model.md#npm-publishing) describes how both are published. The source is [`packaging/npm`](../packaging/npm).
+Each release is published to npm with provenance, after the release workflow has checked the published archives. npm's `latest` tag names the release these docs describe. The [threat model](security/threat-model.md#npm-publishing) describes how it is published. The source is [`packaging/npm`](../packaging/npm).
 
 ## Use the Claude Code plugin
 

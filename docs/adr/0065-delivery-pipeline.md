@@ -23,6 +23,10 @@ The owner retired GitHub's merge queue. A pull request is squash-merged directly
 
 LangSpan's `promote` command, its follower and its hold on landings were removed ([ADR 0054](0054-landing-gate-declared-in-the-repository.md#promotion-removed-23-december-2026)). Every rule below about promoting, snapshots, the follower or its hold is a record. The bounded gate, the push turn and full proof before publication stand.
 
+## Amendment: one release channel, 23 December 2026
+
+The `@next` pre-releases and the daily `@latest` train that promoted them were removed. A release is the merged release pull request: its first parent must be green on Linux, Windows and macOS, and its own archives must pass the smoke tests that `@next` ran before. The check of the published npm package and its kill switch moved into `release.yml` too. Where this record says `@next`, it describes the earlier design.
+
 ## Context
 
 On 3–4 December 2026, 65 commits reached trunk in three landings across several builds. The median time from commit authoring to trunk was 2.1 hours. Only two commits reached main by the cutoff. Their promotion (#1149) waited 5 hours 55 minutes after its last green check for a person to merge it. The required Linux check on that PR took 15.5 minutes. One full local gate on the 47-commit B4 landing took 17.4 minutes. [Landing and promotion records](../plans/fast-landing-gate.md#2-baseline).

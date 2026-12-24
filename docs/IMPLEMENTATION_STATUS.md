@@ -52,11 +52,9 @@ in six shards on release pull requests and every night; the nightly run also bui
 ([`scripts/check.sh`](../scripts/check.sh)). `.github/workflows/macos-postmerge.yml`
 runs the six macOS shards after merge on `main` pushes, once per burst of landings, on a 30-minute schedule and
 on manual dispatch (with an optional `sha` input for an ancestor of
-`origin/main`). No separate soak job exists; this post-merge macOS full suite
-is the soak. `@next` and `@latest` publish on macOS only through
-`scripts/green-sha.sh`, which requires a green `macos-postmerge` run on the
-published SHA, and a failed run opens or updates the macOS `main-red`
-issue.
+`origin/main`). A release publishes only through `scripts/green-sha.sh`, which
+requires a green `macos-postmerge` run on the release commit's parent, and a
+failed run opens or updates the macOS `main-red` issue.
 
 **Hosts.** Claude Code, Codex and Antigravity have each been verified on a
 real host (below). Support for Cursor, the Hermes agent and Gemini CLI was
