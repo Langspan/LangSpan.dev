@@ -439,7 +439,8 @@ A message or handoff that no longer holds can be withdrawn:
 ```
 
 `last` is the sender's newest message; otherwise name the message ID its send
-returned.
+returned. Without `--from`, `message` and `messages retract` act for the owner,
+so a program an agent started is refused and told to name its session.
 
 ```mermaid
 flowchart LR

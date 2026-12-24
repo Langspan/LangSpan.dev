@@ -95,7 +95,7 @@ fn queue_notice(
         .checked_sub(recovery.len() + 1)
         .ok_or("session ID is too long for a commit notice")?;
     let prefix = crate::text::clean(&prefix, available);
-    let (from, text) = (Some((from, sender_source)), format!("{prefix} {recovery}"));
+    let (from, text) = ((from, sender_source), format!("{prefix} {recovery}"));
     let command = message_to(workspace, from, to, text, Vec::new());
     let reply = crate::ipc::client::call_until(state_dir, &Request::new(id, command), deadline)?;
     match reply.outcome {
@@ -163,7 +163,7 @@ pub fn hand_off(
             &text,
         ],
     );
-    let command = message_to(&workspace, Some((me, sender_source)), to, text, paths);
+    let command = message_to(&workspace, (me, sender_source), to, text, paths);
     let reply = crate::ipc::client::call_until(state_dir, &Request::new(id, command), deadline)?;
     match reply.outcome {
         Outcome::MessageSent { .. } => Ok(format!("Handed off to {to}.")),

@@ -151,9 +151,6 @@ fn request_id(
     optional: bool,
 ) -> Result<String, langspan::Error> {
     match options.remove("--request-id") {
-        Some(id) if langspan::protocol::is_notice(&id) => {
-            Err("--request-id lsh1-notice-... marks LangSpan's own messages; choose another".into())
-        }
         Some(id) => Ok(id),
         None if optional => Ok("read".into()),
         None => {
@@ -596,6 +593,18 @@ pub(crate) fn request(
         no_unused_options(&options)?;
         Request::new(request_id, command)
     };
+    if let Command::SendMessage { from: None, .. } | Command::RetractMessage { from: None, .. } =
+        &request.command
+    {
+        if langspan::protocol::is_notice(&request.request_id) {
+            return Err(
+                "request ID lsh1-notice-... marks LangSpan's own messages; choose another".into(),
+            );
+        }
+        let action = ("write as the owner to", "this workspace");
+        let instead = "Add `--from` with your session ID: `langspan status` lists them, `langspan session start` registers one for this workspace.";
+        langspan::cli::check_owner(&state_dir, action, instead)?;
+    }
     if let (Command::RemoteEnable { workspace_id, .. }, Some(root)) =
         (&request.command, enable_root.as_ref())
     {

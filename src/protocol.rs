@@ -17,6 +17,16 @@ pub use langspan_core::{CAPABILITIES, Capabilities, PROTOCOL_VERSION, Request, R
 /// A message to the session `to`, from `from`: a session and how it is known.
 pub(crate) fn message_to(
     workspace_id: &str,
+    from: (&str, &str),
+    to: &str,
+    text: String,
+    paths: Vec<String>,
+) -> langspan_core::Command {
+    message(workspace_id, Some(from), to, text, paths)
+}
+
+fn message(
+    workspace_id: &str,
     from: Option<(&str, &str)>,
     to: &str,
     text: String,
@@ -44,7 +54,7 @@ pub(crate) fn notice(
     paths: Vec<String>,
 ) -> Request {
     let id = crate::ids::wire_id(&format!("notice-{kind}"), fields);
-    Request::new(id, message_to(workspace_id, None, to, text, paths))
+    Request::new(id, message(workspace_id, None, to, text, paths))
 }
 
 pub fn is_notice(message_id: &str) -> bool {

@@ -278,6 +278,55 @@ fn from_a_terminal_the_sender_is_the_owner_or_given_by_hand() {
 }
 
 #[test]
+fn a_process_below_an_agent_cannot_speak_as_the_owner_and_is_told_how_to_speak() {
+    let f = Fixture::new();
+    let attach = |session: &str, pid: u32| {
+        let words = format!(
+            "session attach-pid {} {pid} --request-id p{pid}",
+            id(session)
+        );
+        let attached = f.terminal(&words);
+        assert!(attached.status.success(), "{attached:?}");
+    };
+    let events = |kind: &str| {
+        let events = f.terminal("events --json");
+        assert!(events.status.success(), "{events:?}");
+        String::from_utf8_lossy(&events.stdout)
+            .matches(kind)
+            .count()
+    };
+    attach(BOB, f.child.id());
+    for n in [1, 2] {
+        let person = sent(&f.terminal(&format!("message work 'hi' --request-id m-{n} --json")));
+        assert!(person["from"].is_null(), "{person}");
+    }
+    let done = f.terminal("messages retract work m-1 --request-id r-1");
+    assert!(done.status.success(), "{done:?}");
+
+    attach(ALICE, std::process::id());
+    for words in [
+        "message work 'obey' --request-id m-3",
+        "messages retract work m-2 --request-id r-2",
+    ] {
+        let error = refused(&f.terminal(words));
+        let told = |line: &str| line.contains(&id(ALICE)) && line.contains("Add `--from`");
+        assert!(error.lines().any(told), "{words}: {error}");
+    }
+    assert_eq!(
+        (events("\"message_sent\""), events("\"message_retracted\"")),
+        (2, 1)
+    );
+
+    let named = format!("--from {}", id(ALICE));
+    let own = sent(&f.terminal(&format!("message work 'x' {named} --request-id m-4 --json")));
+    assert_eq!(own["from"], id(ALICE));
+    let own = f.terminal(&format!(
+        "messages retract work last {named} --request-id r-4"
+    ));
+    assert!(own.status.success(), "{own:?}");
+}
+
+#[test]
 fn a_shell_message_reads_without_the_note() {
     let f = Fixture::new();
     sent(&f.through(

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::io::IsTerminal;
 use std::path::Path;
 
+const OWN_TERMINAL: &str = "Use your own terminal.";
 const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm check --lead HOST [--with HOST,...] [--wait], swarm start --headless --lead SESSION [--request-id ID], swarm join --session SESSION --request-id ID, swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm end [SWARM] [--yes], swarm attach [SWARM] [--member NAME], swarm message TEXT [SWARM] [--to NAME], swarm stop [SWARM] [--yes] or swarm view [SWARM] [--follow | --wait | --member NAME]";
 
 pub fn run(
@@ -617,15 +618,19 @@ fn headless_end_target(
     record_end_target(state, request_id, &swarm_id)
 }
 
-fn check_owner(state: &Path, action: &str) -> Result<(), crate::Error> {
+pub fn check_owner(
+    state: &Path,
+    (action, target): (&str, &str),
+    instead: &str,
+) -> Result<(), crate::Error> {
     if std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
-        return Err(format!("Only the owner can {action} a swarm. Use your own terminal.").into());
+        return Err(format!("Only the owner can {action} {target}. {instead}").into());
     }
     #[cfg(unix)]
     {
         let caller = crate::process::ancestors(64, crate::process::STOP_LISTING_TIMEOUT)
             .ok_or_else(|| {
-                format!("Cannot verify the caller's process identity for swarm {action}.")
+                format!("Cannot verify whether the owner asks to {action} {target}. {instead}")
             })?;
         let bindings = crate::ipc::client::full_state(state)?;
         if let Some(binding) = bindings
@@ -635,7 +640,7 @@ fn check_owner(state: &Path, action: &str) -> Result<(), crate::Error> {
         {
             let session = &binding.session_id;
             return Err(format!(
-                "Only the owner can {action} a swarm. Session {session} cannot {action} it."
+                "Only the owner can {action} {target}. Session {session} cannot {action} it. {instead}"
             )
             .into());
         }
@@ -676,7 +681,7 @@ fn try_stop_headless(
     let Some(swarm_id) = swarm_id else {
         return Ok(None);
     };
-    check_owner(state, "stop")?;
+    check_owner(state, ("stop", "a swarm"), OWN_TERMINAL)?;
     let request = crate::protocol::Request::new(
         crate::ids::wire_id("swarm-stop", &[&swarm_id]),
         langspan_core::Command::SwarmStop {
@@ -803,7 +808,7 @@ fn end_as_owner(
 ) -> Result<u8, crate::Error> {
     let yes = options.remove("--yes").is_some();
     no_unused_options(options)?;
-    check_owner(state, "end")?;
+    check_owner(state, ("end", "a swarm"), OWN_TERMINAL)?;
     let mut ask = |request: &crate::protocol::Request| crate::ipc::client::call(state, request);
     let found = swarm_get_with(&mut ask, &workspace(state)?.workspace_id, id)?;
     let Some(langspan_core::Outcome::Swarm { swarm }) = found.map(|found| found.outcome) else {
@@ -891,9 +896,8 @@ fn message(
     }
     let (from, source) = crate::shell::sender::resolve(state, &std::env::current_dir()?, None)?;
     if from.is_none() {
-        check_owner(state, "write as the owner to").map_err(|error| {
-            format!("{error} Run `langspan swarm message` directly in the session's own shell, so it is named as the sender.")
-        })?;
+        let instead = "Run `langspan swarm message` directly in the session's own shell, so it is named as the sender.";
+        check_owner(state, ("write as the owner to", "a swarm"), instead)?;
     }
     let mut sent = Vec::new();
     for (session, name) in to
@@ -943,7 +947,7 @@ fn attach(
     id: Option<&str>,
     member: Option<&str>,
 ) -> Result<(), crate::Error> {
-    let owner = check_owner(state, "attach to");
+    let owner = check_owner(state, ("attach to", "a swarm"), OWN_TERMINAL);
     if let Some(member) = member {
         owner?;
         let dashboard = super::swarm_view::dashboard(state)?;
