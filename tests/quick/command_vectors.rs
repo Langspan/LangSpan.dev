@@ -113,8 +113,6 @@ vectors! {
         PlanWork => "plan-work-command-v10.json",
         GraphContext => "graph-context-command-v10.json",
         GraphInflight => "graph-inflight-command-v10.json",
-        GraphExport => "graph-export-command-v10.json",
-        GraphImport => "graph-import-command-v10.json",
         CheckWrite => "check-write-command-v10.json",
         CheckCalls => "check-calls-command-v10.json",
         AcknowledgeInterface => "acknowledge-interface-command-v10.json",
@@ -249,10 +247,6 @@ fn every_command_routes_as_recorded() {
         (
             r#"{"op":"compact","keep_days":1,"apply":true}"#,
             Route::Store,
-        ),
-        (
-            r#"{"op":"graph_import","workspace_id":"app","path":"/x","apply":true}"#,
-            Route::Index,
         ),
     ] {
         cases.push((json.into(), serde_json::from_str(json).unwrap(), route));

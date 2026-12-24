@@ -124,12 +124,28 @@ type checker knows, and it over-reports rather than under-reports.
 
 **Storage.** A second SQLite file, `graph.sqlite3`, beside the event store.
 It is derived: deleting it loses nothing, and a file from another schema
-version is dropped and rebuilt. Rows are keyed by workspace and path and
-carry the digest of the exact content they came from. Each worktree is
+version is emptied, with its log, and built again before the first request is
+answered. Rows are keyed by workspace and path and
+carry the digest of the exact content they came from, except mentions and
+calls, which are kept once per content (below). Each worktree is
 therefore indexed as it is on disk, uncommitted changes included, which is
 the revision-aware overlay: the index never describes a version other than
 the one whose digest it names. No separate graph engine: a few indexed tables
 answer every query here.
+
+**Mentions and calls once per content (24 December 2026).** `contents` has a
+row for each distinct pair of file digest and language, and `files` names the
+content of each file of each workspace. `mentions` has one row for a name in a
+content, with the lines it is mentioned on and the lines it is called on, as
+JSON lists. A second checkout of the same commit therefore adds a row per file
+and nothing more. The views `mentioned` and `called` join them back to
+workspace and path, so an answer names only files of the workspace asked
+about. A trigger on `files` deletes a content with its mentions when the last
+file that has it is changed or removed, in the same transaction. The number in
+`user_version` (`SCHEMA`) covers the extractor too: raise it when the same
+bytes would give other rows. A build with schema 5 or 6 that finds a newer file
+drops the tables it knows, starts its own and leaves `mentions` and `contents`
+unread; the next newer build replaces the file again.
 
 **Updating.** After each complete Git scan, the daemon hands the indexer the
 supported files and their digests. The indexer, the index's only writer, runs
@@ -153,11 +169,8 @@ every answer:
 indexer also stores, per definition, `body_digest`: the SHA-256 of the
 definition's own bytes (its Tree-sitter node, without leading comments or
 attributes), so an edit elsewhere in the file changes the file's `digest`
-but not this one. It stores every call site `calls()` finds (ADR 0029) in a
-`calls` table: workspace, path, the innermost definition whose lines hold
-the call, callee name, line and argument count, replaced with the file's
-other rows. The schema marker went from 2 to 3, so an older file is dropped
-and rebuilt. A lookup with `detail` adds to each definition:
+but not this one. It stores the name and line of every call site `calls()`
+finds (ADR 0029). A lookup with `detail` adds to each definition:
 
 - `calls`: the distinct names called within its lines, with a count and the
   first line, first call first, at most 32;
@@ -306,9 +319,9 @@ in `tests/awareness/graph.rs`; `stdio_impact_with_depth_returns_levels_by_name` 
 **Paths between symbols and a repository map (added 26 November 2026,
 roadmap D3).** Two read-only queries use four edge kinds, each with a
 `resolution`. The kinds are `defines` (file to symbol), `calls` (a
-definition to the names called within its lines, from the `calls` table),
-`imports` (file to target as written) and `mentions` (file to name, the
-`refs` table that the earlier queries use).
+definition to the names called within its lines),
+`imports` (file to target as written) and `mentions` (file to name, which the
+earlier queries use).
 
 - **Import resolution.** `langspan_graph::resolve_import` resolves an import
   to a workspace file by path alone: the target as written, the importing
@@ -802,58 +815,9 @@ names only the older one changed and every file it listed. Another session's
 notice for the file stays beside it. A session told of the older notice is
 held once more for the newer one, which also says what changed since.
 
-**Export and import (added later, roadmap D5).** `langspan graph export
-WORKSPACE --out FILE` writes what the index holds for the workspace's
-current registration as JSON Lines; `langspan graph import WORKSPACE --in
-FILE [--apply]` reads one back, as a dry run unless `--apply` is given. Both
-are CLI-only, with no MCP tool, because they read or write a file the owner
-chose. The format is `crate::graph::index_file`: a header (`format`
-`langspan-source-index`, `schema` 5, `workspace_root` as the root's last
-component, `created_at` in Unix milliseconds) and one line per file indexed
-at some version (`path`, `digest`, `partial`, `symbols`, `refs`, `imports`
-and `calls`, rows in stored order). `calls` is in the line because detailed
-lookups (D1) answer from it, so an imported index gives the same
-`graph symbol --detail` answers. The state owner hands both
-commands to the indexer thread, which stays the index's only writer and
-replies itself; a connection waits up to 120 s for one, and the indexer
-stops after 100 s. Export creates the file with `O_EXCL` and `O_NOFOLLOW` at
-mode `0600`, and removes it on failure. Import refuses a header of another
-format or schema and changes nothing. Each later line is parsed into typed
-structures with the extractor's bounds (`MAX_SYMBOLS`, `MAX_REFERENCES`,
-`MAX_IMPORTS`, `MAX_CALLS`, `NAME_BYTES`, `SIGNATURE_BYTES`); one over a bound
-counts as `over_limits`, any other bad line, or a second line for one path,
-as `malformed`. A file's rows load only when all of these hold: the SHA-256
-of the file on disk equals the exported `digest`; the workspace's last
-complete scan, which the indexer keeps per registration, lists the path; and
-the index holds no version of the file yet. The first rule means an imported
-row never describes content the checkout does not have. The second means the
-next pass cannot report a loaded file's exports removed. The third means an
-import never replaces what the local indexer parsed, so a change between two
-local versions is still compared and noticed. A loaded file is written as a
-first indexing would write it: its rows, its digest as both indexed and
-scanned version, and for a clean parse the interface baseline, so the next
-change to it is compared with the imported version. An import records no
-interface notice. All loads commit in one transaction at the end, so an
-error or the time limit leaves the index unchanged. An imported row is
-trusted as far as its digest goes: a crafted export can claim other names
-for content whose digest it knows, which misleads answers until the file
-changes (see the threat model). Tests: `src/text/bounded_line.rs` (bounded line reading),
-`src/graph/index_file.rs` (bounds, field rules, header refusal and a
-20,000-case property test of the parser), `an_import_never_replaces_a_version_this_index_parsed_and_sets_the_baseline`
-and `a_path_missing_from_the_scan_is_not_imported` in `src/graph.rs`, and
-`an_index_imported_into_a_fresh_state_directory_answers_the_same_without_a_parse`
-and `only_files_with_the_exported_content_are_imported_and_the_rest_are_indexed_from_disk`
-in `tests/awareness/graph.rs`. The second daemon there parses nothing
-(`LANGSPAN_TEST_INDEX_FILES_PER_PASS=0`, a test-only variable), so its
-answers can only come from the import.
-Measured on 26 November 2026 with a release build, on a 4-CPU Intel Xeon at
-2.10 GHz with 15 GiB of memory, Linux, Git 2.43.0: a repository of 4,050 Rust
-files (three definitions each) reached full coverage 41.7, 41.9 and 41.8 s
-after registration without an import (3 runs). Its export took 0.24 to
-0.30 s and was 4,848,601 bytes. In a fresh state directory on the same
-checkout, `graph import --apply`, retried until the first scan was in,
-finished 0.9 s after registration in each run, with 4,050 of 4,050 files
-current: 3,850 loaded, and 200 kept that the first pass had already parsed.
+**Export and import (roadmap D5) are gone, 24 December 2026.** They carried an
+index to another computer; LangSpan coordinates one computer, and an index
+builds itself in seconds.
 
 **Amended 4 December 2026.** Use the source index to explain affected names and
 the dependencies it can miss. Under the adopted landing policy, paths and runtime
@@ -934,10 +898,8 @@ Rust enum variants are definitions of kind `variant`. Their signatures identify 
 
 The Rust grammar treats macro inputs as token trees. The extractor parses the comparison operands of `assert_eq!`, `assert_ne!` and their debug forms, and the condition of `assert!` and `debug_assert!`, as Rust expressions. It recognizes ordinary spellings and explicit `std::` or `core::` paths. It records written call sites by name, including receiver calls. The extractor does not resolve methods, macro shadowing or expansions. Other macro inputs and assertion message operands remain opaque.
 
-The derived index and export schema advance from 4 to 5. An older stored index is rebuilt on subsequent scans so unchanged source files acquire the new rows. An old export cannot silently restore stale caller or variant data.
-
 ### Nested definitions (13 December 2026)
 
 A Rust definition is still exported when it carries any visibility modifier, because `pub(crate)`, `pub(super)` and `pub(in path)` all reach callers in other files. Rename holds and interface notices depend on that. A TypeScript declaration inside a function or namespace body is exported only when it has its own `export`. A `private` or `#private` class member is never exported, and neither is a Python definition inside a function.
 
-The schema stays at 5. A stored index records its extractor revision in an `extractor` table. When the revision is older, later scans re-parse the index's Rust, Python and TypeScript files even when their content is unchanged. Their baselines are dropped first, so the re-parse raises no notices. An imported index file keeps its `exported` flags as written until the file's content changes.
+An index of an earlier extractor is replaced like one of another schema. Its files are read again without a baseline, so that raises no notices.

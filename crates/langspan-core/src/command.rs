@@ -858,23 +858,6 @@ pub enum Command {
     GraphInflight {
         workspace_id: String,
     },
-    /// Owner-only, CLI-only: write the workspace's source index to the
-    /// absolute path `path` as JSON Lines, created owner-only and never over
-    /// an existing file (roadmap D5). Not recorded.
-    GraphExport {
-        workspace_id: String,
-        path: String,
-    },
-    /// Owner-only, CLI-only: read an exported index from the absolute path
-    /// `path`. Only files whose content here has the exported digest, and
-    /// that the index does not hold already, are loaded, and only with
-    /// `apply`; without it nothing changes. Not recorded (roadmap D5).
-    GraphImport {
-        workspace_id: String,
-        path: String,
-        #[serde(default, skip_serializing_if = "is_false")]
-        apply: bool,
-    },
     /// Answered by the daemon from its records, the line journal and its
     /// source index (roadmap B26): whether `paths` are held, which of their
     /// lines peers wrote recently and whether they are stale for the

@@ -1335,18 +1335,12 @@ ratchets: 0 failed, 1 can be tightened
 blob 162 raw 18
 use crate::graph;
 
-blob 163 raw 602
-improved: crate langspan: 0 pub items, baseline 12; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten FILE` for each file that lost pub items
-FAILED: src/graph/index_file.rs: module graph::index_file now depends on graph, a new index format boundary (keep storage and adapter calls in the caller) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/graph/index_file.rs`
-ratchets: 1 failed, 1 can be tightened
+blob 163 raw 0
 
 blob 164 raw 16
 use crate::git;
 
-blob 165 raw 600
-improved: crate langspan: 0 pub items, baseline 12; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten FILE` for each file that lost pub items
-FAILED: src/graph/index_file.rs: module graph::index_file now depends on git, a new index format boundary (keep storage and adapter calls in the caller) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/graph/index_file.rs`
-ratchets: 1 failed, 1 can be tightened
+blob 165 raw 0
 
 blob 166 raw 22
 use crate::ownership;
@@ -3859,8 +3853,8 @@ from previous 4688c48e
 file - 162 src/graph/index_file.rs
 arg 15
 arg 9
-code 1
-stdout 163
+code 0
+stdout 161
 stderr 2
 end
 case ratchets tree
@@ -3868,8 +3862,8 @@ from previous 9bf7da63
 file - 164 src/graph/index_file.rs
 arg 15
 arg 9
-code 1
-stdout 165
+code 0
+stdout 161
 stderr 2
 end
 case ratchets tree
