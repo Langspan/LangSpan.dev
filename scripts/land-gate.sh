@@ -88,20 +88,6 @@ if [ -n "${LANGSPAN_GATE_ONLY:-}" ]; then
   exit 0
 fi
 
-# typescript-client.yml's steps. Uses the binary the build lane already
-# linked: no second `cargo build`. Chained with &&: `set -e` does not apply
-# inside the `||` that step uses.
-typescript() (
-  LANGSPAN_BIN=$(cd "$target" && pwd)/debug/langspan &&
-    test -x "$LANGSPAN_BIN" &&
-    export LANGSPAN_BIN &&
-    cd clients/typescript &&
-    npm ci --ignore-scripts --no-audit --no-fund --silent &&
-    npx --no-install tsc -p . &&
-    node --test "test/*.test.ts" &&
-    LANGSPAN_REQUIRE_TOOLS=1 node --test "test/package/*.test.ts"
-)
-
 # CI's full lane as CI runs it (ADR 0061): one build (portable checks +
 # lint + demo), then N parallel time shards. The
 # shards run the build in place from its nextest metadata: packing and
@@ -140,13 +126,6 @@ ci_full_lane() {
       export LANGSPAN_TEST_THREADS="$shard_threads"
       export NEXTEST_PROFILE=default
       export NEXTEST_RETRIES=0
-      # The TypeScript lane's `npm ci` runs in this tree, so the client's
-      # package test runs in the shards too, where the home is read-only.
-      # Absolute: npm resolves a relative cache from the client's directory.
-      case $extract in
-        /*) export npm_config_cache="$extract/npm-cache" ;;
-        *) export npm_config_cache="$PWD/$extract/npm-cache" ;;
-      esac
       if [ -n "$shard_fail" ]; then
         LANGSPAN_GATE_FAILURES=$shard_fail
         export LANGSPAN_GATE_FAILURES
@@ -156,11 +135,6 @@ ci_full_lane() {
     pids="$pids $!"
     k=$((k + 1))
   done
-
-  # Overlap the TypeScript client with the shards: the binary is already linked.
-  start_step "TypeScript client"
-  typescript >"$target/land-gate-shards/typescript.log" 2>&1 &
-  ts_pid=$!
 
   status=0
   named_only=
@@ -174,15 +148,6 @@ ci_full_lane() {
       status=$st
     fi
   done
-  ts_st=0
-  wait "$ts_pid" || ts_st=$?
-  if [ "$ts_st" != 0 ]; then
-    echo "land-gate: --- TypeScript client ---"
-    cat "$target/land-gate-shards/typescript.log"
-    if [ "$status" = 0 ]; then
-      status=$ts_st
-    fi
-  fi
 
   if [ "$status" != 0 ] || [ -n "$named_only" ]; then
     k=1
@@ -212,7 +177,6 @@ ci_full_lane() {
   env LANGSPAN_CHECK_LANE=leftovers sh "$policy_scripts/check.sh"
 }
 
-# Content check before any npm install (TypeScript's node_modules).
 step "content check" gate_checks content --committed --blocklist "$policy_scripts/content-blocklist.txt" .
 
 # The lander fetches the target to its private ref while it holds the push turn.
@@ -256,8 +220,8 @@ mkdir -p "$target/land-gate-shards"
 cheap_pid=$!
 
 # CI's full lane as a push to main runs it (ADR 0061): every setting is
-# given, so one the landing inherits cannot narrow it. TypeScript overlaps
-# the shards. The release build is left out, as CI does except at night.
+# given, so one the landing inherits cannot narrow it.
+# The release build is left out, as CI does except at night.
 step "CI's check, full lane" ci_full_lane
 if ! wait "$cheap_pid"; then
   echo "land-gate: --- cheap PR checks ---"

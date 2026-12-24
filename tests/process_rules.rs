@@ -308,7 +308,7 @@ fn notice_lists_with_license(notice: &str, rel: &str) -> bool {
 }
 
 fn tracked_code_files(root: &Path) -> Vec<String> {
-    let prefixes = ["src/", "crates/", "scripts/", "clients/", "fuzz/"];
+    let prefixes = ["src/", "crates/", "scripts/", "fuzz/"];
     let exts = [
         ".rs", ".py", ".sh", ".js", ".mjs", ".ts", ".tsx", ".html", ".css",
     ];

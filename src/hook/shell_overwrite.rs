@@ -13,7 +13,6 @@
 //! cannot say which sessions are live gives no notice.
 
 use super::{Reply, add_alert, deny::written_text};
-use crate::text::truncate;
 use langspan_core::{LINE_HORIZON_MS, WrittenLines};
 use std::collections::BTreeSet;
 
@@ -59,10 +58,7 @@ pub(super) fn notice(found: &[WrittenLines]) -> Option<String> {
     );
     let tail = " If those lines were not meant to change, tell that session or put them back.";
     let room = NOTICE_LIMIT.saturating_sub(lead.len() + tail.len());
-    Some(format!(
-        "{lead}{}{tail}",
-        truncate(&written_text(found), room)
-    ))
+    Some(format!("{lead}{}{tail}", written_text(found, room)))
 }
 
 #[cfg(test)]
@@ -102,6 +98,7 @@ mod tests {
             .collect();
         let text = notice(&many).unwrap();
         assert!(text.len() <= NOTICE_LIMIT, "{} bytes", text.len());
+        assert!(text.contains("and at least 61 more"), "{text}");
         assert!(text.ends_with("put them back."), "{text}");
     }
 }

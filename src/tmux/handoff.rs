@@ -7,6 +7,10 @@ pub(crate) enum Visit {
     Gone,
 }
 
+/// Without a UTF-8 locale tmux writes `_` for a tab and for each byte of a
+/// letter with an accent, unless it is told that its reader takes UTF-8.
+const UTF8: &str = "-u";
+
 impl Tmux {
     fn any_locally_tagged(
         &self,
@@ -41,6 +45,7 @@ impl Tmux {
     ) -> Result<SwarmTerminal, TmuxError> {
         let path = self.output("display-message", self.timeout, COMPLETE, |command| {
             command.args([
+                UTF8,
                 "display-message",
                 "-p",
                 "-t",
@@ -151,6 +156,7 @@ impl Tmux {
         let window = format!("{session}:{}", terminal.window_id);
         let output = self.output("list-panes", self.timeout, COMPLETE, |command| {
             command.args([
+                UTF8,
                 "list-panes",
                 "-t",
                 &window,

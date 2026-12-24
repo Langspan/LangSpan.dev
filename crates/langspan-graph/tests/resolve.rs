@@ -8,19 +8,6 @@ fn resolved(importer: &str, target: &str, files: &[&str]) -> Option<String> {
     resolve_import(importer, target, |path| files.contains(&path))
 }
 
-#[test]
-fn a_grouped_import_from_two_modules_has_no_single_direct_target() {
-    let files = ["src/lib.rs", "src/api.rs", "src/api/nested.rs"];
-    let resolve = |target| {
-        langspan_graph::resolve_direct_import("src/client.rs", target, |path| files.contains(&path))
-    };
-    assert_eq!(
-        resolve("crate::api::{Clock, Local}").as_deref(),
-        Some("src/api.rs")
-    );
-    assert_eq!(resolve("crate::api::{Clock, nested::Local}"), None);
-}
-
 /// The import targets `extract` records for `source`, as written.
 fn targets(language: Language, source: &str) -> Vec<String> {
     extract(language, source.as_bytes())

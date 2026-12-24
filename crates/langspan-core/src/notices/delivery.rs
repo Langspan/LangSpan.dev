@@ -283,11 +283,7 @@ pub(crate) fn interface_hold(
     paths: &[String],
     called: Option<&[String]>,
     now_ms: u64,
-    semantic: SemanticAdmission<'_>,
 ) -> Option<Decision> {
-    if let Some(held) = semantic.hold(state, me, paths, now_ms) {
-        return Some(held);
-    }
     let called = called?;
     let written: BTreeSet<String> = paths.iter().cloned().collect();
     let (notice_ids, changes): (Vec<String>, Vec<InterfaceImpact>) =

@@ -90,14 +90,13 @@ fn with_links(value: &mut Value, links: &BTreeMap<u64, Link>) {
     }
 }
 
-pub(crate) fn inferred_wait(wait: langspan_core::SwarmWait) -> bool {
-    serde_json::to_value(wait)
-        .is_ok_and(|v| v.get("wait_source").and_then(Value::as_str) == Some("inferred"))
-}
-
 /// Why a request that the running daemon cannot read is not sent.
-pub fn older_daemon() -> String {
-    "the running daemon is an older build of LangSpan, which cannot read this request; restart the daemon after upgrading LangSpan".into()
+pub fn unread_by_another_version(command: &langspan_core::Command) -> String {
+    let command = serde_json::to_value(command).unwrap_or_default();
+    let op = command.get("op").unwrap_or(&Value::Null);
+    format!(
+        "the running daemon cannot read the request {op}: it and this program are different versions of LangSpan; restart the daemon, then this program"
+    )
 }
 
 pub const MAX_FRAME_BYTES: usize = 65_536;

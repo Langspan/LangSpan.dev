@@ -1015,7 +1015,7 @@ jobs:
           fi
   # Landings reach main through Tier 1 alone, and macOS runs after merge
   # (macos-postmerge.yml, which reports macOS the same way), so a failure
-  # can reach main. Linux here counts the frozen decisions, TypeScript and
+  # can reach main. Linux here counts the frozen decisions and
   # workflow checks too. After every push
   # to main, for each platform, `gate-checks ci-main-red` opens the issue
   # "main-red: <platform> checks failing on main" when that platform's check
@@ -1033,7 +1033,7 @@ jobs:
   # prints the issue instead of filing it.
   main-red:
     name: main-red ${{ matrix.platform }}
-    needs: [linux-result, macos-result, trunk-decisions, trunk-typescript, workflows]
+    needs: [linux-result, macos-result, trunk-decisions, workflows]
     if: always() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.main_red_dry_run == 'Linux' || inputs.main_red_dry_run == 'macOS')))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1069,7 +1069,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PLATFORM: ${{ matrix.platform }}
-          RESULT: ${{ github.event_name == 'workflow_dispatch' && 'failure' || (matrix.platform == 'macOS' && needs.macos-result.result) || ((needs.trunk-decisions.result == 'failure' || needs.trunk-typescript.result == 'failure' || needs.workflows.result == 'failure') && 'failure') || needs.linux-result.result }}
+          RESULT: ${{ github.event_name == 'workflow_dispatch' && 'failure' || (matrix.platform == 'macOS' && needs.macos-result.result) || ((needs.trunk-decisions.result == 'failure' || needs.workflows.result == 'failure') && 'failure') || needs.linux-result.result }}
           RUN_ID: ${{ inputs.main_red_run || github.run_id }}
           REPO: ${{ github.repository }}
           SERVER_URL: ${{ github.server_url }}
@@ -1080,11 +1080,6 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/decision-oracle.yml # zizmor: ignore[self-repository] - run this commit's workflow
-  trunk-typescript:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/typescript-client.yml # zizmor: ignore[self-repository] - run this commit's workflow
   # zizmor audits the workflows and dependabot.yml: injection, over-broad
   # permissions, credential persistence, unpinned or impostor action
   # commits. Its online audits read public GitHub data with this job's

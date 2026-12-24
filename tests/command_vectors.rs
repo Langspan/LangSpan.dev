@@ -49,7 +49,6 @@ vectors! {
         AdmitExpected => "admit-expected-command-v10.json",
         AdmitTool => "admit-tool-command-v10.json",
         ObserveSource => "observe-source-command-v10.json",
-        ReportKeys => "report-keys-command-v10.json",
         RemoteEnable => "remote-enable-command-v10.json",
         RemoteDisable => "remote-disable-command-v10.json",
         RemoteOutbox => "remote-outbox-command-v10.json",

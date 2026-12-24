@@ -78,7 +78,7 @@ impl Fixture {
     }
 
     fn host_event_of(&self, vendor: &str, event: Value) -> Option<String> {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        let mut child = support::no_real_host(&mut Process::new(env!("CARGO_BIN_EXE_langspan")))
             .args(["hook", vendor, "--state-dir"])
             .arg(self.state())
             .args(["--workspace", "work", "--root"])
@@ -388,7 +388,7 @@ fn an_unrelated_antigravity_command_in_the_same_checkout_does_not_claim_codex_me
             }
         }
     });
-    let mut agy = Process::new(env!("CARGO_BIN_EXE_langspan"))
+    let mut agy = support::no_real_host(&mut Process::new(env!("CARGO_BIN_EXE_langspan")))
         .args([
             "hook",
             "antigravity",
@@ -575,7 +575,7 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
             }
         }
     });
-    let mut shared_hook = Process::new(env!("CARGO_BIN_EXE_langspan"))
+    let mut shared_hook = support::no_real_host(&mut Process::new(env!("CARGO_BIN_EXE_langspan")))
         .args([
             "hook",
             "antigravity",

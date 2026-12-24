@@ -3,12 +3,8 @@
 mod support;
 
 use langspan::{ipc::client, protocol::Request};
-use langspan_core::{
-    ChangeKind, CheckResult, Command, FileKind, FileState, KeyedWrite, ObservedFile, Outcome,
-    SemanticStatus, ToolIdentity, UnitKey,
-};
+use langspan_core::{CheckResult, Command, FileKind, FileState, Outcome};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -44,7 +40,6 @@ impl WcpDaemon {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env_remove("LANGSPAN_TEST_SCAN_EVERY_MS")
-                .env_remove("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF")
                 .envs(env.iter().copied())
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(self.state_dir()))
@@ -117,10 +112,7 @@ fn wcp_initialize_negotiates_version_and_live_capabilities_over_ipc_and_stdio() 
     assert_eq!(structured["capabilities"]["gates"], json!("built"));
     assert_eq!(structured["capabilities"]["events"], json!("built"));
     assert_eq!(structured["capabilities"]["skills"], json!("built"));
-    assert_eq!(
-        structured["capabilities"]["conflicts"]["semantic"],
-        json!({"maxHops": 1, "mode": "block"})
-    );
+    assert_eq!(structured["capabilities"]["conflicts"], json!({}));
 
     let bad_ver = ipc_rpc(
         &daemon.state_dir(),
@@ -482,147 +474,6 @@ fn wcp_namespaces_errors_and_notifications_work_over_ipc() {
     assert_eq!(notif["method"], json!("notifications/event"));
     assert!(notif["params"]["structured"]["seq"].as_u64().unwrap() > after_seq);
     assert!(notif["params"]["summary"].is_string());
-}
-
-#[test]
-fn wcp_advertises_and_enforces_semantic_conflict_32005() {
-    let source = "pub struct Clock;\npub(crate) struct Local;\n";
-    let mut daemon = WcpDaemon::new("ls-wcp-sem");
-    let root = daemon.root.join("workspace");
-    support::git(&root, &["init", "-q"]);
-    for (file, body) in [
-        ("api.rs", source),
-        ("lib.rs", "mod api; mod caller;"),
-        (
-            "caller.rs",
-            "use crate::api::{Clock, Local};\nfn run(_: Clock, _: Local) {}",
-        ),
-    ] {
-        fs::write(root.join(file), body).unwrap();
-    }
-    support::git(&root, &["add", "api.rs", "lib.rs", "caller.rs"]);
-    support::git(&root, &["commit", "-qm", "fixture"]);
-    daemon.start(&[("LANGSPAN_TEST_SCAN_EVERY_MS", "40")]);
-
-    let init = ipc_rpc(
-        &daemon.state_dir(),
-        &json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "wcp/initialize",
-            "params": {"protocolVersion": "0.1"}
-        }),
-    );
-    assert_eq!(
-        init["result"]["structured"]["capabilities"]["conflicts"]["semantic"],
-        json!({"maxHops": 1, "mode": "block"})
-    );
-
-    assert!(matches!(
-        daemon
-            .call_legacy(
-                "ws",
-                Command::WorkspaceRegister {
-                    workspace_id: "w".into(),
-                    root: root.to_str().unwrap().into(),
-                }
-            )
-            .outcome,
-        Outcome::Workspace { .. }
-    ));
-    for id in ["alice", "bob"] {
-        assert!(matches!(
-            daemon
-                .call_legacy(
-                    id,
-                    Command::SessionRegister {
-                        session_id: id.into(),
-                        workspace_id: "w".into(),
-                        parent: None,
-                        headless: false,
-                    }
-                )
-                .outcome,
-            Outcome::Session { .. }
-        ));
-    }
-    support::wait_until("warm semantic index", Duration::from_secs(20), || {
-        matches!(
-            daemon.call_legacy("status", Command::Status).outcome,
-            Outcome::Status {
-                summary: Some(summary),
-                ..
-            } if summary.semantic_status.get("w") == Some(&SemanticStatus::Warm)
-        )
-    });
-
-    let digest: String = Sha256::digest(source.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    assert!(matches!(
-        daemon
-            .call_legacy(
-                "hold-clock",
-                Command::AdmitTool {
-                    session_id: "alice".into(),
-                    paths: vec!["api.rs".into()],
-                    ttl_ms: 60_000,
-                    operation: ToolIdentity {
-                        operation_id: "holder".into(),
-                        source: "test".into(),
-                        tool: "Edit".into(),
-                        input_digest: digest.clone(),
-                    },
-                    base: vec![ObservedFile {
-                        path: "api.rs".into(),
-                        state: FileState::Present {
-                            digest: digest.clone(),
-                            kind: FileKind::Regular,
-                        },
-                    }],
-                    regions: vec![],
-                    overwrites: vec![],
-                    whole_file: vec![],
-                    keys: vec![KeyedWrite {
-                        key: UnitKey::Symbol {
-                            path: "api.rs".into(),
-                            symbol: vec!["Clock".into()],
-                        },
-                        kind: ChangeKind::SignatureChange,
-                        base_version: 0,
-                        base_hash: digest.clone(),
-                        observed_hash: digest,
-                        renamed_to: None,
-                    }],
-                    called: vec![],
-                    exclusive_files: false,
-                    revalidated_from: Vec::new(),
-                    git_ignored: None,
-                }
-            )
-            .outcome,
-        Outcome::Admitted { .. }
-    ));
-
-    let sem = ipc_rpc(
-        &daemon.state_dir(),
-        &json!({
-            "jsonrpc": "2.0",
-            "id": 2,
-            "method": "leases/acquire",
-            "params": {"session_id": "bob", "paths": ["caller.rs"], "ttl_ms": 60000, "request_id": "sem-bob"}
-        }),
-    );
-    assert_eq!(sem["error"]["code"], json!(-32005));
-    assert_eq!(sem["error"]["message"], json!("SEMANTIC_CONFLICT"));
-    assert_eq!(
-        sem["error"]["data"]["structured"]["holder_session_id"],
-        json!("alice")
-    );
-    assert_eq!(sem["error"]["data"]["structured"]["symbol"], json!("Clock"));
-    assert_eq!(sem["error"]["data"]["structured"]["edge"]["hops"], json!(1));
-    assert!(sem["error"]["data"]["summary"].is_string());
 }
 
 #[test]

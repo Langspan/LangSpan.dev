@@ -60,7 +60,7 @@ PATH=${PATH#*:} exec git "$@"
     std::os::unix::fs::symlink(&moved, &old).unwrap();
     support::wait_until(
         "scan is checking the previous HEAD",
-        Duration::from_secs(10),
+        support::DAEMON_START_HANG,
         || moved.join("checking-head").exists(),
     );
     let renewal = f.call("renew", turn(Some(held.turn_id.clone())));
@@ -148,9 +148,11 @@ fn admission_and_land_renew_while_git_reads_exceed_their_deadlines() {
     let workspace = f.root.join("workspace");
     fs::write(workspace.join("hold"), []).unwrap();
     let state = f.state_dir();
-    support::wait_until("Git scan entered its read", Duration::from_secs(10), || {
-        workspace.join("reading").exists()
-    });
+    support::wait_until(
+        "Git scan entered its read",
+        support::DAEMON_START_HANG,
+        || workspace.join("reading").exists(),
+    );
     thread::scope(|scope| {
         let registrations: Vec<_> = slow
             .iter()
@@ -171,7 +173,7 @@ fn admission_and_land_renew_while_git_reads_exceed_their_deadlines() {
             .collect();
         support::wait_until(
             "registration entered its Git read",
-            Duration::from_secs(10),
+            support::DAEMON_START_HANG,
             || slow.iter().any(|root| root.join("reading").exists()),
         );
         let admission = scope.spawn(|| f.call("independent", admit("bob")));

@@ -395,6 +395,19 @@ fn no_host(home: &UserHome) -> crate::Error {
     .into()
 }
 
+/// `--mcp-tools`: whether a host with hooks is shown only the tools they lack.
+fn hooked_tools_option(
+    options: &mut BTreeMap<String, String>,
+    install: bool,
+) -> Result<bool, crate::Error> {
+    match options.remove("--mcp-tools").as_deref() {
+        Some(_) if !install => Err("--mcp-tools is valid only for `install`; `uninstall` removes the whole MCP entry, flag included".into()),
+        None | Some("all") => Ok(false),
+        Some("hooked") => Ok(true),
+        Some(other) => Err(format!("--mcp-tools takes all or hooked, not {other:?}").into()),
+    }
+}
+
 /// `install --accept-push on|off` (ADR 0048), default off.
 fn accept_push_option(
     options: &mut BTreeMap<String, String>,
@@ -534,16 +547,7 @@ pub fn user_install(
                 .into(),
         );
     }
-    let hooked_tools = match options.remove("--mcp-tools").as_deref() {
-        Some(_) if !install => {
-            return Err("--mcp-tools is valid only for `install`; `uninstall` removes the whole MCP entry, flag included".into());
-        }
-        None | Some("all") => false,
-        Some("hooked") => true,
-        Some(other) => {
-            return Err(format!("--mcp-tools takes all or hooked, not {other:?}").into());
-        }
-    };
+    let hooked_tools = hooked_tools_option(options, install)?;
     let accept_push = accept_push_option(options, install)?;
     let grok_choice = grok_flag::take(options)?;
     no_unused_options(options)?;
@@ -1351,10 +1355,11 @@ fn push_hook(
     };
     for change in &changes {
         let path = brand::literal(change.path.display());
-        let command = brand::literal(change.content.as_deref().unwrap_or_default());
         output.say(match (install, apply) {
             (true, true) => format!("Added {path}."),
-            (true, false) => format!("{path} would be added. It runs: {command}"),
+            (true, false) => format!(
+                "{path} would be added. It gets LangSpan's check, which Git runs before each push."
+            ),
             (false, true) => format!("Removed {path}."),
             (false, false) => format!("{path} would be removed."),
         });

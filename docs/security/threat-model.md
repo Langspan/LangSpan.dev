@@ -17,7 +17,7 @@ been written down since this index was added.
 | CLI/MCP JSON → daemon, and the socket peer | [Data and boundaries](#data-and-boundaries), [Caller authority](#caller-authority) | 2026-11-27: protocol versions, against `src/protocol.rs`; `tests/versions_in_docs.rs` holds them. |
 | Windows state files and directories | [Windows state files and directories](#windows-state-files-and-directories) | 2026-11-29: the ACL checks and `create_private_file`, by `crates/langspan-windows/src/owner_only.rs` on `windows-2025`; `src/fs/local.rs`'s Windows arm by a cross-target `cargo check` only (issue #757). |
 | A Windows client → the coordinator's named pipe | [The Windows named pipe](#the-windows-named-pipe) | 2026-11-29: the owner-only DACL, the first-instance rule, the refused SYSTEM server and the deadline, by `crates/langspan-windows/src/pipe.rs` on `windows-2025` (run 46264923719). No run with a second user account. |
-| TypeScript client → daemon, and an embedding host | [The TypeScript client and the embedding API](#the-typescript-client-and-the-embedding-api) | 2026-11-28: the owner-only checks and the timeout against a real coordinator and socket peers, the answer's frame bound against a socket peer, and the request's frame bound and request-ID check in process, by `clients/typescript/test/` (issue #632). |
+| An embedding host | [The embedding API](#the-embedding-api) | Not recorded. |
 | Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/subscriptions.rs` and `tests/websocket.rs` (issues #628, #653). No browser run is retained. |
 | The conformance suite → an adapter it starts | [The conformance suite and its adapter](#the-conformance-suite-and-its-adapter) | 2026-11-29: the line and vector bounds, the deadline and the kill, against real adapter processes, by `tests/conformance_suite.rs` (issue #631). |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
@@ -762,7 +762,7 @@ branch file by file, so that sessions' uncommitted edits stay in place.
 | Concern | Behavior and remaining boundary |
 | --- | --- |
 | Spoofing | The messages it sends come from the owner. The sessions it tells are the writers the line journal names for a file, which are cooperative identifiers, as for `commit --mine`. |
-| Tampering | Remote and branch names are refused if they could be read as an option or a revision expression. The merge is made in the object database; only the paths it changes are written, each to a temporary file in its own directory and renamed over it. A path Git names with an empty, `.`, `..` or `.git` component, or one under a symbolic link, a symbolic link, a submodule or a directory, is not written, and holds the whole round back. Every file is planned before any is written; a conflict, a staged change or an edit the incoming change deletes changes nothing. Just before writing, the branch and every changed file are read again, and any change stops the round. The branch moves by compare-and-swap after the writes, so a commit made meanwhile leaves the branch where it was and the next round finds the files already current. Remaining: a session that writes one of those files in the milliseconds between that last read and the rename loses that write, as with any editor saving over another's; the commit guard and admission do not cover catch-up's own writes. |
+| Tampering | Remote and branch names are refused if they could be read as an option or a revision expression. The merge is made in the object database; only the paths it changes are written, each to a temporary file in its own directory and renamed over it. A path Git names with an empty, `.`, `..` or `.git` component, or one under a symbolic link, a symbolic link, a submodule or a directory, is not written, and holds the whole round back. Every file is planned before any is written; a conflict, a staged change or an edit the incoming change deletes changes nothing. Just before writing, the branch and every changed file are read again, and any change stops the round. The branch moves by compare-and-swap after the writes, so a commit made meanwhile leaves the branch where it was and the next round finds the files already current. Each file is compared once more directly before its own rename or removal; one that changed is left alone and named, the branch stays, and files written before it hold the new versions, which the next round finds current. Remaining: a session that saves one of those files between that comparison and the rename, or that saves through a file it opened before the rename, loses that write; the commit guard and admission do not cover catch-up's own writes. |
 | Repudiation | The branch move is in the reflog (`langspan catch-up`); each message is an event in the coordinator's log. |
 | Information disclosure | Paths are repository text, printed with control characters replaced. Messages name at most 10 paths and stay on this machine. |
 | Denial of service | All Git steps share a 120 s deadline; a file version is read up to 16 MiB. Waiting for the index lock is bounded to 2 s. |
@@ -914,8 +914,6 @@ could switch that off:
   for the lint job alone gives a passed `Linux lint` that linted nothing;
 - `scripts/install-ci-tools.sh`: it names the download and digest of the
   `cargo-nextest` that every shard and the macOS post-merge run use;
-- `typescript-client.yml`: it defines the required job
-  `trunk-typescript / TypeScript client tests`;
 - `macos-postmerge.yml`: `scripts/green-sha.sh` accepts its passed run as
   the macOS proof of a publish;
 - `gate-checks advisory-ignores`: it alone decides which advisories
@@ -951,10 +949,10 @@ one check its row names:
 `scripts/ci-changes.sh` as the finding `changed_ci_or_selection`, listed or
 not.
 
-Remaining boundary: `clients/typescript` and `packaging/npm/package.json`
-are not listed, because release-please changes them in every release pull
-request and `next.yml` would then pause every `@next` after a release. `npm-publish.yml` runs the
-client's build and tests, and npm reads the staged `package.json`, in the job
+Remaining boundary: `packaging/npm/package.json`
+is not listed, because release-please changes it in every release pull
+request and `next.yml` would then pause every `@next` after a release. In
+`npm-publish.yml`, npm reads the staged `package.json` in the job
 that holds the npm credential, where a lifecycle script in that
 `package.json` would also run. `windows.yml` is not listed either: only
 `scripts/green-sha.sh` reads its result, to hold a publish back, no release
@@ -1386,23 +1384,6 @@ same file is admitted while another is in progress.
 | Information disclosure | Leases store symbol names, line numbers and SHA-256 digests of files and definitions, not content, in the owner-only event store. A definition digest confirms a guess of that definition's text. |
 | Denial of service | At most 64 regions per admission and 8 names per key, checked by the core on decision and on replay. Locating work is bounded (hunk lines times file lines, and touched lines times definitions, at most 4,000,000 each); beyond that the file is held whole. |
 
-### Versioned keys
-
-[ADR 0043](../adr/0043-coordination-protocol.md), "The unit": under the
-`versioned_keys` capability an admission names, per symbol or file key, its
-base version and hash, the hash on disk and a kind of change, and a client
-reports the hashes its completed write left (`report_keys`). No new boundary:
-the input arrives on the owner-only socket, as base versions and regions do,
-and no hook sends it yet.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing / tampering | Hashes and kinds are the client's word. A same-user process can report a false hash and so make another session's next write of that key stale (refused once) or current. It cannot hold or release another session's lease. A rename's new name is held with the renaming lease. The daemon maps every key's path through the same file-key checks as the admission. |
-| Elevation of privilege (a wrong kind) | A wrongly classified kind can at most admit a write that should conflict within one key's text. Step 4 of the ADR refuses a stale key unless the conflict table (#630) commutes or rekeys it, and a client that is unsure sends `replace` for the file. A rekey follows a peer's reported rename only from the state the rename started from, through at most 8 renames, so a false rename report can at most move one stale body edit to a name that session reported in the same file. |
-| Tampering (prompt injection) | Symbol names are repository text. The core refuses names with control characters or over 128 bytes; the CLI prints them in a key's display form. |
-| Information disclosure | The store keeps paths, symbol names, versions and SHA-256 hashes of definitions and files, not content. A hash confirms a guess of a definition's text. |
-| Denial of service | At most 64 keys per request and 9 enclosing keys per reported key, checked by the daemon and the core; at most 4,096 key records per workspace and 256 refusal bases per session, the oldest dropped first. A dropped record makes that key's next write's base unknown, as for a file today. |
-
 ## Line ownership
 
 [ADR 0028](../adr/0028-line-ownership.md): the hook compares the file being
@@ -1495,37 +1476,15 @@ never acted on; nothing reaches agents, and nothing is held or refused.
 | Information disclosure | `chained_events` sends each event's stored JSON over the owner-only socket and WebSocket, to the same user who could read the store. An event the page shows redacted (a check's output with a secret removed, written by an earlier build) is sent without its stored JSON, so the wire never carries what redaction hid; its digests still go, and `events verify` checks it locally. |
 
 
-## The TypeScript client and the embedding API
+## The embedding API
 
-[ADR 0043](../adr/0043-coordination-protocol.md#clients), issue #632. The
-TypeScript client in `clients/typescript` is a new caller of the existing
-socket. It runs as the owner, like any other process of that user. It adds
-no listener, no file and no network call. The embedding API is
+[ADR 0043](../adr/0043-coordination-protocol.md#clients), issue #632.
+The embedding API is
 `langspan-core`'s existing `decide`, `apply` and `expiry_events`, linked into
 a host's own process. That process holds the whole state and grants itself
 everything, so an embedding is a separate coordinator, never a client of
 this one. [The embedding guide](../protocol/embedding.md) states the rules a
 host keeps.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | Before each connection the client refuses a state directory or `daemon.sock` that is not owned by the current user, is open to group or others, or is a symlink or another file type. The coordinator still checks the peer's user. A process of the same user can stand in for the coordinator, as for every client. |
-| Tampering | The client checks that an answer is a protocol response for its request ID, with a string code and message when it is an error, and refuses any other answer. It types an outcome by its `type` without checking its fields, so a host reads one it relies on as untrusted data, like any answer from a peer of the same user. It sends commands as given: unlike the Rust clients, it doesn't redact owner or agent text before sending. The coordinator redacts the same fields on receipt (`redact_command`), so the event log holds the redacted text; the unredacted text crosses only the owner-only socket. |
-| Repudiation | Unchanged: the coordinator records the client's commands like any other caller's, and a retry under the same request ID replays its recorded outcome. |
-| Information disclosure | Outcomes carry peer and repository text (intents, notes, messages, symbol names). The client returns it as data. The guide tells hosts to label it as such before a model sees it. |
-| Denial of service | One request per connection. Each frame is at most 64 KiB, checked on both sides, and each exchange stops after 5 seconds by default. The coordinator's own connection limit applies. |
-| Elevation of privilege | The client grants nothing a socket request doesn't. It doesn't subscribe yet. Owner grants stay behind `"owner_grants": true` ([ADR 0039](../adr/0039-caller-authority.md)). A browser has no path to the socket: it uses the owner's [opt-in WebSocket](#subscriptions-and-the-loopback-websocket), or a local host that forwards frames, whose own boundary is the embedder's. |
-
-**The package.** `npm pack` in `clients/typescript` builds a tarball: the
-JavaScript and type declarations `tsc` compiles from `src`, the README and
-the license. The tarball has no dependencies and no install script. The
-`npm publish` workflow publishes it for a release
-([npm publishing](#npm-publishing)).
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Tampering | The JavaScript in the tarball is the compiler's output, so a changed `typescript` package could change it. `npm ci` installs the compiler from the committed lockfile, checks each package against its integrity hash, and runs no install script. The `TypeScript client` workflow packs the client, installs the tarball into a project of its own and runs it against this commit's coordinator. Publishing to the registry is reviewed under [npm publishing](#npm-publishing). |
-| Information disclosure | `files` limits the tarball to `dist` and `NOTICE`; npm adds `package.json`, the README and the license. The package test fails if the installed package holds `src`, `test` or `node_modules`. |
 
 ## Subscriptions and the loopback WebSocket
 
@@ -1683,7 +1642,7 @@ Each job of `release.yml` and what its token may write:
 | `release-record` | Nothing with `GITHUB_TOKEN` (`permissions: {}`); the release GitHub App's token, with `contents: write` and `pull-requests: write`. | Only for a train: `git apply` of the version-bump commit onto the tag, refused if it touches a path other than the manifest, Cargo files, changelog and configured extra files; a push to `release-record/vX.Y.Z` and a pull request, ready for review. Nothing from the checkout runs. |
 | `verify-published` | Nothing (`contents: read`, `attestations: read`). | The published install script and binary, downloaded from the release. |
 | `homebrew-tap` | Nothing with `GITHUB_TOKEN` (`contents: read`, `attestations: read`); after every `verify-published` job passed, the release GitHub App's token for `Langspan/homebrew-tap` only, with `contents: write`. | `scripts/homebrew-formula.sh` from the tag, through a sparse checkout, on the release's `SHA256SUMS` once each archive matched it and passed `gh attestation verify`; then `gh api` writes `Formula/langspan.rb` on the tap's `main`. Nothing from the tap is cloned or run. |
-| `npm` | Nothing with `GITHUB_TOKEN` (`contents: read`, `attestations: read`); `id-token: write`, for npm trusted publishing (OIDC) and provenance. No long-lived npm token. | The reusable `npm-publish.yml`, after every `verify-published` job passed: the tag's checkout, the archives checked against `SHA256SUMS` and their attestations, then the publish of both packages ([npm publishing](#npm-publishing)). |
+| `npm` | Nothing with `GITHUB_TOKEN` (`contents: read`, `attestations: read`); `id-token: write`, for npm trusted publishing (OIDC) and provenance. No long-lived npm token. | The reusable `npm-publish.yml`, after every `verify-published` job passed: the tag's checkout, the archives checked against `SHA256SUMS` and their attestations, then the publish of the package ([npm publishing](#npm-publishing)). |
 | `withdraw` | `contents: write` and `issues: write`, to edit release flags and open an issue. | `gh release` and `gh issue`; no checkout. |
 
 The daily `@latest` train (`latest-train.yml`) uses these jobs.
@@ -1754,22 +1713,22 @@ publishes it for a release ([npm publishing](#npm-publishing)).
 
 ## npm publishing
 
-`.github/workflows/npm-publish.yml` publishes `langspan` and
-`@langspan/client` for one published release. The release workflow calls it
+`.github/workflows/npm-publish.yml` publishes `langspan`
+for one published release. The release workflow calls it
 once the published archives pass verification, and it also runs when a person
 publishes a release or dispatches it with a tag. It checks out the tag, checks
 each archive against `SHA256SUMS` and its attestation from the release
-workflow, runs both packages' tests against the release's Linux binary, stages
-the CLI package, fails unless both packages' versions equal the tag's, and
-publishes both with npm provenance. It publishes through npm trusted
+workflow, runs the package's tests against the release's Linux binary, stages
+the CLI package, fails unless its version equals the tag's, and
+publishes it with npm provenance. It publishes through npm trusted
 publishing (issue #826): npm 11.5.1, installed in the job, exchanges the job's
 GitHub OIDC token for a short-lived credential, and no long-lived npm token is
-stored or passed. Both packages trust `release.yml` in this repository, bound
+stored or passed. The package trusts `release.yml` in this repository, bound
 to the `npm-release` environment below once the owner sets it, so only the
 release workflow's call can publish. A dispatch
 or release-event run of `npm-publish.yml` is not a trusted caller and npm
 refuses its publish; for those to publish, the owner adds `npm-publish.yml`
-as a trusted publisher of both packages on npmjs.com first.
+as a trusted publisher of the package on npmjs.com first.
 
 The `publish` job of `npm-publish.yml` runs in the `npm-release`
 environment. Its deployment branch policy is "Selected branches and tags"
@@ -1799,7 +1758,7 @@ name. The owner sets up:
 3. `next.yml` as a trusted publisher of `langspan` on npmjs.com, bound to the
    environment `next`;
 4. the `npm-release` environment with the policy above;
-5. the trusted publisher of both packages for `release.yml`, and one for
+5. the trusted publisher of the package for `release.yml`, and one for
    `npm-publish.yml` if it is added, bound to `npm-release`;
 6. a check that release-please ignores the `vX.Y.Z-next.*` tags when it
    works out the next release;
@@ -1837,10 +1796,10 @@ the reason.
 | Threat | Control | Residual risk |
 | --- | --- | --- |
 | **Spoofing**: a package published from elsewhere | npm accepts a publish only through OIDC from `release.yml` in this repository in the `npm-release` environment, and, once the owner adds it, from `next.yml` in the `next` environment for `@next` pre-releases. Each version carries npm provenance naming this repository, the workflow and the tag's commit. The workflow runs only in this repository, and only for a tag that names a published release that isn't a prerelease. | Until the owner deletes the `NPM_TOKEN` repository secret and sets each package to disallow tokens, an old token could still publish without provenance. |
-| **Tampering**: altered packages | The CLI package pins only digests that matched both `SHA256SUMS` and the release workflow's attestation. Both packages' tests pass before either is published, and both publishes come after the version check. | `npm ci` and the client's build run code from `typescript` in the job that holds `id-token: write`, checked only against the lockfile's integrity hashes; such code could request an OIDC token and publish. |
+| **Tampering**: an altered package | The CLI package pins only digests that matched both `SHA256SUMS` and the release workflow's attestation. Its tests pass before it is published, and the publish comes after the version check. | A compromised step of the job could request an OIDC token and publish. |
 | **Repudiation** | The run log, the provenance statement and the registry's publish record name the run and commit. | None beyond GitHub's and npm's records. |
 | **Information disclosure**: a credential leaks | No npm token is in either workflow. The OIDC credential is short-lived and minted per publish; the checkout keeps no Git credential. | A compromised step could use the credential during the job. |
-| **Denial of service** | A rerun skips a version npm already has, so a partial publish can be finished. The job stops after 30 minutes. | A changed workflow file name or repository breaks the trust until the owner updates it on npmjs.com. |
+| **Denial of service** | A rerun skips a version npm already has. The job stops after 30 minutes. | A changed workflow file name or repository breaks the trust until the owner updates it on npmjs.com. |
 | **Elevation of privilege** | `contents: read`, `attestations: read` and `id-token: write`, the last only for trusted publishing and provenance. | None beyond the job's own steps. |
 
 ## The Claude Code plugin

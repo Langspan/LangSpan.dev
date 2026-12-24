@@ -651,19 +651,17 @@ fn main_runs_the_full_lane_and_land_pushes_use_the_fast_lane() {
     ] {
         assert!(linux_tests.contains(required), "{required}");
     }
-    for gate in ["trunk-decisions", "trunk-typescript"] {
-        let job = ci
-            .split(&format!("\n  {gate}:\n"))
-            .nth(1)
-            .unwrap()
-            .lines()
-            .next()
-            .unwrap();
-        assert_eq!(
-            job.trim(),
-            "if: github.event_name == 'push' && github.ref == 'refs/heads/main'"
-        );
-    }
+    let job = ci
+        .split("\n  trunk-decisions:\n")
+        .nth(1)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap();
+    assert_eq!(
+        job.trim(),
+        "if: github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    );
     let red = ci
         .split("\n  main-red:\n")
         .nth(1)
@@ -672,9 +670,9 @@ fn main_runs_the_full_lane_and_land_pushes_use_the_fast_lane() {
         .next()
         .unwrap();
     for required in [
-        "needs: [linux-result, macos-result, trunk-decisions, trunk-typescript, workflows]",
+        "needs: [linux-result, macos-result, trunk-decisions, workflows]",
         "github.event_name == 'push' && github.ref == 'refs/heads/main'",
-        "(needs.trunk-decisions.result == 'failure' || needs.trunk-typescript.result == 'failure' || needs.workflows.result == 'failure') && 'failure'",
+        "(needs.trunk-decisions.result == 'failure' || needs.workflows.result == 'failure') && 'failure'",
         "issues: write",
         "run: bash scripts/gate-checks.sh ci-main-red",
     ] {
