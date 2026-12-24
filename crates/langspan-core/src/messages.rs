@@ -1,15 +1,13 @@
-//! Messages, handoff, retraction, notes and anchors: their records, rules,
+//! Messages, handoff, notes and anchors: their records, rules,
 //! decisions and state changes, which `decide` and `apply` in `lib.rs` call.
 
 use crate::*;
 pub(crate) mod mail;
 mod output;
 pub(crate) mod reach;
-mod withdraw;
 pub use mail::HELD_MESSAGES;
 pub use output::messages_read;
 pub(crate) use output::{apply_message_output, briefing_message_events};
-pub use withdraw::{inside_quotes, retract};
 
 /// When an event that has no time of its own was decided: the daemon's
 /// clock and the generation it belongs to.
@@ -120,10 +118,6 @@ pub struct Message {
     /// The sessions already given a held message to files.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub acknowledged: Vec<String>,
-    /// Withdrawn by its sender or the owner: no longer delivered, and each
-    /// session that had received it is told once to disregard it.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub retracted: bool,
     /// Where `from` came from: `shell_hook` (the session whose shell tool
     /// ran the command), `given` (typed by hand) or `mcp` (the caller's
     /// own claim), or `OWN_TERMINAL` for the owner. Absent when unknown.
@@ -144,9 +138,6 @@ pub struct ShownMessage {
     pub to: Recipient,
     pub text: String,
     pub paths: Vec<String>,
-    /// Withdrawn by its sender or the owner since it was sent: its readers
-    /// have been or will be told to disregard it.
-    pub retracted: bool,
 }
 
 impl From<Message> for ShownMessage {
@@ -158,83 +149,8 @@ impl From<Message> for ShownMessage {
             to: message.to,
             text: message.text,
             paths: message.paths,
-            retracted: message.retracted,
         }
     }
-}
-
-/// Where a sent message stands as a whole.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum MessageState {
-    /// Still held: some recipient may yet be given it.
-    Pending,
-    /// Every session it was owed to was given it; nothing more is sent.
-    Done,
-    /// Withdrawn by its sender or the owner.
-    Retracted,
-    /// No longer held, and never given to the session it was for.
-    Dropped,
-}
-
-/// Where a message stands for one recipient.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum RecipientState {
-    /// LangSpan recorded an acknowledgement for this recipient.
-    Delivered,
-    /// Not yet placed in the session's context.
-    Pending,
-    /// The session ended before it was given the message.
-    Ended,
-}
-
-/// One recipient of a message and whether it was given it.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct RecipientStatus {
-    pub session_id: String,
-    pub status: RecipientState,
-    /// Since delivery, on this daemon's clock; `None` before delivery or
-    /// when it was recorded before the daemon last started or before
-    /// roadmap E12.
-    pub age_ms: Option<u64>,
-    /// `None` before delivery or in a record from before roadmap E12.
-    pub via: Option<Delivery>,
-}
-
-/// Recipients a status lists at most; the rest are counted.
-pub const STATUS_RECIPIENTS: usize = 64;
-
-/// What `delivered` means, carried in every status reply.
-pub const DELIVERED_MEANS: &str =
-    "Delivered means LangSpan recorded an acknowledgement. Whether the model read it is unknown.";
-
-/// Who was given a sent message: what `messages status` answers its sender
-/// (roadmap E12). Read-only: asking records nothing.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct MessageStatus {
-    pub message_id: String,
-    pub from: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sender_source: Option<String>,
-    pub to: Recipient,
-    /// Since it was sent, on this daemon's clock; `None` when that is not
-    /// known (sent before the daemon last started, or the record is gone).
-    pub sent_age_ms: Option<u64>,
-    pub state: MessageState,
-    /// Delivered sessions first, in delivery order, then the rest by ID; at
-    /// most `STATUS_RECIPIENTS`. A pending handoff has none: no session has
-    /// taken it.
-    pub recipients: Vec<RecipientStatus>,
-    /// Recipients past `STATUS_RECIPIENTS`, counted and not listed.
-    #[serde(default, skip_serializing_if = "is_zero_u64")]
-    pub more_recipients: u64,
-    /// Part of the message's record is no longer in the event log
-    /// (retention removed it): the answer is what remains.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub partial: bool,
-    /// `DELIVERED_MEANS`.
-    pub delivered_means: String,
 }
 
 /// A message's sent record as the event log holds it.
@@ -254,127 +170,6 @@ pub struct AckRecord {
     pub generation: Option<u64>,
 }
 
-/// Whether a status query names a known workspace and well-formed IDs. The
-/// message's records are read from the event log by the caller.
-pub fn validate_message_query(
-    state: &State,
-    workspace_id: &str,
-    from: Option<&str>,
-    message_id: Option<&str>,
-) -> Result<(), CoreError> {
-    validate_known_workspace(state, workspace_id)?;
-    if let Some(from) = from {
-        validate_id(from, "session ID")?;
-    }
-    message_id.map_or(Ok(()), validate_request_id)
-}
-
-/// Who was given message `message_id`: from the state's held messages, and
-/// from its records in the event log, `sent` (absent when not kept) and
-/// `acks` (in log order, after `sent`). `retracted` says a later
-/// `message_retracted` record exists. `None` when neither the state nor
-/// the log knows the message.
-pub fn message_status(
-    state: &State,
-    workspace_id: &str,
-    message_id: &str,
-    sent: Option<&SentRecord>,
-    acks: &[AckRecord],
-    retracted: bool,
-    now_ms: u64,
-) -> Option<MessageStatus> {
-    let (held, owed) = state.messages.held(workspace_id, message_id).unzip();
-    let owed = owed.unwrap_or_default();
-    let message = sent.map(|sent| &sent.message).or(held)?.clone();
-    let age = |at_ms: Option<u64>, generation: Option<u64>| match (at_ms, generation) {
-        (Some(at_ms), Some(generation)) if generation == state.generation => {
-            Some(now_ms.saturating_sub(at_ms))
-        }
-        _ => None,
-    };
-    let mut delivered: Vec<RecipientStatus> = Vec::new();
-    for ack in acks {
-        if !delivered
-            .iter()
-            .any(|seen| seen.session_id == ack.session_id)
-        {
-            delivered.push(RecipientStatus {
-                session_id: ack.session_id.clone(),
-                status: RecipientState::Delivered,
-                age_ms: age(ack.at_ms, ack.generation),
-                via: ack.via,
-            });
-        }
-    }
-    for reader in held.iter().flat_map(|message| &message.acknowledged) {
-        if !delivered.iter().any(|seen| &seen.session_id == reader) {
-            delivered.push(RecipientStatus {
-                session_id: reader.clone(),
-                status: RecipientState::Delivered,
-                age_ms: None,
-                via: None,
-            });
-        }
-    }
-    let message_state = if retracted {
-        MessageState::Retracted
-    } else if held.is_some() {
-        MessageState::Pending
-    } else if delivered.is_empty()
-        && matches!(
-            message.to,
-            Recipient::Session { .. } | Recipient::NextSession { .. }
-        )
-    {
-        MessageState::Dropped
-    } else {
-        MessageState::Done
-    };
-    let ended = |session_id: &str| {
-        state
-            .activity
-            .get(session_id)
-            .is_some_and(|activity| activity.ended)
-    };
-    let mut waiting: Vec<RecipientStatus> = Vec::new();
-    let mut not_given = |session_id: &str| {
-        if !delivered.iter().any(|seen| seen.session_id == session_id) {
-            waiting.push(RecipientStatus {
-                session_id: session_id.to_owned(),
-                status: if ended(session_id) {
-                    RecipientState::Ended
-                } else {
-                    RecipientState::Pending
-                },
-                age_ms: None,
-                via: None,
-            });
-        }
-    };
-    match &message.to {
-        Recipient::Session { session_id } => not_given(session_id),
-        Recipient::Everyone {} => owed.iter().for_each(|session| not_given(session)),
-        Recipient::NextSession { .. } | Recipient::Paths { .. } => {}
-    }
-    waiting.sort_by(|left, right| left.session_id.cmp(&right.session_id));
-    let mut recipients = delivered;
-    recipients.append(&mut waiting);
-    let more_recipients = recipients.len().saturating_sub(STATUS_RECIPIENTS) as u64;
-    recipients.truncate(STATUS_RECIPIENTS);
-    Some(MessageStatus {
-        message_id: message.message_id,
-        from: message.from,
-        sender_source: message.sender_source.clone(),
-        to: message.to,
-        sent_age_ms: sent.and_then(|sent| age(sent.at_ms, sent.generation)),
-        state: message_state,
-        recipients,
-        more_recipients,
-        partial: sent.is_none(),
-        delivered_means: DELIVERED_MEANS.into(),
-    })
-}
-
 pub const MAX_NOTES: usize = 64;
 pub const NOTE_BYTES: usize = 400;
 
@@ -390,8 +185,17 @@ pub const MESSAGE_LINE_LIMIT: usize = 700;
 /// acknowledged without being shown.
 pub const MESSAGE_BRIEF_BYTES: usize = 1500;
 
-/// Bytes of a withdrawn message's text quoted when its readers are told.
-pub const RETRACTED_TEXT_BYTES: usize = 120;
+/// Someone else's words, to stand in quotation marks in a sentence of
+/// LangSpan's own: without any character that could close them.
+pub fn inside_quotes(words: &str) -> String {
+    let safe = |c: &char| match c {
+        '\'' | '"' | '`' | '\u{2b0}'..='\u{2ff}' => false,
+        c => c.is_alphanumeric() || (c.is_ascii() && !c.is_control()),
+    };
+    (words.chars())
+        .map(|c| if safe(&c) { c } else { ' ' })
+        .collect()
+}
 
 fn validate_note(note: &Note) -> Result<(), CoreError> {
     validate_request_id(&note.note_id)?;
@@ -433,17 +237,15 @@ fn sent(
             normalized_paths(paths)?
         },
         acknowledged: Vec::new(),
-        retracted: false,
         sender_source,
     };
     validate_message(&message)?;
-    let events = vec![Event::MessageSent {
-        message: message.clone(),
-        at_ms: Some(now_ms),
-        generation: Some(generation),
-    }];
     Ok(Decision {
-        events,
+        events: vec![Event::MessageSent {
+            message: message.clone(),
+            at_ms: Some(now_ms),
+            generation: Some(generation),
+        }],
         outcome: sent_outcome(state, message, now_ms),
     })
 }
@@ -543,8 +345,12 @@ pub(crate) fn decide_send(
         },
         Some(to) => {
             validate_id(to, "session ID")?;
-            let to =
-                &crate::swarm::message_recipient(state, &workspace_id.as_str().into(), from, to)?;
+            ensure(
+                (state.sessions.get(to.as_str()))
+                    .is_some_and(|it| it.workspace_id == *workspace_id),
+                ErrorCode::RecipientNotFound.as_str(),
+                "The recipient is not a session of this workspace; `langspan status` lists them",
+            )?;
             if from.as_ref() == Some(to) {
                 return Err(error(
                     "invalid_message",
@@ -832,11 +638,8 @@ pub(crate) fn apply_note_anchor_changed(
 pub(crate) fn apply_message_sent(state: &mut State, message: &Message) -> Result<(), CoreError> {
     validate_message(message)?;
     validate_known_workspace(state, &message.workspace_id)?;
-    if !message.acknowledged.is_empty() || message.retracted {
-        return Err(error(
-            "invalid_event",
-            "A message is sent unacknowledged and not withdrawn",
-        ));
+    if !message.acknowledged.is_empty() {
+        return Err(error("invalid_event", "A message is sent unacknowledged"));
     }
     if matches!(
         message.to,
@@ -850,20 +653,5 @@ pub(crate) fn apply_message_sent(state: &mut State, message: &Message) -> Result
         ));
     }
     mail::send(state, message.clone());
-    Ok(())
-}
-
-pub(crate) fn apply_message_retracted(
-    state: &mut State,
-    workspace_id: &str,
-    message_id: &str,
-    by: &Option<String>,
-) -> Result<(), CoreError> {
-    validate_known_workspace(state, workspace_id)?;
-    validate_request_id(message_id)?;
-    if let Some(by) = by {
-        validate_id(by, "session ID")?;
-    }
-    state.messages.take(workspace_id, message_id);
     Ok(())
 }

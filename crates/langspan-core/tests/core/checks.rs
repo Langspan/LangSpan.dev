@@ -19,7 +19,6 @@ fn record(state: &mut State, id: &str, tree: char, result: CheckResult) -> Outco
         RecordCheck {
             head_oid: Some(oid('9')),
             duration_ms: 1200,
-            ..RecordCheck::default()
         }
         .of("work", "test", "cargo test", oid(tree), result),
         10,

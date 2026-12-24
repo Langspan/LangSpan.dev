@@ -27,7 +27,7 @@ langspan setup
 flowchart LR
     Setup["langspan setup"] -->|"prints"| Plan["One plan"]
     Plan -->|"asks Set this up? [Y/n]"| You["You"]
-    You -->|"yes, or --yes"| Install["langspan install --skill<br/>for each host"]
+    You -->|"yes, or --yes"| Install["langspan install<br/>for each host"]
     Install -->|"then"| Svc["Starts the coordinator"]
     Svc -->|"then"| Doctor["langspan doctor"]
     You -->|"no terminal and no --yes"| Stop["Nothing changes"]
@@ -41,7 +41,7 @@ The plan is about a screen long:
 | Item | Detail |
 | --- | --- |
 | State directory | The directory every hook, CLI and MCP client uses. |
-| Host files | For each selected host, one line per file `langspan install --skill` changes: user-level hooks, the MCP entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill). |
+| Host files | For each selected host, one line per file `langspan install` changes: user-level hooks, the MCP entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill). |
 | Landing | Agents work in folders of their own; what they commit goes into one line, is checked together and is pushed to the main branch when it passes. `langspan line off` turns it off in a repository. For Claude Code, `settings.json` also gets the folder they work in, under `permissions.additionalDirectories`. In a repository that names its check, the plan also asks for [your yes to the first check and push](checks-and-landing.md#your-yes-once-per-repository) there. |
 
 If setup cannot detect a supported host, it explains how to select one with
@@ -87,7 +87,7 @@ setup wrote.
 | --- | --- |
 | No terminal and no `--yes` | The plan; nothing changes. |
 | A second run | `Already set up; nothing to change.` |
-| No workspace yet | Normal right after setup; `doctor` reports it as `ok`. The first hook of an agent session in a Git repository registers one. |
+| No workspace yet | Normal right after setup. The first hook of an agent session in a Git repository registers one. |
 | A failure on a terminal | `langspan: ` and what failed and what to do. |
 | A failure otherwise, or with `--json` | One JSON line on stderr, `{"level":"error","message":...}`. |
 
@@ -104,9 +104,9 @@ To give each agent its own worktree instead, see
 
 ## Check that it worked
 
-Run `langspan doctor` (setup runs it once already). Right after setup, the
-missing workspace is reported as `ok`; the first agent session in a Git
-repository registers one.
+Run `langspan doctor` (setup runs it once already). It ends
+with `Nothing needs attention.`; the first agent session in a Git repository
+registers its workspace.
 
 ## Next steps
 

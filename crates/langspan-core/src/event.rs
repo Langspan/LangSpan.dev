@@ -8,12 +8,11 @@ use serde::{Deserialize, Serialize};
 use crate::HeldRename;
 
 use crate::{
-    Adoption, AnchorState, AutoCheck, BranchObservation, CheckNotice, CheckRecord, CheckoutChange,
-    CheckoutRun, ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, KeptTests, Lease,
-    Message, Note, NoteAnchor, NoticeVia, Observation, ObservedFile, Policy, PolicyCase,
-    PresenceKind, PresenceSetting, RefusalKind, ScanCoverage, ScanFailure, Session,
-    SessionLiveness, SettledOutcome, SourceOrigin, Stamp, TestResults, UncoordinatedChange,
-    UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile, is_false,
+    Adoption, AnchorState, BranchObservation, CheckRecord, CheckoutChange, CheckoutRun,
+    ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, Lease, Message, Note,
+    NoteAnchor, NoticeVia, Observation, ObservedFile, Policy, PolicyCase, RefusalKind,
+    ScanCoverage, ScanFailure, Session, SessionLiveness, SettledOutcome, SourceOrigin, Stamp,
+    UncoordinatedChange, UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -163,21 +162,6 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    /// Paths a session's search or shell command looked at (roadmap A13).
-    /// Paths only, never a pattern or command text. Local only: never
-    /// published. Reads are presence through `SourceObserved`.
-    PresenceObserved {
-        session_id: String,
-        kind: PresenceKind,
-        paths: Vec<String>,
-        at_ms: u64,
-        generation: u64,
-    },
-    /// The session's presence setting; the default removes its record.
-    PresenceSet {
-        session_id: String,
-        setting: PresenceSetting,
-    },
     SessionEnded {
         session_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -267,149 +251,6 @@ pub enum Event {
     },
     CheckRecorded {
         check: CheckRecord,
-        /// The per-test results of a working-tree record, kept to compare a
-        /// later run with (issue #69). Absent from older logs.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        tests: Option<KeptTests>,
-    },
-    AutoCheckEnabled {
-        check: AutoCheck,
-    },
-    AutoCheckDisabled {
-        workspace_id: String,
-    },
-    TaskAdded {
-        swarm_id: String,
-        task_id: String,
-        title: String,
-        by: String,
-        at_ms: u64,
-    },
-    TaskChanged {
-        swarm_id: String,
-        task_id: String,
-        to: crate::TaskState,
-        owner: Option<String>,
-        evidence: Option<String>,
-        reason: Option<String>,
-        by: String,
-        at_ms: u64,
-    },
-    HeadlessMemberJoined {
-        swarm_id: String,
-        session_id: String,
-        lead: bool,
-        at: Stamp,
-    },
-    SwarmStarted {
-        swarm_id: String,
-        workspace_id: String,
-        members: Vec<crate::SwarmReservation>,
-        at: crate::Stamp,
-    },
-    SwarmOpened {
-        swarm_id: String,
-        terminal: crate::SwarmTerminal,
-    },
-    SwarmEnded {
-        swarm_id: String,
-        end: crate::SwarmEnd,
-    },
-    SwarmMemberRequested {
-        swarm_id: String,
-        by: crate::SessionId,
-        host: String,
-        session_id: crate::SessionId,
-        at: crate::Stamp,
-        wall_ms: Option<u64>,
-    },
-    SwarmMemberUnstarted {
-        swarm_id: String,
-        member: String,
-        reason: String,
-    },
-    SwarmMemberStarted {
-        swarm_id: String,
-        member: String,
-        pane: crate::SwarmPane,
-    },
-    SwarmJoinObserved {
-        swarm_id: String,
-        session_id: String,
-        host_event: String,
-        at: crate::Stamp,
-    },
-    SwarmMemberJoined {
-        swarm_id: String,
-        session_id: String,
-    },
-    SwarmMemberRebound {
-        swarm_id: String,
-        member: String,
-        pane_id: String,
-        from: String,
-        to: String,
-    },
-    SwarmMemberExited {
-        #[serde(default, skip_serializing_if = "is_false")]
-        notify_lead: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        reason: Option<crate::SwarmExitReason>,
-        swarm_id: String,
-        member: String,
-    },
-    /// A pane finally closed after its host had already reported SessionEnd.
-    SwarmPaneClosed {
-        swarm_id: String,
-        member: String,
-    },
-    SwarmStopped {
-        swarm_id: String,
-    },
-    SessionWaitingObserved {
-        swarm_id: String,
-        session_id: String,
-        waiting: Option<crate::WaitKind>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        wait_source: Option<String>,
-        at: crate::Stamp,
-    },
-    /// An automatic check's result, to be delivered once to each of
-    /// `session_ids`. Follows the `CheckRecorded` of the same record.
-    CheckReported {
-        session_ids: Vec<String>,
-        notice: CheckNotice,
-    },
-    /// The result was placed in the session's context.
-    CheckDelivered {
-        session_id: String,
-        check_id: String,
-    },
-    /// Which tests one run of check `name` failed and passed on `tree_oid`:
-    /// names only, no output. Follows the `CheckRecorded` of record
-    /// `check_id`; `rerun` for the run made again on the same tree, which is
-    /// no record of its own. Compared with the check's last such result of
-    /// the same `command_id`, unless a write was recorded in the workspace
-    /// since.
-    TestsRecorded {
-        workspace_id: String,
-        check_id: String,
-        name: String,
-        tree_oid: String,
-        command: String,
-        command_id: String,
-        results: TestResults,
-        #[serde(default, skip_serializing_if = "is_false")]
-        rerun: bool,
-        at_ms: u64,
-    },
-    /// The owner cleared what was learned about `test`, in check `name` or
-    /// in every check.
-    FlakyTestForgotten {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-        test: String,
     },
     InterfaceChanged {
         notice: InterfaceNotice,
@@ -489,13 +330,6 @@ pub enum Event {
         at_ms: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         generation: Option<u64>,
-    },
-    /// The message was withdrawn by `by` (its sender; `None` for the
-    /// owner). The `MessageSent` event stays in the log.
-    MessageRetracted {
-        workspace_id: String,
-        message_id: String,
-        by: Option<String>,
     },
     ScanFailed {
         failure: ScanFailure,

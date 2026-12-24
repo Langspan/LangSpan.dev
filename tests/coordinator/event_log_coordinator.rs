@@ -3,13 +3,13 @@
 //! "Determinism and replay"): the `langspan daemon` binary, its socket and
 //! its store file. The state `replay` rebuilds from the log alone at a
 //! sequence is the state the running coordinator answered with when its log
-//! ended there, and `doctor` shows the chain's head digest, or where the
+//! ended there, and `doctor` shows where the
 //! chain breaks.
 
 use langspan::cli::replay::Told;
 use langspan::ipc::client;
 use langspan::protocol::Request;
-use langspan::store::chain::{GENESIS, link, verify};
+use langspan::store::chain::{GENESIS, link};
 use langspan::store::rebuild::state_at;
 use langspan_core::{Command, Outcome, State, status_records};
 use rusqlite::{Connection, OpenFlags};
@@ -215,28 +215,24 @@ fn replay_at_each_sequence_is_the_state_the_running_coordinator_answered_with() 
     assert!(told >= 5, "bob was registered at {told} reads");
 }
 
-/// The finding `doctor --json` gives about the event log.
-fn event_log_finding(world: &World) -> (bool, String) {
+/// What `doctor --json` says about the event log.
+fn event_log_finding(world: &World) -> Option<(bool, String)> {
     let output = world.langspan(&["doctor", "--json"]);
     let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let findings = answer["findings"].as_array().unwrap();
-    let found: Vec<&Value> = findings
-        .iter()
-        .filter(|finding| finding["detail"].as_str().unwrap().starts_with("Event log"))
-        .collect();
-    assert_eq!(found.len(), 1, "{answer}");
-    (
-        found[0]["ok"].as_bool().unwrap(),
-        found[0]["detail"].as_str().unwrap().to_owned(),
-    )
+    let findings = answer["findings"].as_array().unwrap().iter();
+    let found = findings.map(|finding| {
+        let detail = finding["detail"].as_str().unwrap().to_owned();
+        (finding["ok"].as_bool().unwrap(), detail)
+    });
+    found
+        .into_iter()
+        .find(|(_, detail)| detail.starts_with("Event log"))
 }
 
 #[test]
-fn doctor_shows_the_chains_head_digest_and_where_it_breaks() {
+fn doctor_names_where_the_chain_breaks() {
     let world = World::new();
-    let output = world.langspan(&["doctor", "--json"]);
-    let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert!(!answer.to_string().contains("Event log"), "{answer}");
+    assert_eq!(event_log_finding(&world), None);
 
     let mut coordinator = support::coordinator(&world.state_dir());
     world.call(
@@ -247,22 +243,9 @@ fn doctor_shows_the_chains_head_digest_and_where_it_breaks() {
         },
     );
     world.call("a", session("claude-code.alice"));
-    let (ok, text) = event_log_finding(&world);
-    assert!(ok, "{text}");
-    assert!(text.contains(" events chained, head "), "{text}");
+    assert_eq!(event_log_finding(&world), None);
     coordinator.stop();
-
-    let verdict = verify(&world.store()).unwrap();
-    let head = verdict.head.clone().unwrap();
-    let (ok, text) = event_log_finding(&world);
-    assert!(ok, "{text}");
-    assert_eq!(
-        text,
-        format!(
-            "Event log: {} events chained, head {head}. LangSpan sends this digest nowhere; write it down to check the log against later with `langspan events verify`.",
-            verdict.events
-        )
-    );
+    assert_eq!(event_log_finding(&world), None);
 
     Connection::open(world.store())
         .unwrap()
@@ -271,7 +254,7 @@ fn doctor_shows_the_chains_head_digest_and_where_it_breaks() {
             [],
         )
         .unwrap();
-    let (ok, text) = event_log_finding(&world);
+    let (ok, text) = event_log_finding(&world).unwrap();
     assert!(!ok, "{text}");
     assert_eq!(
         text,

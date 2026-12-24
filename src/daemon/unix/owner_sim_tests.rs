@@ -279,9 +279,7 @@ fn run_seed(seed: u64) -> Reach {
     let (owner_tx, owner_rx) = mpsc::sync_channel::<Job>(64);
     let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
     let (scan_result_tx, scan_results) = mpsc::sync_channel(1);
-    let (check_sender, _checks) = mpsc::sync_channel(256);
     let (index_sender, _indexes) = mpsc::sync_channel(1);
-    let check_runs = auto_check::Runs::default();
     let asked_to_stop = AskedToStop::default();
     let max_clients = 8;
     let slots = Arc::new(Semaphore::new(max_clients));
@@ -294,7 +292,6 @@ fn run_seed(seed: u64) -> Reach {
         database: directory.join("state.sqlite3"),
         graph_path: directory.join("graph.sqlite3"),
         directory: directory.clone(),
-        check_sender,
         scan_sender,
         scan_results,
         index_sender,
@@ -305,8 +302,6 @@ fn run_seed(seed: u64) -> Reach {
         held: Arc::new(Semaphore::new(MAX_HELD)),
         max_clients,
         activity: activity.clone(),
-        check_runs,
-        write_counts: auto_check::WriteCounts::default(),
         retention_days: langspan_core::MIN_RETENTION_DAYS,
     };
     let connected = slots.clone().try_acquire_owned().unwrap();

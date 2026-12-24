@@ -1,5 +1,5 @@
 use super::*;
-use langspan_core::{Briefing, Note, PeerWork, PresencePath, RecentPath, StaleRead};
+use langspan_core::{Briefing, Note, PeerWork, RecentPath, StaleRead};
 
 pub(super) fn peer(id: &str, paths: &[String]) -> PeerWork {
     PeerWork {
@@ -24,14 +24,12 @@ pub(super) fn peer(id: &str, paths: &[String]) -> PeerWork {
         target_overlap: Vec::new(),
         more_shared: 0,
         relation: None,
-        looking: Vec::new(),
         place_told: false,
     }
 }
 
 pub(super) fn briefing(peers: Vec<PeerWork>) -> Briefing {
     Briefing {
-        swarm: None,
         session_id: "claude-code.me".into(),
         changed: true,
         peers,
@@ -43,17 +41,13 @@ pub(super) fn briefing(peers: Vec<PeerWork>) -> Briefing {
         interface_notice_ids: Vec::new(),
         inflight: Vec::new(),
         omitted_changes: 0,
-        inflight_partial: false,
         notes: Vec::new(),
         messages: Vec::new(),
         more_messages: 0,
         checkout_changes: Vec::new(),
         uncoordinated: Vec::new(),
-        checks: Vec::new(),
         left_work: Vec::new(),
         recent: None,
-        tasks: Vec::new(),
-        omitted_tasks: 0,
     }
 }
 
@@ -75,7 +69,6 @@ fn assert_placed_items_are_shown(text: &str, placed: &Briefing) {
             .chain(&peer.target_overlap)
             .chain(&peer.editing)
             .chain(peer.recent.iter().map(|recent| &recent.path))
-            .chain(peer.looking.iter().map(|looked| &looked.path))
         {
             assert!(text.contains(&quoted(path)), "{path} not in {text}");
         }
@@ -153,33 +146,6 @@ fn paths_past_a_cut_and_a_task_cut_short_are_not_placed() {
 }
 
 #[test]
-fn presence_without_room_is_not_placed() {
-    let looking = |id: &str, width: usize| PeerWork {
-        looking: vec![PresencePath {
-            path: format!("src/{id}/{}.rs", "z".repeat(40)),
-            kind: langspan_core::PresenceKind::Read,
-            age_s: 60,
-        }],
-        ..peer(id, &paths(id, 2, width))
-    };
-    let roomy = briefing(vec![looking("bob", 20)]);
-    let (text, placed) = render_briefing_placed(&roomy, BRIEFING_LIMIT, None);
-    assert!(text.contains("looking at"), "{text}");
-    assert_eq!(placed.peers[0].looking.len(), 1);
-    assert!(unplaced_keys(&roomy, Some(&placed)).is_empty());
-    let crowded = briefing((0..8).map(|n| looking(&format!("p{n}"), 100)).collect());
-    let (text, placed) = render_briefing_placed(&crowded, BRIEFING_LIMIT, None);
-    assert_placed_items_are_shown(&text, &placed);
-    let unshown = placed
-        .peers
-        .iter()
-        .filter(|peer| peer.looking.is_empty())
-        .count();
-    assert!(unshown > 0, "{text}");
-    assert!(!unplaced_keys(&crowded, Some(&placed)).is_empty());
-}
-
-#[test]
 fn notices_without_room_and_a_stale_list_cut_short_are_not_placed() {
     let mut delivered = briefing(Vec::new());
     delivered.notes = (0..10)
@@ -213,17 +179,4 @@ fn notices_without_room_and_a_stale_list_cut_short_are_not_placed() {
     assert_placed_items_are_shown(&text, &placed);
     let next = &delivered.stale_reads[placed.stale_reads.len()].path;
     assert!(!text.contains(&quoted(next)), "{text}");
-}
-
-#[test]
-fn peer_lines_left_out_for_a_check_result_are_not_placed() {
-    let mut delivered = briefing(vec![peer("bob", &paths("a", 2, 4))]);
-    delivered.checks = vec![super::code_briefing_text::failed_check("failed")];
-    let (text, placed) = render_briefing_placed(&delivered, PEERS_MINIMUM, None);
-    assert!(text.contains(PEERS_NOT_SHOWN), "{text}");
-    assert!(placed.peers.is_empty());
-    assert_eq!(
-        unplaced_keys(&delivered, Some(&placed)),
-        unplaced_keys(&delivered, None)
-    );
 }

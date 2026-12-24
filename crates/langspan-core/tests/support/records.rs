@@ -6,9 +6,9 @@
 use std::collections::BTreeSet;
 
 use langspan_core::{
-    AnchorState, Arity, CheckReport, CheckResult, Command, Event, FileKind, FileState,
-    InflightSymbol, LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, State,
-    TestResults, ToolIdentity, WrittenLines, apply, decide,
+    AnchorState, Arity, CheckResult, Command, Event, FileKind, FileState, InflightSymbol,
+    LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, State, ToolIdentity, WrittenLines,
+    apply, decide,
 };
 
 /// Decides `command`, asserts `decide` left `state` unchanged, applies its
@@ -465,7 +465,6 @@ pub struct Brief {
     pub deliver: bool,
     pub mid_turn: bool,
     pub recent: bool,
-    pub recent_window_ms: Option<u64>,
     pub mcp: bool,
     pub left: Vec<String>,
     pub changes_only: bool,
@@ -484,7 +483,6 @@ impl Brief {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
@@ -498,7 +496,6 @@ impl Brief {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
@@ -517,13 +514,11 @@ pub struct BriefPrepared {
     pub deliver: bool,
     pub mid_turn: bool,
     pub recent: bool,
-    pub recent_window_ms: Option<u64>,
     pub mcp: bool,
     pub left: Vec<String>,
     pub changes_only: bool,
     pub confirm: bool,
     pub inflight: Vec<InflightSymbol>,
-    pub inflight_partial: bool,
     pub mentioned: BTreeSet<String>,
 }
 
@@ -536,13 +531,11 @@ impl BriefPrepared {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
             confirm,
             inflight,
-            inflight_partial,
             mentioned,
         } = self;
         Command::BriefPrepared {
@@ -551,7 +544,6 @@ impl BriefPrepared {
             deliver,
             mid_turn,
             recent,
-            recent_window_ms,
             mcp,
             left,
             changes_only,
@@ -560,7 +552,6 @@ impl BriefPrepared {
             confirm_inflight: false,
             defer_messages: false,
             inflight,
-            inflight_partial,
             mentioned,
         }
     }
@@ -628,7 +619,6 @@ impl AdmitTool {
             called,
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         }
     }
 }
@@ -639,11 +629,6 @@ impl AdmitTool {
 pub struct RecordCheck {
     pub head_oid: Option<String>,
     pub duration_ms: u64,
-    pub report: Option<Box<CheckReport>>,
-    pub tests: Option<TestResults>,
-    pub rerun: Option<TestResults>,
-    pub writes_before: Option<u64>,
-    pub command_id: Option<String>,
 }
 
 #[allow(dead_code)]
@@ -660,11 +645,6 @@ impl RecordCheck {
         let RecordCheck {
             head_oid,
             duration_ms,
-            report,
-            tests,
-            rerun,
-            writes_before,
-            command_id,
         } = self;
         Command::RecordCheck {
             workspace_id: workspace.into(),
@@ -674,11 +654,6 @@ impl RecordCheck {
             head_oid,
             result,
             duration_ms,
-            report,
-            tests,
-            rerun,
-            writes_before,
-            command_id,
         }
     }
 }

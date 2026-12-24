@@ -1,10 +1,11 @@
 use crate::support;
 
-use langspan::cli::doctor::all_findings as findings;
+use langspan::cli::doctor::findings;
 use langspan::install::{UserRegistration, Vendor, user_install::detect::UserHome};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fs;
+use std::time::Duration;
 
 #[test]
 fn doctor_checks_recorded_trust_for_each_managed_codex_hook() {
@@ -17,7 +18,6 @@ fn doctor_checks_recorded_trust_for_each_managed_codex_hook() {
         executable: "langspan".into(),
         state_dir: state.clone(),
         share_prompt: true,
-        presence: Default::default(),
     };
     let command = registration.command_for_event(Vendor::Codex, Some("PreToolUse"));
     let foreign = json!({"type":"command", "command":"echo example"});
@@ -46,7 +46,7 @@ fn doctor_checks_recorded_trust_for_each_managed_codex_hook() {
             config.push_str(&format!("trusted_hash = {}\n", json!(hash)));
         }
         fs::write(&files.mcp, config).unwrap();
-        let report = findings(&state, None, &home).unwrap();
+        let report = findings(&state, None, &home, Duration::ZERO).unwrap();
         let trust: Vec<_> = report
             .iter()
             .filter(|(_, line)| line.contains("hook trust"))
@@ -78,7 +78,6 @@ fn doctor_checks_project_stop_hook_against_user_trust() {
         root: root.clone(),
         share_prompt: true,
         code_briefing: true,
-        presence: Default::default(),
     };
     let command = registration.command_for_event(Vendor::Codex, Some("Stop"));
     let group = json!({"matcher":"ignored","hooks":[{"type":"command","command":command}]});
@@ -96,7 +95,7 @@ fn doctor_checks_project_stop_hook_against_user_trust() {
         hooks.canonicalize().unwrap().display()
     ));
     let trust = || {
-        findings(&state, Some(&root), &home)
+        findings(&state, Some(&root), &home, Duration::ZERO)
             .unwrap()
             .into_iter()
             .filter(|(_, line)| line.contains("hook trust"))

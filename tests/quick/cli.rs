@@ -129,68 +129,6 @@ fn all_skill_options_must_appear_in_one_help_entry() {
     assert!(!help_has_command(help, "langspan sail BRANCH --verbose"));
 }
 
-#[test]
-fn mutation_requires_an_explicit_request_identity_before_connecting() {
-    let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["admit", "alice", "src/api.rs"])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("--request-id"));
-}
-
-/// The stderr of `langspan ARGS`, with no coordinator to reach: each case
-/// below stops on its options before it would connect.
-fn refusal(args: &[&str]) -> String {
-    let state = std::env::temp_dir().join(format!("lsf-none-{}", std::process::id()));
-    let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .env("LANGSPAN_STATE_DIR", &state)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(!output.status.success(), "`langspan {args:?}` succeeded");
-    assert!(!state.exists(), "`langspan {args:?}` made {state:?}");
-    String::from_utf8_lossy(&output.stderr).into_owned()
-}
-
-const UNKNOWN: &str = "unknown or incomplete command; run `langspan --help`";
-
-/// Issue #297: which command words take `--apply`, `--symbol` and `--tag`,
-/// at the edges of each command's form: an unknown host, words after `--`.
-#[test]
-fn apply_symbol_and_tag_are_valid_only_for_the_command_forms_that_read_them() {
-    let apply = "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `compact` and `workspace remove`";
-    let symbol = "option --symbol is not valid for this command";
-    let tag = "option --tag is not valid for this command";
-    let cases: &[(&[&str], &str)] = &[
-        (&["status", "--apply"], apply),
-        (&["install", "x", "--apply"], apply),
-        (&["hooks", "install", "no-such-host", "--apply"], apply),
-        (&["guidance", "--apply", "--", "install"], apply),
-        (&["compact", "x", "--apply"], apply),
-        (&["workspace", "remove", "w", "x", "--apply"], apply),
-        (
-            &["workspace", "remove", "--apply", "--", "-w"],
-            "mutation requires --request-id ID",
-        ),
-        (&["compact", "--apply", "--", "x"], UNKNOWN),
-        (&["status", "--symbol", "a"], symbol),
-        (&["status", "--tag", "a"], tag),
-        (
-            &["remember", "--symbol", "a", "--symbol", "b"],
-            "a note is anchored to one definition: give --symbol once",
-        ),
-        (&["--symbol", "a", "--", "remember"], UNKNOWN),
-        (&["remember", "--tag", "a", "--tag", "b"], UNKNOWN),
-    ];
-    for (args, expected) in cases {
-        let stderr = refusal(args);
-        assert!(stderr.contains(expected), "{args:?}: {stderr}");
-    }
-}
-
 /// Issue #129: Codex trusts project hooks at the exact path it was started
 /// in, so a session resumed under another path for the same directory runs
 /// none of them. The install names the resolved root to start Codex in.
@@ -225,47 +163,6 @@ fn codex_hook_install_names_the_resolved_root_to_start_codex_in() {
     assert!(
         !run("claude-code").contains("Codex: "),
         "only Codex keys trust to the path"
-    );
-    std::fs::remove_dir_all(base).unwrap();
-}
-
-#[test]
-fn hook_install_is_a_dry_run_unless_applied_and_remove_restores_settings() {
-    let base = support::scratch_dir("ls-install");
-    let settings = base.join("root/.claude/settings.local.json");
-    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
-    let original = "{\"model\":\"x\",\"hooks\":{\"Notification\":[]}}\n";
-    std::fs::write(&settings, original).unwrap();
-    let run = |args: &[&str]| {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(args)
-            .args(["--root", base.join("root").to_str().unwrap()])
-            .args(["--state-dir", base.join("state").to_str().unwrap()])
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        String::from_utf8(output.stdout).unwrap()
-    };
-    let install = ["hooks", "install", "claude-code", "--workspace", "demo"];
-    assert!(run(&install).contains("Dry run; nothing was written"));
-    assert_eq!(std::fs::read_to_string(&settings).unwrap(), original);
-    run(&[&install[..], &["--apply"]].concat());
-    let written: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
-    assert!(
-        written["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-            .as_str()
-            .unwrap()
-            .contains(" hook claude-code ")
-    );
-    assert_eq!(written["model"], "x");
-    run(&["hooks", "remove", "claude-code", "--apply"]);
-    let restored: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
-    assert_eq!(
-        restored,
-        serde_json::from_str::<serde_json::Value>(original).unwrap()
     );
     std::fs::remove_dir_all(base).unwrap();
 }

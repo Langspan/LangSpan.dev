@@ -234,7 +234,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
         json!({
             "workspace_id": "work", "sessions_here": 3,
             "refusals_today": 1, "coordinator": "running",
-            "summary": {"active":3,"waiting":0,"needs_human":0,"total":3,"settled":1,"snoozed":0,
+            "summary": {"active":3,"waiting":0,"total":3,"settled":1,"snoozed":0,
             "refusals_today":1},
         })
     );
@@ -438,13 +438,13 @@ fn install_leaves_a_status_line_of_the_persons_own_and_says_so() {
     let home = Home::new();
     let mine = "{\n  \"theme\": \"dark\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"~/.claude/my-line.sh\"\n  }\n}\n";
     fs::write(home.settings(), mine).unwrap();
-    let dry = home.langspan(&["install", "--statusline", "on"]);
+    let dry = home.langspan(&["install"]);
     assert!(
         dry.contains("Claude Code already has a status line"),
         "{dry}"
     );
     assert_eq!(fs::read_to_string(home.settings()).unwrap(), mine);
-    let applied = home.langspan(&["install", "--statusline", "on", "--apply"]);
+    let applied = home.langspan(&["install", "--apply"]);
     assert!(applied.contains("already has a status line"), "{applied}");
     let settings = home.read();
     assert_eq!(
@@ -464,10 +464,10 @@ fn install_adds_the_status_line_and_uninstall_removes_only_it() {
     let home = Home::new();
     let before = json!({"theme": "dark", "model": "m"});
     fs::write(home.settings(), before.to_string()).unwrap();
-    let dry = home.langspan(&["install", "--statusline", "on"]);
+    let dry = home.langspan(&["install"]);
     assert!(dry.contains("statusline"), "{dry}");
     assert_eq!(home.read(), before);
-    home.langspan(&["install", "--statusline", "on", "--apply"]);
+    home.langspan(&["install", "--apply"]);
     let settings = home.read();
     let command = settings["statusLine"]["command"].as_str().unwrap();
     assert_eq!(settings["statusLine"]["type"], "command");
@@ -484,10 +484,77 @@ fn install_adds_the_status_line_and_uninstall_removes_only_it() {
         text(&output),
         "◆ langspan  paused · run langspan to restart"
     );
-    home.langspan(&["install", "--apply"]);
+    home.langspan(&["install", "--statusline", "on", "--apply"]);
     assert_eq!(home.read()["statusLine"], settings["statusLine"]);
+    let off = ["install", "--statusline", "off", "--apply"];
+    home.langspan(&off);
+    let by_hand = || {
+        let mut settings = home.read();
+        settings.as_object_mut().unwrap().remove("statusLine");
+        fs::write(home.settings(), settings.to_string()).unwrap();
+    };
+    for _ in 0..2 {
+        assert!(home.read().get("statusLine").is_none());
+        let shown = home.langspan(&["install", "--apply"]);
+        assert!(
+            shown.contains("`langspan install --statusline on` sets it"),
+            "{shown}"
+        );
+        assert!(home.read().get("statusLine").is_none());
+        home.langspan(&["install", "--statusline", "on", "--apply"]);
+        assert_eq!(home.read()["statusLine"], settings["statusLine"]);
+        by_hand();
+    }
+    for changed in [
+        "~/.claude/my-line.sh".to_owned(),
+        format!("~/.claude/my-line.sh; {command}"),
+        command.replace(" statusline ", " statusline --width 40 "),
+    ] {
+        let mut mine = home.read();
+        mine["statusLine"] = json!({"type": "command", "command": changed});
+        fs::write(home.settings(), mine.to_string()).unwrap();
+        for action in ["install", "uninstall"] {
+            home.langspan(&[action, "--apply"]);
+            assert_eq!(home.read()["statusLine"], mine["statusLine"], "{action}");
+        }
+    }
+    by_hand();
     home.langspan(&["uninstall", "--apply"]);
     assert_eq!(home.read(), before);
+}
+
+#[test]
+fn the_options_a_person_added_to_our_status_line_stay() {
+    let home = Home::new();
+    let before = r#"{"model":"m","statusLine":null,"theme":"dark","verbose":true}"#;
+    fs::write(home.settings(), before.replace(r#""statusLine":null,"#, "")).unwrap();
+    home.langspan(&["install", "--apply"]);
+    let mut settings = home.read();
+    let ours = settings["statusLine"]["command"].clone();
+    settings["statusLine"]["padding"] = json!(2);
+    settings["statusLine"]["refreshInterval"] = json!(5);
+    fs::write(home.settings(), settings.to_string()).unwrap();
+    home.langspan(&["install", "--apply"]);
+    assert_eq!(home.read(), settings);
+    let shown = home.langspan(&["uninstall", "--apply"]);
+    assert!(
+        shown.contains("with the options you added to it"),
+        "{shown}"
+    );
+    assert!(home.read().get("statusLine").is_none());
+
+    let first = before.replace(
+        "null",
+        &json!({"type": "command", "command": ours}).to_string(),
+    );
+    fs::write(home.settings(), first).unwrap();
+    home.langspan(&["uninstall", "--apply"]);
+    let left = fs::read_to_string(home.settings()).unwrap();
+    let at = |key: &str| left.find(key).unwrap();
+    assert!(
+        at("model") < at("theme") && at("theme") < at("verbose"),
+        "{left}"
+    );
 }
 
 #[test]
@@ -525,18 +592,18 @@ fn statusline_honors_width_before_columns_and_ignores_color_settings() {
 }
 
 #[test]
-fn the_line_drops_the_refusals_before_what_needs_a_person() {
+fn the_line_drops_the_refusals_before_the_waiting_sessions() {
     use langspan::person::status_line::summary_text;
     use langspan_core::StateSummary;
     for (n, attention, refusals) in [
         (0, "all clear", ""),
-        (1, "1 needs you", " · 1 refusal today"),
-        (2, "2 need you", " · 2 refusals today"),
+        (1, "1 waiting", " · 1 refusal today"),
+        (2, "2 waiting", " · 2 refusals today"),
     ] {
         let summary = StateSummary {
-            needs_human: n,
+            waiting: n,
             active: n,
-            total: n,
+            total: 2 * n,
             refusals_today: n,
             ..Default::default()
         };

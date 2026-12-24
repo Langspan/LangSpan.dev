@@ -42,5 +42,4 @@ Open one window for each agent in the same checkout.
 
 ## Check that it works
 
-Run `langspan doctor`. It reports a missing native install and warns when
-Grok also imports LangSpan's Claude Code hooks.
+Run `langspan doctor`. It reports a missing native install.

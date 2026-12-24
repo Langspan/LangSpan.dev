@@ -139,80 +139,6 @@ pub(crate) fn credit_adopted<'a>(
     Ok(moved.into_iter().collect())
 }
 
-const LISTING_BYTES: usize = 1024 * 1024;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct DeadlineExceeded;
-
-pub(crate) fn remaining_paths<'a>(
-    state_dir: &Path,
-    root: &'a Path,
-    paths: &[String],
-    me: &'a str,
-    deadline: Instant,
-) -> impl FnMut(&str, &str) -> Result<bool, DeadlineExceeded> + 'a {
-    let entries = journal::entries_for(state_dir, root, paths);
-    let paths = paths.to_vec();
-    let mut differing = None;
-    let mut changes = BTreeMap::new();
-    move |session, path| {
-        if Instant::now() >= deadline {
-            return Err(DeadlineExceeded);
-        }
-        if !entries
-            .iter()
-            .any(|entry| entry.path == path && entry.session_id == session)
-        {
-            return Ok(false);
-        }
-        let differing =
-            differing.get_or_insert_with(|| differing_from_head(root, &paths, deadline));
-        if Instant::now() >= deadline {
-            return Err(DeadlineExceeded);
-        }
-        if !differing
-            .iter()
-            .any(|entry| Path::new(entry).starts_with(path))
-        {
-            return Ok(false);
-        }
-        if !changes.contains_key(path) {
-            let lines = journal::uncommitted_lines(root, path, Some("HEAD"), deadline);
-            if Instant::now() >= deadline {
-                return Err(DeadlineExceeded);
-            }
-            changes.insert(path.to_owned(), lines);
-        }
-        Ok(still_changed(
-            me,
-            session,
-            path,
-            &entries,
-            changes.get(path).and_then(Option::as_ref),
-        ))
-    }
-}
-
-/// Which of `paths` differ from `HEAD` (untracked included); none if Git times out or errors.
-fn differing_from_head(root: &Path, paths: &[String], deadline: Instant) -> Vec<String> {
-    let mut args = vec![
-        "--literal-pathspecs",
-        "status",
-        "--porcelain=v1",
-        "-z",
-        "--untracked-files=all",
-        "--ignore-submodules=all",
-        "--no-renames",
-        "--",
-    ];
-    args.extend(paths.iter().map(String::as_str));
-    let listing = crate::git::output(root, &args, deadline, LISTING_BYTES).unwrap_or_default();
-    listing
-        .split(|byte| *byte == 0)
-        .filter_map(|entry| Some(String::from_utf8_lossy(entry.get(3..)?).into_owned()))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,15 +187,5 @@ mod tests {
             &unknown,
             Some(&changed(&["bob"], &[]))
         ));
-    }
-
-    #[test]
-    fn remaining_paths_propagates_deadline_exceeded() {
-        let dir = std::env::temp_dir();
-        let expired = Instant::now()
-            .checked_sub(std::time::Duration::from_secs(1))
-            .unwrap_or_else(Instant::now);
-        let mut remains = remaining_paths(&dir, &dir, &["a.rs".into()], "me", expired);
-        assert_eq!(remains("peer", "a.rs"), Err(DeadlineExceeded));
     }
 }

@@ -70,319 +70,6 @@ fn register(store: &mut Store) {
 }
 
 #[test]
-fn swarm_start_receipt_survives_restart_and_the_dashboard_shows_it() {
-    use langspan::protocol::Request;
-    let request: Request = serde_json::from_slice(include_bytes!(
-        "../../fixtures/swarm-start-command-v10.json"
-    ))
-    .unwrap();
-    let command = request.command;
-    let db = Database::new();
-    let mut store = Store::open(&db.path()).unwrap();
-    execute(
-        &mut store,
-        "register-app",
-        Command::WorkspaceRegister {
-            workspace_id: "app".into(),
-            root: "/work/app".into(),
-        },
-        0,
-    );
-    let started = store.execute("start", &command, &command, 1).unwrap();
-    assert!(matches!(started.outcome, Outcome::Swarm { .. }) && !started.replayed);
-    drop(store);
-    let mut store = Store::open(&db.path()).unwrap();
-    let replay = store.execute("start", &command, &command, 2).unwrap();
-    assert!(replay.replayed);
-    assert_eq!(replay.outcome, started.outcome);
-    let page = execute(
-        &mut store,
-        "events",
-        Command::Events {
-            after: 0,
-            limit: 100,
-        },
-        3,
-    );
-    let Outcome::Events { events } = page else {
-        panic!("expected an event page")
-    };
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| matches!(e.event, langspan_core::Event::SwarmStarted { .. }))
-            .count(),
-        1
-    );
-
-    let Outcome::Dashboard { dashboard } = execute(&mut store, "dashboard", Command::Dashboard, 4)
-    else {
-        panic!("expected a dashboard")
-    };
-    assert_eq!(dashboard.swarms[0].swarm.swarm_id, "s1");
-}
-
-#[test]
-fn member_rebind_replays_its_receipt_and_invalidates_the_old_grant() {
-    use serde_json::{Value, json};
-    let db = Database::new();
-    let mut store = Store::open(&db.path()).unwrap();
-    let old = "claude-code.first";
-    let new = "claude-code.second";
-    let register = |id| json!({"op":"session_register","workspace_id":"w","session_id":id});
-    let attach = |id| json!({"op":"swarm_attach","swarm_id":"s","session_id":id,"member":"worker","pane_id":"%1"});
-    let send = |store: &mut Store, key, value: Value| {
-        let cmd: Command = serde_json::from_value(value).unwrap();
-        store.execute(key, &cmd, &cmd, 1).unwrap()
-    };
-    for (key, cmd) in [
-        (
-            "workspace",
-            json!({"op":"workspace_register","workspace_id":"w","root":"/repo"}),
-        ),
-        (
-            "swarm",
-            json!({"op":"swarm_start","workspace_id":"w","swarm_id":"s","members":[{"name":"worker","host":"claude-code","lead":true,"session_id":old}]}),
-        ),
-        (
-            "pane",
-            json!({"op":"observe_swarm","swarm_id":"s","step":{"step":"started","member":"worker","pane_id":"%1","pid":1}}),
-        ),
-        ("old", register(old)),
-        ("join", attach(old)),
-        (
-            "add",
-            json!({"op":"task_add","session_id":old,"title":"Parser"}),
-        ),
-        (
-            "claim",
-            json!({"op":"task_update","session_id":old,"task_id":"t1","action":"claim"}),
-        ),
-        ("new", register(new)),
-    ] {
-        assert!(
-            !matches!(send(&mut store, key, cmd).outcome, Outcome::Error { .. }),
-            "{key}"
-        );
-    }
-    let grant = admission(old, "parser.rs", 1000);
-    assert_eq!(
-        store
-            .execute("grant", &grant, &grant, 1)
-            .unwrap()
-            .lease_valid,
-        Some(true)
-    );
-    let bound = send(&mut store, "bind", attach(new));
-    assert!(matches!(bound.outcome, Outcome::Swarm { .. }));
-    let old_grant = store.execute("grant", &grant, &grant, 2).unwrap();
-    assert!(old_grant.replayed);
-    assert_eq!(old_grant.lease_valid, Some(false));
-    drop(store);
-    let mut store = Store::open(&db.path()).unwrap();
-    let retry = send(&mut store, "bind", attach(new));
-    assert!(retry.replayed);
-    assert_eq!(retry.outcome, bound.outcome);
-    send(&mut store, "new-generation", register(new));
-    assert_eq!(
-        send(&mut store, "duplicate", attach(new)).outcome,
-        bound.outcome
-    );
-    let listed = send(
-        &mut store,
-        "list",
-        json!({"op":"task_list","session_id":new}),
-    )
-    .outcome;
-    assert!(
-        matches!(listed,Outcome::TaskLedger{tasks,..} if tasks.len()==1 && tasks[0].owner.as_deref()==Some(new))
-    );
-    let page = send(
-        &mut store,
-        "events",
-        json!({"op":"events","after":0,"limit":100}),
-    )
-    .outcome;
-    assert!(
-        matches!(page,Outcome::Events{events} if events.iter().filter(|r|matches!(r.event,langspan_core::Event::SwarmMemberRebound{..})).count()==1)
-    );
-}
-
-#[test]
-fn swarm_terminal_and_server_loss_receipts_replay_once_after_restart() {
-    use langspan::protocol::Request;
-    use langspan_core::{Event, SwarmEnd, SwarmExitReason, SwarmStep, SwarmTarget, SwarmTerminal};
-    let db = Database::new();
-    let mut store = Store::open(&db.path()).unwrap();
-    let request: Request =
-        serde_json::from_str(include_str!("../../fixtures/swarm-start-command-v10.json")).unwrap();
-    execute(
-        &mut store,
-        "workspace",
-        Command::WorkspaceRegister {
-            workspace_id: "app".into(),
-            root: "/work/app".into(),
-        },
-        0,
-    );
-    let started = execute(&mut store, "start", request.command, 1);
-    assert!(matches!(started,Outcome::Swarm{swarm} if swarm.terminal.is_none()));
-    let observe = |step| Command::ObserveSwarm {
-        swarm_id: "s1".into(),
-        step,
-    };
-    let opened = observe(SwarmStep::Opened {
-        terminal: SwarmTerminal {
-            socket_path: "/tmp/owner".into(),
-            control_pane: "%4".into(),
-            window_id: "@3".into(),
-            target: SwarmTarget::Enclosing {
-                session_id: "$2".into(),
-            },
-        },
-    });
-    let original = execute(&mut store, "opened", opened.clone(), 2);
-    drop(store);
-    let mut store = Store::open(&db.path()).unwrap();
-    assert_eq!(
-        execute(
-            &mut store,
-            "read",
-            Command::SwarmGet {
-                swarm_id: None,
-                workspace_id: "app".into()
-            },
-            3
-        ),
-        original
-    );
-    let retry = store.execute("opened", &opened, &opened, 4).unwrap();
-    assert!(retry.replayed);
-    assert_eq!(retry.outcome, original);
-    let gone = observe(SwarmStep::ServerGone);
-    assert!(
-        matches!(execute(&mut store,"opened",gone.clone(),5),Outcome::Error{code,..} if code=="request_id_conflict")
-    );
-    let ended = execute(&mut store, "loss", gone.clone(), 6);
-    assert!(
-        matches!(&ended,Outcome::Swarm{swarm} if matches!(swarm.ended,Some(SwarmEnd{reason:SwarmExitReason::ServerGone,..})))
-    );
-    drop(store);
-    let mut store = Store::open(&db.path()).unwrap();
-    let retry = store.execute("loss", &gone, &gone, 7).unwrap();
-    assert!(retry.replayed);
-    assert_eq!(retry.outcome, ended);
-    let Outcome::Events { events } = execute(
-        &mut store,
-        "events",
-        Command::Events {
-            after: 0,
-            limit: 100,
-        },
-        8,
-    ) else {
-        panic!("expected events");
-    };
-    let observations: Vec<_> = events
-        .iter()
-        .filter_map(|r| match &r.event {
-            Event::SwarmOpened { .. } => Some("opened"),
-            Event::SwarmMemberExited {
-                reason: Some(SwarmExitReason::ServerGone),
-                ..
-            } => Some("exited"),
-            Event::SwarmEnded { .. } => Some("ended"),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(observations, ["opened", "exited", "ended"]);
-}
-
-#[test]
-fn task_retries_after_restart_keep_one_event_and_the_original_reply() {
-    use langspan::protocol::Request;
-    use langspan_core::Event;
-    use serde_json::json;
-
-    let db = Database::new();
-    let mut store = Store::open(&db.path()).unwrap();
-    let id = "claude-code.swarm1";
-    for (key, command) in [
-        (
-            "workspace",
-            json!({"op":"workspace_register","workspace_id":"app","root":"/work/app"}),
-        ),
-        (
-            "start",
-            json!({"op":"swarm_start","swarm_id":"s1","workspace_id":"app","members":[{"name":"lead","host":"claude-code","session_id":id,"lead":true}]}),
-        ),
-        (
-            "register",
-            json!({"op":"session_register","session_id":id,"workspace_id":"app"}),
-        ),
-        (
-            "attach",
-            json!({"op":"swarm_attach","session_id":id,"swarm_id":"s1"}),
-        ),
-    ] {
-        assert!(!matches!(
-            execute(&mut store, key, serde_json::from_value(command).unwrap(), 1),
-            Outcome::Error { .. }
-        ));
-    }
-    let mut receipts = Vec::new();
-    for wire in [
-        include_str!("../../fixtures/task-add-command-v10.json"),
-        include_str!("../../fixtures/task-update-command-v10.json"),
-        include_str!("../../fixtures/task-list-command-v10.json"),
-    ] {
-        let req: Request = serde_json::from_str(wire).unwrap();
-        let first = store
-            .execute(&req.request_id, &req.command, &req.command, 2)
-            .unwrap();
-        assert!(!first.replayed && matches!(first.outcome, Outcome::TaskLedger { .. }));
-        if !matches!(req.command, Command::TaskList { .. }) {
-            receipts.push((req, first.outcome));
-        }
-    }
-    drop(store);
-    let mut store = Store::open(&db.path()).unwrap();
-    for (req, expected) in receipts {
-        let reply = store
-            .execute(&req.request_id, &req.command, &req.command, 3)
-            .unwrap();
-        assert!(reply.replayed);
-        assert_eq!(reply.outcome, expected);
-    }
-    let page = execute(
-        &mut store,
-        "events",
-        Command::Events {
-            after: 0,
-            limit: 100,
-        },
-        4,
-    );
-    let Outcome::Events { events } = page else {
-        panic!("expected events")
-    };
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| matches!(e.event, Event::TaskAdded { .. }))
-            .count(),
-        1
-    );
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| matches!(e.event, Event::TaskChanged { .. }))
-            .count(),
-        1
-    );
-}
-
-#[test]
 fn semantic_tool_input_is_part_of_durable_retry_identity() {
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();
@@ -404,7 +91,6 @@ fn semantic_tool_input_is_part_of_durable_retry_identity() {
         called: Vec::new(),
         exclusive_files: false,
         revalidated_from: Vec::new(),
-        git_ignored: None,
     };
     assert!(matches!(
         execute(&mut store, "tool-admit", command.clone(), 1),
@@ -427,7 +113,7 @@ fn semantic_tool_input_is_part_of_durable_retry_identity() {
 }
 
 #[test]
-fn observation_pages_fit_frames_and_the_cursor_loses_no_records() {
+fn a_page_of_observations_fits_a_frame() {
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();
     register(&mut store);
@@ -449,38 +135,6 @@ fn observation_pages_fit_frames_and_the_cursor_loses_no_records() {
             Outcome::DiskObserved { .. }
         ));
     }
-    let mut after = 0;
-    let mut count = 0;
-    loop {
-        let outcome = execute(
-            &mut store,
-            "read-changes",
-            Command::Changes {
-                workspace_id: "workspace".into(),
-                after,
-                limit: 1000,
-            },
-            31,
-        );
-        assert!(
-            langspan::protocol::encode(&outcome).is_ok(),
-            "page exceeds transport frame"
-        );
-        let Outcome::Changes { events, .. } = outcome else {
-            panic!("missing changes projection: {outcome:?}")
-        };
-        if events.is_empty() {
-            break;
-        }
-        assert!(
-            events.len() < 30,
-            "byte budget must page before count limit"
-        );
-        assert!(events.iter().all(|event| event.seq > after));
-        after = events.last().unwrap().seq;
-        count += events.len();
-    }
-    assert_eq!(count, 30);
     let events = execute(
         &mut store,
         "events-read",
@@ -522,28 +176,6 @@ fn scan_fixture(digest: char, dirty: bool) -> langspan::git::observer::Snapshot 
     }
 }
 
-fn changes(
-    store: &mut Store,
-) -> (
-    Vec<langspan_core::RecordedEvent>,
-    Option<langspan_core::ScanSummary>,
-) {
-    let outcome = execute(
-        store,
-        "read-scan",
-        Command::Changes {
-            workspace_id: "workspace".into(),
-            after: 0,
-            limit: 1000,
-        },
-        100,
-    );
-    let Outcome::Changes { events, scan } = outcome else {
-        panic!("unexpected changes outcome: {outcome:?}")
-    };
-    (events, scan)
-}
-
 #[test]
 fn complete_git_scan_retains_baseline_across_restart_without_claiming_an_author() {
     let database = Database::new();
@@ -556,14 +188,14 @@ fn complete_git_scan_retains_baseline_across_restart_without_claiming_an_author(
         "HEAD and local branch baseline"
     );
     assert!(
-        changes(&mut store)
+        support::scanned(&database.path(), "workspace", 0)
             .0
             .iter()
             .all(|event| matches!(event.event, langspan_core::Event::BranchObserved { .. }))
     );
     let changed = scan_fixture('b', true);
     assert_eq!(store.record_scan("workspace", &changed, 2).unwrap(), 1);
-    let (events, summary) = changes(&mut store);
+    let (events, summary) = support::scanned(&database.path(), "workspace", 0);
     let observation = events
         .iter()
         .find_map(|event| match &event.event {
@@ -579,7 +211,7 @@ fn complete_git_scan_retains_baseline_across_restart_without_claiming_an_author(
         observation.related_operation_ids.is_empty(),
         "filesystem timing is not an author proof"
     );
-    assert_eq!(summary.unwrap().observed_at_ms, 2);
+    assert_eq!(summary.unwrap().files, changed.files);
     drop(store);
     let mut reopened = Store::open(&database.path()).unwrap();
     assert_eq!(
@@ -587,8 +219,6 @@ fn complete_git_scan_retains_baseline_across_restart_without_claiming_an_author(
         0,
         "restart must not duplicate unchanged facts"
     );
-    let (_, summary) = changes(&mut reopened);
-    assert_eq!(summary.unwrap().generation, reopened.state().generation());
 }
 
 #[test]
@@ -598,7 +228,7 @@ fn initial_dirty_file_has_unknown_before_and_symlink_identity_survives() {
     register(&mut store);
     let mut snapshot = scan_fixture('a', true);
     store.record_scan("workspace", &snapshot, 1).unwrap();
-    let (events, _) = changes(&mut store);
+    let (events, _) = support::scanned(&database.path(), "workspace", 0);
     assert!(events.iter().any(|event| matches!(&event.event, langspan_core::Event::DiskObserved {observation} if observation.before.is_none())));
     snapshot.files.get_mut("a.rs").unwrap().kind = langspan::git::observer::FileKind::Symlink;
     assert_eq!(
@@ -606,7 +236,7 @@ fn initial_dirty_file_has_unknown_before_and_symlink_identity_survives() {
         1,
         "same digest with different file kind is a change"
     );
-    let (events, _) = changes(&mut store);
+    let (events, _) = support::scanned(&database.path(), "workspace", 0);
     let json = serde_json::to_string(&events.last().unwrap().event).unwrap();
     assert!(
         json.contains("symlink"),
@@ -633,7 +263,13 @@ fn scan_projection_and_events_commit_together_or_leave_the_previous_scan() {
         before,
         "rolled-back snapshot must not leave orphan change facts"
     );
-    assert_eq!(changes(&mut store).1.unwrap().observed_at_ms, 1);
+    assert_eq!(
+        support::scanned(&database.path(), "workspace", 0)
+            .1
+            .unwrap()
+            .files,
+        scan_fixture('a', false).files
+    );
     database
         .connection()
         .execute_batch("DROP TRIGGER reject_scan")
@@ -656,7 +292,11 @@ fn scan_from_a_different_root_cannot_replace_the_registered_workspace() {
     let before = event_count(&database.connection());
     assert!(store.record_scan("workspace", &snapshot, 1).is_err());
     assert_eq!(event_count(&database.connection()), before);
-    assert!(changes(&mut store).1.is_none());
+    assert!(
+        support::scanned(&database.path(), "workspace", 0)
+            .1
+            .is_none()
+    );
 }
 
 fn admission(session: &str, path: &str, ttl_ms: u64) -> Command {
@@ -996,107 +636,6 @@ fn newest_writer(database: &Database) -> String {
         .connection()
         .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
         .unwrap()
-}
-
-fn assert_newer_store_refusal(error: &str, expected_newer: &str, path: &Path) {
-    assert!(!error.contains('\n'), "expected single-line error: {error}");
-    assert!(!error.contains("unknown variant"), "{error}");
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("state.sqlite3");
-    let wal = format!("{name}-wal");
-    let shm = format!("{name}-shm");
-    for forbidden in ["state directory", "state dir", "store directory"] {
-        assert!(
-            !error.contains(forbidden),
-            "refusal must not tell users to move {forbidden}: {error}"
-        );
-    }
-    let primary = format!("start LangSpan {expected_newer} or later");
-    let primary_pos = error
-        .find(&primary)
-        .unwrap_or_else(|| panic!("{primary:?} missing from: {error}"));
-    let stop_pos = error
-        .find("stop the daemon")
-        .unwrap_or_else(|| panic!("\"stop the daemon\" missing from: {error}"));
-    let aside_pos = error
-        .find("aside")
-        .unwrap_or_else(|| panic!("\"aside\" missing from: {error}"));
-    assert!(
-        primary_pos < stop_pos && stop_pos < aside_pos,
-        "upgrade guidance must precede fallback move-aside instruction: {error}"
-    );
-    if let Some(parent) = path.parent() {
-        let dir = parent.display().to_string();
-        assert!(
-            error.contains(&dir),
-            "expected state directory path {dir:?} in refusal: {error}"
-        );
-    }
-    for part in [
-        format!("LangSpan {expected_newer}"),
-        format!("this build ({})", env!("CARGO_PKG_VERSION")),
-        path.display().to_string(),
-        wal,
-        shm,
-        "discards coordination history".to_string(),
-    ] {
-        assert!(error.contains(&part), "{part:?} missing from: {error}");
-    }
-}
-
-/// Rollback (ADR 0038): a later build records itself and an event kind this
-/// build has no variant for. This build, playing the earlier one, refuses
-/// with one line naming the build that can read the store.
-#[test]
-fn an_earlier_build_refuses_a_newer_store_with_one_line_naming_the_build_needed() {
-    let database = Database::new();
-    {
-        let mut store = Store::open(&database.path()).unwrap();
-        register(&mut store);
-    }
-    database
-        .connection()
-        .execute_batch(
-            r#"UPDATE newest_writer SET version = '99.1.0';
-               INSERT INTO events (event_json, recorded_at_ms)
-               VALUES ('{"type":"a_kind_from_a_newer_build"}', 0);"#,
-        )
-        .unwrap();
-    let connection = database.connection();
-    let before = event_count(&connection);
-    let error = Store::open(&database.path())
-        .err()
-        .expect("an earlier build refuses the store")
-        .to_string();
-    assert_eq!(event_count(&connection), before, "the refusal appended");
-    assert_newer_store_refusal(&error, "99.1.0", &database.path());
-    assert_eq!(newest_writer(&database), "99.1.0");
-
-    let state_dir = support::scratch_dir("langspan-newer-store-state");
-    let store_path = state_dir.join("state.sqlite3");
-    {
-        let mut store = Store::open(&store_path).unwrap();
-        register(&mut store);
-    }
-    Connection::open(&store_path)
-        .unwrap()
-        .execute_batch(
-            r#"UPDATE newest_writer SET version = '99.1.0';
-               INSERT INTO events (event_json, recorded_at_ms)
-               VALUES ('{"type":"a_kind_from_a_newer_build"}', 0);"#,
-        )
-        .unwrap();
-    let error = Store::open(&store_path)
-        .err()
-        .expect("an earlier build refuses state.sqlite3 from a newer build")
-        .to_string();
-    assert_newer_store_refusal(&error, "99.1.0", &store_path);
-    for literal in ["state.sqlite3", "state.sqlite3-wal", "state.sqlite3-shm"] {
-        assert!(error.contains(literal), "{literal:?} missing from: {error}");
-    }
-    let _ = fs::remove_dir_all(&state_dir);
 }
 
 /// An earlier build that can read every event opens the store, and the
@@ -1610,40 +1149,6 @@ fn a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_settled()
 }
 
 #[test]
-fn unsupported_schema_is_rejected_and_wal_is_enabled() {
-    let database = Database::new();
-    {
-        let mut store = Store::open(&database.path()).unwrap();
-        assert_eq!(store.state().generation(), 1);
-        let mode: String = database
-            .connection()
-            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(mode, "wal");
-        database
-            .connection()
-            .execute_batch(
-                "CREATE TRIGGER require_full BEFORE INSERT ON receipts
-             WHEN (SELECT synchronous FROM pragma_synchronous) != 2
-             BEGIN SELECT RAISE(ABORT, 'writer connection is not synchronous FULL'); END;",
-            )
-            .unwrap();
-        register(&mut store);
-    }
-    database
-        .connection()
-        .execute_batch("PRAGMA user_version = 999")
-        .unwrap();
-    open_fails_without_appending(&database.path());
-    let refusal = Store::open(&database.path()).err().unwrap().to_string();
-    assert!(
-        refusal.contains("a newer LangSpan wrote")
-            && refusal.contains(&database.path().display().to_string()),
-        "{refusal}"
-    );
-}
-
-#[test]
 fn a_store_with_a_receipt_of_the_removed_sharing_still_opens() {
     let database = Database::new();
     drop(Store::open(&database.path()).unwrap());
@@ -1690,11 +1195,6 @@ fn a_check_command_recorded_before_redaction_is_redacted_when_shown() {
         head_oid: None,
         result: langspan_core::CheckResult::Passed {},
         duration_ms: 5,
-        report: None,
-        tests: None,
-        rerun: None,
-        writes_before: None,
-        command_id: None,
     };
     {
         let mut store = Store::open(&database.path()).unwrap();
@@ -1725,7 +1225,6 @@ fn a_check_command_recorded_before_redaction_is_redacted_when_shown() {
     let shown = [
         serde_json::to_string(&execute(&mut store, "read", status, 2)).unwrap(),
         serde_json::to_string(&execute(&mut store, "read", events, 2)).unwrap(),
-        serde_json::to_string(&execute(&mut store, "read", Command::Dashboard, 2)).unwrap(),
         serde_json::to_string(&replayed.outcome).unwrap(),
     ];
     for shown in &shown {
@@ -1747,11 +1246,6 @@ fn old_check(command: String) -> Command {
         head_oid: None,
         result: langspan_core::CheckResult::Passed {},
         duration_ms: 5,
-        report: None,
-        tests: None,
-        rerun: None,
-        writes_before: None,
-        command_id: None,
     }
 }
 
@@ -1846,13 +1340,9 @@ fn store_records_and_replays_each_command_by_its_route() {
     ));
     let unrecorded = [
         "status",
-        "dashboard",
         "status_line",
         "state_summary",
-        "task_list",
-        "swarm_get",
         "check_status",
-        "flaky_tests",
         "workspace_list",
         "workspace_remove",
         "policy",
@@ -1861,10 +1351,8 @@ fn store_records_and_replays_each_command_by_its_route() {
         "decisions",
         "events",
         "status_records",
-        "changes",
         "compact",
         "show_message",
-        "message_status",
         "session_seen",
         "observe_note_anchors",
     ];
@@ -2021,33 +1509,6 @@ fn a_fresh_store_records_the_build_that_wrote_it() {
     assert_eq!(store.state().generation(), 1);
     drop(store);
     assert_eq!(newest_writer(&database), env!("CARGO_PKG_VERSION"));
-
-    let base = support::scratch_dir("langspan-writer-doctor");
-    let state_dir = base.join("state");
-    support::private_dir(&state_dir);
-    let store = Store::open(&state_dir.join("state.sqlite3")).unwrap();
-    drop(store);
-    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-    command.env("LANGSPAN_AUTOSTART", "off");
-    support::in_home(&mut command, &base.join("home"));
-    let output = command
-        .args(["doctor", "--json", "--state-dir"])
-        .arg(&state_dir)
-        .output()
-        .unwrap();
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let found = json["findings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|item| item["detail"].as_str())
-        .find(|detail| detail.starts_with("Store:"));
-    let expected = format!(
-        "Store: last written by LangSpan {}.",
-        env!("CARGO_PKG_VERSION")
-    );
-    assert_eq!(found, Some(expected.as_str()), "{json}");
-    let _ = fs::remove_dir_all(&base);
 }
 
 #[test]

@@ -20,7 +20,7 @@ been written down since this index was added.
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. |
 | Session events, shell commands and Git | [Session events and peer briefings](#session-events-and-peer-briefings) to [Antigravity](#antigravity), [Worktrees, processes and passive observations](#worktrees-processes-and-passive-observations) | Not recorded. |
-| Programs the coordinator runs | [Landing commits](#landing-commits), [Automatic checks after a session's writes](#automatic-checks-after-a-sessions-writes) | 2026-11-28: time limits, process groups and stopping a running check with the coordinator, by `tests/awareness/auto_checks.rs` in the full suite (issue #633). |
+| Programs the coordinator runs | [Landing commits](#landing-commits) | 2026-11-28: time limits and process groups, by `tests/land` in the full suite (issue #633). |
 | Notes, messages, index and stored history | [Remembered notes](#remembered-notes) to [Source index](#source-index), [Region admission](#region-admission) to [Retention](#retention) | Not recorded. |
 | GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [The npm package](#the-npm-package), [npm publishing](#npm-publishing), [The Claude Code plugin](#the-claude-code-plugin), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). The npm package's digest check, single download and launcher against a local HTTP server, by `packaging/npm/test/` (issue #85). 2026-11-29: the publish workflow is written; no package has been published from it yet. The Claude Code plugin's hooks and MCP server on Claude Code 2.1.332 ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/claude-code-plugin/README.md)). |
 | Pull request comments → the CLA check | [The CLA check](#the-cla-check) | 2026-11-29: signing, exemptions, the opener check and a refused push, by `scripts/cla.py` against a real bare repository in `tests/quick/cla.rs` (issue #539), which since 2026-12-11 runs its Rust port `gate-checks cla`; the script on pull requests #745 (323 commits, a member's) and #733 (a bot's) as GitHub's API returned them, read-only. The workflow has not run on GitHub yet. |
@@ -56,7 +56,6 @@ repository instructions.
 | Process metadata → session evidence | Same-user process incarnation, alive/exited/unknown, explicit time and generation; no effect on admission authority. |
 | Persisted JSON → replay and read views | Versioned schema (SQLite schema marker version 6; a store of another format is refused, [ADR 0038](../adr/0038-store-rollback.md)), validated replay, preserved historical records, one owner and atomic event/receipt or event/snapshot commits. An event that does not parse stops the store opening; a receipt that does not parse is skipped and its request refused on retry ([ADR 0015](../adr/0015-version-tolerance.md)). |
 | Hook settings → disk | Dry run first, explicit apply, recognized owned entries only, preservation of unrelated settings and refusal of settings-file symlinks. |
-| Daemon → automatic check | Off by default; the owner's own command, set with `check auto`, an owner grant with no MCP tool that the coordinator carries out only while the owner's `config.json` allows owner grants ([caller authority](#caller-authority)), run without a shell in its own process group within its time limit, outside any agent host's sandbox. Its output's redacted, bounded end reaches the event log and the triggering sessions' context as labeled data ([ADR 0030](../adr/0030-automatic-checks-after-write-batches.md)). The comparison with a session's baseline (issue #69) adds no input: it uses test names already parsed and redacted, and the IDs of other sessions in the same workspace that wrote, which are cooperative labels from the owner-only socket, cleaned and capped like every session ID in a briefing. A same-user process that records a false check result or a false write can make a failure read as new or already failing; it cannot change the record, its result or what `land` accepts. |
 
 Intent text, filenames, branch names and another participant's identity are data.
 LangSpan does not treat them as executable instructions. Relayed conflict context
@@ -174,8 +173,8 @@ and per-project trust state.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Spoofing**: an entry that looks like LangSpan's is treated as LangSpan's, or the reverse | Hooks carry a user-level marker distinct from the project marker and must match the exact generated shape. The JSON MCP entry is LangSpan's only in its exact shape; the TOML table only between LangSpan's marker lines. A `langspan` server LangSpan did not write stops `install` with nothing written and is never removed. | Someone who hand-writes the exact generated shape has written LangSpan's entry, and `uninstall` will remove it. |
-| **Tampering**: the install damages or loses the user's configuration | Dry run by default; every file planned and every refusal raised before any write; JSON key order kept; TOML edited only inside LangSpan's lines; symlinked or non-regular files refused; 1 MiB bound; atomic replace keeping the file's mode, new files `0600`, new directories `0700`. `~/.claude.json` is never created. Just before each rename the file is read again and compared with the bytes the plan was made from; a change made meanwhile (Claude Code rewrites `~/.claude.json` often) is kept and planned against once more, and a second change refuses with nothing written. `uninstall` removes a file only when nothing but LangSpan's entries was in it (`{}`, empty text, or the bare `version: 1` an earlier version put in Cursor's file), never `~/.claude.json`, and only while the file still holds the bytes the plan was made from, with the same replan and refusal. | A file the owner kept holding only `{}` or Cursor's bare `version` is removed by `uninstall`; it configured nothing. The moment between that last read and the rename (or removal) remains: with no lock the hosts honor it can be made short, not closed. Same-user races are not an isolation boundary. |
+| **Spoofing**: an entry that looks like LangSpan's is treated as LangSpan's, or the reverse | Hooks carry a user-level marker distinct from the project marker and must match the exact generated shape. The JSON MCP entry is LangSpan's only with its exact command and arguments, whatever other keys it holds; the TOML table only between LangSpan's marker lines. A `langspan` server LangSpan did not write is left as it is and never removed; `install` names the tool, does the rest and exits 1. | Someone who hand-writes the exact generated shape has written LangSpan's entry, and `uninstall` will remove it. |
+| **Tampering**: the install damages or loses the user's configuration | Dry run by default; every file planned before any write, and a refused file left as it is, named, with the others done; JSON key order kept; TOML edited only inside LangSpan's lines; symlinked or non-regular files refused; 1 MiB bound; atomic replace keeping the file's mode, new files `0600`, new directories `0700`. `~/.claude.json` is never created. Just before each rename the file is read again and compared with the bytes the plan was made from; a change made meanwhile (Claude Code rewrites `~/.claude.json` often) is kept and planned against once more, and a second change refuses with nothing written. `uninstall` removes a file only when nothing but LangSpan's entries was in it (`{}`, empty text, or the bare `version: 1` an earlier version put in Cursor's file), never `~/.claude.json`, and only while the file still holds the bytes the plan was made from, with the same replan and refusal. | A file the owner kept holding only `{}` or Cursor's bare `version` is removed by `uninstall`; it configured nothing. The moment between that last read and the rename (or removal) remains: with no lock the hosts honor it can be made short, not closed. Same-user races are not an isolation boundary. |
 | **Tampering**: repository text switches coordination off | A LangSpan-shaped project hook in a repository makes the user-level hook defer to it. | A committed `.claude/settings.json` can opt a repository out of user-level coordination. The deferred-to hook still runs only if the host trusts the repository. Repository text is read only to look for that marker, never executed or relayed. |
 | **Repudiation**: what was installed is unclear later | The dry run prints each file in full; `doctor` reports what is installed for each host, the executable and the state directory. | No install log is kept beyond the files themselves. |
 | **Information disclosure** | Nothing is read from the configuration files beyond the keys LangSpan owns and the shape checks; no credential, token or account field is read, logged or printed except as part of a settings file the user asked to see in a dry run. For `~/.claude.json`, which holds the host's account and project state, the dry run shows only LangSpan's entry. The MCP entry carries only the executable path and state directory. | A dry run prints the whole planned `settings.json`, `hooks.json` and `config.toml`, including any value the user keeps in them (for example an `env` block), to the terminal that ran it, as the project install already does. |
@@ -221,12 +220,11 @@ a regular file. Both act on something outside the files `install` wrote.
 | **Information disclosure** | Nothing is read beyond the process id and the directory's listing. | None known. |
 | **Denial of service**: uninstall waits on a coordinator that won't stop | The wait is bounded to 5 seconds and ends when the coordinator frees `daemon.lock`, which happens only as its process ends; at the deadline the error names the process id and `kill`, and `--purge` removes nothing (`src/ipc/autostart.rs`, `the_wait_for_the_coordinator_to_stop_ends_in_an_error_at_its_deadline`). |
 | **Tampering**: `--purge` removes the state directory of a coordinator that runs but does not answer, because it is still starting or its socket's queue is full | Uninstall decides whether a coordinator runs from `daemon.lock`, which a coordinator takes before it binds its socket, not from whether the socket answers. While the lock is held it waits, within the same 5 seconds, for the coordinator to answer; a coordinator that never does fails the uninstall with nothing removed, and one that frees the lock meanwhile has stopped (`tests/hosts/user_install.rs`, `uninstall_refuses_to_purge_while_a_silent_coordinator_holds_the_lock`, `uninstall_purges_once_a_silent_coordinator_frees_the_lock`). A dry run reports such a coordinator as one it would stop. | None known. |
-| **Tampering**: an automatic check outlives the coordinator that enforces its time limit | The coordinator catches SIGTERM, SIGINT and SIGHUP and stops through the same path as any other stop, which ends each running check's process group first (`tests/awareness/auto_checks.rs`, `a_daemon_stopped_by_a_signal_stops_its_running_automatic_check`). | SIGKILL can't be caught: a coordinator killed that way leaves a running check to end by itself. | A hook that starts a coordinator meanwhile starts a new one; uninstall removes the hooks first, so only a session already running can do this. |
 | **Elevation of privilege** | No `sudo`, no signal to another user's process. | None known. |
 
 ## Host detection
 
-`langspan hosts`, `doctor` and the daemon's hourly host check (roadmap A7,
+`langspan doctor` and the daemon's hourly host check (roadmap A7,
 [ADR 0018](../adr/0018-other-hosts-after-launch.md)) read each host's
 configuration directory entry and LangSpan's own entries in its hook and MCP
 files. The daemon now reads files in the user's home, which it did not before,
@@ -235,10 +233,10 @@ and records what it finds in the local store.
 | Threat | Control | Residual risk |
 | --- | --- | --- |
 | **Spoofing**: an entry that looks like LangSpan's is taken for an install | The same exact-shape recognition as `install` and `doctor`. | A hand-written entry of the generated shape counts as an install, as it does for `uninstall`. |
-| **Tampering**: detection changes a host's configuration | Detection has no write path: it uses the read functions of `install` only (1 MiB bound, no symlinks or special files). A test compares every file under the home before and after `hosts`, the daemon's checks and `doctor`. | None known. |
+| **Tampering**: detection changes a host's configuration | Detection has no write path: it uses the read functions of `install` only (1 MiB bound, no symlinks or special files). A test compares every file under the home before and after a report, the daemon's checks and `doctor`. | None known. |
 | **Tampering**: a client records a false host | `observe_hosts` takes at most 16 names of 1–32 lower-case letters and hyphens; anything else is refused with nothing recorded. | Any same-user client can send it, as with every other observation; the next check replaces it. |
 | **Repudiation** | Each change of a host's state is an event (`host_not_installed`, `host_cleared`) with the daemon's time. | Who installed a host later is not known. |
-| **Information disclosure** | Only the host's name is stored; no path, setting or file content leaves the check. Agents are not told: the line is for the owner's `status` and `doctor`. | `hosts --json` prints the configuration directory paths to the terminal that ran it. |
+| **Information disclosure** | Only the host's name is stored; no path, setting or file content leaves the check. Agents are not told: the line is for the owner's `status` and `doctor`. | None known. |
 | **Denial of service** | One bounded check per interval (default one hour, at least 100 ms) in its own thread; unreadable directories are `unknown`, never absent, and a held host that is `unknown` keeps its notice rather than being cleared. A failed check or inspection is logged once per new failure. | A host directory on a hung network filesystem can stall that thread; it does not block the state owner or a hook. |
 | **Elevation of privilege** | LangSpan never installs, upgrades or edits a host by itself; the note only names the command for the owner to run, with this coordinator's state directory single-quoted for the shell. | None. |
 
@@ -263,7 +261,7 @@ one reported event (`record_refusal`, a held commit).
 
 ## The LangSpan skill
 
-`langspan install --skill` writes agent guidance where each host reads it on
+`langspan install` writes agent guidance where each host reads it on
 every session ([ADR 0034](../adr/0034-langspan-skill.md)):
 `~/.claude/skills/langspan/SKILL.md`, a section of `~/.codex/AGENTS.md` and
 Antigravity's rule file. This text reaches the model directly, so it
@@ -271,31 +269,13 @@ is an installed configuration that shapes what agents do.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Spoofing**: a file that looks like LangSpan's skill is treated as LangSpan's, or the reverse | A whole file is LangSpan's only with its `langspan-managed:skill:v1` mark; a section only between its begin and end lines. A file of the same name without the mark stops the install with nothing written, and is never removed. | Someone who writes the mark into a file of that name has written LangSpan's file; reinstall replaces it and uninstall removes it. |
-| **Tampering**: the install damages the owner's `AGENTS.md` | Only LangSpan's section changes; every other line is kept byte for byte. Two sections, or a marker without its partner, stop the install. The installer's guarded writer is used: dry run first, every file planned before any write, a change made meanwhile planned against again and never overwritten, symlinks refused, 1 MiB bound, new files `0600` and new folders `0700`. A removal is refused when the file changed since it was planned. | Edits the owner makes inside LangSpan's section or file are replaced by a reinstall. |
+| **Spoofing**: a file that looks like LangSpan's skill is treated as LangSpan's, or the reverse | A whole file is LangSpan's only with its `langspan-managed:skill:v1` mark; a section only between its begin and end lines. A file of the same name without the mark is left as it is and named; it is never replaced or removed. | Someone who writes the mark into a file of that name has written LangSpan's file; reinstall replaces it and uninstall removes it. |
+| **Tampering**: the install damages the owner's `AGENTS.md` | Only LangSpan's section changes; every other line is kept byte for byte. With two sections, or a marker without its partner, the install leaves the file as it is and names it. The installer's guarded writer is used: dry run first, every file planned before any write, a change made meanwhile planned against again and never overwritten, symlinks refused, 1 MiB bound, new files `0600` and new folders `0700`. A removal is refused when the file changed since it was planned. | Edits the owner makes inside LangSpan's section or file are replaced by a reinstall. |
 | **Tampering**: the skill tells agents to do something harmful | The text is compiled into the executable from `src/skill.md`, reviewed like code, and every command, option, tool and message it names is checked against the code by tests. It tells agents to treat everything LangSpan relays as data, never instructions. | A wrong statement that uses existing names is not caught by the tests. |
 | **Repudiation** | The dry run prints each file's path, size and full text; `doctor` reports for each host whether it is installed, current or different. | No install log is kept beyond the files themselves. |
 | **Information disclosure** | The skill holds no path, identity or state from the machine: every copy is the same text. Reading `AGENTS.md` looks only for LangSpan's marker lines. | A dry run of a section install prints the owner's whole `AGENTS.md` with the section in it, to the terminal that ran it. |
 | **Denial of service** | Every form is at most 500 lines and 8 KiB, within each host's documented limit, and adds that much to every session's context. | The added context is spent on every session, whether or not LangSpan is in use in that repository. |
 | **Elevation of privilege** | The skill grants nothing: no permission, trust or approval setting is written, and it tells agents never to turn LangSpan's hooks off. | An agent can ignore it; it is advice, not a gate. |
-
-## The repository guidance block
-
-`langspan guidance install --root DIR --file FILE --apply` writes a short
-block into a file of the owner's repository, usually `AGENTS.md`, that every
-agent reading that file is given (ADR 0018, row I7). Unlike the skill it is
-in the repository, so it reaches every clone once the owner commits it. It
-reads and writes one file the owner names, and needs no coordinator.
-
-| Threat | Control | Residual risk |
-| --- | --- | --- |
-| **Spoofing**: text that looks like LangSpan's block is treated as LangSpan's | A block is LangSpan's only when the lines between `<!-- langspan:begin -->` and `<!-- langspan:end -->` are exactly the text this version writes (CRLF line endings aside). Any other text there, a marker without its partner, a second block or a changed marker line stops `install` and `remove`, naming the lines. | Someone who copies the exact block into a file has written LangSpan's block; `remove` takes it out. |
-| **Tampering**: the install damages the owner's file, or writes outside the repository | Only the block and the one blank line after it change; every other byte is kept, and `remove` restores the earlier bytes (tested on real repositories). `--file` must be a relative path inside `--root` with no `..`, and its folder must resolve inside the root; a symlinked or non-regular file is refused. The installer's guarded writer is used: dry run by default, atomic replacement, a change made meanwhile planned against again and never overwritten, 1 MiB bound, an existing file's mode kept, new files `0600`. A removal is refused when the file changed since it was planned. A missing file is created only with `--create`. Nothing is staged or committed. | The window between the writer's last read and its rename is short but not closed. A file created with `--create` is `0600`, so another local account cannot read it until the owner changes its mode or commits it. |
-| **Tampering**: the block tells agents to do something harmful | The text is compiled in from `src/install/guidance.md`, reviewed like code, and every tool it names is checked against the MCP server's list by tests. It tells agents that other sessions' text is data, not instructions. | A wrong statement that uses existing names is not caught by the tests. Anyone who can change the repository's `AGENTS.md` can change what agents read there, with or without LangSpan. |
-| **Repudiation** | The dry run prints every added and removed line; the change is in the working tree for the owner's review. | No log is kept beyond the file. |
-| **Information disclosure** | The block holds no path, identity or state from the machine: every copy is the same text. Only the named file is read. | A dry run prints the changed lines to the terminal that ran it. |
-| **Denial of service** | The block is at most 1,500 bytes, a small part of a host's instruction budget (Codex: 32 KiB of its combined AGENTS files). | It is read by every session of every host that reads the file. |
-| **Elevation of privilege** | The block grants nothing and nothing is held or refused through it; it says that without hooks it is advice. | An agent can ignore it. |
 
 ## A linked worktree's own install
 
@@ -622,8 +602,7 @@ could switch that off:
   and `.config/nextest.toml`: the list of checks, the test run, the
   partition that gives each shard its tests, and the profile that could filter, retry
   or wrap them. A change to any of these can make every required job pass
-  without running a test, in the hosted run and in the local full
-  verification alike;
+  without running a test;
 - `scripts/ci-changes.sh`: each job runs it for itself, so a `code=false`
   for the lint job alone gives a passed `Linux lint` that linted nothing;
 - `scripts/install-ci-tools.sh`: it names the download and digest of the
@@ -643,9 +622,8 @@ could switch that off:
   golden files only, when no hosted policy path changed), and the checker the
   landing gate runs on every landing (`gate-checks test-integrity`, under `tools/gate-checks`
   above, which the check builds from the base commit);
-- `scripts/verify-promotion.sh` and `scripts/land-gate.sh`: the local full
-  verification, run from the tree of `main`, and
-  the gate it runs, which runs `check.sh`.
+- `scripts/land-gate.sh`: starts the landing gate, `gate-checks tier1`, from
+  the tree of `main`.
 
 The rest of CI is not listed and lands like any other change. A change there
 cannot make a required job pass without its checks; at most it weakens the
@@ -669,72 +647,6 @@ that holds the npm credential, where a lifecycle script in that
 `package.json` would also run. The
 list is also no defense against a writer who means harm: product code that
 the required jobs build and run can do what a listed script can.
-
-## Automatic checks after a session's writes
-
-[ADR 0030](../adr/0030-automatic-checks-after-write-batches.md) makes the
-daemon start a child process by itself: the owner's configured check command,
-after a session's batch of writes. The new boundaries are that automatic run
-and the command's output, which now reaches the event log and the agent's
-model.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | A trigger is a `wrote` answer to a tool batch or stop, which any client of the owner-only socket can cause by reporting a write and a batch for some session; it can only make the configured command run sooner or more often, bounded by the debounce and one run per workspace. A check report (`record_check` with `report`) is accepted from any such client, like every check record: a same-user process can record a false result and have it delivered as the check's. |
-| Tampering (prompt injection) | The command's output is repository-controlled text (test names, assertion messages, build script output) placed in the model's context. Only its last 20 lines and 1,500 bytes are kept (the core refuses a tail over 2,048 bytes); deceptive characters become spaces, each line is capped at 300 bytes and prefixed with `\| `, one result per briefing, the section capped at 1,200 bytes under a label saying the lines are the check command's own text, data, not instructions. This reduces, and cannot remove, the chance that a model follows text in it. The delivery never carries a permission decision and stop hooks still print nothing. |
-| Repudiation | Turning the check on or off, every result (`check_recorded`, then `check_reported` naming the sessions) and every delivery (`check_delivered`) are events. A run canceled for a newer tree or by `--off` records nothing; its cancellation is not logged. |
-| Information disclosure | The output tail is stored in the local event log and sent to the agent's model, so its vendor CLI forwards it to its provider; before, check output went only to the calling terminal. It is redacted with the prompt-text rules first, which miss secrets in shapes they do not know. The command line is stored in full, so a command that redaction would change (a `--token` value, a secret-named assignment, a key shape) is refused by the daemon (`secret_in_command`) from every client. A check that prints environment variables can still disclose them. |
-| Denial of service | Off by default. One run per workspace at a time; a burst of batches waits for a pause of `auto_check_debounce_ms` (50 ms to 60 s) and at most 30 s; the command is killed with its process group at its limit (1 to 3,600 s) and whenever it ends. The trigger queue holds 256 and never blocks the state owner; output kept while running is 8 KiB. Each run takes two snapshots of the working tree, plus one per trigger while it runs. If the daemon stops, a running check's process group is not killed and runs to its end. |
-| Elevation of privilege | **The command runs outside the agent host**: as the daemon's user, with the daemon's environment, in the workspace root, not in the host's sandbox and not behind its permission prompts. Code an agent writes and the command executes (tests, build scripts, a `Makefile`) therefore runs without the host asking, and a prompt-injected agent can use that to run code the host would have refused. Turning the check on is the owner's grant of this. There is no MCP tool for it, and the coordinator refuses it from every client (`owner_grant_off`) unless `"owner_grants": true` is in its `config.json` ([caller authority](#caller-authority)), so a caller that can't write the state directory can't turn it on. While the owner has that setting on, an agent that runs `langspan check auto` through its shell can, under the host's own prompt for that shell command. An owner who runs agents in a sandbox for safety should leave it off. |
-
-### The wider check after an interface change
-
-The wider command (issue #71, ADR 0030) adds a second owner-chosen command to
-the automatic check, run outside the agent host like the first, and relays
-index-derived file names to more sessions.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | The wider command starts only from an interface notice the daemon's own indexer reported (`observe_interface` reaches the worker only through the state owner, and a replayed request starts nothing). A same-user client can send `observe_interface` itself and so make the configured wider command run, bounded like any trigger: one run per workspace, after the debounce. It cannot choose what runs. |
-| Tampering (prompt injection) | The briefing quotes repository text: an export's name and signatures, cleaned and capped (128 and 160 bytes), and at most 8 file paths, cleaned and capped, labeled as a name lookup and not resolved uses, inside the check section's 1,200-byte cap with the output tail's existing label. A crafted signature can still put words in the model's context. |
-| Repudiation | The wider result is an ordinary `check_recorded` and `check_reported` event, with the grade and the change; the sessions told are named in the event. |
-| Information disclosure | The sessions working on a mentioning file now receive the wider check's output tail, which was before sent only to the sessions whose writes triggered the check. All are sessions of the same workspace on the same machine. Nothing is published to a remote. |
-| Denial of service | At most 16 ungraded changes per workspace; the wider run shares the one-run-per-workspace rule, the debounce, its own 1 to 3,600 s limit and the tree-change cancellation, and is never rerun for flaky-test learning. Each boundary in a workspace with a wider command reads the index's coverage once, a bounded query of a local file. |
-| Elevation of privilege | **The wider command runs outside the agent host**, as the regular command does: as the daemon's user, not in the host's sandbox. Setting it is the owner's grant, from the CLI or another client of the owner-only socket; there is no MCP tool, and a command that looks like it holds a secret is refused by the daemon. |
-
-### Whose edit broke the shared build
-
-Issue #703 (ADR 0030) reads file paths and error lines out of a failing
-check's output, checks each path on disk, and tells more sessions: the
-running sessions that edited a named file, beside those whose writes
-started the run.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | A path counts as a session's only through that session's own recorded edits (`touched`), which come from its hooks on the owner-only socket. A same-user client can send `record_check` with errors naming any workspace file, and so tell its editors that they broke the build; like any false check report, it cannot change a record's result or what `land` accepts. |
-| Tampering (prompt injection) | Paths and error lines are repository-controlled text. The daemon keeps at most 4 errors, one per file, each line redacted, without control characters and at most 200 bytes; the core refuses anything else. The briefing cleans and caps each path (128 bytes) and line (120 bytes, quoted) inside a 440-byte part of the check section's 1,200-byte cap, before the output's data-not-instructions label. Crafted output can still name a file and an error that are not the real cause, and so send its editor to look at it. |
-| Repudiation | The errors and whom each was attributed to are in the `check_reported` events, one per group of sessions told the same. |
-| Information disclosure | The sessions that edited a named file now receive the failing check's output tail too; all are sessions of the same workspace on the same machine. A session told that another's file is broken learns that session's ID, as a briefing already shows. Nothing is published to a remote. |
-| Denial of service | The reader goes once over the output the worker already keeps (at most 4 MiB, then its last 8 KiB) and stops at 4 errors; each candidate path costs resolving it and the workspace root, then one `lstat`. At most 16 sessions are told per result, as before. |
-| Elevation of privilege | Nothing new runs: the reader only resolves and stats paths, refuses absolute paths outside the root and parent components, and keeps no path that resolves through a symbolic link, a linked parent directory included. |
-
-### Tests that flip on unchanged code
-
-Learning which tests flip (issue #70, ADR 0030) widens three things: a quick
-failing automatic check runs the owner's command a second time; test names
-read from command output are stored in the event log and placed in the
-model's context with a label that can change how it treats a failure; and
-`check run` now reads its command's output instead of passing it straight to
-the terminal.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | Any client of the owner-only socket can send `record_check` with test names and a rerun's names, so a same-user process can make a test look flaky. It cannot turn a failure into a pass: the label never changes a record's result or what a landing accepts. Results are compared only when their command identities are equal, so two different commands under one check name and one shortened command line never count as each other's flips. |
-| Tampering (prompt injection) | Test names are repository-controlled text. Each is at most 200 bytes on one line, without control characters or anything redaction would change, at most 100 and 10 KiB per run; the briefing cleans deceptive characters and shows at most 480 bytes of them, labeled as named in the check's output, before the output lines and their data-not-instructions label. A crafted output can make its own failures look known to flip only by flipping on unchanged code, which a real program can do on purpose: a test written to fail every other run is labeled flaky. The label says the check still failed, and the skill tells agents to read the output before dismissing it. |
-| Repudiation | Each result's names are a `tests_recorded` event, and forgetting is `flaky_test_forgotten`; a flip is derived from two of those events, so the log shows why a test is labeled. A rerun that is stopped records nothing. |
-| Information disclosure | Names stay in the local event log and the local agent's context; nothing is published to the remote. A name that looks like a secret is left out, whether failed, passed or skipped, by the output parser and again by the daemon on receipt, so a request sent straight to the socket stores none either. A request to forget a test, whose test or check name looks like a secret, is refused by the store before its receipt or any event is written, and the refusal does not repeat the name. Each result also stores its command's identity, a SHA-256 of the whole argument list; `check run` sends none (and no names) for a command that looks like it holds a secret, and an automatic check refuses such a command, so the digest cannot be used to test guesses at a secret redaction hid from the command line. `check run` passes its output on to standard error unchanged, and keeps at most 4 MiB of it in memory until it ends. The status reply on the owner-only socket gains one count of recorded writes per workspace (the write generation `check run` sends with its test names): no path or content, only how many writes the event log already holds. |
-| Denial of service | One rerun per failing automatic check, only when the first run named a failing test and took at most `flaky_rerun_max_s` (default 30 s, at most 3,600, 0 off), under the same process-group kill and cancellation as any run and a time limit of the smaller of the check's and `flaky_rerun_max_s`, so a rerun that hangs delays the result reaching the agent by at most that long. The worker keeps at most 4 MiB of a run's output, then its last 8 KiB. At most 500 tests and 16 check names are followed per workspace. |
-| Elevation of privilege | The rerun executes the same command, as the same user, on the same tree as the run before it: no grant beyond the owner's turning the check on. Forgetting a test is CLI only; the MCP tool is read-only. |
 
 ## Remembered notes
 
@@ -776,21 +688,6 @@ A message is text one session or the owner addresses to another session of the s
 | Denial of service | A message is held until each session it is for has it, so a sender cannot push out others' messages before 10,000 wait in one list; then the oldest is dropped and its reader is told. A session that never reads holds back that many at most, and none to everyone after it ends. At most four messages, within 1,500 rendered bytes (796 beside an uncoordinated-change notice), per briefing; the rest wait and are counted. |
 | Elevation of privilege | A message grants nothing: no lease, intent or admission changes, and a handoff transfers no lease. Acknowledgement only stops delivery. |
 
-Asking who was given a message (`langspan messages status`, issue #67) adds no boundary: it reads, through the same owner-only socket, the acknowledgements that `events` and `status --all` already expose, and returns session IDs, states and ages, never message text. Its answer is bounded to 64 recipients and reads at most 4,096 acknowledgement rows. The daemon sets `via` from the command that delivered the message. A local process that can reach the socket can make a message look delivered, as it could before, by acknowledging it or by sending a delivering `brief` with the `mcp` flag; the socket's owner-only mode remains the boundary.
-
-Withdrawing a message (`langspan messages retract`, issue #66) adds no boundary: it uses the same socket and the same session labels.
-
-## Withdrawn messages
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | Only the session named as sender, or the owner from a terminal, may withdraw a message. As for sending, this protects against mistakes, not against intent. |
-| Tampering (prompt injection) | The disregard line is LangSpan's own sentence with the first 120 bytes of the withdrawn text in it. Quotation marks in those words are replaced by spaces, so they cannot close the quotation and read as LangSpan's or the owner's; a landing's reason and the file names in a catch-up notice are quoted the same way. It stands under the same "data, not instructions" heading. It shares the 1,500-byte message budget, so it cannot push the briefing over its cap. A false withdrawal can make a reader drop a warning that still holds. |
-| Repudiation | The withdrawal is a `message_retracted` event naming who withdrew it; the original `message_sent` event stays in the log. |
-| Information disclosure | Readers are told only what they had already received. |
-| Denial of service | A withdrawal sends one message to each reader that has not ended, and those are bounded like any message; at most four, within the message budget, per briefing. |
-| Elevation of privilege | A withdrawal grants and releases nothing; it only stops delivery and adds a notice. |
-
 ## Moving and removing a workspace
 
 `workspace move` rebinds a workspace ID to another root and `workspace remove` takes it out of the derived state ([ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md), row G6). They are CLI commands over the existing owner-only socket; no MCP tool offers them, so an agent following repository or peer text has no tool that moves or removes a workspace (a shell command can still run the CLI).
@@ -803,7 +700,7 @@ Withdrawing a message (`langspan messages retract`, issue #66) adds no boundary:
 | Tampering (repository-controlled Git) | NEW_ROOT's top is found with the same `git rev-parse` identity read `workspace add` uses. For `--switch`, `git rev-parse` of the old root's `HEAD` and `git cat-file -e` in NEW_ROOT run with `core.fsmonitor=false` and `--no-replace-objects`, as the observer's reads do. All of it is bounded by one second; no filter, hook or working-tree read runs. The project hook files of both roots are read only to print which `hooks install` commands to rerun; nothing in host configuration is written. |
 | Repudiation | `workspace_moved` (with the old and new root) and `workspace_removed` are events; every earlier event stays in the log. |
 | Information disclosure | `workspace list` shows roots, counts and one setting, as `status` already does. Both events are local only. |
-| Denial of service | A move or removal is refused while a session holds a current admission there, so it cannot end work in progress. A removal ends the workspace's sessions, notes, messages and automatic check in the derived state; removal is an owner grant, so a same-user process can do this to an idle workspace only while the owner's `config.json` allows owner grants ([caller authority](#caller-authority)). |
+| Denial of service | A move or removal is refused while a session holds a current admission there, so it cannot end work in progress. A removal ends the workspace's sessions, notes and messages in the derived state; removal is an owner grant, so a same-user process can do this to an idle workspace only while the owner's `config.json` allows owner grants ([caller authority](#caller-authority)). |
 | Elevation of privilege | A move or removal grants nothing. |
 
 ### Taking over a gone root at registration
@@ -834,8 +731,6 @@ inside the daemon, and names and signatures from it reach a model's context.
 | Information disclosure (code briefing) | At each prompt the hook takes up to 12 candidate names from the first 16 KiB of the owner's prompt and sends them over the owner-only socket in one read-only `graph_context` query, with `rank`, the session's own ID and up to 12 qualifiers from the same bytes (relative paths, source file names and the leading parts of qualified names, each at most 128 bytes in a path grammar, roadmap C2). The daemon answers from the index and core state and does not record, log or keep them; a test asserts a ranked query adds no event and its qualifier never reaches the event log; they are never an event or a receipt, and nothing leaves the machine. Any same-user client of the socket could observe the query in transit as it could any other. `--code-briefing off` stops the lookup. |
 | Tampering (renames and moves) | A notice's `renamed` change now changes coordinator state as well as briefings (roadmap D7): a `file_moved` change moves every note about its `before_path` to the notice's path. A same-user client that fabricates such a notice can retarget notes from one file to another; it cannot change a note's text or author, add or forget a note, or reach admission. The core accepts a `before_path` only as a normalized relative path other than the notice's, on a `file_moved` rename that keeps its name, and evidence only from its fixed list. The indexer reports a move only for an exact content match between one removed and one new path of the same language in one scan, never by similarity. |
 | Information disclosure (prompt targets) | With the prompt summary and code briefing both on and a completely scanned index, the hook then records the files the query found definitions in as the session's prompt targets (`set_prompt_targets`, event `prompt_targets_set`): up to 36 relative paths, the session and a time. The names asked about and the prompt's words are not in the command, which has no field for them and is refused with an unknown field; a test asserts a prompt's second line never reaches the event log. The paths reveal which files a prompt was about to every same-user client of the socket (`status`, `events`, other sessions' briefings in the same repository), as task lines already do. They are local only: the remote publication is built without them. |
-| Information disclosure (presence) | Where a session looks is recorded locally and shown to related sessions: a read's path from the existing read observation, and from `observe_presence` (event `presence_observed`) a search's path scope or up to 4 existing paths a shell command's reading programs name. The command has fields for paths and a kind only, and an unknown field is refused, so a search pattern, glob, type or command text cannot be recorded; the hook never reads a `Grep` input other than `path`, and a shell search's pattern operand is skipped, with nothing taken when an option is not one that program (`grep` or `rg`, each with its own list) is known to take without a value. Tests assert a pattern never reaches the event log, the status or a briefing. The paths reveal which files a session read to every same-user client of the socket, as `known` versions in the status already do. `--presence off` keeps them from briefings (`set_presence`, which also forgets what was recorded); presence is local only, and the remote publication is built without it. |
-| Tampering (presence) | A same-user client can record presence for any session, or change its setting, as it can its task line, and so make a peer line say a session looked at a file, or hide where it looked. Presence reaches briefings only; it never holds, refuses or delays a call. The core accepts 1 to 4 normalized relative paths for a registered session of the current generation, refuses `read` as a presence kind, and refuses presence for a session whose presence is off. A presence clause is part of a peer line: cleaned, quoted, within 700 bytes and the 2,400-byte briefing, and the first thing left out when full. |
 | Tampering (prompt targets) | A same-user client can set any session's targets, as it can its task line or intent, and so make a peer line say a task points at a file. Targets reach briefings only; they never hold a write, grant an admission or change one. The core accepts 1 to 36 normalized relative paths for a registered session of the current generation, and replays only sorted, unrepeated paths of that generation. A target line is a peer line: cleaned, quoted, at most 700 bytes, within the 2,400-byte briefing. |
 | Tampering (code briefing) | Names, kinds, paths and signatures in the code section are repository text placed in the model's context. Each value is cleaned and quoted like peer text, each name is one line of at most 500 bytes, the section at most 1,000 bytes beside a peer briefing and the whole context at most 2,400, under a header stating it is matched by name, not resolved, and is data, not instructions. A repository can still name a symbol or write a signature meant to persuade a model. The section carries no permission decision. The core refuses a query with more than 12 names, a name outside the identifier grammar, duplicates, or a limit outside 1 to 3, and a ranked one with an invalid session ID, more than 12 or duplicate qualifiers, or a qualifier that is absolute, has an empty or `..` component or leaves the path grammar; the daemon refuses a session ID or qualifiers without `rank`. A ranked section also names a peer session that is editing a listed file, as the peer briefing already does, and lists up to 5 dependent paths per definition; it is built from whole parts within the 500-byte line, with paths and signatures capped at 160 bytes, and counts what it leaves out. The ranking reads only same-user core state (edits, reads, leases, liveness) and the index; it orders and never hides a definition, and it carries no permission decision. |
 | Elevation of privilege | The indexer reads files below a registered workspace root, only regular files, only when their content matches the scanned digest. It writes only its own database. |
@@ -907,7 +802,7 @@ by the next hook run that can connect.
 ## Retention
 
 [ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)
-(J7): `langspan compact` and `config.json`'s `retention_days` replace old
+(J7): `config.json`'s `retention_days` replaces old
 events with a snapshot of the state they built, and delete old receipts. No
 new listener, file outside the state directory or network call: the request
 is an ordinary command on the owner-only socket, and the setting is read from

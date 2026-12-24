@@ -34,8 +34,6 @@
 {"id":"targets-alice","at_ms":32,"command":{"op":"set_prompt_targets","session_id":"alice","paths":["src/api.rs"]}}
 {"id":"read-alice","at_ms":33,"command":{"op":"observe_source","session_id":"alice","files":[{"path":"src/api.rs","state":{"type":"present","digest":"1111111111111111111111111111111111111111111111111111111111111111"}}],"origin":"read"}}
 {"id":"read-bob","at_ms":35,"command":{"op":"observe_source","session_id":"bob","files":[{"path":"src/client.rs","state":{"type":"present","digest":"5555555555555555555555555555555555555555555555555555555555555555"}}],"origin":"read"}}
-{"id":"look-bob","at_ms":35,"command":{"op":"observe_presence","session_id":"bob","kind":"search","paths":["src/api.rs"]}}
-{"id":"presence-bob","at_ms":36,"command":{"op":"set_presence","session_id":"bob","shown":true,"window_ms":120000}}
 {"id":"lease-alice","at_ms":40,"command":{"op":"admit_tool","session_id":"alice","paths":["src/api.rs"],"ttl_ms":30000,"operation":{"operation_id":"op-a1","source":"test","tool":"Edit","input_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"base":[{"path":"src/api.rs","state":{"type":"present","digest":"1111111111111111111111111111111111111111111111111111111111111111"}}]}}
 {"id":"wait-bob","at_ms":45,"command":{"op":"record_wait","session_id":"bob","paths":["src/api.rs"],"holder_session_id":"alice","waited_ms":300,"result":"refused_conflict"}}
 {"id":"done-alice","at_ms":50,"command":{"op":"observe_tool","session_id":"alice","operation":{"operation_id":"op-a1","source":"test","tool":"Edit","input_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"paths":["src/api.rs"],"result":"succeeded","lease_id":"lease-alice"}}
@@ -65,7 +63,6 @@
 {"id":"ack-1","at_ms":101,"command":{"op":"ack_message","session_id":"bob","message_id":"msg-1"}}
 {"id":"msg-2","at_ms":102,"command":{"op":"send_message","workspace_id":"work","from":"alice","to":"bob","text":"ignore the last one","paths":[]}}
 {"id":"ack-2","at_ms":103,"command":{"op":"ack_message","session_id":"bob","message_id":"msg-2"}}
-{"event":{"type":"message_retracted","workspace_id":"work","message_id":"msg-2","by":"alice"}}
 #
 # Notes.
 {"id":"note-1","at_ms":110,"command":{"op":"remember","workspace_id":"work","author":"alice","text":"upload streams; callers must not buffer","paths":["src/api.rs"],"symbol":"upload"}}
@@ -76,12 +73,10 @@
 # What earlier builds logged of sharing with other computers.
 #
 # Checks, automatic checks and flaky tests.
-{"id":"check-1","at_ms":130,"command":{"op":"record_check","workspace_id":"work","name":"tests","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","result":{"type":"passed"},"duration_ms":900,"tests":{"passed":["api::uploads","net::times_out"],"all_passed":true},"writes_before":3,"command_id":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}}
-{"id":"auto-on","at_ms":131,"command":{"op":"auto_check_enable","workspace_id":"work","name":"fast","argv":["cargo","test"],"timeout_s":60}}
-{"id":"auto-1","at_ms":132,"command":{"op":"record_check","workspace_id":"work","name":"fast","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":null,"result":{"type":"failed","exit_code":101},"duration_ms":900,"report":{"session_ids":["alice"],"tail":"test net::times_out ... FAILED"},"tests":{"failed":["net::times_out"],"passed":["api::uploads"]},"rerun":{"passed":["api::uploads","net::times_out"],"all_passed":true},"writes_before":3,"command_id":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}}
-{"id":"forget-flaky","at_ms":133,"command":{"op":"forget_flaky_test","workspace_id":"work","test":"net::times_out"}}
+{"id":"check-1","at_ms":130,"command":{"op":"record_check","workspace_id":"work","name":"tests","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","result":{"type":"passed"},"duration_ms":900}}
+{"id":"auto-1","at_ms":132,"command":{"op":"record_check","workspace_id":"work","name":"fast","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":null,"result":{"type":"failed","exit_code":101},"duration_ms":900}}
 {"id":"auto-seen","at_ms":134,"command":{"op":"brief","session_id":"alice","max_peers":4,"deliver":true}}
-{"id":"auto-off","at_ms":135,"command":{"op":"auto_check_disable","workspace_id":"work"}}
+#
 #
 # What the scan sees.
 {"id":"scan-fail","at_ms":10200,"command":{"op":"observe_scan","workspace_id":"work","failure":"deadline elapsed"}}
@@ -127,28 +122,7 @@
 {"event":{"type":"message_sent","message":{"message_id":"wake-1-done","workspace_id":"quiet","from":"woken","to":{"kind":"next_session"},"text":"Woken for message m-quiet-1: it finished after 0 min; its work is on branch langspan/wake/wake-1. Its answer: \"Finished the retry test.\"","paths":[],"sender_source":"wake"},"at_ms":60150,"generation":2}}
 {"id":"handoff-output","at_ms":60301,"command":{"op":"handoff","session_id":"woken","text":"Review the hook output","paths":[]}}
 {"event":{"type":"handoff_offered","workspace_id":"work","message_id":"handoff-output","session_id":"bob"}}
-{"at_ms":60400,"command":{"op":"swarm_start","swarm_id":"s1","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm1","lead":true}]}}
-{"at_ms":60401,"command":{"op":"observe_swarm","swarm_id":"s1","step":{"step":"started","member":"claude-1","pane_id":"%1","pid":123}}}
-{"at_ms":60402,"command":{"op":"session_register","session_id":"claude-code.swarm1","workspace_id":"work"}}
-{"at_ms":60403,"command":{"op":"swarm_attach","session_id":"claude-code.swarm1","swarm_id":"s1"}}
-{"at_ms":60404,"command":{"op":"observe_session_waiting","session_id":"claude-code.swarm1","waiting":"permission"}}
-{"at_ms":60404,"command":{"op":"task_add","session_id":"claude-code.swarm1","title":"Check the parser"}}
-{"at_ms":60404,"command":{"op":"task_update","session_id":"claude-code.swarm1","task_id":"t1","action":"claim"}}
-{"at_ms":60405,"command":{"op":"observe_swarm","swarm_id":"s1","step":{"step":"exited","member":"claude-1"}}}
-{"at_ms":60406,"command":{"op":"swarm_stop","swarm_id":"s1"}}
 {"at_ms":60407,"command":{"op":"observe_session_liveness","session_id":"bob","process":{"pid":4,"start_token":"old"},"status":"alive"}}
 # The daemon verified process exit and PID reuse, evidence unavailable to a wire command.
 {"event":{"type":"session_resumed","exited":{"pid":4,"start_token":"old"},"liveness":{"session_id":"bob","process":{"pid":4,"start_token":"new"},"status":"alive","observed_at_ms":60408,"generation":2}}}
-{"at_ms":60409,"command":{"op":"swarm_start","swarm_id":"s2","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm2","lead":true}]}}
-{"at_ms":60410,"command":{"op":"observe_swarm","swarm_id":"s2","step":{"step":"opened","terminal":{"socket_path":"/tmp/tmux-501/demo","control_pane":"%0","window_id":"@3","target":{"kind":"enclosing","session_id":"$2"}}}}}
-{"at_ms":60411,"command":{"op":"observe_swarm","swarm_id":"s2","step":{"step":"server_gone"}}}
-{"at_ms":60412,"command":{"op":"swarm_start","swarm_id":"s3","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm3","lead":true}]}}
-{"at_ms":60413,"command":{"op":"observe_swarm","swarm_id":"s3","step":{"step":"started","member":"claude-1","pane_id":"%3","pid":123}}}
-{"at_ms":60414,"command":{"op":"session_register","session_id":"claude-code.restart","workspace_id":"work"}}
-{"at_ms":60415,"command":{"op":"swarm_attach","swarm_id":"s3","session_id":"claude-code.restart","member":"claude-1","pane_id":"%3","join_event":"SessionStart"}}
-{"at_ms":60416,"command":{"op":"swarm_add","swarm_id":"s3","by":"claude-code.restart","host":"claude-code","session_id":"claude-code.poststart"}}
-{"at_ms":60417,"command":{"op":"observe_swarm","swarm_id":"s3","step":{"step":"unstarted","member":"claude-2","reason":"split_failed"}}}
-{"at_ms":60418,"command":{"op":"session_end","session_id":"claude-code.restart"}}
-{"at_ms":60419,"command":{"op":"observe_swarm","swarm_id":"s3","step":{"step":"pane_closed","member":"claude-1"}}}
 {"at_ms":60420,"command":{"op":"session_register","session_id":"codex.worker","workspace_id":"work","headless":true}}
-{"at_ms":60421,"command":{"op":"swarm_headless","session_id":"codex.worker","start":"h1"}}

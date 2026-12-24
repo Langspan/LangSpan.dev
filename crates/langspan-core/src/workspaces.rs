@@ -22,7 +22,6 @@ pub struct WorkspaceSummary {
     pub notes: u32,
     pub messages_pending: u32,
     pub checks: u32,
-    pub auto_check: bool,
 }
 
 /// Counts of retained state across a workspace move.
@@ -42,7 +41,6 @@ pub struct WorkspaceEnding {
     pub intents: u32,
     pub notes: u32,
     pub messages_pending: u32,
-    pub auto_check: Option<String>,
 }
 
 pub const MAX_ENDING_SESSIONS: usize = 32;
@@ -102,7 +100,6 @@ pub(crate) fn list(
                 notes: map_len(&state.notes, id),
                 messages_pending: count(state.messages.pending(id)),
                 checks: map_len(&state.checks, id),
-                auto_check: state.auto_checks.contains_key(id),
             }
         })
         .collect();
@@ -233,9 +230,6 @@ pub(crate) fn decide_remove(
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     registered(state, workspace_id)?;
-    if crate::swarm::live_in(state, workspace_id).is_some() {
-        return Err(crate::swarm::workspace_busy());
-    }
     refuse_while_in_use(state, workspace_id, now_ms)?;
     let sessions: Vec<&str> = current_sessions(state, workspace_id).collect();
     let ending = WorkspaceEnding {
@@ -254,7 +248,6 @@ pub(crate) fn decide_remove(
         ),
         notes: map_len(&state.notes, workspace_id),
         messages_pending: count(state.messages.pending(workspace_id)),
-        auto_check: state.auto_checks.get(workspace_id).map(|c| c.name.clone()),
     };
     Ok(Decision {
         events: if apply {
@@ -272,7 +265,7 @@ pub(crate) fn decide_remove(
     })
 }
 
-/// Remove derived workspace/session state while keeping `writes`.
+/// Remove derived workspace/session state.
 pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(), CoreError> {
     registered(state, workspace_id)?;
     let id = workspace_id;
@@ -280,20 +273,13 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
         .map(|s| s.session_id.clone())
         .collect();
     state.workspaces.remove(id);
-    state.swarms.retain(|_, swarm| swarm.workspace_id != id);
-    state
-        .replaced_sessions
-        .retain(|_, workspace| workspace.as_str() != id);
     for session in &sessions {
         state.sessions.remove(session);
         state.intents.remove(session);
         state.session_liveness.remove(session);
         state.witnessed_hosts.remove(session);
         state.activity.remove(session);
-        state.check_notices.remove(session);
         crate::messages::mail::leave(state, session);
-        state.presence.remove(session);
-        state.first_writes.remove(session);
         state.unsettled.remove(session);
     }
     state.intents.retain(|_, i| i.workspace_id != id);
@@ -305,10 +291,6 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
     state.interface_notices.remove(id);
     state.notes.remove(id);
     state.messages.remove_workspace(id);
-    state.auto_checks.remove(id);
-    state.test_learning.remove(id);
-    state.kept_tests.remove(id);
-    state.write_runs.remove(id);
     clear_checkout_state(state, id);
     Ok(())
 }

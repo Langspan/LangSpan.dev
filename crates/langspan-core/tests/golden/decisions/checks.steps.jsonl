@@ -6,11 +6,3 @@
 {"name":"check-unknown-workspace","now_ms":2200,"command":{"op":"record_check","workspace_id":"nowhere","name":"unit","command":"cargo test","tree_oid":"4b825dc642cb6eb9a060e54bf8d69288fbee4904","head_oid":"1111111111111111111111111111111111111111","result":{"type":"passed"},"duration_ms":5000}}
 {"name":"check-status-app","now_ms":2300,"command":{"op":"check_status","workspace_id":"app","tree_oid":"4b825dc642cb6eb9a060e54bf8d69288fbee4904"}}
 {"name":"check-status-unknown-workspace","now_ms":2400,"command":{"op":"check_status","workspace_id":"nowhere","tree_oid":"4b825dc642cb6eb9a060e54bf8d69288fbee4904"}}
-{"name":"flaky-tests-app","now_ms":2500,"command":{"op":"flaky_tests","workspace_id":"app"}}
-{"name":"flaky-tests-unknown-workspace","now_ms":2600,"command":{"op":"flaky_tests","workspace_id":"nowhere"}}
-{"name":"forget-flaky-test","now_ms":2700,"command":{"op":"forget_flaky_test","workspace_id":"app","test":"api::refresh"}}
-{"name":"forget-flaky-test-unknown-workspace","now_ms":2800,"command":{"op":"forget_flaky_test","workspace_id":"nowhere","test":"api::refresh"}}
-{"name":"auto-check-enable","now_ms":3000,"command":{"op":"auto_check_enable","workspace_id":"app","name":"unit","argv":["cargo","test"],"timeout_s":600}}
-{"name":"auto-check-enable-empty-argv","now_ms":3100,"command":{"op":"auto_check_enable","workspace_id":"app","name":"unit","argv":[],"timeout_s":600}}
-{"name":"auto-check-disable","now_ms":3200,"command":{"op":"auto_check_disable","workspace_id":"app"}}
-{"name":"auto-check-disable-unknown-workspace","now_ms":3300,"command":{"op":"auto_check_disable","workspace_id":"nowhere"}}

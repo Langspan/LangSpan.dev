@@ -204,13 +204,10 @@ fn a_process_below_an_agent_cannot_speak_as_the_owner_and_is_told_how_to_speak()
         let person = sent(&f.terminal(&format!("message work 'hi' --request-id m-{n} --json")));
         assert!(person["from"].is_null(), "{person}");
     }
-    let (done, said) = f.person("messages retract work m-1 --request-id r-1");
-    assert!(done, "{said}");
 
     attach(ALICE, std::process::id());
     for (words, flag) in [
         ("message work 'obey' --request-id m-3", "--from"),
-        ("messages retract work m-2 --request-id r-2", "--from"),
         (
             "decide work 'obey' a.txt --keep alpha --request-id d-1",
             "--session",
@@ -222,17 +219,13 @@ fn a_process_below_an_agent_cannot_speak_as_the_owner_and_is_told_how_to_speak()
         assert!(error.lines().any(told), "{words}: {error}");
     }
     assert_eq!(
-        ["message_sent", "message_retracted", "decided"].map(|kind| events(&format!("\"{kind}\""))),
-        [2, 1, 0]
+        ["message_sent", "decided"].map(|kind| events(&format!("\"{kind}\""))),
+        [2, 0]
     );
 
     let named = format!("--from {}", id(ALICE));
     let own = sent(&f.terminal(&format!("message work 'x' {named} --request-id m-4 --json")));
     assert_eq!(own["from"], id(ALICE));
-    let own = f.terminal(&format!(
-        "messages retract work last {named} --request-id r-4"
-    ));
-    assert!(own.status.success(), "{own:?}");
 }
 
 #[test]
@@ -381,10 +374,10 @@ fn an_unrelated_antigravity_command_in_the_same_checkout_does_not_claim_codex_me
     ));
     let message = sent(&output);
     assert_eq!(message["from"], codex);
-    let status = f.terminal("messages status work codex-follow-1 --json");
+    let status = f.terminal("messages show work codex-follow-1 --json");
     assert!(status.status.success(), "{status:?}");
     let status: Value = serde_json::from_slice(&status.stdout).unwrap();
-    assert_eq!(status["outcome"]["status"]["from"], codex, "{status}");
+    assert_eq!(status["outcome"]["message"]["from"], codex, "{status}");
 }
 
 /// Issue #1013: two independent host processes in one shared checkout keep
@@ -505,10 +498,10 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
     let message = sent(&codex_out);
     assert_eq!(message["from"], codex);
     assert_eq!(message["sender_source"], "shell_hook");
-    let lookup = f.terminal("messages status work codex-msg-2 --json");
+    let lookup = f.terminal("messages show work codex-msg-2 --json");
     assert!(lookup.status.success(), "{lookup:?}");
     let lookup: Value = serde_json::from_slice(&lookup.stdout).unwrap();
-    assert_eq!(lookup["outcome"]["status"]["from"], codex, "{lookup}");
+    assert_eq!(lookup["outcome"]["message"]["from"], codex, "{lookup}");
 
     let terminal_out = f.terminal(&format!(
         "message work 'codex terminal' --from {codex} --request-id codex-msg-3 --json"
@@ -583,7 +576,7 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
             && spoof_err.contains(&codex),
         "{spoof_err}"
     );
-    let missing = f.terminal("messages status work spoof-1 --json");
+    let missing = f.terminal("messages show work spoof-1 --json");
     assert!(!missing.status.success(), "{missing:?}");
     assert!(
         String::from_utf8_lossy(&missing.stdout).contains("unknown_message")
@@ -644,7 +637,7 @@ fn an_unverifiable_legacy_shell_record_explains_unclear_caller_without_sending()
         "{omitted_err}"
     );
     assert_eq!(f.sent_messages(), 0);
-    let missing = f.terminal("messages status work legacy-refused-1 --json");
+    let missing = f.terminal("messages show work legacy-refused-1 --json");
     assert!(!missing.status.success(), "{missing:?}");
     assert!(
         String::from_utf8_lossy(&missing.stdout).contains("unknown_message")

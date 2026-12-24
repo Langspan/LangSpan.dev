@@ -3,38 +3,28 @@
 # fold to. refused.txt holds the error each one gets.
 {"line": 13, "set": {"/generation": 2}}
 {"line": 17, "set": {"/intent/workspace_id": "tree"}}
-{"line": 77, "set": {"/session_id": "bob"}}
+{"line": 66, "set": {"/session_id": "bob"}}
 {"line": 18, "set": {"/generation": 2}}
 {"line": 19, "set": {"/paths": ["src/b.rs", "src/a.rs"]}}
 {"line": 19, "set": {"/generation": 2}}
-{"line": 22, "set": {"/generation": 2}}
-{"line": 79, "set": {"/adoption/from": "bob"}}
-{"line": 33, "set": {"/generation": 2}}
-{"line": 47, "set": {"/bytes": 2000000}}
-{"line": 45, "set": {"/session_id": "nobody"}}
-{"line": 26, "set": {"/input_digest": "not-a-digest"}}
-{"line": 24, "set": {"/lease/generation": 2}}
-{"line": 35, "set": {"/lease/lease_id": "lease-alice"}}
-{"line": 30, "set": {"/generation": 2}}
+{"line": 68, "set": {"/adoption/from": "bob"}}
+{"line": 31, "set": {"/generation": 2}}
+{"line": 45, "set": {"/bytes": 2000000}}
+{"line": 43, "set": {"/session_id": "nobody"}}
+{"line": 24, "set": {"/input_digest": "not-a-digest"}}
+{"line": 22, "set": {"/lease/generation": 2}}
+{"line": 33, "set": {"/lease/lease_id": "lease-alice"}}
+{"line": 28, "set": {"/generation": 2}}
 {"line": 20, "set": {"/files": []}}
-{"line": 36, "set": {"/lease_id": "lease-alice"}}
-{"line": 25, "set": {"/waited_ms": 60001}}
+{"line": 34, "set": {"/lease_id": "lease-alice"}}
+{"line": 23, "set": {"/waited_ms": 60001}}
 {"line": 14, "set": {"/policy": "advisory"}}
-{"line": 27, "set": {"/observation/workspace_id": "tree"}}
-{"line": 38, "set": {"/observation/lease_id": "lease-alice"}}
-{"line": 73, "set": {"/change/delivered": ["alice"]}}
-{"line": 75, "set": {"/workspace_id": "tree"}}
-{"line": 57, "set": {"/check/result": {"type": "inconclusive"}}}
-{"line": 57, "set": {"/tests/command_id": "not-an-id"}}
-{"line": 67, "set": {"/workspace_id": "tree"}}
-{"line": 63, "set": {"/notice/check_id": "no-such-check"}}
-{"line": 63, "set": {"/notice/duration_ms": 1}}
-{"line": 58, "set": {"/command_id": "not-an-id"}}
-{"line": 58, "set": {"/check_id": "no-such-check"}}
-{"line": 58, "set": {"/name": "other"}}
+{"line": 25, "set": {"/observation/workspace_id": "tree"}}
+{"line": 36, "set": {"/observation/lease_id": "lease-alice"}}
+{"line": 62, "set": {"/change/delivered": ["alice"]}}
 {"line": 64, "set": {"/workspace_id": "tree"}}
-{"line": 46, "set": {"/keys": []}}
-{"line": 48, "set": {"/message/retracted": true}}
-{"line": 83, "set": {"/from_root": "/repos/elsewhere"}}
-{"line":101,"set":{"/session_id":"woken"}}
-{"line":101,"set":{"/workspace_id":"quiet"}}
+{"line": 54, "set": {"/check/tree_oid": "not-a-tree"}}
+{"line": 44, "set": {"/keys": []}}
+{"line": 72, "set": {"/from_root": "/repos/elsewhere"}}
+{"line":90,"set":{"/session_id":"woken"}}
+{"line":90,"set":{"/workspace_id":"quiet"}}

@@ -4,7 +4,6 @@
 
 use crate::check::unique;
 use crate::flags::number;
-use langspan::cli::options::no_unused_options;
 use langspan::ownership::commit::running_session;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -53,7 +52,6 @@ fn commit_shared(
             .ok_or("--wait-s takes whole seconds, at most 3600")?,
         None => 0,
     };
-    no_unused_options(options)?;
     let session = running_session(state_dir, &root, session)?;
     let mut gate = |[checkout, base, commit, tree]: [&str; 4]| {
         use langspan::checks::landing::commit_gate::{self, Verdict};
@@ -117,7 +115,6 @@ fn commit_mine(
     if report_path.is_some() && handoff.is_none() {
         return Err("--report goes with --handoff SESSION".into());
     }
-    no_unused_options(options)?;
     let session = running_session(state_dir, &root, session)?;
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut adopted = Vec::new();
@@ -198,7 +195,6 @@ fn git_hook(
 ) -> Result<u8, langspan::Error> {
     use langspan::ownership::commit::git_hook as hook;
     let root = root_dir(options)?;
-    no_unused_options(options)?;
     let (action, name) = match words {
         ["git-hook", action] => (*action, "pre-commit"),
         ["git-hook", action, name @ ("pre-commit" | "pre-push"), ..] => (*action, *name),
@@ -281,7 +277,6 @@ pub(crate) fn status_line(
                 .filter(|n| *n > 0)
         });
     let deadline_ms = number(options, "--deadline-ms", DEFAULT_DEADLINE_MS)?;
-    no_unused_options(options)?;
     if !DEADLINE_RANGE_MS.contains(&deadline_ms) {
         return Err(format!(
             "--deadline-ms must be between {} and {}",
@@ -307,12 +302,7 @@ pub(crate) fn status_line(
 
 /// `events verify`: recompute the event log's hash chain, read-only, without
 /// the coordinator (J9). Exits 1 when the chain is broken.
-pub(crate) fn events_verify(
-    state_dir: &Path,
-    options: &BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    no_unused_options(options)?;
+pub(crate) fn events_verify(state_dir: &Path, json: bool) -> Result<u8, langspan::Error> {
     let verdict = langspan::store::chain::verify(&state_dir.join("state.sqlite3"))
         .map_err(|error| format!("could not verify the event log: {error}"))?;
     print_output(&verdict, json, |v| v.text())?;
@@ -334,7 +324,6 @@ pub(crate) fn replay(
         })
         .transpose()?;
     let session = options.remove("--session");
-    no_unused_options(options)?;
     let (at, state) = langspan::store::rebuild::state_at(&state_dir.join("state.sqlite3"), at)
         .map_err(|error| format!("could not replay the event log: {error}"))?;
     let told = langspan::cli::replay::Told::of(&state, at, session.as_deref())?;
@@ -354,7 +343,6 @@ pub(crate) fn adopt(
     let root = root_dir(options)?;
     let session = options.remove("--session");
     let request_id = options.remove("--request-id");
-    no_unused_options(options)?;
     let session = running_session(state_dir, &root, session)?;
     let (me, _) = session.named()?;
     let request_id = request_id.unwrap_or_else(|| unique("adopt", &[me, from]));
@@ -373,7 +361,6 @@ pub(crate) fn status_mine(
 ) -> Result<u8, langspan::Error> {
     let root = root_dir(options)?;
     let session = options.remove("--session");
-    no_unused_options(options)?;
     let session = running_session(state_dir, &root, session)?;
     let status = langspan::ownership::commit::status_mine(state_dir, &root, session.named()?.0)?;
     print_output(&status, json, |s| s.text())?;

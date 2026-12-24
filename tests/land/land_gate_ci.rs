@@ -182,7 +182,7 @@ fn gate_checks_step(args: &[&str]) -> Value {
 
 #[test]
 #[cfg(unix)]
-fn both_lanes_print_a_utc_start_time_before_the_command() {
+fn the_gate_prints_a_utc_start_time_before_the_command() {
     let tree = support::scratch_dir("ls-tier1-start");
     shipped_gate(
         &tree,
@@ -235,31 +235,6 @@ fn both_lanes_print_a_utc_start_time_before_the_command() {
         .nth(1)
         .unwrap();
     assert!(stamp.len() == 20 && stamp.ends_with('Z'), "{log}");
-
-    let root = support::scratch_dir("ls-gate-start");
-    fs::create_dir_all(&root).unwrap();
-    fs::copy("scripts/land-gate.sh", root.join("land-gate.sh")).unwrap();
-    support::write_prewarmed_executable(
-        root.join("gate-checks.sh"),
-        "#!/bin/sh\n[ \"$1 $2\" = 'content --committed' ] || exit 9\necho ran\nexit 3\n",
-    );
-    let full = Command::new("sh")
-        .arg("land-gate.sh")
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    fs::remove_dir_all(root).unwrap();
-    assert_eq!(full.status.code(), Some(3), "{full:?}");
-    assert!(String::from_utf8_lossy(&full.stdout).ends_with("content check failed (exit 3)\n"));
-    let log = String::from_utf8(full.stdout).unwrap();
-    let start = log.lines().next().unwrap();
-    assert!(start.starts_with("land-gate: "), "{log}");
-    let stamp = start
-        .split_whitespace()
-        .find(|s| s.ends_with('Z'))
-        .unwrap_or_else(|| panic!("{log}"));
-    assert_eq!(stamp.len(), 20, "{log}");
-    assert_eq!(log.lines().nth(1), Some("ran"));
 }
 
 #[cfg(unix)]
@@ -460,12 +435,12 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     );
     assert_eq!(config["timeout_s"], 60);
     let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
-    assert!(gate.contains(
-        "  tier1)
-    LANGSPAN_GATE_STARTED=$(date +%s)
-    LANGSPAN_GATE_CHECKS_BUILD_SECONDS=20
-    export LANGSPAN_GATE_STARTED LANGSPAN_GATE_CHECKS_BUILD_SECONDS
-    exec bash \"$policy_scripts/gate-checks.sh\" tier1 ;;"
+    assert!(gate.ends_with(
+        "LANGSPAN_GATE_STARTED=$(date +%s)
+LANGSPAN_GATE_CHECKS_BUILD_SECONDS=20
+export LANGSPAN_GATE_STARTED LANGSPAN_GATE_CHECKS_BUILD_SECONDS
+exec bash \"$policy_scripts/gate-checks.sh\" tier1
+"
     ));
     let plan = gate_plan(&["src/lib.rs", ".github/workflows/check.yml"]);
     let lanes = plan[2].as_array().unwrap();
@@ -620,94 +595,4 @@ fn main_runs_the_full_lane_and_land_pushes_use_the_fast_lane() {
     }
     assert!(!ci.contains("\n  trunk-red:\n"));
     assert!(!ci.contains("--label trunk-red"));
-}
-
-#[test]
-fn the_land_gate_and_release_proof_never_retry_a_test() {
-    let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
-    let retries: Vec<&str> = gate
-        .lines()
-        .filter(|line| line.contains("NEXTEST_RETRIES="))
-        .collect();
-    assert!(!retries.is_empty(), "land-gate.sh sets no NEXTEST_RETRIES");
-    for line in retries {
-        assert!(line.contains("NEXTEST_RETRIES=0"), "{line}");
-    }
-}
-
-/// The full verifier trusts only the shard logs its own run wrote.
-#[test]
-#[cfg(unix)]
-fn the_shipped_full_verifier_requires_all_six_shard_summaries_in_its_own_target() {
-    let root = support::scratch_dir("ls-full-verifier");
-    let scripts = root.join("scripts");
-    fs::create_dir_all(&scripts).unwrap();
-    fs::write(
-        scripts.join("verify-promotion.sh"),
-        include_str!("../../scripts/verify-promotion.sh"),
-    )
-    .unwrap();
-    fs::write(
-        scripts.join("gate-checks.sh"),
-        format!("exec '{}' \"$@\"\n", support::gate_checks().display()),
-    )
-    .unwrap();
-    fs::write(
-        scripts.join("land-gate.sh"),
-        r#"set -eu
-test "$LANGSPAN_GATE_SHARDS" = 6
-test "$LANGSPAN_REQUIRE_TOOLS" = 1
-for n in $(cat shards); do
-  echo 'Summary [65s] 2 tests run: 2 passed (1 slow), 0 skipped' > "$CARGO_TARGET_DIR/land-gate-shards/shard-$n.log"
-done
-"#,
-    )
-    .unwrap();
-    for (shards, passes) in [
-        ("1 2 3 4 5", false),
-        ("1 2 3 4 5 6", true),
-        ("2 3 4 5 6", false),
-    ] {
-        fs::write(root.join("shards"), shards).unwrap();
-        let output = Command::new("sh")
-            .arg(scripts.join("verify-promotion.sh"))
-            .current_dir(&root)
-            .env_remove("LANGSPAN_GATE_TARGET_DIR")
-            .env("CARGO_TARGET_DIR", root.join("target"))
-            .output()
-            .unwrap();
-        assert_eq!(output.status.success(), passes, "{shards}: {output:?}");
-    }
-    fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-#[cfg(unix)]
-fn the_gate_runs_its_tests_in_a_short_root_of_its_own() {
-    let root = support::scratch_dir("ls-gate-root");
-    let caller_tmp = root.join("tmp");
-    fs::create_dir_all(&caller_tmp).unwrap();
-    fs::copy("scripts/land-gate.sh", root.join("land-gate.sh")).unwrap();
-    fs::write(
-        root.join("gate-checks.sh"),
-        "[ -d \"$LANGSPAN_TEST_SCRATCH_ROOT\" ] || exit 7\necho \"$LANGSPAN_TEST_SCRATCH_ROOT\" > \"$(dirname \"$0\")/tests-root\"\nexit 3\n",
-    )
-    .unwrap();
-    let gate = Command::new("sh")
-        .arg("land-gate.sh")
-        .current_dir(&root)
-        .env("TMPDIR", &caller_tmp)
-        .env_remove("LANGSPAN_TEST_SCRATCH_ROOT")
-        .output()
-        .unwrap();
-    let tests_root = fs::read_to_string(root.join("tests-root")).unwrap_or_default();
-    fs::remove_dir_all(&root).unwrap();
-    assert_eq!(gate.status.code(), Some(3), "{gate:?}");
-    let scratch = tests_root.trim_end();
-    let name = scratch.strip_prefix("/tmp/").unwrap_or_default();
-    assert!(name.len() == 4 && name.starts_with('l'), "{scratch}");
-    assert!(
-        !std::path::Path::new(scratch).exists(),
-        "{scratch} outlived the gate"
-    );
 }

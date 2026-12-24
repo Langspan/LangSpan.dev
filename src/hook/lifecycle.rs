@@ -80,9 +80,8 @@ pub(crate) fn lifecycle_event(
         Err(reply) => return Some(reply),
     };
     let (host_session, _) = enter_session(&config, source, host_session, None, deadline);
-    let prompted = matches!(kind, LifecycleKind::Prompt { .. });
     let event_id = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref())
-        .filter(|_| prompted)
+        .filter(|_| matches!(kind, LifecycleKind::Prompt { .. }))
         .map(str::to_owned);
     let start_source = event
         .source
@@ -108,17 +107,6 @@ pub(crate) fn lifecycle_event(
     if owes {
         let session = format!("{source}.{host_session}");
         let _ = held_once::mark(&config.state_dir.join(OWED_STARTS), &[session], "");
-    }
-    if prompted {
-        super::swarm::observe_for_reply(
-            &config.state_dir,
-            source,
-            &host_session,
-            false,
-            (&event.hook_event_name, None),
-            deadline,
-            &mut reply.message_output,
-        );
     }
     Some(reply)
 }
@@ -337,13 +325,6 @@ fn lifecycle(
         Ok(recording) => recording,
         Err(failure) => return failed(failure),
     };
-    // The default is sent here, at each session event, so that a session
-    // whose hook turned presence back on is shown again.
-    if session.default_presence()
-        && let Err(failure) = session.set_presence(&ids)
-    {
-        return failed(failure);
-    }
     session.report_liveness(&ids, start_source);
     let step = |kind: &str, command: Command| {
         session.call(wire_id(kind, &[source, &ids.operation_id]), command)
@@ -356,8 +337,6 @@ fn lifecycle(
             &ids.session_id,
         );
     }
-    let join_event = super::swarm::join_event(&kind, source, event_name);
-    let (in_swarm, swarm_room) = super::swarm::attach(&step, join_event, source, &ids.session_id);
     let (ask, prompt_recorded) = match kind {
         LifecycleKind::End => {
             return match step(
@@ -384,7 +363,7 @@ fn lifecycle(
     };
     session.count_turn(&ids, event_name != "PostToolUse");
     let (own_id, id_room) = own_id_line(starting, &ids.session_id, (room, &session));
-    let room = room.saturating_sub(id_room + swarm_room);
+    let room = room.saturating_sub(id_room);
     let (upstream, room) = super::main_moved::section(config, &ids.session_id, room, upstream);
     // The code section is looked up before the briefing, so that the files
     // this prompt points at are compared with other sessions' in it.
@@ -415,6 +394,9 @@ fn lifecycle(
         code.as_ref()
             .map(|(matches, coverage)| (matches.as_slice(), coverage))
     };
+    let told = |briefing: &langspan_core::Briefing| {
+        has_content(briefing) && (starting || briefing.changed)
+    };
     let brief = |kind: &str, deliver: bool| match step(
         kind,
         Command::Brief {
@@ -424,7 +406,6 @@ fn lifecycle(
             mid_turn: false,
             left: left.clone(),
             recent: starting,
-            recent_window_ms: None,
             mcp: false,
             changes_only: !starting,
             confirm: deliver,
@@ -445,13 +426,11 @@ fn lifecycle(
     // Delivery acknowledges messages and checks. Preview a reduced budget first.
     // If the briefing grows after preview, show everything already delivered.
     let own = config.root.to_str(); // Peers' worktrees are named from it (#674).
-    let preview = if room.saturating_add(id_room + swarm_room) >= BRIEFING_LIMIT {
+    let preview = if room.saturating_add(id_room) >= BRIEFING_LIMIT {
         None
     } else {
         match brief("brief-preview", false) {
-            Ok(preview) => {
-                Some(session.confirm_recent(preview, &ids.session_id, starting, &mut String::new()))
-            }
+            Ok(preview) => Some(Some(preview).filter(told)),
             Err(reply) => return reply,
         }
     };
@@ -475,7 +454,7 @@ fn lifecycle(
                             .any(|notice| notice.output_key.is_some()))
                     .then_some(guard);
                     delivered = Some(briefing.clone());
-                    session.confirm_recent(briefing, &ids.session_id, starting, &mut targets_note)
+                    Some(briefing).filter(told)
                 }
                 Err(reply) => return reply,
             },
@@ -490,12 +469,8 @@ fn lifecycle(
         .map_or((None, None), |(text, placed)| (Some(text), placed));
     let told_upstream = upstream.is_some();
     let context = joined(upstream.as_ref().map(|up| up.text.clone()), context);
-    let roster = || match &delivered {
-        Some(briefing) => briefing.swarm.clone(),
-        None => brief("swarm-roster", false).ok()?.swarm,
-    };
-    let (context, briefed, told_swarm) =
-        super::swarm::open(own_id, context, in_swarm, roster, &ids, config);
+    let briefed = context.is_some();
+    let context = joined(own_id, context);
     if let Some(delivered) = &delivered {
         session.forget_unplaced(
             wire_id("forget", &[source, &ids.operation_id]),
@@ -521,7 +496,7 @@ fn lifecycle(
         placed: placed.filter(|_| deliver),
         upstream,
         output,
-        coverage: if deliver || told_upstream || told_swarm {
+        coverage: if deliver || told_upstream {
             "briefed"
         } else {
             "code_briefed"
@@ -745,7 +720,7 @@ fn turn_event(
         return Reply::none("timeout", "hook deadline elapsed before coordination");
     }
     let session = Session::new(&config, deadline, source, parent.as_deref(), false);
-    let mut reply = match kind {
+    let reply = match kind {
         TurnKind::Batch { calls, total } => session.batch(&own, &calls, total),
         TurnKind::Stop { failure, .. } => session.stop(&own, failure, false),
         TurnKind::SubagentStop => session.stop(&own, None, true),
@@ -753,15 +728,6 @@ fn turn_event(
     if let Some(plain) = worker.filter(|_| reply.coverage == "subagent_ended") {
         super::ended_workers::settled(&config.state_dir, &plain);
     }
-    super::swarm::observe_for_reply(
-        &config.state_dir,
-        source,
-        &own,
-        event.agent_id.is_some(),
-        (&event.hook_event_name, None),
-        deadline,
-        &mut reply.message_output,
-    );
     reply
 }
 
@@ -920,26 +886,6 @@ fn report_shown(
 }
 
 impl Session<'_> {
-    /// Confirm the journal section within its share of the hook deadline.
-    fn confirm_recent(
-        &self,
-        mut briefing: langspan_core::Briefing,
-        session_id: &str,
-        starting: bool,
-        note: &mut String,
-    ) -> Option<langspan_core::Briefing> {
-        if let Some(recent) = briefing.recent.as_mut() {
-            let share = (Instant::now() + self.config.budget / 4).min(self.deadline);
-            if let Err(reason) =
-                context::confirm_left(&self.config.state_dir, session_id, recent, share)
-            {
-                briefing.recent = None;
-                note.push_str(&format!("; recent changes left out: {reason}"));
-            }
-        }
-        (has_content(&briefing) && (starting || briefing.changed)).then_some(briefing)
-    }
-
     /// The briefing, if it differs from the last one delivered to this
     /// session. Any failure is no news.
     pub(super) fn news(
@@ -961,7 +907,6 @@ impl Session<'_> {
                     mid_turn: true,
                     left: Vec::new(),
                     recent: false,
-                    recent_window_ms: None,
                     mcp: false,
                     changes_only: true,
                     confirm: true,

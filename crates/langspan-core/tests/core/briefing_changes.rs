@@ -4,8 +4,8 @@
 use crate::records;
 
 use langspan_core::{
-    Briefing, Command, ContextUse, Event, InterfaceChange, MAX_TOLD, Outcome, PresenceKind, State,
-    ToolResult, apply, briefing_keys, decide,
+    Briefing, Command, ContextUse, Event, InterfaceChange, MAX_TOLD, Outcome, State, ToolResult,
+    apply, briefing_keys, decide,
 };
 use records::{Brief, ok, run};
 
@@ -183,33 +183,6 @@ fn an_interface_change_repeats_only_after_the_session_edits_an_affected_file_aga
     assert_eq!(again.interface_changes.len(), 1, "{again:?}");
     assert_eq!(again.interface_changes[0].affected, ["src/api.rs"]);
     assert!(!prompt(&mut state, "alice", 6_000).changed);
-}
-
-#[test]
-fn where_a_peer_looks_waits_untold_mid_turn_and_is_told_at_the_next_prompt() {
-    let mut state = ready();
-    edited(&mut state, "bob", "src/a.rs", 1_000);
-    assert_eq!(names(&prompt(&mut state, "alice", 2_000)), ["bob"]);
-    ok(run(
-        &mut state,
-        "look-bob",
-        Command::ObservePresence {
-            session_id: "bob".into(),
-            kind: PresenceKind::Search,
-            paths: vec!["src/z.rs".into()],
-        },
-        3_000,
-    ));
-    let mid = brief_as(&mut state, "alice", 4_000, true, true);
-    assert!(!mid.changed, "{mid:?}");
-    let next = prompt(&mut state, "alice", 5_000);
-    assert!(next.changed);
-    let looking: Vec<&str> = next.peers[0]
-        .looking
-        .iter()
-        .map(|looked| looked.path.as_str())
-        .collect();
-    assert_eq!(looking, ["src/z.rs"]);
 }
 
 #[test]
@@ -534,31 +507,17 @@ fn every_kind_of_item_the_hook_could_not_place_is_told_again() {
         },
         1_002,
     ));
-    ok(run(
-        &mut state,
-        "look-bob",
-        Command::ObservePresence {
-            session_id: "bob".into(),
-            kind: PresenceKind::Search,
-            paths: vec!["src/z.rs".into()],
-        },
-        1_003,
-    ));
     let first = brief_as(&mut state, "alice", 2_000, false, false);
     assert_eq!(first.interface_changes.len(), 1, "{first:?}");
     assert_eq!(first.notes.len(), 1, "{first:?}");
-    assert_eq!(first.peers[0].looking.len(), 1, "{first:?}");
     let mut placed = first.clone();
     placed.interface_changes.clear();
     placed.notes.clear();
-    placed.peers[0].looking.clear();
     ok(forget_unplaced(&mut state, "alice", &first, &placed, 2_000));
     let next = prompt(&mut state, "alice", 3_000);
     assert_eq!(next.interface_changes.len(), 1, "{next:?}");
     assert_eq!(next.notes.len(), 1, "{next:?}");
-    assert_eq!(next.peers.len(), 1, "{next:?}");
-    assert_eq!(next.peers[0].looking.len(), 1, "{next:?}");
-    assert!(next.peers[0].recent.is_empty(), "Bob's file stays told");
+    assert!(next.peers.is_empty(), "Bob's file stays told: {next:?}");
 }
 
 /// Forgetting is bounded, for a current session only, and a retry, or a

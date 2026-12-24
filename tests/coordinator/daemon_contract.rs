@@ -244,7 +244,7 @@ fn vectors() -> Vec<(String, Value)> {
 fn every_request_type_is_answered_through_the_socket_in_every_version_the_daemon_reads() {
     let daemon = Daemon::start();
     let vectors = vectors();
-    assert!(vectors.len() >= 90, "the request vectors moved");
+    assert!(vectors.len() >= 70, "the request vectors moved");
     let unread = [
         "invalid_request",
         "invalid_frame",
@@ -321,6 +321,16 @@ fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_sh
 }
 
 #[test]
+fn a_session_older_than_the_coordinator_hears_to_restart() {
+    let daemon = Daemon::start();
+    let reply = daemon.exchange(
+        b"{\"version\":10,\"request_id\":\"r\",\"command\":{\"op\":\"version\"},\"capabilities\":[\"swarms\"]}\n",
+    );
+    let sentence = "This session started before LangSpan was updated. Restart the session.";
+    assert!(reply.contains(sentence), "{reply}");
+}
+
+#[test]
 fn prepare_move_refuses_each_root_it_cannot_verify_and_changes_nothing() {
     let daemon = Daemon::start();
     let file = vec![("lib.rs".to_owned(), "pub fn one() {}\n".to_owned())];
@@ -353,6 +363,47 @@ fn prepare_move_refuses_each_root_it_cannot_verify_and_changes_nothing() {
             code,
             "{root} switch={switch}: {outcome:?}"
         );
+    }
+    let clone = |name: &str| {
+        let root = daemon.base.join(name);
+        let from = ["clone", "--quiet", old.to_str().unwrap()];
+        let status = Process::new("git").args(from).arg(&root).status();
+        assert!(status.unwrap().success());
+        fs::canonicalize(root).unwrap()
+    };
+    let switch = |id: &str, root: &Path| {
+        let command = Command::WorkspaceMove {
+            workspace_id: "app".into(),
+            root: text(root),
+            switch: true,
+        };
+        daemon.call(id, command)
+    };
+    let taken = clone("taken");
+    let register = Command::WorkspaceRegister {
+        workspace_id: "taken".into(),
+        root: text(&taken),
+    };
+    daemon.call("register-taken", register);
+    assert_eq!(
+        error_code(&switch("to-taken", &taken)),
+        "workspace_conflict"
+    );
+    let root_of_app = || {
+        let list = Command::WorkspaceList { after: None };
+        let Outcome::Workspaces { workspaces, .. } = daemon.call("list", list) else {
+            panic!("no workspaces")
+        };
+        let app = workspaces.iter().find(|w| w.workspace_id == "app");
+        app.unwrap().root.clone()
+    };
+    assert_eq!(root_of_app(), text(&old), "nothing changed");
+    let second = clone("second");
+    for (id, root) in [("switch-away", &second), ("switch-back", &old)] {
+        let outcome = switch(id, root);
+        let switched = matches!(outcome, Outcome::WorkspaceMoved { .. });
+        assert!(switched, "{outcome:?}");
+        assert_eq!(root_of_app(), text(root));
     }
     let moved = daemon.base.join("moved");
     fs::rename(&old, &moved).unwrap();

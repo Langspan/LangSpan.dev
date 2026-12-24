@@ -2,15 +2,13 @@
 
 Evidence for #305, #308, #309 and #315 (epic #304): how long the Rust checks
 take now that they run in two lanes with a build cache, how far that is from
-the targets, and a dry run showing that a broken release binary stops the
-release before `publish`.
+the targets.
 
 The full lane's times before and after it built the tests once per platform and
 ran them in shards are in [shards.md](shards.md), and how evenly the shards
 finish once assigned by measured test time in [balance.md](balance.md). Each
 lane's median against its target after the shards, the lanes' time limits and
-what runs only at night are in [lanes.md](lanes.md). A dry run of the advisory
-gate and the nightly report is in [advisories.md](advisories.md).
+what runs only at night are in [lanes.md](lanes.md).
 
 ## Workflow completion, the merge-queue gate and job times
 
@@ -103,7 +101,9 @@ minutes, run one after the other, on every pull request push (#305).
   entry and compiled 9 dependency crates (first `libc`). None found an
   entry under its own key, so the macOS cache is not working as intended.
   This measurement doesn't show why: the cache list wasn't read.
-- **The release gate (#315).** See the dry run below.
+- **The release gate (#315).** `tools/release-smoke/tests/two_sessions.rs`
+  tests that a binary whose hook crashes fails the packaged run, which
+  `publish` in `release.yml` needs.
 
 ## What would close each gap
 
@@ -130,35 +130,3 @@ minutes, run one after the other, on every pull request push (#305).
 - **Cache.** Linux meets the criterion. macOS needs the save problem above
   found and fixed. Start with the save step's log on a push to main, and
   check whether `scripts/ci-cache-size.sh` stops the save.
-- **Release gate.** Still to do: a real release run showing the
-  demonstration on all four targets before publish, and again from the
-  downloaded archives. Only a release can show that.
-
-## Release gate dry run
-
-[broken-binary-dry-run.sh](broken-binary-dry-run.sh) runs the build job's
-"Version" and "Two-developer demonstration on the release binary" steps,
-read from `.github/workflows/release.yml`. It runs them against the real
-release binary, then against a wrapper that answers `--version` correctly
-but crashes with SIGSEGV on `langspan hook`. Then it checks that `publish`
-needs `build`. Run on 2026-11-27, macOS arm64, langspan 0.7.0 built with
-`cargo build --release --locked --bin langspan`:
-
-    $ bash docs/evidence/ci/broken-binary-dry-run.sh target/release/langspan
-    target aarch64-apple-darwin, tag v0.7.0, steps from .github/workflows/release.yml
-         | langspan 0.7.0
-         | == 8. A coordinator restarts
-         | == 9. The network goes away and comes back
-         | == 10. A session that ended, and one that went quiet
-    real binary: Version pass (want pass), demonstration pass (want pass)
-         | langspan 0.7.0
-         | == Setup: one repository, a shared remote, two developers with their own coordinators
-         | == 1. Automatic discovery and awareness in one checkout (Claude Code and Codex)
-    broken binary (crashes on hook): Version pass (want pass), demonstration fail (want fail)
-    publish     needs: [release-please, build, sbom-attestation]: a failed build job leaves the release a draft
-    build matrix      fail-fast: true
-
-The old `--version` smoke test passes the broken binary. The demonstration
-fails on it at the first hook call, and because `publish` needs `build`,
-that failure leaves the release a draft. This is a dry run on one target,
-not a release run.

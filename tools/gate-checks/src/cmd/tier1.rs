@@ -226,22 +226,11 @@ fn contract_steps(paths: &[&str]) -> Vec<Step> {
         ]));
         steps.push((CARGO_CHECK_SECONDS, argv));
     }
-    if [
-        "src/skill.md",
-        "src/skill.rs",
-        "src/cli/skill.rs",
-        "src/hosts/vendor.rs",
-    ]
-    .iter()
-    .any(|p| has(p))
+    if ["src/skill.md", "src/cli/skill.rs", "src/hosts/vendor.rs"]
+        .iter()
+        .any(|p| has(p))
     {
-        let skill = if Path::new("src/cli/skill.rs").is_file() {
-            "cli::skill"
-        } else {
-            "skill"
-        };
-        let name =
-            format!("{skill}::tests::every_form_of_the_always_loaded_skill_is_at_most_3500_bytes");
+        let name = "cli::skill::tests::every_form_of_the_always_loaded_skill_is_at_most_3500_bytes";
         let mut argv = words(&nextest);
         argv.extend(words(&[
             "langspan",
@@ -674,14 +663,8 @@ pub fn main(args: &[String]) -> i32 {
     match args {
         [] => failed(run()),
         [flag, paths @ ..] if flag == "--plan" => failed(print_plan(paths)),
-        [flag, base] if flag == "--integrity-record" => {
-            if let Some(line) = integrity_record(base) {
-                println!("{line}");
-            }
-            0
-        }
         _ => {
-            eprintln!("usage: gate-checks tier1 [--plan PATH... | --integrity-record BASE]");
+            eprintln!("usage: gate-checks tier1 [--plan PATH...]");
             2
         }
     }

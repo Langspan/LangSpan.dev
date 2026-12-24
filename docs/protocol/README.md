@@ -293,11 +293,6 @@ optional `called`, the names its written text calls (at most 64, each 1 to
 128 bytes without control characters), holds a write the same way when a
 notice changed one of them, whether or not it lists the file (issue #917). This too is outside protocol 1.
 
-A hook in a swarm pane sends `git_ignored`, the requested paths Git ignores.
-With it, the reference coordinator refuses a tool write by the lead of a
-running swarm when any other path is requested. It answers `lead_write` with
-the swarm, those paths and the workers to hand them to, and logs nothing (issue #1207). This is outside protocol 1.
-
 After a refusal, the session's next admitted tool write logs
 `refusal_settled` (see [The log](#the-log)).
 

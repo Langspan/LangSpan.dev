@@ -74,22 +74,6 @@ impl BranchObservation {
     }
 }
 
-/// Bounded metadata for the store's most recent completed workspace scan. A
-/// missing summary means no baseline, distinct from a scan with zero files.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ScanSummary {
-    pub workspace_id: String,
-    pub observed_at_ms: u64,
-    pub generation: u64,
-    pub file_count: u64,
-    pub branch_count: u64,
-    pub head_oid: Option<String>,
-    pub branch_ref: Option<String>,
-    /// What the scan did not version. Absent when it versioned every file.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub coverage: Option<ScanCoverage>,
-}
-
 /// Paths listed in a workspace that its last completed scan did not
 /// version, by reason. A scan is partial when `omitted` or `too_large` is
 /// above zero: some working files of the checkout itself were not read.
@@ -213,7 +197,6 @@ pub const CODEX_HOST: &str = "codex";
 /// The host names that start the other hooked hosts' session IDs.
 pub const CLAUDE_CODE_HOST: &str = "claude-code";
 pub const ANTIGRAVITY_HOST: &str = "antigravity";
-pub(crate) const GROK_HOST: &str = "grok";
 /// The tool name of a shell call on every host, as the hooks record it.
 pub const SHELL_TOOL: &str = "Bash";
 
@@ -896,20 +879,12 @@ pub(crate) fn apply_operation_observed(
             .iter()
             .map(|path| located_symbols(lease, path))
             .collect();
-        if !observation.paths.is_empty() {
-            classes::wrote(
-                state,
-                &observation.workspace_id,
-                Some(&observation.session_id),
-            );
-        }
         let activity = activity_mut(state, &observation.session_id);
         if observation.is_unadmitted_edit()
             && let Some(count) = &mut activity.edits_observed_unadmitted
         {
             *count = count.saturating_add(1);
         }
-        activity.wrote_since_boundary |= !observation.paths.is_empty();
         activity
             .known
             .retain(|version| !observation.paths.contains(&version.path));
@@ -1145,12 +1120,10 @@ pub(crate) fn apply_disk_observed(
         .before
         .as_ref()
         .is_some_and(|before| before != &observation.after)
+        && let Some(records) = state.checks.get_mut(&observation.workspace_id)
     {
-        classes::wrote(state, &observation.workspace_id, None);
-        if let Some(records) = state.checks.get_mut(&observation.workspace_id) {
-            for record in records.iter_mut() {
-                record.changed_since = true;
-            }
+        for record in records.iter_mut() {
+            record.changed_since = true;
         }
     }
     Ok(())

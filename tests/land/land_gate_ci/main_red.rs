@@ -343,21 +343,6 @@ fn tier1_lets_a_trailered_revert_of_a_commit_after_the_last_green_run_land_while
 }
 
 #[test]
-fn tier1_still_takes_the_fixes_trunk_red_trailer_on_an_exact_revert() {
-    let fx = Red::new();
-    let root = &fx.gate.root;
-    support::git(root, &["revert", "--no-commit", &fx.broke]);
-    let message = Red::revert_message(&fx.broke).replace("Fixes-main-red", "Fixes-trunk-red");
-    support::git(root, &["commit", "-qm", &message]);
-    let (output, _) = fx.land();
-    assert!(output.status.success(), "{output:?}");
-    assert!(
-        String::from_utf8_lossy(&output.stdout).contains("land-gate: MAIN-RED REPAIR: "),
-        "{output:?}"
-    );
-}
-
-#[test]
 fn tier1_refuses_a_main_red_repair_that_is_not_a_real_revert_of_a_commit_since_green() {
     let fx = Red::new();
     let root = &fx.gate.root;

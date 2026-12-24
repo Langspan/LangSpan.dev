@@ -2,10 +2,9 @@
 
 **For:** developers who want a recorded check of an exact tree before
 branches or commits reach the team's integration branch.
-**Covers:** `check run`, `check status` and `land`; the check a repository
-declares for its integration branch;
-how an agent's push to the default branch is routed; automatic checks after
-a session's writes; and flaky tests.
+**Covers:** `check run` and `land`; the check a repository
+declares for its integration branch; and
+how an agent's push to the default branch is routed.
 **Before you start:** a running coordinator
 ([start the coordinator](start-the-coordinator.md)) and a registered
 workspace.
@@ -15,7 +14,6 @@ workspace.
 | Command | What it does |
 | --- | --- |
 | `check run` | Records its command and result with a Git-tree ID, including tracked files and untracked files that Git does not ignore. Different before-and-after trees or an unfinished command produce an inconclusive result. |
-| `check status` | Compares the recorded tree with the current one. |
 
 Check commands run with your environment; environment identity and ignored
 files are outside the record. A check's recorded command line is redacted like
@@ -234,199 +232,10 @@ See
 [ADR 0007](../adr/0007-check-evidence-integration-and-landing.md) for command
 syntax and input limits.
 
-## Automatic checks after a session's writes
-
-Off by default. Turn it on for one workspace:
-
-```sh
-langspan check auto WORKSPACE --name tests --timeout-s 600 -- cargo test --workspace
-langspan check auto WORKSPACE          # show the setting
-langspan check auto WORKSPACE --off
-```
-
-```mermaid
-flowchart LR
-    Writes["Session writes, then<br/>PostToolBatch or Stop"] -->|"hook never waits"| Daemon["Daemon"]
-    Daemon -->|"sessions paused for the<br/>debounce, at most 30 s"| Run["Command on the exact<br/>working tree"]
-    Run -->|"a session writes again<br/>and the tree changed"| Run
-    Run -->|"check record"| Told["Sessions told once at<br/>their next briefing point"]
-```
-
-*Figure 3. After a session's writes, the daemon waits for the workspace's
-sessions to pause, checks the exact working tree, restarts on a newer tree,
-and tells the sessions the result once.*
-
-After a session writes files and reaches the end of a tool batch (Claude
-Code's `PostToolBatch`) or of its reply (`Stop` on Claude Code and Codex), the
-daemon runs the command. The hook never waits for it. Antigravity has no
-such event hooked, so its sessions start no automatic check.
-
-| Rule | Detail |
-| --- | --- |
-| Debounce | The daemon waits until the workspace's sessions have paused for `auto_check_debounce_ms` (default 2000) and at most 30 s, so a burst of batches runs one check. |
-| Tree | The exact working tree, taken as `check run` does. |
-| How it runs | Without a shell, in its own process group. |
-| Time limit | Default 1800 s, at most 3600. |
-| Restart | If a session writes again while it runs and the tree changed, it is stopped and the new tree is checked. |
-| Stop | Changing the command or `--off` stops a running check. |
-
-### The result
-
-The result is an ordinary check record of that tree (`check status` shows it,
-`land` can use it). The sessions it ran after are told once, at their next
-briefing point (a completed tool call, the next batch, or the next prompt):
-passed, failed with the exit code, stopped at its time limit, or inconclusive.
-The notice has the tree ID and, unless it passed, up to 20 of the last output
-lines, redacted and labeled as the command's own text. When the output is that
-of `cargo test`, `go test -v` or `pytest`, the failing tests it named are
-listed, and compared with the session's baseline when it has one (below).
-
-The command runs as you, with the daemon's environment, outside the agent
-host's sandbox and permission prompts: code an agent writes runs without the
-host asking. A command that looks like it holds a secret is refused; pass
-secrets through the environment. See
-[ADR 0030](../adr/0030-automatic-checks-after-write-batches.md).
-
-### Which tests a write broke
-
-A session's baseline is the newest result of the same check (name and whole
-argument list) with named tests whose tree was taken before the session's
-first write. That is a `check run` you made before the agents started, or an
-automatic run after another session's writes. A run during which any write was
-recorded is no baseline. The session's results are then compared with it, test
-by test:
-
-```text
-LangSpan: the automatic check tests failed (exit 101) after your writes, on working tree 4b1c9e2… (took 41.0 s; recorded as check 7f3a…).
-2 new failures: parser::rejects_empty, parser::keeps_order.
-1 already failing before your writes: net::times_out.
-1 fixed since before your writes: old::was_broken.
-This tree also holds writes by codex session bob since the check before your writes.
-```
-
-A test the baseline did not name, or skipped, is listed as failing and not
-named by the check before. The writers are the other sessions whose writes
-were recorded between the two trees.
-
-With no baseline, or output no parser recognizes, the result is reported as
-before. To give every session a baseline, run `langspan check run WORKSPACE
---name NAME -- COMMAND...` with the automatic check's command before the agents
-start. The comparison never changes the record: `check status` and `land` see
-the same failure.
-
-### Whose edit broke the build
-
-When a failing check's errors name a file (rustc, `path:line: error` and tsc
-forms), LangSpan tells the session that edited that file, even if another
-session's writes started the run. It tells the others whose file it is
-([ADR 0030](../adr/0030-automatic-checks-after-write-batches.md#whose-edit-broke-the-shared-build-issue-703-built-28-november-2026)):
-
-```text
-Its errors are in files you edited: src/cli/run.rs:12 ("error[E0425]: cannot find function `missing` in this scope"). Every session in this checkout builds this tree, so fix it before other work and before you end your turn.
-The error at src/cli/run.rs:12 (...) is in a file claude-code session alice edited, not one of yours: leave that file to its session, and wait for its fix or work on what doesn't need the build.
-```
-
-### The wider check after an interface change
-
-A fast check often builds only the package a session changed, so a broken
-caller in another package shows up later, in someone else's work. Give the
-automatic check a second, wider command:
-
-```sh
-langspan check auto WORKSPACE --name fast -- cargo test -p core \
-  --on-interface-change all --timeout-s 1800 -- cargo test --workspace
-```
-
-| Option | Applies to |
-| --- | --- |
-| The first `--timeout-s` (before the first `--`) | The regular command. |
-| `--timeout-s` after `--on-interface-change NAME` | The wider command (default 1800 s). |
-
-Both commands are refused if they look like they hold a secret.
-
-```mermaid
-flowchart LR
-    Regular["Regular command<br/>finishes"] -->|"index reports an<br/>interface notice"| Wider["Wider command,<br/>same tree"]
-    Regular -->|"body-only change, or no<br/>other file mentions it"| Done["Nothing extra"]
-    Wider -->|"passed: kept,<br/>failed: broke"| Told["Changer and sessions on<br/>mentioning files told"]
-```
-
-*Figure 4. When a session's writes change an exported name other files
-mention, the wider command runs after the regular one, and its result is told
-to the changer and to sessions on the mentioning files.*
-
-When the source index reports that a session's writes changed an exported name
-that other files mention (an interface notice), the wider command runs after
-the regular one finishes, on the same tree, with the same rules: no shell, its
-own process group, canceled and restarted with the regular command when a
-session writes again and the tree changes. LangSpan runs the owner's whole
-command and never adds paths to it, so a dependency the index misses still
-gets tested. A body-only change produces no notice and runs only the regular
-command. A change no other file mentions runs nothing extra.
-
-The wider result is an ordinary check record under its own name, graded `kept`
-when it passed and `broke` when it failed. The session that made the change,
-and any session working on or having read a mentioning file, are told at their
-next briefing:
-
-```text
-LangSpan: the automatic check ran its wider command. Interface change to parse_upload in core/src/lib.rs: "pub fn parse_upload(a: u32, b: u32) -> u32" -> "pub fn parse_upload(a: u32) -> u32": the wider check all failed (exit 101); files that mention it: cli/src/main.rs (a name lookup, not resolved uses). On working tree ...
-```
-
-The mentioning files come from the index's name lookup. The line shows at most
-8 of them and counts the rest; a session working on any of them, shown or not,
-is told. The line also says how many source files the index could not read in
-full. If the index has no complete scan of the workspace, no interface change
-can be found: the regular result says so and the wider command does not run.
-
-### Tests that flip on unchanged code
-
-Two results of the same check on the same tree, with no write recorded in the
-workspace between them, that disagree about a test are one flip of that test.
-The same check means the same name and command, compared by its whole argument
-list, not the shortened command line `check status` shows.
-
-| Source of a second result | Rule |
-| --- | --- |
-| A rerun of a failing automatic check | Only one that named a failing test and took at most `flaky_rerun_max_s` (`config.json`, default 30, 0 turns it off). It is run once more on the same tree, stopped after at most that long; a longer one is not run again. |
-| Two `check run`s of one tree | Compared when no write was recorded between or during them. |
-| A write recorded while either run goes, even one undone | Neither is compared. |
-| A command that looks like it holds a secret | `check run` learns nothing from it. |
-
-The rerun is not a record: the first run's failure is the result, in `check
-status` and to `land`, whatever the rerun found. A test the output names as
-skipped (`ignored` in `cargo test`, `--- SKIP:` in `go test -v`, `SKIPPED`,
-`XFAIL` or `XPASS` in `pytest -v`) neither passed nor failed in that run, even
-when the run passed, and is not compared.
-
-A test that flipped at least twice in its last 20 such runs is known to flip,
-until it has gone 50 runs without one. Its failures are then labeled in the
-briefing, and still count as failures:
-
-```text
-1 failure named in its output: net::times_out (known to flip on unchanged code, 2 of 14 runs). Every one is of a test known to flip on unchanged code; the check still failed.
-```
-
-```sh
-langspan check flaky WORKSPACE [--name NAME] [--json]
-tests  "net::times_out"  runs 14  flips 2  last flip 3h ago
-langspan check flaky WORKSPACE --forget net::times_out [--name NAME] --request-id ID
-```
-
-`--forget` clears what was learned about a test, including its last result, so
-its next failure is not labeled. A test or check name that looks like a secret
-is refused (`secret_in_test_name`) before anything is recorded: such a name is
-never learned, so there is nothing to forget.
-
-Only test names are kept, in the local event log; no output, and nothing is
-published. Names are read from at most 4 MiB of output (at most 100 names and
-10 KiB per run); a runner LangSpan does not recognize teaches nothing.
-
 ## Check that it worked
 
-Run `langspan check run WORKSPACE --name tests -- COMMAND`, then `langspan
-check status WORKSPACE`. It shows the recorded result and whether the current
-tree is the one checked. After a landing, `land` prints `COMMIT is on
+Run `langspan check run WORKSPACE --name tests -- COMMAND`. It shows the
+recorded result and the tree it ran on. After a landing, `land` prints `COMMIT is on
 BRANCH.` for each commit.
 
 ## Next steps

@@ -8,8 +8,7 @@ daemon answers, what an upgrade changes, and what a restart invalidates.
 
 ## Retry a request safely
 
-Coordination mutations require
-`--request-id`.
+A command that changes something takes `--request-id`.
 
 ```mermaid
 sequenceDiagram
@@ -33,9 +32,9 @@ different command under that ID is refused with `request_id_conflict`.*
 | A path or transport validation failure | Happens before a receipt is recorded. |
 | A lost reply or a timeout | An unknown outcome: retry the original ID and arguments. |
 
-The CLI generates IDs for check and landing records unless `--request-id` is
-given. Running a check command again under a new ID runs the command again; a
-retry under the same ID on the same combined tree returns the recorded result.
+Without `--request-id` the CLI makes an ID itself. When the answer is lost, the
+error names that ID: the same command with it is done once. `check run`, `land`
+and `commit` take no request ID; a second run runs again.
 
 Use `--json` to inspect `replayed`, `generation`, `lease_valid` and the full
 outcome. A historical `admitted` response can have `lease_valid: false` after
@@ -99,8 +98,7 @@ that newer build. To begin again instead, stop the daemon, move only
 out of the state directory, keeping `config.json`, `graph.sqlite3`, and landing
 state intact, and restart.
 
-`langspan doctor` names the build that last wrote the store (`Store: last
-written by LangSpan ….`), or the reason it is refused.
+`langspan doctor` gives the reason when this build refuses the store.
 
 ### Find a coordinator that runs the old binary
 
@@ -111,8 +109,7 @@ installed hook or MCP entry names, without running it:
 
 ```text
 $ langspan doctor --root /work/app
-ok Coordinator version 0.4.0, process 4242.
-FIX Hooks (claude-code) in /work/app, MCP server (claude-code) in /work/app/.mcp.json: /opt/homebrew/opt/langspan/bin/langspan, version 0.5.0; the coordinator, version 0.4.0, is older than this binary; restart it: `kill 4242`, and the next agent step starts it again (do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts).
+FIX Hooks (claude-code) in /work/app, MCP server (claude-code) in /work/app/.mcp.json: /opt/homebrew/opt/langspan/bin/langspan version 0.5.0; the coordinator, version 0.4.0, is older than this binary; restart it: `kill 4242`, and the next agent step starts it again (do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts).
 ```
 
 A version difference, or an executable that records no version (a build from

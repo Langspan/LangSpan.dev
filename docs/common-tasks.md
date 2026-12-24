@@ -74,8 +74,7 @@ langspan message WORKSPACE "refresh now needs a deadline." src/session.rs --to-p
 ```
 
 Each such session gets the message once, at its next briefing within 30
-minutes. To see who received it, run
-`langspan messages status WORKSPACE last`.
+minutes. `langspan status` lists the messages still waiting.
 [Message delivery](concepts/message-delivery.md) shows a full run.
 
 ## See what other sessions are doing

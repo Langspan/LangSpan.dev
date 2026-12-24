@@ -2,7 +2,7 @@
 //! covers each (roadmap A7). Detection only: it reads a host's
 //! configuration and executable metadata and LangSpan's own entries in the host's
 //! hook and MCP files, bounded as `install` reads them, and never writes.
-//! `langspan hosts`, `doctor` and the daemon's hourly check all use it.
+//! `doctor` and the daemon's hourly check all use it.
 
 use crate::{install, install::Vendor, install::user_install};
 use serde::Serialize;
@@ -112,9 +112,9 @@ pub(crate) enum UserInstall {
     Unknown,
 }
 
-/// One host, as `langspan hosts --json` gives it.
+/// One host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct HostReport {
+pub struct HostReport {
     pub(crate) name: &'static str,
     pub(crate) config_dir: PathBuf,
     /// `null` when the host's presence could not be established.
@@ -184,42 +184,46 @@ fn user_install_of(
     files: &user_install::HostFiles,
     state_dir: &Path,
 ) -> Result<UserInstall, crate::Error> {
-    let (hooks, complete) = match install::read(&files.hooks)? {
-        None => (Vec::new(), false),
-        Some(settings) => {
+    let settings = install::read(&files.hooks);
+    let (hooks, complete) = match &settings {
+        Err(_) | Ok(None) => (Vec::new(), false),
+        Ok(Some(settings)) => {
             let ours = |hook: &serde_json::Value| install::is_user_managed_for(vendor, hook);
             (
-                install::managed_hooks(&settings, ours)
+                install::managed_hooks(settings, ours)
                     .iter()
                     .filter_map(|hook| install::parse_user_hook(vendor, hook))
                     .collect(),
-                install::missing_events(vendor, &settings, ours).is_empty()
-                    && install::unwritten_option(&settings, ours).is_none(),
+                install::missing_events(vendor, settings, ours).is_empty()
+                    && install::unwritten_option(settings, ours).is_none(),
             )
         }
     };
-    let server = match vendor {
-        Vendor::ClaudeCode | Vendor::Antigravity => install::read_mcp(vendor, &files.mcp)?
-            .and_then(|config| {
-                config
-                    .get("mcpServers")?
-                    .get(user_install::SERVER_NAME)
-                    .and_then(user_install::parse_claude_entry)
-            }),
-        Vendor::Codex => install::read_text(&files.mcp)?
-            .as_deref()
-            .map(user_install::parse_codex)
-            .transpose()?
-            .flatten(),
+    let read = || -> Result<Option<user_install::McpServer>, crate::Error> {
+        Ok(match vendor {
+            Vendor::ClaudeCode | Vendor::Antigravity => install::read_mcp(vendor, &files.mcp)?
+                .and_then(|config| {
+                    config
+                        .get("mcpServers")?
+                        .get(user_install::SERVER_NAME)
+                        .and_then(user_install::parse_claude_entry)
+                }),
+            Vendor::Codex => install::read_text(&files.mcp)?
+                .as_deref()
+                .map(user_install::parse_codex)
+                .transpose()?
+                .flatten(),
+        })
     };
+    let server = read();
     let same = install::same_directory;
     if hooks.iter().any(|hook| !same(&hook.state_dir, state_dir))
-        || server
-            .as_ref()
-            .is_some_and(|server| !same(&server.state_dir, state_dir))
+        || matches!(&server, Ok(Some(server)) if !same(&server.state_dir, state_dir))
     {
         return Ok(UserInstall::OtherStateDir);
     }
+    settings?;
+    let server = server?;
     let Some(first) = hooks.first() else {
         return Ok(if server.is_some() {
             UserInstall::Outdated
@@ -314,7 +318,7 @@ pub(crate) fn inspect(vendor: Vendor, home: &UserHome, state_dir: &Path) -> Host
 }
 
 /// Every known host's report.
-pub(crate) fn report(home: &UserHome, state_dir: &Path) -> Vec<HostReport> {
+pub fn report(home: &UserHome, state_dir: &Path) -> Vec<HostReport> {
     Vendor::ALL
         .into_iter()
         .map(|vendor| inspect(vendor, home, state_dir))

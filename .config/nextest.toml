@@ -6,8 +6,6 @@
 # the JUnit report. Retries come from NEXTEST_RETRIES, which check.yml sets
 # by event: none on a pull request, so a flaky test shows, and 2 on
 # main, where a test that passes on a later try is named by `gate-checks flaky-tests`. A test that fails every try fails the run.
-# The local landing gate and the release proof (scripts/land-gate.sh) set
-# none: there a test runs once, and a flaky one fails the landing.
 nextest-version = { required = "0.9.152" }
 
 [profile.default]
@@ -75,6 +73,7 @@ default-filter = """
 | binary_id(langspan::readme_and_agent_docs)
 | binary_id(langspan::claims) | binary_id(langspan::ratchets)
 | binary_id(langspan::tool_count_in_docs)
+| binary_id(langspan::formal_model_sources)
 | binary_id(langspan::versions_in_docs))
 - test(/(^|::)slow_/)
 """

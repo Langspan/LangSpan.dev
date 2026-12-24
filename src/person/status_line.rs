@@ -36,11 +36,9 @@ pub enum Answer {
 }
 
 pub fn summary_text(summary: &StateSummary, width: Option<usize>) -> String {
-    let attention = match (summary.needs_human, summary.waiting) {
-        (0, 0) => "all clear".into(),
-        (0, n) => format!("{n} waiting"),
-        (1, _) => "1 needs you".into(),
-        (n, _) => format!("{n} need you"),
+    let attention = match summary.waiting {
+        0 => "all clear".into(),
+        n => format!("{n} waiting"),
     };
     let base = format!("◆ langspan  {} working · {attention}", summary.active);
     let full = match summary.refusals_today {

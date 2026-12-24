@@ -57,7 +57,6 @@ pub(crate) const RECALL_BUDGET_BYTES: usize = 28 * 1024;
 mod sql;
 mod baseline;
 pub mod chain;
-mod collisions;
 mod event_reader;
 pub(crate) mod faults;
 mod fit;
@@ -83,7 +82,7 @@ pub(crate) use local_day::midnight_now_ms;
 pub use paging::event_fits_page;
 use paging::workspace_page;
 pub(crate) use scan::bound_scan_coverage;
-use sql::{GENERATION_MARKER_INDEX, RETRACTED_INDEX, SENT_INDEX};
+use sql::{GENERATION_MARKER_INDEX, SENT_INDEX};
 
 /// The one store format this build reads and writes.
 const SCHEMA_VERSION: i64 = 6;
@@ -96,16 +95,12 @@ const NEWEST_WRITER: &str = "CREATE TABLE newest_writer (
     version TEXT NOT NULL
 )";
 
-/// The build that last wrote the store at `path`, or why this one refuses it.
-pub(crate) fn last_writer(path: &Path) -> StoreResult<Option<Result<String, String>>> {
+/// Why this build refuses the store at `path`, if it does.
+pub(crate) fn unsupported_store(path: &Path) -> StoreResult<Option<String>> {
     chain::read_only(path, |connection| {
-        match check_existing_store(connection, path) {
-            Ok(true) => {}
-            Ok(false) => return Ok(None),
-            Err(reason) => return Ok(Some(Err(reason.to_string()))),
-        }
-        let version = connection.query_row("SELECT version FROM newest_writer", [], |r| r.get(0));
-        Ok(Some(Ok(version?)))
+        Ok(check_existing_store(connection, path)
+            .err()
+            .map(|reason| reason.to_string()))
     })
 }
 
@@ -176,8 +171,7 @@ fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> Stor
          );
          CREATE TABLE git_snapshots (
             workspace_id TEXT PRIMARY KEY NOT NULL,
-            snapshot_json TEXT NOT NULL,
-            summary_json TEXT NOT NULL
+            snapshot_json TEXT NOT NULL
          );
          CREATE TABLE snapshots (
             seq INTEGER PRIMARY KEY NOT NULL,
@@ -200,9 +194,7 @@ fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> Stor
         [build_version],
     )?;
     transaction.execute_batch(GENERATION_MARKER_INDEX)?;
-    transaction.execute_batch(collisions::COLLISION_INDEX)?;
     transaction.execute_batch(SENT_INDEX)?;
-    transaction.execute_batch(RETRACTED_INDEX)?;
     transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     transaction.commit()?;
     Ok(())
@@ -268,9 +260,6 @@ pub struct Store {
     /// which starts again at every boot.
     wall_ms: Box<dyn Fn() -> u64 + Send>,
     compaction_gate: Option<std::path::PathBuf>,
-    /// When each workspace was last found as its stored scan has it: its scan
-    /// summary, newer than the stored one only in its time.
-    rescans: std::collections::HashMap<String, String>,
     scans: std::collections::HashMap<String, baseline::Previous>,
     /// The files no scan got to since a switch of the checkout they are in.
     behind: std::collections::HashMap<String, std::collections::BTreeSet<String>>,
@@ -410,7 +399,6 @@ impl Store {
             replayed_at_open,
             wall_ms,
             compaction_gate: configured_gate(path, "LANGSPAN_TEST_COMPACT_GATE", "compacting"),
-            rescans: Default::default(),
             scans: Default::default(),
             behind: Default::default(),
             deleting: None,
@@ -467,9 +455,6 @@ impl Store {
         prepared: &Command,
         now_ms: u64,
     ) -> StoreResult<Execution> {
-        if let Some(refused) = crate::text::redact::refuse_secret(original) {
-            return Ok(self.execution(refused, false, now_ms));
-        }
         if let Some(replayed) = self.replay(request_id, original, now_ms)? {
             return Ok(replayed);
         }
@@ -487,11 +472,6 @@ impl Store {
                             state,
                             summary: Some(summary),
                         }
-                    }
-                    Outcome::Dashboard { mut dashboard } => {
-                        dashboard.denials = Some(self.denials(now_ms)?);
-                        dashboard.collisions = self.collisions()?;
-                        Outcome::Dashboard { dashboard }
                     }
                     Outcome::Workspaces { workspaces, next } => workspace_page(workspaces, next),
                     // Within the daemon's frame. The MCP result carries the
@@ -566,26 +546,6 @@ impl Store {
                 )?;
                 decision.outcome
             }
-            Command::RetractMessage { .. } => {
-                let decision = self.retract_decision(command, request_id, now_ms)?;
-                self.commit(
-                    &decision.events,
-                    Some((request_id, command, &decision.outcome)),
-                )?;
-                decision.outcome
-            }
-            Command::MessageStatus {
-                workspace_id,
-                from,
-                message_id,
-            } => {
-                self.message_status(workspace_id, from.as_deref(), message_id.as_deref(), now_ms)?
-            }
-            Command::Changes {
-                workspace_id,
-                after,
-                limit,
-            } => self.changes(workspace_id, *after, *limit)?,
             _ => decide(&self.state, prepared, request_id, now_ms).outcome,
         })
     }
@@ -611,7 +571,7 @@ impl Store {
         &mut self,
         events: &[Event],
         receipt: Option<(&str, &Command, &Outcome)>,
-        snapshot: Option<(&str, &baseline::Rows, &str)>,
+        snapshot: Option<(&str, &baseline::Rows)>,
     ) -> StoreResult<()> {
         self.commit_receipted(events, receipt, None, snapshot)
     }
@@ -621,7 +581,7 @@ impl Store {
         events: &[Event],
         receipt: Option<(&str, &Command, &Outcome)>,
         settlement: Option<replay::Settlement<'_>>,
-        snapshot: Option<(&str, &baseline::Rows, &str)>,
+        snapshot: Option<(&str, &baseline::Rows)>,
     ) -> StoreResult<()> {
         let encoded = encode_events_for_commit(events)?;
         let mut next_state = Arc::clone(&self.state);
@@ -649,7 +609,6 @@ impl Store {
             }
             | Event::WorkspaceRemoved { workspace_id } = event
             {
-                self.rescans.remove(workspace_id.as_str());
                 self.scans.remove(workspace_id.as_str());
                 self.behind.remove(workspace_id.as_str());
                 transaction.execute(
@@ -687,18 +646,17 @@ impl Store {
                 ],
             )?;
         }
-        if let Some((workspace_id, rows, summary_json)) = snapshot {
-            self.rescans.remove(workspace_id);
+        if let Some((workspace_id, rows)) = snapshot {
             if rows.afresh {
                 transaction.execute(FORGET_PARTS, [workspace_id])?;
             }
             let mut write = transaction.prepare_cached(
-                "INSERT INTO git_snapshots(workspace_id,snapshot_json,summary_json) VALUES (?1,?2,?3)
-                 ON CONFLICT(workspace_id) DO UPDATE SET snapshot_json=excluded.snapshot_json,summary_json=excluded.summary_json",
+                "INSERT INTO git_snapshots(workspace_id,snapshot_json) VALUES (?1,?2)
+                 ON CONFLICT(workspace_id) DO UPDATE SET snapshot_json=excluded.snapshot_json",
             )?;
-            write.execute(params![workspace_id, rows.row, summary_json])?;
+            write.execute(params![workspace_id, rows.row])?;
             for (part, files) in &rows.parts {
-                write.execute(params![format!("{workspace_id}/{part}"), files, ""])?;
+                write.execute(params![format!("{workspace_id}/{part}"), files])?;
             }
         }
         transaction.commit()?;
@@ -866,14 +824,9 @@ mod tests {
         };
         let sent = plan(SENT_MESSAGE, &[&"work", &"m-1"]);
         let newest = plan(SENT_WHERE, &[&"work", &"$.message.from", &"alice"]);
-        let retracted = plan(RETRACTED_AFTER, &[&1i64, &"work", &"m-1"]);
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
-        for (steps, index) in [
-            (&sent, "events_sent"),
-            (&newest, "events_sent"),
-            (&retracted, "events_retracted"),
-        ] {
+        for (steps, index) in [(&sent, "events_sent"), (&newest, "events_sent")] {
             assert!(steps.iter().any(|step| step.contains(index)), "{steps:?}");
         }
     }

@@ -196,7 +196,7 @@ fn an_agent_in_each_tool_and_its_subagents_are_named_without_naming_themselves()
         let send = f.command(&format!("message work 'hi {n}' --request-id m-{n} --json"));
         let both = format!(
             "{send} && {}",
-            f.command(&format!("messages retract work last --request-id r-{n}"))
+            f.command(&format!("message work 'again' --request-id r-{n}"))
         );
         let mut words = host.split(' ');
         let vendor = words.next().unwrap();
@@ -207,10 +207,8 @@ fn an_agent_in_each_tool_and_its_subagents_are_named_without_naming_themselves()
         let without_its_workspace = from.split(".w").next().unwrap();
         assert_eq!(without_its_workspace, session, "{host} {n}");
         assert_eq!(message["sender_source"], "shell_hook", "{host} {n}");
-        let withdrawn = f.shell(&f.command(&format!(
-            "messages retract work last --request-id r-{n} --json"
-        )));
-        assert!(withdrawn.status.success(), "{session}: {withdrawn:?}");
+        let again = f.command(&format!("message work 'again' --request-id r-{n} --json"));
+        assert_eq!(super::sent(&f.shell(&again))["from"], from, "{session}");
         let ended = f.state_dir().join("shell");
         fs::remove_dir_all(ended).unwrap();
     }
@@ -223,7 +221,6 @@ fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
     let end = format!("session end {} --request-id e", id(BOB));
     for (n, (words, flag)) in [
         ("message work 'x' --request-id m", "--from"),
-        ("messages retract work last --request-id r", "--from"),
         ("remember work 'x' --request-id n", "--session"),
         (
             "decide work 'x' a.txt --keep alpha --request-id d",
@@ -254,17 +251,9 @@ fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
             "{another}: {error}"
         );
     }
-    for (n, words) in [
-        "task add x --request-id t --session",
-        "intent end --request-id i",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let another = f.command(&format!("{words} {}", id(BOB)));
-        let error = refused(&f.below_without_a_hook(&f.agent(&format!("acts-{n}")), &another));
-        assert!(error.contains("sender_differs"), "{another}: {error}");
-    }
+    let another = f.command(&format!("intent end --request-id i {}", id(BOB)));
+    let error = refused(&f.below_without_a_hook(&f.agent("acts"), &another));
+    assert!(error.contains("sender_differs"), "{another}: {error}");
     assert_eq!(f.sent_messages(), 0);
     let mine = f.agent("named");
     let own = format!("message work 'x' --from {mine} --request-id own --json");
@@ -282,7 +271,6 @@ fn only_a_person_in_a_terminal_is_the_owner_also_beside_running_agents() {
     for args in [
         "message work 'by hand' --request-id m-1",
         &format!("{decide} d-1"),
-        "messages retract work m-1 --request-id r-1",
         "message work 'by hand again' --request-id m-2",
     ] {
         let (done, said) = f.person(args);
@@ -315,18 +303,12 @@ fn only_a_person_in_a_terminal_is_the_owner_also_beside_running_agents() {
     let shown = f.terminal("messages show work m-3");
     let shown = String::from_utf8_lossy(&shown.stdout).into_owned();
     assert!(shown.contains("from unknown sender"), "{shown}");
-    for args in [
-        &format!("{decide} d-2"),
-        "messages retract work m-2 --request-id r-2",
-    ] {
-        let refused = f.terminal(args);
-        let said =
-            String::from_utf8_lossy(&refused.stdout) + String::from_utf8_lossy(&refused.stderr);
-        assert!(
-            !refused.status.success() && said.contains("sender_unknown"),
-            "{args}: {said}"
-        );
-    }
+    let refused = f.terminal(&format!("{decide} d-2"));
+    let said = String::from_utf8_lossy(&refused.stdout) + String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success() && said.contains("sender_unknown"),
+        "{said}"
+    );
     let forged = json!({"version": 10, "request_id": "m-4", "command": {
         "op": "send_message", "workspace_id": "work", "from": null, "to": null,
         "text": "forged", "paths": [], "sender_source": "terminal",
@@ -403,10 +385,10 @@ fn raw_requests_pass_the_same_gate() {
     let f = Fixture::new();
     f.attach(&id(BOB), f.daemon_pid());
     let end = json!({"version": 10, "request_id": "e", "command": {
-        "op": "swarm_end", "swarm_id": "s", "by": null, "confirmed": true}});
+        "op": "intent_end", "session_id": id(BOB)}});
     let end = f.command(&format!("request '{end}'"));
     let error = refused(&f.below_without_a_hook(&f.agent("ends"), &end));
-    assert!(error.contains("Only the owner can end"), "{error}");
+    assert!(error.contains("sender_differs"), "{error}");
 }
 
 #[test]
@@ -498,8 +480,10 @@ impl Drop for TmuxServer {
     }
 }
 
+/// An agent can open a pane, look at it and type into it, so inside tmux
+/// nobody is the owner; what only the owner may do says so.
 #[test]
-fn a_pane_is_the_owners_only_with_a_viewer_and_a_shell_typed_into() {
+fn inside_tmux_nobody_is_the_owner_and_the_refusal_says_what_to_do() {
     if Process::new("tmux").arg("-V").output().is_err() {
         return;
     }
@@ -522,32 +506,39 @@ fn a_pane_is_the_owners_only_with_a_viewer_and_a_shell_typed_into() {
     let run = |args: &[&str]| {
         let done = tmux(args).output().unwrap();
         assert!(done.status.success(), "{args:?}: {done:?}");
+        String::from_utf8(done.stdout).unwrap()
     };
-    let from = |way: &str, start: &dyn Fn(&str)| {
-        let said = f.base.join(way);
-        let message = f.command(&format!("message work 'x' --request-id {way} --json"));
-        start(&format!("{message} > '{}' 2>&1", said.display()));
-        support::wait_until(way, Duration::from_secs(20), || {
-            fs::read_to_string(&said).is_ok_and(|text| text.ends_with('\n'))
-        });
-        let answer: Value = serde_json::from_slice(&fs::read(&said).unwrap()).unwrap();
-        answer["outcome"]["message"]["sender_source"].clone()
-    };
-    run(&["new-session", "-d", "-s", "person", "-x", "80", "-y", "24"]);
-    let typed = |line: &str| run(&["send-keys", "-t", "person", line, "Enter"]);
-    assert_eq!(from("nobody-watches", &typed), json!(null));
-    let viewer = support::terminal::Session::lead(&tmux(&["attach", "-t", "person"]), 24, 80);
+    run(&["new-session", "-d", "-s", "person", "-x", "200", "-y", "24"]);
+    let viewer = support::terminal::Session::lead(&tmux(&["attach", "-t", "person"]), 24, 200);
     support::wait_until("a viewer", Duration::from_secs(20), || {
-        let seen = tmux(&["list-clients", "-t", "person"]).output().unwrap();
-        !seen.stdout.is_empty()
+        !run(&["list-clients", "-t", "person"]).is_empty()
     });
-    assert_eq!(from("typed", &typed), json!("terminal"));
-    let opened = |line: &str| run(&["new-window", "-d", "-t", "person", line]);
-    assert_eq!(from("window", &opened), json!(null));
-    let blind = |line: &str| typed(&format!("env -u TMUX {line}"));
-    assert_eq!(from("blind", &blind), json!(null));
-    let screen = |line: &str| typed(&format!("STY=1.s {line}"));
-    assert_eq!(from("screen", &screen), json!(null));
+    let typed = |line: &str| run(&["send-keys", "-t", "person", line, "Enter"]);
+    let said = f.base.join("said");
+    let message = f.command("message work 'x' --request-id m --json");
+    typed(&format!("{message} > '{}' 2>&1", said.display()));
+    support::wait_until("the message", Duration::from_secs(20), || {
+        fs::read_to_string(&said).is_ok_and(|text| text.ends_with('\n'))
+    });
+    let answer: Value = serde_json::from_slice(&fs::read(&said).unwrap()).unwrap();
+    assert_eq!(answer["outcome"]["message"]["sender_source"], json!(null));
+    let refusal =
+        "Inside tmux LangSpan cannot tell you from an agent. Run this in a plain terminal window.";
+    for act in [
+        "decide work 'x' a.txt --keep alpha --request-id d",
+        "workspace remove work --apply --request-id w",
+    ] {
+        typed(&format!("clear; {}; echo ended=$?", f.command(act)));
+        let mut shown = String::new();
+        support::wait_until(act, Duration::from_secs(20), || {
+            shown = run(&["capture-pane", "-p", "-J", "-t", "person"]);
+            shown.contains("ended=1") || shown.contains("ended=0") || shown.contains("Type yes")
+        });
+        assert!(
+            shown.contains(refusal) && shown.contains("ended=1"),
+            "{act}: {shown}"
+        );
+    }
     drop(server);
     drop(viewer);
 }

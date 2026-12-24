@@ -8,7 +8,7 @@
 - `gate-checks pr-title --title-env NAME [--base REV]` checks that a pull request's title is a Conventional Commit (and carries `!` when a commit in it is breaking). Content runs it: main squash-merges, so the title is the commit release-please reads.
 - The docs and repository checks Tier 1 and CI run: `gen-docs`, `claims` and `advisory-ignores`. Each takes the arguments of the Python script it replaced.
 
-`scripts/gate-checks.sh SUBCOMMAND ARGS...` builds the binary from the checkout it is in, caches it by a hash of its sources (`LANGSPAN_GATE_CHECKS_CACHE`, else the user's cache directory), and runs it; `--binary` prints its path. `scripts/check.sh`, `scripts/land-gate.sh`, `.config/nextest.toml` and the workflows run it that way, so the gate runs the base checkout's checks. To run it by hand:
+`scripts/gate-checks.sh SUBCOMMAND ARGS...` builds the binary from the checkout it is in, caches it by a hash of its sources (`LANGSPAN_GATE_CHECKS_CACHE`, else the user's cache directory), and runs it; `--binary` prints its path. `scripts/check.sh`, `scripts/land-gate.sh` and the workflows run it that way, so the gate runs the base checkout's checks. To run it by hand:
 
 ```sh
 cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check .

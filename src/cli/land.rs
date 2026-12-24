@@ -1,5 +1,4 @@
 use crate::flags::number;
-use langspan::cli::options::no_unused_options;
 use std::collections::BTreeMap;
 
 pub(crate) fn land_commits(
@@ -12,7 +11,6 @@ pub(crate) fn land_commits(
         Some(root) => std::path::PathBuf::from(root),
         None => std::env::current_dir()?,
     };
-    no_unused_options(options)?;
     let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
     let mut said = Vec::new();
     let mut say = |text: String| match json {
@@ -28,16 +26,10 @@ pub(crate) fn land_commits(
 
 pub(crate) fn catch_up(
     state_dir: &std::path::Path,
-    apply: bool,
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
     use langspan::checks::integrate::catch_up::{self, CaughtUp};
-    if apply {
-        return Err(
-            "catch-up has no dry run and takes no --apply: it changes the checkout when run".into(),
-        );
-    }
     let remote = options
         .remove("--remote")
         .unwrap_or_else(|| "origin".into());
@@ -47,7 +39,6 @@ pub(crate) fn catch_up(
         None => std::env::current_dir()?,
     };
     let timeout_s = number(options, "--timeout-s", catch_up::DEFAULT_TIMEOUT_S)?;
-    no_unused_options(options)?;
     if !(1..=catch_up::MAX_TIMEOUT_S).contains(&timeout_s) {
         return Err(format!(
             "catch-up --timeout-s takes 1 to {} seconds",

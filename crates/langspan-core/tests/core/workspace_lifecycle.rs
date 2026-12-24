@@ -4,7 +4,7 @@ use crate::records;
 
 use langspan_core::{
     CheckResult, Command, Event, FileState, ObservedFile, Outcome, SourceOrigin, State,
-    TestResults, ToolIdentity, apply, decide,
+    ToolIdentity, apply, decide,
 };
 use records::{Brief, RecordCheck, Remember, SendMessage, run};
 
@@ -27,7 +27,7 @@ fn present(digest: char) -> FileState {
 }
 
 /// `work` at /repos/work with alice and bob, a note, a message to bob, a
-/// check, a landing and an automatic check; `other` at /repos/other.
+/// check; `other` at /repos/other.
 fn ready() -> State {
     let mut state = records::ready_with("work", "/repos/work", &["alice", "bob"]);
     run(
@@ -70,7 +70,6 @@ fn ready() -> State {
         RecordCheck {
             head_oid: Some(oid('2')),
             duration_ms: 10,
-            ..RecordCheck::default()
         }
         .of(
             "work",
@@ -83,21 +82,6 @@ fn ready() -> State {
     ) else {
         panic!("check recorded")
     };
-    assert!(matches!(
-        run(
-            &mut state,
-            "auto",
-            Command::AutoCheckEnable {
-                workspace_id: "work".into(),
-                name: "test".into(),
-                argv: vec!["cargo".into(), "test".into()],
-                timeout_s: 60,
-                on_interface_change: None,
-            },
-            5,
-        ),
-        Outcome::AutoCheck { .. }
-    ));
     state
 }
 
@@ -136,7 +120,6 @@ fn list_shows_each_workspace_with_what_it_holds() {
     assert_eq!(work.notes, 1);
     assert_eq!(work.messages_pending, 1);
     assert_eq!(work.checks, 1);
-    assert!(work.auto_check);
     assert!(!work.root_exists);
     let other = &workspaces[0];
     assert_eq!((other.sessions_current, other.notes), (1, 0));
@@ -171,7 +154,6 @@ fn a_move_rebinds_the_root_and_keeps_notes_messages_and_checks() {
     assert_eq!(from_root, "/repos/work");
     assert_eq!((kept.notes, kept.messages_pending, kept.checks), (1, 1, 1));
     assert_eq!(state.workspaces()["work"].root, "/work/app");
-    assert!(state.auto_checks().contains_key("work"));
     assert!(state.activity()["alice"].known.is_empty());
 
     assert!(matches!(
@@ -258,7 +240,6 @@ fn a_dry_run_removal_changes_nothing_and_lists_what_would_end() {
         (ending.intents, ending.notes, ending.messages_pending),
         (1, 1, 1)
     );
-    assert_eq!(ending.auto_check.as_deref(), Some("test"));
     assert_eq!(state, before);
 }
 
@@ -283,7 +264,6 @@ fn admit(state: &mut State, now: u64) -> String {
             called: Vec::new(),
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         },
         now,
     ) else {
@@ -335,42 +315,6 @@ fn an_expired_admission_does_not_hold_the_workspace() {
 }
 
 #[test]
-fn a_removed_workspace_forgets_what_its_tests_taught() {
-    let mut state = ready();
-    let writes = state.writes().get("work").copied().unwrap_or(0);
-    let recorded = run(
-        &mut state,
-        "tests",
-        Command::RecordCheck {
-            workspace_id: "work".into(),
-            name: "tests".into(),
-            command: "cargo test".into(),
-            tree_oid: oid('7'),
-            head_oid: None,
-            result: CheckResult::Passed {},
-            duration_ms: 10,
-            report: None,
-            tests: Some(TestResults {
-                all_passed: true,
-                passed: vec!["net::times_out".into()],
-                ..TestResults::default()
-            }),
-            rerun: None,
-            writes_before: Some(writes),
-            command_id: Some("c".repeat(64)),
-        },
-        5,
-    );
-    assert!(
-        matches!(recorded, Outcome::CheckRecorded { .. }),
-        "{recorded:?}"
-    );
-    assert!(state.test_learning().contains_key("work"));
-    run(&mut state, "rm", remove(true), 10);
-    assert!(!state.test_learning().contains_key("work"));
-}
-
-#[test]
 fn a_removed_workspace_leaves_status_and_briefings_and_its_id_can_start_again() {
     let mut state = ready();
     let decision = decide(&state, &remove(true), "rm", 10);
@@ -387,7 +331,6 @@ fn a_removed_workspace_leaves_status_and_briefings_and_its_id_can_start_again() 
         state.notes().contains_key("work"),
         state.messages().contains_key("work"),
         state.checks().contains_key("work"),
-        state.auto_checks().contains_key("work"),
         state.activity().contains_key("alice"),
     ] {
         assert!(!map_has_work);
@@ -510,32 +453,6 @@ fn a_move_or_removal_drops_the_old_checkouts_uncoordinated_changes() {
         assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
         assert!(!state.uncoordinated().contains_key("work"), "{command:?}");
     }
-}
-
-/// A session's presence setting (roadmap A13) ends with its workspace, as
-/// its activity does: a session registered again under the same ID shows
-/// its reads by default, not as the removed session chose.
-#[test]
-fn a_removed_workspace_forgets_its_sessions_presence_settings() {
-    let mut state = ready();
-    let outcome = run(
-        &mut state,
-        "presence",
-        Command::SetPresence {
-            session_id: "alice".into(),
-            shown: false,
-            window_ms: langspan_core::PRESENCE_WINDOW_MS,
-        },
-        6,
-    );
-    assert!(matches!(outcome, Outcome::Presence { .. }), "{outcome:?}");
-    assert!(state.presence().contains_key("alice"));
-    run(&mut state, "rm", remove(true), 10);
-    assert!(
-        !state.presence().contains_key("alice"),
-        "{:?}",
-        state.presence()
-    );
 }
 
 #[test]

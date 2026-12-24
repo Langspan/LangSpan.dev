@@ -42,13 +42,6 @@ Antigravity's App, CLI and IDE all read these files.
 With a user install and a project install, `/hooks` lists the groups
 `langspan` (global) and `langspan-project` (workspace).
 
-An `agy` swarm member joins at its first `SessionStart`, or at the first model
-call of a prompt when no `SessionStart` came first. A message to the ID it was
-reserved under reaches the session that joined; before the member joins, such
-a message is refused with that reason. If another user-level hook group runs
-LangSpan for a different coordinator, `langspan swarm start` warns, or refuses
-and names the file, the group and the event to put right.
-
 ## What the agent sees
 
 Antigravity runs `langspan hook antigravity --event EVENT` at these events,

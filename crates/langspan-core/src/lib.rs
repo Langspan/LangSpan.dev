@@ -12,18 +12,13 @@ mod authority;
 mod boot;
 mod briefing;
 mod checks;
-mod classes;
-mod collisions;
 mod command;
-mod dashboard;
 mod decisions;
 mod error_code;
 mod event;
-mod flaky;
 mod ids;
 mod inflight_budget;
 mod intent_overlaps;
-mod ledger;
 mod lines;
 mod messages;
 mod notices;
@@ -33,7 +28,6 @@ mod policy;
 mod protocol;
 mod rank;
 mod recall;
-mod recent;
 mod records;
 mod rename_holds;
 mod replying;
@@ -47,7 +41,6 @@ mod status_line;
 mod summary;
 pub use summary::{StateSummary, state_summary};
 mod subscription;
-mod swarm;
 mod validate;
 mod workspaces;
 pub use admission::*;
@@ -58,32 +51,16 @@ pub use anchors::{
 pub use authority::{Authority, authority, owner_grant_effect};
 pub use briefing::*;
 pub use checks::*;
-pub use classes::{
-    FailureClass, KeptTests, MAX_FIXED_NAMED, MAX_WRITE_RUNS, MAX_WRITERS_NAMED, WriteRun,
-};
-pub use collisions::{
-    COLLISION_EXPIRY_MS, COLLISIONS_OPEN, Collision, CollisionKind, CollisionQuery, collisions,
-};
 pub use command::Command;
-pub use dashboard::{
-    AgentRow, AgentState, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DENIAL_WINDOW, Dashboard,
-    DenialRecord, DenialRow, Denials, dashboard_denials,
-};
 pub use decisions::{
     DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,
     StandingDecision, reversals, validate_standing_decision,
 };
 pub use error_code::ErrorCode;
 pub use event::Event;
-pub use flaky::{
-    FLAKY_DECAY_RUNS, FLAKY_MIN_FLIPS, FLAKY_WINDOW_RUNS, FlakyCount, FlakyTest, LastTests,
-    MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
-    MAX_TEST_RESULT_BYTES, TestFailure, TestHistory, TestLearning, TestResults,
-};
 pub use ids::{SessionId, WorkspaceId};
 pub use inflight_budget::inflight_cost;
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
-pub use ledger::{LedgerTask, TaskAction, TaskState};
 pub(crate) use messages::reach::*;
 pub use messages::*;
 pub use notices::delivery::in_flight_delivered;
@@ -103,12 +80,6 @@ pub use rank::{
 pub use recall::{
     RECALL_LIMIT, RECALL_QUERY_BYTES, RECALL_WORDS, Recall, RecalledNote, recall as recall_notes,
 };
-pub use recent::{
-    ChangedPath, ContestedPath, LeftUncommitted, MAX_PATH_REFUSALS, MAX_RECENT_WINDOW_MS,
-    MIN_RECENT_WINDOW_MS, PathRefusal, RECENT_BYTES, RECENT_CHANGED, RECENT_CONTESTED,
-    RECENT_INTERFACES, RECENT_LEFT, RECENT_LEFT_CANDIDATES, RECENT_NOTICE_CHANGES,
-    RECENT_WINDOW_MS, RecentChanges, RecentInterfaceChange,
-};
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
 pub use retention::*;
 pub use route::Route;
@@ -126,15 +97,13 @@ pub use status_line::{
     StatusLine, status_line,
 };
 pub use subscription::{KeyPattern, MAX_KEYS, Subscription, UnitKey};
-pub use swarm::*;
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
     current_session, error, is_hex_digest, known_session, normalized_paths, normalized_related_ids,
-    normalized_workspace_links, presence_paths, prompt_target_paths, validate_batch,
-    validate_branch_observation, validate_canonical_paths, validate_checkout,
-    validate_checkout_run, validate_coverage, validate_disk_observation, validate_fact_header,
-    validate_failure, validate_host_name, validate_id, validate_presence_setting,
-    validate_relative_path, validate_session_liveness, validate_session_registration,
+    normalized_workspace_links, prompt_target_paths, validate_batch, validate_branch_observation,
+    validate_canonical_paths, validate_checkout, validate_checkout_run, validate_coverage,
+    validate_disk_observation, validate_fact_header, validate_failure, validate_host_name,
+    validate_id, validate_relative_path, validate_session_liveness, validate_session_registration,
     validate_summary, validate_tool_identity, validate_workspace, validate_workspace_link_targets,
 };
 pub use workspaces::{
@@ -288,11 +257,6 @@ fn decide_checked(
             head_oid,
             result,
             duration_ms,
-            report,
-            tests,
-            rerun,
-            writes_before,
-            command_id,
         } => checks::decide_record_check(
             state,
             request_id,
@@ -303,50 +267,8 @@ fn decide_checked(
             head_oid,
             result,
             duration_ms,
-            report,
-            tests,
-            rerun,
-            writes_before,
-            command_id,
             now_ms,
         ),
-        Command::FlakyTests { workspace_id, name } => {
-            checks::decide_flaky_tests(state, workspace_id, name, now_ms)
-        }
-        Command::ForgetFlakyTest {
-            workspace_id,
-            name,
-            test,
-        } => checks::decide_forget_flaky_test(state, workspace_id, name, test),
-        Command::AutoCheckEnable {
-            workspace_id,
-            name,
-            argv,
-            timeout_s,
-            on_interface_change,
-        } => checks::decide_auto_check_enable(
-            state,
-            workspace_id,
-            name,
-            argv,
-            timeout_s,
-            on_interface_change,
-        ),
-        Command::AutoCheckDisable { workspace_id } => {
-            checks::decide_auto_check_disable(state, workspace_id)
-        }
-        Command::TaskAdd { .. } | Command::TaskList { .. } | Command::TaskUpdate { .. } => {
-            ledger::decide_task(state, command, now_ms)
-        }
-        Command::SwarmEnd { .. }
-        | Command::SwarmAdd { .. }
-        | Command::SwarmHeadless { .. }
-        | Command::SwarmStart { .. }
-        | Command::SwarmGet { .. }
-        | Command::ObserveSwarm { .. }
-        | Command::SwarmAttach { .. }
-        | Command::SwarmStop { .. }
-        | Command::ObserveSessionWaiting { .. } => swarm::decide_swarm(state, command, now_ms),
         Command::CheckStatus {
             workspace_id,
             tree_oid,
@@ -576,16 +498,6 @@ fn decide_checked(
         Command::SetPromptTargets { session_id, paths } => {
             sessions::decide_set_prompt_targets(state, session_id, paths, now_ms)
         }
-        Command::ObservePresence {
-            session_id,
-            kind,
-            paths,
-        } => sessions::decide_observe_presence(state, session_id, kind, paths, now_ms),
-        Command::SetPresence {
-            session_id,
-            shown,
-            window_ms,
-        } => sessions::decide_set_presence(state, session_id, shown, window_ms),
         Command::SessionStop {
             session_id,
             failure,
@@ -628,12 +540,6 @@ fn decide_checked(
         Command::Brief { .. } | Command::BriefPrepared { .. } => {
             briefing::decide_brief(state, command, now_ms)
         }
-        Command::Dashboard => Ok(Decision {
-            events: Vec::new(),
-            outcome: Outcome::Dashboard {
-                dashboard: dashboard::dashboard(state, now_ms),
-            },
-        }),
         Command::Status => {
             let (state, summary) = status_view(state, now_ms);
             let summary = Some(summary);
@@ -660,13 +566,10 @@ fn decide_checked(
         Command::Events { .. }
         | Command::StateSummary { .. }
         | Command::StatusRecords { .. }
-        | Command::Changes { .. }
         | Command::Compact { .. }
         | Command::Version
         | Command::ConfirmMessageOutput { .. }
-        | Command::RetractMessage { .. }
         | Command::ShowMessage { .. }
-        | Command::MessageStatus { .. }
         | Command::GraphReferences { .. }
         | Command::GraphContext { .. }
         | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),
@@ -702,66 +605,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::HandoffOffered { .. }
         | Event::MessagesRead { .. }
         | Event::MessageAcknowledged { .. } => messages::apply_message_output(state, event)?,
-        Event::MessageRetracted {
-            workspace_id,
-            message_id,
-            by,
-        } => messages::apply_message_retracted(state, workspace_id, message_id, by)?,
-        Event::CheckRecorded { check, tests } => checks::apply_check_recorded(state, check, tests)?,
-        Event::AutoCheckEnabled { check } => checks::apply_auto_check_enabled(state, check)?,
-        Event::AutoCheckDisabled { workspace_id } => {
-            checks::apply_auto_check_disabled(state, workspace_id)?
-        }
-        Event::TaskAdded { .. } | Event::TaskChanged { .. } => ledger::apply_task(state, event)?,
-        Event::SwarmMemberRequested { .. }
-        | Event::SwarmMemberUnstarted { .. }
-        | Event::HeadlessMemberJoined { .. }
-        | Event::SwarmStarted { .. }
-        | Event::SwarmMemberStarted { .. }
-        | Event::SwarmJoinObserved { .. }
-        | Event::SwarmMemberJoined { .. }
-        | Event::SwarmMemberRebound { .. }
-        | Event::SwarmOpened { .. }
-        | Event::SwarmEnded { .. }
-        | Event::SwarmMemberExited { .. }
-        | Event::SwarmPaneClosed { .. }
-        | Event::SwarmStopped { .. }
-        | Event::SessionWaitingObserved { .. } => swarm::apply_swarm(state, event)?,
-        Event::CheckReported {
-            session_ids,
-            notice,
-        } => checks::apply_check_reported(state, event, session_ids, notice)?,
-        Event::CheckDelivered {
-            session_id,
-            check_id,
-        } => checks::apply_check_delivered(state, session_id, check_id)?,
-        Event::TestsRecorded {
-            workspace_id,
-            check_id,
-            name,
-            tree_oid,
-            command,
-            command_id,
-            results,
-            rerun,
-            at_ms,
-        } => checks::apply_tests_recorded(
-            state,
-            workspace_id,
-            check_id,
-            name,
-            tree_oid,
-            command,
-            command_id,
-            results,
-            rerun,
-            at_ms,
-        )?,
-        Event::FlakyTestForgotten {
-            workspace_id,
-            name,
-            test,
-        } => checks::apply_flaky_test_forgotten(state, workspace_id, name, test)?,
+        Event::CheckRecorded { check } => checks::apply_check_recorded(state, check)?,
         Event::OperationObserved { observation } => {
             observation::apply_operation_observed(state, observation)?
         }
@@ -857,17 +701,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         } => sessions::apply_prompt_targets_set(state, session_id, paths, at_ms, generation)?,
-        Event::PresenceObserved {
-            session_id,
-            kind,
-            paths,
-            at_ms,
-            generation,
-        } => sessions::apply_presence_observed(state, session_id, kind, paths, at_ms, generation)?,
-        Event::PresenceSet {
-            session_id,
-            setting,
-        } => sessions::apply_presence_set(state, session_id, setting)?,
         Event::SessionEnded {
             session_id,
             ended_by,
@@ -941,10 +774,10 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::SourceObserved {
             session_id,
             files,
-            origin,
             at_ms,
             generation,
-        } => admission::apply_source_observed(state, session_id, files, origin, at_ms, generation)?,
+            ..
+        } => admission::apply_source_observed(state, session_id, files, at_ms, generation)?,
         Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
             admission::apply_lease_ended(state, event, lease_id)?
         }
@@ -969,7 +802,6 @@ pub fn expiry_events(state: &State, now_ms: u64) -> Vec<Event> {
         .map(|lease| Event::LeaseExpired {
             lease_id: lease.lease_id.clone(),
         })
-        .chain(swarm::expired_requests(state, now_ms))
         .chain(sessions::lifecycle::idle_session_ends(state, now_ms))
         .collect()
 }

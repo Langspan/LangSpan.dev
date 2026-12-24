@@ -27,7 +27,7 @@ const END: &str = "<!-- langspan-managed:skill:v1 end -->";
 
 /// The opening words of every message the skill quotes, from the code that
 /// writes them. A test requires the skill to quote exactly these.
-pub const MESSAGES: [&str; 12] = [
+pub const MESSAGES: [&str; 11] = [
     crate::briefing::render::BRIEFING,
     crate::briefing::render::BRIEFING_CHANGES,
     crate::briefing::render::SOURCE_INDEX,
@@ -37,12 +37,11 @@ pub const MESSAGES: [&str; 12] = [
     crate::briefing::render::UNREAD_LINES,
     crate::briefing::render::CONFLICT,
     crate::regions::breaks::ALERT,
-    crate::briefing::render::CHECK_RESULT,
     crate::ownership::commit::HELD,
     crate::ownership::formatter::NOTICE,
 ];
 
-/// The hosts `langspan install --skill` writes the skill for, at user level.
+/// The hosts `langspan install` writes the skill for, at user level.
 pub(crate) const USER_HOSTS: [Vendor; 3] = [Vendor::ClaudeCode, Vendor::Codex, Vendor::Antigravity];
 
 /// Where `vendor` reads the skill. `dir` is the host's user configuration
@@ -81,17 +80,17 @@ pub fn render(vendor: Vendor) -> String {
     let (front, note) = match vendor {
         Vendor::ClaudeCode => (
             format!("name: {NAME}\ndescription: \"{DESCRIPTION}\""),
-            "<!-- Written by `langspan install --skill`; `langspan uninstall` removes this file. -->",
+            "<!-- Written by `langspan install`; `langspan uninstall` removes this file. -->",
         ),
         // A rule file without valid frontmatter and a known `trigger` is
         // discarded silently; `always_on` puts it in every turn.
         Vendor::Antigravity => (
             format!("trigger: always_on\ndescription: \"{DESCRIPTION}\""),
-            "<!-- Written by `langspan install --skill` or `langspan hooks install antigravity --skill`; `langspan uninstall` or `langspan hooks remove antigravity` removes this file. -->",
+            "<!-- Written by `langspan install` or `langspan hooks install antigravity`; `langspan uninstall` or `langspan hooks remove antigravity` removes this file. -->",
         ),
         Vendor::Codex => {
             return format!(
-                "{BEGIN}\n<!-- Written by `langspan install --skill`; `langspan uninstall` removes this section. -->\n\n{SOURCE}{END}\n"
+                "{BEGIN}\n<!-- Written by `langspan install`; `langspan uninstall` removes this section. -->\n\n{SOURCE}{END}\n"
             );
         }
     };
@@ -106,24 +105,19 @@ pub(crate) enum State {
     Current,
     /// LangSpan's, from another version or edited: install replaces it.
     Outdated,
-    /// A symlink or other non-regular file, which LangSpan never writes
-    /// through: it leaves it alone.
+    /// A symlink or a file of the person's own: LangSpan leaves it alone.
     Unmanaged,
 }
 
 /// The state of the skill in a file holding `existing` (`None`: absent).
-/// A whole file without LangSpan's mark, or a section file whose markers
-/// are broken, is an error: it is not LangSpan's to change.
+/// Broken section markers are an error.
 pub(crate) fn state(vendor: Vendor, existing: Option<&str>) -> Result<State, String> {
     let Some(text) = existing else {
         return Ok(State::Absent);
     };
     let ours = if whole(vendor) {
         if !is_ours(text) {
-            return Err(format!(
-                "this file exists and was not written by LangSpan, so {} would not be LangSpan's skill; nothing was changed. Rename or remove it, then run this again",
-                vendor.name()
-            ));
+            return Ok(State::Unmanaged);
         }
         text
     } else {
@@ -173,11 +167,13 @@ fn split_section(text: &str) -> Result<Option<(&str, &str, &str)>, String> {
 /// should not exist. Outside LangSpan's file or section nothing changes.
 fn plan(vendor: Vendor, existing: Option<&str>, install: bool) -> Result<Option<String>, String> {
     if whole(vendor) {
-        return match (state(vendor, existing), install) {
-            (Err(error), true) => Err(error),
-            (Err(_), false) => Ok(existing.map(str::to_owned)),
-            (Ok(_), true) => Ok(Some(render(vendor))),
-            (Ok(_), false) => Ok(None),
+        return match (state(vendor, existing)?, install) {
+            (State::Unmanaged, true) => {
+                Err("was not written by LangSpan; nothing was changed".into())
+            }
+            (State::Unmanaged, false) => Ok(existing.map(str::to_owned)),
+            (_, true) => Ok(Some(render(vendor))),
+            (_, false) => Ok(None),
         };
     }
     let text = existing.unwrap_or("");
@@ -278,30 +274,35 @@ fn unmanaged(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|metadata| !metadata.is_file())
 }
 
-/// Plan the skill's file for `vendor` at `path`. Every refusal is raised
-/// here, before anything is written. Installing through a symlink is
-/// refused; removing leaves a symlink untouched.
+/// Plan the skill's file for `vendor` at `path`: `None`, and a note
+/// that says why, where the file is not LangSpan's to change.
 pub(crate) fn plan_file(
     vendor: Vendor,
     path: &Path,
     install: bool,
-) -> Result<FilePlan, crate::Error> {
-    let (original, planned) = if !install && unmanaged(path) {
-        (None, None)
-    } else {
-        let original = crate::fs::settings_file::read_bytes(path)?;
-        let existing = install::parse_text(path, original.as_deref())?;
-        let planned = plan(vendor, existing.as_deref(), install)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        (original, planned)
+    notes: &mut Vec<String>,
+) -> Result<Option<FilePlan>, crate::Error> {
+    use install::user_install::{left_alone, not_ours};
+    let why = match file_state(vendor, path) {
+        Ok(State::Unmanaged) => Some(not_ours(path)),
+        Err(_) => Some("holds a damaged LangSpan section or cannot be read"),
+        _ => None,
     };
-    Ok(FilePlan {
+    if let Some(why) = why {
+        notes.extend(left_alone(path, why, install));
+        return Ok(None);
+    }
+    let original = crate::fs::settings_file::read_bytes(path)?;
+    let existing = install::parse_text(path, original.as_deref())?;
+    let planned = plan(vendor, existing.as_deref(), install)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Some(FilePlan {
         vendor,
         path: path.to_owned(),
         install,
         original,
         planned,
-    })
+    }))
 }
 
 /// The state of the skill in the file at `path`, for `doctor`.
@@ -578,7 +579,7 @@ mod tests {
                 plan(vendor, Some(OWNER), false).unwrap(),
                 Some(OWNER.into())
             );
-            assert!(state(vendor, Some(OWNER)).is_err());
+            assert_eq!(state(vendor, Some(OWNER)), Ok(State::Unmanaged));
         }
     }
 

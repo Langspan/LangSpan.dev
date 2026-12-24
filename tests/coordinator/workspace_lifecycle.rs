@@ -5,6 +5,7 @@
 //! changes nothing, and a removed workspace leaves every view but the log.
 
 use crate::support;
+use langspan::git::observer::Snapshot;
 
 use support::git;
 
@@ -25,7 +26,7 @@ const BOB_LATER: &str = "00000000-0000-4000-8000-0000000000b2";
 const NOTE: &str = "upload keeps its retry budget";
 
 #[test]
-fn a_moved_checkouts_prompt_reaches_the_dashboard_after_the_binding_moves() {
+fn a_moved_checkouts_session_counts_after_the_binding_moves() {
     let mut home = Home::new();
     let old = home.repo("before");
     home.start();
@@ -48,13 +49,16 @@ fn a_moved_checkouts_prompt_reaches_the_dashboard_after_the_binding_moves() {
         serde_json::from_str::<Value>(diagnostic.lines().last().unwrap()).unwrap()
     };
     let active = || {
-        let request =
-            langspan::protocol::Request::new("dashboard-read", langspan_core::Command::Dashboard);
-        let response = langspan::ipc::client::call(&home.state_dir(), &request).unwrap();
-        let langspan_core::Outcome::Dashboard { dashboard } = response.outcome else {
-            panic!("unexpected dashboard response")
+        let command = langspan_core::Command::StateSummary {
+            root: None,
+            from_ms: 0,
         };
-        dashboard.agents.len()
+        let request = langspan::protocol::Request::new("summary", command);
+        let response = langspan::ipc::client::call(&home.state_dir(), &request).unwrap();
+        let langspan_core::Outcome::StateSummary { summary, .. } = response.outcome else {
+            panic!("no summary: {response:?}")
+        };
+        summary.active
     };
     let refused = prompt();
     assert!(
@@ -285,17 +289,20 @@ impl Home {
         }
         self.start();
     }
+    fn scanned(&self, workspace: &str) -> (Vec<langspan_core::RecordedEvent>, Option<Snapshot>) {
+        support::scanned(&self.state_dir().join("state.sqlite3"), workspace, 0)
+    }
     /// Wait until a completed scan of `workspace` has seen HEAD at `head`.
     fn wait_for_scan(&self, workspace: &str, head: &str) {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
-            let changes = self.json(&["changes", workspace, "--after", "0", "--limit", "1"]);
-            if changes["outcome"]["scan"]["head_oid"] == head {
+            let seen = self.scanned(workspace).1.and_then(|scan| scan.head);
+            if seen.as_deref() == Some(head) {
                 return;
             }
             assert!(
                 Instant::now() < deadline,
-                "no scan of {head}: {changes} {}",
+                "no scan of {head}: {seen:?} {}",
                 self.status()["scan_failures"]
             );
             std::thread::sleep(Duration::from_millis(50));
@@ -443,131 +450,6 @@ fn a_move_names_the_project_hook_installs_to_rerun_and_edits_none() {
 }
 
 #[test]
-fn a_move_that_fails_a_check_says_which_and_changes_nothing() {
-    let mut home = Home::new();
-    home.start();
-    let old = home.repo("app");
-    home.ok(&["workspace", "add", "app", text(&old), "--request-id", "add"]);
-    let before = home.workspaces();
-    let refused = |args: &[&str], code: &str| {
-        let output = home.json(args);
-        assert_eq!(output["outcome"]["code"], code, "{args:?}: {output}");
-        let (exit, _) = home.cli(args);
-        assert_eq!(exit, 1);
-    };
-
-    let clone = home.base.join("clone");
-    git(&home.base, &["clone", "--quiet", text(&old), text(&clone)]);
-    refused(
-        &[
-            "workspace",
-            "move",
-            "app",
-            text(&clone),
-            "--request-id",
-            "m1",
-        ],
-        "old_root_exists",
-    );
-    let plain = home.base.join("plain");
-    fs::create_dir(&plain).unwrap();
-    refused(
-        &[
-            "workspace",
-            "move",
-            "app",
-            text(&plain),
-            "--switch",
-            "--request-id",
-            "m2",
-        ],
-        "not_checkout_top",
-    );
-    refused(
-        &[
-            "workspace",
-            "move",
-            "app",
-            text(&clone.join("src")),
-            "--switch",
-            "--request-id",
-            "m3",
-        ],
-        "not_checkout_top",
-    );
-    let stranger = home.repo("stranger");
-    refused(
-        &[
-            "workspace",
-            "move",
-            "app",
-            text(&stranger),
-            "--switch",
-            "--request-id",
-            "m4",
-        ],
-        "different_repository",
-    );
-    let registered = home.base.join("registered");
-    git(
-        &home.base,
-        &["clone", "--quiet", text(&old), text(&registered)],
-    );
-    home.ok(&[
-        "workspace",
-        "add",
-        "other",
-        text(&registered),
-        "--request-id",
-        "add-2",
-    ]);
-    refused(
-        &[
-            "workspace",
-            "move",
-            "app",
-            text(&registered),
-            "--switch",
-            "--request-id",
-            "m5",
-        ],
-        "workspace_conflict",
-    );
-    let after: Vec<Value> = home
-        .workspaces()
-        .into_iter()
-        .filter(|w| w["workspace_id"] == "app")
-        .collect();
-    assert_eq!(after, before, "nothing changed");
-
-    let switched = home.ok(&[
-        "workspace",
-        "move",
-        "app",
-        text(&clone),
-        "--switch",
-        "--request-id",
-        "m6",
-    ]);
-    assert!(switched.contains("now at"), "{switched}");
-    let app = home
-        .workspaces()
-        .into_iter()
-        .find(|w| w["workspace_id"] == "app")
-        .unwrap();
-    assert_eq!(app["root"], text(&fs::canonicalize(&clone).unwrap()));
-    let (code, _) = home.cli(&[
-        "workspace",
-        "add",
-        "app",
-        text(&old),
-        "--request-id",
-        "add-3",
-    ]);
-    assert_eq!(code, 1);
-}
-
-#[test]
 fn a_switch_away_from_the_checkout_its_id_was_derived_from_is_refused() {
     let mut home = Home::new();
     home.install();
@@ -629,14 +511,14 @@ fn workspace_list_pages_with_a_cursor_however_many_workspaces_there_are() {
     for id in &ids {
         let root = parent.join(id);
         fs::create_dir_all(&root).unwrap();
-        home.ok(&[
-            "workspace",
-            "add",
-            id,
-            text(&root),
-            "--request-id",
-            &format!("add-{id}"),
-        ]);
+        let register = langspan_core::Command::WorkspaceRegister {
+            workspace_id: id.clone(),
+            root: text(&fs::canonicalize(&root).unwrap()).into(),
+        };
+        let request = langspan::protocol::Request::new(format!("add-{id}"), register);
+        let answer = langspan::ipc::client::call(&home.state_dir(), &request).unwrap();
+        let added = matches!(answer.outcome, langspan_core::Outcome::Workspace { .. });
+        assert!(added, "{:?}", answer.outcome);
     }
     let (mut seen, mut after, mut pages) = (Vec::new(), None::<String>, 0);
     loop {
@@ -994,12 +876,8 @@ fn a_link_to_another_repository_at_the_registered_root_is_an_identity_change() {
             .contains("identity changed"),
         "{refused}"
     );
-    let changes = home.json(&["changes", "app", "--after", "0", "--limit", "1"]);
-    assert_ne!(
-        changes["outcome"]["scan"]["head_oid"],
-        head(&stranger).as_str(),
-        "{changes}"
-    );
+    let seen = home.scanned("app").1.and_then(|scan| scan.head);
+    assert_ne!(seen, Some(head(&stranger)));
 }
 
 /// A registered root that is now a link to the checkout's new place still
@@ -1282,13 +1160,8 @@ fn a_commit_made_while_the_checkout_moved_behind_a_link_is_observed() {
     home.start();
     home.wait_for_scan("app", &head(&new));
     assert!(home.status()["scan_failures"].get("app").is_none());
-    let changes = home.json(&["changes", "app", "--after", "0", "--limit", "1000"]);
-    assert!(
-        changes["outcome"]["events"]
-            .to_string()
-            .contains("src/a.rs"),
-        "{changes}"
-    );
+    let seen = format!("{:?}", home.scanned("app").0);
+    assert!(seen.contains("src/a.rs"), "{seen}");
 }
 
 fn head(root: &Path) -> String {

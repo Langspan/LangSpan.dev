@@ -4,13 +4,8 @@ use std::collections::BTreeSet;
 use crate::*;
 
 pub(super) fn has_pending_items(briefing: &Briefing) -> bool {
-    briefing
-        .swarm
-        .as_ref()
-        .is_some_and(|s| !s.notices.is_empty())
-        || !briefing.messages.is_empty()
+    !briefing.messages.is_empty()
         || !briefing.uncoordinated.is_empty()
-        || !briefing.checks.is_empty()
         || !briefing.left_work.is_empty()
 }
 
@@ -29,22 +24,6 @@ pub(super) fn record_items(
         now_ms,
         generation,
     ));
-    events.extend(briefing.checks.iter().map(|notice| Event::CheckDelivered {
-        session_id: session_id.clone(),
-        check_id: notice.check_id.clone(),
-    }));
-}
-
-pub(super) fn fill_start(
-    state: &State,
-    briefing: &mut Briefing,
-    window: u64,
-    now_ms: u64,
-) -> Result<(), CoreError> {
-    let me = current_session(state, &briefing.session_id)?;
-    briefing.recent = Some(recent::recent(state, me, window, now_ms));
-    crate::ledger::fill_rejoin_tasks(state, me, briefing);
-    Ok(())
 }
 
 pub(crate) fn apply_briefing_delivered(state: &mut State, event: &Event) -> Result<(), CoreError> {
@@ -69,6 +48,5 @@ pub(crate) fn apply_briefing_delivered(state: &mut State, event: &Event) -> Resu
     if let Some(at_ms) = told_at_ms {
         activity.told_at_ms = *at_ms;
     }
-    crate::swarm::confirm_notices(state, session_id, told);
     Ok(())
 }

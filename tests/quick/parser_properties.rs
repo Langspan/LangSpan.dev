@@ -9,7 +9,7 @@
 //! and replayed first on every later run; commit that file with the fix.
 
 use langspan::regions::{Hunk, HunkLine, PatchSection, patch_paths, unique_sections};
-use langspan::shell::{git_steps, heredoc_write, looked_at, moves_checkout, write_targets};
+use langspan::shell::{git_steps, heredoc_write, moves_checkout, write_targets};
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
 use std::collections::BTreeSet;
@@ -511,7 +511,6 @@ proptest! {
     #[test]
     fn the_shell_parser_never_panics(text in assembled(SHELL_FRAGMENTS)) {
         let _ = write_targets(&text);
-        looked_at(&text);
         heredoc_write(&text);
         let _ = git_steps(&text);
         moves_checkout(&text);
@@ -520,7 +519,6 @@ proptest! {
     #[test]
     fn the_shell_parser_never_panics_on_arbitrary_text(text in "\\PC{0,200}") {
         let _ = write_targets(&text);
-        looked_at(&text);
         heredoc_write(&text);
         let _ = git_steps(&text);
         moves_checkout(&text);

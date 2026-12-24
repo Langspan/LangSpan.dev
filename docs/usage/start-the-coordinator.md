@@ -54,8 +54,8 @@ host's API keys:
 A relative host configuration directory is made absolute against the caller's
 working directory, since the coordinator runs in `/`.
 
-`PATH`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are the ones setup ran with, so
-automatic checks find the same tools whichever agent comes first. Run setup
+`PATH`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are the ones setup ran with, whichever
+agent comes first. Run setup
 again after you change them. [ADR 0040](../adr/0040-one-command-setup.md) records the
 details.
 
@@ -110,21 +110,16 @@ refused at start.
 SIGTERM, SIGINT and SIGHUP stop the daemon between requests, with reason
 `signal` and exit status 0. `langspan uninstall --apply` sends SIGTERM.
 
-A daemon that stops while an automatic check runs cancels the check and kills
-its command's process group first, waiting up to two seconds for it. A check
-still running then is logged as `auto_check_not_stopped`. SIGKILL can't be
-caught, so a running check outlives a daemon killed that way.
-
 ### It ends when nobody needs it
 
 The daemon exits (reason `idle`) five minutes after the last agent has ended,
-no client is connected, no check runs and nothing waits to land. The next
+no client is connected and nothing waits to land. The next
 hook starts it again. A daemon started with `LANGSPAN_AUTOSTART=off` stays.
 
 ## Check that it worked
 
-Run `langspan doctor`. It reports the coordinator's version and process, as in
-the example under
+Run `langspan doctor`. It names a coordinator that does not answer or runs an
+older build, as in the example under
 [mixed versions after an upgrade](retries-and-recovery.md#mixed-versions-after-an-upgrade).
 
 ## Next steps

@@ -98,7 +98,6 @@ fn admit(session: &str, id: &str, base: Vec<ObservedFile>, regions: Vec<PathRegi
         called: Vec::new(),
         exclusive_files: false,
         revalidated_from: Vec::new(),
-        git_ignored: None,
     }
 }
 

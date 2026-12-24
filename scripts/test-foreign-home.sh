@@ -12,7 +12,7 @@ Environment:
   NEXTEST_PROFILE       nextest profile name
   NEXTEST_RETRIES       nextest retry count
   LANGSPAN_TEST_STAGE   all (default), archive, or shard
-  LANGSPAN_TEST_ARCHIVE archive file or directory for archive/shard stages
+  LANGSPAN_TEST_ARCHIVE archive file for archive/shard stages
   LANGSPAN_TEST_SHARD   K/N shard selector when LANGSPAN_TEST_STAGE=shard
 EOF
 }
@@ -61,30 +61,14 @@ case $stage in
     set -- --workspace --locked "$@"
     ;;
   archive)
-    if [ -d "$archive" ]; then
-      cargo nextest run --workspace --locked --no-run
-      cargo nextest list --workspace --locked --list-type binaries-only \
-        --message-format json >"$archive/binaries-metadata.json"
-      cargo metadata --format-version 1 --locked >"$archive/cargo-metadata.json"
-    else
-      cargo nextest archive --workspace --locked --zstd-long --archive-file "$archive"
-    fi
+    cargo nextest archive --workspace --locked --zstd-long --archive-file "$archive"
     ;;
   shard)
-    if [ -d "$archive" ]; then
-      metadata=$archive
-    else
-      cargo nextest run --archive-file "$archive" --workspace-remap . \
-        --extract-to . --extract-overwrite --no-run
-      metadata=target/nextest
-      set -- --workspace-remap . "$@"
-    fi
-    set -- --binaries-metadata "$metadata/binaries-metadata.json" \
-      --cargo-metadata "$metadata/cargo-metadata.json" \
-      --partition "slice:$LANGSPAN_TEST_SHARD" "$@"
-    if [ -n "${LANGSPAN_TEST_THREADS:-}" ]; then
-      set -- "$@" --test-threads="$LANGSPAN_TEST_THREADS"
-    fi
+    cargo nextest run --archive-file "$archive" --workspace-remap . \
+      --extract-to . --extract-overwrite --no-run
+    set -- --binaries-metadata target/nextest/binaries-metadata.json \
+      --cargo-metadata target/nextest/cargo-metadata.json \
+      --partition "slice:$LANGSPAN_TEST_SHARD" --workspace-remap . "$@"
     ;;
 esac
 
@@ -102,7 +86,7 @@ trap cleanup EXIT
 trap 'exit 1' INT TERM
 "${CARGO_TARGET_DIR:-target}/debug/langspan" install --home "$home" \
   --hosts claude-code,codex,antigravity --state-dir "$home/elsewhere" \
-  --skill --apply >/dev/null
+  --apply >/dev/null
 chmod -R a-w "$home"
 
 foreign() {

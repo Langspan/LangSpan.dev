@@ -1,4 +1,3 @@
-use super::options::no_unused_options;
 use crate::{
     Error,
     checks::landing::{
@@ -15,7 +14,6 @@ pub fn line(
 ) -> Result<u8, Error> {
     let is_on = form.first() == Some(&"on");
     let yes = is_on && options.remove("--yes").is_some();
-    no_unused_options(options)?;
     let here = std::env::current_dir()?;
     let done = landing::line(state_dir, &here, form, &mut |said| println!("{said}"))?;
     if is_on && let Standing::Asks(question) = standing(state_dir, &here, true)? {

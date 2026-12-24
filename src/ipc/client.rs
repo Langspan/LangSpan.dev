@@ -72,6 +72,10 @@ fn corrupt(error: impl std::fmt::Display) -> ClientError {
     ClientError::Corrupt(error.to_string())
 }
 
+/// Set by a program that starts the coordinator it needs.
+pub(crate) static START: std::sync::OnceLock<fn(&Path, std::time::Instant) -> bool> =
+    std::sync::OnceLock::new();
+
 /// Calls to the coordinator's Unix socket.
 mod ipc {
     use super::{ClientError, corrupt};
@@ -90,6 +94,9 @@ mod ipc {
     };
 
     const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+    /// One start may still find the coordinator that is ending. A write it
+    /// stored is answered from its receipt, by the same request ID.
+    const MOST_STARTS: u32 = 5;
 
     pub(crate) fn call_timeout() -> Duration {
         crate::text::test_setting::at_most("LANGSPAN_TEST_CALL_MS", CALL_TIMEOUT)
@@ -117,7 +124,21 @@ mod ipc {
         remaining(deadline).map_err(|e| lost(&e, e.to_string()))?;
         let mut request = request.clone();
         crate::text::redact::redact_command(&mut request.command);
-        let response = exchange(state_dir, &request, deadline)?;
+        let mut starts = 0;
+        let response = loop {
+            match exchange(state_dir, &request, deadline) {
+                Err(ClientError::Unavailable(_))
+                    if starts < MOST_STARTS
+                        && super::START.get().is_some_and(|start| {
+                            let left = deadline.saturating_duration_since(Instant::now());
+                            start(state_dir, Instant::now() + left / 2)
+                        }) =>
+                {
+                    starts += 1;
+                }
+                answer => break answer?,
+            }
+        };
         // This build's daemon reads every request this build sends. One that
         // does not, or that speaks another version, is of another build:
         // nothing took effect, and a restart is the way on.
@@ -411,7 +432,7 @@ mod ipc {
             )
             .unwrap();
             let peer = std::thread::spawn(move || drop(listener.accept().unwrap()));
-            let request = crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
+            let request = crate::protocol::Request::new("read", langspan_core::Command::Version);
             let error = call(&dir, &request).unwrap_err();
             peer.join().unwrap();
             std::fs::remove_dir_all(&dir).unwrap();
@@ -423,7 +444,7 @@ mod ipc {
 
         #[test]
         fn a_past_deadline_is_timed_out_before_anything_is_sent() {
-            let request = crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
+            let request = crate::protocol::Request::new("read", langspan_core::Command::Version);
             let error =
                 call_until(Path::new("/nonexistent"), &request, Instant::now()).unwrap_err();
             assert!(matches!(error, ClientError::TimedOut(_)), "{error:?}");
@@ -512,7 +533,7 @@ mod ipc {
 
         #[test]
         fn a_state_directory_without_a_daemon_is_unavailable() {
-            let request = crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
+            let request = crate::protocol::Request::new("read", langspan_core::Command::Version);
             let error = call(Path::new("/nonexistent/langspan-state"), &request).unwrap_err();
             assert!(matches!(error, ClientError::Unavailable(_)), "{error:?}");
             assert!(
@@ -545,7 +566,7 @@ mod ipc {
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 listener.accept().is_ok()
             });
-            let request = Request::new("read", langspan_core::Command::Dashboard);
+            let request = Request::new("read", langspan_core::Command::Version);
             let result = call(&dir, &request).map_err(|error| error.to_string());
             let asked_again = peer.join().unwrap();
             std::fs::remove_dir_all(&dir).unwrap();
@@ -616,12 +637,13 @@ mod ipc {
                 assert!(!asked_again, "{name} asked again");
                 let error = result.unwrap_err();
                 for part in [
-                    "cannot read the request \"dashboard\"",
+                    "cannot read the request \"version\"",
                     concat!(
                         "version ",
                         env!("CARGO_PKG_VERSION"),
                         ", are different versions"
                     ),
+                    "If this session started before LangSpan was updated, restart the session",
                     "restart the daemon",
                 ] {
                     assert!(error.contains(part), "{name}: {error}");

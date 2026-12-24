@@ -4,10 +4,8 @@
 //! #87 part 2).
 //!
 //! Each is a whole file, `skills/NAME/SKILL.md` under Claude Code's
-//! configuration directory, that LangSpan writes and marks. A file of the
-//! same name without the mark is someone else's: an install stops before it
-//! writes anything, and an uninstall leaves it alone. They are written with
-//! `install --skill`, beside the general skill, and removed with `uninstall`.
+//! configuration directory, that `install` writes and marks and `uninstall`
+//! removes. A file of the same name without the mark is left alone.
 
 use crate::install;
 use std::{
@@ -62,7 +60,7 @@ pub fn render(skill: &TaskSkill, program: &Path) -> String {
 
 fn template(skill: &TaskSkill) -> String {
     format!(
-        "---\nname: {}\ndescription: \"{}\"\n---\n{MARK}\n<!-- Written by `langspan install --skill`; `langspan uninstall` removes this file. -->\n\n{}",
+        "---\nname: {}\ndescription: \"{}\"\n---\n{MARK}\n<!-- Written by `langspan install`; `langspan uninstall` removes this file. -->\n\n{}",
         skill.name, skill.description, skill.body
     )
 }
@@ -146,47 +144,37 @@ fn refuse_foreign(path: &Path, existing: Option<&str>) -> Result<(), crate::Erro
     }
 }
 
-/// Plan `skill` at `path`. Every refusal is raised here, before anything is
-/// written. Installing over a file LangSpan did not write, or through a
-/// symlink, is refused; removing leaves such a file as it is.
-fn plan_file(
-    skill: &TaskSkill,
-    path: PathBuf,
-    program: Option<&Path>,
-) -> Result<Plan, crate::Error> {
-    let untouched = |path| Plan {
-        path,
-        original: None,
-        planned: None,
-    };
-    if program.is_none() && fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
-        return Ok(untouched(path));
-    }
-    let original = crate::fs::settings_file::read_bytes(&path)?;
-    let existing = install::parse_text(&path, original.as_deref())?;
-    let planned = match (refuse_foreign(&path, existing.as_deref()), program) {
-        (Err(error), Some(_)) => return Err(error),
-        (Err(_), None) => return Ok(untouched(path)),
-        (Ok(()), program) => program.map(|program| render(skill, program)),
-    };
-    Ok(Plan {
-        path,
-        original,
-        planned,
-    })
-}
-
 /// Every task skill's plan in `dir`, or in `SHARED` only the start skill's:
-/// written to call `program`, or removed without one.
-pub(crate) fn plan_all(dir: &Path, program: Option<&Path>) -> Result<Vec<Plan>, crate::Error> {
-    SKILLS
-        .iter()
-        .filter(|skill| !dir.ends_with(SHARED) || skill.name == "langspan-start")
-        .map(|skill| {
-            let path = dir.join("skills").join(skill.name).join("SKILL.md");
-            plan_file(skill, path, program)
-        })
-        .collect()
+/// written to call `program`, or removed without one. A file that is not
+/// LangSpan's is left alone; an install says so in `notes`.
+pub(crate) fn plan_all(dir: &Path, program: Option<&Path>, notes: &mut Vec<String>) -> Vec<Plan> {
+    use install::user_install::{left_alone, not_ours};
+    let mut plans = Vec::new();
+    for skill in &SKILLS {
+        if dir.ends_with(SHARED) && skill.name != "langspan-start" {
+            continue;
+        }
+        let path = dir.join("skills").join(skill.name).join("SKILL.md");
+        let link = fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file());
+        let read = || -> Result<_, crate::Error> {
+            let original = crate::fs::settings_file::read_bytes(&path)?;
+            refuse_foreign(
+                &path,
+                install::parse_text(&path, original.as_deref())?.as_deref(),
+            )?;
+            Ok(original)
+        };
+        let Some(original) = (!link).then(read).and_then(Result::ok) else {
+            notes.extend(left_alone(&path, not_ours(&path), program.is_some()));
+            continue;
+        };
+        plans.push(Plan {
+            path,
+            original,
+            planned: program.map(|program| render(skill, program)),
+        });
+    }
+    plans
 }
 
 fn spans() -> impl Iterator<Item = &'static str> {
@@ -252,8 +240,21 @@ mod tests {
         }
     }
 
+    /// One-line YAML text: double-quoted, or plain without what ends plain text.
+    fn is_yaml_text(value: &str) -> bool {
+        if value.starts_with('"') {
+            return serde_json::from_str::<String>(value).is_ok_and(|text| !text.trim().is_empty());
+        }
+        !value.is_empty()
+            && !value.starts_with(|first| "[]{}&*!|>'%@`\"#,?:- ".contains(first))
+            && !value.contains(": ")
+            && !value.contains(" #")
+            && !value.ends_with(':')
+    }
+
     #[test]
     fn every_skill_has_the_name_and_description_without_which_a_host_drops_it() {
+        assert!(!is_yaml_text("Use when asked: review"));
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut skills = vec![crate::cli::skill::render(
             crate::hosts::vendor::Vendor::ClaudeCode,
@@ -263,10 +264,12 @@ mod tests {
         for dir in [
             root.join("packaging/claude-code-plugin/skills"),
             root.join(".agents/skills"),
+            root.join(".claude/skills"),
         ] {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let file = entry.unwrap().path().join("SKILL.md");
-                skills.push(std::fs::read_to_string(file).unwrap());
+                let text = std::fs::read_to_string(&file);
+                skills.push(text.unwrap_or_else(|e| panic!("{}: {e}", file.display())));
             }
         }
         assert!(skills.len() > 6);
@@ -277,8 +280,10 @@ mod tests {
             let head = head.unwrap_or_else(|| panic!("no frontmatter: {text}")).0;
             for key in ["name: ", "description: "] {
                 let value = head.lines().find_map(|line| line.strip_prefix(key));
-                let said = value.is_some_and(|value| !value.trim_matches([' ', '"']).is_empty());
-                assert!(said, "no {key}in: {head}");
+                assert!(
+                    value.is_some_and(is_yaml_text),
+                    "{key}must be one line of YAML text; put it in double quotes: {head}"
+                );
             }
         }
     }

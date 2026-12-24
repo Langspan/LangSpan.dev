@@ -320,8 +320,6 @@ mod journal_lookup {
             budget: Duration::from_secs(1),
             share_prompt: false,
             code_briefing: false,
-            presence: false,
-            presence_window_ms: 0,
         };
         let written = |path: &str, age_ms: u64| WrittenLines {
             path: path.into(),

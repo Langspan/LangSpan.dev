@@ -3,17 +3,11 @@
 //! help reads the same however it is asked for and names every command, a
 //! usage error exits 1 with one structured error before the coordinator is
 //! asked anything, and each driver `main` dispatches to is reached. The
-//! binary's own unit test `every_option_against_every_command_matches_the_table`
-//! checks every option against every command in-process.
+//! binary's own unit tests in `src/cli/flags.rs` hold every option to the help.
 
 #[path = "cli_golden/docs.rs"]
 mod docs;
-#[allow(dead_code)]
-#[path = "../../src/cli/run/option_table.rs"]
-mod option_table;
 use crate::support;
-
-use option_table::COMMANDS;
 
 use std::{
     path::{Path, PathBuf},
@@ -40,8 +34,7 @@ impl Drop for Scratch {
     }
 }
 
-/// Runs the binary in `dir` with `dir/owner` as its home (as in
-/// `option_table::prepare`), no coordinator autostart, `state` as its state
+/// Runs the binary in `dir` with `dir/owner` as its home, no coordinator autostart, `state` as its state
 /// directory and stdin closed; kills it after 30 seconds.
 fn run(dir: &Path, state: &Path, args: &[String]) -> Output {
     let home = dir.join("owner");
@@ -102,7 +95,7 @@ fn help_reads_the_same_however_asked_and_names_every_command() {
         .filter(|line| line.starts_with(|c: char| c.is_ascii_lowercase()))
         .filter_map(|line| line.split_whitespace().next())
         .collect();
-    for form in COMMANDS {
+    for form in FAMILIES {
         let first = form.split_whitespace().next().unwrap();
         assert!(
             usage.contains(&first),
@@ -160,8 +153,10 @@ fn help_on_one_command_prints_only_that_command() {
         ["hooks install"]
     );
     assert_eq!(usages(&shown("help session")).len(), 3);
-    for form in COMMANDS {
-        let first = form.split(' ').next().unwrap();
+    let all = usages(&help());
+    assert!(all.len() > 40, "{all:?}");
+    for usage in &all {
+        let first = usage.split(' ').next().unwrap();
         let text = shown(&format!("help {first}"));
         assert!(
             usages(&text)
@@ -177,7 +172,6 @@ fn help_on_one_command_prints_only_that_command() {
 const USAGE_ERRORS: &[&[&str]] = &[
     &["frobnicate"],
     &["help", "frobnicate"],
-    &["task", "add", "title", "--session", "s1"],
     &["task", "list"],
     &["task", "block", "t1", "--session", "s1"],
     &["task", "verify", "t1", "--session", "s1"],
@@ -198,12 +192,7 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["status", "--limit", "5"],
     &["setup", "--apply"],
     &["setup", "--json"],
-    &["setup", "--skill"],
-    &["mcp", "--tools", "some"],
-    &["mcp", "--tools", "hooked"],
     &["mcp", "--host", "elsewhere"],
-    &["admit", "s1", "a.rs"],
-    &["workspace", "remove", "w", "--apply"],
     &[
         "admit",
         "s1",
@@ -218,7 +207,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["brief", "s1", "--max-peers", "99999999999"],
     &["events", "--after", "start"],
     &["events", "--limit", "all"],
-    &["changes", "w", "--after", "start"],
     &["graph", "export", "w"],
     &["graph", "import", "w"],
     &["remote", "enable", "w", "--name", "n", "--request-id", "r1"],
@@ -251,20 +239,12 @@ const USAGE_ERRORS: &[&[&str]] = &[
         "--request-id",
         "r1",
     ],
-    &["compact", "--keep-days", "99999999999"],
     &["statusline", "--deadline-ms", "1"],
-    &["check", "auto", "w", "--off", "--name", "n"],
-    &["check", "flaky", "w", "--forget", "t1"],
     &["land", "b", "--onto", "main", "--json"],
     &["commit", "--mine", "--json"],
     &["commit"],
     &["install", "--hosts", "nothing"],
     &["install", "--hosts", "claude-code", "--statusline", "maybe"],
-    &["install", "--mcp-tools", "some"],
-    &["install", "--presence-minutes", "99"],
-    &["guidance", "--format", "html"],
-    &["guidance", "install"],
-    &["guidance", "install", "--root", "."],
     &[
         "hooks",
         "install",
@@ -281,7 +261,7 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["hook", "claude-code", "--event", "PreToolUse"],
     &["hook", "claude-code", "--workspace", "w"],
     &["hook", "claude-code", "--ttl-ms", "0"],
-    &["hook", "claude-code", "--presence", "maybe"],
+    &["hook", "claude-code", "--prompt-summary", "maybe"],
     &["request", "not json"],
 ];
 
@@ -346,22 +326,16 @@ fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
 
 /// One command form for each driver `main` and `run` dispatch to.
 const FAMILIES: &[&str] = &[
-    "task add title --session s1 --request-id r1",
-    "task list --session s1",
     "setup",
     "daemon",
     "mcp",
     "workspace add w ROOT --request-id r1",
     "check run w --name n -- true",
-    "check auto w",
-    "check flaky w",
     "land HEAD",
     "commit --mine -m text",
     "adopt s2",
     "status --mine",
     "doctor",
-    "hosts",
-    "guidance install --root ROOT --file AGENTS.md",
     "statusline",
     "request REQUEST",
     "hook claude-code",
@@ -370,53 +344,68 @@ const FAMILIES: &[&str] = &[
     "uninstall",
 ];
 
-/// What `form` with `option` did through the binary.
-fn result_of(form: &str, option: Option<(&str, Option<&str>)>, dir: &Path) -> option_table::Line {
-    option_table::prepare(form, dir);
-    let args = option_table::command_line(form, option, dir);
-    let output = run(dir, &dir.join("state"), &args);
-    option_table::result_of(
-        output.status.code().unwrap_or(-1),
-        &String::from_utf8_lossy(&output.stdout),
-        &String::from_utf8_lossy(&output.stderr),
+/// `langspan FORM EXTRA...` in `dir`, made ready for it: the exit code,
+/// stdout and stderr. `daemon` and `setup` find a file where their state
+/// directory should be, so neither starts anything.
+fn result_of(form: &str, extra: &[&str], dir: &Path) -> (Option<i32>, String, String) {
+    let (root, state) = (dir.join("root"), dir.join("state"));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(dir.join("owner/.claude")).unwrap();
+    if form == "daemon" || form == "setup" {
+        std::fs::write(&state, "").unwrap();
+    } else {
+        support::private_dir(&state);
+    }
+    let status = format!(
+        r#"{{"version":{},"request_id":"read","command":{{"op":"status"}}}}"#,
+        langspan::protocol::PROTOCOL_VERSION
+    );
+    let mut args: Vec<String> = (form.split(' '))
+        .map(|word| match word {
+            "ROOT" => root.display().to_string(),
+            "REQUEST" => status.clone(),
+            _ => word.to_owned(),
+        })
+        .collect();
+    let end = args.iter().position(|arg| arg == "--");
+    let end = end.unwrap_or(args.len());
+    args.splice(end..end, extra.iter().map(|arg| (*arg).to_owned()));
+    let output = run(dir, &state, &args);
+    let text = |bytes| String::from_utf8(bytes).unwrap();
+    (
+        output.status.code(),
+        text(output.stdout),
+        text(output.stderr),
     )
 }
 
-/// The binary reaches each driver the in-process table checks: alone, its
-/// command line keeps the table's rules and is not refused as an unknown
-/// command, `--help` prints the help, and an option no command takes is
-/// refused by name, except by a hook (see `option_matrix`). Started as a process because `main`'s wiring, exit
+/// Alone, each command line reaches its driver and a failure says why;
+/// `--help` prints the help; an option no command takes is refused by name,
+/// except by a hook. Started as a process because `main`'s wiring, exit
 /// code and stderr are the subject.
 #[test]
-fn the_binary_reaches_each_driver_and_keeps_the_table_rules() {
+fn the_binary_reaches_each_driver() {
+    const WORKERS: usize = 4;
     let scratch = Scratch::new("families");
     std::thread::scope(|scope| {
-        const WORKERS: usize = 4;
         for worker in 0..WORKERS {
             let scratch = &scratch.0;
             scope.spawn(move || {
                 for (index, form) in FAMILIES.iter().enumerate().skip(worker).step_by(WORKERS) {
                     let dir = scratch.join(index.to_string());
-                    assert!(COMMANDS.contains(form), "{form} is not in the table");
-                    let alone = result_of(form, None, &dir.join("alone"));
-                    if let Some(why) = option_table::broken(form, None, &alone) {
-                        panic!("langspan {form}: {why}");
-                    }
-                    assert!(
-                        !alone.stderr.contains("unknown or incomplete command"),
-                        "langspan {form} did not reach its driver: {}",
-                        alone.stderr
-                    );
-                    let help = result_of(form, Some(("--help", None)), &dir.join("help"));
-                    if let Some(why) = option_table::broken(form, Some("--help"), &help) {
-                        panic!("langspan {form} --help: {why}");
-                    }
+                    let (code, out, err) = result_of(form, &[], &dir.join("alone"));
+                    assert!(matches!(code, Some(0 | 1)), "{form}: {code:?} {err}");
+                    assert!(code == Some(0) || !(out + &err).trim().is_empty(), "{form}");
+                    assert!(!err.contains("unknown or incomplete"), "{form}: {err}");
                     if form.starts_with("hook ") {
                         continue;
                     }
-                    let bogus = result_of(form, Some(("--bogus", None)), &dir.join("bogus"));
-                    let refused = bogus.code == 1 && bogus.stderr.contains("--bogus");
-                    assert!(refused, "{form} --bogus: {}", bogus.stderr);
+                    let (code, out, _) = result_of(form, &["--help"], &dir.join("help"));
+                    let helped = code == Some(0) && out.starts_with("LangSpan — ");
+                    assert!(helped, "{form} --help: {out}");
+                    let (code, _, err) = result_of(form, &["--bogus"], &dir.join("bogus"));
+                    let refused = code == Some(1) && err.contains("--bogus");
+                    assert!(refused, "{form} --bogus: {err}");
                 }
             });
         }

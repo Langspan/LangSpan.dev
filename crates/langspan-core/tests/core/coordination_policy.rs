@@ -309,7 +309,6 @@ fn a_file_changed_during_a_wait_is_refused_once_and_its_retry_is_admitted() {
             called: Vec::new(),
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         },
         1_400,
     );

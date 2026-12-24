@@ -164,7 +164,7 @@ const HOSTED_PUBLISH: [&str; 12] = [
     "scripts/green-sha.sh",
 ];
 
-const HOSTED_GATE: [&str; 20] = [
+const HOSTED_GATE: [&str; 18] = [
     "tests/critical_flows",
     "tools/gate-checks",
     "scripts/gate-checks.sh",
@@ -172,7 +172,6 @@ const HOSTED_GATE: [&str; 20] = [
     ".github/workflows/decision-oracle.yml",
     "scripts/frozen-decision-oracle.sh",
     ".langspan/decision-approvals.json",
-    ".langspan/decision-approvals/swarm.golden",
     ".claude/settings.json",
     ".claude/hooks",
     "scripts/check.sh",
@@ -183,7 +182,6 @@ const HOSTED_GATE: [&str; 20] = [
     ".github/workflows/macos-postmerge.yml",
     "scripts/ci-shard-results.sh",
     ".github/workflows/test-integrity.yml",
-    "scripts/verify-promotion.sh",
     "scripts/land-gate.sh",
 ];
 
@@ -599,7 +597,6 @@ fn the_release_is_smoked_from_its_own_archives() {
         "target: aarch64-apple-darwin",
         "ref: ${{ env.TAG }}",
         "$SMOKE packaged --release-dir",
-        "$SMOKE perf --binary \"$CANDIDATE\"",
     ] {
         assert!(smoke.contains(part), "smoke lacks {part}: {smoke}");
     }
@@ -1198,16 +1195,6 @@ fn lane_repo(policy: &str) -> Repo {
 }
 
 #[test]
-fn pr_lane_workflows_and_hosted_policy_get_the_full_suite() {
-    for path in [".github/workflows/x.yml", "tools/gate-checks/new.md"] {
-        let repo = lane_repo(r#"{"hosted_policy":["tools/gate-checks"]}"#);
-        repo.commit("README.md");
-        repo.commit(path);
-        assert_pr_lane(&repo, "feature", true, false);
-    }
-}
-
-#[test]
 fn pr_lane_covers_every_static_one_way_path_in_content() {
     let guard = step_script("content.yml", "- name: Refuse ONE-WAY paths on land pushes");
     let (_, paths) = guard.split_once("one_way=(\n").unwrap();
@@ -1264,19 +1251,6 @@ fn pr_lane_docs_only_stays_fast() {
     repo.commit("README.md");
     repo.commit("docs/change.md");
     assert_pr_lane(&repo, "feature", false, true);
-}
-
-#[test]
-fn docs_only_pr_still_selects_the_critical_flows() {
-    let repo = lane_repo(r#"{"hosted_policy":[]}"#);
-    let base = repo.commit("README.md");
-    let head = repo.commit("docs/change.md");
-    assert_eq!(repo.decide("pull_request", &base, &head), "false");
-    let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
-    assert_eq!(
-        changes_value(&output, "critical_flows"),
-        "tests/critical_flows/run.sh"
-    );
 }
 
 #[test]
@@ -1400,14 +1374,6 @@ fn a_change_to_agent_instructions_or_skills_still_checks() {
 }
 
 #[test]
-fn an_event_without_a_known_change_runs_everything() {
-    let repo = Repo::new();
-    repo.commit("src/lib.rs");
-    let head = repo.commit("docs/a.md");
-    assert_eq!(repo.decide("merge_group", "", &head), "true");
-}
-
-#[test]
 fn a_pull_request_still_decides_from_head_parent() {
     let repo = Repo::new();
     repo.commit("src/lib.rs");
@@ -1415,6 +1381,11 @@ fn a_pull_request_still_decides_from_head_parent() {
     assert_eq!(repo.decide("pull_request", "", &head), "true");
     let head = repo.commit("docs/a.md");
     assert_eq!(repo.decide("pull_request", "", &head), "false");
+    let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
+    assert_eq!(
+        changes_value(&output, "critical_flows"),
+        "tests/critical_flows/run.sh"
+    );
 }
 
 #[test]
@@ -1653,41 +1624,6 @@ fn unmapped_changed_test_file_appears_in_the_selection_summary() {
 }
 
 #[test]
-fn a_changed_test_runs_even_outside_the_fast_profile() {
-    let repo = Repo::new();
-    repo.commit("tests/swarm_control.rs");
-    fs::write(
-        repo.0.join("tests/swarm_control.rs"),
-        "#[test] fn added_on_this_branch() {}\n",
-    )
-    .unwrap();
-    support::git(&repo.0, &["commit", "-qam", "add a terminal test"]);
-    assert!(!ci_fast_default_filter().contains("swarm_control"));
-    let output = pull_request_output(&repo);
-    let value = |key| changes_value(&output, key);
-    let args = check_sh_fast_args(
-        "check-fast-changed-test",
-        &[("LANGSPAN_CHANGED_BINARIES", &value("changed_binaries"))],
-    );
-    assert!(
-        args.windows(2)
-            .any(|pair| pair == ["--test", "swarm_control"])
-    );
-    assert!(args.iter().any(|arg| arg == "--ignore-default-filter"));
-    let filters: Vec<_> = args
-        .windows(2)
-        .filter(|p| p[0] == "-E")
-        .map(|p| p[1].as_str())
-        .collect();
-    assert!(filters.contains(&"default()"));
-    assert!(filters.contains(&"binary_id(=langspan::swarm_control) - test(/(^|::)slow_/)"));
-    assert!(
-        workflow("check.yml")
-            .contains("LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}")
-    );
-}
-
-#[test]
 fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
     let repo = Repo::new();
     let base = repo.commit("tests/swarm_control.rs");
@@ -1716,21 +1652,11 @@ fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
     ] {
         assert!(args.windows(2).any(|p| p == expected), "{expected:?}");
     }
-}
-
-#[test]
-fn changed_binary_filter_keeps_slow_tests_for_the_full_lane() {
-    let slow = "- test(/(^|::)slow_/)";
-    assert!(ci_fast_default_filter().ends_with(slow));
-    let ids = "langspan-core::report langspan::swarm_control";
-    let args = check_sh_fast_args("check-fast-slow", &[("LANGSPAN_CHANGED_BINARIES", ids)]);
-    for id in ids.split(' ') {
-        let expected = format!("binary_id(={id}) {slow}");
-        assert!(
-            args.windows(2).any(|p| p[0] == "-E" && p[1] == expected),
-            "{expected} not in {args:?}"
-        );
-    }
+    assert!(!ci_fast_default_filter().contains("swarm_control"));
+    assert!(
+        workflow("check.yml")
+            .contains("LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}")
+    );
 }
 
 #[test]
@@ -1829,7 +1755,7 @@ fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
     let repo = Repo::new();
     let base = repo.commit("src/lib.rs");
     let head = repo.commit("docs/a.md");
-    for event in ["push", "promotion"] {
+    for event in ["push", "promotion", "merge_group"] {
         assert_eq!(repo.decide(event, &base, &head), "true");
     }
     let ci = workflow("check.yml");
@@ -1938,25 +1864,22 @@ fn slow_every_test_of_the_workspace_runs_in_exactly_one_shard() {
             .unwrap();
         assert!(out.status.success(), "{script} {env:?}: {out:?}");
     };
-    let built_in_place = dir.join("archive");
-    fs::create_dir_all(&built_in_place).unwrap();
-    for archive in [built_in_place, dir.join("tests.tar.zst")] {
-        let archive_stage = [("LANGSPAN_TEST_STAGE", "archive")];
-        run("test-foreign-home.sh", &archive, &archive_stage);
-        fs::write(&ran, "").unwrap();
-        for shard in 1..=2 {
-            let partition = format!("slice:{shard}/2");
-            let lane = [
-                ("LANGSPAN_CHECK_LANE", "shard"),
-                ("LANGSPAN_TEST_PARTITION", partition.as_str()),
-            ];
-            run("check.sh", &archive, &lane);
-        }
-        let ran = fs::read_to_string(&ran).unwrap();
-        let mut ran: Vec<&str> = ran.lines().collect();
-        ran.sort();
-        assert_eq!(ran, every_test, "{}", archive.display());
+    let archive = dir.join("tests.tar.zst");
+    let archive_stage = [("LANGSPAN_TEST_STAGE", "archive")];
+    run("test-foreign-home.sh", &archive, &archive_stage);
+    fs::write(&ran, "").unwrap();
+    for shard in 1..=2 {
+        let partition = format!("slice:{shard}/2");
+        let lane = [
+            ("LANGSPAN_CHECK_LANE", "shard"),
+            ("LANGSPAN_TEST_PARTITION", partition.as_str()),
+        ];
+        run("check.sh", &archive, &lane);
     }
+    let ran = fs::read_to_string(&ran).unwrap();
+    let mut ran: Vec<&str> = ran.lines().collect();
+    ran.sort();
+    assert_eq!(ran, every_test);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -2424,128 +2347,71 @@ fn assert_fast_targets_built(printed: &[String]) {
     }
 }
 
+/// Each refusal must come before any check, which would fail outside the
+/// repository with another exit code.
 #[test]
-fn check_sh_refuses_an_unknown_lane_before_it_runs_anything() {
-    let dir = temp_dir("check-lane");
-    let out = Command::new("sh")
-        .arg(root().join("scripts/check.sh"))
-        .current_dir(&dir)
-        .env("LANGSPAN_CHECK_LANE", "quick")
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains(
-            "LANGSPAN_CHECK_LANE is 'quick'; set it to fast, full, build, shard, lint or leftovers",
+fn the_check_scripts_refuse_a_wrong_setting_before_they_run_anything() {
+    const LANE: &str = "LANGSPAN_CHECK_LANE";
+    const ARCHIVE: (&str, &str) = ("LANGSPAN_TEST_ARCHIVE", "/nonexistent/tests.tar.zst");
+    let refuses = |script: &str, env: &[(&str, &str)], expected: &str| {
+        let dir = temp_dir("check-refusal");
+        let out = Command::new("sh")
+            .arg(root().join("scripts").join(script))
+            .current_dir(&dir)
+            .env_remove("LANGSPAN_TEST_ARCHIVE")
+            .env_remove("LANGSPAN_TEST_PARTITION")
+            .env_remove("LANGSPAN_TEST_SHARD")
+            .envs(env.iter().copied())
+            .output()
+            .unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(out.status.code(), Some(2), "{env:?}: {out:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(expected), "{env:?}: {stderr}");
+    };
+    for (env, expected) in [
+        (
+            &[(LANE, "quick")][..],
+            "LANGSPAN_CHECK_LANE is 'quick'; set it to fast, full, build, shard or lint",
         ),
-        "{stderr}"
-    );
-}
-
-/// The landing gate's join of its parallel shards, run as written against
-/// children that exit with the given codes. Returns the block's `status`.
-fn gate_join(codes: &[i32]) -> String {
-    let gate = read("scripts/land-gate.sh");
-    let start = gate
-        .find("\n  status=0\n")
-        .expect("the gate's join starts with status=0");
-    let end = gate[start..]
-        .find("\n  if [ \"$status\" != 0 ]; then")
-        .expect("the gate prints the shard logs after its join")
-        + start;
-    let dir = temp_dir("gate-join");
-    let mut script = format!(
-        "target={}\nmkdir -p \"$target/land-gate-shards\"\n",
-        dir.display()
-    );
-    script.push_str("pids=\n");
-    for code in codes {
-        script.push_str(&format!("(exit {code}) &\npids=\"$pids $!\"\n"));
-    }
-    script.push_str(&gate[start..end]);
-    script.push_str("\necho \"status=$status\"\n");
-    let out = Command::new("sh").arg("-c").arg(&script).output().unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    stdout.lines().last().unwrap_or_default().to_owned()
-}
-
-#[test]
-fn the_landing_gate_fails_when_any_shard_fails() {
-    assert_eq!(gate_join(&[0, 0, 0, 0]), "status=0");
-    assert_eq!(gate_join(&[0, 1, 0, 0]), "status=1");
-    assert_eq!(gate_join(&[0, 0, 0, 3]), "status=3");
-}
-
-/// Runs check.sh outside the repository with `env`; returns (exit code,
-/// stderr). A refusal must come before any check, which would fail there.
-fn check_sh_refusal(name: &str, env: &[(&str, &str)]) -> (Option<i32>, String) {
-    let dir = temp_dir(name);
-    let out = Command::new("sh")
-        .arg(root().join("scripts/check.sh"))
-        .current_dir(&dir)
-        .env_remove("LANGSPAN_TEST_ARCHIVE")
-        .env_remove("LANGSPAN_TEST_PARTITION")
-        .envs(env.iter().copied())
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    (
-        out.status.code(),
-        String::from_utf8_lossy(&out.stderr).into(),
-    )
-}
-
-#[test]
-fn check_sh_refuses_a_build_or_shard_lane_without_its_archive_or_partition() {
-    for lane in ["build", "shard"] {
-        let (code, stderr) = check_sh_refusal("check-archive", &[("LANGSPAN_CHECK_LANE", lane)]);
-        assert_eq!(code, Some(2), "{stderr}");
-        assert!(
-            stderr.contains(&format!(
-                "the {lane} lane needs LANGSPAN_TEST_ARCHIVE, the nextest archive's path"
-            )),
-            "{stderr}"
-        );
+        (
+            &[("LANGSPAN_CHECK_PORTABLE", "no")],
+            "LANGSPAN_CHECK_PORTABLE is 'no'; set it to true or false",
+        ),
+        (
+            &[("LANGSPAN_CHECK_LINT", "no")],
+            "LANGSPAN_CHECK_LINT is 'no'; set it to true or false",
+        ),
+        (
+            &[(LANE, "lint"), ("LANGSPAN_CHECK_LINT", "false")],
+            "the lint lane runs lint, which LANGSPAN_CHECK_LINT=false skips",
+        ),
+        (
+            &[(LANE, "build")],
+            "the build lane needs LANGSPAN_TEST_ARCHIVE, the nextest archive's path",
+        ),
+        (
+            &[(LANE, "shard")],
+            "the shard lane needs LANGSPAN_TEST_ARCHIVE, the nextest archive's path",
+        ),
+    ] {
+        refuses("check.sh", env, expected);
     }
     for partition in ["", "1/4", "count:1/4", "hash:1/4", "slice:0/4", "slice:1"] {
-        let (code, stderr) = check_sh_refusal(
-            "check-partition",
+        refuses(
+            "check.sh",
             &[
-                ("LANGSPAN_CHECK_LANE", "shard"),
-                ("LANGSPAN_TEST_ARCHIVE", "/nonexistent/tests.tar.zst"),
+                (LANE, "shard"),
+                ARCHIVE,
                 ("LANGSPAN_TEST_PARTITION", partition),
             ],
-        );
-        assert_eq!(code, Some(2), "{partition}: {stderr}");
-        assert!(
-            stderr.contains(&format!(
-                "LANGSPAN_TEST_PARTITION is '{partition}'; the shard lane needs slice:K/N"
-            )),
-            "{stderr}"
+            &format!("LANGSPAN_TEST_PARTITION is '{partition}'; the shard lane needs slice:K/N"),
         );
     }
-}
-
-#[test]
-fn the_shard_stage_refuses_to_run_without_its_shard() {
-    let dir = temp_dir("foreign-home-shard");
-    let out = Command::new("sh")
-        .arg(root().join("scripts/test-foreign-home.sh"))
-        .current_dir(&dir)
-        .env("LANGSPAN_TEST_STAGE", "shard")
-        .env("LANGSPAN_TEST_ARCHIVE", "/nonexistent/tests.tar.zst")
-        .env_remove("LANGSPAN_TEST_SHARD")
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    assert!(
-        String::from_utf8_lossy(&out.stderr)
-            .contains("the shard stage needs LANGSPAN_TEST_SHARD, the shard as K/N"),
-        "{out:?}"
+    refuses(
+        "test-foreign-home.sh",
+        &[("LANGSPAN_TEST_STAGE", "shard"), ARCHIVE],
+        "the shard stage needs LANGSPAN_TEST_SHARD, the shard as K/N",
     );
 }
 
@@ -2766,46 +2632,6 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
     }
 }
 
-#[test]
-fn check_sh_refuses_an_unknown_portable_setting_before_it_runs_anything() {
-    let dir = temp_dir("check-portable");
-    let out = Command::new("sh")
-        .arg(root().join("scripts/check.sh"))
-        .current_dir(&dir)
-        .env("LANGSPAN_CHECK_PORTABLE", "no")
-        .output()
-        .unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("LANGSPAN_CHECK_PORTABLE is 'no'; set it to true or false"),
-        "{stderr}"
-    );
-}
-
-#[test]
-fn check_sh_refuses_an_unknown_lint_setting_or_a_lint_lane_with_lint_off() {
-    let (code, stderr) = check_sh_refusal("check-lint", &[("LANGSPAN_CHECK_LINT", "no")]);
-    assert_eq!(code, Some(2), "{stderr}");
-    assert!(
-        stderr.contains("LANGSPAN_CHECK_LINT is 'no'; set it to true or false"),
-        "{stderr}"
-    );
-    let (code, stderr) = check_sh_refusal(
-        "check-lint",
-        &[
-            ("LANGSPAN_CHECK_LANE", "lint"),
-            ("LANGSPAN_CHECK_LINT", "false"),
-        ],
-    );
-    assert_eq!(code, Some(2), "{stderr}");
-    assert!(
-        stderr.contains("the lint lane runs lint, which LANGSPAN_CHECK_LINT=false skips"),
-        "{stderr}"
-    );
-}
-
 /// Runs check.sh outside the repository with a `cargo` on PATH that only
 /// records its arguments; returns (success, one line per cargo call).
 fn check_sh_cargo_calls(name: &str, env: &[(&str, &str)]) -> (bool, Vec<String>) {
@@ -2872,7 +2698,7 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
         "\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n",
         "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}\n",
         "        run: bash scripts/ci-changes.sh\n",
-        "      - name: Check formatting, dependencies, lint and the docs\n        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n          LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}\n        run: sh scripts/check.sh\n",
+        "      - name: Check formatting, dependencies, lint and the docs\n        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n        run: sh scripts/check.sh\n",
     ] {
         assert!(lint.contains(line), "linux-lint lacks {line}");
     }
@@ -3034,13 +2860,6 @@ fn every_caller_runs_gate_checks_built_by_the_builder_script_and_no_python_check
         (
             "scripts/check.sh",
             vec![format!("gate_checks content --committed {blocklist}")],
-        ),
-        (
-            "scripts/land-gate.sh",
-            vec![
-                format!("step \"content check\" gate_checks content --committed {blocklist}"),
-                "run_step \"ratchets\" gate_checks ratchets --check .".to_owned(),
-            ],
         ),
         (
             ".github/workflows/content.yml",
@@ -3432,64 +3251,6 @@ fn cargo_audit_takes_its_ignores_from_deny_toml() {
     );
 }
 
-/// The advisory dry run (issue #312): a manual run of check.yml with
-/// `advisory_dry_run` audits a lockfile holding a known advisory after the
-/// real one, so the `Linux` job fails on it and nightly-report files under
-/// a title of its own. Read from the files: what it verifies is the
-/// workflow's and check.sh's text; the dispatched run is the evidence
-/// (docs/evidence/ci/advisories.md).
-#[test]
-fn an_advisory_dry_run_fails_linux_on_a_known_advisory_and_reports_apart() {
-    let text = workflow("check.yml");
-    assert!(
-        text.contains(concat!(
-            "      advisory_dry_run:\n",
-            "        description: Audit a lockfile with a known advisory, so Linux fails and nightly-report runs\n",
-            "        type: boolean\n",
-            "        default: false\n",
-        )),
-        "check.yml lacks the advisory_dry_run input"
-    );
-    let setting = "LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}\n";
-    assert_eq!(text.matches("LANGSPAN_ADVISORY_DRY_RUN").count(), 1);
-    assert!(job(&text, "linux-lint").contains(&format!("          {setting}")));
-
-    let check = read("scripts/check.sh");
-    let real = "  cargo audit --deny warnings $audit_flags\n";
-    let dry = concat!(
-        "  if [ \"${LANGSPAN_ADVISORY_DRY_RUN:-}\" = 1 ]; then\n",
-        "    # shellcheck disable=SC2086 # each flag and id is one word\n",
-        "    cargo audit --deny warnings $audit_flags --file tests/fixtures/advisory-dry-run/known-advisory.lock\n",
-        "  fi\n",
-    );
-    let (at_real, at_dry) = (check.find(real), check.find(dry));
-    assert!(
-        matches!((at_real, at_dry), (Some(r), Some(d)) if r < d),
-        "check.sh audits the fixture after the real lockfile"
-    );
-
-    // Not named Cargo.lock, so no tool reads it as this repository's.
-    let fixture = read("tests/fixtures/advisory-dry-run/known-advisory.lock");
-    assert!(
-        fixture.contains("name = \"smallvec\"\nversion = \"1.6.0\"\n"),
-        "{fixture}"
-    );
-    assert!(!read("deny.toml").contains("RUSTSEC-2021-0003"));
-
-    let report = job(&text, "nightly-report");
-    for line in [
-        "    if: (github.event_name == 'schedule' || inputs.advisory_dry_run) && failure()\n",
-        "          TITLE: Nightly Rust checks on main failed\n",
-        "          DRY_RUN: ${{ inputs.advisory_dry_run == true }}\n",
-        "          DRY_RUN_TITLE: Advisory dry run of the nightly report\n",
-        "            TITLE=$DRY_RUN_TITLE\n",
-        "export TITLE\n",
-    ] {
-        assert!(report.contains(line), "nightly-report lacks {line}");
-    }
-    assert!(!report.contains("actions/checkout"));
-}
-
 #[test]
 fn an_advisory_ignore_needs_a_reason_and_a_review_date_still_ahead() {
     let good = concat!(
@@ -3576,7 +3337,7 @@ fn check_sh_denies_doc_warnings_and_ends_each_lane_with_no_process_left() {
     );
     assert!(check.contains("  leftovers\n  echo \"check.sh: fast lane done"));
     assert!(check.contains(
-        "  LANGSPAN_TEST_SHARD=${partition#slice:} sh \"$policy_scripts/test-foreign-home.sh\"\n  if [ \"${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}\" != true ]; then\n    leftovers\n  fi\n  exit 0\n"
+        "  LANGSPAN_TEST_SHARD=${partition#slice:} sh \"$policy_scripts/test-foreign-home.sh\"\n  leftovers\n  exit 0\n"
     ));
     assert!(check.trim_end().ends_with("\nleftovers"), "{check}");
 }
@@ -3691,7 +3452,7 @@ fn check_sh_ignores_a_process_it_did_not_start_that_names_the_target_directory()
 fn ci_requires_the_runners_the_real_tool_tests_need() {
     assert!(
         workflow("check.yml").contains("\n  LANGSPAN_REQUIRE_TOOLS: \"1\"\n"),
-        "check.yml lets tests/awareness/auto_checks.rs skip a missing runner"
+        "check.yml lets a test of a real tool skip when the tool is missing"
     );
 }
 
