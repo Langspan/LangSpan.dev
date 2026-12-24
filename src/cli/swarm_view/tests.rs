@@ -298,7 +298,6 @@ fn every_kind_of_hold_is_named_for_this_workspace_only() {
     .unwrap();
     let row = |session: &str, path: &str| json!({"session_id":session,"paths":[path],"more_paths":0,"holders":[two],"age_ms":null});
     dashboard.denials = serde_json::from_value(json!({
-        "deferred_landings":[one, "codex.far"],
         "conflicts":[row(one, "b.rs"), row("codex.far", "far.rs")],
         "more_conflicts":false,
         "stale_refusals":[row(one, "a.rs"), row(two, "c.rs")],
@@ -318,7 +317,6 @@ fn every_kind_of_hold_is_named_for_this_workspace_only() {
         format!("{two} had to reread c.rs: it had changed"),
         format!("{one}'s commit is held: it would take another agent's changes to a.rs"),
         format!("{two}'s landing is held: changes to a.rs could not be combined"),
-        format!("{one}'s landing is waiting for the integration checks to pass"),
         format!(
             "{two} is waiting for its turn to land on main: number 1 in line, {one} is landing now"
         ),

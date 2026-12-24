@@ -278,13 +278,6 @@ pub(super) fn held(
                     )
                 }),
         );
-        landings.extend(
-            (denials.deferred_landings.iter())
-                .filter(|s| here(s))
-                .map(|session| {
-                    format!("{session}'s landing is waiting for the integration checks to pass")
-                }),
-        );
     }
     for turn in &dashboard.push_turns {
         if workspace.is_some_and(|workspace| workspace != turn.workspace_id) {
