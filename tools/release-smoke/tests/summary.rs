@@ -24,7 +24,6 @@ fn with_no_inputs_every_item_reads_unavailable() {
          - **Upgrade from `langspan@latest`:** unavailable\n\
          - **Perf ratchets:** `startup` unavailable; `gate-checks` unavailable; `replay` unavailable\n\
          - **State chart (stateright) diff:** unavailable\n\
-         - **`ledger-nightly` flake rate:** unavailable\n\
          - **`trunk` reverts, last 7 days:** unavailable\n"
     );
 }
@@ -49,7 +48,6 @@ fn a_full_set_of_inputs_renders_each_item() {
         )
         .unwrap(),
         state_chart: Some(StateChart::Unchanged),
-        flake_rate: Some("0.4% (2 of 500)".into()),
         reverts: Some(1),
     };
     assert_eq!(
@@ -64,7 +62,6 @@ fn a_full_set_of_inputs_renders_each_item() {
              - **Upgrade from `langspan@latest`:** skipped: no registry\n\
              - **Perf ratchets:** `startup` 12 ms of 40 ms ceiling; `gate-checks` 5.1 s, **over** its 4.0 s ceiling; `replay` 300 ms (record only; no ceiling yet)\n\
              - **State chart (stateright) diff:** unchanged\n\
-             - **`ledger-nightly` flake rate:** 0.4% (2 of 500)\n\
              - **`trunk` reverts, last 7 days:** 1\n"
         )
     );

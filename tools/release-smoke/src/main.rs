@@ -8,7 +8,7 @@ Usage:
   release-smoke packaged --release-dir DIR [--npm-tarball FILE] [--source DIR] [--report FILE] [--keep]
   release-smoke summary [--target-sha SHA] [--previous-sha SHA] [--checksums SHA256SUMS]
                         [--smoke REPORT]... [--perf FILE] [--stateright changed|unchanged]
-                        [--flake-rate TEXT] [--reverts N]
+                        [--reverts N]
   release-smoke upgrade --binary FILE [--fixture DIR] [--report FILE] [--keep]
   release-smoke upgrade --binary FILE --from-npm-latest [--npm-registry URL] [--report FILE] [--keep]
   release-smoke perf --binary FILE [--gate-checks FILE] [--fixture DIR] [--ceilings FILE]
@@ -102,7 +102,6 @@ fn summary(args: &[String]) -> Result<ExitCode, String> {
             "--smoke",
             "--perf",
             "--stateright",
-            "--flake-rate",
             "--reverts",
         ],
     )?;
@@ -119,7 +118,6 @@ fn summary(args: &[String]) -> Result<ExitCode, String> {
             .one("--stateright")?
             .map(summary::state_chart)
             .transpose()?,
-        flake_rate: flags.one("--flake-rate")?.map(str::to_owned),
         reverts: flags
             .one("--reverts")?
             .map(|count| {

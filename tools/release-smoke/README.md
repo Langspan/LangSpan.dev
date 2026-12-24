@@ -130,10 +130,10 @@ The fast checks include the golden archive's tar headers: every owner and group 
 release-smoke summary --target-sha "$SHA" --previous-sha "$LAST_NEXT_SHA" \
   --checksums dist/SHA256SUMS --smoke packaged.tsv --smoke upgrade.tsv \
   --smoke upgrade-npm-latest.tsv --perf perf.tsv \
-  --stateright unchanged --flake-rate "0.4% (2 of 500)" --reverts 1
+  --stateright unchanged --reverts 1
 ```
 
-It prints a Markdown block for the pre-release body. It covers the target and commit range, the artifact checksums, each smoke suite with its duration, each perf metric against its ceiling, the stateright state-chart diff, the `ledger-nightly` flake rate and the `trunk` revert count. Each input is optional, and a missing one reads "unavailable". `--smoke` may be given more than once.
+It prints a Markdown block for the pre-release body. It covers the target and commit range, the artifact checksums, each smoke suite with its duration, each perf metric against its ceiling, the stateright state-chart diff and the `trunk` revert count. Each input is optional, and a missing one reads "unavailable". `--smoke` may be given more than once.
 
 A perf file, as `perf --out` writes it, has one line per metric, with four tab-separated fields:
 

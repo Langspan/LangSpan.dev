@@ -31,7 +31,6 @@ pub struct Inputs {
     pub smoke: Vec<Step>,
     pub perf: Vec<Perf>,
     pub state_chart: Option<StateChart>,
-    pub flake_rate: Option<String>,
     pub reverts: Option<u64>,
 }
 
@@ -233,11 +232,6 @@ pub fn render(inputs: &Inputs) -> String {
         None => UNAVAILABLE,
     };
     let _ = writeln!(out, "- **State chart (stateright) diff:** {chart}");
-    let _ = writeln!(
-        out,
-        "- **`ledger-nightly` flake rate:** {}",
-        inputs.flake_rate.as_deref().unwrap_or(UNAVAILABLE)
-    );
     let _ = writeln!(
         out,
         "- **`trunk` reverts, last 7 days:** {}",
