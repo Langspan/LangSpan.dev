@@ -532,13 +532,24 @@ line content, and is labeled as data in the MCP tool's description.
 
 **The Git `pre-push` hook** ([ADR 0007](../adr/0007-check-evidence-integration-and-landing.md)):
 `langspan install` adds one entry to the person's Git settings, and `git-hook
-install pre-push`, which an agent may run, also writes a file in the repository. The hook reads the refs Git gives it
-and asks Git for ancestry, the remotes and two settings; it writes nothing and
+install pre-push`, which an agent may run, also writes a file in the repository.
+Where setup added the entry, the first session in a repository writes a missing
+file. It goes only inside the Git directory, never into a tracked or shared
+folder and never over a person's own hook. The hook reads the refs Git gives it
+and asks Git for ancestry, the remotes and its settings; it writes nothing and
 contacts nobody. It refuses only a push started by an agent. It is cooperative:
-a process of the same user can edit the settings, use `--no-verify` from a
-script, or hide its host, and a lost or crashed program lets the push through
-with a line that says so. The server's branch rules are the control for a push
-that must never happen.
+a process of the same user can edit the settings or hide its host, and a lost or
+crashed program lets the push through with a line that says so. The server's
+branch rules are the control for a push that must never happen.
+
+Known ways round it, accepted because closing them means reading other
+programs' text:
+
+- a script file, or a heredoc that writes or feeds one, that uses `--no-verify`;
+- a script that detaches itself and drops the host's variable;
+- a line that edits a settings file to turn the hook off and pushes at once;
+- a push that `ssh` or `docker` runs on another machine or in a container;
+- `awk` or Lua code that starts the push with `--no-verify`.
 
 **The Git `pre-commit` hook** (roadmap B8, issue #27): `langspan git-hook
 install --apply` writes a shell script into the checkout's hooks directory

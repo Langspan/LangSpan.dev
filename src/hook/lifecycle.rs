@@ -261,6 +261,9 @@ fn lifecycle(
     };
     let ids = identities_for(source, host_session, &nonce);
     let starting = kind == LifecycleKind::Start;
+    if starting {
+        crate::ownership::commit::git_hook::complete(&config.root, &config.state_dir, deadline);
+    }
     let closed = if kind == LifecycleKind::End {
         closed_runs(&config.state_dir, &ids.session_id, "the session ended")
     } else {

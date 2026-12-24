@@ -317,6 +317,7 @@ pub(crate) fn run_configured_cancellable(
 ) -> Result<BoundedOutput, RunError> {
     let mut command = Command::new(program);
     configure(&mut command);
+    command.stdin(Stdio::null());
     execute(&mut command, deadline, stdout, stderr, false, Some(cancel))
 }
 
@@ -327,6 +328,18 @@ pub(crate) fn run(
     stdout: Capture,
     stderr: Capture,
 ) -> Result<BoundedOutput, RunError> {
+    run_with_input(command, Stdio::null(), deadline, stdout, stderr)
+}
+
+/// As `run`, with `input` as the program's standard input.
+pub(crate) fn run_with_input(
+    command: &mut Command,
+    input: Stdio,
+    deadline: Instant,
+    stdout: Capture,
+    stderr: Capture,
+) -> Result<BoundedOutput, RunError> {
+    command.stdin(input);
     execute(command, deadline, stdout, stderr, false, None)
 }
 
@@ -339,6 +352,7 @@ pub(crate) fn probe_cancellable(
     stderr: usize,
     cancel: Option<&AtomicBool>,
 ) -> io::Result<BoundedOutput> {
+    command.0.stdin(Stdio::null());
     execute(
         &mut command.0,
         deadline,
@@ -362,7 +376,6 @@ fn execute(
         return Ok(BoundedOutput::TimedOut { stderr: Vec::new() });
     }
     command
-        .stdin(Stdio::null())
         .stdout(stdout_limit.stdio())
         .stderr(stderr_limit.stdio());
     #[cfg(unix)]

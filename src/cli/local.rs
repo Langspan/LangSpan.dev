@@ -249,10 +249,10 @@ fn git_hook(
                 }
             });
         }
-        ("run", [remote, url, file @ ..]) if name == "pre-push" && file.len() < 2 => {
-            let by_file = !file.is_empty();
+        ("run", [from @ .., remote, url]) if name == "pre-push" && from.len() < 2 => {
             let refs = || std::io::read_to_string(std::io::stdin());
-            let refused = langspan::hook::pre_push(&absolute, &root, (remote, url), by_file, refs)?;
+            let from = from.first().copied().unwrap_or_default();
+            let refused = langspan::hook::pre_push(&absolute, &root, (remote, url), from, refs)?;
             return Ok(match refused {
                 Some(reason) => {
                     eprintln!("{reason}");
@@ -275,12 +275,13 @@ fn git_hook(
                 "path": change.path,
                 "applied": change.applied,
                 "content": change.content,
+                "advice": change.advice,
             })
         );
     } else {
         println!("{}", change.text(installed));
     }
-    Ok(0)
+    Ok(u8::from(change.advice.is_some()))
 }
 
 /// `statusline`: sessions here and refusals today, for the person (H2).

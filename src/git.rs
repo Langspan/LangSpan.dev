@@ -261,6 +261,77 @@ pub fn run_with_errors(
     run(cwd, args, env, deadline, limit)
 }
 
+/// As `run_with_env`, with `input` on Git's standard input.
+pub(crate) fn run_with_input(
+    cwd: &Path,
+    args: &[&str],
+    input: String,
+    deadline: Instant,
+    limit: usize,
+) -> Result<(std::process::ExitStatus, Vec<u8>), GitError> {
+    use std::io::Write;
+    let io = |error: io::Error| GitError::Io(error.to_string());
+    let (reader, mut writer) = io::pipe().map_err(io)?;
+    std::thread::Builder::new()
+        .spawn(move || writer.write_all(input.as_bytes()))
+        .map_err(io)?;
+    run_fed(cwd, args, &[], reader.into(), (deadline, limit))
+        .map(|(status, output, _)| (status, output))
+}
+
+/// The file Git runs as the hook `name` at `dir`, and whether it is inside the
+/// repository's Git directory; `None` outside a repository. `core.hooksPath`
+/// or a link may lead to a tracked folder or one that repositories share.
+pub(crate) fn hook_place(
+    dir: &Path,
+    name: &str,
+    deadline: Instant,
+) -> Result<Option<(PathBuf, bool)>, GitError> {
+    let hook = format!("hooks/{name}");
+    let args = [
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+        "--git-path",
+        &hook,
+    ];
+    let (status, places) = run_with_env(dir, &args, &[], deadline, 64 * 1024)?;
+    let places = String::from_utf8_lossy(&places);
+    let Some((git, path)) = places
+        .trim_end()
+        .split_once('\n')
+        .filter(|_| status.success())
+    else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(path);
+    let real = path
+        .ancestors()
+        .skip(1)
+        .find_map(|there| there.canonicalize().ok());
+    let git = Path::new(git).canonicalize().ok();
+    let inside = real
+        .zip(git)
+        .is_some_and(|(real, git)| real.starts_with(git));
+    Ok(Some((path, inside)))
+}
+
+/// Whether this machine has one Git, so that a shell with another `PATH` than
+/// this process finds the same.
+pub(crate) fn only_one() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let usual = ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"];
+    let found: std::collections::BTreeSet<PathBuf> = std::env::split_paths(&path)
+        .chain(usual.map(PathBuf::from))
+        .filter_map(|dir| {
+            dir.join(format!("git{}", std::env::consts::EXE_SUFFIX))
+                .canonicalize()
+                .ok()
+        })
+        .collect();
+    found.len() <= 1
+}
+
 pub(crate) fn run_hook(
     root: &Path,
     name: &str,
@@ -597,6 +668,22 @@ fn run(
     deadline: Instant,
     limit: usize,
 ) -> Result<Ran, GitError> {
+    run_fed(
+        cwd,
+        args,
+        env,
+        std::process::Stdio::null(),
+        (deadline, limit),
+    )
+}
+
+fn run_fed(
+    cwd: &Path,
+    args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
+    input: std::process::Stdio,
+    (deadline, limit): (Instant, usize),
+) -> Result<Ran, GitError> {
     use crate::process::bounded::{self, BoundedOutput, Capture, RunError};
     if Instant::now() >= deadline {
         return Err(GitError::TimedOut);
@@ -610,8 +697,9 @@ fn run(
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_NO_LAZY_FETCH", "1")
         .envs(env.iter().map(|(key, value)| (key, plain(value))));
-    match bounded::run(
+    match bounded::run_with_input(
         &mut command,
+        input,
         deadline,
         Capture::Complete(limit),
         Capture::Tail(8192),

@@ -505,10 +505,11 @@ Usage: langspan --help
                                  agent's push to the default branch, or one that
                                  deletes or overwrites; never a person's. It is an
                                  entry in your Git settings, which `langspan install`
-                                 writes too; before Git 2.54 it is a file in the
-                                 repository. Without --apply, prints the hook. A hook
-                                 file follows core.hooksPath, and one LangSpan did not
-                                 write is never replaced
+                                 writes too; before Git 2.54 it is a file inside the
+                                 Git directory. Without --apply, prints the hook. A
+                                 hook LangSpan did not write is never replaced: where
+                                 it has to call the check, prints the lines to add and
+                                 exits 1
   git-hook run pre-commit|pre-push [--root DIR]
                                  What the installed hook runs: exits 10 to stop Git,
                                  0 otherwise (for a commit, also when the check

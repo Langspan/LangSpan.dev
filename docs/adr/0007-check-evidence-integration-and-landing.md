@@ -352,10 +352,22 @@ settings:
   `hook.langspan.command`, which `langspan install` writes. It covers every
   repository, worktree and clone, beside a repository's own `pre-push` and also
   where `core.hooksPath` is set.
-- A `pre-push` file in the repository, which every Git runs. `langspan git-hook
-  install pre-push --apply` writes it with the entry, never over one LangSpan
-  did not write. The agent runs that command itself when its first push in a
-  repository is refused for want of it.
+- A `pre-push` file in the repository, which every Git runs. Once setup has added
+  the entry, the first session in a repository writes a missing file where a Git
+  on this machine may not run the entry, and so does the shell hook before a
+  push. `langspan git-hook install pre-push --apply` writes it too.
+
+The file is written only inside the repository's Git directory, and never over
+one LangSpan did not write. `core.hooksPath` or a link can lead to a tracked
+folder or one that repositories share. There, and where a person has a hook of
+their own, an older Git needs lines in that hook: the command prints them and
+exits 1, unless the machine has one Git and it runs the entry. The lines read
+Git's list once and hand it on, since two readers of one input leave the second
+with nothing. If the check finds its list already read, an agent's push is
+refused with the lines that put it right.
+
+Git LFS writes no `pre-push` where one exists, so LangSpan's file runs
+`git lfs pre-push` after the check in a repository that uses it.
 
 Where a Git runs both, the file leaves the push to the entry, after a look that
 no other command took its place. `langspan uninstall` removes the entry from
@@ -367,7 +379,9 @@ LangSpan.
 
 - an update, force or deletion of the default branch, which
   `refs/remotes/REMOTE/HEAD` names. A push to a URL, or to a remote without
-  that ref, is matched to the remotes that have the URL, logins left out;
+  that ref, is matched to the remotes that have the URL, logins left out. Where
+  none is recorded, a `main` or `master` that the remote already has is kept in
+  its place. The first push of one to a remote without it passes;
 - a deletion of any ref;
 - any push to a remote with `remote.NAME.mirror` set, before the refs are looked
   at: Git runs the hook but does not show it what a mirror push deletes;
@@ -396,7 +410,7 @@ round Git's hook, on a line that pushes:
 
 | Refused | Why the text is needed |
 | --- | --- |
-| `--no-verify`, `git send-pack`, `git http-push` | Git runs no hook |
+| `--no-verify`, `git send-pack`, `git http-push`, `jj git push` | Git runs no hook; jj passes `--no-verify` itself |
 | `-c core.hooksPath`, `hook.…` or `include.path`; `GIT_CONFIG…`, `HOME=`, `env -i`, `sudo` | the entry is not read, or another is |
 | Another Git: `PATH=`, `command -p`, `xcrun`, a path | only where the repository has no hook file of LangSpan's: another version may ignore the entry |
 | `exec -c`, or a host's variable unset or emptied | the entry is not read, or the push reads as a person's |
@@ -413,8 +427,9 @@ read is refused only when it names a way round. `git switch`, functions and
 refspecs are not followed: they do not matter to a hook that sees the refs.
 
 *After an update* nothing adds the entry by itself. No LangSpan update changes
-a person's settings, and nobody agreed to this one, so an agent's first push is
-refused with the command to run once.
+a person's settings, and nobody agreed to this one, so until setup has run an
+agent's push is refused with the command to run once. After setup no push waits
+for a missing file.
 
 *A default branch that moved, pushed with the agent's own branch,* is left to
 Git. Fetched already: Git does not tell the hook of the default branch, rejects
@@ -468,9 +483,9 @@ the default branch, and the safety rules are the landing's own:
 - A script, or another language's code in a file or a heredoc, that itself uses
   `--no-verify`, `--mirror`, `send-pack` or other settings. No text of it is
   read, as before.
-- A remote with no `REMOTE/HEAD` and none for its URL
-  (`git remote set-head REMOTE --auto` records it), as before; also when an
-  earlier command dropped it.
+- A default branch with another name than `main` or `master` on a remote with no
+  `REMOTE/HEAD` and none for its URL (`git remote set-head REMOTE --auto`
+  records it); also when an earlier command dropped it.
 - A host LangSpan does not know, or a push that left its host and has a terminal,
   or whose script drops the host's variable.
 - Settings a line writes into a file itself (`printf … >> .git/config`) before it
@@ -479,19 +494,15 @@ the default branch, and the safety rules are the landing's own:
   not in the text: a shell whose `PATH` finds an older Git than the host's does.
   Calling LangSpan's check from that hook closes the first.
 
-*Time.* Git 2.56.1 on a busy Mac (load 8 to 14), local bare repository, two runs: the
-median of 15 for one branch, one push for the others. The two columns for a
-person leave out the listing of processes, which adds 20 ms to each push now
-(the hook alone: 25 to 26 ms with it, 6 ms without; medians of 25, three runs).
-
-| A push of | Git alone | Agent, first version | Agent now | Person, first version | Person now |
-| --- | --- | --- | --- | --- | --- |
-| 1 branch | 67 to 74 ms | 103 ms | 149 to 399 ms | 109 ms | 87 to 91 ms |
-| 111 branches | 0.3 s | 1.5 s | 1.3 to 2.1 s | 1.5 s | 0.3 s |
-| 1,100 branches | 0.1 s | 10.1 s | refused after 5.1 s | 10.1 s | 0.1 s |
-
-Before Git's hook, reading a push in the shell hook took 147 to 148 ms and a
-round trip to the remote; it now takes 43 to 55 ms and none.
+*Time.* The check starts the same number of Git processes for any number of
+branches: 3 for one, 4 for 100 or 1,100. A test holds that number. For many
+branches one process says which of the remote's commits are here and one lists
+the commits the push adds; `src/hook/push_history.rs` follows each branch
+through that list. `git merge-base` is asked only where the list does not tell,
+and a randomized test compares the answers. For one branch the time goes to
+those 3 processes, the starts of the hook's shell and of LangSpan, and the
+listing of the machine's processes (about 20 ms), which is skipped where a
+host's marker already says that an agent may be pushing.
 
 **Choices in the land flow.** The turn is keyed by workspace and target, not
 by repository. A moved target needs a passing check on exactly the new combined tree before

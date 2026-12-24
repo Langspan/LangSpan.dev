@@ -11,6 +11,8 @@ use super::git_commands::{
 
 const SKIPS: &str = "`--no-verify` skips the checks of a push; leave it out";
 const SETTINGS: &str = "it changes the settings or the environment that Git's check of a push runs from (`core.hooksPath`, `hook.…`, `GIT_CONFIG…`, `HOME`, `env -i`, `sudo`); leave that out";
+const JJ: &str =
+    "`jj git push` skips the checks of a push; use `git push`, as in `git push origin BRANCH`";
 const PLUMBING: &str =
     "`git send-pack` and `git http-push` send commits without the checks of a push; use `git push`";
 const MANY: &str = "`--all`, `--branches` and `--mirror` push every branch, other sessions' too; name the branch to push, as in `git push origin BRANCH`";
@@ -300,6 +302,7 @@ impl PushText {
             || has(|text| text.to_ascii_lowercase().starts_with("alias."));
         if pushes {
             self.pushes = true;
+            self.refuse(before.iter().any(|word| name(word) == "jj"), JJ);
             self.refuse(matches!(sub, Some("send-pack" | "http-push")), PLUMBING);
             self.refuse(has(skips), SKIPS);
             self.refuse(has(sets) || clears(before), SETTINGS);

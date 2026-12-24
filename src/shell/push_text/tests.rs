@@ -134,6 +134,7 @@ fn the_commands_wrongly_refused_on_23_december_2026_pass() {
         "cd /w && cargo fmt --check && echo fmt ok\nexport GIT_AUTHOR_NAME= ; unset GIT_AUTHOR_NAME\nP=/tmp/probe\nA=\"user.name=a[bot]\"; E=\"user.email=a[bot]@example.invalid\"\ngit -c \"$A\" -c \"$E\" commit -q -F $P/m1.txt -- src/hook/push_route.rs\ngit log -2 --format='%h %an %s'; git status --short",
         "cd /w && python3 - <<'E'\np='tests/properties/hosts_push.rs'\ns=open(p).read()\ns=s.replace(\"fn push_text() ->\",\"fn pushing() ->\").replace(\"in push_text()\",\"in pushing()\")\nE\nexport GIT_CONFIG_GLOBAL=/x CARGO_TARGET_DIR=/y; cargo fmt; cargo test -j4 --lib -- push shell:: git_hook 2>&1 | grep -v \"\\.\\.\\. ok\" | tail -90; cargo test -j4 --test push_hook 2>&1 | tail -90",
         "S=/w; cat > $S/script.py <<'E'\ns=open('src/a.rs').read()\ns=s.replace('x','    built.push(name);\\n')\nopen('src/a.rs','w').write(s)\nE\npython3 $S/script.py && git grep -n name",
+        "cd /w/git-check && python3 - <<'P'\np='src/hook/push_route.rs'; s=open(p).read(); s=s.replace(\"path::{Path, PathBuf},\",\"path::Path,\",1); open(p,'w').write(s)\np='src/hook/push_history/tests.rs'; s=open(p).read()\nP",
     ];
     round(None, &commands);
     assert!(commands.iter().all(|command| !push_text(command).pushes));
@@ -271,6 +272,31 @@ fn the_directories_a_push_may_run_in_are_named() {
     ] {
         assert_eq!(push_text(command).dirs, dirs, "{command}");
     }
+}
+
+/// jj runs `git push --no-verify` itself.
+#[test]
+fn a_push_by_jj_is_refused() {
+    let commands = [
+        "jj git push",
+        "jj git push --bookmark feat",
+        "cd x && jj -R ../y git push -c @",
+        "/opt/homebrew/bin/jj git push --all",
+        "sh -c 'jj git push'",
+    ];
+    for command in commands {
+        let why = push_text(command).round.unwrap_or_default();
+        assert!(why.starts_with("`jj git push` skips"), "{command}: {why}");
+    }
+    round(
+        None,
+        &[
+            "jj git fetch",
+            "jj git fetch && git push origin feat",
+            "echo jj git push",
+            "jj describe -m 'git push later'",
+        ],
+    );
 }
 
 #[test]

@@ -5,10 +5,14 @@
 //! round that hook, and refuses a push while the hook is missing (`check`).
 
 use super::{Config, Reply, ShellCall};
-use crate::{Error, shell::PushText};
+use crate::{
+    Error,
+    ownership::commit::git_hook::{self as setup, PushFile},
+    shell::PushText,
+};
 use serde_json::json;
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -42,11 +46,11 @@ fn plain(name: &str) -> bool {
 
 /// One line Git gives the hook: what it sends, and what the remote has now.
 #[derive(Debug, PartialEq, Eq)]
-struct Update<'a> {
+pub(super) struct Update<'a> {
     from: &'a str,
-    new: &'a str,
-    to: &'a str,
-    old: &'a str,
+    pub(super) new: &'a str,
+    pub(super) to: &'a str,
+    pub(super) old: &'a str,
 }
 
 fn update(line: &str) -> Option<Update<'_>> {
@@ -61,7 +65,7 @@ fn update(line: &str) -> Option<Update<'_>> {
 }
 
 /// Git's name for no commit: a new ref, or a deletion.
-fn none(commit: &str) -> bool {
+pub(super) fn none(commit: &str) -> bool {
     commit.bytes().all(|byte| byte == b'0')
 }
 
@@ -85,27 +89,29 @@ enum Hit {
 }
 
 /// Why Git must not make this push, for an agent; `None` lets it through.
-/// LangSpan's hook file (`by_file`) leaves the push to the entry in the settings
-/// where the Git that runs it runs both.
+/// `from` says which hook asks. All but the entry in the settings leave the push
+/// to that one where the Git that runs them runs both.
 /// `refs` reads what Git gives the hook. An agent's push with no answer in
 /// `LIMIT` is refused; a person's goes out, and Git says that it was not checked.
 pub fn pre_push(
     state_dir: &Path,
     root: &Path,
     (remote, url): (&str, &str),
-    by_file: bool,
+    from: &str,
     refs: impl FnOnce() -> std::io::Result<String> + Send + 'static,
 ) -> Result<Option<String>, Error> {
     let (state_dir, root) = (state_dir.to_owned(), root.to_owned());
-    let (remote, url) = (remote.to_owned(), url.to_owned());
+    let (remote, url, from) = (remote.to_owned(), url.to_owned(), from.to_owned());
     let by_agent = Arc::new(AtomicBool::new(crate::process::marked()));
     let (known, (answer, answered)) = (by_agent.clone(), mpsc::channel());
     std::thread::spawn(move || {
-        let agent = super::push_woken::reason().is_some() || crate::process::started_by_agent();
-        known.fetch_or(agent, Ordering::Relaxed);
-        let agent = known.load(Ordering::Relaxed);
-        let twice = || by_file && runs_the_entry(&root, Instant::now() + LIMIT);
+        let agent = known.load(Ordering::Relaxed)
+            || super::push_woken::reason().is_some()
+            || crate::process::started_by_agent();
+        known.store(agent, Ordering::Relaxed);
+        let twice = || from != setup::ENTRY && setup::runs_the_entry(&root, Instant::now() + LIMIT);
         let judged = (agent && !twice()).then(|| match refs() {
+            Ok(refs) if refs.is_empty() && from.is_empty() => Some(list_lost(&state_dir, &root)),
             Ok(refs) => judge(&state_dir, &root, (&remote, &url), &refs),
             Err(error) => Some(refused(&format!(
                 "Git's list of refs was not read: {error}"
@@ -122,6 +128,20 @@ pub fn pre_push(
     }
 }
 
+/// A hook of the person's own calls the check after it read Git's list.
+fn list_lost(state_dir: &Path, root: &Path) -> String {
+    let place = crate::git::hook_place(root, "pre-push", Instant::now() + LIMIT);
+    let place = place.ok().flatten().map(|(path, _)| path);
+    let program = std::env::current_exe().unwrap_or_else(|_| "langspan".into());
+    format!(
+        "{PUSH_REFUSED} Git's list of what is pushed was read before LangSpan's check could see it. In {}, replace the line with `git-hook run pre-push` by these, and put them first:\n{}",
+        place
+            .unwrap_or_else(|| "the pre-push hook".into())
+            .display(),
+        setup::lines_to_add(&program, state_dir)
+    )
+}
+
 /// A person's program that an agent started carries the agent's marker.
 fn for_a_person_too(reason: String) -> String {
     if crate::process::marked() {
@@ -136,19 +156,12 @@ fn judge(state_dir: &Path, root: &Path, (remote, url): (&str, &str), refs: &str)
         return Some(reason);
     }
     let until = Instant::now() + LIMIT;
-    if is_set(root, DIRECT_SETTING, "direct", until)
-        || is_set(root, "hook.langspan.enabled", "false", until)
-    {
+    let settings = settings(root, remote, until);
+    if settings.as_ref().is_ok_and(|settings| settings.passes) {
         return None;
     }
-    let mirror = [
-        "config",
-        "--type=bool",
-        "--get",
-        &format!("remote.{remote}.mirror"),
-    ];
-    let judged = match git(root, &mirror, until) {
-        Ok(Some(set)) if set == "true" => {
+    let judged = match settings {
+        Ok(settings) if settings.mirror => {
             return Some(refused(&format!(
                 "`remote.{}.mirror` is set, so this push deletes every branch the remote has and this repository does not; ask the owner to push it",
                 if plain(remote) { remote } else { "REMOTE" }
@@ -156,6 +169,7 @@ fn judge(state_dir: &Path, root: &Path, (remote, url): (&str, &str), refs: &str)
         }
         Ok(_) => refs
             .lines()
+            .filter(|line| !line.is_empty())
             .map(update)
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| Error::from("Git gave the hook a line LangSpan cannot read"))
@@ -190,27 +204,36 @@ fn hit(
     if updates.is_empty() {
         return Ok(None);
     }
-    for (name, onto) in defaults(root, remote, url, until)? {
+    let mut known = defaults(root, remote, url, until)?;
+    if known.is_empty() {
+        let usual = |update: &&Update| {
+            matches!(update.to, "refs/heads/main" | "refs/heads/master") && !none(update.old)
+        };
+        let usual = updates.iter().find(usual);
+        let onto = usual.and_then(|update| update.to.strip_prefix("refs/heads/"));
+        known.extend(onto.map(|onto| (remote.to_owned(), onto.to_owned())));
+    }
+    for (name, onto) in known {
         let target = format!("refs/heads/{onto}");
         if let Some(update) = updates.iter().find(|update| update.to == target) {
             return Ok(Some(Hit::Default(ToDefault {
                 remote: name,
                 onto,
                 source: source(root, update, until)?,
-                force: overwrites(root, update, until)?,
+                force: super::push_history::loses(root, update, until)?,
                 others: updates.len() > 1,
             })));
         }
     }
-    for update in updates {
+    let shown = |update: &Update| {
         let name = update.to.strip_prefix("refs/heads/").unwrap_or(update.to);
-        let name = if plain(name) { name } else { "ref" }.to_owned();
-        if none(update.new) {
-            return Ok(Some(Hit::Deletes(name)));
-        }
-        if overwrites(root, update, until)? {
-            return Ok(Some(Hit::Overwrites(name)));
-        }
+        if plain(name) { name } else { "ref" }.to_owned()
+    };
+    if let Some(gone) = updates.iter().find(|update| none(update.new)) {
+        return Ok(Some(Hit::Deletes(shown(gone))));
+    }
+    if let Some(lost) = super::push_history::first_lost(root, updates, until)? {
+        return Ok(Some(Hit::Overwrites(shown(lost))));
     }
     Ok(None)
 }
@@ -251,20 +274,6 @@ fn default_branch(root: &Path, remote: &str, until: Instant) -> Result<Option<St
     Ok(named.and_then(|named| named.strip_prefix(&prefix).map(str::to_owned)))
 }
 
-/// Whether the remote loses what it has: a tag that moves, or commits the
-/// new ones do not hold. Commits that are not here count as lost.
-fn overwrites(root: &Path, update: &Update, until: Instant) -> Result<bool, Error> {
-    if none(update.old) || none(update.new) || update.old == update.new {
-        return Ok(false);
-    }
-    if update.to.starts_with("refs/tags/") {
-        return Ok(true);
-    }
-    let args = ["merge-base", "--is-ancestor", update.old, update.new];
-    let (status, _) = crate::git::run_with_env(root, &args, &[], until, GIT_LIMIT)?;
-    Ok(!status.success())
-}
-
 /// What would land: the local ref, the current branch's for `HEAD`, or the
 /// commit when there is none. It stays fully qualified (`refs/heads/feat`),
 /// since a tag of the same name comes first when Git resolves a short one and
@@ -278,6 +287,37 @@ fn source(root: &Path, update: &Update, until: Instant) -> Result<Option<String>
         from => from.starts_with("refs/").then(|| from.to_owned()),
     };
     Ok(Some(branch.unwrap_or_else(|| update.new.to_owned())))
+}
+
+/// What the repository's settings say about a push to `remote`.
+struct Settings {
+    /// The owner allows direct pushes, or turned the check off.
+    passes: bool,
+    mirror: bool,
+}
+
+fn settings(root: &Path, remote: &str, until: Instant) -> Result<Settings, Error> {
+    let names = r"^(langspan\.defaultbranchpush|hook\.langspan\.enabled|remote\..*\.mirror)$";
+    let read = git(root, &["config", "--null", "--get-regexp", names], until)?;
+    let mirror = format!("remote.{remote}.mirror");
+    let mut found = Settings {
+        passes: false,
+        mirror: false,
+    };
+    let (mut direct, mut off) = (false, false);
+    for entry in read.as_deref().unwrap_or_default().split_terminator('\0') {
+        let (key, value) = entry.split_once('\n').unwrap_or((entry, "true"));
+        if key == mirror {
+            let value = value.to_ascii_lowercase();
+            found.mirror = !matches!(value.as_str(), "" | "false" | "no" | "off" | "0");
+        } else if key == "hook.langspan.enabled" {
+            off = value == "false";
+        } else if key == "langspan.defaultbranchpush" {
+            direct = value == "direct";
+        }
+    }
+    found.passes = direct || off;
+    Ok(found)
 }
 
 /// Whether the setting `key` is `value` for the repository at `root`.
@@ -331,7 +371,7 @@ pub(crate) fn check(config: &Config, call: &ShellCall, deadline: Instant) -> Opt
     let dir = call.cwd.as_deref().map_or(config.root.as_path(), Path::new);
     let why = match found.round {
         Some(why) => why.to_owned(),
-        None => unjudged(dir, &found, deadline)?,
+        None => unjudged((dir, &config.state_dir), &found, deadline)?,
     };
     (!is_set(dir, DIRECT_SETTING, "direct", deadline)).then(|| {
         deny(
@@ -371,7 +411,7 @@ fn executable() -> String {
 /// Every Git runs a hook file, and only Git 2.54 or later the one in the
 /// settings. So that one counts alone only where the Git that will run is
 /// certain, or where the repository has a hook of its own.
-fn unjudged(dir: &Path, found: &PushText, until: Instant) -> Option<String> {
+fn unjudged((dir, state_dir): (&Path, &Path), found: &PushText, until: Instant) -> Option<String> {
     let mut at = Some(dir.to_owned());
     let mut dirs = vec![at.clone()];
     for next in &found.dirs {
@@ -382,11 +422,14 @@ fn unjudged(dir: &Path, found: &PushText, until: Instant) -> Option<String> {
     dirs.into_iter().find_map(|at| {
         let known = at.filter(|at| at.is_dir());
         let file = known.as_deref().map(|at| hook_file(at, until));
-        let entry = || *entry.get_or_init(|| !found.other_git && runs_the_entry(dir, until));
+        let written = |at: &Path| setup::complete(at, state_dir, until);
+        let entry = || *entry.get_or_init(|| !found.other_git && setup::runs_the_entry(dir, until));
         let judged = match file {
-            Some(HookFile::Ours | HookFile::NoRepository) => true,
-            Some(HookFile::Theirs) | None => entry(),
-            Some(HookFile::Missing) => entry() && only_one_git(),
+            Some(PushFile::Ours | PushFile::NoRepository) => true,
+            Some(PushFile::Theirs) | None => entry(),
+            Some(PushFile::Missing) => {
+                entry() && crate::git::only_one() || known.as_deref().is_some_and(written)
+            }
         };
         let command = |at: &Path| {
             let root = match at == dir {
@@ -396,11 +439,11 @@ fn unjudged(dir: &Path, found: &PushText, until: Instant) -> Option<String> {
             format!("`{} git-hook install pre-push{root} --apply`", executable())
         };
         (!judged).then(|| match (known, file) {
-            (Some(at), Some(HookFile::Theirs)) if !found.other_git => format!(
+            (Some(at), Some(PushFile::Theirs)) if !found.other_git => format!(
                 "Git's check of a push is not set up here, beside this repository's own hook. Run {} once and do what it says, then push again",
                 command(&at)
             ),
-            (Some(at), Some(HookFile::Missing)) => format!(
+            (Some(at), Some(PushFile::Missing)) => format!(
                 "Git's check of a push is not set up here, so nothing would look at where this one goes. Run {} once, then push again",
                 command(&at)
             ),
@@ -410,86 +453,12 @@ fn unjudged(dir: &Path, found: &PushText, until: Instant) -> Option<String> {
     })
 }
 
-#[derive(Clone, Copy)]
-enum HookFile {
-    Ours,
-    Theirs,
-    Missing,
-    NoRepository,
-}
-
-/// The `pre-push` file of the repository at `dir`; ours when it runs the check
-/// and no setting turns that off.
-fn hook_file(dir: &Path, until: Instant) -> HookFile {
-    let args = [
-        "rev-parse",
-        "--path-format=absolute",
-        "--git-path",
-        "hooks/pre-push",
-    ];
-    let path = match crate::git::run_with_env(dir, &args, &[], until, GIT_LIMIT) {
-        Ok((status, path)) if status.success() => {
-            PathBuf::from(String::from_utf8_lossy(&path).trim())
-        }
-        Ok(_) => return HookFile::NoRepository,
-        Err(_) => return HookFile::Missing,
-    };
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return if path.exists() {
-            HookFile::Theirs
-        } else {
-            HookFile::Missing
-        };
-    };
-    let calls = |line: &str| line.contains(CALL) && !line.trim_start().starts_with('#');
-    if text.lines().any(calls)
-        && runs(&path)
-        && !is_set(dir, "hook.langspan.enabled", "false", until)
-    {
-        HookFile::Ours
-    } else {
-        HookFile::Theirs
+/// The `pre-push` file at `dir`, unless a setting turns the check off.
+fn hook_file(dir: &Path, until: Instant) -> PushFile {
+    match setup::push_file(dir, until) {
+        PushFile::Ours if is_set(dir, "hook.langspan.enabled", "false", until) => PushFile::Theirs,
+        file => file,
     }
-}
-
-const CALL: &str = "git-hook run pre-push";
-
-#[cfg(unix)]
-fn runs(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    path.metadata()
-        .is_ok_and(|file| file.permissions().mode() & 0o100 != 0)
-}
-
-#[cfg(not(unix))]
-fn runs(path: &Path) -> bool {
-    path.is_file()
-}
-
-/// Whether the first Git on `PATH` runs the hook in the settings, and no
-/// setting in `dir` puts another command in its place.
-fn runs_the_entry(dir: &Path, until: Instant) -> bool {
-    let listed = git(dir, &["hook", "list", "pre-push"], until);
-    let command = || git(dir, &["config", "--get", "hook.langspan.command"], until);
-    listed
-        .is_ok_and(|names| names.is_some_and(|names| names.lines().any(|name| name == "langspan")))
-        && command().is_ok_and(|command| command.is_some_and(|command| command.contains(CALL)))
-}
-
-/// Whether this machine has one Git, so a shell with another `PATH` than this
-/// process finds the same.
-fn only_one_git() -> bool {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let usual = ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"];
-    let found: std::collections::BTreeSet<PathBuf> = std::env::split_paths(&path)
-        .chain(usual.map(PathBuf::from))
-        .filter_map(|dir| {
-            dir.join(format!("git{}", std::env::consts::EXE_SUFFIX))
-                .canonicalize()
-                .ok()
-        })
-        .collect();
-    found.len() <= 1
 }
 
 fn denied(

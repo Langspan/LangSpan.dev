@@ -958,18 +958,19 @@ its place.
 
 `langspan install --apply` adds the hook to your Git settings (`~/.gitconfig`),
 where Git 2.54 and later runs it for every repository, beside a repository's own
-hooks. An older Git needs a file in each repository. Where that is
-needed, or the machine has more than one Git (a Mac with Homebrew's has two), an
-agent's first push in a repository is refused until this has run there once; the
-agent can run it:
+hooks. An older Git needs a file in each repository. Where that is needed, or the
+machine has more than one Git (a Mac with Homebrew's has two), the first agent
+session in a repository writes `.git/hooks/pre-push`. To write it yourself, or
+if you have not run `langspan install`:
 
 ```sh
 langspan git-hook install pre-push --apply
 ```
 
-It writes `.git/hooks/pre-push`. If you have a hook of your own, that stays as it
-is, and with an older Git the command shows the line to add to it. `langspan
-uninstall --apply` removes all of it.
+A hook of your own stays as it is, and so does a hooks folder outside `.git`
+(`core.hooksPath`). There, if an older Git may run, the command exits 1 and
+prints the lines to put first in your hook. Git LFS keeps working: LangSpan's
+file runs its hook too. `langspan uninstall --apply` removes all of it.
 
 ### What an agent's push is refused for
 
@@ -979,7 +980,7 @@ uninstall --apply` removes all of it.
 | It deletes a branch or tag | `git push --delete origin feat`, `git push origin :feat` |
 | It overwrites commits or a tag | `git push -f origin feat` after a rebase |
 | It pushes every branch | `--all`, `--branches`, `--mirror` |
-| It goes round the hook | `--no-verify`, `git -c core.hooksPath=…`, `GIT_CONFIG_…=…`, `HOME=…`, `env -i`, `sudo`, `git send-pack`, `alias g=git; g push` |
+| It goes round the hook | `--no-verify`, `git -c core.hooksPath=…`, `GIT_CONFIG_…=…`, `HOME=…`, `env -i`, `sudo`, `git send-pack`, `jj git push`, `alias g=git; g push` |
 | It may run another Git, in a repository without LangSpan's hook file | `PATH=… git push`, `command -p git push`, `xcrun git push`, `/usr/bin/git push` |
 | Its remote is a mirror | `remote.origin.mirror=true`: the push would delete every branch you do not have |
 | It may, as an option is not in the text | `git push $X`, `git push origin "$BRANCH"`, `xargs git push`; write `git push -- origin "$BRANCH"` |
@@ -996,7 +997,7 @@ an agent started, such as an editor: push from a terminal instead.
 | --- | --- |
 | From your own terminal | Goes out. |
 | To another branch, adding commits | Goes out. |
-| To a URL no remote has, or with no `REMOTE/HEAD` | Goes out. Set the remote's HEAD with `git remote set-head origin --auto`. |
+| To a URL no remote has, or with no `REMOTE/HEAD` | Goes out, unless it updates a `main` or `master` the remote already has. Record another default branch with `git remote set-head origin --auto`. |
 | With `git config langspan.defaultBranchPush direct` set in the repository | Nothing is refused; agents push the default branch directly. |
 
 A merge made on the server (`gh pr merge`) never reaches the hook. Use the

@@ -4,7 +4,7 @@
 //!
 //! The `pre-push` hook, which judges an agent's push (ADR 0007), is an entry
 //! in the person's Git settings, beside any hook a repository has. Git before
-//! 2.54 ignores such an entry; there it is a file in the repository.
+//! 2.54 ignores such an entry; for it there is a file in the repository.
 
 use super::commit::{Held, diff, live_at, live_lines};
 use super::commit_mine::{checkout_paths, git_in};
@@ -47,6 +47,8 @@ pub struct HookChange {
     pub applied: bool,
     /// The hook's text for an install, `None` for a remove.
     pub content: Option<String>,
+    /// What the person has to do before the hook runs, if anything.
+    pub advice: Option<String>,
 }
 
 impl HookChange {
@@ -58,6 +60,9 @@ impl HookChange {
             (false, false) => "Would remove",
         };
         let mut out = format!("{verb} the Git hook {}.", self.path.display());
+        if let Some(advice) = &self.advice {
+            return format!("{out}\n{advice}");
+        }
         if !self.applied {
             match &self.content {
                 Some(content) => out.push_str(&format!("\n{content}\nAdd --apply to write it.")),
@@ -94,14 +99,140 @@ fn hook_command(name: &str, binary: &Path, state_dir: &Path) -> String {
     )
 }
 
-fn hook_text(name: &str, binary: &Path, state_dir: &Path) -> String {
+fn hook_text(name: &str, command: &str) -> String {
+    let run = if name == PRE_PUSH {
+        format!("{KEEP_REFS} {{ {command} \"$@\"; }} || exit 1\n{RUN_LFS}")
+    } else {
+        format!("{command} \"$@\"\n")
+    };
     format!(
         "#!/bin/sh\n{MARKER}\n\
          # Written by `langspan git-hook install {name}`; remove it with `langspan git-hook remove {name} --apply`.\n\
-         {} \"$@\"{}\n",
-        hook_command(name, binary, state_dir),
-        if name == PRE_PUSH { " file" } else { "" }
+         {run}"
     )
+}
+
+/// Read Git's list of refs once, for the check and for what comes after it.
+/// With nothing to push the check still gets a line, an empty one.
+const KEEP_REFS: &str = "refs=$(cat)\nprintf '%s\\n' \"$refs\" |";
+/// Git LFS adds its own hook only where there is none.
+const RUN_LFS: &str = "[ -n \"$refs\" ] && [ -d \"${0%/*}/../lfs\" ] && command -v git-lfs >/dev/null || exit 0\n\
+     printf '%s\\n' \"$refs\" | git lfs pre-push \"$@\"\n";
+
+/// The check as an entry in Git's settings and, with the last word changed, in
+/// a file: which of the two asks.
+fn push_command(binary: &Path, state_dir: &Path) -> String {
+    format!("{} {}", hook_command(PRE_PUSH, binary, state_dir), ENTRY)
+}
+
+/// The words `git-hook run pre-push` is called with by LangSpan's own hooks.
+pub const ENTRY: &str = "settings";
+pub const FILE: &str = "file";
+
+/// What a hook of the person's own has to begin with, to have pushes checked
+/// and still get Git's list itself.
+pub fn lines_to_add(binary: &Path, state_dir: &Path) -> String {
+    let run = format!(
+        "{KEEP_REFS} {} --state-dir {} {CALL} \"$@\" || [ $? -ne {HOLD_EXIT} ] || exit 1",
+        quote(&binary.to_string_lossy()),
+        quote(&state_dir.to_string_lossy())
+    );
+    let lines: Vec<String> = run.lines().map(|line| format!("    {line}\n")).collect();
+    format!(
+        "{}A command after them gets the list with `printf '%s\\n' \"$refs\" | COMMAND`.",
+        lines.concat()
+    )
+}
+
+const CALL: &str = "git-hook run pre-push";
+
+fn calls_the_check(text: &str) -> bool {
+    text.lines()
+        .any(|line| line.contains(CALL) && !line.trim_start().starts_with('#'))
+}
+
+/// Who would judge a push at a directory by file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PushFile {
+    /// The hook file runs the check.
+    Ours,
+    /// The hook file is somebody's own, or its place is not LangSpan's to use.
+    Theirs,
+    Missing,
+    NoRepository,
+}
+
+pub(crate) fn push_file(dir: &Path, until: Instant) -> PushFile {
+    match crate::git::hook_place(dir, PRE_PUSH, until) {
+        Ok(None) => PushFile::NoRepository,
+        Ok(Some((path, inside))) => match fs::read_to_string(&path) {
+            Ok(text) if calls_the_check(&text) && runs(&path) => PushFile::Ours,
+            Err(_) if inside && !path.exists() && !path.is_symlink() => PushFile::Missing,
+            _ => PushFile::Theirs,
+        },
+        Err(_) => PushFile::Missing,
+    }
+}
+
+fn runs(path: &Path) -> bool {
+    path.metadata()
+        .is_ok_and(|file| crate::fs::local::is_executable(&file))
+}
+
+/// Whether the first Git on `PATH` runs the entry in the settings, and no
+/// setting at `dir` puts another command in its place.
+pub(crate) fn runs_the_entry(dir: &Path, until: Instant) -> bool {
+    let answer = |args: &[&str]| {
+        let (status, text) = crate::git::run_with_env(dir, args, &[], until, 65536).ok()?;
+        let text = String::from_utf8_lossy(&text).into_owned();
+        status.success().then_some(text)
+    };
+    answer(&["hook", "list", PRE_PUSH])
+        .is_some_and(|names| names.lines().any(|name| name == "langspan"))
+        && answer(&["config", "--get", "hook.langspan.command"])
+            .is_some_and(|command| command.contains(CALL))
+}
+
+/// Write the hook file at `dir` where setup added the entry, a Git on this
+/// machine may not run it, and nothing is in the file's place.
+pub(crate) fn complete(dir: &Path, state_dir: &Path, until: Instant) -> bool {
+    let Ok(Some((path, true))) = crate::git::hook_place(dir, PRE_PUSH, until) else {
+        return false;
+    };
+    let needed = !path.exists() && !path.is_symlink();
+    let Some(command) = needed
+        .then(|| config(None, &["--get", "hook.langspan.command"]))
+        .and_then(Result::ok)
+        .flatten()
+        .filter(|command| command.contains(CALL))
+    else {
+        return false;
+    };
+    if crate::git::only_one() && runs_the_entry(dir, until) {
+        return false;
+    }
+    write_push_file(&path, &command, state_dir).is_ok()
+}
+
+fn write_push_file(path: &Path, command: &str, state_dir: &Path) -> Result<(), crate::Error> {
+    remember(state_dir, path)?;
+    let file = command.strip_suffix(ENTRY).unwrap_or(command);
+    write_hook(path, &hook_text(PRE_PUSH, &format!("{file}{FILE}")))
+}
+
+/// Written beside its place and moved there, so that Git never runs a part.
+fn write_hook(path: &Path, content: &str) -> Result<(), crate::Error> {
+    let dir = path.parent().ok_or("the hook has no directory")?;
+    fs::create_dir_all(dir)?;
+    let part = path.with_extension(format!("langspan-{}", std::process::id()));
+    fs::write(&part, content)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&part, fs::Permissions::from_mode(0o755))?;
+    }
+    fs::rename(&part, path)?;
+    Ok(())
 }
 
 const PRE_PUSH: &str = "pre-push";
@@ -157,6 +288,7 @@ pub(crate) fn remove_push_files(
             path,
             applied: apply,
             content: None,
+            advice: None,
         });
     }
     if apply && state_dir.join(WRITTEN).exists() {
@@ -189,7 +321,7 @@ pub(crate) fn set_push_entry(
     (binary, state_dir): (&Path, &Path),
     apply: bool,
 ) -> Result<Option<HookChange>, crate::Error> {
-    let command = hook_command(PRE_PUSH, binary, state_dir);
+    let command = push_command(binary, state_dir);
     let wanted = [
         ("hook.langspan.event", PRE_PUSH),
         ("hook.langspan.command", &command),
@@ -207,6 +339,7 @@ pub(crate) fn set_push_entry(
             path: entry_in(&shown),
             applied: apply,
             content: Some(command.clone()),
+            advice: None,
         });
     }
     Ok(change)
@@ -237,6 +370,7 @@ pub(crate) fn remove_push_entry(
             path: if whole { file.clone() } else { entry_in(file) },
             applied: apply,
             content: None,
+            advice: None,
         });
     }
     Ok(changes)
@@ -277,19 +411,11 @@ pub fn install(
     state_dir: &Path,
     apply: bool,
 ) -> Result<HookChange, crate::Error> {
+    if name == PRE_PUSH {
+        return install_push(root, (binary, state_dir), apply);
+    }
     let path = hook_path(root, name)?;
-    let entry = match name {
-        PRE_PUSH => set_push_entry(None, (binary, state_dir), apply)?,
-        _ => None,
-    };
     if path.exists() && !ours(&path) {
-        if name == PRE_PUSH && runs_configured_hooks() {
-            return Ok(entry.unwrap_or_else(|| HookChange {
-                path: entry_in(Path::new("your Git settings")),
-                applied: apply,
-                content: Some(hook_command(name, binary, state_dir)),
-            }));
-        }
         return Err(format!(
             "{} is a {name} hook LangSpan did not write, so it is left as it is. Call `langspan --state-dir {} git-hook run {name} \"$@\"` from it, and treat exit code {HOLD_EXIT} as \"stop\".",
             path.display(),
@@ -297,26 +423,53 @@ pub fn install(
         )
         .into());
     }
-    let content = hook_text(name, binary, state_dir);
+    let content = hook_text(name, &hook_command(name, binary, state_dir));
     if apply {
-        if name == PRE_PUSH {
-            remember(state_dir, &path)?;
-        }
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        fs::write(&path, &content)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
-        }
+        write_hook(&path, &content)?;
     }
     Ok(HookChange {
         path,
         applied: apply,
         content: Some(content),
+        advice: None,
     })
+}
+
+/// The entry in the settings and the file at `root`. Where the file's place is
+/// not LangSpan's to use and a Git here may not run the entry, the change says
+/// what to add there instead.
+fn install_push(
+    root: &Path,
+    program: (&Path, &Path),
+    apply: bool,
+) -> Result<HookChange, crate::Error> {
+    let until = Instant::now() + CONFIG_TIME;
+    let (path, inside) =
+        crate::git::hook_place(root, PRE_PUSH, until)?.ok_or("this is not a Git repository")?;
+    let command = push_command(program.0, program.1);
+    let entry = set_push_entry(None, program, apply)?.unwrap_or_else(|| HookChange {
+        path: entry_in(Path::new("your Git settings")),
+        applied: apply,
+        content: Some(command.clone()),
+        advice: None,
+    });
+    let free = inside && !path.is_symlink() && !path.exists();
+    if free || inside && ours(&path) {
+        if apply {
+            write_push_file(&path, &command, program.1)?;
+        }
+        return Ok(HookChange { path, ..entry });
+    }
+    let covered = push_file(root, until) == PushFile::Ours
+        || crate::git::only_one() && runs_configured_hooks();
+    let advice = (!covered).then(|| {
+        format!(
+            "An older Git on this machine runs only {}, which LangSpan leaves as it is: it is a hook of your own, or outside this repository's Git directory. Begin it with these lines:\n{}",
+            path.display(),
+            lines_to_add(program.0, program.1)
+        )
+    });
+    Ok(HookChange { advice, ..entry })
 }
 
 /// Remove the hook `name` LangSpan wrote; leaves any other alone.
@@ -340,6 +493,7 @@ pub fn remove(root: &Path, name: &str, apply: bool) -> Result<HookChange, crate:
                 path,
                 applied: apply,
                 content: None,
+                advice: None,
             })
         }
         Ok(_) => Err(format!(
