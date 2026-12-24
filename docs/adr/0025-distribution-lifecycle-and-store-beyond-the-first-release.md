@@ -244,8 +244,8 @@ be retained.
   is not one of them.
 - An upgrade is a new binary from the release; hooks that name a binary path
   are handled by the pipeline's upgrade path, not by self-update.
-- Event logs grow without a bound unless the owner compacts them or sets
-  `retention_days`; with it unset nothing is ever deleted.
+- Event logs grow without a bound unless they are compacted, so the daemon
+  keeps 7 days unless `retention_days` says more.
 
 ## I5: mixed versions, as built
 
@@ -319,7 +319,7 @@ ran the new build from it ([evidence](../evidence/homebrew/README.md)).
 
 Decided and built 25 November 2026.
 
-- **Snapshot, then delete, in one transaction.** `langspan compact
+- **Snapshot, then delete** (in slices since December 2026, see below). `langspan compact
   [--keep-days N] [--apply]` (default 90 days, accepted 7 to 3650) writes the
   derived state at sequence N into a `snapshots` table and deletes the events
   at or below N recorded before the window, and the receipts recorded before
@@ -327,7 +327,7 @@ Decided and built 25 November 2026.
   only the events after N. Without `--apply` it deletes nothing and reports
   the counts, the sequence range, the snapshot sequence and the bytes the
   removed records hold. `config.json`'s `retention_days` makes the daemon do
-  the same when it starts and then once a day; unset, nothing is deleted.
+  the same when it starts and then once a day; unset, it is 7.
 - **Ages are wall-clock.** Every event and receipt now records its
   wall-clock time (`recorded_at_ms`). The daemon's monotonic clock starts
   again at each boot, so it cannot date a record across days. Records
@@ -364,14 +364,13 @@ Decided and built 25 November 2026.
   ([ADR 0015](0015-version-tolerance.md)): it is the state. The wire protocol
   stays version 3: `compact` and the `since_ms` field are additions.
 - **Cost.** A compaction replays the events after the previous snapshot once,
-  in the daemon's single writer, which waits meanwhile. Measured once on an
+  beside the daemon's single writer. Measured once on an
   arm64 macOS laptop, release build, a log of 500,000 small events (73 MiB):
   start with full replay 220 ms, dry run 254 ms, applied compaction 633 ms,
   start afterwards under 1 ms. Larger or more varied events take longer; a
   request that waits past its 5 s timeout is answered as unavailable and can
   be sent again.
-- **Not included.** SQLite reuses the freed pages; the file is not shrunk
-  (no `VACUUM`). Exporting removed events, the source index and remote refs
+- **Not included.** Exporting removed events, the source index and remote refs
   are out of scope.
 
 ## J9: the hash chain and replay, as built
@@ -505,13 +504,12 @@ which no request was answered. It now has two parts.
   meanwhile.
 - **Applied in slices.** The owner commits the snapshot first, which is from then
   on what the log is compacted through, and then deletes at most 256 events, or
-  receipts for 10 ms, in each transaction, answering requests in between. Each
+  receipts for 2 ms, in each transaction, answering requests in between. Each
   slice records its own `chain_gaps`, so the log checks after every one, and gaps
   that a later slice continues are merged. A coordinator stopped part way leaves
   rows below the snapshot, which nothing replays; the next compaction deletes
   them.
 
-`langspan compact --apply` still deletes in one transaction with its snapshot.
 Tables, formats and what is kept do not change.
 
 ## J12 amendment (23 December 2026): an unchanged scan writes nothing
@@ -520,3 +518,28 @@ A scan that found a checkout as the stored one has it rewrote that snapshot (up 
 434 KB) and kept a receipt. It now writes neither. When a checkout was last
 found unchanged is kept in the coordinator's memory, and is lost on restart. A
 scan that fails as the last one did keeps no receipt either.
+
+## J7 amendment (23 December 2026): seven days, and one for repeated receipts
+
+Unset, `retention_days` is 7, for a store of any age. Receipts of registrations,
+briefings, scans and liveness readings go after a day: they were 19 of 20
+receipts on one store, and the hook queue, which retries longest, gives up after
+an hour. Other receipts stay for the whole window. An interrupted landing is
+recorded days later under the same ID and would be recorded twice, and the daily
+summary reads refused admissions. A briefing that changed
+nothing keeps no receipt. A briefing that offers a message or an in-flight
+symbol keeps one, which its confirmation reads.
+
+## J7 amendment (24 December 2026): by hand in slices too, and new files get smaller
+
+`langspan compact` is worked out and applied as the daily compaction is, so no
+request waits for it (issue #1930). It answers once the snapshot is committed,
+while the rows are still being deleted.
+
+- **New files** have `auto_vacuum = INCREMENTAL`. When nothing is left to delete
+  and no request waits, the owner gives 16 pages back at a time until at most a
+  fifth of the file is free.
+- **Files of 0.70.0 or earlier** keep their size and reuse their free pages.
+  SQLite turns the mode on only by writing the whole file again. Copying the live
+  store and swapping it in was built and taken out: it is needed once per file,
+  and a coordinator killed while the journal mode changed did not start again.

@@ -39,7 +39,7 @@ pub(super) struct Parts {
     pub(super) activity: Activity,
     pub(super) check_runs: auto_check::Runs,
     pub(super) write_counts: auto_check::WriteCounts,
-    pub(super) retention_days: Option<u32>,
+    pub(super) retention_days: u32,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -145,13 +145,16 @@ impl Owner {
     }
 
     pub(super) fn wait(&self) -> Duration {
+        let idle = if self.compaction.is_busy() { 5 } else { 100 };
         self.parts
             .store
-            .maintenance_wait(Duration::from_millis(100))
+            .maintenance_wait(Duration::from_millis(idle))
     }
 
     pub(super) fn step(&mut self, clock: &impl Clock, job: Option<Job>) -> Flow {
-        if let Some(job) = job {
+        let idle = job.is_none();
+        let store = &mut self.parts.store;
+        if let Some(job) = job.and_then(|job| self.compaction.takes(store, job, clock.now_ms())) {
             self.serve(job);
         }
         self.take_prune_result(clock);
@@ -159,15 +162,16 @@ impl Owner {
         self.maintain(now);
         self.take_scan(now);
         let parts = &mut self.parts;
-        if let Some(days) = parts.retention_days
-            && parts
-                .store
-                .compaction_due(self.next_compaction, clock.instant())
+        if parts
+            .store
+            .compaction_due(self.next_compaction, clock.instant())
         {
             self.next_compaction = clock.instant() + COMPACTION_EVERY;
-            self.compaction.start(&parts.store, &parts.database, days);
+            self.compaction
+                .start(&parts.store, &parts.database, parts.retention_days);
         }
-        self.compaction.step(&mut parts.store);
+        self.compaction
+            .step(&mut parts.store, &parts.database, idle);
         parts.liveness_worker.drain_periodic(&mut parts.store, now);
         if clock.instant() >= self.next_liveness {
             parts

@@ -6,11 +6,11 @@
 
 use crate::time::clock::UnixMs;
 use faults::{FaultPoint, Faults, StoreEnv};
-/// An observation that changed nothing keeps no receipt; a refused
-/// liveness reading or scan keeps one, so its refusal can be read back.
 fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> bool {
     decision.events.is_empty()
         && match original {
+            Command::Brief { .. } => matches!(&decision.outcome, Outcome::Briefing { briefing }
+                if briefing.messages.is_empty() && briefing.inflight.is_empty()),
             Command::SessionSeen { .. } | Command::ObserveNoteAnchors { .. } => true,
             Command::ObserveSessionLiveness { .. } | Command::ObserveScan { .. } => {
                 !matches!(decision.outcome, Outcome::Error { .. })
@@ -26,6 +26,8 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, types
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+const LOG_BYTES: i64 = 64 * 1024 * 1024;
 
 /// The scan failure recorded when a workspace's root or Git directory now
 /// names another checkout. Admission reads it back from the state.
@@ -451,6 +453,7 @@ impl Store {
         #[cfg(test)]
         work::count(&mut connection, path);
         connection.busy_timeout(Duration::from_millis(250))?;
+        connection.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
         let journal: String =
             connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
         if !journal.eq_ignore_ascii_case("wal") {
@@ -459,6 +462,7 @@ impl Store {
             );
         }
         connection.pragma_update(None, "synchronous", "FULL")?;
+        connection.pragma_update(None, "journal_size_limit", LOG_BYTES)?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
         faults.at(FaultPoint::AfterWal)?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -581,9 +585,9 @@ impl Store {
 
     /// Chain every row that waits, now: before a compaction, whose gaps
     /// need the digests of the rows it deletes.
-    fn chain_all(&mut self) -> StoreResult<retention::ChainedLog> {
+    fn chain_all(&mut self) -> StoreResult<()> {
         while self.chain_step()? {}
-        Ok(retention::ChainedLog::new())
+        Ok(())
     }
 
     pub fn execute(

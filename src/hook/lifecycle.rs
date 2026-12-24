@@ -272,6 +272,13 @@ fn no_session_identity() -> Reply {
     )
 }
 
+fn push_hook_apart(config: &Config, deadline: Instant) -> super::baseline::Recording {
+    let (root, state_dir) = (config.root.clone(), config.state_dir.clone());
+    super::baseline::Recording(Some(std::thread::spawn(move || {
+        crate::ownership::worktree::push_hook::complete(&root, &state_dir, deadline);
+    })))
+}
+
 fn left_apart(
     config: &Config,
     session_id: &str,
@@ -309,9 +316,7 @@ fn lifecycle(
     };
     let ids = identities_for(source, host_session, &nonce);
     let starting = kind == LifecycleKind::Start;
-    if starting {
-        crate::ownership::worktree::push_hook::complete(&config.root, &config.state_dir, deadline);
-    }
+    let _push_hook = starting.then(|| push_hook_apart(config, deadline));
     let closed = if kind == LifecycleKind::End {
         closed_runs(&config.state_dir, &ids.session_id, "the session ended")
     } else {
