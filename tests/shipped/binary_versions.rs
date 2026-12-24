@@ -554,7 +554,10 @@ fn hooks_installed_before_an_upgrade_keep_working_after_the_binary_is_replaced_a
     assert!(before.status.success(), "before the upgrade: {before:?}");
 
     let upgraded = fixture.base.join("keg/bin/langspan.upgraded");
-    fs::copy(env!("CARGO_BIN_EXE_langspan"), &upgraded).unwrap();
+    let built = env!("CARGO_BIN_EXE_langspan");
+    if fs::hard_link(built, &upgraded).is_err() {
+        fs::copy(built, &upgraded).unwrap();
+    }
     fs::rename(&upgraded, &keg).unwrap();
     // Warm the replaced binary once so first-execution OS verification does
     // not run inside the hook's budget (and handle transient ETXTBSY).
