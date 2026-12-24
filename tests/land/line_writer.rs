@@ -1450,7 +1450,7 @@ fn git_flushes_what_it_writes_before_the_line_moves() {
 }
 
 #[test]
-#[ignore = "takes minutes"]
+#[ignore = "takes minutes: the nightly run starts it"]
 fn a_writer_killed_at_every_step_loses_nothing() {
     let calls = calls(&disturbed("", false)).len();
     std::thread::scope(|scope| {
@@ -1463,84 +1463,4 @@ fn a_writer_killed_at_every_step_loses_nothing() {
             });
         }
     });
-}
-
-#[test]
-#[ignore = "a measurement"]
-fn pieces_at_one_instant() {
-    let repo = Repo::new(&[]);
-    let paths: Vec<_> = (0..50_000)
-        .map(|n| format!("d{}/f{n}", n % 5_000))
-        .collect();
-    let all = paths.iter().map(|path| (&**path, Some(&**path))).collect();
-    repo.move_main(&repo.commits(&[("all", &repo.start, all)]).remove(0));
-    let writer = repo.writer();
-    let timed = |what: &str, call: &dyn Fn()| {
-        let begin = Instant::now();
-        call();
-        eprintln!("{what}: {} ms", begin.elapsed().as_millis());
-    };
-    let unused = std::cell::RefCell::new(paths.iter());
-    let land = |count: usize, from: &str, what: &str| {
-        let from = repo.run(&["rev-parse", from]);
-        let mut unused = unused.borrow_mut();
-        let files: Vec<_> = unused.by_ref().take(count * 3).collect();
-        let texts: Vec<_> = files
-            .iter()
-            .map(|path| format!("{path}\n").repeat(200))
-            .collect();
-        let files: Vec<_> = files.iter().zip(&texts).collect();
-        let works = files.chunks(3).map(|three| {
-            let three = three
-                .iter()
-                .map(|(path, text)| (path.as_str(), Some(text.as_str())));
-            ("a", &*from, three.collect())
-        });
-        let loose = ["-c", "fastimport.unpackLimit=1000000"];
-        let commits = repo.import(&works.collect::<Vec<Work>>(), &loose);
-        timed(&format!("{count} at once{what}"), &|| {
-            assert!(finish(&writer, &commits).iter().all(is_landed));
-        });
-        commits
-    };
-    land(1_000, MAIN, " (first)");
-    let old = &*format!("{TIP}~1000");
-    for (from, what) in [(TIP, ""), (old, ", begun 1,000 commits ago")] {
-        for _ in 0..9 {
-            land(1, from, what);
-        }
-        for _ in 0..5 {
-            repo.move_main(TIP);
-            writer.remake(&[]).unwrap();
-            let commits = land(100, from, what);
-            timed(&format!("one of 100 out{what}"), &|| {
-                assert_eq!(writer.remake(&commits[1..2]).unwrap(), []);
-            });
-        }
-    }
-    let names: Vec<_> = (0..10_000).map(|n| format!("k{n}")).collect();
-    let kept = repo.commits(&repo.apart(&names));
-    let who = "committer LangSpan <> 1700000000 +0000";
-    let list: String = kept
-        .iter()
-        .map(|id| format!("{id} {id} taken out\n"))
-        .collect();
-    let merges: String = kept[1..].iter().map(|id| format!("merge {id}\n")).collect();
-    let [tip, base] = [1, 2].map(|n| repo.run(&["rev-parse", &format!("{LINE}^{n}")]));
-    let state = format!(
-        "commit refs/tmp/list\nmark :1\n{who}\ndata {}\n{list}from {}\n{merges}deleteall\n\n\
-         commit {LINE}\n{who}\ndata 5\nline\nfrom {tip}\nmerge {base}\nmerge :1\n",
-        list.len(),
-        kept[0]
-    );
-    plain_git(&repo.work(), &["fast-import", "--quiet", "--force"], &state);
-    assert_eq!(repo.out().len(), 10_000);
-    for _ in 0..9 {
-        land(1, TIP, ", 10,000 kept");
-    }
-    repo.run(&["gc", "-q"]);
-    for _ in 0..9 {
-        land(1, TIP, ", 10,000 kept, after git gc");
-    }
-    repo.whole();
 }

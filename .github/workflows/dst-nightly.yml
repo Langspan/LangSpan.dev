@@ -143,7 +143,7 @@ jobs:
           retention-days: 14
   # The stateright model of a swarm's tasks (crates/langspan-models/README.md).
   models:
-    name: Task ledger model
+    name: Task ledger model and killed writer
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
@@ -173,6 +173,9 @@ jobs:
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
       - name: Check the task ledger model
         run: cargo nextest run --locked -p langspan-models --profile ci --no-capture
+      - name: Kill the line's writer at every step
+        if: github.event_name != 'pull_request'
+        run: cargo nextest run --locked -p langspan --test land --profile dst --ignore-default-filter --run-ignored only --no-capture a_writer_killed_at_every_step_loses_nothing
   # A failed nightly run opens one issue, or comments on it while it is open.
   # Only this job can write, and only issues; it checks out nothing and runs
   # no repository code. The body is only the commit and the run's link.
@@ -193,7 +196,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SHA: ${{ github.sha }}
         run: |
-          body=$(printf 'The nightly DST run failed on main at %s: a simulation seed or the landing model failed, or the build did not finish.\n\nRun: %s\n\nA failing seed prints the command that reruns it alone (LANGSPAN_DST_SEED_START=N LANGSPAN_DST_SEEDS=1). Keep the seed as a regression and fix it the same day (docs/development-process.md).' "$SHA" "$RUN_URL")
+          body=$(printf 'The nightly DST run failed on main at %s: a simulation seed, the task model or the test that kills the writer of the line failed, or the build did not finish.\n\nRun: %s\n\nA failing seed prints the command that reruns it alone (LANGSPAN_DST_SEED_START=N LANGSPAN_DST_SEEDS=1). Keep the seed as a regression and fix it the same day (docs/development-process.md).' "$SHA" "$RUN_URL")
           number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
             --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
           if [ -n "$number" ]; then
