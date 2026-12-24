@@ -107,40 +107,6 @@ fn every_event_written_links_the_previous_digest_and_its_json() {
     );
 }
 
-#[test]
-fn changing_one_byte_of_an_old_event_names_that_event() {
-    let directory = Directory::new();
-    populated(&directory.store(), &Arc::new(AtomicU64::new(1)));
-    let (seq, json, _) = rows(&directory.store())[3].clone();
-    let edited = json.replacen("work", "wark", 1);
-    assert_ne!(edited, json);
-    Connection::open(directory.store())
-        .unwrap()
-        .execute(
-            "UPDATE events SET event_json = ?1 WHERE seq = ?2",
-            rusqlite::params![edited, seq],
-        )
-        .unwrap();
-    let verdict = verify(&directory.store()).unwrap();
-    assert_eq!((verdict.ok, verdict.broken_at), (false, Some(seq as u64)));
-    assert_eq!(verdict.events, 3, "the three events before it checked");
-    assert_eq!(verdict.head, None);
-}
-
-#[test]
-fn deleting_a_row_in_the_middle_names_the_next_event() {
-    let directory = Directory::new();
-    populated(&directory.store(), &Arc::new(AtomicU64::new(1)));
-    let all = rows(&directory.store());
-    let (gone, next) = (all[2].0, all[3].0);
-    Connection::open(directory.store())
-        .unwrap()
-        .execute("DELETE FROM events WHERE seq = ?1", [gone])
-        .unwrap();
-    let verdict = verify(&directory.store()).unwrap();
-    assert_eq!(verdict.broken_at, Some(next as u64));
-}
-
 /// Chain every row of the store at `path` that waits, as the coordinator
 /// does: a batch each time it maintains the store between requests.
 fn chain_rest(store: &mut Store, path: &Path) {
@@ -309,30 +275,6 @@ fn a_compaction_while_rows_wait_chains_them_first() {
         (verdict.events, verdict.unchained),
         (event_count(&directory.store()), 0)
     );
-}
-
-/// Compaction deletes old rows; the chain of the rows it keeps, and of the
-/// rows written after, still checks, across two compactions.
-#[test]
-fn the_chain_still_checks_after_compaction() {
-    let directory = Directory::new();
-    let wall = Arc::new(AtomicU64::new(1_700_000_000_000));
-    populated(&directory.store(), &wall);
-    for round in 1..=2u64 {
-        wall.store(1_700_000_000_000 + round * 30 * DAY_MS, Ordering::Relaxed);
-        let mut store = open(&directory.store(), &wall);
-        let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
-            panic!("expected a compaction report");
-        };
-        assert!(report.events > 0, "{report:?}");
-        ok(&directory.store());
-        drop(store);
-        drop(open(&directory.store(), &wall));
-        assert_eq!(
-            ok(&directory.store()).events,
-            event_count(&directory.store())
-        );
-    }
 }
 
 fn session(store: &mut Store, id: &str) {

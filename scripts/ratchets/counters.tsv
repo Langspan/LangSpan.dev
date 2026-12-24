@@ -2,7 +2,7 @@
 # Lower it with `bash scripts/gate-checks.sh ratchets --tighten`.
 clock	langspan	9
 comment	rs	324
-comment	rs-doc	12724
+comment	rs-doc	12614
 comment	sh	185
 fn	crates/langspan-core/src/briefing.rs brief	160
 fn	crates/langspan-core/src/briefing.rs decide_brief	215
@@ -15,7 +15,7 @@ fn	src/cli/doctor.rs findings	293
 fn	src/cli/doctor.rs user_level_findings	193
 fn	src/cli/render.rs print_human	462
 fn	src/cli/request.rs request	256
-fn	src/cli/setup.rs user_install	310
+fn	src/cli/setup.rs user_install	256
 fn	src/daemon.rs run	161
 fn	src/hook/admit.rs pre	182
 fn	src/hook/lifecycle.rs lifecycle	233
@@ -26,16 +26,16 @@ index	langspan-core	5
 index	langspan-graph	2
 lines	crates/langspan-core/src/checks.rs	1783
 process	langspan	1
-pub	langspan	506
+pub	langspan	498
 pub	langspan-core	476
 pub	langspan-graph	28
 sleep	langspan	2
 slice	langspan	77
 slice	langspan-core	1
 slice	langspan-graph	6
-string-error	langspan	88
+string-error	langspan	87
 string-error	langspan-graph	3
 suppression	langspan	10
 suppression	langspan-core	31
 suppression	tests	63
-wait	tests	102
+wait	tests	100

@@ -123,6 +123,10 @@ nothing is held or refused through the text.
 
 ### I11, as built
 
+**Removed on 24 December 2026.** It was off by default and never shown to help
+in a real session. `langspan mcp` lists every tool; `install` replaces an entry
+with the old options.
+
 The shorter list and its instructions are smaller than the full ones. The
 evidence of the comparison was removed on 23 December 2026 and is in the Git
 history.

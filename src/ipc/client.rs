@@ -72,6 +72,10 @@ fn corrupt(error: impl std::fmt::Display) -> ClientError {
     ClientError::Corrupt(error.to_string())
 }
 
+/// Set by a program that starts the coordinator it needs.
+pub(crate) static START: std::sync::OnceLock<fn(&Path, std::time::Instant) -> bool> =
+    std::sync::OnceLock::new();
+
 /// Calls to the coordinator's Unix socket.
 mod ipc {
     use super::{ClientError, corrupt};
@@ -90,6 +94,9 @@ mod ipc {
     };
 
     const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+    /// One start may still find the coordinator that is ending. A write it
+    /// stored is answered from its receipt, by the same request ID.
+    const MOST_STARTS: u32 = 5;
 
     pub(crate) fn call_timeout() -> Duration {
         crate::text::test_setting::at_most("LANGSPAN_TEST_CALL_MS", CALL_TIMEOUT)
@@ -117,7 +124,21 @@ mod ipc {
         remaining(deadline).map_err(|e| lost(&e, e.to_string()))?;
         let mut request = request.clone();
         crate::text::redact::redact_command(&mut request.command);
-        let (response, fewer) = exchange(state_dir, &request, deadline)?;
+        let mut starts = 0;
+        let (response, fewer) = loop {
+            match exchange(state_dir, &request, deadline) {
+                Err(ClientError::Unavailable(_))
+                    if starts < MOST_STARTS
+                        && super::START.get().is_some_and(|start| {
+                            let left = deadline.saturating_duration_since(Instant::now());
+                            start(state_dir, Instant::now() + left / 2)
+                        }) =>
+                {
+                    starts += 1;
+                }
+                answer => break answer?,
+            }
+        };
         // A daemon that refuses the request, and names an earlier version or
         // the capabilities it knows of those asked for (ADR 0037), is of an
         // earlier build: nothing took effect, and a restart is the way on.

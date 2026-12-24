@@ -1108,6 +1108,7 @@ mod daemon {
         let mut compaction = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .args(["compact", "--keep-days", "30", "--apply", "--state-dir"])
             .arg(daemon.state())
+            .env(langspan::ipc::autostart::ENV, "off")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()

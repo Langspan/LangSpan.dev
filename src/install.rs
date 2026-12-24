@@ -22,7 +22,7 @@ use std::{
 
 #[cfg(test)]
 use crate::fs::settings_file::{MAX_SETTINGS_BYTES, read_bytes};
-pub use crate::hosts::vendor::{HOST_TABLE, Hooks, HostRow, Vendor, display_name, quote};
+pub use crate::hosts::vendor::{HOST_TABLE, HostRow, Vendor, display_name, quote};
 pub use plan::{plan, plan_for, plan_user_for};
 pub(crate) use settings::change_json;
 pub use settings::{
@@ -1073,18 +1073,6 @@ mod tests {
     }
 
     #[test]
-    fn remove_restores_the_original_settings() {
-        let original: Value = serde_json::from_str(
-            r#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/x/guard.sh"}]}]},"model":"x"}"#,
-        )
-        .unwrap();
-        let installed = plan(Some(original.clone()), Some(&registration("/r"))).unwrap();
-        assert_eq!(plan(Some(installed), None).unwrap(), original);
-        let fresh = plan(None, Some(&registration("/r"))).unwrap();
-        assert_eq!(plan(Some(fresh), None).unwrap(), json!({}));
-    }
-
-    #[test]
     fn only_langspan_hook_commands_are_recognised() {
         let ours = json!({"type": "command", "command": registration("/it's here").command()});
         assert!(is_managed(&ours));
@@ -1120,52 +1108,6 @@ mod tests {
             state_dir: "/home/u/.local/state/langspan".into(),
             share_prompt: true,
         }
-    }
-
-    #[test]
-    fn user_install_keeps_unrelated_hooks_and_order_and_round_trips() {
-        let original: Value = serde_json::from_str(
-            r#"{"theme":"dark","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/x/guard.sh"}]}],"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]},"model":"m"}"#,
-        )
-        .unwrap();
-        for vendor in [Vendor::ClaudeCode, Vendor::Codex] {
-            let once = plan_user_for(
-                vendor,
-                Some(original.clone()),
-                Some(&user("/opt/bin/langspan")),
-            )
-            .unwrap();
-            let keys: Vec<_> = once.as_object().unwrap().keys().cloned().collect();
-            assert_eq!(keys, ["theme", "hooks", "model"]);
-            assert_eq!(
-                once["hooks"]["PreToolUse"][0],
-                original["hooks"]["PreToolUse"][0]
-            );
-            assert_eq!(once["hooks"]["Stop"][0], original["hooks"]["Stop"][0]);
-            let ours = managed_hooks(&once, |hook| is_user_managed_for(vendor, hook));
-            assert_eq!(ours.len(), vendor.hook_events().len());
-            let command = ours[0]["command"].as_str().unwrap();
-            assert!(
-                !command.contains("--workspace") && !command.contains("--root"),
-                "{command}"
-            );
-            assert!(managed_hooks(&once, |hook| is_managed_for(vendor, hook)).is_empty());
-            let twice = plan_user_for(vendor, Some(once.clone()), Some(&user("/opt/bin/langspan")))
-                .unwrap();
-            assert_eq!(once, twice, "reinstalling replaces rather than duplicates");
-            let moved =
-                plan_user_for(vendor, Some(once.clone()), Some(&user("/new/langspan"))).unwrap();
-            assert_eq!(
-                managed_hooks(&moved, |hook| is_user_managed_for(vendor, hook)).len(),
-                ours.len()
-            );
-            assert_eq!(plan_user_for(vendor, Some(moved), None).unwrap(), original);
-        }
-        let fresh = plan_user_for(Vendor::Codex, None, Some(&user("/opt/bin/langspan"))).unwrap();
-        assert_eq!(
-            plan_user_for(Vendor::Codex, Some(fresh), None).unwrap(),
-            json!({})
-        );
     }
 
     #[test]

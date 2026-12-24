@@ -64,7 +64,6 @@ const INSTALL_VALUES: &[&str] = &[
     "--grok",
     "--prompt-summary",
     "--statusline",
-    "--mcp-tools",
 ];
 
 /// What each command takes. A form that decides `--apply`, `--symbol` or
@@ -117,14 +116,13 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words == ["install"],
-        switches: &["--skill"],
         values: INSTALL_VALUES,
         apply: true,
         ..Flags::NONE
     },
     Flags {
         form: |words, _| words == ["uninstall"],
-        switches: &["--skill", "--purge"],
+        switches: &["--purge"],
         values: INSTALL_VALUES,
         apply: true,
         ..Flags::NONE
@@ -134,7 +132,6 @@ const COMMANDS: &[Flags] = &[
             matches!(words, ["hooks", "install" | "remove", host]
                 if langspan::install::Vendor::from_name(host).is_some())
         },
-        switches: &["--skill"],
         values: &[
             "--root",
             "--settings",
@@ -147,14 +144,13 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words == ["setup"],
-        switches: &["--yes", "--skill", "--verbose"],
+        switches: &["--yes", "--verbose"],
         values: &[
             "--home",
             "--hosts",
             "--grok",
             "--prompt-summary",
             "--statusline",
-            "--mcp-tools",
             "--trust-codex-hooks",
         ],
         ..Flags::NONE
@@ -258,7 +254,6 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words == ["mcp"],
-        values: &["--tools", "--host"],
         ..Flags::NONE
     },
     Flags {

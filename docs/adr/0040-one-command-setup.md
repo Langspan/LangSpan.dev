@@ -30,7 +30,7 @@ people who wanted to try LangSpan.
 
 **`langspan setup`** prints one plan, asks once, then applies it:
 
-1. The state directory, then the dry run of `langspan install --skill` for
+1. The state directory, then the dry run of `langspan install` for
    the hosts found (or `--hosts`), without its "run with --apply" hint.
 2. The coordinator: who starts it.
 3. `Set this up? [Y/n]` on stderr. `--yes` skips the question. With standard
@@ -41,8 +41,7 @@ people who wanted to try LangSpan.
 
 When no file would change and a coordinator of this version accepts
 connections or can be started, setup prints `Already set up; nothing to
-change.` and changes nothing. `--apply` and `--json` are refused; `--skill` is
-refused because it is always on.
+change.` and changes nothing. `--apply` and `--json` are refused.
 
 **The on-demand start.** A hook or `langspan mcp` that finds no coordinator
 accepting connections starts `langspan daemon --state-dir DIR` itself:
@@ -52,9 +51,9 @@ accepting connections starts `langspan daemon --state-dir DIR` itself:
   caller starts a process only while it holds `autostart.lock`, checks again
   under it, and records the start on the sleep-inclusive monotonic clock
   (`crate::time::clock`). A coordinator that became ready clears
-  the record. Within 30 seconds of a start that never did, no caller starts
-  another, so a coordinator that cannot start costs each hook a lock and a
-  small read, not a process and a wait. A record from before a reboot is
+  the record. A caller waits for a start whose process still runs. Within 30
+  seconds of one that ended without becoming ready, no caller starts another,
+  so a coordinator that cannot start costs each hook a lock and a small read, not a process and a wait. A record from before a reboot is
   larger than the clock and is ignored.
 - **Bounded.** A hook spends at most half of what is left of its budget on
   this, including waiting for the lock and for the new coordinator to accept,
