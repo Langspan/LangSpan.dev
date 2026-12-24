@@ -5,8 +5,9 @@ use rmcp::{ErrorData, model::CallToolResult, tool, tool_router};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{McpAdapter, args::args_structs};
+use super::{McpAdapter, args::OwnSession, args::args_structs};
 use crate::checks::landing;
+use crate::shell::sender::Sender;
 
 args_structs! {
     struct IntegrateCheckArgs {
@@ -58,9 +59,9 @@ args_structs! {
         branches: Vec<String>,
         /// False for a dry run: nothing is pushed and no turn is taken.
         apply: bool,
-        /// The landing session, shown to another landing that finds the turn
+        /// Your own session, shown to another landing that finds the turn
         /// taken.
-        session_id: Option<String>,
+        session_id: OwnSession,
         /// With apply: seconds to wait in line for the push turn while another
         /// landing holds it, 0 to 3600, default 240; 0 returns busy at once.
         /// Keep it within your own tool-call time limit.
@@ -198,7 +199,7 @@ impl McpAdapter {
                 },
                 args.apply,
                 None,
-                args.session_id.as_deref(),
+                &Sender::mcp(&state_dir, args.session_id.0)?,
                 args.wait_s.unwrap_or(landing::DEFAULT_WAIT_S),
             )?;
             let code = report.exit_code();
@@ -278,7 +279,7 @@ impl McpAdapter {
                 let report = crate::ownership::commit::commit_mine(
                     &state_dir,
                     &root,
-                    (&args.session_id, "mcp"),
+                    &Sender::mcp(&state_dir, args.session_id)?,
                     &args.message,
                     &args.paths,
                 )?;
@@ -306,7 +307,7 @@ impl McpAdapter {
                 let report = crate::ownership::adopt::adopt(
                     &state_dir,
                     &request_id,
-                    &args.session_id,
+                    &Sender::mcp(&state_dir, args.session_id)?,
                     &args.from,
                     deadline,
                 )?;

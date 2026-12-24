@@ -570,6 +570,7 @@ fn a_removed_workspace_forgets_its_message_history_and_withdrawal_notices() {
             workspace_id: "work".into(),
             from: Some("alice".into()),
             message_id: Some("message".into()),
+            sender_source: None,
         },
         4,
     ) else {

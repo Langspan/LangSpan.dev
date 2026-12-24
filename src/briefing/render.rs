@@ -4,13 +4,11 @@ mod messages;
 mod placement;
 use placement::{keep_placed, none_placed};
 mod tasks;
-use crate::protocol::unnamed_sender;
+use crate::shell::sender::unnamed;
 use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
 pub(crate) use crate::text::session_label;
-use crate::text::{age, clean, kept_bytes, quoted, truncate};
+use crate::text::{age, clean, kept_bytes, limited::text as limited_text, quoted, truncate};
 use serde_json::Value;
-
-use crate::text::limited::text as limited_text;
 
 /// One checkout change in words: the branch, the commit and how many files
 /// changed with them. Who made the change is not known and not said.
@@ -710,7 +708,7 @@ pub(crate) fn message_line(message: &langspan_core::Message) -> String {
             clean(session, 128)
         ),
         Some(session) => format!("- From session {}", clean(session, 128)),
-        None => format!("- From {}", unnamed_sender(&message.message_id)),
+        None => "- From ".to_owned() + unnamed(&message.message_id, &message.sender_source),
     };
     match &message.to {
         langspan_core::Recipient::Everyone {} => line.push_str(" to every session"),

@@ -4,6 +4,8 @@
 //! what is verified: the pre-tool hook marks the call, and the CLI reads the
 //! mark.
 
+#[path = "sender/who.rs"]
+mod who;
 use crate::support;
 use support::git;
 
@@ -79,7 +81,9 @@ impl Fixture {
 
     fn host_event_of(&self, vendor: &str, event: Value) -> Option<String> {
         let mut child = support::no_real_host(&mut Process::new(env!("CARGO_BIN_EXE_langspan")))
-            .args(["hook", vendor, "--state-dir"])
+            .arg("hook")
+            .args(vendor.split(' '))
+            .arg("--state-dir")
             .arg(self.state())
             .args(["--workspace", "work", "--root"])
             .arg(self.work())
@@ -300,8 +304,8 @@ fn a_process_below_an_agent_cannot_speak_as_the_owner_and_is_told_how_to_speak()
         let person = sent(&f.terminal(&format!("message work 'hi' --request-id m-{n} --json")));
         assert!(person["from"].is_null(), "{person}");
     }
-    let done = f.terminal("messages retract work m-1 --request-id r-1");
-    assert!(done.status.success(), "{done:?}");
+    let (done, said) = f.person("messages retract work m-1 --request-id r-1");
+    assert!(done, "{said}");
 
     attach(ALICE, std::process::id());
     for (words, flag) in [

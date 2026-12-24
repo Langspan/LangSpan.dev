@@ -711,7 +711,7 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
             )
         };
         let (fields, to) = ([text.as_str(), session], (workspace_id.as_str(), session));
-        let request = crate::protocol::notice(("catch-up", &fields), to, text.clone(), paths);
+        let request = crate::shell::sender::notice(("catch-up", &fields), to, text.clone(), paths);
         match crate::ipc::client::call_until(state_dir, &request, deadline).map(|r| r.outcome) {
             Ok(langspan_core::Outcome::MessageSent { .. }) => told.push(session.to_owned()),
             Ok(langspan_core::Outcome::Error { message, .. }) => {

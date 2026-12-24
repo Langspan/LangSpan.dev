@@ -143,17 +143,18 @@ fn plural(count: usize) -> String {
     }
 }
 
-/// Commit the files `names` whole as they are on disk, for `session_id`,
+/// Commit the files `names` whole as they are on disk, for `sender`,
 /// once no other session is writing one of them (waiting up to `wait`), and
 /// only if `gate` passes on exactly the commit.
 pub fn commit_shared(
     state_dir: &Path,
     root: &Path,
-    (session_id, sender_source): (&str, &str),
+    sender: &crate::shell::sender::Sender,
     (message, names): (&str, &[String]),
     wait: Duration,
     run_gate: Gate<'_>,
 ) -> Result<SharedReport, crate::Error> {
+    let (session_id, sender_source) = sender.named()?;
     if message.trim().is_empty() {
         return Err("a commit message is required (-m MESSAGE)".into());
     }
@@ -451,7 +452,7 @@ fn tell(
         );
         let id = crate::ids::wire_id("commit-shared", &[workspace, &commit, to]);
         let from = (report.session_id.as_str(), sender_source);
-        let command = crate::protocol::message_to(workspace, from, to, text, Vec::new());
+        let command = crate::shell::sender::message_to(workspace, from, to, text, Vec::new());
         let sent = crate::ipc::client::call_until(state_dir, &Request::new(id, command), deadline);
         report.notices.push(match sent.map(|reply| reply.outcome) {
             Ok(Outcome::MessageSent { .. }) => format!("Told {to}."),

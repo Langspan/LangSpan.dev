@@ -41,9 +41,9 @@ args_structs! {
         /// Caller-owned retry identity. It becomes the note's ID.
         request_id: String,
         workspace_id: String,
-        /// The recording session, if it is registered. Its own notes are not
+        /// Your own session, registered in the workspace. Its own notes are not
         /// repeated back to it.
-        session_id: Option<String>,
+        session_id: OwnSession,
         /// One line, at most 400 bytes.
         text: String,
         /// Workspace-relative files the note is about; empty for the whole
@@ -141,8 +141,7 @@ args_structs! {
 }
 
 impl SendMessageArgs {
-    /// The command it asks for; the caller's own claim names the sender, so
-    /// its source is `mcp` (issue #64).
+    /// The command it asks for.
     pub(super) fn command(self) -> langspan_core::Command {
         langspan_core::Command::SendMessage {
             workspace_id: self.workspace_id,
@@ -153,7 +152,7 @@ impl SendMessageArgs {
             to_paths: self.to_paths,
             to_symbol: self.to_symbol.map(langspan_core::ToSymbol::named),
             remote: self.remote,
-            sender_source: Some("mcp".into()),
+            sender_source: None,
             now: self.now,
         }
     }
@@ -221,6 +220,7 @@ impl McpAdapter {
                 workspace_id: args.workspace_id,
                 from: Some(args.session_id),
                 message_id: (args.message_id != "last").then_some(args.message_id),
+                sender_source: None,
             },
         )
         .await
@@ -255,7 +255,7 @@ impl McpAdapter {
             args.request_id,
             Command::Remember {
                 workspace_id: args.workspace_id,
-                author: args.session_id,
+                author: Some(args.session_id.0),
                 text: args.text,
                 paths: args.paths,
                 symbol: args.symbol,
@@ -301,6 +301,7 @@ impl McpAdapter {
                 paths: args.paths,
                 keep: args.keep,
                 avoid: args.avoid,
+                sender_source: None,
             },
         )
         .await

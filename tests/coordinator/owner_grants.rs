@@ -546,7 +546,7 @@ fn typed_at_a_script_pseudo_terminal_after_the_prompt(
     .into_iter()
     .chain(args.iter().copied())
     .collect();
-    let mut child = script_under_a_pseudo_terminal(&argv)
+    let mut child = support::no_real_host(&mut script_under_a_pseudo_terminal(&argv))
         .env("LANGSPAN_AUTOSTART", "off")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

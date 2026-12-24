@@ -163,7 +163,7 @@ fn run(state: &Path, dir: &Path, receipt: &super::Receipt) -> Result<(), Error> 
         &receipt.root,
         &id,
         &receipt.commits,
-        Some(&receipt.session),
+        &crate::shell::sender::Sender::recorded(Some(receipt.session.clone()), "given"),
         3600,
     )?;
     match &out.landing {

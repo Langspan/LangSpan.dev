@@ -27,6 +27,7 @@ fn decide_command(avoid: &[&str], keep: &[&str]) -> Command {
         paths: vec!["src/types.ts".into()],
         keep: keep.iter().map(|line| (*line).into()).collect(),
         avoid: avoid.iter().map(|line| (*line).into()).collect(),
+        sender_source: None,
     }
 }
 
@@ -100,6 +101,7 @@ fn a_decision_that_holds_nothing_or_too_much_is_refused() {
         paths: vec!["a.rs".into()],
         keep: Vec::new(),
         avoid: vec!["x".into()],
+        sender_source: None,
     };
     assert!(run(&mut state, "d2", 2, unknown).is_err());
     assert!(listed(&mut state).is_empty());

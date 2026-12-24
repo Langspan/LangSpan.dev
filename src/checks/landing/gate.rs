@@ -574,9 +574,10 @@ pub fn land_commits(
     root: &Path,
     request_id: &str,
     commits: &[String],
-    session_id: Option<&str>,
+    sender: &crate::shell::sender::Sender,
     wait_s: u64,
 ) -> Result<GatedLanding, crate::Error> {
+    let session_id = sender.session();
     let deadline = Instant::now() + BUDGET;
     let unlanded_of = match (commits.is_empty(), session_id) {
         (true, None) => {

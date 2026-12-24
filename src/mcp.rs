@@ -144,10 +144,14 @@ impl McpAdapter {
         command: Command,
     ) -> Result<Response, serde_json::Value> {
         let state_dir = self.state_dir.clone();
-        let request = Request::new(request_id.clone(), command);
+        let mut request = Request::new(request_id.clone(), command);
         // IPC has bounded read/write deadlines. Keep its synchronous work off
         // the async protocol loop; the daemon alone serializes state changes.
-        match tokio::task::spawn_blocking(move || client::call(&state_dir, &request)).await {
+        let call = move || {
+            crate::shell::sender::sign(&state_dir, None, &mut request)?;
+            Ok::<_, crate::Error>(client::call(&state_dir, &request)?)
+        };
+        match tokio::task::spawn_blocking(call).await {
             Ok(Ok(response)) => Ok(response),
             Ok(Err(error)) => Err(json!({
                 "type": "adapter_error",

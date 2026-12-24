@@ -124,7 +124,7 @@ pub(crate) fn review_runs(_state: &Path, _workspace: &str) -> Result<Vec<String>
 pub(crate) const OWN_TERMINAL: &str = "Use your own terminal.";
 
 /// The processes above this one, or a refusal when a session's host is among them.
-pub fn check_owner(
+pub(crate) fn check_owner(
     state: &Path,
     (action, target): (&str, &str),
     instead: &str,

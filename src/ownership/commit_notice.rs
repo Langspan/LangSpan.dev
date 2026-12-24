@@ -2,7 +2,8 @@ use super::commit::workspace_at;
 use super::commit_mine::MineReport;
 use super::liveness::live_in;
 use crate::ids::is_own;
-use crate::protocol::{Request, message_to};
+use crate::protocol::Request;
+use crate::shell::sender::message_to;
 use langspan_core::Outcome;
 use std::{collections::BTreeSet, path::Path, time::Instant};
 
@@ -112,11 +113,11 @@ pub fn hand_off(
     state_dir: &Path,
     root: &Path,
     report: &MineReport,
-    (sender_source, to): (&str, &str),
+    (sender, to): (&crate::shell::sender::Sender, &str),
     report_path: Option<&str>,
     deadline: Instant,
 ) -> Result<String, crate::Error> {
-    let me = report.session_id.as_str();
+    let (me, sender_source) = sender.named()?;
     let mine = super::status_mine::status_mine(state_dir, root, me)?;
     let mut leftovers: BTreeSet<&str> = report.refused.iter().map(|r| r.path.as_str()).collect();
     leftovers.extend(

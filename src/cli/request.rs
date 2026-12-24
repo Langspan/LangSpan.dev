@@ -5,6 +5,7 @@ use crate::flags::{absolute_option, number, plan_units};
 use langspan::cli::ask;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
+use langspan::shell::sender::sign;
 use langspan::{
     ipc::client,
     protocol::{Request, with_tripwire},
@@ -17,6 +18,7 @@ mod task;
 
 pub(crate) mod owner_confirm {
     use langspan::protocol::{Request, Response};
+    use langspan::shell::sender::Sender;
     use langspan_core::{Command, ErrorCode, Outcome};
     use std::io::{BufRead, IsTerminal, Write};
 
@@ -28,8 +30,10 @@ pub(crate) mod owner_confirm {
         send: impl FnOnce() -> Result<Response, langspan::Error>,
     ) -> Result<Response, langspan::Error> {
         let refused = matches!(&response.outcome, Outcome::Error { code, .. } if code == ErrorCode::OwnerGrantOff.as_str());
+        let owner = || Sender::of(state_dir, state_dir, None, "").is_ok_and(|who| who.is_owner());
         if refused
             && at_terminal()
+            && owner()
             && ask(
                 &request.command,
                 words,
@@ -176,7 +180,7 @@ pub(crate) fn request(
         return langspan::cli::wait_for_assignment(&state_dir, session, json);
     }
     let mut enable_root: Option<String> = None;
-    let request = if let ["request", body] = words.as_slice() {
+    let mut request = if let ["request", body] = words.as_slice() {
         no_unused_options(&options)?;
         if body.len() >= langspan::protocol::MAX_FRAME_BYTES {
             return Err("request exceeds 64 KiB".into());
@@ -214,8 +218,7 @@ pub(crate) fn request(
             },
             ["session", "end", session] => Command::EndDeadSession {
                 session_id: (*session).into(),
-                ended_by: sender(&state_dir, options.remove("--session"))?
-                    .unwrap_or_else(|| "operator".into()),
+                ended_by: options.remove("--session").unwrap_or_default(),
             },
             ["session", "attach-pid", session, pid] => Command::ObserveSessionLiveness {
                 session_id: (*session).into(),
@@ -410,7 +413,7 @@ pub(crate) fn request(
             ["collision", "resolve", workspace, id] => Command::CollisionResolve {
                 workspace_id: (*workspace).into(),
                 collision_id: (*id).into(),
-                session_id: sender(&state_dir, options.remove("--session"))?,
+                session_id: options.remove("--session"),
             },
             ["recall", workspace, query @ ..] if !query.is_empty() => {
                 let path = options.remove("--path");
@@ -451,16 +454,11 @@ pub(crate) fn request(
                     })
                     .transpose()?,
             },
-            ["remember", workspace, text, paths @ ..] => Command::Remember {
-                workspace_id: (*workspace).into(),
-                author: sender(&state_dir, options.remove("--session"))?,
-                text: (*text).into(),
-                paths: paths.iter().map(|path| (*path).into()).collect(),
-                symbol: symbols.first().cloned(),
-                tags: with_tripwire(&tags, options.remove("--tripwire").is_some()),
-            },
+            ["remember", workspace, text, paths @ ..] => {
+                remember_command(workspace, text, paths, (&symbols, &tags), &mut options)
+            }
             ["decide", workspace, text, paths @ ..] if !paths.is_empty() => {
-                decide_command(&state_dir, workspace, text, paths, &mut options)?
+                decide_command(workspace, text, paths, &mut options)?
             }
             ["decisions", workspace] => Command::Decisions {
                 workspace_id: (*workspace).into(),
@@ -470,11 +468,10 @@ pub(crate) fn request(
                 note_id: (*note).into(),
             },
             ["message", workspace, text, paths @ ..] => {
-                message_command(&state_dir, workspace, text, paths, &mut options)?
+                message_command(workspace, text, paths, &mut options)?
             }
             ["handoff", session, text, paths @ ..] => Command::Handoff {
-                session_id: sender(&state_dir, Some((*session).into()))?
-                    .unwrap_or_else(|| (*session).into()),
+                session_id: (*session).into(),
                 text: (*text).into(),
                 paths: paths.iter().map(|path| (*path).into()).collect(),
             },
@@ -496,6 +493,7 @@ pub(crate) fn request(
                 workspace_id: (*workspace).into(),
                 from: options.remove("--from"),
                 message_id: (*message != "last").then(|| (*message).into()),
+                sender_source: None,
             },
             ["status"] if options.remove("--all").is_some() => Command::StatusRecords {
                 after: options.remove("--after"),
@@ -564,23 +562,8 @@ pub(crate) fn request(
         no_unused_options(&options)?;
         Request::new(request_id, command)
     };
-    let flag = match &request.command {
-        Command::SendMessage { from: None, .. } | Command::RetractMessage { from: None, .. } => {
-            Some("--from")
-        }
-        Command::Decide { author: None, .. } => Some("--session"),
-        _ => None,
-    };
-    if let Some(flag) = flag {
-        if langspan::protocol::is_notice(&request.request_id) {
-            return Err("request ID lsh1-notice-... is for LangSpan's own messages".into());
-        }
-        let action = ("write as the owner to", "this workspace");
-        let instead = format!(
-            "Add `{flag}` with your session ID: `langspan status` lists them, `langspan session start` registers one for this workspace."
-        );
-        langspan::swarm::check_owner(&state_dir, action, &instead)?;
-    }
+    let here = std::env::current_dir()?;
+    sign(&state_dir, Some(&here), &mut request)?;
     if let (Command::RemoteEnable { workspace_id, .. }, Some(root)) =
         (&request.command, enable_root.as_ref())
     {
@@ -688,35 +671,20 @@ fn call(
 
 /// `intent set`: an `IntentPlan` when it names contracts (`--changes` and
 /// `--reads`, comma-separated keys), else the plain `IntentSet`.
-/// The session `langspan` runs as in this directory (issue #64): see
-/// `shell::sender::resolve`. Only the session counts here, not its source.
-fn sender(
-    state_dir: &std::path::Path,
-    given: Option<String>,
-) -> Result<Option<String>, langspan::Error> {
-    Ok(langspan::shell::sender::resolve(state_dir, &std::env::current_dir()?, given)?.0)
-}
-
 /// `decide WORKSPACE TEXT PATH… [--keep LINE]… [--avoid LINE]…` (issue
 /// #30). The parser joins a repeated option's values with a line break,
 /// which no line holds.
 /// `message WORKSPACE TEXT [PATH...]` and its options.
 fn message_command(
-    state_dir: &std::path::Path,
     workspace: &str,
     text: &str,
     paths: &[&str],
     options: &mut BTreeMap<String, String>,
 ) -> Result<Command, langspan::Error> {
-    let (from, sender_source) = langspan::shell::sender::resolve(
-        state_dir,
-        &std::env::current_dir()?,
-        options.remove("--from"),
-    )?;
     Ok(Command::SendMessage {
         workspace_id: workspace.into(),
-        from,
-        sender_source: sender_source.map(str::to_owned),
+        from: options.remove("--from"),
+        sender_source: None,
         to: options.remove("--to"),
         text: text.into(),
         paths: paths.iter().map(|path| (*path).into()).collect(),
@@ -740,8 +708,24 @@ fn message_command(
     })
 }
 
+fn remember_command(
+    workspace: &str,
+    text: &str,
+    paths: &[&str],
+    (symbols, tags): (&[String], &[String]),
+    options: &mut BTreeMap<String, String>,
+) -> Command {
+    Command::Remember {
+        workspace_id: workspace.into(),
+        author: options.remove("--session"),
+        text: text.into(),
+        paths: paths.iter().map(|path| (*path).into()).collect(),
+        symbol: symbols.first().cloned(),
+        tags: with_tripwire(tags, options.remove("--tripwire").is_some()),
+    }
+}
+
 fn decide_command(
-    state_dir: &std::path::Path,
     workspace: &str,
     text: &str,
     paths: &[&str],
@@ -756,11 +740,12 @@ fn decide_command(
     let (keep, avoid) = (lines("--keep"), lines("--avoid"));
     Ok(Command::Decide {
         workspace_id: workspace.into(),
-        author: sender(state_dir, options.remove("--session"))?,
+        author: options.remove("--session"),
         text: text.into(),
         paths: paths.iter().map(|path| (*path).into()).collect(),
         keep,
         avoid,
+        sender_source: None,
     })
 }
 

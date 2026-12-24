@@ -14,60 +14,6 @@ pub(crate) use subscribe::{
 
 pub use langspan_core::{CAPABILITIES, Capabilities, PROTOCOL_VERSION, Request, Response};
 
-/// A message to the session `to`, from `from`: a session and how it is known.
-pub(crate) fn message_to(
-    workspace_id: &str,
-    from: (&str, &str),
-    to: &str,
-    text: String,
-    paths: Vec<String>,
-) -> langspan_core::Command {
-    message(workspace_id, Some(from), to, text, paths)
-}
-
-fn message(
-    workspace_id: &str,
-    from: Option<(&str, &str)>,
-    to: &str,
-    text: String,
-    paths: Vec<String>,
-) -> langspan_core::Command {
-    langspan_core::Command::SendMessage {
-        workspace_id: workspace_id.to_owned(),
-        from: from.map(|(session, _)| session.to_owned()),
-        to: Some(to.to_owned()),
-        text,
-        paths,
-        to_paths: Vec::new(),
-        to_symbol: None,
-        remote: false,
-        sender_source: from.map(|(_, source)| source.to_owned()),
-        now: false,
-    }
-}
-
-/// LangSpan's own message: like the owner's it names no session, so its ID says whose it is.
-pub(crate) fn notice(
-    (kind, fields): (&str, &[&str]),
-    (workspace_id, to): (&str, &str),
-    text: String,
-    paths: Vec<String>,
-) -> Request {
-    let id = crate::ids::wire_id(&format!("notice-{kind}"), fields);
-    Request::new(id, message(workspace_id, None, to, text, paths))
-}
-
-pub fn is_notice(message_id: &str) -> bool {
-    message_id.starts_with("lsh1-notice-")
-}
-
-pub(crate) fn unnamed_sender(message_id: &str) -> &'static str {
-    match is_notice(message_id) {
-        true => "LangSpan",
-        false => "the owner",
-    }
-}
-
 /// `tags` of a note, with the tag that makes it a tripwire (roadmap B12)
 /// when asked. The coordinator reads the tag by name.
 pub fn with_tripwire(tags: &[String], tripwire: bool) -> Vec<String> {

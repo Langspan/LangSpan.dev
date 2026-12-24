@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::io::IsTerminal;
 use std::path::Path;
 
-const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm check --lead HOST [--with HOST,...] [--wait], swarm start --headless --lead SESSION [--request-id ID], swarm join --session SESSION --request-id ID, swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm end [SWARM] [--yes], swarm attach [SWARM] [--member NAME], swarm message TEXT [SWARM] [--to NAME], swarm stop [SWARM] [--yes] or swarm view [SWARM] [--follow | --wait | --member NAME]";
+const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm check --lead HOST [--with HOST,...] [--wait], swarm start --headless --lead SESSION [--request-id ID], swarm join --session SESSION --request-id ID, swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm end [SWARM] [--yes], swarm attach [SWARM] [--member NAME], swarm message TEXT [SWARM] [--to NAME] [--from SESSION], swarm stop [SWARM] [--yes] or swarm view [SWARM] [--follow | --wait | --member NAME]";
 
 pub fn run(
     state: &Path,
@@ -255,6 +255,7 @@ fn start_headless(
         .ok_or("swarm start --headless requires --lead SESSION")?;
     let request_id = options.remove("--request-id");
     no_unused_options(options)?;
+    crate::shell::sender::not_another(state, &lead)?;
     let response = start_headless_request(&lead, request_id, |request| {
         crate::ipc::client::call(state, request)
     })?;
@@ -319,6 +320,7 @@ fn join(
         .remove("--request-id")
         .ok_or("swarm join requires --request-id ID")?;
     no_unused_options(options)?;
+    crate::shell::sender::not_another(state, &session)?;
     let request = crate::protocol::Request::new(
         id,
         langspan_core::Command::SwarmHeadless {
@@ -679,6 +681,7 @@ fn end(
         .ok_or("swarm end requires --request-id ID")?;
     let summary = options.remove("--summary");
     no_unused_options(options)?;
+    crate::shell::sender::not_another(state, &by)?;
     let swarm_id = match std::env::var("LANGSPAN_SWARM") {
         Ok(id) => id,
         Err(_) => headless_end_target(state, &id, &by)?,
@@ -725,6 +728,7 @@ fn add(
         .remove("--request-id")
         .ok_or("swarm add requires --request-id ID")?;
     no_unused_options(options)?;
+    crate::shell::sender::not_another(state, &by)?;
     let swarm_id = std::env::var("LANGSPAN_SWARM")
         .map_err(|_| "Run swarm add from the joined lead's pane.")?;
     let session_id = swarm::prepare_added_session(
@@ -844,6 +848,7 @@ fn message(
 ) -> Result<u8, crate::Error> {
     use super::swarm_view;
     let to = options.remove("--to");
+    let from = options.remove("--from");
     no_unused_options(options)?;
     let workspace_id = workspace(state)?.workspace_id;
     let dashboard = swarm_view::dashboard(state)?;
@@ -861,28 +866,25 @@ fn message(
     if to.is_empty() {
         return Err("No member has joined yet to read it.".into());
     }
-    let (from, source) = crate::shell::sender::resolve(state, &std::env::current_dir()?, None)?;
-    if from.is_none() {
-        let instead = "Run `langspan swarm message` directly in the session's own shell, so it is named as the sender.";
-        check_owner(state, ("write as the owner to", "a swarm"), instead)?;
-    }
+    let here = std::env::current_dir()?;
+    let sender = crate::shell::sender::Sender::of(state, &here, from, "--from")?;
     let mut sent = Vec::new();
     for (session, name) in to
         .iter()
-        .filter(|(session, _)| from.as_ref() != Some(session))
+        .filter(|(session, _)| sender.session() != Some(session))
     {
         let request = crate::protocol::Request::new(
             unique_id("swarm-message", &[&workspace_id, session, text]),
             langspan_core::Command::SendMessage {
                 workspace_id: workspace_id.clone(),
-                from: from.clone(),
+                from: sender.session().map(str::to_owned),
                 to: Some(session.clone()),
                 text: text.to_owned(),
                 paths: Vec::new(),
                 to_paths: Vec::new(),
                 to_symbol: None,
                 remote: false,
-                sender_source: source.map(str::to_owned),
+                sender_source: sender.source().map(str::to_owned),
                 now: false,
             },
         );

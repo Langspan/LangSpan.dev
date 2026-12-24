@@ -125,7 +125,13 @@ pub(super) fn print_history(history: &History) -> Result<(), crate::Error> {
             println!(
                 "  message ({}, from {}): {}",
                 message.message_id,
-                message.from.as_deref().unwrap_or("the owner"),
+                message
+                    .from
+                    .as_deref()
+                    .unwrap_or(crate::shell::sender::unnamed(
+                        &message.message_id,
+                        &message.sender_source
+                    )),
                 serde_json::to_string(&message.text)?
             );
         }

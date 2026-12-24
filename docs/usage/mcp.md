@@ -102,7 +102,8 @@ agents should not do this.
 - `langspan_integrate_check` runs the given command in a temporary checkout,
   inside the `langspan mcp` process rather than the daemon; its output goes to
   that process's standard error.
-- `langspan_land` with `apply` pushes as you.
+- `langspan_land` with `apply` pushes as you, and needs your `session_id`, as
+  `langspan_remember` does.
 - `langspan_commit_mine` commits as you, running your Git hooks.
 
 ## Example calls

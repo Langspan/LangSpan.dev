@@ -75,6 +75,7 @@ gen-docs`).
 | `reservations` | a briefing's `reserved`, the `reserved` event, and the `reserve` command ([ADR 0044](0044-reserved-numbers.md), issue #299) |
 | `same_task` | a briefing peer's `same_task` (issue #537) |
 | `sender_source` | a message's `sender_source`, and `send_message`'s `sender_source` (issue #64) |
+| `sender_terminal` | the `sender_source` value `terminal`, and the field on `decide` and `retract_message`: who asked without a session (24 December 2026) |
 | `session_limits` | the `session_limited` event of a session that stopped on a usage or rate limit (issue #93) |
 | `session_resume` | the `session_resume` command and `session_resumed` event for a resumed host's new process (issue #1147); a client does not send it to a daemon without it, so a resume there records no liveness |
 | `standing_decisions` | the `decide` and `decisions` commands, their `decided` and `decisions` outcomes and the `decided` and `decision_forgotten` events: a recorded decision that a write should not reverse, kept until forgotten (issue #30) |

@@ -205,7 +205,6 @@ fn new_shell_record(
         writes_only_named: false,
         process_unseen: false,
         background,
-        commit_mine: call.is_some_and(|call| crate::shell::runs_commit_mine(&call.command)),
         names_sender,
         caller: names_sender.then(crate::process::caller_host).flatten(),
         sender_calls,
@@ -337,7 +336,7 @@ impl Session<'_> {
                 Some(reply)
             }
         };
-        if record.commit_mine && !self.reached.get() {
+        if record.names_sender && !self.reached.get() {
             let _ = self.attach(ids);
         }
         let started = crate::shell::start(&self.config.state_dir, &ids.operation_id, &record);

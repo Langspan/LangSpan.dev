@@ -3,10 +3,11 @@
 use crate::records;
 
 use langspan_core::{
-    Command, Event, MAX_MESSAGES, MESSAGE_BYTES, Message, Outcome, RETRACTED_TEXT_BYTES, Recipient,
-    State, apply, decide,
+    Command, Event, MAX_MESSAGES, MESSAGE_BYTES, Message, OWN_TERMINAL, Outcome,
+    RETRACTED_TEXT_BYTES, Recipient, State, apply, decide,
 };
 use records::{Brief, SendMessage};
+use serde_json::json;
 
 /// Decide and apply, keeping every persisted event for the replay check.
 fn run(state: &mut State, log: &mut Vec<Event>, id: &str, command: Command) -> Outcome {
@@ -597,7 +598,50 @@ mod retraction {
             workspace_id: workspace.into(),
             from: from.map(str::to_owned),
             message_id: message.map(str::to_owned),
+            sender_source: from.is_none().then(|| OWN_TERMINAL.into()),
         }
+    }
+
+    /// A program of 0.70.0 sends no source. Its message is kept as from
+    /// nobody known; what only the owner may do is refused in words.
+    #[test]
+    fn without_a_session_only_the_owners_terminal_stands_for_the_owner() {
+        let (mut state, mut log) = ready();
+        let source = |state: &State| {
+            state.messages()["work"]
+                .last()
+                .unwrap()
+                .sender_source
+                .clone()
+        };
+        run(&mut state, &mut log, "m1", send(None, None, "old", &[]));
+        assert_eq!(source(&state), None);
+        let decide = json!({"op": "decide", "workspace_id": "work", "author": null,
+            "text": "t", "paths": ["a.rs"], "avoid": ["x"]});
+        let retract = json!({"op": "retract_message", "workspace_id": "work",
+            "from": null, "message_id": "m1"});
+        let forged = json!({"op": "send_message", "workspace_id": "work", "from": "alice",
+            "to": null, "text": "t", "paths": [], "sender_source": OWN_TERMINAL});
+        for (n, (mut old, code)) in [
+            (decide, "sender_unknown"),
+            (retract, "sender_unknown"),
+            (forged, "invalid_message"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let command: Command = serde_json::from_value(old.clone()).unwrap();
+            let refused = run(&mut state, &mut log, &format!("old-{n}"), command);
+            assert_eq!(error_code(refused), code, "{old}");
+            old["sender_source"] = json!(OWN_TERMINAL);
+            if let Some(from) = old.get_mut("from") {
+                *from = json!(null);
+            }
+            let command: Command = serde_json::from_value(old.clone()).unwrap();
+            let done = run(&mut state, &mut log, &format!("new-{n}"), command);
+            assert!(!matches!(done, Outcome::Error { .. }), "{old}: {done:?}");
+        }
+        assert_eq!(source(&state).as_deref(), Some(OWN_TERMINAL));
     }
 
     /// `(message_id, withdrawn_unread, told_to_disregard)`.

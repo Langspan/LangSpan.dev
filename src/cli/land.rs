@@ -8,6 +8,7 @@ use langspan::cli::render::{
     print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
     print_renames, print_replay_conflict,
 };
+use langspan::shell::sender::Sender;
 use std::collections::BTreeMap;
 
 /// `integrate check` and `land`: the shared operations in
@@ -128,10 +129,8 @@ pub(crate) fn integrate(
                     println!("Definition findings (found by name; advisory):");
                     let lines = langspan::checks::definition_lines(found);
                     if lines.is_empty() {
-                        println!(
-                            "- none in the {} changed files indexed",
-                            found.files_indexed
-                        );
+                        let files = found.files_indexed;
+                        println!("- none in the {files} changed files indexed");
                     }
                     for line in lines {
                         println!("- {line}");
@@ -149,13 +148,15 @@ pub(crate) fn integrate(
         }
         .into());
     }
+    let check = check_again.then_some(&check);
+    let sender = Sender::of(state_dir, &std::env::current_dir()?, session, "--session")?;
     let report = landing::land(
         state_dir,
         &request_id,
         &target,
         apply,
-        check_again.then_some(&check),
-        session.as_deref(),
+        check,
+        &sender,
         wait_s,
     )?;
     if json {
@@ -233,7 +234,7 @@ fn print_landed(
                     holder
                         .session_id
                         .as_deref()
-                        .map_or("a terminal".to_owned(), |session| format!(
+                        .map_or("no known session".to_owned(), |session| format!(
                             "session {session}"
                         )),
                     holder.turn_id,
@@ -531,11 +532,29 @@ pub(crate) fn land_commits(
         .remove("--request-id")
         .unwrap_or_else(|| unique("land", commits));
     no_unused_options(options)?;
-    let session =
-        session.or_else(|| langspan::ownership::commit::running_session(state_dir, &root).ok());
     let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
+    if submit {
+        let producer = match session {
+            None => Sender::of(state_dir, &root, None, "--session")?
+                .session()
+                .map(str::to_owned),
+            named => named,
+        };
+        if !alone {
+            unnamed_parents(state_dir, &root, &commits, submit)?;
+        }
+        let producer = producer.ok_or("submit requires the producer's --session ID")?;
+        let receipt = gate::submit(state_dir, &root, &producer, &commits)?;
+        if json {
+            println!("{}", serde_json::json!({"receipt": receipt}));
+        } else {
+            println!("Landing submission receipt: {}", receipt.display());
+        }
+        return Ok(0);
+    }
+    let sender = Sender::of(state_dir, &root, session, "--session")?;
     if ready {
-        let lead = session.as_deref().ok_or(
+        let lead = sender.session().ok_or(
             "--ready needs the ID of the session the commits were handed off to (--session ID)",
         )?;
         return land_ready(
@@ -548,32 +567,11 @@ pub(crate) fn land_commits(
     }
     if !alone {
         unnamed_parents(state_dir, &root, &commits, submit)?;
-        if !submit
-            && let Some(code) = others_ready(state_dir, &root, &commits, session.as_deref(), json)?
-        {
+        if let Some(code) = others_ready(state_dir, &root, &commits, sender.session(), json)? {
             return Ok(code);
         }
     }
-    if submit {
-        let session = session
-            .as_deref()
-            .ok_or("submit requires the producer's --session ID")?;
-        let receipt = gate::submit(state_dir, &root, session, &commits)?;
-        if json {
-            println!("{}", serde_json::json!({"receipt": receipt}));
-        } else {
-            println!("Landing submission receipt: {}", receipt.display());
-        }
-        return Ok(0);
-    }
-    let result = gate::land_commits(
-        state_dir,
-        &root,
-        &request_id,
-        &commits,
-        session.as_deref(),
-        wait_s,
-    )?;
+    let result = gate::land_commits(state_dir, &root, &request_id, &commits, &sender, wait_s)?;
     let code = result.landing.exit_code();
     let realigned = realigned(&root, &result);
     if json {
@@ -1034,7 +1032,7 @@ pub(crate) fn landing_queue(
             holder
                 .session_id
                 .as_deref()
-                .map_or("a terminal".to_owned(), |session| format!(
+                .map_or("no known session".to_owned(), |session| format!(
                     "session {session}"
                 )),
             held_ms / 1000
@@ -1055,7 +1053,7 @@ pub(crate) fn landing_queue(
             waiter
                 .session_id
                 .as_deref()
-                .map_or("a terminal".to_owned(), |session| format!(
+                .map_or("no known session".to_owned(), |session| format!(
                     "session {session}"
                 )),
             waiter.waited_ms / 1000,

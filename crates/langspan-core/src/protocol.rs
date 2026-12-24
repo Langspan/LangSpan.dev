@@ -48,6 +48,7 @@ pub const CAPABILITIES: &[&str] = &[
     "reservations",
     "same_task",
     "sender_source",
+    "sender_terminal",
     "session_limits",
     "session_resume",
     "standing_decisions",
