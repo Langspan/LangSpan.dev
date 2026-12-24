@@ -505,13 +505,22 @@ fn a_refusal_names_only_live_sessions_of_this_workspace_and_process() {
     }
 }
 
+struct TmuxServer(std::path::PathBuf);
+
+impl Drop for TmuxServer {
+    fn drop(&mut self) {
+        let mut stop = Process::new("tmux");
+        let _ = stop.arg("-S").arg(&self.0).arg("kill-server").output();
+    }
+}
+
 #[test]
 fn a_pane_is_the_owners_only_with_a_viewer_and_a_shell_typed_into() {
     if Process::new("tmux").arg("-V").output().is_err() {
         return;
     }
     let f = Fixture::new();
-    let socket = f.base.join("t");
+    let server = TmuxServer(f.base.join("t"));
     let tmux = |args: &[&str]| {
         let mut tmux = Process::new("tmux");
         support::no_real_host(&mut tmux)
@@ -520,7 +529,7 @@ fn a_pane_is_the_owners_only_with_a_viewer_and_a_shell_typed_into() {
             .env_remove("STY")
             .env("TERM", "xterm")
             .arg("-S")
-            .arg(&socket)
+            .arg(&server.0)
             .args(["-f", "/dev/null"])
             .args(args)
             .current_dir(f.work());
@@ -555,6 +564,6 @@ fn a_pane_is_the_owners_only_with_a_viewer_and_a_shell_typed_into() {
     assert_eq!(from("blind", &blind), json!(null));
     let screen = |line: &str| typed(&format!("STY=1.s {line}"));
     assert_eq!(from("screen", &screen), json!(null));
-    run(&["kill-server"]);
+    drop(server);
     drop(viewer);
 }
