@@ -1,4 +1,10 @@
 pub(crate) use super::commit::{Guarded, guard_hook as guard_commit};
+/// What judging a push asks of Git's `pre-push` hook.
+pub(crate) mod push_hook {
+    pub(crate) use crate::ownership::git_hook::{
+        ENTRY, PushFile, complete, lines_to_add, push_file, runs_the_entry,
+    };
+}
 pub(crate) use super::shell_credit::{Candidate, reformat_authors};
 use super::{attribution::is_live, uncommitted};
 pub(crate) use crate::ownership::formatter::notice as formatter_notice;
