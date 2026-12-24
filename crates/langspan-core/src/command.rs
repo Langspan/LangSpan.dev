@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::HeldRename;
 use crate::{
     AnchorIndex, CallSite, CheckResult, FileState, InflightSymbol, InterfaceChange, LandingAttempt,
-    LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase, PresenceKind,
-    ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin, SymbolFindings,
-    ToolIdentity, ToolResult, TurnQueueing, WaitResult, WrittenLines, is_false, is_zero_u64,
+    LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase, ProcessIdentity,
+    RefusalKind, Rewritten, ScanCoverage, SourceOrigin, SymbolFindings, ToolIdentity, ToolResult,
+    TurnQueueing, WaitResult, WrittenLines, is_false, is_zero_u64,
 };
 
 #[cfg(doc)]
@@ -631,22 +631,6 @@ pub enum Command {
         session_id: String,
         paths: Vec<String>,
     },
-    /// Paths a search or shell command looked at: 1 to `PRESENCE_PATHS`
-    /// relative paths, never the pattern or the command. `kind` is `search`
-    /// or `shell`; reads arrive as `observe_source`.
-    ObservePresence {
-        session_id: String,
-        kind: PresenceKind,
-        paths: Vec<String>,
-    },
-    /// Whether peers are shown where this session looks, and how old a
-    /// peer's presence this session is shown (`window_ms`,
-    /// `MIN_PRESENCE_WINDOW_MS` to `BRIEF_HORIZON_MS`).
-    SetPresence {
-        session_id: String,
-        shown: bool,
-        window_ms: u64,
-    },
     EndDeadSession {
         session_id: String,
         ended_by: String,
@@ -684,14 +668,10 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "is_false")]
         mid_turn: bool,
         /// Add what changed recently in the repository (roadmap C3). Set
-        /// by session-start hooks and `langspan brief --recent` only; never
+        /// by session-start hooks and `langspan brief` only; never
         /// with `mid_turn`.
         #[serde(default, skip_serializing_if = "is_false")]
         recent: bool,
-        /// How far back `recent` looks. The daemon sets it from its
-        /// configuration; absent means `RECENT_WINDOW_MS`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        recent_window_ms: Option<u64>,
         /// True when the session asked through the MCP tool
         /// `langspan_brief`, so a message it carries is recorded as
         /// delivered that way (roadmap E12).
@@ -737,8 +717,7 @@ pub enum Command {
     /// Prepared adapter input only, as `WorkspaceRegisterVerified`: the
     /// receipt stores the original `Brief`. `inflight` is what the daemon's
     /// source index found other worktrees have in flight that the session's
-    /// workspace mentions (roadmap C7), and `inflight_partial` that the
-    /// index had not finished a first scan of a worktree it reads.
+    /// workspace mentions (roadmap C7).
     #[serde(skip)]
     BriefPrepared {
         session_id: String,
@@ -746,7 +725,6 @@ pub enum Command {
         deliver: bool,
         mid_turn: bool,
         recent: bool,
-        recent_window_ms: Option<u64>,
         mcp: bool,
         left: Vec<String>,
         changes_only: bool,
@@ -759,8 +737,6 @@ pub enum Command {
         #[serde(default)]
         confirm_inflight: bool,
         inflight: Vec<InflightSymbol>,
-        #[serde(default)]
-        inflight_partial: bool,
         /// Names of anchored notes that the session's files mention, as
         /// the index found them (roadmap E1).
         mentioned: BTreeSet<String>,

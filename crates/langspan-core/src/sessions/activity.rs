@@ -174,29 +174,3 @@ pub(crate) fn activity_mut<'a>(state: &'a mut State, session_id: &str) -> &'a mu
     activity.ended = false;
     activity
 }
-
-/// A session's presence setting: its own, or the default.
-pub(crate) fn presence_setting(state: &State, session_id: &str) -> PresenceSetting {
-    state.presence.get(session_id).copied().unwrap_or_default()
-}
-
-/// Record that a session looked at `paths`: newest first, one entry per path.
-pub(crate) fn look(
-    activity: &mut SessionActivity,
-    kind: PresenceKind,
-    paths: &[String],
-    at_ms: u64,
-) {
-    for path in paths.iter().rev() {
-        activity.looking.retain(|looked| looked.path != *path);
-        activity.looking.insert(
-            0,
-            LookedPath {
-                path: path.clone(),
-                kind,
-                at_ms,
-            },
-        );
-    }
-    activity.looking.truncate(MAX_LOOKING);
-}

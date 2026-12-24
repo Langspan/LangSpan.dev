@@ -323,8 +323,6 @@ mod tests {
                 budget: Duration::from_millis(1500),
                 share_prompt: true,
                 code_briefing: true,
-                presence: true,
-                presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
                 vendor: crate::hosts::vendor::Vendor::Codex,
                 user_level: false,
                 native_grok: false,

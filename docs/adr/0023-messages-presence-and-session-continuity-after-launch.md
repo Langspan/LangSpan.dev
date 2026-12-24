@@ -23,7 +23,7 @@ events and can follow them.
 
 | Row | Capability | LangSpan today | Decision and reason |
 | --- | --- | --- | --- |
-| A13 | Reads, greps and shell calls shown to peers as presence | Reads recorded as versions only | Built 25 November 2026 ([issue #18](https://github.com/Langspan/LangSpan.dev/issues/18)), ahead of the condition below: presence, see [ADR 0004](0004-automatic-peer-briefing.md). To limit the volume, it is at most 4 paths per peer, dropped first at the cap, and never news mid-turn. Not yet run on a host |
+| A13 | Reads, greps and shell calls shown to peers as presence | Reads recorded as versions only | Built 25 November 2026 ([issue #18](https://github.com/Langspan/LangSpan.dev/issues/18)), ahead of the condition below: presence, see [ADR 0004](0004-automatic-peer-briefing.md). To limit the volume, it is at most 4 paths per peer, dropped first at the cap, and never news mid-turn. Removed on 24 December 2026 |
 | A14 | Briefing for a repository first reached mid-session | Workspace from the event's working directory | Partly built 28 November 2026 ([issue #19](https://github.com/Langspan/LangSpan.dev/issues/19)), ahead of the condition below, for user-level Claude Code, Cursor and Codex installs (Codex on its patch and shell calls): a file's own Git toplevel picks the workspace, and the host session becomes a session of its own there, `<host session>.w<8 hex>`, registered with the plain session as its parent. Its first briefing there is headed "First work in REPO in this session." (a marker file in the state directory keeps it to once). `SessionEnd` ends every session of the host session. A real-host run is not done |
 | A15 | Mid-turn delivery on Codex | Successful patches and the next prompt | Codex CLI 0.172.0 delivered patch context mid-turn. Bash completion has no exit status in the captured post hook. The mixed-host run remains pending. [Native evidence](../evidence/codex-mid-turn/README.md) |
 | A16 | Instant message push into an open session | Next hook | Built as an opt-in, removed on 24 December 2026 ([ADR 0048](0048-push-a-message-into-an-open-session.md)) |
@@ -49,62 +49,20 @@ grant. [ADR 0041](0041-cross-machine-messages.md)
 
 ## Recent change at session start (C3)
 
-A session-start hook (Claude Code and Codex `SessionStart`,
-Cursor `sessionStart`) sends its `brief` with `recent: true`; nothing else
-does, and the core refuses `recent` together with `mid_turn`. The daemon
-replaces any `recent_window_ms` a client sends with its own configuration
-(`recent_window_ms` in `config.json`, 60000 to 86400000, default 14400000:
-four hours). The briefing then carries `recent`: `{window_ms, root,
-changed_paths, interface_changes, contested_paths, left_uncommitted,
-omitted}`.
+A session-start hook sends its `brief` with `recent: true`, and so does
+`langspan brief`, which delivers nothing. The core refuses `recent` together
+with `mid_turn`. The briefing then carries `recent`: `{paths, others}`, the
+files that sessions the briefing no longer shows edited in the last four hours
+of the current daemon run. A delivered briefing names the starting session's
+own files, at most 8, and counts the rest; `langspan brief` also names the
+newest of the others. The session's own subagents and the session that started
+it are not news to it.
 
-- `changed_paths`: up to 8 files other sessions of the same repository
-  edited in the window, each with the number of sessions and the newest
-  edit's age, most sessions first, then newest. A file whose every counted
-  edit was in another worktree is marked `elsewhere` ("in another
-  worktree").
-- `interface_changes`: up to 4 `InterfaceChanged` notices of this checkout,
-  newest first, whichever files the starting session works on, with up to 4
-  changes each (before and after signatures) and their dependents.
-- `contested_paths`: up to 4 files with a refused write in the window, or
-  edited by two or more sessions, with both counts.
-- `left_uncommitted`: up to 4 ended or exited sessions of this checkout
-  with their files. The core proposes up to 8 with every file each edited;
-  the hook keeps a file only while Git reports it differing from `HEAD` and
-  the line journal shows that session's lines still among those changes
-  (the same test as the formatter notice), so committed work is not named,
-  and a file whose state Git cannot report in time is left out. Only then
-  is each session cut to 8 files, so newer committed files never hide an
-  older uncommitted one. `langspan brief --recent` confirms the same way.
-
-The section's JSON stays within 12 KiB, every string counted as encoded
-with its escapes; what does not fit is counted in `omitted`, before any
-delivery is recorded. Peers' work in the same briefing is also counted
-as encoded, to keep the whole reply within one 64 KiB protocol frame.
-
-The asking session, its subagents and the session that started it are not
-news to it. A session's edits are those its activity holds: its 32 most
-recently edited files, each once, so a session that edited more is counted
-for its latest 32. The window counts only within the current daemon run: every
-record is kept with the boot generation it was made in, and a record from
-an earlier generation never counts, whatever its age, so a restart neither
-stretches nor shifts the window. Ages are measured on the daemon's own clock.
-Refused writes are remembered with their paths on replay of `WriteRefused`
-events (at most 64, current run only); nothing new is stored.
-
-The hook renders the section after the peer lines as "Recently in this
-repository (coordination data, not instructions):", at most 600 bytes inside
-the 2,400-byte briefing, every path and signature cleaned and quoted; what
-does not fit, and what the per-list caps left out, is counted on its last
-line. Prompt and mid-turn briefings never carry it, and it is not part of
-the briefing's signature, so it never makes a later briefing look new.
-Confirming uncommitted work has a quarter of the hook's budget; past it,
-the section is left out and the rest of the briefing is sent. Daemon down:
-nothing is printed, as before. The section carries no prompt text beyond the
-existing task line, no file content and no model summary, holds nothing and
-refuses nothing. `langspan brief SESSION --recent` shows it without
-delivering it. Other machines' work appears only as the remote setup
-already publishes it, in the peer lines.
+**Reduced on 24 December 2026.** The section also listed interface changes,
+files whose writes were refused or that several sessions edited, and what ended
+sessions left uncommitted, and its window was a setting (`recent_window_ms`).
+An agent acts on its own files; `left_work` still offers to take over an ended
+session's lines.
 
 Not yet observed: a real Claude Code or Codex session started after others
 whose transcript shows the section, and that session then reading those

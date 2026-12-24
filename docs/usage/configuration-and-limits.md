@@ -14,8 +14,7 @@ Optional `config.json` in the state directory must be owner-only (`0600`):
 
 ```json
 {"io_timeout_ms":2000,"request_timeout_ms":4000,"max_clients":32,
- "host_check_ms":3600000,
- "recent_window_ms":14400000}
+ "host_check_ms":3600000}
 ```
 
 ```mermaid
@@ -34,7 +33,6 @@ read again at use. A value out of range stops the start.*
 | `request_timeout_ms` | 100–5000 ms | How long a connection waits for the state owner before replying `coordination_unavailable` (default 4000 ms). Keep it below the client's 5 s call limit; at 5000 ms, clients report an I/O deadline instead of the coordinator's answer. |
 | `max_clients` | 1–128 | Client count. |
 | `host_check_ms` | 100–86400000 | How often the coordinator looks for agent hosts with no LangSpan install. |
-| `recent_window_ms` | 60000–86400000 | How far back a starting session's "Recently in this repository" section looks; read when the coordinator starts. |
 | `retention_days` | 7–3650, default 7 | Described under [Retention](#retention). |
 
 A build refuses to start with a `config.json` that has keys it does not know.

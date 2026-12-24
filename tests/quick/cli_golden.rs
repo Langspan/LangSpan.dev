@@ -245,7 +245,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["commit"],
     &["install", "--hosts", "nothing"],
     &["install", "--hosts", "claude-code", "--statusline", "maybe"],
-    &["install", "--presence-minutes", "99"],
     &[
         "hooks",
         "install",
@@ -262,7 +261,7 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["hook", "claude-code", "--event", "PreToolUse"],
     &["hook", "claude-code", "--workspace", "w"],
     &["hook", "claude-code", "--ttl-ms", "0"],
-    &["hook", "claude-code", "--presence", "maybe"],
+    &["hook", "claude-code", "--prompt-summary", "maybe"],
     &["request", "not json"],
 ];
 

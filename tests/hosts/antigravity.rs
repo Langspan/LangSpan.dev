@@ -882,7 +882,7 @@ fn a_starting_conversation_hears_what_changed_recently_in_each_workspace_folder(
     assert!(!coverage.starts_with("unsupported:"), "{coverage}");
     let text = injected(&stdout);
     assert_eq!(
-        text.matches(langspan::briefing::recent::HEADING).count(),
+        text.matches("edited: \"a.txt\"").count(),
         2,
         "{coverage}: {text}"
     );

@@ -69,7 +69,7 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
         assert_eq!(encoded, wire(&name), "{name}");
         walked += 1;
     }
-    assert!(walked >= 55, "{walked} vectors");
+    assert!(walked >= 52, "{walked} vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its
@@ -98,9 +98,6 @@ fn an_unknown_field_in_a_request_or_a_strict_answer_is_refused() {
 adopt-request-v10.json               "op":"adopt"            ,"paths":["a.txt"]
 version-request-v10.json             "op":"version"          ,"check":true
 prompt-targets-request-v10.json      "paths":["src/http.rs"] ,"prompt":"x"
-presence-request-v10.json            "paths":["src/auth"]    ,"pattern":"x"
-presence-request-v10.json            "paths":["src/auth"]    ,"command":"x"
-presence-request-v10.json            "paths":["src/auth"]    ,"glob":"x"
 ack-message-request-v10.json         "op":"ack_message"      ,"all":true
 show-message-request-v10.json        "message_id":"msg-1"    ,"session_id":"x"
 admit-regions-request-v10.json       "end_line":13           ,"allow":true
@@ -125,7 +122,7 @@ fn an_unknown_field_in_an_answer_is_ignored() {
     let rows = with_unknown_fields(
         r#"
 briefing-response-v10.json            "changed":true       ,"allow":true
-recent-briefing-response-v10.json     "window_ms":14400000 ,"summary":"x"
+recent-briefing-response-v10.json     "age_ms":2400000 ,"summary":"x"
 graph-context-response-v10.json       "truncated":false    ,"prompt":"x"
 compaction-response-v10.json          "receipts":61204     ,"x":1
 status-line-response-v10.json         "refusals_today":2   ,"paths":["src/api.rs"]
@@ -265,7 +262,6 @@ fn the_briefing_request_vectors_keep_their_meaning() {
         Command::Brief {
             max_peers: 6,
             recent: false,
-            recent_window_ms: None,
             left,
             ..
         } if left.is_empty()
@@ -278,7 +274,6 @@ fn the_briefing_request_vectors_keep_their_meaning() {
         command("brief-recent-request-v10.json"),
         Command::Brief {
             recent: true,
-            recent_window_ms: Some(14_400_000),
             mid_turn: false,
             ..
         }
@@ -295,7 +290,7 @@ fn the_briefing_request_vectors_keep_their_meaning() {
 
 #[test]
 fn the_briefing_vectors_keep_their_meaning() {
-    use langspan_core::{PresenceKind, Recipient};
+    use langspan_core::Recipient;
     let plain = briefing("briefing-response-v10.json");
     assert!(plain.changed);
     assert_eq!(plain.peers[0].overlap, ["src/api.rs"]);
@@ -304,11 +299,8 @@ fn the_briefing_vectors_keep_their_meaning() {
     let recent = briefing("recent-briefing-response-v10.json")
         .recent
         .unwrap();
-    assert_eq!(recent.changed_paths[0].sessions, 2);
-    assert!(recent.changed_paths[1].elsewhere);
-    assert_eq!(recent.contested_paths[0].refusals, 1);
-    assert_eq!(recent.left_uncommitted[0].paths, ["src/store.rs"]);
-    assert_eq!(recent.omitted, 3);
+    assert_eq!(recent.paths[0].path, "src/api.rs");
+    assert_eq!(recent.others, 3);
 
     let messages = briefing("message-briefing-response-v10.json").messages;
     assert_eq!(messages.len(), 2);
@@ -317,10 +309,6 @@ fn the_briefing_vectors_keep_their_meaning() {
         Recipient::NextSession { reserved_for: None }
     );
 
-    let looking = &briefing("presence-briefing-response-v10.json").peers[0].looking;
-    assert_eq!(looking[0].path, "src/auth.rs");
-    assert_eq!(looking[0].kind, PresenceKind::Read);
-    assert_eq!(looking[1].age_s, 200);
     let targeted = &briefing("target-briefing-response-v10.json").peers[0];
     assert_eq!(targeted.target_overlap, ["src/http.rs"]);
     assert!(briefing("place-told-briefing-response-v10.json").peers[0].place_told);
@@ -338,9 +326,6 @@ fn a_peers_later_fields_are_off_in_a_briefing_from_before_them() {
     let targets = r#","target_overlap":["src/http.rs"]"#;
     let targeted = peer("target-briefing-response-v10.json", targets);
     assert!(targeted.target_overlap.is_empty());
-    let looking = r#","looking":[{"path":"src/auth.rs","kind":"read","age_s":180},{"path":"src/session","kind":"search","age_s":200}]"#;
-    let present = peer("presence-briefing-response-v10.json", looking);
-    assert!(present.looking.is_empty());
     let place_told = r#","place_told":true"#;
     assert!(!peer("place-told-briefing-response-v10.json", place_told).place_told);
 }
@@ -352,22 +337,6 @@ fn the_session_request_vectors_keep_their_meaning() {
         Command::SetPromptTargets {
             session_id: "codex.bob".into(),
             paths: vec!["src/http.rs".into()],
-        }
-    );
-    assert_eq!(
-        command("presence-request-v10.json"),
-        Command::ObservePresence {
-            session_id: "claude-code.alice".into(),
-            kind: langspan_core::PresenceKind::Search,
-            paths: vec!["src/auth".into()],
-        }
-    );
-    assert_eq!(
-        command("set-presence-request-v10.json"),
-        Command::SetPresence {
-            session_id: "claude-code.alice".into(),
-            shown: false,
-            window_ms: 600_000,
         }
     );
     assert_eq!(

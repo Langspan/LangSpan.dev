@@ -102,11 +102,14 @@ impl World {
     /// A `check run` whose command has written its process ID and ends once
     /// `go` exists.
     fn long_check(&self) -> (support::Owned, i32) {
+        self.long_check_from(support::gate_command())
+    }
+    fn long_check_from(&self, mut caller: Process) -> (support::Owned, i32) {
         let (pid, go) = (self.base.join("pid"), self.base.join("go"));
         let script =
             "echo $$ > \"$1.new\"; mv \"$1.new\" \"$1\"; until [ -e \"$2\" ]; do sleep 0.1; done";
         let check = support::Owned::spawn(
-            support::gate_command()
+            caller
                 .env("LANGSPAN_AUTOSTART", "off")
                 .arg("--state-dir")
                 .arg(self.base.join("state"))
@@ -397,6 +400,30 @@ fn a_check_ends_with_the_command_that_reads_its_result() {
     let left = runs(command);
     fs::write(w.base.join("go"), "").unwrap();
     assert!(!left, "the check runs on with nobody to read its result");
+}
+
+#[test]
+fn a_check_under_nohup_outlives_its_terminal() {
+    let w = World::new();
+    let plain = support::gate_command();
+    let langspan = plain.get_program().to_owned();
+    let floor: Vec<_> = (plain.get_envs())
+        .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned())))
+        .collect();
+    let mut nohup = Process::new("sh");
+    nohup.envs(floor);
+    nohup
+        .args(["-c", "trap '' HUP; exec \"$0\" \"$@\""])
+        .arg(langspan);
+    let (mut check, _) = w.long_check_from(nohup);
+    let caller = check.child().id().to_string();
+    let sent = Process::new("kill").args(["-HUP", &caller]).status();
+    assert!(sent.unwrap().success());
+    support::holds_for("the check runs on", Duration::from_secs(1), || {
+        check.child().try_wait().unwrap().is_none()
+    });
+    fs::write(w.base.join("go"), "").unwrap();
+    assert!(check.child().wait().unwrap().success());
 }
 
 #[test]

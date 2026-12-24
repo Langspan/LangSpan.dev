@@ -11,9 +11,9 @@ use crate::{
     Adoption, AnchorState, BranchObservation, CheckRecord, CheckoutChange, CheckoutRun,
     ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, Landing, LandingAttempt,
     Lease, LeftQueue, Message, Note, NoteAnchor, NoticeVia, Observation, ObservedFile, Policy,
-    PolicyCase, PresenceKind, PresenceSetting, RefusalKind, ScanCoverage, ScanFailure, Session,
-    SessionLiveness, SettledOutcome, SourceOrigin, Stamp, Turn, TurnWaiter, UncoordinatedChange,
-    UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile,
+    PolicyCase, RefusalKind, ScanCoverage, ScanFailure, Session, SessionLiveness, SettledOutcome,
+    SourceOrigin, Stamp, Turn, TurnWaiter, UncoordinatedChange, UninstalledHost, WaitResult,
+    Workspace, WorkspaceGit, WorktreeFile,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -162,21 +162,6 @@ pub enum Event {
         paths: Vec<String>,
         at_ms: u64,
         generation: u64,
-    },
-    /// Paths a session's search or shell command looked at (roadmap A13).
-    /// Paths only, never a pattern or command text. Local only: never
-    /// published. Reads are presence through `SourceObserved`.
-    PresenceObserved {
-        session_id: String,
-        kind: PresenceKind,
-        paths: Vec<String>,
-        at_ms: u64,
-        generation: u64,
-    },
-    /// The session's presence setting; the default removes its record.
-    PresenceSet {
-        session_id: String,
-        setting: PresenceSetting,
     },
     SessionEnded {
         session_id: String,

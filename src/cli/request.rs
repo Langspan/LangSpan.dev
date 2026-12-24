@@ -236,8 +236,7 @@ pub(crate) fn request(
                 deliver: false,
                 mid_turn: false,
                 left: Vec::new(),
-                recent: options.remove("--recent").is_some(),
-                recent_window_ms: None,
+                recent: true,
                 mcp: false,
                 changes_only: false,
                 confirm: false,
@@ -356,26 +355,6 @@ pub(crate) fn request(
             owner_confirm::again_if_confirmed(&state_dir, &request, &words, response, || {
                 call(&state_dir, &request)
             })?;
-    }
-    if let (
-        Command::Brief { session_id, .. },
-        Outcome::Briefing {
-            briefing:
-                langspan_core::Briefing {
-                    recent: recent @ Some(_),
-                    ..
-                },
-        },
-    ) = (&request.command, &mut response.outcome)
-    {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        if let Some(found) = recent.as_mut()
-            && let Err(reason) =
-                langspan::briefing::recent::confirm_left(&state_dir, session_id, found, deadline)
-        {
-            eprintln!("langspan: what changed recently is left out: {reason}");
-            *recent = None;
-        }
     }
     if json {
         let output = if words == ["status"] && matches!(request.command, Command::Status) {
