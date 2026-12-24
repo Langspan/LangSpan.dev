@@ -94,8 +94,7 @@ impl Refusal {
     }
 }
 
-/// Whether a push to `remote` goes to the one place it is fetched from, so that an accepted
-/// push says what is there.
+/// Whether an accepted push to `remote` says what a fetch from it would.
 pub(crate) fn is_one_place(root: &Path, remote: &str, deadline: Instant) -> bool {
     let ask = [
         "config",

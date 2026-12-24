@@ -102,6 +102,7 @@ fn off_stays_off_after_a_restart_and_another_setup() {
     world.on();
     world.agent(TWO).sent_away();
     assert!(world.line(&world.person(), &["off"]).0);
+    assert!(!world.line(&world.person(), &["start"]).0);
     world
         .agent(THREE)
         .writes_in_the_persons_checkout("three.txt");
