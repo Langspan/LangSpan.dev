@@ -11,7 +11,6 @@ use crate::hook::{LifecycleEvent, TurnKind};
 use crate::hosts::CLAUDE_CODE_SOURCE as SOURCE;
 pub use crate::hosts::port::Config;
 use crate::hosts::port::{Identities, Phase, Reply};
-use crate::hosts::vendor::Vendor;
 use crate::ids::{file_key, valid_host_id};
 use langspan_core::ToolResult;
 use serde::Deserialize;
@@ -101,10 +100,11 @@ fn grok_worked(event: &HostEvent) -> Option<bool> {
 }
 
 /// Validates host session/tool IDs and resolves subagent identity (`session_id` + `agent_id`).
-fn event_identity(
-    event: &HostEvent,
+fn event_identity<'a>(
+    event: &'a HostEvent,
+    source: &str,
     check_tool_id: bool,
-) -> Result<(String, Option<String>, &str), Reply> {
+) -> Result<(String, Option<String>, &'a str), Reply> {
     let (Some(host_session), Some(tool_use_id)) =
         (event.session_id.as_deref(), event.tool_use_id.as_deref())
     else {
@@ -118,7 +118,7 @@ fn event_identity(
         ));
     }
     let (host_session, parent) =
-        crate::hook::own_session(SOURCE, host_session, event.agent_id.as_deref())
+        crate::hook::own_session(source, host_session, event.agent_id.as_deref())
             .ok_or_else(|| unsupported("subagent identity is outside supported grammar"))?;
     Ok((host_session, parent, tool_use_id))
 }
@@ -144,7 +144,7 @@ fn resolve_file<'a>(
         })?;
     let (config, host_session, parent) = crate::hook::resolve_and_enter(
         config,
-        SOURCE,
+        config.source(),
         event.cwd.as_deref(),
         Some(file_path),
         id,
@@ -246,7 +246,7 @@ fn dispatch(
         ));
     }
     if let Some(reply) =
-        crate::hook::lifecycle_event(&bytes, Vendor::ClaudeCode, parse_turn, config, deadline)
+        crate::hook::lifecycle_event(&bytes, config.source(), parse_turn, config, deadline)
     {
         return Ok(reply);
     }
@@ -262,7 +262,7 @@ fn dispatch(
         };
         crate::hook::swarm::observe_now(
             &config.state_dir,
-            SOURCE,
+            config.source(),
             host_session,
             event.agent_id.is_some(),
             (&event.hook_event_name, detail),
@@ -332,7 +332,7 @@ fn tool_call(
             ));
         }
     };
-    let (host_session, parent, tool_use_id) = event_identity(event, true)?;
+    let (host_session, parent, tool_use_id) = event_identity(event, config.source(), true)?;
     let (config, host_session, parent, key, input) = resolve_file(
         event,
         &["file_path", "notebook_path"],
@@ -342,7 +342,7 @@ fn tool_call(
     )?;
     Ok(crate::hook::execute(
         crate::hook::Operation {
-            source: SOURCE.into(),
+            source: config.source().into(),
             host_session,
             tool_use_id: tool_use_id.into(),
             tool: tool.into(),
@@ -380,9 +380,9 @@ fn grep(
     if !matches!(phase, Phase::Post(ToolResult::Succeeded)) {
         return Err(unsupported("only a completed Grep is recorded"));
     }
-    let (host_session, parent, tool_use_id) = event_identity(event, false)?;
+    let (host_session, parent, tool_use_id) = event_identity(event, config.source(), false)?;
     Ok(crate::hook::search(
-        SOURCE,
+        config.source(),
         &host_session,
         parent.as_deref(),
         tool_use_id,
@@ -405,7 +405,7 @@ fn pre_read(
     if !config.outline_reads {
         return Err(unsupported("only a completed Read is recorded"));
     }
-    let (host_session, parent, tool_use_id) = event_identity(event, false)?;
+    let (host_session, parent, tool_use_id) = event_identity(event, config.source(), false)?;
     let (config, host_session, parent, key, input) = resolve_file(
         event,
         &["file_path"],
@@ -414,7 +414,7 @@ fn pre_read(
         deadline,
     )?;
     Ok(crate::hook::outline_read(
-        SOURCE,
+        config.source(),
         &host_session,
         parent.as_deref(),
         tool_use_id,
@@ -466,7 +466,7 @@ fn shell(
     deadline: Instant,
     started: Instant,
 ) -> Result<Reply, Reply> {
-    let (host_session, parent, tool_use_id) = event_identity(event, true)?;
+    let (host_session, parent, tool_use_id) = event_identity(event, config.source(), true)?;
     let command = event
         .tool_input
         .as_ref()
@@ -475,7 +475,7 @@ fn shell(
         .ok_or_else(|| Reply::not_read("Bash input has no command"))?;
     let ((config, host_session, parent), cwd) = crate::hook::resolve_shell(
         config,
-        SOURCE,
+        config.source(),
         event.cwd.as_deref(),
         command,
         (host_session, parent),
@@ -486,7 +486,7 @@ fn shell(
         || input("block_until_ms").and_then(Value::as_u64) == Some(0)
         || event.backgrounded;
     let mut operation = crate::hook::shell_operation(
-        SOURCE,
+        config.source(),
         &host_session,
         parent,
         tool_use_id,

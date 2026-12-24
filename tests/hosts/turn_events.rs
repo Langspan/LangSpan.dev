@@ -262,9 +262,9 @@ fn claude(session: &str) -> String {
     format!("claude-code.{session}")
 }
 
-const GROK: &str = "claude-code.00000000-0000-7000-8000-00000000000a";
-const GROK_FIRST: &str = "claude-code.00000000-0000-7000-8000-00000000000b";
-const GROK_SECOND: &str = "claude-code.00000000-0000-7000-8000-00000000000c";
+const GROK: &str = "grok.00000000-0000-7000-8000-00000000000a";
+const GROK_FIRST: &str = "grok.00000000-0000-7000-8000-00000000000b";
+const GROK_SECOND: &str = "grok.00000000-0000-7000-8000-00000000000c";
 
 #[test]
 fn a_captured_grok_session_is_followed_through_its_own_tools_and_subagents() {

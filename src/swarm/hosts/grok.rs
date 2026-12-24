@@ -1,15 +1,13 @@
 use super::{Fix, Host, Joins, Lead, Requirement, SignIn};
-use crate::hosts::vendor::GROK_BUILD;
 use crate::{install::user_install::detect, tmux};
-use langspan_core::CLAUDE_CODE_HOST;
+use langspan_core::GROK_HOST;
 use std::{ffi::OsString, path::Path};
 
-pub(super) static GROK: Host = Host {
-    id: GROK_BUILD,
-    records_as: CLAUDE_CODE_HOST,
+pub(super) const GROK: Host = Host {
+    id: GROK_HOST,
     binary: "grok",
     member_prefix: "grok-",
-    session_prefix: "claude-code.",
+    session_prefix: "grok.",
     verified_versions: &[],
     joins: Joins::AtLaunch,
     preflight: |binary, state, _, _, env, _| {
@@ -171,16 +169,16 @@ mod tests {
     fn a_grok_pane_gets_the_grok_home_the_launcher_checked() {
         use langspan_core::SwarmReservation;
         let launcher = Path::new("/launcher-home");
-        let member = SwarmReservation {
+        let mut member = SwarmReservation {
             name: "grok-2".into(),
-            host: CLAUDE_CODE_HOST.into(),
-            session_id: "claude-code.abc".into(),
+            host: GROK_HOST.into(),
+            session_id: "grok.abc".into(),
             lead: false,
         };
-        let pane = |host: &Host| {
+        let pane = |member: &SwarmReservation, host: &Host| {
             host.pane(
                 Path::new("grok"),
-                &member,
+                member,
                 Path::new("."),
                 Path::new("settings"),
                 Some(launcher),
@@ -191,14 +189,15 @@ mod tests {
             .env
         };
         assert_eq!(
-            pane(&GROK),
+            pane(&member, &GROK),
             [
                 ("LANGSPAN_SWARM_MEMBER".into(), OsString::from("grok-2")),
                 ("GROK_HOME".into(), launcher.join(".grok").into_os_string()),
             ]
         );
+        member.session_id = "claude-code.abc".into();
         assert!(
-            !pane(&super::super::CLAUDE)
+            !pane(&member, &super::super::CLAUDE)
                 .iter()
                 .any(|(key, _)| key == "GROK_HOME")
         );

@@ -42,12 +42,11 @@ pub(crate) enum TurnKind {
 /// the vendor adapter parses it as a tool call.
 pub(crate) fn lifecycle_event(
     body: &[u8],
-    vendor: Vendor,
+    source: &str,
     parse_turn: impl FnOnce(&LifecycleEvent) -> Result<TurnKind, Reply>,
     config: &Config,
     deadline: Instant,
 ) -> Option<Reply> {
-    let source = vendor.name();
     let event: LifecycleEvent = serde_json::from_slice(body).ok()?;
     let kind = match event.hook_event_name.as_str() {
         "SessionStart" => LifecycleKind::Start,

@@ -76,7 +76,6 @@ type Preflight =
 
 pub(super) struct Host {
     pub(super) id: &'static str,
-    pub(super) records_as: &'static str,
     pub(super) binary: &'static str,
     pub(super) member_prefix: &'static str,
     pub(super) session_prefix: &'static str,
@@ -90,7 +89,6 @@ pub(super) struct Host {
 
 pub(super) const CLAUDE: Host = Host {
     id: CLAUDE_CODE_HOST,
-    records_as: CLAUDE_CODE_HOST,
     binary: "claude",
     member_prefix: "claude-",
     session_prefix: "claude-code.",
@@ -122,7 +120,6 @@ const HOSTS: &[Host] = &[
     CLAUDE,
     Host {
         id: CODEX_HOST,
-        records_as: CODEX_HOST,
         binary: "codex",
         member_prefix: "codex-",
         session_prefix: "codex.",
@@ -157,7 +154,6 @@ const HOSTS: &[Host] = &[
     },
     Host {
         id: langspan_core::ANTIGRAVITY_HOST,
-        records_as: langspan_core::ANTIGRAVITY_HOST,
         binary: "agy",
         member_prefix: "agy-",
         session_prefix: "antigravity.",
@@ -182,13 +178,13 @@ const HOSTS: &[Host] = &[
             notice: "LangSpan can't remove an Antigravity lead's edit and shell tools: no Antigravity setting that removes them is verified. LangSpan's hooks refuse the lead's edits and named shell writes of files the repository keeps, naming a worker to hand them to; other shell commands can still change files.",
         },
     },
+    GROK,
 ];
 
 pub(super) fn get(id: &str) -> Result<&'static Host, crate::Error> {
     HOSTS
         .iter()
-        .chain([&GROK])
-        .find(|host| host.id == id && langspan_core::SWARM_HOSTS.contains(&host.records_as))
+        .find(|host| host.id == id && langspan_core::SWARM_HOSTS.contains(&host.id))
         .ok_or_else(|| {
             format!(
                 "{id} is not offered for swarms. Choose claude-code, codex, antigravity or grok."
@@ -495,10 +491,10 @@ mod tests {
 
     #[test]
     fn a_goal_starts_every_worker_with_a_prompt() {
-        for host in HOSTS.iter().chain([&GROK]) {
+        for host in HOSTS {
             let worker = SwarmReservation {
                 name: "worker".into(),
-                host: host.records_as.into(),
+                host: host.id.into(),
                 session_id: format!("{}abc", host.session_prefix),
                 lead: false,
             };
@@ -526,7 +522,7 @@ mod tests {
 
     #[test]
     fn without_a_goal_no_worker_starts_on_the_wait_prompt() {
-        for host in HOSTS.iter().chain([&GROK]) {
+        for host in HOSTS {
             let argv = pane_argv(host);
             assert!(
                 !argv.iter().any(|arg| arg == WORKER_PROMPT),
@@ -670,7 +666,7 @@ mod tests {
 
     #[test]
     fn every_swarm_host_id_appears_once_and_resolves_in_the_host_table() {
-        let ids: Vec<&str> = HOSTS.iter().map(|host| host.id).chain([GROK.id]).collect();
+        let ids: Vec<&str> = HOSTS.iter().map(|host| host.id).collect();
         let mut once = ids.clone();
         once.sort_unstable();
         once.dedup();
@@ -681,11 +677,11 @@ mod tests {
     }
 
     #[test]
-    fn grok_starts_plain_grok_and_is_recorded_as_claude_code() {
+    fn grok_starts_plain_grok_and_is_recorded_as_grok() {
         let grok = get("grok").unwrap();
         assert_eq!(
-            (grok.binary, grok.records_as, grok.session_prefix),
-            ("grok", CLAUDE_CODE_HOST, "claude-code.")
+            (grok.binary, grok.id, grok.session_prefix),
+            ("grok", langspan_core::GROK_HOST, "grok.")
         );
         assert!(matches!(grok.joins, Joins::AtLaunch));
         assert_eq!(pane_argv(grok), ["program"]);

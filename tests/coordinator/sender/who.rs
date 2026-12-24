@@ -172,12 +172,12 @@ fn an_agent_in_each_tool_and_its_subagents_are_named_without_naming_themselves()
         (
             "claude-code --caller grok",
             shell_call("grok-build-1.0.116.jsonl", &[pre, "run_terminal_command"]),
-            "claude-code.00000000-0000-7000-8000-00000000000a",
+            "grok.00000000-0000-7000-8000-00000000000a",
         ),
         (
             "claude-code --caller grok",
             grok_helper,
-            "claude-code.00000000-0000-7000-8000-00000000000b",
+            "grok.00000000-0000-7000-8000-00000000000b",
         ),
         (
             "antigravity --event PreToolUse",

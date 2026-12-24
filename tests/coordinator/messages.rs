@@ -844,7 +844,7 @@ fn a_grok_session_is_told_only_where_grok_shows_the_text() {
             "tool_response": {"type": "ReadFile", "FileContent": {}},
         }))
     };
-    let alice = format!("claude-code.{ALICE}");
+    let alice = format!("grok.{ALICE}");
     f.start_session("claude-code", BOB);
     let bob = format!("claude-code.{BOB}");
     let note = "Login form half done";
@@ -871,7 +871,7 @@ fn a_grok_session_is_told_only_where_grok_shows_the_text() {
     subagent["agent_id"] = json!(CAROL);
     let carol = grok(&subagent);
     assert_eq!(carol.event_name.as_deref(), Some("SubagentStart"));
-    let own = format!("Your LangSpan session ID is claude-code.{CAROL}.");
+    let own = format!("Your LangSpan session ID is grok.{CAROL}.");
     assert!(mentions(&carol, &own), "{:?}", carol.context);
     assert!(!mentions(&carol, note), "a subagent takes no handoff");
 

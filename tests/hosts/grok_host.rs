@@ -486,10 +486,9 @@ fn doctor_reports_missing_and_installed_native_hooks_only_when_grok_exists() {
     );
 }
 
-fn prompt_count(events: &[RecordedEvent], session: &str) -> usize {
-    let attributed = format!("claude-code.{session}");
+fn prompt_count(events: &[RecordedEvent], attributed: &str) -> usize {
     events.iter().filter(|record| {
-        matches!(&record.event, Event::SessionPrompted { session_id, .. } if *session_id == attributed)
+        matches!(&record.event, Event::SessionPrompted { session_id, .. } if session_id == attributed)
     }).count()
 }
 
@@ -548,13 +547,23 @@ fn imported_and_native_hooks_record_exactly_one_grok_prompt() {
     let native = h.prompt_command(NATIVE);
     let result = h.prompt(&native, &repo, "shared", true).wait_with_output();
     assert!(result.status.success(), "{result:?}");
-    assert_eq!(prompt_count(&h.events(), "shared"), 1);
+    assert_eq!(prompt_count(&h.events(), "grok.shared"), 1);
+    assert_eq!(prompt_count(&h.events(), "claude-code.shared"), 0);
+    let status = h
+        .process(env!("CARGO_BIN_EXE_langspan"))
+        .args(["status", "--state-dir"])
+        .arg(&h.state)
+        .output()
+        .unwrap();
+    let status = String::from_utf8(status.stdout).unwrap();
+    assert!(status.contains("grok.shared"), "{status}");
+    assert!(!status.contains("claude-code"), "{status}");
 
     let plain = h
         .prompt(&imported, &repo, "plain", false)
         .wait_with_output();
     assert!(plain.status.success(), "{plain:?}");
-    assert_eq!(prompt_count(&h.events(), "plain"), 1);
+    assert_eq!(prompt_count(&h.events(), "claude-code.plain"), 1);
 }
 
 #[test]

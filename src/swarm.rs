@@ -190,7 +190,7 @@ pub(crate) fn supports_host(id: &str) -> bool {
 
 #[cfg(not(unix))]
 pub(crate) fn supports_host(id: &str) -> bool {
-    langspan_core::SWARM_HOSTS.contains(&id) || id == crate::hosts::vendor::GROK_BUILD
+    langspan_core::SWARM_HOSTS.contains(&id)
 }
 
 #[cfg(unix)]
@@ -475,7 +475,7 @@ mod unix {
             .enumerate()
             .map(|(n, (host, bytes))| SwarmReservation {
                 name: format!("{}{}", host.member_prefix, n + 1),
-                host: host.records_as.to_owned(),
+                host: host.id.to_owned(),
                 session_id: format!("{}{}", host.session_prefix, session_uuid(bytes, 0x40)),
                 lead: n == 0,
             })

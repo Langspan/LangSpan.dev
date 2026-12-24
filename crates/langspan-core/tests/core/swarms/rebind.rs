@@ -33,7 +33,7 @@ fn unknown_swarm_host_is_refused() {
     assert_eq!(refusal.get("code").unwrap(), "host_not_offered");
     assert_eq!(
         refusal.get("message").unwrap(),
-        "Choose Claude Code, Codex or Antigravity for this swarm."
+        "Choose Claude Code, Codex, Antigravity or Grok Build for this swarm."
     );
 }
 

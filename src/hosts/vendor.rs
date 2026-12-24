@@ -35,7 +35,7 @@ const ANTIGRAVITY: HostRow = HostRow {
     display_name: "Antigravity",
     hooks: Hooks::Native,
 };
-pub(crate) const GROK_BUILD: &str = "grok";
+pub(crate) const GROK_BUILD: &str = langspan_core::GROK_HOST;
 
 const GROK: HostRow = HostRow {
     id: GROK_BUILD,
@@ -102,6 +102,13 @@ impl Vendor {
     /// The host a command-line name stands for.
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|vendor| vendor.name() == name)
+    }
+
+    pub(crate) fn of_source(source: &str) -> Option<Self> {
+        match source {
+            GROK_BUILD => Some(Self::ClaudeCode),
+            name => Self::from_name(name),
+        }
     }
 
     pub(crate) fn headless(self) -> bool {

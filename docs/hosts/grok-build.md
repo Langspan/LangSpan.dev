@@ -24,8 +24,8 @@ When the Grok home exists, this writes LangSpan's native Grok hooks to
 ## What the agent sees
 
 The native hooks admit or refuse edits and brief the session, as they do
-for Claude Code. The coordinator records Grok sessions as Claude Code
-sessions (issue #1201). Each subagent Grok starts is a session of its own
+for Claude Code. A Grok session's ID starts with `grok.`, and other agents see
+it by that name. Each subagent Grok starts is a session of its own
 below yours, so two of them are kept apart like two agents. `hashline_edit` is
 not checked; LangSpan tells the agent so once a session. A tool the hooks are
 not installed for, such as `Delete`, never reaches LangSpan.
