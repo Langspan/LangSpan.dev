@@ -25,7 +25,12 @@ pub(crate) struct World {
 
 impl Drop for World {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.base);
+        let a_lander_may_still_write = 100;
+        for _ in 0..a_lander_may_still_write {
+            if fs::remove_dir_all(&self.base).is_ok() || !self.base.exists() {
+                return;
+            }
+        }
     }
 }
 

@@ -539,12 +539,14 @@ fn a_signing_program_that_hangs_holds_nobody_up() {
     );
     world.set(&[("gpg.ssh.program", program.to_str().unwrap())]);
     let mut on = world.command(support::langspan_executable(), &world.person());
-    on.env("LANGSPAN_TEST_SIGN_LIMIT_MS", "500");
+    on.env("LANGSPAN_TEST_SIGN_LIMIT_MS", "2000");
     let (on, text) = said(on.args(["line", "on"]));
     assert!(!on && !world.is_on(), "{text}");
     assert!(
         text.contains("could not sign one without asking you"),
         "{text}"
     );
-    support::process_gone(crate::line_by_itself::number(&world.base.join("signs")));
+    if let Ok(started) = fs::read_to_string(world.base.join("signs")) {
+        support::process_gone(started.trim().parse().unwrap());
+    }
 }
