@@ -223,7 +223,6 @@ fn parse_shell(
         false,
         &config.root,
         hook::ShellContext {
-            // The hook cannot tell how the command ended (ADR 0003).
             turn_news: match is_pre {
                 true => TurnNews::Nothing,
                 false => TurnNews::Messages,
