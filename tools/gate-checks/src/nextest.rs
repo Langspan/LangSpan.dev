@@ -497,11 +497,10 @@ impl Parser<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::cmd::test_budgets;
     use crate::hosted::test_integrity::filters;
 
     #[test]
-    fn both_callers_read_the_same_filters_with_comments_reordered_keys_and_binary_regex() {
+    fn filters_are_read_with_comments_reordered_keys_and_binary_regex() {
         let config = "\
 # leading comment
 [profile.default] # default profile
@@ -517,12 +516,8 @@ filter = '''
 binary(/^(solo)$/)
 ''' # multiline literal
 ";
-        let from_integrity = filters::toml_filters(config).expect("test-integrity filters");
-        let from_budgets =
-            test_budgets::override_filter_strings(config).expect("test-budgets filters");
-        assert_eq!(from_budgets, from_integrity);
         assert_eq!(
-            from_budgets,
+            filters::toml_filters(config).expect("test-integrity filters"),
             vec![
                 "binary(/^(mcp|docs)$/) & test(=slow_case)".to_string(),
                 "binary(/^(solo)$/)\n".to_string(),
@@ -531,11 +526,9 @@ binary(/^(solo)$/)
     }
 
     #[test]
-    fn both_callers_reject_malformed_toml_with_their_own_failure_contract() {
+    fn malformed_toml_is_refused() {
         let bad = "[profile.default]\nslow-timeout = \"60s\"\nfilter = \n";
         assert_eq!(filters::toml_filters(bad), None);
-        let err = test_budgets::override_filter_strings(bad).unwrap_err();
-        assert!(err.contains("line 3") && err.contains("filter ="), "{err}");
     }
 
     #[test]
@@ -545,12 +538,7 @@ binary(/^(solo)$/)
             filters::toml_filters(crlf),
             Some(vec!["binary(/^(a)$/) & test(=x)".to_string()])
         );
-        assert_eq!(
-            test_budgets::override_filter_strings(crlf),
-            Ok(vec!["binary(/^(a)$/) & test(=x)".to_string()])
-        );
         let bare_cr = "# bad\rcomment\n[profile.default]\nslow-timeout = \"60s\"\n";
         assert_eq!(filters::toml_filters(bare_cr), None);
-        assert!(test_budgets::override_filter_strings(bare_cr).is_err());
     }
 }

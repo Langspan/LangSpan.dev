@@ -1,0 +1,7 @@
+PLATFORM=macOS
+RUN_ID=200
+REPO=o/r
+SERVER_URL=https://github.com
+RESULT=failure
+SHA=c0ffee0000000000000000000000000000000003
+FAILED=suite `ping` @someone $(id)

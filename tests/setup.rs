@@ -756,11 +756,10 @@ fn an_edit_after_a_second_kill_is_checked_and_a_failed_start_is_not_repeated() {
             let pid = rustix::process::Pid::from_raw(pid).unwrap();
             let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
         }
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while client::accepts(&state_dir, deadline) {
-            assert!(Instant::now() < deadline, "the coordinator did not end");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        let limit = Duration::from_secs(10);
+        support::wait_until("the coordinator to end", limit, || {
+            !client::accepts(&state_dir, Instant::now() + limit)
+        });
     };
     for kills in 0..3 {
         let said = hook();

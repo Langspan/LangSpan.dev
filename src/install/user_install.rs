@@ -9,6 +9,8 @@
 //! replace it, and uninstall leaves it alone.
 
 pub mod detect;
+#[cfg(unix)]
+pub(crate) mod own_folders;
 
 use crate::hosts::vendor::Vendor;
 use serde_json::{Map, Value, json};
@@ -583,6 +585,15 @@ pub(crate) struct Leftover {
     purge: bool,
     script_program: Option<PathBuf>,
     folders: [PathBuf; 3],
+    unfinished: Vec<PathBuf>,
+}
+
+fn listed(folders: &[PathBuf]) -> String {
+    let all: Vec<_> = folders
+        .iter()
+        .map(|one| format!("  {}", one.display()))
+        .collect();
+    all.join("\n")
 }
 
 impl Leftover {
@@ -596,6 +607,7 @@ impl Leftover {
         purge: bool,
         install: bool,
         every_host: bool,
+        unfinished: impl FnOnce() -> Vec<PathBuf>,
     ) -> Result<Option<Self>, crate::Error> {
         if purge && install {
             return Err("--purge is valid only for `uninstall`".into());
@@ -620,6 +632,14 @@ impl Leftover {
                 return Err(format!("{} is not a LangSpan state directory (it has no daemon.lock), so --purge changed nothing. Remove it yourself, or run uninstall without --purge", dir.display()).into());
             }
         }
+        let unfinished = unfinished();
+        if purge && !unfinished.is_empty() {
+            return Err(format!(
+                "Agents left work that is not on main in the folders below, so --purge changed nothing. Copy or delete it first, or run uninstall without --purge.\n{}",
+                listed(&unfinished)
+            )
+            .into());
+        }
         let script = home.join(".local/bin/langspan");
         let regular = std::fs::symlink_metadata(&script).is_ok_and(|meta| meta.is_file());
         Ok(Some(Self {
@@ -627,6 +647,7 @@ impl Leftover {
             purge,
             script_program: (purge && regular).then_some(script),
             folders: FOLDERS.map(|name| home.join(name)),
+            unfinished,
         }))
     }
 
@@ -683,7 +704,15 @@ impl Leftover {
                 None => "Left in place: the langspan binary. To remove it:".into(),
             });
             lines.push(format!("  rm {}", quote(&executable.to_string_lossy())));
-            lines.extend(left.map(|dir| format!("  rm -r {}", quote(&dir.to_string_lossy()))));
+            if self.unfinished.is_empty() {
+                lines.extend(left.map(|dir| format!("  rm -r {}", quote(&dir.to_string_lossy()))));
+            }
+        }
+        if !self.unfinished.is_empty() {
+            lines.push(format!(
+                "Agents left work that is not on main in:\n{}",
+                listed(&self.unfinished)
+            ));
         }
         Ok((removing, lines))
     }

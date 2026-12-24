@@ -1,9 +1,5 @@
 use serde_json::Value;
 use std::fmt::Write as _;
-use std::io::Read;
-use std::process::{Command, ExitStatus, Stdio};
-use std::sync::mpsc;
-use std::time::Duration;
 
 pub fn dumps(value: &Value) -> String {
     let mut out = String::new();
@@ -190,98 +186,6 @@ pub fn eq(a: &Value, b: &Value) -> bool {
 
 pub fn get<'v>(value: &'v Value, key: &str) -> &'v Value {
     value.get(key).unwrap_or(&Value::Null)
-}
-
-pub struct Ran {
-    pub status: i32,
-    pub stdout: String,
-    pub stderr: String,
-}
-
-pub enum Outcome {
-    Done(Ran),
-    TimedOut,
-}
-
-pub fn exit_code(status: ExitStatus) -> i32 {
-    use std::os::unix::process::ExitStatusExt;
-    status
-        .code()
-        .unwrap_or_else(|| -status.signal().unwrap_or(0))
-}
-
-fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_end(&mut bytes);
-        }
-        bytes
-    })
-}
-
-pub fn run_with_timeout(
-    mut command: Command,
-    timeout: Duration,
-    group: bool,
-) -> std::io::Result<(Outcome, u32)> {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    if group {
-        use std::os::unix::process::CommandExt;
-        unsafe {
-            command.pre_exec(|| {
-                libc::setsid();
-                Ok(())
-            });
-        }
-    }
-    let mut child = command.spawn()?;
-    let pid = child.id();
-    let out_thread = drain(child.stdout.take());
-    let err_thread = drain(child.stderr.take());
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(child.wait());
-    });
-    let status = match rx.recv_timeout(timeout) {
-        Ok(status) => status?,
-        Err(_) => {
-            unsafe {
-                if group {
-                    libc::killpg(pid as libc::pid_t, libc::SIGKILL);
-                } else {
-                    libc::kill(pid as libc::pid_t, libc::SIGKILL);
-                }
-            }
-            let _ = rx.recv();
-            let _ = out_thread.join();
-            let _ = err_thread.join();
-            return Ok((Outcome::TimedOut, pid));
-        }
-    };
-    let stdout = out_thread.join().unwrap_or_default();
-    let stderr = err_thread.join().unwrap_or_default();
-    Ok((
-        Outcome::Done(Ran {
-            status: exit_code(status),
-            stdout: String::from_utf8_lossy(&stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&stderr).into_owned(),
-        }),
-        pid,
-    ))
-}
-
-pub fn list_repr(argv: &[String]) -> String {
-    format!(
-        "[{}]",
-        argv.iter()
-            .map(|a| crate::py::repr(a))
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
 }
 
 pub fn chars_prefix(s: &str, n: usize) -> &str {

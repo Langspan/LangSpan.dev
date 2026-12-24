@@ -199,6 +199,7 @@ fn two_real_sessions_work_the_groups_plan_gives_with_no_conflicting_admission() 
         })
         .collect();
 
+    // INVARIANT: nextest gives this live test 480 s
     let events = support::wait_for("both admissions", Duration::from_secs(180), || {
         let page: Value = serde_json::from_str(&run(
             langspan().args(["events", "--limit", "1000", "--json"])

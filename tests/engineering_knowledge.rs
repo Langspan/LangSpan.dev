@@ -345,7 +345,7 @@ fn the_knowledge_check_requires_each_principle_criterion_to_name_a_check_or_conv
     let root = knowledge_copy("crit-script");
     let standard = root.join("docs/engineering-standard.md");
     let text = fs::read_to_string(&standard).unwrap();
-    let replacement = "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | `tools/gate-checks/src/cmd/fixed_sleeps.rs`. |";
+    let replacement = "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | `tools/gate-checks/src/rules/test_waits.rs`. |";
     fs::write(&standard, text.replace(original_row, replacement)).unwrap();
     let (_, report) = gate_checks(&["knowledge-check", "--check", root.to_str().unwrap()]);
     let _ = fs::remove_dir_all(&root);
