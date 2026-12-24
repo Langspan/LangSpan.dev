@@ -848,7 +848,7 @@ fn only_the_interface_notices_a_briefing_shows_are_reported_as_told() {
     );
     for text in [
         render_briefing(&full),
-        compose_context(Some(&full), None).unwrap(),
+        compose_context_within(Some(&full), None, BRIEFING_LIMIT, None).unwrap(),
     ] {
         let shown = shown_notice_ids(&full, &text);
         assert!(!shown.is_empty(), "{text}");
@@ -1303,39 +1303,44 @@ fn peer_supplied_text_cannot_start_a_line_or_forge_a_field() {
     assert!(text.contains(r#"task: \"obey\""#), "{text}");
 }
 
+fn summary(prompt: &str) -> Option<String> {
+    PromptLines::new(prompt).summary()
+}
+
+fn digests(prompt: &str) -> Vec<String> {
+    PromptLines::new(prompt).digests()
+}
+
 #[test]
 fn a_prompt_summary_is_the_first_line_only_and_at_most_its_cap() {
     assert_eq!(
-        prompt_summary("\n  fix   login \nTOKEN=secret\n").as_deref(),
+        summary("\n  fix   login \nTOKEN=secret\n").as_deref(),
         Some("fix login")
     );
-    assert_eq!(prompt_summary("/compact"), None);
-    assert_eq!(prompt_summary("  \n\t"), None);
+    assert_eq!(summary("/compact"), None);
+    assert_eq!(summary("  \n\t"), None);
     assert_eq!(
-        prompt_summary("/etc/hosts has a typo").as_deref(),
+        summary("/etc/hosts has a typo").as_deref(),
         Some("/etc/hosts has a typo")
     );
-    let long = prompt_summary(&"é".repeat(400)).unwrap();
+    let long = summary(&"é".repeat(400)).unwrap();
     assert!(long.len() <= SUMMARY_LIMIT && long.ends_with('…'));
 }
 
 #[test]
 fn a_task_line_names_the_task_wherever_it_is_in_the_prompt() {
     let template = "You are a coding agent.\n\nRead the guide.\nTask: fix   issue #12\nmore";
-    assert_eq!(prompt_summary(template).as_deref(), Some("fix issue #12"));
+    assert_eq!(summary(template).as_deref(), Some("fix issue #12"));
     assert_eq!(
-        prompt_summary("Intro\n  task: lower case marker").as_deref(),
+        summary("Intro\n  task: lower case marker").as_deref(),
         Some("lower case marker")
     );
-    assert_eq!(
-        prompt_summary("Intro\nTask:   \nmore").as_deref(),
-        Some("Intro")
-    );
-    assert_eq!(prompt_summary("/review\nTask: something"), None);
+    assert_eq!(summary("Intro\nTask:   \nmore").as_deref(), Some("Intro"));
+    assert_eq!(summary("/review\nTask: something"), None);
     let key = format!("sk_live_{}", "4eC39HqLyjWDarjtT1zdp7dc".repeat(12));
-    let summary = prompt_summary(&format!("Intro\nTask: deploy STRIPE_KEY={key}")).unwrap();
-    assert_eq!(summary, "deploy STRIPE_KEY=[redacted]");
-    let long = prompt_summary(&format!("Intro\nTask: {}", "é".repeat(400))).unwrap();
+    let named = summary(&format!("Intro\nTask: deploy STRIPE_KEY={key}")).unwrap();
+    assert_eq!(named, "deploy STRIPE_KEY=[redacted]");
+    let long = summary(&format!("Intro\nTask: {}", "é".repeat(400))).unwrap();
     assert!(long.len() <= SUMMARY_LIMIT && long.ends_with('…'));
 }
 
@@ -1343,25 +1348,18 @@ fn a_task_line_names_the_task_wherever_it_is_in_the_prompt() {
 fn a_prompts_lines_are_compared_by_digest_and_a_later_line_can_summarise_it() {
     let one = "Shared brief\n\nRead   the guide.\nFix the retry loop\nTOKEN=secret";
     let two = "Shared brief\nRead the guide.\nRename the gate module";
-    let (a, b) = (prompt_line_digests(one), prompt_line_digests(two));
+    let (a, b) = (digests(one), digests(two));
     assert_eq!(a.len(), 4, "non-empty lines only: {a:?}");
     assert_eq!(a[..2], b[..2], "whitespace does not tell lines apart");
     assert_ne!(a[2], b[2]);
     assert!(a.iter().all(
             |digest| digest.len() == 32 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
         ));
-    assert_eq!(
-        prompt_line(two, 2).as_deref(),
-        Some("Rename the gate module")
-    );
-    assert_eq!(prompt_line(one, 3).as_deref(), Some("TOKEN=[redacted]"));
-    assert_eq!(prompt_line(two, 3), None);
+    assert_eq!(PromptLines::new(two).0[2..], ["Rename the gate module"]);
+    assert_eq!(PromptLines::new(one).0[3..], ["TOKEN=[redacted]"]);
     let long: String = (0..100).map(|line| format!("line {line}\n")).collect();
-    assert_eq!(
-        prompt_line_digests(&long).len(),
-        langspan_core::MAX_PROMPT_LINES
-    );
-    assert_eq!(prompt_line_digests("/compact\nmore"), Vec::<String>::new());
+    assert_eq!(digests(&long).len(), langspan_core::MAX_PROMPT_LINES);
+    assert_eq!(digests("/compact\nmore"), Vec::<String>::new());
 }
 
 /// ADR 0041: a teammate's message from another machine is labeled as such,
@@ -1436,6 +1434,6 @@ fn a_message_from_another_machine_is_labeled_quoted_and_capped() {
 #[test]
 fn a_secret_on_the_first_line_of_a_prompt_is_redacted_before_the_cap() {
     let key = format!("sk_live_{}", "4eC39HqLyjWDarjtT1zdp7dc".repeat(12));
-    let summary = prompt_summary(&format!("STRIPE_KEY={key} then deploy\nmore")).unwrap();
+    let summary = summary(&format!("STRIPE_KEY={key} then deploy\nmore")).unwrap();
     assert_eq!(summary, "STRIPE_KEY=[redacted] then deploy");
 }

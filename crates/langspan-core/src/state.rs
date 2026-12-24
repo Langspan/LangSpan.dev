@@ -275,12 +275,6 @@ impl State {
         &self.remote_peers
     }
 
-    /// Holds a teammate's publication under `workspace:participant`, for a
-    /// test that builds a state without replaying the events behind it.
-    pub fn insert_remote_peer(&mut self, key: String, peer: RemotePeer) {
-        self.remote_peers.insert(key, peer);
-    }
-
     pub fn renames(&self) -> &BTreeMap<String, Vec<Rename>> {
         &self.renames
     }

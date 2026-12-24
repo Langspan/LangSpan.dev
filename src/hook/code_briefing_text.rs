@@ -4,6 +4,13 @@ use langspan_core::{
     InterfaceChange, NameContext, PeerWork, SymbolRef, TestFailure,
 };
 
+fn compose_context(
+    peers: Option<&Briefing>,
+    code: Option<(&[NameContext], &GraphCoverage)>,
+) -> Option<String> {
+    compose_context_within(peers, code, BRIEFING_LIMIT, None)
+}
+
 #[test]
 fn identifiers_are_code_shaped_tokens_with_common_words_skipped() {
     assert_eq!(

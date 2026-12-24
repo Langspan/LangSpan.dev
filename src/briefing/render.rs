@@ -1412,18 +1412,9 @@ fn dependent_text(dependent: &langspan_core::Dependent) -> String {
 }
 
 /// The prompt's whole `additionalContext`: the peer briefing, then the code
-/// section, together within `BRIEFING_LIMIT`. The code section is sized
-/// first, up to `CODE_SHARE`, and the peer briefing gets the rest, so
-/// neither crowds the other out.
-pub fn compose_context(
-    peers: Option<&langspan_core::Briefing>,
-    code: Option<(&[langspan_core::NameContext], &langspan_core::GraphCoverage)>,
-) -> Option<String> {
-    compose_context_within(peers, code, BRIEFING_LIMIT, None)
-}
-
-/// `compose_context` within `limit` bytes, for one part of a reply that
-/// joins several. Messages and check results are shown in full even past
+/// section, together within `limit` bytes. The code section is sized first,
+/// up to `CODE_SHARE`, and the peer briefing gets the rest, so neither crowds
+/// the other out. Messages and check results are shown in full even past
 /// it: a delivered one is acknowledged.
 pub(crate) fn compose_context_within(
     peers: Option<&langspan_core::Briefing>,

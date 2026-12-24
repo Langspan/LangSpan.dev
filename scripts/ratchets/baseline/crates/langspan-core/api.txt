@@ -96,7 +96,6 @@ FlakyTest
 GitTroubleKind
 GitVerb
 GraphCoverage
-HERMES_HOST
 HISTORY_EVENTS
 HISTORY_LIMIT
 HISTORY_MOVES

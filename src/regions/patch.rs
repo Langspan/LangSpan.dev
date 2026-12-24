@@ -1,4 +1,4 @@
-use super::{Edit, Hunk, HunkLine};
+use super::{Hunk, HunkLine};
 use std::collections::BTreeSet;
 
 const MAX_PATCH_BYTES: usize = 4 * 1024 * 1024;
@@ -123,14 +123,14 @@ pub fn patch_paths(patch: &str) -> Result<Vec<String>, &'static str> {
     Ok(paths.into_iter().collect())
 }
 
-pub(crate) enum PatchSection {
+pub enum PatchSection {
     Update(Vec<Hunk>),
     Whole(String),
     Skip,
 }
 
 /// Parses each file section of a patch and returns only paths named in a single section.
-pub(crate) fn unique_sections(patch: &str) -> Vec<(String, PatchSection)> {
+pub fn unique_sections(patch: &str) -> Vec<(String, PatchSection)> {
     let mut sections: Vec<(String, PatchSection)> = Vec::new();
     for line in patch.trim().lines() {
         let line = line.strip_suffix('\r').unwrap_or(line);
@@ -199,21 +199,19 @@ pub(crate) fn unique_sections(patch: &str) -> Vec<(String, PatchSection)> {
         .collect()
 }
 
-/// Returns the hunks of each `Update File` section of an accepted patch.
-/// Added, deleted, moved, or repeated files have no entry and are held whole.
-pub fn patch_edits(patch: &str) -> Vec<(String, Edit)> {
-    unique_sections(patch)
-        .into_iter()
-        .filter_map(|(path, section)| match section {
-            PatchSection::Update(hunks) => Some((path, Edit::Hunks(hunks))),
-            _ => None,
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn updated(patch: &str) -> Vec<(String, Vec<Hunk>)> {
+        unique_sections(patch)
+            .into_iter()
+            .filter_map(|(path, section)| match section {
+                PatchSection::Update(hunks) => Some((path, hunks)),
+                _ => None,
+            })
+            .collect()
+    }
 
     fn whole_files(patch: &str) -> Vec<(String, String)> {
         unique_sections(patch)
@@ -288,25 +286,21 @@ mod tests {
                 .collect(),
         };
         assert_eq!(
-            patch_edits(patch),
+            updated(patch),
             [(
                 "a.rs".to_owned(),
-                Edit::Hunks(vec![
+                vec![
                     hunk(&[(Context, "x"), (Removed, "y"), (Added, "z")]),
                     hunk(&[(Removed, "p"), (Added, "q")]),
-                ])
+                ]
             )]
         );
         let bare = "*** Begin Patch\r\n*** Update File: b.rs\r\n-old\r\n\r\n+new\r\n*** End of File\r\n*** End Patch\r\n";
         assert_eq!(
-            patch_edits(bare),
+            updated(bare),
             [(
                 "b.rs".to_owned(),
-                Edit::Hunks(vec![hunk(&[
-                    (Removed, "old"),
-                    (Context, ""),
-                    (Added, "new")
-                ])])
+                vec![hunk(&[(Removed, "old"), (Context, ""), (Added, "new")])]
             )]
         );
     }
