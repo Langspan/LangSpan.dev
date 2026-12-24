@@ -29,6 +29,7 @@ struct Run {
     coverage: String,
     detail: String,
     context: Option<String>,
+    stderr: String,
 }
 
 impl Fixture {
@@ -192,6 +193,7 @@ impl Fixture {
                 .as_ref()
                 .and_then(|reply| reply["hookSpecificOutput"]["additionalContext"].as_str())
                 .map(str::to_owned),
+            stderr,
         }
     }
 
@@ -293,6 +295,28 @@ fn an_edit_finished_while_the_coordinator_was_down_is_recorded_once_at_the_next_
             || own.detail.contains("not compared for 1 file"),
         "{own:?}"
     );
+}
+
+#[test]
+fn a_kept_report_this_build_cannot_read_is_dropped_with_a_line_that_counts_it() {
+    let mut f = Fixture::new();
+    f.write_while_stopped("alice-1", "b.txt");
+    let spool = f.state().join("spool");
+    let path = fs::read_dir(&spool)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let mut entry: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    entry["presence"] = json!({"shown": true, "window_ms": 600_000});
+    fs::write(&path, entry.to_string()).unwrap();
+
+    let next = f.write(BOB, "PreToolUse", "bob-1", "c.txt");
+    assert_eq!(next.coverage, "admitted", "{next:?}");
+    assert!(f.spool().is_empty());
+    let line = r#"{"event":"kept_reports_not_read","count":1}"#;
+    assert_eq!(next.stderr.matches(line).count(), 1, "{next:?}");
 }
 
 #[test]
