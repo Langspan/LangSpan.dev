@@ -248,10 +248,7 @@ fn a_new_coordinators_first_event_page_meets_the_schema() {
         .iter()
         .map(|recorded| &recorded["event"]["type"])
         .collect();
-    assert_eq!(
-        types,
-        ["booted", "conflict_table_loaded", "clock_anchored"]
-    );
+    assert_eq!(types, ["booted", "conflict_table_loaded", "clock_anchored"]);
     meets("response.schema.json", &wire, "the first event page");
     drop(store);
     std::fs::remove_dir_all(&dir).unwrap();
