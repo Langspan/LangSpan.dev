@@ -132,28 +132,17 @@ pub(crate) fn check_owner(
     if std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
         return Err(format!("Only the owner can {action} {target}. {instead}").into());
     }
-    #[cfg(unix)]
-    {
-        use crate::process::{STOP_LISTING_TIMEOUT, ancestors};
-        let caller = ancestors(64, STOP_LISTING_TIMEOUT).ok_or_else(|| {
-            format!("Cannot verify whether the owner asks to {action} {target}. {instead}")
-        })?;
-        let deadline = std::time::Instant::now() + STOP_LISTING_TIMEOUT;
-        let hosts = crate::ipc::client::session_processes(state, deadline)?;
-        if let Some(host) = hosts.iter().find(|host| caller.contains(&host.process)) {
-            let session = &host.session_id;
-            return Err(format!(
-                "Only the owner can {action} {target}. Session {session} cannot {action} it. {instead}"
-            )
-            .into());
-        }
-        Ok(caller)
+    let (caller, known) = crate::shell::sender::around(state).ok_or_else(|| {
+        format!("Cannot verify whether the owner asks to {action} {target}. {instead}")
+    })?;
+    if let Some(host) = crate::shell::sender::host(&caller, &known) {
+        let session = &host.session_id;
+        return Err(format!(
+            "Only the owner can {action} {target}. Session {session} cannot {action} it. {instead}"
+        )
+        .into());
     }
-    #[cfg(not(unix))]
-    {
-        let _ = state;
-        Ok(Vec::new())
-    }
+    Ok(caller)
 }
 
 pub fn stop(state: &Path, workspace: &str) -> Result<Stopped, crate::Error> {

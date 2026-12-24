@@ -154,7 +154,7 @@ pub fn commit_shared(
     wait: Duration,
     run_gate: Gate<'_>,
 ) -> Result<SharedReport, crate::Error> {
-    let (session_id, sender_source) = sender.named()?;
+    let (session_id, _) = sender.named()?;
     if message.trim().is_empty() {
         return Err("a commit message is required (-m MESSAGE)".into());
     }
@@ -242,7 +242,7 @@ pub fn commit_shared(
         match made {
             Ok(commit) => {
                 finish(state_dir, &top, &mut report, &commit, &entries, fresh());
-                tell(state_dir, &workspace, &mut report, sender_source, fresh());
+                tell(state_dir, &workspace, &mut report, sender, fresh());
                 return Ok(report);
             }
             Err(Attempt::Failed(why)) if why == GATE_REFUSED => {
@@ -424,7 +424,7 @@ fn tell(
     state_dir: &Path,
     workspace: &str,
     report: &mut SharedReport,
-    sender_source: &str,
+    sender: &crate::shell::sender::Sender,
     deadline: Instant,
 ) {
     let commit = report.commit.clone().unwrap_or_default();
@@ -451,8 +451,7 @@ fn tell(
             langspan_core::MESSAGE_BYTES,
         );
         let id = crate::ids::wire_id("commit-shared", &[workspace, &commit, to]);
-        let from = (report.session_id.as_str(), sender_source);
-        let command = crate::shell::sender::message_to(workspace, from, to, text, Vec::new());
+        let command = crate::shell::sender::message(workspace, sender, to, text, Vec::new());
         let sent = crate::ipc::client::call_until(state_dir, &Request::new(id, command), deadline);
         report.notices.push(match sent.map(|reply| reply.outcome) {
             Ok(Outcome::MessageSent { .. }) => format!("Told {to}."),

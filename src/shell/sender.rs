@@ -10,7 +10,7 @@
 use crate::shell::Record;
 use langspan_core::{Command, LivenessStatus, OWN_TERMINAL, ProcessIdentity, SessionLiveness};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, path::Path, sync::OnceLock, time::Instant};
+use std::{collections::BTreeSet, io::IsTerminal, path::Path, sync::OnceLock, time::Instant};
 
 /// Where a message's sender came from, as recorded on the message.
 const SHELL_HOOK: &str = "shell_hook";
@@ -46,19 +46,14 @@ impl Sender {
             .and_then(|(above, known)| host(above, known));
         let member = std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some();
         if host.is_some() || member {
-            let (who, id) = host.map_or(("This member".to_owned(), String::new()), |host| {
-                let id = &host.session_id;
-                (
-                    format!("Session {id}"),
-                    format!(": {id}, or your own if you are its subagent"),
-                )
-            });
+            let id = host.map_or("this swarm member", |host| host.session_id.as_str());
             return Err(format!(
-                "Only the owner can act in this workspace without a session. {who} cannot write as the owner to it. Add `{flag}` with your session ID{id}."
+                "Only the owner can act in this workspace without a session. Session {id} cannot write as the owner to it. Add `{flag}` with your session ID: {id}, or your own if you are its subagent."
             )
             .into());
         }
-        let person = around.is_some() && at_a_terminal() && !crate::process::started_by_agent();
+        let terminal = std::io::stdin().is_terminal() || std::io::stderr().is_terminal();
+        let person = around.is_some() && terminal && !crate::process::started_by_agent();
         sender.source = person.then_some(OWN_TERMINAL);
         Ok(sender)
     }
@@ -90,15 +85,10 @@ impl Sender {
         self.session.as_deref()
     }
 
-    pub(crate) fn source(&self) -> Option<&'static str> {
-        self.source
-    }
-
     pub fn is_owner(&self) -> bool {
         self.source == Some(OWN_TERMINAL)
     }
 
-    /// The session and where it came from, for what only a session can do.
     pub fn named(&self) -> Result<(&str, &'static str), crate::Error> {
         (self.session().zip(self.source)).ok_or_else(|| NEEDS_SESSION.into())
     }
@@ -174,34 +164,23 @@ pub fn sign(
     Ok(())
 }
 
-/// A message to the session `to`, from `from`: a session and how it is known.
-pub(crate) fn message_to(
+pub(crate) fn message(
     workspace_id: &str,
-    from: (&str, &str),
-    to: &str,
-    text: String,
-    paths: Vec<String>,
-) -> Command {
-    message(workspace_id, Some(from), to, text, paths)
-}
-
-fn message(
-    workspace_id: &str,
-    from: Option<(&str, &str)>,
+    sender: &Sender,
     to: &str,
     text: String,
     paths: Vec<String>,
 ) -> Command {
     Command::SendMessage {
         workspace_id: workspace_id.to_owned(),
-        from: from.map(|(session, _)| session.to_owned()),
+        from: sender.session.clone(),
         to: Some(to.to_owned()),
         text,
         paths,
         to_paths: Vec::new(),
         to_symbol: None,
         remote: false,
-        sender_source: from.map(|(_, source)| source.to_owned()),
+        sender_source: sender.source.map(str::to_owned),
         now: false,
     }
 }
@@ -213,7 +192,8 @@ pub(crate) fn notice(
     paths: Vec<String>,
 ) -> crate::protocol::Request {
     let id = crate::ids::wire_id(&format!("notice-{kind}"), fields);
-    crate::protocol::Request::new(id, message(workspace_id, None, to, text, paths))
+    let nobody = Sender::recorded(None, "");
+    crate::protocol::Request::new(id, message(workspace_id, &nobody, to, text, paths))
 }
 
 fn is_notice(message_id: &str) -> bool {
@@ -231,7 +211,7 @@ pub(crate) fn unnamed(message_id: &str, source: &Option<String>) -> &'static str
 type Around = (Vec<ProcessIdentity>, Vec<SessionLiveness>);
 
 /// The processes above this one and those of the known sessions, if readable.
-fn around(state_dir: &Path) -> Option<Around> {
+pub(crate) fn around(state_dir: &Path) -> Option<Around> {
     use crate::process::{STOP_LISTING_TIMEOUT, ancestors};
     static ABOVE: OnceLock<Option<Vec<ProcessIdentity>>> = OnceLock::new();
     let above = ABOVE
@@ -242,7 +222,7 @@ fn around(state_dir: &Path) -> Option<Around> {
     Some((above, known))
 }
 
-fn host<'a>(
+pub(crate) fn host<'a>(
     above: &[ProcessIdentity],
     known: &'a [SessionLiveness],
 ) -> Option<&'a SessionLiveness> {
@@ -267,11 +247,6 @@ pub(crate) fn not_another(state_dir: &Path, session: &str) -> Result<(), crate::
         .into()),
         _ => Ok(()),
     }
-}
-
-fn at_a_terminal() -> bool {
-    use std::io::{IsTerminal, stderr, stdin};
-    stdin().is_terminal() || stderr().is_terminal()
 }
 
 /// How many parent processes to walk when checking whether a CLI invocation

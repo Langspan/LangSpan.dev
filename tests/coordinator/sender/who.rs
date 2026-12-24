@@ -6,7 +6,6 @@ use std::io::Read;
 
 const STEP: &str = "with your session ID";
 
-/// The last recorded shell call in `fixture` whose text has each of `with`.
 fn shell_call(fixture: &str, with: &[&str]) -> Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
     let text = fs::read_to_string(path.join(fixture)).unwrap();
@@ -17,7 +16,6 @@ fn shell_call(fixture: &str, with: &[&str]) -> Value {
 }
 
 impl Fixture {
-    /// The recorded `event` of a host, in this checkout and running `command`.
     fn recorded(&self, mut event: Value, command: &str) -> Value {
         for (at, value) in [
             ("/cwd", json!(self.work())),
@@ -41,7 +39,6 @@ impl Fixture {
         assert!(done.status.success(), "{done:?}");
     }
 
-    /// A new session, for one process: LangSpan keeps the first it is told.
     fn agent(&self, name: &str) -> String {
         let session = format!("claude-code.{name}");
         let start = format!("session start {session} work --request-id s-{name}");
@@ -49,9 +46,7 @@ impl Fixture {
         session
     }
 
-    /// `command` run below a process that LangSpan knows as `session`'s,
-    /// without a hook that saw it.
-    fn below(&self, session: &str, command: &str) -> Output {
+    fn below_without_a_hook(&self, session: &str, command: &str) -> Output {
         let mut host = support::Owned::spawn(
             support::no_real_host(&mut Process::new("/bin/sh"))
                 .args([
@@ -82,8 +77,6 @@ impl Fixture {
         }
     }
 
-    /// A host process of its own whose pre-tool hook saw `session` start
-    /// `command`, still running.
     fn running(&self, session: &str, command: &str) -> support::Owned {
         let event = json!({
             "session_id": session, "cwd": self.work(), "hook_event_name": "PreToolUse",
@@ -116,7 +109,6 @@ impl Fixture {
         host
     }
 
-    /// `langspan ARGS` typed by a person in a terminal of their own.
     pub(super) fn person(&self, args: &str) -> (bool, String) {
         let mut shell = Process::new("/bin/sh");
         shell.args(["-c", &self.command(args)]);
@@ -203,10 +195,9 @@ fn an_agent_in_each_tool_and_its_subagents_are_named_without_naming_themselves()
         );
         f.host_event_of(host, f.recorded(event, &both));
         let message = sent(&f.shell(&send));
-        // Antigravity's ID also ends with its workspace.
         let from = message["from"].as_str().unwrap();
-        let from = from.split(".w").next().unwrap();
-        assert_eq!(from, session, "{host} {n}");
+        let without_its_workspace = from.split(".w").next().unwrap();
+        assert_eq!(without_its_workspace, session, "{host} {n}");
         assert_eq!(message["sender_source"], "shell_hook", "{host} {n}");
         let withdrawn = f.shell(&f.command(&format!(
             "messages retract work last --request-id r-{n} --json"
@@ -217,8 +208,6 @@ fn an_agent_in_each_tool_and_its_subagents_are_named_without_naming_themselves()
     }
 }
 
-/// Every way in, from a script no hook could read and with none of the
-/// host's environment.
 #[test]
 fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
     let f = Fixture::new();
@@ -248,14 +237,14 @@ fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
             .enumerate()
         {
             let mine = f.agent(&format!("script-{n}-{way}"));
-            let error = refused(&f.below(&mine, run));
+            let error = refused(&f.below_without_a_hook(&mine, run));
             assert!(
                 error.contains(STEP) && error.contains(flag) && error.contains(&mine),
                 "{words} by {run}: {error}"
             );
         }
         let another = format!("{} {flag} {}", f.command(words), id(BOB));
-        let error = refused(&f.below(&f.agent(&format!("claims-{n}")), &another));
+        let error = refused(&f.below_without_a_hook(&f.agent(&format!("claims-{n}")), &another));
         assert!(
             error.contains("sender_differs") && error.contains(&id(BOB)),
             "{another}: {error}"
@@ -271,13 +260,13 @@ fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
     .enumerate()
     {
         let another = f.command(&format!("{words} {}", id(BOB)));
-        let error = refused(&f.below(&f.agent(&format!("acts-{n}")), &another));
+        let error = refused(&f.below_without_a_hook(&f.agent(&format!("acts-{n}")), &another));
         assert!(error.contains("sender_differs"), "{another}: {error}");
     }
     assert_eq!(f.sent_messages(), 0);
     let mine = f.agent("named");
     let own = format!("message work 'x' --from {mine} --request-id own --json");
-    let own = sent(&f.below(&mine, &f.command(&own)));
+    let own = sent(&f.below_without_a_hook(&mine, &f.command(&own)));
     assert_eq!(own["from"], mine);
 }
 
@@ -309,7 +298,6 @@ fn only_a_person_in_a_terminal_is_the_owner_also_beside_running_agents() {
         "{said}"
     );
 
-    // A program of nobody known: no agent above it, and no terminal.
     let sent = sent(&f.terminal("message work 'from cron' --request-id m-3 --json"));
     assert!(
         sent["from"].is_null() && sent["sender_source"].is_null(),
@@ -371,7 +359,7 @@ fn an_mcp_call_cannot_claim_another_live_session() {
     let calls = f.work().join("calls.jsonl");
     fs::write(&calls, format!("{lines}\n")).unwrap();
     let serve = format!("(cat calls.jsonl; sleep 3) | {}", f.command("mcp"));
-    let output = f.below(&id(ALICE), &serve);
+    let output = f.below_without_a_hook(&id(ALICE), &serve);
     let answers: Vec<Value> = String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| serde_json::from_str(line).ok())

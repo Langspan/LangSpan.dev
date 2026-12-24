@@ -875,18 +875,7 @@ fn message(
     {
         let request = crate::protocol::Request::new(
             unique_id("swarm-message", &[&workspace_id, session, text]),
-            langspan_core::Command::SendMessage {
-                workspace_id: workspace_id.clone(),
-                from: sender.session().map(str::to_owned),
-                to: Some(session.clone()),
-                text: text.to_owned(),
-                paths: Vec::new(),
-                to_paths: Vec::new(),
-                to_symbol: None,
-                remote: false,
-                sender_source: sender.source().map(str::to_owned),
-                now: false,
-            },
+            crate::shell::sender::message(&workspace_id, &sender, session, text.to_owned(), vec![]),
         );
         let outcome = crate::ipc::client::call(state, &request)?.outcome;
         if let langspan_core::Outcome::Error { message, .. } = outcome {

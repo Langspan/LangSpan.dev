@@ -1170,7 +1170,7 @@ pub fn commit_mine(
     message: &str,
     names: &[String],
 ) -> Result<MineReport, crate::Error> {
-    let (session_id, sender_source) = sender.named()?;
+    let (session_id, _) = sender.named()?;
     if message.trim().is_empty() {
         return Err("a commit message is required (-m MESSAGE)".into());
     }
@@ -1227,7 +1227,7 @@ pub fn commit_mine(
             &head,
             &entries,
             &mut report,
-            sender_source,
+            sender,
             deadline,
         );
         if planned.staged.is_empty() {

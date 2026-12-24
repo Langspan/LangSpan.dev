@@ -950,7 +950,7 @@ fn a_waiting_landing_stops_at_its_wait_limit_or_when_cancelled_and_pushes_nothin
     let (code, text) = w.cli(&[&land_args("feature-b", &["--wait-s", "0"])[..], &again].concat());
     assert_eq!(code, 7, "{text}");
     assert!(
-        text.contains("another landing is in progress") && text.contains("a terminal"),
+        text.contains("another landing is in progress by no known session"),
         "{text}"
     );
 
