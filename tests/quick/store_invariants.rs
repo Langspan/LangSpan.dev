@@ -184,10 +184,6 @@ enum S1Op {
         session: usize,
         fail_receipt: bool,
     },
-    Reserve {
-        session: usize,
-        fail_receipt: bool,
-    },
     TakeTurn {
         session: usize,
         onto: usize,
@@ -214,10 +210,6 @@ fn s1_op() -> impl Strategy<Value = S1Op> {
         }),
         any::<bool>().prop_map(|fail_receipt| S1Op::Remember { fail_receipt }),
         (s.clone(), any::<bool>()).prop_map(|(session, fail_receipt)| S1Op::SendMessage {
-            session,
-            fail_receipt,
-        }),
-        (s.clone(), any::<bool>()).prop_map(|(session, fail_receipt)| S1Op::Reserve {
             session,
             fail_receipt,
         }),
@@ -284,17 +276,6 @@ fn build_s1_command(op: &S1Op, seq: usize) -> (Command, bool) {
                 to_symbol: None,
                 sender_source: None,
                 now: false,
-            },
-            fail_receipt,
-        ),
-        S1Op::Reserve {
-            session,
-            fail_receipt,
-        } => (
-            Command::Reserve {
-                session_id: SESSIONS[session].into(),
-                key: "adr".into(),
-                after: 0,
             },
             fail_receipt,
         ),
@@ -408,9 +389,6 @@ enum HistoryStep {
         onto: usize,
     },
     RecordCheck,
-    Reserve {
-        session: usize,
-    },
     AdvanceClock {
         mono_ms: u64,
         wall_hours: u64,
@@ -436,7 +414,6 @@ fn history_step() -> impl Strategy<Value = HistoryStep> {
             .prop_map(|(session, onto, queue)| HistoryStep::TakeTurn { session, onto, queue }),
         1 => (0..ONTO.len()).prop_map(|onto| HistoryStep::ReleaseTurn { onto }),
         2 => Just(HistoryStep::RecordCheck),
-        1 => s.prop_map(|session| HistoryStep::Reserve { session }),
         3 => (100_u64..6_000, 0_u64..=240)
             .prop_map(|(mono_ms, wall_hours)| HistoryStep::AdvanceClock { mono_ms, wall_hours }),
         2 => Just(HistoryStep::Restart),
@@ -653,13 +630,6 @@ impl StoreHarness {
                     writes_before: None,
                     command_id: None,
                     symbol_findings: None,
-                });
-            }
-            HistoryStep::Reserve { session } => {
-                self.exec(Command::Reserve {
-                    session_id: SESSIONS[session].into(),
-                    key: "adr".into(),
-                    after: 0,
                 });
             }
             HistoryStep::AdvanceClock {
@@ -1090,11 +1060,6 @@ fn gen_command() -> impl Strategy<Value = Command> {
             to_symbol: None,
             sender_source: None,
             now: false,
-        }),
-        s.prop_map(|session| Command::Reserve {
-            session_id: SESSIONS[session].into(),
-            key: "adr".into(),
-            after: 0,
         }),
     ]
 }

@@ -97,7 +97,6 @@ impl Command {
             | Command::IntentSet { .. }
             | Command::IntentPlan { .. }
             | Command::IntentEnd { .. }
-            | Command::Reserve { .. }
             | Command::Admit { .. }
             | Command::AdmitExpected { .. }
             | Command::AdmitTool { .. }

@@ -43,7 +43,7 @@ pub struct IntentPart {
 }
 
 /// Typed parts one intent names at most.
-pub const MAX_INTENT_PARTS: usize = 8;
+const MAX_INTENT_PARTS: usize = 8;
 
 /// The longest symbol or target name, in bytes.
 const MAX_NAME_BYTES: usize = 128;

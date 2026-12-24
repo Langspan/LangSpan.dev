@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::Example;
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor,
-    Counter, Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal,
+    Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal,
     PresenceSetting, RecentRefusal, Rename, RetractedMessage, ScanCoverage, ScanFailure, Session,
     SessionActivity, SessionId, SessionLiveness, TestLearning, Turn, TurnWaiter,
     UncoordinatedChange, UninstalledHost, UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId,
@@ -143,9 +143,8 @@ pub struct State {
     /// the ended session's ID (issue #161). One adoption per ended session.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) adoptions: BTreeMap<String, Adoption>,
-    /// Reserved numbers per repository, then key (ADR 0044); not in `status`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) reservations: BTreeMap<String, BTreeMap<String, Counter>>,
+    #[serde(default, skip_serializing)]
+    pub(crate) reservations: Removed,
     /// Recorded renames per workspace, newest first, at most `MAX_RENAMES`
     /// (roadmap D7): what `graph symbol --renamed` follows. A name defined
     /// again is dropped. Derived on replay; not part of the status reply.

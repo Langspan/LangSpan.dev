@@ -31,7 +31,7 @@ A status says how far a feature has gone:
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 9 | 9 | 0 | 0 |
-| [Agent coordination](#agent-coordination) | 13 | 10 | 0 | 3 |
+| [Agent coordination](#agent-coordination) | 12 | 9 | 0 | 3 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 7 | 6 | 1 | 0 |
 | [Product value](#product-value) | 1 | 0 | 0 | 1 |
@@ -209,17 +209,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Docs:** [docs/usage/notes-and-messages.md#notes-about-a-definition](usage/notes-and-messages.md#notes-about-a-definition), [docs/usage/notes-and-messages.md#standing-decisions](usage/notes-and-messages.md#standing-decisions)
 - **Tests:** `tests/coordinator/recall.rs`, `tests/coordinator/decisions.rs`, `tests/coordinator/anchored_notes.rs`
 - **Verify:** langspan remember WORKSPACE "text" --request-id ID; then langspan recall WORKSPACE text finds it
-
-### Reserved numbers
-
-`reserved-numbers`: Take the next number of a counter, such as the next ADR, so two sessions never pick the same one.
-
-- **Status:** released
-- **Where you meet it:** `langspan reserve SESSION KEY [AFTER]`, the claim line in other sessions' briefings
-- **Code:** `crates/langspan-core/src/reservations.rs`
-- **Docs:** [docs/adr/0044-reserved-numbers.md](adr/0044-reserved-numbers.md)
-- **Tests:** `crates/langspan-core/tests/core/reservations.rs`, `tests/shipped/cli_transcript.rs`
-- **Verify:** langspan reserve SESSION adr --request-id ID prints a number above every one given out
 
 ### Code index lookups
 

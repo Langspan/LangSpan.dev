@@ -73,7 +73,7 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
         }
         walked += 1;
     }
-    assert!(walked >= 93, "{walked} vectors");
+    assert!(walked >= 85, "{walked} vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its
@@ -910,7 +910,7 @@ fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
 }
 
 const REFUSED_OF_0_70_0: &str = "between_steps check_write count examples git_trouble forget_remote observe_remote observe_wake outline_read record_git_trouble \
-    record_usage remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn report report_keys retire_example show_example today \
+    record_usage remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn report report_keys reserve retire_example show_example today \
     trails usage wake_answer wake_attach wake_disable wake_enable";
 
 #[test]

@@ -115,8 +115,6 @@ Usage: langspan --help
   intent set SESSION PATH...     Declare work; optional --ttl-ms N, --summary TEXT, --changes/--reads KEYS,
                                  --kind rename|change_signature|remove|move --symbol NAME [--to NAME]
   intent end SESSION             End a work intention
-  reserve SESSION KEY [AFTER]    Take the next number of KEY (adr, migration) for this
-                                 repository: above AFTER and every number given out
   admit SESSION PATH...          Request a whole file set; --ttl-ms defaults to 5000
   complete SESSION LEASE         Complete a current admission
   brief SESSION                  --wait waits for a swarm lead's assignment.

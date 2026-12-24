@@ -27,13 +27,12 @@ use crate::{
     CheckoutNotice, Command, CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS,
     InflightNotice, InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD,
     MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PRESENCE_PATHS, PresencePath,
-    RecentChanges, Reservation, RetractedMessage, Session, SessionActivity, SessionId, StaleRead,
-    State, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths,
-    current_session, error, fingerprint, fingerprint_u64, in_flight_delivered, inflight_key,
-    inflight_notice, inflight_told, interface_impacts, is_false, is_zero, known_versions,
-    last_peer_edit, left_work, message_cost, owed_to, own_paths, presence_setting, reaches, recent,
-    related_workspace, reservations, retracted_cost, takes_handoff, told_notices,
-    uncoordinated_owed, work_paths,
+    RecentChanges, RetractedMessage, Session, SessionActivity, SessionId, StaleRead, State,
+    UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths, current_session,
+    error, fingerprint, fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice,
+    inflight_told, interface_impacts, is_false, is_zero, known_versions, last_peer_edit, left_work,
+    message_cost, owed_to, own_paths, presence_setting, reaches, recent, related_workspace,
+    retracted_cost, takes_handoff, told_notices, uncoordinated_owed, work_paths,
 };
 
 /// The signature of a briefing with nothing in it.
@@ -235,10 +234,6 @@ pub struct Briefing {
     /// for at session start (roadmap C3). Never part of the signature.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recent: Option<RecentChanges>,
-    /// Numbers other running sessions of this repository reserved (ADR
-    /// 0044), newest first, at most `BRIEF_RESERVATIONS`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reserved: Vec<Reservation>,
     /// Tasks in this member's running swarm: owned unfinished tasks, plus open
     /// tasks when starting or rejoining (ADR 0063 item 9).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -714,17 +709,6 @@ fn brief(
     for stale in &stale_reads {
         signature.push_str(&format!("stale|{}|{}\n", stale.path, stale.session_id));
     }
-    let reserved = reservations::peer_claims(
-        state,
-        &crate::SessionId::from(session_id),
-        &crate::WorkspaceId::from(me.workspace_id.as_str()),
-    );
-    for claim in &reserved {
-        signature.push_str(&format!(
-            "reserved|{}|{}|{}\n",
-            claim.key, claim.number, claim.session_id
-        ));
-    }
     let (tasks, omitted_tasks) = crate::ledger::brief_tasks_signed(state, me, &mut signature);
     for peer in peers.iter().filter(|peer| !presence_only(peer)) {
         signature.push_str(&peer.session_id);
@@ -795,7 +779,6 @@ fn brief(
                 .into_iter()
                 .collect(),
             recent: None,
-            reserved,
             tasks,
             omitted_tasks,
         }),
@@ -920,15 +903,6 @@ fn note_key(note: &Note) -> u64 {
     ])
 }
 
-fn reserved_key(claim: &Reservation) -> u64 {
-    item_key(&[
-        "reserved",
-        &claim.key,
-        &claim.number.to_string(),
-        &claim.session_id,
-    ])
-}
-
 fn checkout_key(change: &CheckoutNotice) -> u64 {
     item_key(&[
         "checkout",
@@ -992,7 +966,6 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
             );
         }
     }
-    keys.extend(briefing.reserved.iter().map(reserved_key));
     keys.extend(briefing.tasks.iter().map(crate::ledger::task_key));
     keys
 }
@@ -1106,16 +1079,12 @@ fn keep_changes(
         header_fresh || task_fresh || any
     });
     briefing
-        .reserved
-        .retain(|claim| keep(reserved_key(claim), false));
-    briefing
         .tasks
         .retain(|task| keep(crate::ledger::task_key(task), false));
     if briefing.tasks.is_empty() {
         briefing.omitted_tasks = 0;
     }
     let other_news = work_news
-        || !briefing.reserved.is_empty()
         || !briefing.tasks.is_empty()
         || once
         || !briefing.stale_reads.is_empty()
@@ -1150,7 +1119,6 @@ fn shown_anything(briefing: &Briefing) -> bool {
         || !briefing.inflight.is_empty()
         || !briefing.notes.is_empty()
         || !briefing.checkout_changes.is_empty()
-        || !briefing.reserved.is_empty()
         || !briefing.tasks.is_empty()
 }
 

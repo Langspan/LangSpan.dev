@@ -10,8 +10,8 @@ use crate::{
     DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
     IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, MapArea, MapEdge, Message,
     MessageStatus, NameContext, NameRef, Note, Observation, PeerCallers, PlanEdge, PlanLive,
-    PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename, Reservation,
-    ScanFailure, ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
+    PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename, ScanFailure,
+    ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
     StatusRecord, StatusSummary, SymbolPath, SymbolRef, Turn, Workspace, WorkspaceEnding,
     WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
 };
@@ -91,12 +91,6 @@ pub enum Outcome {
     },
     IntentEnded {
         session_id: String,
-    },
-    /// The number taken, and the other running sessions' claims of the
-    /// same counter, newest first.
-    Reserved {
-        reservation: Reservation,
-        held: Vec<Reservation>,
     },
     Admitted {
         lease: Lease,

@@ -71,14 +71,29 @@ impl IntentOverlaps {
 /// Contracts one intent names at most.
 const MAX_INTENT_CONTRACTS: usize = 8;
 
+fn validate_key(key: &str) -> Result<(), CoreError> {
+    if key.is_empty()
+        || key.len() > 64
+        || !key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+    {
+        return Err(error(
+            "invalid_key",
+            "A contract key is 1 to 64 lowercase ASCII letters, digits, dots, underscores or hyphens, such as http.api",
+        ));
+    }
+    Ok(())
+}
+
 /// The contracts an intent changes and reads, validated, sorted and without
-/// repeats; a key named in both is a change. Same form as a reservation key.
+/// repeats; a key named in both is a change.
 pub(crate) fn contract_keys(
     changes: &[String],
     reads: &[String],
 ) -> Result<(Vec<String>, Vec<String>), CoreError> {
     for key in changes.iter().chain(reads) {
-        crate::reservations::validate_key(key)?;
+        validate_key(key)?;
     }
     let changes: BTreeSet<String> = changes.iter().cloned().collect();
     let reads: BTreeSet<String> = reads

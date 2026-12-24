@@ -193,18 +193,6 @@
           "verify": "langspan remember WORKSPACE \"text\" --request-id ID; then langspan recall WORKSPACE text finds it"
         },
         {
-          "id": "reserved-numbers",
-          "name": "Reserved numbers",
-          "status": "released",
-          "summary": "Take the next number of a counter, such as the next ADR, so two sessions never pick the same one.",
-          "where": ["`langspan reserve SESSION KEY [AFTER]`", "the claim line in other sessions' briefings"],
-          "commands": ["reserve"],
-          "modules": ["crates/langspan-core/src/reservations.rs"],
-          "docs": ["docs/adr/0044-reserved-numbers.md"],
-          "tests": ["crates/langspan-core/tests/core/reservations.rs", "tests/shipped/cli_transcript.rs"],
-          "verify": "langspan reserve SESSION adr --request-id ID prints a number above every one given out"
-        },
-        {
           "id": "code-index",
           "name": "Code index lookups",
           "status": "released",

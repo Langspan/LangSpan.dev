@@ -44,7 +44,6 @@ vectors! {
         IntentSet => "intent-set-command-v10.json",
         IntentPlan => "intent-plan-command-v10.json",
         IntentEnd => "intent-end-command-v10.json",
-        Reserve => "reserve-command-v10.json",
         Admit => "admit-command-v10.json",
         AdmitExpected => "admit-expected-command-v10.json",
         AdmitTool => "admit-tool-command-v10.json",

@@ -30,8 +30,7 @@
 //! 10. A workspace has at most one push turn per target, and each line of
 //!     waiting landings stays within its bound, each ticket once.
 //! 11. A turn taken while landings wait goes to the first of them.
-//! 12. A reserved number is above every earlier one of its key.
-//! 13. Each kept list stays within its bound (C11).
+//! 12. Each kept list stays within its bound (C11).
 //!
 //! [docs/invariants.md](../../../docs/invariants.md) lists each invariant and
 //! where it is relied on. A failing case is saved under `proptest-regressions/properties.txt` and
@@ -40,8 +39,8 @@
 use langspan_core::{
     CheckResult, Command, Decision, Event, FileKind, FileState, Lease, LeaseStatus,
     MAX_CHECK_NOTICES, MAX_CHECKS, MAX_KNOWN, MAX_LANDINGS, MAX_MESSAGES, MAX_NOTES,
-    MAX_TURN_QUEUE, MAX_UNSETTLED, OWN_TERMINAL, ObservedFile, Outcome, Reservation,
-    SnapshotRecord, SourceOrigin, State, ToolIdentity, TurnQueueing, apply, decide, expiry_events,
+    MAX_TURN_QUEUE, MAX_UNSETTLED, OWN_TERMINAL, ObservedFile, Outcome, SnapshotRecord,
+    SourceOrigin, State, ToolIdentity, TurnQueueing, apply, decide, expiry_events,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -52,7 +51,6 @@ const WORKSPACES: [(&str, &str); 2] = [("w1", "/repos/w1"), ("w2", "/repos/w2")]
 const SESSIONS: [(&str, &str); 4] = [("s0", "w1"), ("s1", "w1"), ("s2", "w1"), ("s3", "w2")];
 const PATHS: [&str; 3] = ["src/a.rs", "src/b.rs", "src/c.rs"];
 const ONTO: [&str; 2] = ["main", "trunk"];
-const KEYS: [&str; 2] = ["adr", "migration"];
 
 #[derive(Debug, Clone)]
 enum Step {
@@ -100,11 +98,6 @@ enum Step {
         onto: usize,
         place: usize,
     },
-    /// `session` takes the next number of `KEYS[key]`.
-    Reserve {
-        session: usize,
-        key: usize,
-    },
     /// The daemon restarts: the store records the next generation.
     Boot,
     /// The previous command again, under its request ID, at the same time.
@@ -138,7 +131,6 @@ fn step() -> impl Strategy<Value = Step> {
             }),
         1 => (0..ONTO.len()).prop_map(|onto| Step::Release { onto }),
         2 => (0..ONTO.len(), 0_usize..8).prop_map(|(onto, place)| Step::AskAgain { onto, place }),
-        1 => (session, 0..KEYS.len()).prop_map(|(session, key)| Step::Reserve { session, key }),
         3 => (1_u64..=300).prop_map(|ms| Step::Advance { ms }),
         1 => Just(Step::Boot),
         2 => Just(Step::Retry),
@@ -169,7 +161,6 @@ enum Check {
     SnapshotSame,
     RefusalUnchanged,
     Turns,
-    Reservations,
     RefusalNamesLiveHolder,
 }
 
@@ -423,11 +414,6 @@ impl Run {
                     }),
                 })
             }
-            Step::Reserve { session, key } => self.decide(Command::Reserve {
-                session_id: SESSIONS[session].0.into(),
-                key: KEYS[key].into(),
-                after: 0,
-            }),
             Step::Advance { ms } => {
                 self.now_ms += ms;
                 Ok(())
@@ -589,25 +575,6 @@ impl Run {
                     &first.ticket
                 );
             }
-        }
-        Ok(())
-    }
-
-    /// Property 12, over the log: each key's reserved numbers, in log
-    /// order, strictly increase in its scope.
-    fn reservations(&self) -> Result<(), TestCaseError> {
-        let mut highest: BTreeMap<(&str, &str), u64> = BTreeMap::new();
-        for event in &self.log {
-            let Event::Reserved { reservation } = event else {
-                continue;
-            };
-            let key = (reservation.scope.as_str(), reservation.key.as_str());
-            let last = highest.insert(key, reservation.number).unwrap_or(0);
-            prop_assert!(
-                reservation.number > last,
-                "{key:?} handed out {} after {last}",
-                reservation.number
-            );
         }
         Ok(())
     }
@@ -783,7 +750,6 @@ fn run(check: Check, steps: &[Step]) -> Result<Run, TestCaseError> {
         Check::ReplaySame => run.replay_same()?,
         Check::ExpiryEnds => run.all_end()?,
         Check::RefusalUnchanged => run.refusal_unchanged(&states)?,
-        Check::Reservations => run.reservations()?,
         _ => {}
     }
     Ok(run)
@@ -1255,10 +1221,6 @@ proptest! {
         run(Check::Turns, &steps)?;
     }
 
-    #[test]
-    fn a_reserved_number_is_never_handed_out_twice(steps in steps()) {
-        run(Check::Reservations, &steps)?;
-    }
 }
 
 #[test]
@@ -1310,40 +1272,6 @@ fn a_backward_jump_after_crossing_a_deadline_does_not_keep_the_lease_blocking() 
         backward.run.state.leases()[&held_lease.lease_id].status,
         LeaseStatus::Expired
     );
-}
-
-/// Property 8, every case up to a bound for one counter: a reservation is
-/// accepted exactly when its number is above the key's highest, and a
-/// refused one creates no scope or key.
-#[test]
-fn a_refused_reservation_leaves_the_counters_unchanged() {
-    let reserved = |number: u64| Event::Reserved {
-        reservation: Reservation {
-            scope: "w1".into(),
-            key: "adr".into(),
-            number,
-            session_id: "s0".into(),
-            workspace_id: "w1".into(),
-            at_ms: 0,
-        },
-    };
-    for highest in 0..3_u64 {
-        let mut start = Run::new(Check::ApplyAccepts).expect("a run starts").state;
-        if highest > 0 {
-            apply(&mut start, &reserved(highest)).expect("the first number is taken");
-        }
-        for number in 0..4_u64 {
-            let mut state = start.clone();
-            let result = apply(&mut state, &reserved(number));
-            assert_eq!(result.is_ok(), number > highest, "{number} after {highest}");
-            if result.is_err() {
-                assert!(
-                    state == start,
-                    "refusing {number} after {highest} changed the state"
-                );
-            }
-        }
-    }
 }
 
 /// Property 9, every case up to a bound: a boot is accepted exactly when it

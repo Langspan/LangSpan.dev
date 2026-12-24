@@ -55,7 +55,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::IntentSet { .. }
         | Command::IntentPlan { .. }
         | Command::IntentEnd { .. }
-        | Command::Reserve { .. }
         | Command::Admit { .. }
         | Command::AdmitExpected { .. }
         | Command::AdmitTool { .. }

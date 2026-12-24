@@ -103,8 +103,6 @@ mod removed_features;
 mod renames;
 #[path = "core/replay.rs"]
 mod replay;
-#[path = "core/reservations.rs"]
-mod reservations;
 #[path = "core/scan_projection.rs"]
 mod scan_projection;
 #[path = "core/source_versions.rs"]

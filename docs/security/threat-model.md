@@ -982,10 +982,6 @@ Decided in [ADR 0048](../adr/0048-push-a-message-into-an-open-session.md) (issue
 | Denial of service | One push per recipient per 30 seconds; a listener that does not confirm within 1 second is dropped and the message waits for the next hook. A listener takes one of the 64 held connections that subscriptions share, so it never crowds out the hooks' request slots. |
 | Elevation of privilege | A message grants nothing; the push changes no lease or admission. |
 
-## Reserved numbers
-
-A reservation ([ADR 0044](../adr/0044-reserved-numbers.md)) is a key and a number one session records and other sessions of the same repository are shown. It adds no boundary: it crosses the same socket, and LangSpan reads no repository file to choose the number. The key is 1 to 64 bytes of `[a-z0-9._-]`, refused otherwise at the core, so a briefing line built from it carries no quoting or instructions; the session and workspace IDs in the line are cleaned. A same-user client can reserve under any registered session, or take numbers to push a counter ahead; the effect is a gap in the numbering, never a held or refused write. At most 256 keys per repository and 16 claims per key are kept, and a briefing names at most 8 claims.
-
 | Concern | Behavior and remaining boundary |
 | --- | --- |
 | Spoofing | Only the session named as sender, or the owner from a terminal, may withdraw a message. As for sending, this protects against mistakes, not against intent. |

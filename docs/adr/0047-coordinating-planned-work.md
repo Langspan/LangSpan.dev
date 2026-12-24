@@ -100,8 +100,7 @@ tooling.
    it.** A session already declares an intent on paths, shown in peers'
    briefings. The reply to `intent set` also names the live work the paths
    overlap: other sessions' intents, admissions and prompt targets in the
-   same repository, across its linked worktrees, the scope briefings and
-   reserved numbers ([ADR 0044](0044-reserved-numbers.md)) use. Why: 356 of
+   same repository, across its linked worktrees, the scope briefings use. Why: 356 of
    the 618 holds in the run were file overlaps that the scheduler found
    before work started. LangSpan today reports such an overlap only at a
    briefing or at the first held write.

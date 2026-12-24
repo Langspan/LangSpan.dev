@@ -381,7 +381,7 @@ cases! {
         SetPresence, SessionStop, SessionEnd, EndDeadSession, Adopt,
     ],
     "admission" => [
-        IntentSet, IntentPlan, IntentEnd, Reserve, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
+        IntentSet, IntentPlan, IntentEnd, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
         SetPolicy, ObserveSource, Observe, ObserveTool, ObserveToolBatch,
         Complete,
     ],

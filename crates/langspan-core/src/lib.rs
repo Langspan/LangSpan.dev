@@ -43,7 +43,6 @@ mod records;
 mod removed;
 mod rename_holds;
 mod replying;
-mod reservations;
 mod retention;
 mod route;
 mod sessions;
@@ -129,8 +128,6 @@ pub use recent::{
 };
 pub use removed::*;
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
-pub(crate) use reservations::Counter;
-pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use retention::*;
 pub use route::Route;
 pub(crate) use sessions::activity::*;
@@ -148,7 +145,7 @@ pub use status_line::{
 };
 pub use subscription::{KeyPattern, MAX_KEYS, MAX_SUBSCRIPTION_DEPTH, Subscription, UnitKey};
 pub use swarm::*;
-pub use typed_parts::{IntentPart, MAX_INTENT_PARTS, PartKind};
+pub use typed_parts::{IntentPart, PartKind};
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
     current_session, error, is_hex_digest, known_session, normalized_paths, normalized_related_ids,
@@ -704,11 +701,6 @@ fn decide_checked(
             intent_overlaps::decide_intent(state, command, now_ms)
         }
         Command::IntentEnd { session_id } => sessions::decide_intent_end(state, session_id),
-        Command::Reserve {
-            session_id,
-            key,
-            after,
-        } => reservations::decide_reserve(state, session_id, key, *after, now_ms),
         Command::SessionPrompt {
             session_id,
             summary,
@@ -1056,7 +1048,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => sessions::apply_session_seen(state, session_id, at_ms, generation)?,
         Event::IntentSet { intent } => sessions::apply_intent_set(state, intent)?,
         Event::IntentEnded { session_id } => sessions::apply_intent_ended(state, session_id)?,
-        Event::Reserved { reservation } => reservations::apply_reserved(state, reservation)?,
+        Event::Reserved { .. } => {}
         Event::SessionPrompted {
             session_id,
             summary,
