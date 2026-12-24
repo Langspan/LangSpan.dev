@@ -38,8 +38,9 @@ Changes to workflow files run actionlint. Rust inputs
 add workspace format and a type check of changed packages. Shared Cargo
 inputs select the workspace. Use a warm target outside the verifier's
 checkout. The 60-second land timeout bounds the command. Inside it, a
-59-second deadline covers path selection and both parallel lanes. Selection
-gets three seconds. Each check has its own timeout. Exhausting any limit
+59-second deadline covers path selection and both parallel lanes; the
+lanes' limits leave three seconds of it for selection. Each check has its own
+timeout. Exhausting any limit
 refuses the push.
 
 A failed postsubmit opens or comments on the open `trunk-red` issue with
