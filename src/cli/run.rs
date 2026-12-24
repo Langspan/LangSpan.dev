@@ -9,7 +9,7 @@ use crate::request::request;
 use crate::serve::{daemon, mcp};
 use langspan::cli::doctor::doctor;
 use langspan::cli::options::no_unused_options;
-use langspan::cli::setup::{Mode, hooks, hosts_report, setup};
+use langspan::cli::setup::{Mode, hooks, setup};
 use langspan::install::user_install::detect::UserHome;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,14 +22,13 @@ fn run_doctor(
     json: bool,
 ) -> Result<u8, langspan::Error> {
     let root = options.remove("--root").map(PathBuf::from);
-    let every = options.remove("--all").is_some();
     no_unused_options(options)?;
     match rest {
         [] => {
             let home = UserHome::new(home_option)?;
-            doctor(state_dir, root.as_deref(), &home, every, json)
+            doctor(state_dir, root.as_deref(), &home, json)
         }
-        _ => Err("usage: langspan doctor [--root DIR] [--home DIR] [--all]; `doctor restore` is gone: doctor names the Git command".into()),
+        _ => Err("usage: langspan doctor [--root DIR] [--home DIR]".into()),
     }
 }
 
@@ -207,17 +206,10 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         return Ok(code);
     }
     let home_option = options.remove("--home").map(PathBuf::from);
-    let state_option = options.get("--state-dir").cloned();
     let state_dir = state_dir(&mut options)?;
     match before_command {
         ["doctor", rest @ ..] if command.is_empty() => {
             return run_doctor(&state_dir, rest, home_option, &mut options, json);
-        }
-        ["hosts"] => {
-            no_unused_options(&options)?;
-            let home = UserHome::new(home_option)?;
-            let state_dir = std::path::absolute(home.state_dir(state_option))?;
-            return hosts_report(&home, &state_dir, json);
         }
         ["check", "run", workspace] => {
             return evidence(&state_dir, workspace, &command, &mut options, json);

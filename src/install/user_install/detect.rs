@@ -2,7 +2,7 @@
 //! covers each (roadmap A7). Detection only: it reads a host's
 //! configuration and executable metadata and LangSpan's own entries in the host's
 //! hook and MCP files, bounded as `install` reads them, and never writes.
-//! `langspan hosts`, `doctor` and the daemon's hourly check all use it.
+//! `doctor` and the daemon's hourly check all use it.
 
 use crate::{install, install::Vendor, install::user_install};
 use serde::Serialize;
@@ -112,9 +112,9 @@ pub(crate) enum UserInstall {
     Unknown,
 }
 
-/// One host, as `langspan hosts --json` gives it.
+/// One host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct HostReport {
+pub struct HostReport {
     pub(crate) name: &'static str,
     pub(crate) config_dir: PathBuf,
     /// `null` when the host's presence could not be established.
@@ -346,7 +346,7 @@ pub(crate) fn inspect(vendor: Vendor, home: &UserHome, state_dir: &Path) -> Host
 }
 
 /// Every known host's report.
-pub(crate) fn report(home: &UserHome, state_dir: &Path) -> Vec<HostReport> {
+pub fn report(home: &UserHome, state_dir: &Path) -> Vec<HostReport> {
     Vendor::ALL
         .into_iter()
         .map(|vendor| inspect(vendor, home, state_dir))

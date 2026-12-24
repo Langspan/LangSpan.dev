@@ -33,5 +33,5 @@ pub fn finding(state_dir: &Path) -> Option<(bool, String)> {
     let marks: Vec<_> = marks.map(|mark| fs::read_to_string(mark.path())).collect();
     let tools: BTreeSet<_> = marks.iter().flatten().map(String::as_str).collect();
     let tools = Vec::from_iter(tools).join(", ");
-    (!marks.is_empty()).then(|| (true, format!("warning: calls LangSpan could not read were not checked, {} in the last day (each session and tool counts once): {tools}. Update LangSpan, or report the names.", marks.len())))
+    (!marks.is_empty()).then(|| (false, format!("Calls LangSpan could not read were not checked, {} in the last day (each session and tool counts once): {tools}. Update LangSpan, or report the names.", marks.len())))
 }

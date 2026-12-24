@@ -13,7 +13,7 @@ complete Git scan.
 
 The source index finds definitions and name mentions in Rust, Python,
 TypeScript/JavaScript (including TSX/JSX), Go, Java, C#, C, Ruby, PHP, C++,
-Kotlin and Swift; `langspan doctor` lists them. It updates after complete Git
+Kotlin and Swift. It updates after complete Git
 scans and can lag changes on disk.
 
 A definition counts as exported when code outside its file can reach it. The
@@ -95,8 +95,7 @@ not indexed, other languages: .kt 10, .rb 3
 Each list is in path order and holds at most `--limit` paths (1 to 200), so a
 capped list is the same on every call; `totals` has the full counts. MCP:
 `langspan_blind_spots`. Read those files directly when the index is silent;
-nothing guesses what they contain. `langspan doctor` also says when a
-workspace has blind files.
+nothing guesses what they contain.
 
 ## Look up a definition
 

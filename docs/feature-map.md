@@ -69,11 +69,11 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 `connect-a-host`: Install LangSpan's hooks and MCP server for Claude Code, Codex, Grok Build or Antigravity, per user or per project, and remove only what LangSpan wrote.
 
 - **Status:** released
-- **Where you meet it:** `langspan install`, `langspan uninstall`, `langspan hosts`, `langspan hooks install HOST`, the hook each harness runs (`langspan hook HOST`)
+- **Where you meet it:** `langspan install`, `langspan uninstall`, `langspan hooks install HOST`, the hook each harness runs (`langspan hook HOST`)
 - **Code:** `src/install.rs`, `src/install`, `src/install/user_install.rs`, `src/hosts.rs`, `src/hook.rs`, `src/hook/claude_code.rs`, `src/hook/codex.rs`, `src/hook/antigravity.rs`
 - **Docs:** [docs/usage/connect-a-native-agent.md](usage/connect-a-native-agent.md)
 - **Tests:** `tests/hosts/user_install.rs`, `tests/hosts/hook.rs`, `tests/hosts/codex.rs`, `tests/hosts/antigravity.rs`, `tests/quick/cursor_events.rs`
-- **Verify:** langspan hosts; then langspan install --home "$(mktemp -d)" shows the dry run
+- **Verify:** langspan install --home "$(mktemp -d)" shows the dry run
 
 ### State summary
 

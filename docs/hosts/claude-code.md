@@ -41,7 +41,7 @@ Grok sets `GROK_HOOK_EVENT` even for imported Claude Code hooks.
 LangSpan's imported hooks do nothing there. Only the native entries act.
 `langspan doctor` reports a missing native file.
 
-When Grok imports Claude Code hooks, setup and doctor warn. Import can stay
+When Grok imports Claude Code hooks, setup warns. Import can stay
 on. To turn it off, add this to `~/.grok/config.toml`:
 
 ```toml

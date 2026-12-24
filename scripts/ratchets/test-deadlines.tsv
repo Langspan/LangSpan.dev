@@ -43,7 +43,7 @@ tests/setup.rs	4
 tests/hosts/shell_concurrent_edits.rs	3
 tests/hosts/shell_writes.rs	1
 tests/hosts/spool.rs	1
-tests/coordinator/status_history.rs	2
+tests/coordinator/status_history.rs	1
 tests/quick/store_invariants.rs	2
 tests/swarm_launch/stop.rs	1
 tests/swarm/tmux.rs	2

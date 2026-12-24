@@ -124,8 +124,8 @@ build has no idle exit and ignores the variable.
 
 ## Check that it worked
 
-Run `langspan doctor`. It reports the coordinator's version and process, as in
-the example under
+Run `langspan doctor`. It names a coordinator that does not answer or runs an
+older build, as in the example under
 [mixed versions after an upgrade](retries-and-recovery.md#mixed-versions-after-an-upgrade).
 
 ## Next steps

@@ -99,17 +99,6 @@ coordinator, and only a genuinely different directory is reported.
 Install chooses hosts once, when it runs. A host installed afterwards has no
 LangSpan hooks, so its edits are neither checked nor shown to other sessions.
 
-`langspan hosts [--home DIR] [--json]` lists each host LangSpan knows. It only
-reads. The output includes an install command for a detected host that needs
-LangSpan settings for this coordinator.
-
-| Field | Meaning |
-| --- | --- |
-| `name`, `config_dir` | The host and its configuration directory. |
-| `present` | `true` when LangSpan finds host-specific evidence, `false` when it finds none, or `null` when an unreadable location prevents a decision. |
-| `user_install` | `none`, `current`, `outdated`, `other_state_dir` or `unknown`. |
-| `next_step` | The install command, where one is proposed. |
-
 ```mermaid
 flowchart LR
     Check["Coordinator host check<br/>at start, then every hour"] -->|"host present, no install anywhere"| Event["host_not_installed event"]
@@ -351,8 +340,7 @@ same host and state directory.
 | Codex 0.171.0 | Runs only the main checkout's hooks, so that hook coordinates the session under the worktree install's workspace ID instead. |
 | Antigravity | Behavior there has not been observed; it is treated like Codex, so an event is never left undecided. |
 
-`langspan doctor --root DIR` names each linked worktree whose install the host
-will not run, and fails when nothing covers it. The per-host rules are in
+`langspan doctor --root DIR` names each linked worktree that nothing covers. The per-host rules are in
 [ADR 0003](../adr/0003-native-coordination-observation.md). See
 [Claude adapter decisions](../adr/0002-claude-code-adapter.md),
 [Codex contract coverage](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/m3-codex/README.md) and the
@@ -461,8 +449,7 @@ command and tool they name is checked against the help and the MCP tool list.
 | Reinstalling | Replaces LangSpan's own copy, edits to it included. |
 | A symlink | LangSpan never writes the skill through one: installing there is refused, while `uninstall` and `doctor` leave a symlinked `AGENTS.md` or `SKILL.md` alone, so a guidance file kept in dotfiles never stops an uninstall. |
 
-`langspan doctor` reports, for each host, whether the skill is not installed,
-installed and up to date, or different from this version's (then run the
+`langspan doctor` names a skill that differs from this version's (then run the
 install again). For Codex it also
 names an `AGENTS.override.md` that Codex reads instead of `AGENTS.md`, and a
 section that ends past the 32 KiB Codex reads of its combined AGENTS files by
@@ -472,8 +459,8 @@ skill is advice: nothing is held or refused through it.
 
 ## Check that it worked
 
-Run `langspan doctor --root /path/to/checkout`; it reports each host's hooks as
-installed and current, and names anything missing. In Claude Code, `/mcp` lists
+Run `langspan doctor --root /path/to/checkout`; it names anything
+missing or out of date. In Claude Code, `/mcp` lists
 `langspan` once the MCP entry is loaded.
 
 ## Next steps

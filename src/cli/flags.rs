@@ -226,13 +226,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| before == ["doctor"],
-        switches: &["--all"],
         values: &["--root", "--home"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["hosts"],
-        values: &["--home"],
         ..Flags::NONE
     },
     Flags {

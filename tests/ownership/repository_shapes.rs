@@ -285,10 +285,6 @@ fn a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound() {
     assert_eq!(scan.files.len(), 4201, "{coverage:?}");
     assert_eq!(coverage.too_large_paths, ["big.bin"], "{coverage:?}");
 
-    let (_, doctor) = w.cli(&["doctor", "--all"]);
-    assert!(doctor.contains("The last scan was partial"), "{doctor}");
-    assert!(doctor.contains("\"big.bin\""), "{doctor}");
-
     w.wait("the index to hold a/lib.rs", || {
         let (_, text) = w.cli(&["graph", "symbol", "work", "coverage_marker", "--json"]);
         let value: Value = serde_json::from_str(&text).ok()?;

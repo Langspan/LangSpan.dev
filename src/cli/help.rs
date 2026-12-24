@@ -347,20 +347,10 @@ Usage: langspan --help
                                  One message in full, as it was sent, also after it
                                  was acknowledged: what a briefing line marked
                                  "(cut; ...)" left out. Read-only
-  doctor [--root DIR] [--home DIR] [--all]
-                                 Say what is and is not working, first for the
-                                 workspace of DIR or of the current folder; the others
-                                 share one line, and --all checks every one of them.
-                                 Covers the coordinator, scans,
-                                 index, working copies lacking lines
-                                 HEAD gained with no live owner, the hooks installed
-                                 in DIR, and the user-level install under the home,
-                                 each with whether the LangSpan skill is installed
-                                 and current, and whether the coordinator's version
-                                 matches the binary each hook names (read, never run).
-  hosts [--home DIR]             Show each host's detection and user-level install
-                                 status (none, current, outdated, other_state_dir,
-                                 unknown) and its install command. Reads only
+  doctor [--root DIR] [--home DIR]
+                                 Name what keeps the checkout of DIR, or of the
+                                 current folder, from being coordinated, each with
+                                 the command that fixes it. Exit 1 when there is any
   status [--json]                Show workspaces, live or recent sessions, intents and
                                  open admissions; closed ones are counted per session.
                                  JSON includes the all-workspace state summary

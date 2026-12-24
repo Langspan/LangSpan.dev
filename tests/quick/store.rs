@@ -2155,34 +2155,6 @@ fn a_fresh_store_records_current_version_as_oldest_writer() {
     drop(store);
     assert_eq!(newest_writer(&database), env!("CARGO_PKG_VERSION"));
     assert_eq!(oldest_writer(&database), env!("CARGO_PKG_VERSION"));
-
-    let base = support::scratch_dir("langspan-oldest-doctor");
-    let state_dir = base.join("state");
-    support::private_dir(&state_dir);
-    let store = Store::open(&state_dir.join("state.sqlite3")).unwrap();
-    drop(store);
-    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-    command.env("LANGSPAN_AUTOSTART", "off");
-    support::in_home(&mut command, &base.join("home"));
-    let output = command
-        .args(["doctor", "--json", "--state-dir"])
-        .arg(&state_dir)
-        .output()
-        .unwrap();
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let found = json["findings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|item| item["detail"].as_str())
-        .find(|detail| detail.starts_with("Store writers:"));
-    let expected = format!(
-        "Store writers: oldest {}, newest {}.",
-        env!("CARGO_PKG_VERSION"),
-        env!("CARGO_PKG_VERSION")
-    );
-    assert_eq!(found, Some(expected.as_str()), "{json}");
-    let _ = fs::remove_dir_all(&base);
 }
 
 #[test]

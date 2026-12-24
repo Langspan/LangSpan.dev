@@ -103,7 +103,7 @@ everything else.
 | --- | --- |
 | No terminal and no `--yes` | The plan; nothing changes. |
 | A second run | `Already set up; nothing to change.` |
-| No workspace yet | Normal right after setup; `doctor` reports it as `ok`. The first hook of an agent session in a Git repository registers one. |
+| No workspace yet | Normal right after setup. The first hook of an agent session in a Git repository registers one. |
 | A failure on a terminal | `langspan: ` and what failed and what to do. |
 | A failure otherwise, or with `--json` | One JSON line on stderr, `{"level":"error","message":...}`. |
 
@@ -166,9 +166,9 @@ directory named on the demo's second line if it still exists.
 
 ## Check that it worked
 
-Run `langspan doctor` (setup runs it once already). Right after setup, the
-missing workspace is reported as `ok`; the first agent session in a Git
-repository registers one.
+Run `langspan doctor` (setup runs it once already). It ends
+with `Nothing needs attention.`; the first agent session in a Git repository
+registers its workspace.
 
 ## Next steps
 

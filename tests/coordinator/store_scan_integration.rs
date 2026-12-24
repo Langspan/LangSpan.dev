@@ -597,21 +597,6 @@ fn a_change_made_while_a_file_was_over_the_size_bound_is_not_missed() {
 }
 
 #[test]
-fn files_left_out_are_told_with_the_names_that_can_be_shown() {
-    let told = |paths: &[&str]| {
-        langspan::cli::render::coverage_text(&langspan_core::ScanCoverage {
-            unreadable: 2,
-            unreadable_paths: paths.iter().map(|path| (*path).to_owned()).collect(),
-            ..Default::default()
-        })
-    };
-    assert!(told(&["a.rs"]).ends_with(": \"a.rs\" and 1 more."));
-    assert!(told(&["a.rs", "b.rs"]).ends_with(": \"a.rs\", \"b.rs\"."));
-    let nameless = told(&[]);
-    assert!(nameless.ends_with("LangSpan cannot track."), "{nameless}");
-}
-
-#[test]
 fn a_repository_of_1100_branches_is_recorded() {
     let fixture = Fixture::new();
     fixture.write("one.txt", b"1");

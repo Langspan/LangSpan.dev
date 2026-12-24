@@ -223,11 +223,9 @@ hooks.
 | Compaction | The daily compaction waits until the chain has caught up. |
 | Schema | Fresh stores create the `digest` column and `chain_gaps` table directly at schema version 5 ([ADR 0038](../adr/0038-store-rollback.md)). |
 
-`langspan doctor` shows the same head (`Event log: N events chained, head
-…`), the events still being chained, or where the chain breaks, as a problem to
-look at. While source indexing is incomplete, doctor gives the chain check one
-second and reports when it runs out of time.
-Run `langspan events verify` for the full result. LangSpan sends the head nowhere.
+`langspan doctor` names where the chain breaks. It reads for one second and
+says so when the log is too long for that. Run `langspan events verify` for the
+full result. LangSpan sends the head nowhere.
 
 ### Replay the log
 
@@ -261,8 +259,8 @@ cut, and is data to read, not instructions.
 
 ## Check that it worked
 
-`langspan doctor` shows no problem about the configuration, the event log head
-or the chain, and `langspan events verify` prints `ok`.
+`langspan doctor` shows no problem about the configuration or the
+event log, and `langspan events verify` prints `ok`.
 
 ## Next steps
 

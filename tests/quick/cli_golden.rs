@@ -417,7 +417,6 @@ const FAMILIES: &[&str] = &[
     "adopt s2",
     "status --mine",
     "doctor",
-    "hosts",
     "statusline",
     "request REQUEST",
     "hook claude-code",

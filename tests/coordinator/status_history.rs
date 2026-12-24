@@ -792,68 +792,6 @@ fn a_retried_landing_is_recognised_when_status_leaves_landings_out() {
 }
 
 #[test]
-fn doctor_reports_a_scanned_workspace_when_status_leaves_its_git_out() {
-    let mut f = Fixture::new();
-    let workspace = f.workspace();
-    for args in [
-        &["init", "-q", "-b", "main"][..],
-        &[
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "start",
-        ],
-    ] {
-        let status = Process::new("git")
-            .args(args)
-            .current_dir(&workspace)
-            .status()
-            .unwrap();
-        assert!(status.success(), "git {args:?}");
-    }
-    f.fill();
-    f.overflow();
-    f.start();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        let (state, _) = client::status_from(&f.state_dir(), &["workspace_git"]).unwrap();
-        if state.workspace_git().contains_key("w") {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "no scan completed: {:?}",
-            state.workspace_git()
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let Outcome::Status { summary, .. } = f.call("read", Command::Status).outcome else {
-        panic!("status failed");
-    };
-    assert!(
-        summary
-            .unwrap()
-            .omitted
-            .iter()
-            .any(|name| name == "workspace_git"),
-        "the fixture must make status leave workspace_git out"
-    );
-    let home = f.root.join("home");
-    fs::create_dir(&home).unwrap();
-    let (_, text) = f.cli(&["doctor", "--all", "--home", home.to_str().unwrap()]);
-    assert!(
-        text.contains("Workspace w: scanned; repository and branch known"),
-        "{text}"
-    );
-    assert!(!text.contains("no scan has completed yet"), "{text}");
-}
-
-#[test]
 fn sixteen_sessions_in_one_checkout_beside_many_old_worktrees_get_a_status() {
     let mut f = Fixture::new();
     {

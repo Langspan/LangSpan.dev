@@ -298,7 +298,6 @@ fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_not
         "{shown}"
     );
     assert!(shown.contains("langspan doctor:"), "{shown}");
-    assert!(shown.contains("ok Coordinator reachable"), "{shown}");
     assert!(!shown.contains("FIX"), "{shown}");
     assert!(shown.contains("Nothing needs attention."), "{shown}");
     let doctor = base.run(&["doctor", "--home", &home], None);
@@ -559,7 +558,6 @@ fn setup_installs_a_systemd_user_unit_that_uninstall_removes() {
         ),
         "{calls}"
     );
-    assert!(shown.contains("ok Coordinator reachable"), "{shown}");
     assert_eq!(daemons_for(&base.0).len(), 1, "{shown}");
     let log = state_dir.join("daemon.log");
     assert_eq!(

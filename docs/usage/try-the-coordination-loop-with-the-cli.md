@@ -100,7 +100,7 @@ names what it left out (`omitted`, `omitted_sessions`, `omitted_open`) and
 | Open admissions, then the sessions that held them | Newest kept; they go only when they alone are larger than a frame. |
 
 LangSpan's own commands that decide from one of these parts (`land`
-recognising a retried landing, `doctor` judging a workspace's scan) read it complete when the view left it out.
+recognising a retried landing) read it complete when the view left it out.
 
 ### Read every record
 

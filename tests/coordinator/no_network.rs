@@ -98,7 +98,6 @@ fn local_commands_work_with_networking_blocked() {
         vec!["events", "--limit", "5"],
         vec!["events", "verify"],
         vec!["replay"],
-        vec!["hosts", "--home", home.to_str().unwrap()],
         vec!["workspace", "add", "w", root],
         vec!["workspace", "list"],
         vec!["session", "start", "s", "w"],

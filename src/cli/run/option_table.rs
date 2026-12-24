@@ -89,7 +89,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "handoff s1 text --request-id r1",
     "messages show w m1",
     "doctor",
-    "hosts",
     "status",
     "status --mine",
     "status --all",

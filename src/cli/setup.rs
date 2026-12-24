@@ -191,45 +191,6 @@ fn user_hook_options(
     })
 }
 
-/// Reports which supported hosts LangSpan detects and their registration states.
-pub fn hosts_report(
-    home: &UserHome,
-    state_dir: &std::path::Path,
-    json: bool,
-) -> Result<u8, crate::Error> {
-    let reports = crate::install::user_install::detect::report(home, state_dir);
-    if json {
-        println!("{}", serde_json::json!({ "hosts": reports }));
-        return Ok(0);
-    }
-    for host in &reports {
-        let state = match (host.present, host.user_install) {
-            (None, _) => format!(
-                "unknown: {}",
-                host.error.as_deref().unwrap_or("not readable")
-            ),
-            (Some(false), _) => "not present".to_owned(),
-            (Some(true), crate::install::user_install::detect::UserInstall::Unknown) => format!(
-                "present; install unknown: {}",
-                host.error.as_deref().unwrap_or("not readable")
-            ),
-            (Some(true), install) => format!(
-                "present; user-level install: {}",
-                serde_json::to_value(install)?
-                    .as_str()
-                    .unwrap_or_default()
-                    .replace('_', " ")
-            ),
-        };
-        println!("{}: {state}", host.name);
-        println!("  Configuration directory: {}", host.config_dir.display());
-        if let Some(next) = &host.next_step {
-            println!("  to install: {next}");
-        }
-    }
-    Ok(0)
-}
-
 enum Planned {
     /// The existing value, the planned value, and what a dry run shows in
     /// place of the whole planned file, if not all of it.
@@ -838,6 +799,13 @@ fn changed_json(
     })
 }
 
+fn check_setup(state_dir: &std::path::Path, home: &UserHome) -> Result<(), crate::Error> {
+    println!("langspan doctor:");
+    doctor(state_dir, None, home, false)?;
+    show_grok_import(home);
+    Ok(())
+}
+
 fn show_grok_import(home: &UserHome) {
     use crate::install::{Vendor, grok};
     if let Some(dir) = grok::home(&home.home, home.env_path("GROK_HOME"))
@@ -1127,8 +1095,7 @@ fn plan_and_apply(
             plan::show_start(outcome, &state_dir);
         }
     }
-    println!("langspan doctor:");
-    doctor(&state_dir, None, &home, false, false)?;
+    check_setup(&state_dir, &home)?;
     next_steps(&tools);
     if !approved {
         println!(

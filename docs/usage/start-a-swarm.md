@@ -17,8 +17,8 @@ hand stay coordinated as before.
 ## Requirements
 
 - **Platform:** macOS, Linux or WSL.
-- **`tmux`:** version 3.2 or later. Setup and `langspan doctor` check for
-  `tmux` and print the install command for your platform if it is missing.
+- **`tmux`:** version 3.2 or later. Setup checks for
+  `tmux` and prints the install command for your platform if it is missing.
 - **Agents:** Install each host you choose and its LangSpan hooks for the
   workspace. For Codex, enable `features.hooks`. The launcher asks Codex
   which hooks are active and trusted before opening panes.

@@ -107,14 +107,6 @@ const OLDEST_WRITER: &str = "CREATE TABLE IF NOT EXISTS oldest_writer (
     version TEXT NOT NULL
 )";
 
-pub(crate) enum StoreWriters {
-    Compatible {
-        oldest: Option<String>,
-        newest: String,
-    },
-    Unsupported(String),
-}
-
 fn value_label(value: Value) -> String {
     match value {
         Value::Text(text) => text,
@@ -125,32 +117,11 @@ fn value_label(value: Value) -> String {
     }
 }
 
-pub(crate) fn inspect_store_writers(path: &Path) -> StoreResult<Option<StoreWriters>> {
+pub(crate) fn unsupported_store(path: &Path) -> StoreResult<Option<String>> {
     chain::read_only(path, |connection| {
-        let newest = match check_existing_store(connection, path) {
-            Ok(Some(newest)) => newest,
-            Ok(None) => return Ok(None),
-            Err(reason) => return Ok(Some(StoreWriters::Unsupported(reason.to_string()))),
-        };
-        let has_oldest = connection
-            .query_row(
-                "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'oldest_writer'",
-                [],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()?
-            .is_some();
-        let oldest = if has_oldest {
-            connection
-                .query_row("SELECT version FROM oldest_writer", [], |row| {
-                    row.get::<_, Value>(0)
-                })
-                .optional()?
-                .map(value_label)
-        } else {
-            None
-        };
-        Ok(Some(StoreWriters::Compatible { oldest, newest }))
+        Ok(check_existing_store(connection, path)
+            .err()
+            .map(|reason| reason.to_string()))
     })
 }
 

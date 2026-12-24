@@ -663,7 +663,6 @@ fn the_yes_names_everything_setup_then_writes_and_starts() {
         shown.contains("so the coordinator runs at every login"),
         "{shown}"
     );
-    assert!(shown.contains("they run the automatic check"), "{shown}");
 }
 
 #[test]
