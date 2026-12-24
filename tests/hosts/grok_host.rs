@@ -765,6 +765,7 @@ fn grok_build_alone_uninstall_removes_only_the_status_line_and_its_plan_hides_th
     h.cli(&apply);
     h.cli(&["uninstall", "--apply"]);
     assert_eq!(fs::read_to_string(&path).unwrap(), mine);
+    assert!(!h.home.join(NATIVE).exists(), "every host is Grok too");
 }
 
 #[test]

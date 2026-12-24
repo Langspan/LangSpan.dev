@@ -532,7 +532,8 @@ pub fn user_install(
     let hook_options = user_hook_options(options, &state_dir)?;
     let hosts = options.remove("--hosts");
     let purge = options.remove("--purge").is_some();
-    let leftover = user_install::Leftover::check(&state_dir, purge, install, hosts.is_none())?;
+    let leftover =
+        user_install::Leftover::check(&home.home, &state_dir, purge, install, hosts.is_none())?;
     let with_skill = options.remove("--skill").is_some();
     if with_skill && !install {
         return Err(
@@ -802,13 +803,10 @@ pub fn user_install(
     {
         plans.extend(grok_status_line(dir, status_line, &mut notes)?);
     }
-    if let Some((file, note)) = grok_flag::standalone(
-        install,
-        grok_choice,
-        &vendors,
-        grok.as_deref(),
-        registration,
-    )? {
+    let alone = grok_flag::with_every_host(every_host, grok_choice);
+    if let Some((file, note)) =
+        grok_flag::standalone(install, alone, &vendors, grok.as_deref(), registration)?
+    {
         plans.push(file);
         notes.extend(note);
     }

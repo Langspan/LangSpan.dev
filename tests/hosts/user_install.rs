@@ -1213,7 +1213,7 @@ fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly()
     let again = home.ok(&["install", "--skill", "--hosts", SKILL_HOSTS, "--apply"]);
     assert_eq!(
         again.matches("already matches").count(),
-        10 + CODEX_PROFILE_FILES,
+        12 + CODEX_PROFILE_FILES,
         "{again}"
     );
 
@@ -1325,8 +1325,6 @@ fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_ot
     assert_eq!(fs::read_to_string(&foreign).unwrap(), "not langspan's\n");
 }
 
-/// Codex, Grok Build and Antigravity read one folder. As Git's push check does,
-/// its skill stays while another tool still has LangSpan.
 #[test]
 fn the_start_skill_is_written_once_for_claude_and_once_for_all_other_tools() {
     use langspan::cli::task_skills::{self, SKILLS};
@@ -2412,6 +2410,44 @@ fn uninstall_stops_the_coordinator_and_names_everything_it_leaves() {
     assert!(!purged.contains("rm -r"), "{purged}");
 }
 
+#[test]
+fn purge_removes_the_program_the_install_script_put_in_place() {
+    let home = Home::new();
+    fs::create_dir(home.home().join(".claude")).unwrap();
+    fs::create_dir(home.home().join(".gemini")).unwrap();
+    let bin = home.home().join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    let program = bin.join("langspan");
+    fs::copy(env!("CARGO_BIN_EXE_langspan"), &program).unwrap();
+    let run = |args: &[&str]| {
+        let output = support::in_home(&mut Process::new(&program), &home.home())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let hosts = "claude-code,antigravity";
+    run(&["install", "--hosts", hosts, "--skill", "--apply"]);
+    assert!(home.home().join(".gemini/config/rules").is_dir());
+    let shown = format!("{} would be removed.", program.display());
+    let dry = run(&["uninstall", "--purge"]);
+    assert!(dry.contains(&shown) && program.is_file(), "{dry}");
+    let kept = run(&["uninstall", "--apply"]);
+    assert!(program.is_file(), "only --purge takes it: {kept}");
+
+    let purged = run(&["uninstall", "--purge", "--apply"]);
+    assert!(!program.exists(), "{purged}");
+    assert!(!purged.contains("Left in place"), "{purged}");
+    let gemini = fs::read_dir(home.home().join(".gemini")).unwrap();
+    assert_eq!(gemini.count(), 0, "Antigravity would look in use");
+    assert!(
+        contents(&home.home()).is_empty(),
+        "{:?}",
+        contents(&home.home())
+    );
+}
+
 /// Worker-commit grants an older LangSpan wrote (ADR 0062) go with a whole
 /// uninstall, whatever they hold; the rest of the state directory stays, and
 /// one host's uninstall leaves them.
@@ -2578,6 +2614,28 @@ fn uninstall_purges_once_a_silent_coordinator_frees_the_lock() {
     release.join().unwrap();
     assert!(!state.exists(), "{purged}");
     assert!(!purged.contains("Stopped the coordinator."), "{purged}");
+}
+
+#[test]
+fn uninstall_purges_when_the_coordinator_ends_instead_of_answering() {
+    use std::io::{BufRead, BufReader};
+    let home = Home::new();
+    let (state, lock) = held_lock(&home);
+    let socket = state.join("daemon.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let ending = std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut line = String::new();
+            if BufReader::new(&stream).read_line(&mut line).unwrap_or(0) > 0 {
+                break;
+            }
+        }
+        drop(lock);
+    });
+    let purged = home.ok(&["uninstall", "--purge", "--apply"]);
+    ending.join().unwrap();
+    assert!(!state.exists(), "{purged}");
 }
 
 /// A state directory without `daemon.lock`, or none at all, has no
