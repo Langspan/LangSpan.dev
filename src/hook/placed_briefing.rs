@@ -23,7 +23,6 @@ pub(super) fn peer(id: &str, paths: &[String]) -> PeerWork {
         overlap: Vec::new(),
         target_overlap: Vec::new(),
         more_shared: 0,
-        same_task: false,
         relation: None,
         looking: Vec::new(),
         place_told: false,

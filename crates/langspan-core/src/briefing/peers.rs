@@ -108,7 +108,6 @@ impl Work<'_> {
         self,
         state: &State,
         me: &Session,
-        mine: &Work,
         overlap: BTreeSet<&str>,
         targeted: Vec<&str>,
         now_ms: u64,
@@ -129,10 +128,6 @@ impl Work<'_> {
             }
         });
         let editing: Vec<&str> = editing.collect();
-        let same_task = super::same_task::same_task(
-            (&mine.targets, &mine.editing),
-            (&self.targets, &self.editing),
-        );
         PeerWork {
             session_id: peer.session_id.clone(),
             workspace_id: peer.workspace_id.clone(),
@@ -157,7 +152,6 @@ impl Work<'_> {
             overlap: owned(&mut overlap.into_iter()),
             target_overlap: owned(&mut targeted.into_iter()),
             more_shared: 0,
-            same_task: same_task && !task_known && !self.ended(),
             relation,
             looking: self.looking,
             place_told: false,
@@ -241,9 +235,7 @@ pub(super) fn peers(
     Peers {
         omitted: u32::try_from(total - found.len()).unwrap_or(u32::MAX),
         named: (found.into_iter())
-            .map(|(_, work, overlap, targeted)| {
-                work.named(state, me, &my_work, overlap, targeted, now_ms)
-            })
+            .map(|(_, work, overlap, targeted)| work.named(state, me, overlap, targeted, now_ms))
             .collect(),
     }
 }

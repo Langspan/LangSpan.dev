@@ -6,7 +6,7 @@
 
 mod delivery;
 mod peers;
-mod same_task;
+mod task_line;
 
 pub(crate) use delivery::apply_briefing_delivered;
 
@@ -73,12 +73,6 @@ pub struct PeerWork {
     /// lists them.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub more_shared: u32,
-    /// This peer's last prompt points at a file the asking session's prompt
-    /// points at or holds, or the other way round: the same task, by those
-    /// records alone (issue #537). Told once; never for a subagent's line to
-    /// its parent. Advisory: it never holds a write.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub same_task: bool,
     /// How this peer is related to the asking session through a host
     /// subagent; absent for an unrelated session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -508,10 +502,6 @@ fn peer_path_key(peer: &PeerWork, kind: &str, path: &str) -> u64 {
     peer_item_key(&peer.session_id, kind, path)
 }
 
-fn same_task_key(peer: &PeerWork) -> u64 {
-    same_task::key(&peer.session_id)
-}
-
 fn stale_key(stale: &StaleRead) -> u64 {
     item_key(&["stale", &stale.path, &stale.session_id])
 }
@@ -603,10 +593,7 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
     for peer in &briefing.peers {
         keys.push(peer_key(peer));
         keys.push(place_key(peer));
-        keys.extend(same_task::task_key(peer));
-        if peer.same_task {
-            keys.push(same_task_key(peer));
-        }
+        keys.extend(task_line::task_key(peer));
         for kind in PEER_LISTS {
             keys.extend(
                 peer_paths(peer, kind)
@@ -684,7 +671,7 @@ fn keep_changes(
         peer.place_told = told.contains(&place_key(peer));
         let header = peer_key(peer);
         let header_fresh = keep(header, false);
-        let task = same_task::task_key(peer);
+        let task = task_line::task_key(peer);
         let task_fresh = task.is_some_and(|key| keep(key, false));
         if header_fresh || task_fresh {
             if only_presence {
@@ -693,9 +680,7 @@ fn keep_changes(
                 work_news = true;
             }
         }
-        peer.same_task = peer.same_task && keep(same_task_key(peer), false);
-        work_news |= peer.same_task;
-        let mut any = peer.same_task;
+        let mut any = false;
         let id = peer.session_id.clone();
         let mut list = |kind: &str, path: &str| {
             let key = item_key(&["peer", &id, kind, path]);
@@ -717,7 +702,7 @@ fn keep_changes(
         peer.editing.retain(|path| list("editing", path));
         peer.recent.retain(|recent| list("recent", &recent.path));
         peer.looking.retain(|looked| list("looking", &looked.path));
-        if !task_fresh && !peer.same_task {
+        if !task_fresh {
             peer.summary = None;
             peer.intent = None;
         }
@@ -829,7 +814,6 @@ fn presence_only(peer: &PeerWork) -> bool {
         && peer.recent.is_empty()
         && peer.overlap.is_empty()
         && peer.target_overlap.is_empty()
-        && !peer.same_task
         && peer.summary.is_none()
         && peer.intent.is_none()
 }
@@ -931,7 +915,7 @@ pub(crate) fn decide_brief(
         .map(|activity| activity.told.iter().copied().collect())
         .unwrap_or_default();
     let keys: BTreeSet<u64> =
-        same_task::keep_told(state, now_ms, session_id, &told, briefing_keys(&full.0))
+        task_line::keep_told(state, now_ms, session_id, &told, briefing_keys(&full.0))
             .into_iter()
             .collect();
     let news;

@@ -947,9 +947,6 @@ pub(crate) fn render_peers_placed(
             line.push_str(" (process no longer confirmed running)");
         }
         line.push_str(&format!("{}:", limited_text(peer.limited.as_ref())));
-        if peer.same_task {
-            line.push_str(" same task as yours: take a different part or agree who does it;");
-        }
         let mut placing = PeerPlacing::default();
         let push_list = |line: &mut String, label: &str, parts: Vec<String>| {
             let mut ends = Vec::new();

@@ -278,8 +278,6 @@ fn the_daemon_refuses_an_unbounded_code_context_query_and_records_none() {
 }
 
 const POINTS: &str = r#"task points at your files: "src/http.rs";"#;
-/// Issue #537: said first on a peer's line, once to each session.
-const SAME_TASK: &str = "same task as yours: take a different part or agree who does it;";
 
 /// The peer line about `who` in a briefing, which must be there.
 fn line_about<'a>(context: &'a str, who: &str) -> &'a str {
@@ -323,9 +321,7 @@ fn two_prompts_naming_one_function_tell_each_session_of_the_other_before_either_
         assert_bounded(&context);
         let line = line_about(&context, &format!("{first} session alice"));
         assert!(
-            line.contains(&format!(
-                r#"in this checkout on branch "main": {SAME_TASK} {POINTS}"#
-            )),
+            line.contains(&format!(r#"in this checkout on branch "main": {POINTS}"#)),
             "{line}"
         );
         assert!(
@@ -350,7 +346,7 @@ fn two_prompts_naming_one_function_tell_each_session_of_the_other_before_either_
         let context = told.context().unwrap();
         assert_bounded(&context);
         let line = line_about(&context, &format!("{second} session bob"));
-        assert!(line.contains(&format!("{SAME_TASK} {POINTS}")), "{context}");
+        assert!(line.contains(&format!("{POINTS}")), "{context}");
         assert!(
             line.contains(r#"task: "fix the 400 from parse_header on empty values";"#),
             "{line}"
@@ -451,18 +447,17 @@ const ASK: &str = "make `upload` return the stored size";
 
 /// Issue #945: two prompts from one template, differing only in the issue
 /// number, name `upload`, which four files define. Too common to say what
-/// either task is, it gives no targets, so neither session is told the
-/// other is on its task. A daemon and index test: whether a name is common
+/// either task is, it gives no targets, so neither session is told of the
+/// other's. A daemon and index test: whether a name is common
 /// is the index's answer.
 #[test]
-fn prompts_from_one_template_naming_a_common_name_are_not_the_same_task() {
+fn prompts_from_one_template_naming_a_common_name_point_at_no_file() {
     let w = Fixture::with(&THREE_UPLOADS);
     w.indexed();
     for (session, issue) in [("alice", 101), ("bob", 102)] {
         let ask = format!("Resolve issue #{issue}. Run `upload` before you finish.");
         let run = w.prompt("claude-code", session, &ask, &[]);
         let context = run.context().unwrap_or_default();
-        assert!(!context.contains(SAME_TASK), "{context}");
         assert!(!context.contains("task points at"), "{context}");
     }
     let status = w.status();
