@@ -1764,6 +1764,25 @@ fn not_told_inflight(context: Option<String>) -> bool {
     context.is_none_or(|context| inflight_lines(&context).is_empty())
 }
 
+#[test]
+fn what_was_in_flight_is_not_told_of_a_worktree_nobody_looked_at_since() {
+    let mut w = World::new();
+    let tree = w.linked_tree();
+    w.edits_in("tree", &tree, "alice", "a1", "src/quota.rs", QUOTA);
+    w.wait_for_inflight("quota in flight", |found| found.len() == 1);
+    w.stop_daemon();
+    git(&tree, &["add", "src/quota.rs"]);
+    git(&tree, &["commit", "--quiet", "-m", "quota"]);
+    w.start_daemon();
+    w.edits("bob", "b1", "src/main.rs", CALLS_QUOTA);
+    w.wait_for("bob's call", "references", "quota", |outcome| {
+        paths(&outcome["references"]) == ["src/main.rs:4"]
+    });
+    support::holds_for("a commit is not in flight", Duration::from_secs(1), || {
+        not_told_inflight(w.prompt("bob"))
+    });
+}
+
 const QUOTA: &str = "pub fn quota(user: &str) -> u64 {\n    user.len() as u64\n}\n";
 const CALLS_QUOTA: &str =
     "mod upload;\nfn main() {\n    upload::upload(\"a.txt\");\n    let _ = quota(\"bob\");\n}\n";

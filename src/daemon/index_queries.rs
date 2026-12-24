@@ -481,7 +481,7 @@ fn inflight_after(
         let left = budget - rows.len();
         let (read, coverage) =
             graph.with_coverage(&at, |graph| graph.inflight_after(other, from, left + 1))?;
-        if !coverage.scanned {
+        if !coverage.scanned || coverage.scan_running {
             unscanned = true;
             continue;
         }
