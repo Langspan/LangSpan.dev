@@ -152,7 +152,7 @@ proptest! {
                 ..ScanView::default()
             };
             index
-                .update("w", &dir, 0, &scan, 1_700_000_000_000, Instant::now() + Duration::from_secs(10))
+                .update("w", &dir, 0, &scan, Instant::now() + Duration::from_secs(10))
                 .unwrap()
         };
         pass(api(&functions, false));

@@ -175,7 +175,7 @@ fn a_clean_tree_passes_every_ratchet() {
 fn each_ratchet_names_the_place_of_its_planted_break_and_what_to_do() {
     let long_file = format!("{}\n", "use a::b;\n".repeat(1498));
     let long_fn = format!("fn f() {{\n{}}}", "    g();\n".repeat(149));
-    let agents = "a".repeat(1447);
+    let agents = "a".repeat(1438);
     let mut planted: Vec<[&str; 3]> = vec![
         [
             "src/text.rs",
@@ -190,7 +190,7 @@ fn each_ratchet_names_the_place_of_its_planted_break_and_what_to_do() {
         [
             "AGENTS.md",
             &agents,
-            "AGENTS.md: 1449 bytes in 2 lines, at most 1447 in 19; it is loaded into every agent session",
+            "AGENTS.md: 1440 bytes in 2 lines, at most 1438 in 19; it is loaded into every agent session",
         ],
     ];
     for line in PLANTED.lines().skip(1) {

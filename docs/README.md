@@ -6,14 +6,14 @@ people who work on LangSpan itself are at the end.
 
 LangSpan lets several coding agents work in one checkout of a repository at the
 same time. Its hooks brief each agent about the others' work and refuse an
-edit that overlaps another session's. A lead agent can work with a swarm of
-agents in `tmux` panes, and LangSpan checks their combined work before it
-lands.
+edit that overlaps another session's. The conversation you
+are in can lead a team of agents, and LangSpan checks their combined work
+before it lands.
 
 ## Tutorial
 
 - [Quickstart](quickstart.md): install LangSpan, connect your agent, start a
-  swarm, see a refused edit and land the result. It also covers two sessions
+  team, see a refused edit and land the result. It also covers two sessions
   you open yourself, and a demo that needs no agent.
 
 ## How-to guides
@@ -32,16 +32,16 @@ Each guide does one task and starts from its goal.
 | Build `langspan` from source | [Build from source](usage/build-from-source.md) |
 | Move a checkout, or remove a workspace | [Move, switch and remove a workspace](usage/move-switch-and-remove-a-workspace.md) |
 
-### Run a swarm
+### Run a team
 
 | Goal | Guide |
 | --- | --- |
-| Start a lead and up to three members in `tmux` panes, and follow their tasks | [Start a swarm](usage/start-a-swarm.md) |
+| Let the conversation you are in lead several agents on one goal | [Start a team](usage/start-a-team.md) |
 
 ### Work with several agents
 
 [Common tasks](common-tasks.md) gives the short steps for the everyday ones:
-start and stop a swarm, commit, land, message, look up a name, and
+start a team, commit, land, message, look up a name, and
 take over an ended session's work.
 
 | Goal | Guide |
@@ -82,7 +82,7 @@ take over an ended session's work.
 | [How LangSpan works](concepts/how-langspan-works.md) | The parts, and what happens when an agent writes |
 | [The shared checkout](concepts/shared-checkout.md) | Many agents in one working tree, and the checks a write passes |
 | [Commit your own lines](concepts/commit-mine.md) | How `langspan commit --mine` picks the session's hunks |
-| [Land on the integration branch](concepts/land-and-promote.md) | How commits reach the shared branch, the gate and the push turn |
+| [Land on the integration branch](concepts/land-and-promote.md) | How commits reach the shared branch, and the check on the way |
 | [Message delivery](concepts/message-delivery.md) | How a message reaches a session |
 | [Limits and what isn't verified](concepts/limits.md) | What coordination covers, and what the evidence does and doesn't show |
 | [Security model](security/threat-model.md) | Trust boundaries and threats |

@@ -1,7 +1,7 @@
 //! The daemon's contract through a real socket (issue #327): every request
 //! type in every protocol version the daemon answers, the answer to a
 //! version it does not, the frame limits `serve_connection` reads to, the
-//! checks `prepare_move` makes before it hands a request on, and the answers `fit_frame` and `fit_blind_spots` cut to one
+//! checks `prepare_move` makes before it hands a request on, and the answers `fit_frame` cuts to one
 //! frame. Replies that are the same on every run are pinned in
 //! `tests/golden/frames/`; to change one on purpose, see
 //! `tests/support/golden.rs`.
@@ -212,17 +212,12 @@ fn error_code(outcome: &Outcome) -> &str {
     }
 }
 
-/// `graph symbol NAME --detail --limit LIMIT` in workspace `app`.
-fn symbol(name: &str, limit: u32) -> Command {
-    Command::GraphSymbol {
+/// `graph references NAME --limit LIMIT` in workspace `app`.
+fn references(name: &str, limit: u32) -> Command {
+    Command::GraphReferences {
         workspace_id: "app".into(),
         name: name.into(),
         limit,
-        detail: true,
-        rank: false,
-        session_id: None,
-        renamed: false,
-        blind_in_scope: false,
     }
 }
 
@@ -411,26 +406,11 @@ fn long_paths() -> Vec<(String, String)> {
 fn answers_longer_than_one_frame_are_cut_to_fit_and_say_so() {
     let daemon = Daemon::start();
     daemon.checkout("app", "app", &long_paths());
-    let (frame, reply) = daemon.indexed(&symbol("target", 200), 410);
+    let (frame, reply) = daemon.indexed(&references("target", 200), 410);
     assert!(frame.len() <= MAX_FRAME_BYTES, "{}", frame.len());
     let kept = reply["outcome"]["symbols"].as_array().unwrap().len();
     let summary = format!(
-        "graph symbol --detail: {} bytes, {kept} of 210 definitions, truncated {}\n",
-        steady_len(&frame),
-        reply["outcome"]["truncated"]
-    );
-    let spots = Command::GraphBlindSpots {
-        workspace_id: "app".into(),
-        limit: 200,
-    };
-    let (frame, reply) = daemon.indexed(&spots, 410);
-    assert!(frame.len() <= MAX_FRAME_BYTES, "{}", frame.len());
-    let partial = reply["outcome"]["blind_spots"]["partial"]
-        .as_array()
-        .unwrap()
-        .len();
-    let summary = format!(
-        "{summary}graph blind-spots: {} bytes, {partial} of 200 partial files, truncated {}\n",
+        "graph references: {} bytes, {kept} of 210 definitions, truncated {}\n",
         steady_len(&frame),
         reply["outcome"]["truncated"]
     );

@@ -6,7 +6,7 @@ use super::admit::whole_file_paths;
 use super::deny::deny_stale;
 use super::workspace::{resolve_shell, sessions_of_host};
 use crate::hook::hosts_support::{self, Scratch};
-use crate::hook_workspace::{HookDeadline, user_hook_root};
+use crate::hook_workspace::{HookDeadline, user_event_root};
 use crate::install::Vendor;
 use crate::regions::Edit;
 use crate::shell::{change_note, note_changes};
@@ -271,7 +271,7 @@ fn only_git_says_a_directory_is_in_no_repository() {
             Some(ms) => Instant::now().checked_sub(Duration::from_millis(ms)).unwrap(),
             None => Instant::now() + Duration::from_secs(10),
         };
-        let placed = user_hook_root(Vendor::Codex, cwd.to_str(), deadline).map_err(|r| r.detail);
+        let placed = user_event_root(Vendor::Codex, cwd.to_str(), deadline, None, true).map_err(|r| r.detail);
         match (overdue, place) {
             (Some(_), _) => {
                 let detail = placed.unwrap_err();

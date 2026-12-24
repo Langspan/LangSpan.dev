@@ -6,7 +6,7 @@
 # `full`, the default, runs everything; `fast`, a pull request's lane, runs
 # format, dependency policy, lint and the fast tests (nextest profile
 # ci-fast unless NEXTEST_PROFILE says otherwise), and leaves the other
-# tests and the demonstration to the push to main.
+# tests to the push to main.
 #
 # CI splits the full lane in two, so the suite is built once per platform
 # and its tests run in parallel shards (.github/workflows/check.yml), and
@@ -21,9 +21,8 @@
 # LANGSPAN_CHECK_LINT=false skips clippy in the other lanes: CI's Linux lint
 # job runs them beside the Linux build job, so neither waits for the other.
 #
-# LANGSPAN_CHECK_RELEASE=false skips the release build and the demonstration
-# on it. CI sets that except on the nightly run; nothing else reads the
-# release binary, and the release workflow builds its own.
+# LANGSPAN_CHECK_RELEASE=false skips the release build. CI sets that except on
+# the nightly run; the release workflow builds its own.
 # Unset, both run in the full lane.
 #
 # LANGSPAN_CHECK_PORTABLE=false skips the checks whose result doesn't depend
@@ -121,7 +120,7 @@ leftovers() {
     if [ "$tries" -ge 10 ]; then
       echo "check.sh: these processes started from $given are still running after the checks:" >&2
       printf '%s\n' "$left" >&2
-      echo "check.sh: a test or the demonstration left them behind; stop them with kill PID, and fix the test that starts one without stopping it" >&2
+      echo "check.sh: a test left them behind; stop them with kill PID, and fix the test that starts one without stopping it" >&2
       return 1
     fi
     sleep 0.5
@@ -279,20 +278,11 @@ PY
 fi
 if [ "$lane" = fast ]; then
   leftovers
-  echo "check.sh: fast lane done; the other tests and the demonstration run on main after the merge"
+  echo "check.sh: fast lane done; the other tests run on main after the merge"
   exit "$tests"
 fi
-# The integration tests run the langspan binary, so the test build has just
-# built target/debug/langspan. No separate `cargo build`: its features
-# resolve without the dev-dependencies, so it would relink the binary (and
-# the next test build would relink it back) for no extra coverage. The
-# release build below is the plain build. Both are under CARGO_TARGET_DIR
-# when that is set, as a landing's gate sets it.
-target=${CARGO_TARGET_DIR:-target}
-LANGSPAN=$target/debug/langspan bash "$policy_scripts/demo-two-developers.sh"
 if [ "${LANGSPAN_CHECK_RELEASE:-true}" != false ]; then
   cargo build --workspace --release --locked
-  LANGSPAN=$target/release/langspan bash "$policy_scripts/demo-two-developers.sh"
 fi
 # Only named tests failed: the gate reads them from LANGSPAN_GATE_FAILURES.
 if [ "$tests" = 86 ]; then

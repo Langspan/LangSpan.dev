@@ -44,7 +44,7 @@ An agent takes its own change through, with no owner click: run `sh scripts/land
 
 ## Releases
 
-release-please keeps a release pull request open on `main` ([`release.yml`](../.github/workflows/release.yml)). Merging it releases. A release adds nothing to the tests; when it changes the event format, add its stores by hand with `bash scripts/golden-stores.sh VERSION` ([ADR 0015](adr/0015-version-tolerance.md)). [CONTRIBUTING.md](../CONTRIBUTING.md) explains how each title type affects the version.
+release-please keeps a release pull request open on `main` ([`release.yml`](../.github/workflows/release.yml)). Merging it releases. A release adds nothing to the tests. [CONTRIBUTING.md](../CONTRIBUTING.md) explains how each title type affects the version.
 
 `release.yml` publishes the draft Release only when three jobs passed; otherwise the Release stays a draft and nothing reaches npm:
 - `platforms-green`: the commit the release's tag names passed Linux and macOS post-merge, and no issue titled `@latest paused` is open;

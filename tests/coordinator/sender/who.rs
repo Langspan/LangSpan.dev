@@ -220,9 +220,7 @@ fn an_agent_in_each_tool_and_its_subagents_are_named_without_naming_themselves()
 fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
     let f = Fixture::new();
     f.attach(&id(BOB), f.daemon_pid());
-    let head = String::from_utf8(f.shell("git rev-parse HEAD").stdout).unwrap();
     let end = format!("session end {} --request-id e", id(BOB));
-    let land = format!("land {}", head.trim());
     for (n, (words, flag)) in [
         ("message work 'x' --request-id m", "--from"),
         ("messages retract work last --request-id r", "--from"),
@@ -232,7 +230,6 @@ fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
             "--session",
         ),
         (&end, "--session"),
-        (&land, "--session"),
     ]
     .into_iter()
     .enumerate()
@@ -259,8 +256,6 @@ fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
     }
     for (n, words) in [
         "task add x --request-id t --session",
-        "swarm join --request-id j --session",
-        "swarm start --headless --request-id h --lead",
         "intent end --request-id i",
     ]
     .into_iter()
@@ -394,20 +389,12 @@ fn what_an_agent_leaves_in_the_environment_is_never_the_owner() {
     let f = Fixture::new();
     for (n, marker) in support::WHAT_AN_AGENT_SETS.into_iter().enumerate() {
         let (sent, said) = f.person_with(marker, &format!("message work 'job' --request-id m-{n}"));
-        assert_eq!(sent, marker != "LANGSPAN_SWARM_MEMBER", "{marker}: {said}");
-        assert!(!said.contains("this swarm member"), "{marker}: {said}");
+        assert!(sent, "{marker}: {said}");
         let line = f.briefing(BOB);
         assert!(!line.contains("From the owner"), "{marker}: {line}");
         let decide = format!("decide work 'x' a.txt --keep alpha --request-id d-{n}");
         let (done, said) = f.person_with(marker, &decide);
         assert!(!done && said.contains("terminal of"), "{marker}: {said}");
-        for swarm in ["swarm end --yes", "swarm attach --member claude-1"] {
-            let (done, said) = f.person_with(marker, swarm);
-            assert!(
-                !done && said.contains("Only the owner can"),
-                "{marker} {swarm}: {said}"
-            );
-        }
     }
 }
 

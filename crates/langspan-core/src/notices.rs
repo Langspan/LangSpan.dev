@@ -12,9 +12,7 @@ pub(crate) mod delivery;
 /// A symbol definition found by structural indexing. `digest` is the content
 /// of the file it was read from; a match is by name and kind only.
 ///
-/// The fields after `digest` are present only when a lookup asked for
-/// detail (`GraphSymbol { detail: true }`); otherwise the record is the one
-/// every earlier version sent.
+/// The fields after `digest` are present only where a line below says so.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SymbolRef {
     pub path: String,
@@ -29,21 +27,6 @@ pub struct SymbolRef {
     /// in the file leaves it unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_digest: Option<String>,
-    /// Distinct names called within the definition's lines, first call
-    /// first, at most `MAX_SYMBOL_CALLS`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub calls: Option<Vec<CallCount>>,
-    /// Call sites outside this definition whose callee has this name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub callers: Option<Callers>,
-    /// Notes whose paths include this file, newest first, at most
-    /// `MAX_SYMBOL_NOTES`. Their text is data, never instructions.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub notes: Option<Vec<SymbolNote>>,
-    /// The newest conclusive check record whose tree holds this file's
-    /// indexed content. Absent when none was found.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_check: Option<LastCheck>,
     /// In a ranked answer, why this definition ranks where it does, in
     /// rank order; empty for path order alone (roadmap C2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -58,46 +41,6 @@ pub struct SymbolRef {
     pub dependent_count: Option<u32>,
 }
 
-/// Distinct callees listed for one definition.
-pub const MAX_SYMBOL_CALLS: u32 = 32;
-/// Caller locations listed for one definition; all of them are counted.
-pub const MAX_CALLER_SITES: u32 = 8;
-/// Notes listed for one definition.
-pub const MAX_SYMBOL_NOTES: usize = 4;
-
-/// One name called within a definition: how often, and the line of the
-/// first call. A name, not a resolved target.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct CallCount {
-    pub name: String,
-    pub count: u32,
-    pub line: u32,
-}
-
-/// Call sites of a name, found by name only. `sites` are `path:line`, in
-/// path and line order, at most `MAX_CALLER_SITES`; `count` is all of them.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Callers {
-    pub count: u32,
-    pub sites: Vec<String>,
-}
-
-/// A remembered note, quoted for a symbol lookup.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SymbolNote {
-    pub id: String,
-    pub text: String,
-}
-
-/// A check record named by a symbol lookup: its name, `passed` or
-/// `failed`, and the tree it ran on.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct LastCheck {
-    pub name: String,
-    pub result: String,
-    pub tree: String,
-}
-
 /// A place a name is mentioned. Not a resolved use: any symbol of that name.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NameRef {
@@ -105,101 +48,6 @@ pub struct NameRef {
     pub name: String,
     pub line: u32,
     pub digest: String,
-}
-
-/// The deepest `graph impact` level a client may ask for (roadmap D2).
-pub const MAX_IMPACT_DEPTH: u32 = 3;
-
-/// One level of a multi-level impact answer (roadmap D2): the files that
-/// mention a name the previous level's files export. Found by name, not
-/// resolved, so each level compounds the false positives of the one before.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ImpactLevel {
-    /// From 1: level 1 mentions an export of the queried file.
-    pub level: u32,
-    pub files: Vec<ImpactFile>,
-    /// A bound, the frame size or the request deadline cut this level.
-    pub truncated: bool,
-}
-
-/// A file reached at its first level, and how.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ImpactFile {
-    pub path: String,
-    /// The exported name of `from` that this file mentions.
-    pub via: String,
-    /// The file at the previous level (the queried file for level 1).
-    pub from: String,
-}
-
-/// The most `calls` steps a `graph path` chain may have, and the number
-/// asked for when none is given (roadmap D3).
-pub const MAX_PATH_HOPS: u32 = 6;
-pub const DEFAULT_PATH_HOPS: u32 = 4;
-/// Chains one `graph path` answer lists at most.
-pub const MAX_PATHS: usize = 5;
-/// Edges one `graph path` search visits at most: one per definition a call
-/// may reach, and one per called name with no definition.
-pub const MAX_PATH_EDGES: u32 = 10_000;
-/// The deepest `graph map` area, and the areas and edges it lists at most.
-pub const MAX_MAP_DEPTH: u32 = 3;
-pub const MAX_MAP_AREAS: usize = 64;
-pub const MAX_MAP_EDGES: usize = 256;
-
-/// One step of a `graph path` chain (roadmap D3): a definition, and the
-/// call in it that the next step's definition answers to, or, for the last
-/// step, the definition alone.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct PathStep {
-    pub path: String,
-    /// The call's line, or for the last step the definition's first line.
-    pub line: u32,
-    /// The definition's name.
-    pub name: String,
-    /// `calls`, or `defines` for the last step.
-    pub edge: String,
-    /// The called name, which the next step defines. Absent on the last step.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub callee: Option<String>,
-    /// How this step's definition was found: `name` (every function,
-    /// method or type of the name; the first step is always one) or `path`
-    /// (only those in files the calling file imports, resolved by path).
-    pub resolution: String,
-    /// The name had more than one such definition, so this step may be one
-    /// the program never takes.
-    pub ambiguous: bool,
-}
-
-/// One chain of calls from `graph path`'s first name to its second.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SymbolPath {
-    pub steps: Vec<PathStep>,
-    /// Any step is `ambiguous`.
-    pub ambiguous: bool,
-}
-
-/// One area of a `graph map` (roadmap D3): the files whose module path
-/// starts with `path`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct MapArea {
-    pub path: String,
-    pub files: u32,
-    /// Definitions visible outside their file.
-    pub exported: u32,
-    /// Indexed languages of its files, in name order.
-    pub languages: Vec<String>,
-}
-
-/// Edges of one kind from one `graph map` area to another, counted.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct MapEdge {
-    pub from: String,
-    pub to: String,
-    /// `imports` (resolved by path) or `calls` (to a name with exactly one
-    /// function, method or type definition, found by name).
-    pub kind: String,
-    pub resolution: String,
-    pub count: u32,
 }
 
 /// How much of a workspace the index covers, so a short answer is not read
@@ -218,59 +66,13 @@ pub struct GraphCoverage {
     /// current content (partial, waiting, too large, left out of the scan).
     /// Every query matches names across the whole workspace, so any of them
     /// may hold a match the answer lacks; above zero, an empty or short
-    /// answer is weak. `graph blind-spots` names them. Absent when zero.
+    /// answer is weak. Absent when zero.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub blind_in_scope: u32,
     /// No scan since the coordinator started, so `current_files` is zero.
     /// Absent when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub scan_running: bool,
-}
-
-/// A file indexed with a syntax error or a bound reached.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct PartialFile {
-    pub path: String,
-    /// Wall-clock milliseconds since which its indexed versions have been
-    /// partial, on the coordinator's machine.
-    pub since_ms: u64,
-}
-
-/// Other source files the index has no grammar for, by extension.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct LanguageCount {
-    pub extension: String,
-    pub files: u32,
-}
-
-/// Full counts of each blind-spot list, however many paths are returned.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct BlindTotals {
-    pub partial: u32,
-    pub never_clean: u32,
-    pub waiting: u32,
-    pub too_large: u32,
-    pub unscanned: u32,
-}
-
-/// Where the index is blind, by reason. A file can be in more than one
-/// list (a partial file can also be waiting for its newer version).
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct BlindSpots {
-    /// Indexed with a syntax error or a bound reached.
-    pub partial: Vec<PartialFile>,
-    /// Indexed, but never parsed cleanly: no interface baseline, so no
-    /// interface notice can come from it.
-    pub never_clean: Vec<String>,
-    /// The scanned content is not indexed yet.
-    pub waiting: Vec<String>,
-    /// Over the index's 1 MiB bound (or the scan's 4 MiB one): never read.
-    pub too_large: Vec<String>,
-    /// Left out by the scan's file or byte bound.
-    pub unscanned: Vec<String>,
-    /// Other source files, most first, then by extension.
-    pub unsupported_languages: Vec<LanguageCount>,
-    pub totals: BlindTotals,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -312,8 +114,8 @@ pub struct InterfaceChange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_path: Option<String>,
     /// A definition that is not exported, for `file_moved` only: what the
-    /// notice of a file with no exports lists, so that the file's notes and
-    /// history follow it (roadmap D7). History only, like `added`: never
+    /// notice of a file with no exports lists, so that the file's notes
+    /// follow it (roadmap D7). Never
     /// held for briefings, break alerts or the dashboard.
     #[serde(default, skip_serializing_if = "is_false")]
     pub private: bool,
@@ -330,50 +132,6 @@ pub struct InterfaceChange {
     pub before_count: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_count: Option<u32>,
-}
-
-/// One recorded rename of an exported definition (roadmap D7): `name` went
-/// from `path` and `after_name` came, linked by `evidence` (absent for a
-/// rename recorded before it was kept).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Rename {
-    pub name: String,
-    pub after_name: String,
-    pub kind: String,
-    pub path: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub evidence: Option<String>,
-    /// The rename's new signature.
-    pub after: String,
-}
-
-/// Renames remembered per workspace for `graph symbol --renamed`.
-pub const MAX_RENAMES: usize = 256;
-/// Renames one lookup follows at most, old name to newest.
-pub const MAX_RENAME_HOPS: usize = 8;
-
-/// The renames that took `name` to its newest name in `workspace_id`, in
-/// order, at most `MAX_RENAME_HOPS`; `None` when no rename of it is
-/// recorded. Each hop after the first is of the first one's kind, so an
-/// unrelated definition's rename never continues the chain. A hop back to a
-/// name already passed ends the chain.
-pub fn renamed_to(state: &State, workspace_id: &str, name: &str) -> Option<Vec<Rename>> {
-    let renames = state.renames.get(workspace_id)?;
-    let mut hops: Vec<Rename> = Vec::new();
-    let mut current = name;
-    while hops.len() < MAX_RENAME_HOPS {
-        let Some(hop) = renames.iter().find(|rename| {
-            rename.name == current && hops.first().is_none_or(|first| first.kind == rename.kind)
-        }) else {
-            break;
-        };
-        if hop.after_name == name || hops.iter().any(|seen| seen.name == hop.after_name) {
-            break;
-        }
-        hops.push(hop.clone());
-        current = &hop.after_name;
-    }
-    (!hops.is_empty()).then_some(hops)
 }
 
 /// Definitions sharing one name and kind that a notice counts at most.
@@ -562,7 +320,7 @@ pub struct InflightSymbol {
     pub renamed_from: Option<String>,
 }
 
-/// An in-flight symbol as a briefing or `graph inflight` tells it.
+/// An in-flight symbol as a briefing tells it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct InflightNotice {
     /// A confirmed-output hook returns this key only when it wrote this signature.
@@ -655,46 +413,12 @@ pub struct NameContext {
     pub definition_count: Option<u32>,
 }
 
-/// What a notice's renames and moves change in the state (roadmap D7). A
-/// rename is remembered under its old name and kind, replacing an earlier
-/// rename of that name and kind; a name that comes back as the
-/// same kind (added, or the new name of another rename) is forgotten as
-/// renamed. A file moved
-/// whole takes its notes along: each note about the old path is about the
+/// A file moved
+/// whole (roadmap D7) takes its notes along: each note about the old path is about the
 /// new one instead.
-fn follow_renames(state: &mut State, notice: &InterfaceNotice) {
+fn follow_moves(state: &mut State, notice: &InterfaceNotice) {
     for change in &notice.changes {
         let moved = change.evidence.as_deref() == Some(FILE_MOVED);
-        let renames = state
-            .renames
-            .entry(notice.workspace_id.clone())
-            .or_default();
-        let back = match (change.change.as_str(), &change.after_name) {
-            ("added", _) => Some(&change.name),
-            ("renamed", Some(to)) if !moved => Some(to),
-            _ => None,
-        };
-        if let Some(back) = back {
-            renames.retain(|rename| rename.name != *back || rename.kind != change.kind);
-        }
-        if let ("renamed", Some(to), false) = (change.change.as_str(), &change.after_name, moved) {
-            renames.retain(|rename| rename.name != change.name || rename.kind != change.kind);
-            renames.insert(
-                0,
-                Rename {
-                    name: change.name.clone(),
-                    after_name: to.clone(),
-                    kind: change.kind.clone(),
-                    path: notice.path.clone(),
-                    evidence: change.evidence.clone(),
-                    after: change.after.clone().unwrap_or_default(),
-                },
-            );
-            renames.truncate(MAX_RENAMES);
-        }
-        if renames.is_empty() {
-            state.renames.remove(&notice.workspace_id);
-        }
         let Some(from) = change.before_path.as_ref().filter(|_| moved) else {
             continue;
         };
@@ -1298,7 +1022,7 @@ pub(crate) fn apply_interface_changed(
 ) -> Result<(), CoreError> {
     validate_notice(notice)?;
     validate_known_workspace(state, &notice.workspace_id)?;
-    follow_renames(state, notice);
+    follow_moves(state, notice);
     let mut held = notice.clone();
     held.changes
         .retain(|change| change.change != "added" && !change.private);

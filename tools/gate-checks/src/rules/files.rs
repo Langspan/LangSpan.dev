@@ -2,7 +2,7 @@ use super::common::git;
 use crate::py;
 
 const EXEMPT_PYTHON: &str = "fuzz/corpus/graph_python/sample.py";
-const PROSE: [(&str, usize, usize); 2] = [("AGENTS.md", 1447, 19), ("CLAUDE.md", 241, 4)];
+const PROSE: [(&str, usize, usize); 2] = [("AGENTS.md", 1438, 19), ("CLAUDE.md", 241, 4)];
 
 fn python_files(root: &str) -> Result<Vec<String>, String> {
     let args = [

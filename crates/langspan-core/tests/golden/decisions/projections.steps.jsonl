@@ -10,4 +10,3 @@
 {"name":"events","now_ms":3020,"command":{"op":"events","after":0,"limit":10}}
 {"name":"changes","now_ms":3030,"command":{"op":"changes","workspace_id":"app","after":0,"limit":10}}
 {"name":"compact","now_ms":3040,"command":{"op":"compact","keep_days":30}}
-{"name":"history","now_ms":3080,"command":{"op":"history","workspace_id":"app","name":"refresh","limit":5}}
