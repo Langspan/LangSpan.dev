@@ -1293,6 +1293,58 @@ fn a_captured_read_file_then_an_outside_change_makes_the_edit_stale() {
     assert!(reason.contains("calc.py"), "{reason}");
 }
 
+/// A real Antigravity 1.5.25 session: two subagents read `cart.py`, the first
+/// changes it, and the second is stopped once, reads it again and keeps both
+/// changes.
+#[test]
+fn captured_subagents_editing_one_function_keep_both_changes_below_their_parent() {
+    let f = Fixture::new();
+    let file = f.root().join("cart.py");
+    let cart = "TAX = 0.2\n\n\ndef total(prices):\n    subtotal = sum(prices)\n    return round(subtotal * (1 + TAX), 2)\n";
+    fs::write(&file, cart).unwrap();
+    git(&f.root(), &["add", "cart.py"]);
+    let events = include_str!("../fixtures/antigravity-1.5.25-subagents.jsonl")
+        .replace("/work/repo", f.root().to_str().unwrap());
+    let mut answers = Vec::new();
+    for line in events.lines() {
+        let event: Value = serde_json::from_str(line).unwrap();
+        let name = event["hookEventName"].as_str().unwrap();
+        let args = &event["toolCall"]["args"];
+        if name == "PostToolUse"
+            && let (Some(old), Some(new)) = (args["Target"].as_str(), args["Replacement"].as_str())
+        {
+            let text = fs::read_to_string(&file).unwrap();
+            fs::write(&file, text.replace(old, new)).unwrap();
+        }
+        answers.push(f.captured(name, &event).coverage);
+    }
+    assert_eq!(
+        answers[3..11],
+        [
+            "read_recorded",
+            "read_recorded",
+            "admitted",
+            "observed",
+            "denied_stale",
+            "read_recorded",
+            "admitted",
+            "observed",
+        ]
+    );
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains("Return the total with tax.") && text.contains("return 0"));
+
+    let state = langspan::ipc::client::full_state(&f.base.join("state")).unwrap();
+    let parents: Vec<_> = state
+        .sessions()
+        .values()
+        .filter_map(|session| session.parent.as_deref())
+        .collect();
+    let root = "antigravity.00000000-0000-4000-8000-0000000000a1.";
+    assert_eq!(parents.len(), 2, "{parents:?}");
+    assert!(parents.iter().all(|parent| parent.starts_with(root)));
+}
+
 #[test]
 fn a_captured_harmless_run_command_is_allowed() {
     let f = Fixture::new();

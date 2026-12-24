@@ -85,6 +85,9 @@ fn path_key(tool: &str) -> &'static str {
 #[serde(rename_all = "camelCase")]
 struct HostEvent {
     conversation_id: Option<String>,
+    /// The conversation the person is in, which 1.5.25 sends: another one's
+    /// in a subagent's events.
+    root_conversation_id: Option<String>,
     workspace_paths: Option<Vec<String>>,
     /// The workspace the conversation runs in. The hook process's own
     /// working directory is `<workspace>/.agents` in 1.5.14 and never used.
@@ -140,6 +143,13 @@ impl HostEvent {
                     .max_by_key(|dir| Path::new(dir).components().count())
             })
             .or(first)
+    }
+
+    /// The session of the person's conversation, for a subagent's event.
+    fn parent(&self, workspace_id: &str) -> Option<String> {
+        let root = self.root_conversation_id.as_deref()?;
+        let subagent = valid_host_id(root) && self.conversation_id.as_deref() != Some(root);
+        subagent.then(|| format!("{SOURCE}.{}", scoped_session(root, workspace_id)))
     }
 
     fn failed(&self) -> bool {
@@ -404,9 +414,7 @@ fn tool_call(
         let operation = hook::shell_operation(
             SOURCE,
             &scoped_session(conversation, &config.workspace_id),
-            // A subagent is a conversation of its own; its events do not
-            // name the conversation that started it.
-            None,
+            event.parent(&config.workspace_id),
             &tool_use_id,
             command,
             cwd,
@@ -444,7 +452,7 @@ fn tool_call(
             // `PostToolUse` takes no context; news reaches the model at the
             // next `PreInvocation` instead.
             mid_turn_context: false,
-            parent: None,
+            parent: event.parent(&config.workspace_id),
             snapshot_unknown: false,
             shell: None,
             contents: Vec::new(),

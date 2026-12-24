@@ -237,14 +237,17 @@ in `fixtures/antigravity-1.5.14/`.
   project and user level, for every host; installing again writes the current
   matchers.
 
+**Amended 23 December 2026: subagents.** In a real 1.5.25 session each
+subagent's events carried a `conversationId` of its own and the person's
+conversation in `rootConversationId`. Each is a session of its own, below the
+person's. [`fixtures/antigravity-1.5.25-subagents.jsonl`](../../fixtures/antigravity-1.5.25-subagents.jsonl)
+holds 13 of that session's 59 events, with paths and IDs replaced.
+
 ## What is unverified
 
 - **Invalid JSON, a non-zero exit or a timeout** on `PreToolUse`. Not
   observed; the hook prints the allow answer before it exits for any of its
   own failures.
-- **Subagents.** `invoke_subagent` starts conversations of their own; whether
-  their events carry their own `conversationId` is not documented. Each is a
-  session of its own, not linked to the one that started it.
 - **Linked worktrees.** Which `.agents/hooks.json` runs for a workspace in a
   linked worktree has not been observed, so the main checkout's hook decides
   there too ([ADR 0003](0003-native-coordination-observation.md)).
