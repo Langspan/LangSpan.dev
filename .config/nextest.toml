@@ -9,6 +9,7 @@
 nextest-version = { required = "0.9.152" }
 experimental = ["setup-scripts"]
 
+# Keeps debug/langspan one file that macOS examines once, before any test's limit runs.
 [scripts.setup.start-programs-once]
 command = "sh scripts/start-programs-once.sh"
 
