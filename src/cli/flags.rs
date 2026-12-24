@@ -75,55 +75,6 @@ const INSTALL_VALUES: &[&str] = &[
 /// does; the first match wins.
 const COMMANDS: &[Flags] = &[
     Flags {
-        form: |words, _| words.starts_with(&["swarm", "end"]),
-        switches: &["--yes"],
-        values: &["--session", "--summary"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["swarm", "stop"]),
-        switches: &["--yes"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["swarm", "attach"]),
-        values: &["--member"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["swarm", "message"]),
-        values: &["--to", "--from"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["swarm", "view"]),
-        switches: &["--follow", "--wait"],
-        values: &["--member", "--seen"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["swarm", "add"],
-        values: &["--session", "--host"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["swarm", "join"],
-        values: &["--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["swarm", "start"],
-        switches: &["--headless"],
-        values: &["--lead", "--with", "--goal"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["swarm", "check"],
-        switches: &["--wait"],
-        values: &["--lead", "--with"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| matches!(words, ["session", "start", _, _]),
         switches: &["--headless"],
         ..Flags::NONE
@@ -375,7 +326,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"brief"),
-        switches: &["--recent", "--wait"],
+        switches: &["--recent"],
         values: &["--max-peers"],
         ..Flags::NONE
     },
@@ -710,13 +661,13 @@ mod option_tests {
             PathBuf::from("/h").join(".local/state/langspan")
         );
         assert!(super::state_dir_from(None, lookup(&[])).is_err());
-        let swarm = [
+        let named_env = [
             ("HOME", "/h"),
-            ("LANGSPAN_STATE_DIR", "/swarm"),
+            ("LANGSPAN_STATE_DIR", "/named"),
             ("XDG_STATE_HOME", "/x"),
         ];
         for named in ["/h/.local/state/langspan", "/x/langspan", "/opt/s"] {
-            for env in [&swarm[..2], &swarm[..]] {
+            for env in [&named_env[..2], &named_env[..]] {
                 assert_eq!(
                     super::state_dir_from(Some(named.into()), lookup(env)).unwrap(),
                     PathBuf::from(named)
@@ -724,8 +675,8 @@ mod option_tests {
             }
         }
         assert_eq!(
-            super::state_dir_from(None, lookup(&swarm)).unwrap(),
-            PathBuf::from("/swarm")
+            super::state_dir_from(None, lookup(&named_env)).unwrap(),
+            PathBuf::from("/named")
         );
     }
 

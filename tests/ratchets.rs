@@ -648,25 +648,6 @@ fn gate_checks_edited_while_they_were_built_are_not_stored_under_the_old_key() {
     }
 }
 
-#[test]
-fn swarm_uses_the_process_adapter() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut sources = vec![root.join("src/swarm.rs")];
-    test_sources(&root.join("src/swarm"), &mut sources);
-    for path in sources {
-        let source = fs::read_to_string(&path).unwrap();
-        let bypasses: Vec<_> = ["rustix::process", "/bin/ps"]
-            .into_iter()
-            .filter(|pattern| source.contains(pattern))
-            .collect();
-        assert!(
-            bypasses.is_empty(),
-            "{} bypasses src/process with {bypasses:?}",
-            path.strip_prefix(root).unwrap().display()
-        );
-    }
-}
-
 const PLACEHOLDER_PHRASES: [&str; 2] = ["coming soon", "not implemented"];
 const PLACEHOLDER_MACROS: [(&str, &str); 2] =
     [("todo", "todo!()"), ("unimplemented", "unimplemented!()")];
@@ -1336,7 +1317,7 @@ fn a_release_build_reads_no_test_setting() {
                 .map(|name| format!("{}: {name}", path.display()))
         })
         .collect();
-    let gated: [(&str, &str, &[&str]); 8] = [
+    let gated: [(&str, &str, &[&str]); 7] = [
         (
             "src/cli/hook.rs",
             "#[cfg(debug_assertions)]\nfn effective_budget(",
@@ -1372,11 +1353,6 @@ fn a_release_build_reads_no_test_setting() {
             "#[cfg(debug_assertions)]\nfn test_ahead_ms(",
             &["CLOCK_AHEAD"],
         ),
-        (
-            "src/tmux.rs",
-            "test_setting::var(CALL_TIMEOUT_OVERRIDE_ENV)",
-            &["SWARM_CALL_MS"],
-        ),
     ];
     let mut known = Vec::new();
     for (path, gate, names) in gated {
@@ -1397,7 +1373,7 @@ fn names_its_file(program: &str, folder: &str, file: &str) -> bool {
     format!("\n{program}").contains(&line)
 }
 
-const JOINED: [&str; 9] = [
+const JOINED: [&str; 8] = [
     "awareness",
     "coordinator",
     "hosts",
@@ -1406,10 +1382,9 @@ const JOINED: [&str; 9] = [
     "ownership",
     "quick",
     "shipped",
-    "swarm",
 ];
 
-const ALONE: [&str; 14] = [
+const ALONE: [&str; 13] = [
     "adr_numbers",
     "ci_workflows",
     "claims",
@@ -1421,7 +1396,6 @@ const ALONE: [&str; 14] = [
     "ratchets",
     "readme_and_agent_docs",
     "setup",
-    "swarm_launch",
     "tool_count_in_docs",
     "versions_in_docs",
 ];

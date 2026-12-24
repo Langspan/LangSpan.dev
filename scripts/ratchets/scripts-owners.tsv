@@ -6,7 +6,6 @@
 #   scripts/NAME	OWNER	manual	DOC manual script with the doc that tells a person to run it
 ceiling	23
 scripts/capture-codex.sh	hook	tests/hosts/capture_codex.rs
-scripts/capture-swarm-host.sh	swarm	tests/support/capture_swarm_host.rs
 scripts/check.sh	checks	.github/workflows/check.yml
 scripts/ci-cache-prune.sh	checks	.github/workflows/check.yml
 scripts/ci-cache-size.sh	checks	scripts/ci-cache-prune.sh

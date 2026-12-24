@@ -1,4 +1,4 @@
-use super::user_hook_root;
+use super::user_event_root;
 use crate::hosts::vendor::Vendor;
 use std::{
     fs,
@@ -26,7 +26,7 @@ fn init_repository(dir: &Path) {
 }
 
 fn detail(dir: &Path, deadline: Instant) -> String {
-    let reply = user_hook_root(Vendor::Codex, dir.to_str(), deadline)
+    let reply = user_event_root(Vendor::Codex, dir.to_str(), deadline, None, true)
         .expect_err("the hook must not place this cwd");
     assert_eq!(reply.coverage, "unsupported");
     reply.detail

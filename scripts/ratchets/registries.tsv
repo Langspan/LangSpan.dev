@@ -8,7 +8,6 @@
 #   non_blank_lines      lines containing non-whitespace characters
 # Lower ceilings with: cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/registries.tsv
 src/mcp.rs	mcp_tool_names	7
-src/swarm/hosts.rs	host_literals	3
 src/install.rs	vendor_match_arms	29
 scripts/ratchets/namespaces.tsv	role_and_allow_rows	94
 tests/support/mod.rs	non_blank_lines	20

@@ -130,10 +130,6 @@ fn the_status_line_counts_a_waiting_agent_as_not_working() {
     assert_eq!((held.active, held.waiting), (1, 1), "{held:?}");
     assert_eq!(held.active + held.waiting + held.needs_human, held.total);
     assert!(bar().starts_with("◆ langspan  1 working"));
-    let view = langspan(&f, &root, &home, &["swarm", "view"]);
-    for fact in [CALLER, HOLDER, "api.rs"] {
-        assert!(view.contains(fact), "{fact}\n{view}");
-    }
     release(&f, "held");
     let released = summary(&f);
     assert_eq!((released.active, released.waiting), (2, 0), "{released:?}");

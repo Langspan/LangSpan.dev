@@ -172,12 +172,6 @@ pub(crate) fn request(
     apply: bool,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    if let ["brief", session] = words.as_slice()
-        && options.remove("--wait").is_some()
-    {
-        no_unused_options(&options)?;
-        return langspan::cli::wait_for_assignment(&state_dir, session, json);
-    }
     let mut request = if let ["request", body] = words.as_slice() {
         no_unused_options(&options)?;
         if body.len() >= langspan::protocol::MAX_FRAME_BYTES {

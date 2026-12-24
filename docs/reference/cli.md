@@ -21,7 +21,7 @@ langspan [--state-dir DIR] COMMAND [--json]
 | --- | --- |
 | `--state-dir DIR` | The coordinator's state directory. Every hook, CLI call and MCP client that coordinates one checkout must use the same one. |
 | `--json` | Print the complete response as JSON on stdout, including `replayed`, `generation` and `lease_valid`. |
-| `--request-id ID` | Required by every command that changes state, except `swarm start`, `swarm attach`, `swarm message` and `swarm stop`, which supply their own. To retry after an unknown outcome, repeat the same ID and command; a new operation needs a new ID. |
+| `--request-id ID` | Required by every command that changes state. To retry after an unknown outcome, repeat the same ID and command; a new operation needs a new ID. |
 | Dry runs | Commands that write files outside the state directory, such as `install`, `uninstall` and `land`, show the change and write it only with `--apply`. |
 
 ## Environment variables
@@ -56,26 +56,14 @@ stdout carries the result, or JSON with `--json`. Logs go to stderr.
 The [error codes](../usage.md#error-codes) name each refusal a command can
 return.
 
-## Swarms and their tasks
+## Tasks
 
-Run swarm commands from the workspace. Each task command takes the joined
+Each task command takes the joined
 agent's `--session SESSION`. Task changes also take `--request-id ID`.
 A successful task command exits 0. A refused change exits 1 and gives the reason.
-See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 | Command | What it does |
 | --- | --- |
-| `langspan swarm start --lead HOST [--with HOST,...] [--goal TEXT]` | Starts a lead and up to three other agents in tmux. Choose `claude-code`, `codex`, `antigravity` or `grok` independently for each pane. A goal starts the lead's turn and prompts its workers to receive assignments. If a tool is not ready, it offers on a terminal to put that right or to start without it, and elsewhere lists what to run and starts nothing. With `--json`, prints the pane details and leaves the swarm running. |
-| `langspan swarm start --headless --lead SESSION [--request-id ID]` | Starts a headless swarm for a live headless session in its registered workspace, without tmux. Retries safely with the same `--request-id` or without one while that lead is running. |
-| `langspan swarm join --session SESSION --request-id ID` | Joins a live headless session to the running headless swarm in its registered workspace. |
-| `langspan swarm check --lead HOST [--with HOST,...] [--wait]` | Prints as JSON what those tools still need before a swarm can start. It changes nothing. It asks each tool's own status command whether it is signed in, and reads files for the rest, so for Codex's hooks it goes by Codex's saved approvals, and `swarm start` asks Codex itself. A tool that gives no clear answer is not listed as signed out. An entry with `sign_in` doesn't stop `swarm start`, which only warns. Each entry of `missing` has `after_yes`: `true` when `command` puts it right once you agree, with `show` holding the text to read first; `false` when only you can do it, with `open` holding the command that opens the right place, or the web page in `page`, where LangSpan has one. `start` and `wait` are the commands for afterwards. Exits 1 when something is missing. `--wait` returns when nothing is left that only you can do, or after nine minutes. |
-| `langspan swarm attach [SWARM] [--member NAME]` | Returns to the running swarm in this checkout, at the named member, else at the agent waiting for you when there is one. For an agent it moves nothing: it prints where a swarm in your own tmux is, and refuses any other. |
-| `langspan swarm message TEXT [SWARM] [--to NAME] [--from SESSION]` | Sends TEXT to every member that has joined, or to one member or other session in this workspace, named by member name or session ID. Each reads it at its next step. From an agent's shell, that agent is the sender; `--from` names it where no hook saw the command. |
-| `langspan swarm end [SWARM] [--yes]` | Ends the run as its owner and keeps the panes for review. Asks once; without a terminal it needs `--yes`. Agents are refused. |
-| `langspan swarm end --session LEAD [--summary TEXT] --request-id ID` | Ends the run (keeps tmux panes open for review; works without `LANGSPAN_SWARM` for headless swarms). |
-| `langspan swarm add --session SESSION --host claude-code --request-id ID` | Requests another Claude Code pane from the joined lead. The control pane must be open. |
-| `langspan swarm stop [SWARM] [--yes]` | Stops the running swarm in this workspace (headless swarms stop without tmux). In a terminal it asks first, and `--yes` skips the question; without a terminal it stops at once. Give the ID to stop a running or ended swarm. Reports panes left open. |
-| `langspan swarm view [SWARM] [--follow \| --wait [--seen KEYS] \| --member NAME]` | Prints who works, who waits for you, and task progress. It also names what holds others up: refused edits, files to reread, held commits and waiting landings. `--follow` keeps it current until you stop it. `--wait` prints it once an agent needs you or leaves, when no agent can go on by itself, or when the run is over, with the command that goes to that agent and the one that waits for the next need; `--seen` holds the needs it has told. It exits 1 when the coordinator has not answered for a minute, and says so. `--member` shows one member with its session and workspace IDs. |
 | `langspan task add TITLE` | Adds an open task and returns its ID. Quote a title that contains spaces. |
 | `langspan task claim TASK` | Claims an open task or resumes a blocked one. |
 | `langspan task block TASK --reason TEXT` | Records what blocks a claimed task. |
@@ -113,7 +101,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan workspace list` | Every workspace, its root, sessions, notes and messages. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
 | `langspan workspace move ID NEW_ROOT` | Rebinds a workspace to a checkout you moved, keeping its history. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
 | `langspan workspace remove ID` | Takes a workspace out of status and briefings. Dry run unless `--apply`. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
-| `langspan session start ID WORKSPACE [--headless]` | Registers or reattaches a session. `--headless` marks it headless for headless swarms and handoffs. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
+| `langspan session start ID WORKSPACE [--headless]` | Registers or reattaches a session. `--headless` marks it headless: a message to it is handed over. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan session attach-pid SESSION PID` | Observes a session's process (Linux, macOS). | [Retries and recovery](../usage/retries-and-recovery.md) |
 | `langspan session end ID --request-id KEY` | Ends an idle session and records who ended it. Recent activity, a live lease or a bound process without a verified exit prevents ending. | [Line ownership](../adr/0028-line-ownership.md) |
 | `langspan adopt SESSION` | Takes over an ended session's uncommitted lines as this session's. | [Take over an ended session's work](../usage/commits-in-a-shared-checkout.md#take-over-an-ended-sessions-uncommitted-work) |
@@ -177,7 +165,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan` | In a terminal, prints a short status: agents working, who waits for you and the tools connected. Before setup, shows what `langspan setup` would do and changes nothing. Without a terminal, prints the help. | [Watch from a terminal](../usage/the-live-dashboard.md#watch-from-a-terminal) |
+| `langspan` | In a terminal, prints a short status: the tools connected, the sessions and their open edits. Before setup, shows what `langspan setup` would do and changes nothing. Without a terminal, prints the help. | [Watch from a terminal](../usage/the-live-dashboard.md#watch-from-a-terminal) |
 
 ## Records
 

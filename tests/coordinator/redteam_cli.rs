@@ -3,7 +3,7 @@
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Command, Stdio},
     time::Duration,
 };
@@ -79,7 +79,6 @@ fn rt_grok_path() {
 }
 
 const HOSTS: [&str; 4] = ["claude", "codex", "grok", "agy"];
-const GOAL: &str = "ship the feature";
 
 #[derive(Clone, Copy)]
 enum Repo {
@@ -170,178 +169,6 @@ impl Drop for Scene {
     }
 }
 
-fn swarm_scene() -> (Scene, support::Owned) {
-    let scene = Scene::new(&["claude"], Repo::Commit);
-    let daemon = support::coordinator(&scene.state);
-    let setup = cli(&scene, &["install", "--hosts", "claude-code", "--apply"]);
-    assert!(setup.status.success(), "{setup:?}");
-    assert!(scene.connected(), "{setup:?}");
-    (scene, daemon)
-}
-
-#[test]
-fn swarm_start_without_tmux() {
-    let (scene, _daemon) = swarm_scene();
-    let git = [
-        "/usr/bin/git",
-        "/bin/git",
-        "/usr/local/bin/git",
-        "/opt/homebrew/bin/git",
-    ]
-    .into_iter()
-    .find(|git| Path::new(git).exists())
-    .unwrap();
-    std::os::unix::fs::symlink(git, scene.bin.join("git")).unwrap();
-    let only_bin = scene.bin.display().to_string();
-    let scene = scene.with("PATH", &only_bin);
-    let output = cli(&scene, &["swarm", "start", "--lead", "claude-code"]);
-    let error = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "{output:?}");
-    assert!(error.contains("tmux is required"), "{error}");
-}
-
-#[test]
-fn swarm_start_gives_the_goal_to_the_lead_in_the_open_tmux() {
-    swarm_in_tmux(Some(GOAL));
-}
-
-#[test]
-fn swarm_start_with_a_tmux_server_running() {
-    swarm_in_tmux(None);
-}
-
-fn real_tmux() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH");
-    let found = langspan::tmux::resolve_program("tmux", path.as_deref()).filter(|tmux| {
-        let mut probe = Command::new(tmux);
-        probe.arg("-V");
-        let out = support::run_step("tmux -V", Duration::from_secs(5), probe);
-        langspan::tmux::parse_version(&String::from_utf8_lossy(&out.stdout))
-            .is_ok_and(|v| v.is_supported())
-    });
-    if found.is_none() {
-        assert!(
-            std::env::var_os("LANGSPAN_REQUIRE_TOOLS").is_none_or(|v| v != "1"),
-            "LANGSPAN_REQUIRE_TOOLS=1 needs tmux 3.2 or later"
-        );
-        eprintln!("skipped: tmux 3.2 or later is not available");
-    }
-    found
-}
-
-fn swarm_in_tmux(goal: Option<&str>) {
-    let Some(program) = real_tmux() else {
-        return;
-    };
-    let (mut scene, _daemon) = swarm_scene();
-    let wrapper = format!(
-        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$HOME/tmux.log\"\nexec '{}' \"$@\"\n",
-        program.display()
-    );
-    support::write_executable(scene.bin.join("tmux"), wrapper);
-    support::write_executable(
-        scene.bin.join("claude"),
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$HOME/host-argv\"\necho 1.0.0\n",
-    );
-    let server = TmuxServer::start(&scene, &program);
-    let found = server.run(&["display-message", "-p", "-t", "outer:", PANE]);
-    let (socket, pane) = found.split_once('|').unwrap();
-    scene.env = vec![("TMUX", socket.to_owned()), ("TMUX_PANE", pane.to_owned())];
-    let mut args = vec![
-        "swarm",
-        "start",
-        "--lead",
-        "claude-code",
-        "--with",
-        "claude-code",
-    ];
-    args.extend(goal.into_iter().flat_map(|goal| ["--goal", goal]));
-    let output = cli(&scene, &args);
-    let calls = fs::read_to_string(scene.home.join("tmux.log")).unwrap_or_default();
-    let windows = server.run(&["list-windows", "-t", "outer:", "-F", "#{window_name}"]);
-    assert!(
-        output.status.success() && windows.lines().any(|name| name == "LangSpan"),
-        "{output:?}\n{windows}\ntmux calls:\n{calls}"
-    );
-    assert!(
-        !calls.is_empty() && !calls.lines().any(|call| call.split(' ').any(|a| a == "-L")),
-        "{calls}"
-    );
-    if let Some(goal) = goal {
-        let argv = scene.home.join("host-argv");
-        support::wait_until("the lead to get the goal", Duration::from_secs(15), || {
-            fs::read_to_string(&argv).is_ok_and(|log| log.lines().any(|arg| arg == goal))
-        });
-    }
-    let tags = server.run(&[
-        "list-panes",
-        "-t",
-        "outer:LangSpan",
-        "-F",
-        "#{@langspan-swarm}",
-    ]);
-    assert!(
-        tags.lines().filter(|tag| !tag.is_empty()).count() >= 2,
-        "{tags}"
-    );
-}
-
-const PANE: &str = "#{socket_path},#{pid},#{session_id}|#{pane_id}";
-
-struct TmuxServer {
-    program: PathBuf,
-    env: Vec<(&'static str, std::ffi::OsString)>,
-}
-
-impl TmuxServer {
-    fn start(scene: &Scene, program: &Path) -> Self {
-        let dir = scene.root.join("t");
-        support::private_dir(&dir);
-        let server = Self {
-            program: program.to_owned(),
-            env: vec![
-                ("HOME", scene.home.clone().into()),
-                ("PATH", support::launch_path(&scene.bin)),
-                ("TMUX_TMPDIR", dir.into()),
-                ("TERM", "xterm-256color".into()),
-                ("LANGSPAN_STATE_DIR", scene.state.clone().into()),
-                ("LANGSPAN_AUTOSTART", "off".into()),
-            ],
-        };
-        server.run(&["new-session", "-d", "-s", "outer", "-x", "120", "-y", "40"]);
-        server
-    }
-
-    fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(&self.program);
-        command
-            .env_clear()
-            .envs(self.env.iter().cloned())
-            .args(["-L", "rtj", "-f", "/dev/null"])
-            .args(args);
-        command
-    }
-
-    fn output(&self, args: &[&str]) -> std::process::Output {
-        let mut command = self.command(args);
-        command.stdin(Stdio::null());
-        support::run_step(&format!("tmux {args:?}"), Duration::from_secs(15), command)
-    }
-
-    #[track_caller]
-    fn run(&self, args: &[&str]) -> String {
-        let out = self.output(args);
-        assert!(out.status.success(), "tmux {args:?}: {out:?}");
-        String::from_utf8_lossy(&out.stdout).trim_end().to_owned()
-    }
-}
-
-impl Drop for TmuxServer {
-    fn drop(&mut self) {
-        let _ = self.output(&["kill-server"]);
-    }
-}
-
 #[test]
 fn bare_langspan_is_help_in_a_pipe_and_on_a_dumb_terminal() {
     let scene = Scene::new(&HOSTS, Repo::Commit);
@@ -373,46 +200,6 @@ fn setup_with_a_read_only_home_fails_and_names_the_directory() {
     assert!(!output.status.success(), "{output:?}");
     assert!(said.contains(scene.home.to_str().unwrap()), "{output:?}");
     assert!(!scene.connected());
-}
-
-#[test]
-fn a_followed_swarm_view_says_when_the_coordinator_goes_away() {
-    let scene = Scene::new(&[], Repo::Commit);
-    let daemon = support::coordinator(&scene.state);
-    let command = scene.command(&["swarm", "view", "--follow"]);
-    let mut view = terminal::Session::lead_as("session", &command, true, 24, 80);
-    support::wait_until("the followed view", Duration::from_secs(10), || {
-        view.pump(Duration::from_millis(50));
-        view.flat().contains("No swarm is running here.")
-    });
-    assert!(!view.flat().contains("Not up to date"), "{}", view.flat());
-    drop(daemon);
-    support::wait_until("the lost coordinator", Duration::from_secs(20), || {
-        view.pump(Duration::from_millis(50));
-        view.flat().contains("Not up to date")
-    });
-    assert!(!view.exited());
-}
-
-#[test]
-fn a_followed_swarm_view_ends_when_its_terminal_closes() {
-    let scene = Scene::new(&[], Repo::Commit);
-    let down = cli(&scene, &["swarm", "view", "--follow"]);
-    assert!(!down.status.success(), "{down:?}");
-    let _daemon = support::coordinator(&scene.state);
-    let command = scene.command(&["swarm", "view", "--follow"]);
-    let mut view = terminal::Session::lead_as("session", &command, true, 24, 80);
-    support::wait_until("the followed view", Duration::from_secs(10), || {
-        view.pump(Duration::from_millis(50));
-        view.flat().contains("No swarm is running here.")
-    });
-    let terminal::Session {
-        master, mut child, ..
-    } = view;
-    drop(master);
-    support::wait_until("the view to end", Duration::from_secs(10), || {
-        child.child().try_wait().unwrap().is_some()
-    });
 }
 
 #[test]
@@ -515,7 +302,6 @@ fn cli_bad_flag_exits_non_zero_with_a_message() {
     for (args, message) in [
         (&["--bogus"][..], "unknown option --bogus"),
         (&["doctor", "--bogus"], "unknown option --bogus"),
-        (&["swarm", "start"], "swarm start requires --lead HOST"),
     ] {
         let output = cli(&scene, args);
         let stderr = String::from_utf8_lossy(&output.stderr);

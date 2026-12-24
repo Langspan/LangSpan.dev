@@ -358,7 +358,12 @@ fn the_readme_states_each_host_status_once() {
             .filter(|line| line.starts_with(&format!("| [{name}](")))
             .collect();
         assert_eq!(matches.len(), 1, "{name}");
-        assert!(matches[0].contains("Lead or member"));
+        let starts = if name == "Grok Build" {
+            "| You open the windows |"
+        } else {
+            "| Yes |"
+        };
+        assert!(matches[0].ends_with(starts), "{name}");
     }
 }
 

@@ -31,8 +31,6 @@ mod claude_revert_hold;
 mod claude_sender;
 #[path = "live/claude_skill_general.rs"]
 mod claude_skill_general;
-#[path = "live/claude_swarm.rs"]
-mod claude_swarm;
 #[path = "live/claude_tripwire.rs"]
 mod claude_tripwire;
 #[path = "live/release_install.rs"]

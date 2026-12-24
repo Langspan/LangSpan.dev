@@ -679,21 +679,6 @@ impl Workspace {
                 }
             }
         }
-        if module.first().is_some_and(|m| m == "swarm") && re!(r"\.\s*exec\s*\(").is_match(&text) {
-            failures.push(format!("{path}: move interactive exec to the tmux adapter"));
-        }
-        if [
-            "src/cli/swarm.rs",
-            "src/cli/setup/overview.rs",
-            "src/cli/swarm_view.rs",
-        ]
-        .contains(&path)
-            && named_paths(&text, Some(&module), &[], &["crate", "langspan"], 2)
-                .iter()
-                .any(|p| p[0] == "tmux")
-        {
-            failures.push(format!("{path}: request terminal handoff through swarm"));
-        }
         if hook
             && re!(r"\b(SwarmGet|ObserveSwarm|SwarmMemberState|SwarmMemberRebound)\b")
                 .is_match(&text)

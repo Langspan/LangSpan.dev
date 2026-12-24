@@ -27,7 +27,7 @@
           "commands": ["setup"],
           "modules": ["src/cli/setup.rs", "src/cli/setup", "src/install.rs"],
           "docs": ["docs/usage/set-up-in-one-command.md"],
-          "tests": ["tests/setup.rs", "tests/setup/guide.rs", "tests/swarm_launch/steps.rs"],
+          "tests": ["tests/setup.rs", "tests/setup/guide.rs"],
           "verify": "h=$(mktemp -d /tmp/ls.XXXX); mkdir $h/.claude; langspan --state-dir $h/s setup --home $h --hosts claude-code </dev/null prints the plan and writes nothing (no terminal, no --yes)"
         },
         {
@@ -63,7 +63,7 @@
           "commands": ["status"],
           "modules": ["crates/langspan-core/src/summary.rs", "src/store/reads.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#read-it-from-a-script"],
-          "tests": ["crates/langspan-core/tests/core/state_summary.rs", "tests/hosts/status_line.rs", "tests/swarm_launch/steps.rs"],
+          "tests": ["crates/langspan-core/tests/core/state_summary.rs", "tests/hosts/status_line.rs"],
           "verify": "cargo nextest run -p langspan-core --test core -E 'test(summary_partitions_local_dashboard_sessions)'"
         },
         {
@@ -129,7 +129,7 @@
           "commands": ["brief", "intent"],
           "modules": ["src/briefing.rs", "src/briefing", "crates/langspan-core/src/briefing.rs", "src/hook/prompt.rs"],
           "docs": ["docs/usage/automatic-peer-briefings.md"],
-          "tests": ["tests/awareness/briefing.rs", "tests/awareness/briefing_delta.rs", "tests/awareness/code_briefing.rs", "tests/swarm_launch/steps.rs"],
+          "tests": ["tests/awareness/briefing.rs", "tests/awareness/briefing_delta.rs", "tests/awareness/code_briefing.rs"],
           "verify": "with two sessions in one workspace, langspan brief SESSION names the other session's files"
         },
         {
@@ -161,7 +161,7 @@
           "name": "Messages and handoffs",
           "status": "released",
           "summary": "Send one line to a session, to everyone, or to the sessions on a file or name; each recipient is told once, and you can see who got it or withdraw it.",
-          "where": ["`langspan message WORKSPACE TEXT`", "`langspan handoff SESSION TEXT`", "`langspan messages status|show|retract`", "`langspan ack SESSION MESSAGE`", "`langspan swarm message TEXT [--to NAME]`"],
+          "where": ["`langspan message WORKSPACE TEXT`", "`langspan handoff SESSION TEXT`", "`langspan messages status|show|retract`", "`langspan ack SESSION MESSAGE`"],
           "commands": ["message", "handoff", "ack", "messages"],
           "modules": ["crates/langspan-core/src/messages.rs", "crates/langspan-core/src/messages", "src/hook/message_output.rs"],
           "docs": ["docs/concepts/message-delivery.md", "docs/usage/notes-and-messages.md"],
@@ -199,17 +199,16 @@
       "summary": "Start agents together on one task, track their tasks and keep work moving while you decide.",
       "features": [
         {
-          "id": "start-a-swarm",
-          "name": "Start a swarm",
+          "id": "start-a-team",
+          "name": "Start a team",
           "status": "released",
-          "issue": 1146,
-          "summary": "Start a lead and up to three other agents in tmux panes. Choose the tool for each role, watch the swarm and stop it.",
-          "where": ["`langspan swarm start --lead claude-code [--with ...] [--goal TEXT]`", "`langspan swarm start --headless --lead SESSION`", "`langspan swarm join --session SESSION --request-id ID`", "`langspan swarm attach [SWARM]` (goes to the waiting agent)", "Claude Code `/clear` in a member pane", "`langspan swarm stop`", "`langspan swarm end [SWARM]`", "`langspan swarm view [SWARM] [--follow]`"],
-          "commands": ["swarm"],
-          "modules": ["src/swarm.rs", "src/cli/swarm.rs", "src/tmux.rs", "src/cli/swarm_view.rs", "crates/langspan-core/src/swarm.rs", "crates/langspan-core/src/swarm/headless.rs"],
-          "docs": ["docs/usage/start-a-swarm.md", "docs/usage/start-a-swarm.md#headless-swarms", "docs/usage/the-live-dashboard.md#swarm-control-pane", "docs/adr/0063-start-a-crew-from-langspan.md"],
-          "tests": ["crates/langspan-core/tests/core/swarms/rebind.rs", "crates/langspan-core/tests/core/swarms/headless.rs", "tests/shipped/cli_transcript/headless_swarm.rs", "tests/swarm_launch.rs", "tests/swarm/swarm_control.rs", "src/cli/swarm_view/tests.rs", "tests/swarm/tmux.rs", "tests/live/claude_swarm.rs", "tests/swarm_launch/steps.rs"],
-          "verify": "langspan swarm start --lead claude-code --json prints the panes; langspan swarm view shows them; langspan swarm stop"
+          "summary": "Your conversation leads: it splits a goal and starts agents with the tool's own subagents. Each is an ordinary LangSpan session.",
+          "where": ["`/langspan-start GOAL` in Claude Code", "\"Start a team on ...\" in Codex, Antigravity and Grok Build"],
+          "commands": [],
+          "modules": ["src/cli/task_skills.rs"],
+          "docs": ["docs/usage/start-a-team.md"],
+          "tests": ["tests/setup.rs", "tests/shipped/claude_plugin.rs"],
+          "verify": "cargo nextest run -p langspan --test shipped -E 'test(plugin)'"
         },
         {
           "id": "task-ledger",
@@ -219,23 +218,10 @@
           "summary": "A swarm's tasks: add, claim, block, verify, release, mark done and reopen, with who has each one and its evidence.",
           "where": ["`langspan task add|claim|block|verify|release|done|reopen|list`", "each member's briefing lists its tasks"],
           "commands": ["task"],
-          "modules": ["src/cli/task.rs", "crates/langspan-core/src/ledger.rs", "src/hook/swarm.rs"],
-          "docs": ["docs/usage/start-a-swarm.md", "docs/reference/cli.md#swarms-and-their-tasks"],
-          "tests": ["tests/swarm/swarm_control.rs", "tests/swarm/swarm_hook.rs"],
+          "modules": ["src/cli/task.rs", "crates/langspan-core/src/ledger.rs"],
+          "docs": ["docs/reference/cli.md#tasks"],
+          "tests": ["crates/langspan-core/tests/core/task_ledger.rs"],
           "verify": "inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S"
-        },
-        {
-          "id": "swarm-run-limits",
-          "name": "Run modes, limits and the run report",
-          "status": "proposed",
-          "issue": 1153,
-          "summary": "Choose how far a swarm run goes, with protected checks, autonomy modes, limits and a report at the end.",
-          "where": [],
-          "commands": [],
-          "modules": [],
-          "docs": ["docs/adr/0063-start-a-crew-from-langspan.md"],
-          "tests": [],
-          "verify": ""
         }
       ]
     },
@@ -247,7 +233,7 @@
           "id": "workspace",
           "name": "Workspace",
           "status": "released",
-          "summary": "A short plain-text status of this checkout: agents working, who waits for you, running swarms and the tools connected. Before setup it shows what setup would do and changes nothing.",
+          "summary": "A short plain-text status of this checkout: the tools connected, the sessions and their open edits. Before setup it shows what setup would do and changes nothing.",
           "where": ["`langspan`", "Claude Code's and Grok Build's status bar"],
           "commands": [],
           "modules": ["src/cli/setup/overview.rs", "src/person/status_line.rs", "src/cli/run.rs"],

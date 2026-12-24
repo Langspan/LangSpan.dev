@@ -48,7 +48,7 @@ impl Mode {
     }
 
     fn brief(self) -> bool {
-        matches!(self, Self::Brief | Self::List)
+        self == Self::Brief
     }
 }
 
@@ -56,26 +56,14 @@ const SKILL: &str = "instructions for the agent on working with LangSpan";
 
 pub(super) struct FileOutput {
     pub(super) mode: Mode,
-    pub(super) lines: std::cell::RefCell<Vec<String>>,
 }
 
 impl FileOutput {
     pub(super) fn new(mode: Mode) -> Self {
-        let lines = Default::default();
-        Self { mode, lines }
-    }
-
-    pub(super) fn say(&self, line: String) {
-        if self.mode != Mode::List {
-            println!("{line}");
-        }
-        self.lines.borrow_mut().push(line);
+        Self { mode }
     }
 
     fn unchanged(&self, path: &Path) {
-        if self.mode == Mode::List {
-            return;
-        }
         println!(
             "{} already matches; nothing to change.",
             literal(path.display())
@@ -98,10 +86,7 @@ impl FileOutput {
         } else {
             format!(" It gets {holds}.")
         };
-        self.say(format!(
-            "{} would be {action}.{what}",
-            literal(path.display())
-        ));
+        println!("{} would be {action}.{what}", literal(path.display()));
     }
 
     pub(super) fn host_files(
@@ -248,7 +233,7 @@ pub(super) fn show_service(service: &ServicePlan, verbose: bool) {
     }
 }
 
-pub(super) fn service_line(service: &ServicePlan) -> String {
+fn service_line(service: &ServicePlan) -> String {
     let (path, action) = match service {
         ServicePlan::None(reason) => {
             return format!(

@@ -56,7 +56,7 @@ Setup writes these files:
 | `~/.codex/config.toml` | A marked `[mcp_servers.langspan]` table |
 | `~/.codex/AGENTS.md` | A marked section with the LangSpan skill |
 | `~/.codex/langspan.config.toml` | On macOS, a read-only profile for `codex -p langspan` that may reach LangSpan's coordinator |
-| `~/.agents/skills/langspan-start/SKILL.md` | The skill that starts a swarm, shared with the other tools that read this folder |
+| `~/.agents/skills/langspan-start/SKILL.md` | The skill that starts a team, shared with the other tools that read this folder |
 
 `CODEX_HOME` is honored in place of `~/.codex`.
 

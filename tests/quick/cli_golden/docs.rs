@@ -89,7 +89,6 @@ const DENY: &[&str] = &[
     "hook",
     "hooks",
     "demo",
-    "swarm",
     "task",
     "remote",
     "catch-up",
@@ -1666,7 +1665,7 @@ fn docs_live_dashboard_url_is_a_stub_for_the_plain_commands() {
         "{page} has {nonempty} nonempty lines; the website URL should be a short stub"
     );
     assert!(
-        text.contains("`langspan` prints a short status"),
+        text.contains("`langspan status` lists sessions and open edits."),
         "{page} must name what replaced the screens"
     );
     let anchors = slugs(&text);
@@ -1694,67 +1693,34 @@ fn feature_slice<'a>(map: &'a str, id: &str) -> &'a str {
 }
 
 #[test]
-fn docs_swarm_steps_follow_the_shipped_flow() {
+fn docs_say_how_to_start_a_team_from_the_conversation() {
     let root = Path::new(ROOT);
+    let guide = read(root, "docs/usage/start-a-team.md");
+    for tool in ["Claude Code", "Codex", "Antigravity", "Grok Build"] {
+        assert!(guide.contains(&format!("| {tool} |")), "{tool}");
+    }
     let readme = read(root, "README.md");
     let quick = read(root, "docs/quickstart.md");
-    let connect = slice_between(&quick, "## 2. Connect your agent", "## 3. Start a swarm");
-    let start = slice_between(&quick, "## 3. Start a swarm", "## 4. See a refused edit");
-    let guide = read(root, "docs/usage/start-a-swarm.md");
-    let swarm = slice_between(
-        &guide,
-        "## Start from your checkout",
-        "### Grok Build members",
-    );
-    let setup = read(root, "docs/usage/set-up-in-one-command.md");
-    let readme_start = slice_between(&readme, "## Start a swarm", "## Hosts");
-    assert!(readme_start.contains("a lead agent plus up to three others"));
-    for section in [readme_start, connect, &setup] {
-        assert!(
-            section.contains("langspan setup"),
-            "names the one setup command"
-        );
-        assert!(section.contains("asks once") || section.contains("answer yes"));
-    }
+    let connect = slice_between(&quick, "## 2. Connect your agent", "## 3. Start a team");
     assert!(connect.contains("langspan setup repository"));
-    for gone in ["More actions", "Review repository policy", "Open LangSpan"] {
-        assert!(!connect.contains(gone), "quickstart still says {gone}");
+    let readme_start = slice_between(&readme, "## Start a team", "## Hosts");
+    for section in [readme_start, connect] {
+        assert!(section.contains("langspan setup"), "{section}");
     }
-    let common = read(root, "docs/common-tasks.md");
-    let common_start = slice_between(&common, "## Start a swarm", "## Return to or stop a swarm");
-    for section in [readme_start, start, swarm, common_start] {
-        assert!(section.contains("langspan swarm start --lead claude-code --with"));
-        assert!(section.contains("--goal"), "start with a goal");
-    }
-    let common_return = slice_between(&common, "## Return to or stop a swarm", "## Commit only");
-    for section in [readme_start, start, common_return] {
-        assert!(section.contains("langspan swarm attach"), "how to return");
-    }
-    for page in [&readme, &quick, &guide, &common] {
-        assert!(!page.contains("Space to pick") && !page.contains("Space to switch"));
-    }
-    for section in [readme_start, start] {
-        assert!(section.contains("Fix the failing parser test"));
-    }
-    for page in [&readme, &quick, &guide, &common] {
-        for gone in [
-            "Yes, both",
-            "`/swarm",
-            "Press `n`",
-            "press `w`",
-            "? for shortcuts",
-        ] {
-            assert!(!page.contains(gone), "a page still says {gone}");
-        }
+    for page in ["README.md", "docs/quickstart.md", "docs/common-tasks.md"] {
+        assert!(read(root, page).contains("Start a team on this:"), "{page}");
     }
 }
 
 #[test]
-fn docs_swarm_controls_and_workspace_have_distinct_guides() {
+fn docs_name_no_retired_view() {
     let root = Path::new(ROOT);
     let page = read(root, "docs/usage/the-live-dashboard.md");
-    let watch = slice_between(&page, "## Watch from a terminal", "## Swarm control pane");
-    let controls = slice_between(&page, "## Swarm control pane", "## Replay");
+    let watch = slice_between(
+        &page,
+        "## Watch from a terminal",
+        "## Read it from a script",
+    );
     assert!(watch.contains("`langspan status`"), "{watch}");
     assert!(!watch.contains("swarm view"), "{watch}");
     for retired in [
@@ -1769,25 +1735,9 @@ fn docs_swarm_controls_and_workspace_have_distinct_guides() {
     ] {
         assert!(!page.contains(retired), "guide still advertises {retired}");
     }
-    for control in [
-        "`langspan swarm view [SWARM]`",
-        "`--follow`",
-        "`langspan swarm attach`",
-        "`langspan swarm end`",
-        "`langspan swarm stop`",
-    ] {
-        assert!(
-            controls.contains(control),
-            "missing swarm control {control}"
-        );
-    }
     let map = read(root, "docs/feature-map.json");
     let workspace = feature_slice(&map, "workspace");
     assert!(workspace.contains("docs/usage/the-live-dashboard.md#watch-from-a-terminal"));
-    assert!(!workspace.contains("#swarm-control-pane"));
-    let swarm = feature_slice(&map, "start-a-swarm");
-    assert!(swarm.contains("docs/usage/the-live-dashboard.md#swarm-control-pane"));
-    assert!(!swarm.contains("#watch-from-a-terminal"));
 
     let guide = read(root, "docs/feature-map.md");
     for (id, title) in [
@@ -1808,9 +1758,6 @@ fn docs_swarm_controls_and_workspace_have_distinct_guides() {
     for catalog in [&map, &guide] {
         assert!(!catalog.contains("#compatibility-pane"));
     }
-    let rendered = slice_between(&guide, "### Start a swarm", "### Task ledger");
-    assert!(rendered.contains("#swarm-control-pane"));
-    assert!(!rendered.contains("#watch-from-a-terminal"));
 }
 
 #[test]
@@ -1930,59 +1877,4 @@ fn troubleshooting_quotes_setup_and_install_errors() {
         .replace(home, "~")
         .replace('\\', "/");
     assert!(guide.contains(&format!("`{message}`")), "{message}");
-}
-
-#[test]
-fn docs_headless_swarm_commands_and_host_registration() {
-    let root = Path::new(ROOT);
-    let guide = read(root, "docs/usage/start-a-swarm.md");
-    let section = slice_between(&guide, "## Headless swarms", "## Related documents");
-    for term in [
-        "langspan swarm start --headless --lead",
-        "langspan swarm join --session",
-        "CLAUDE_CODE_SESSION_ATTENDED=0",
-        "langspan session start",
-        "--headless",
-        "Claude Code",
-        "Codex",
-        "Antigravity",
-        "Grok Build",
-    ] {
-        assert!(
-            section.contains(term),
-            "docs/usage/start-a-swarm.md Headless swarms section lacks {term}"
-        );
-    }
-    let reference = read(root, "docs/reference/cli.md");
-    for term in [
-        "langspan swarm start --headless --lead SESSION",
-        "langspan swarm join --session SESSION --request-id ID",
-        "langspan session start ID WORKSPACE [--headless]",
-    ] {
-        assert!(
-            reference.contains(term),
-            "docs/reference/cli.md lacks {term}"
-        );
-    }
-    let map = read(root, "docs/feature-map.json");
-    let swarm = feature_slice(&map, "start-a-swarm");
-    for term in [
-        "langspan swarm start --headless --lead SESSION",
-        "langspan swarm join --session SESSION --request-id ID",
-        "docs/usage/start-a-swarm.md#headless-swarms",
-        "tests/shipped/cli_transcript/headless_swarm.rs",
-    ] {
-        assert!(
-            swarm.contains(term),
-            "docs/feature-map.json start-a-swarm lacks {term}"
-        );
-    }
-    let help = super::help();
-    for term in [
-        "swarm start --headless --lead SESSION",
-        "swarm join --session SESSION --request-id ID",
-        "session start ID WORKSPACE [--headless]",
-    ] {
-        assert!(help.contains(term), "langspan --help lacks {term}");
-    }
 }

@@ -42,7 +42,7 @@ pub const SKILLS: [TaskSkill; 4] = [
     },
     TaskSkill {
         name: "langspan-start",
-        description: "Start a team of coding agents (Claude Code, Codex, Grok Build, Antigravity) on a goal in this repository with LangSpan, setting up whatever is still missing. Use when the person asks for a swarm or a team of agents.",
+        description: "Start a team of coding agents (Claude Code, Codex, Grok Build, Antigravity) on a goal in this repository with LangSpan, setting up whatever is still missing. Use when the person asks for a team or a swarm of agents.",
         body: include_str!("task_skills/start.md"),
     },
 ];
@@ -275,16 +275,12 @@ mod tests {
     }
 
     #[test]
-    fn the_start_skill_speaks_to_no_single_tool() {
+    fn the_start_skill_tells_every_tool_how_to_start_its_agents() {
         let start = SKILLS.iter().find(|s| s.name == "langspan-start").unwrap();
-        for word in [
-            "$ARGUMENTS",
-            "AskUserQuestion",
-            "run_in_background",
-            "Bash",
-            "--lead claude-code",
-            "Claude Code",
-        ] {
+        for tool in ["Claude Code", "Codex", "Antigravity", "Grok Build"] {
+            assert!(start.body.contains(&format!("- {tool}: ")), "{tool}");
+        }
+        for word in ["$ARGUMENTS", "AskUserQuestion", "run_in_background", "Bash"] {
             assert!(!start.body.contains(word), "{word:?}");
         }
     }

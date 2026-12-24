@@ -1,9 +1,9 @@
 //! `langspan doctor`: what would explain why nothing is being coordinated.
 
 use super::{ask, render::coverage_text};
+use crate::cli::codex_hooks as codex_trust;
 use crate::ipc::client;
 use crate::person::diagnostics::findings_json;
-use crate::swarm::requirements::codex as codex_trust;
 use crate::{install::user_install::detect::UserHome, protocol::PROTOCOL_VERSION};
 use in_use::InUse;
 use langspan_core::{Command, Outcome};
@@ -89,13 +89,6 @@ pub(crate) fn findings(
     let mut first: Vec<(bool, String)> = Vec::new();
     let mut findings: Vec<(bool, String)> = Vec::new();
     let mut note = |ok: bool, text: String| findings.push((ok, text));
-    note(
-        true,
-        match crate::tmux::Tmux::detect(state_dir) {
-            Ok(_) => "Claude Code swarms: tmux is ready.".into(),
-            Err(error) => format!("Optional Claude Code swarms are unavailable: {error}"),
-        },
-    );
     note(
         true,
         format!(
