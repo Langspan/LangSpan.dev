@@ -114,7 +114,6 @@ error_codes! {
     InvalidTtl = "invalid_ttl",
     InvalidTurn = "invalid_turn",
     InvalidWait = "invalid_wait",
-    InvalidWindow = "invalid_window",
     InvalidWorkspaceVerification = "invalid_workspace_verification",
     LeaseExpired = "lease_expired",
     LeaseIdReused = "lease_id_reused",

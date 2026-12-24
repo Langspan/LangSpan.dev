@@ -1080,15 +1080,23 @@ mod daemon {
     }
 }
 
-/// The events `today` reads that it cannot place on a wall-clock day.
-fn undated_today(store: &Store) -> u32 {
-    match store.today(None, 0, u64::MAX / 2, 0).unwrap() {
-        Outcome::Today { today } => today.undated,
-        other => panic!("expected today's account, got {other:?}"),
-    }
+/// The events of a session whose generation has no clock anchor left, which
+/// nothing can place on a day.
+fn undated(path: &std::path::Path) -> i64 {
+    Connection::open(path)
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM events WHERE json_extract(event_json, '$.type') LIKE 'session%'
+               AND json_extract(event_json, '$.generation') NOT IN
+                 (SELECT json_extract(event_json, '$.anchor.generation') FROM events
+                  WHERE json_extract(event_json, '$.type') = 'clock_anchored')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
 }
 
-/// `today` places events on a day by their generation's clock anchor, the
+/// A definition's history dates events by their generation's clock anchor, the
 /// `booted` and `clock_anchored` events of that daemon start. A compaction
 /// must keep the anchor of the oldest event it leaves, even when the start
 /// itself is older than the window, as it is for a daemon running for
@@ -1101,22 +1109,22 @@ fn a_compaction_keeps_the_clock_anchor_of_the_events_it_leaves() {
     let mut store = wall.open(&path);
     History::setup(&mut store);
     History::new(11).days(&mut store, &wall, 40, 10);
-    assert_eq!(undated_today(&store), 0, "every event is anchored before");
+    assert_eq!(undated(&path), 0, "every event is anchored before");
 
     let applied = report(store.compact(7, true).unwrap());
     assert!(applied.applied && applied.events > 0, "{applied:?}");
     assert_eq!(
-        undated_today(&store),
+        undated(&path),
         0,
         "the compaction removed the anchor of the events it left"
     );
     drop(store);
     let mut store = wall.open(&path);
-    assert_eq!(undated_today(&store), 0);
+    assert_eq!(undated(&path), 0);
     History::new(12).days(&mut store, &wall, 10, 10);
     let again = report(store.compact(7, true).unwrap());
     assert!(again.events > 0, "{again:?}");
-    assert_eq!(undated_today(&store), 0);
+    assert_eq!(undated(&path), 0);
     let older_starts: i64 = Connection::open(&path)
         .unwrap()
         .query_row(
@@ -1172,36 +1180,6 @@ fn a_retried_admission_whose_receipt_was_removed_is_answered_not_a_store_error()
             retry.outcome
         );
     }
-}
-
-/// Whether `today` from `from_ms` says its summary is partial.
-fn today_truncated(store: &Store, from_ms: u64) -> bool {
-    match store.today(None, from_ms, u64::MAX / 2, 0).unwrap() {
-        Outcome::Today { today } => today.truncated,
-        other => panic!("expected today's account, got {other:?}"),
-    }
-}
-
-#[test]
-fn a_daily_summary_reaching_before_removed_history_says_it_is_truncated() {
-    let directory = Directory::new();
-    let path = directory.file("state.sqlite3");
-    let wall = Wall::at(START_MS);
-    let mut store = wall.open(&path);
-    History::setup(&mut store);
-    History::new(21).days(&mut store, &wall, 40, 10);
-    assert!(!today_truncated(&store, 0), "nothing was removed yet");
-
-    let applied = report(store.compact(7, true).unwrap());
-    assert!(applied.events > 0, "{applied:?}");
-    assert!(
-        today_truncated(&store, 0),
-        "a window reaching before the removed events is presented as complete"
-    );
-    drop(store);
-    let store = wall.open(&path);
-    assert!(today_truncated(&store, 0), "after a restart");
-    assert!(!today_truncated(&store, u64::MAX / 4));
 }
 
 /// A workspace's registration revision (how many times it was moved or
@@ -1347,50 +1325,6 @@ impl Days {
         assert!(applied.applied && applied.events > 0, "{applied:?}");
         applied
     }
-}
-
-/// The generation markers recorded on day 0 that are still in the log.
-fn day_zero_markers(days: &Days) -> i64 {
-    Connection::open(days.directory.file("state.sqlite3"))
-        .unwrap()
-        .query_row(
-            "SELECT count(*) FROM events WHERE recorded_at_ms < ?1
-               AND json_extract(event_json, '$.type') IN ('booted', 'clock_anchored')",
-            [i64::try_from(START_MS + DAY_MS).unwrap()],
-            |row| row.get(0),
-        )
-        .unwrap()
-}
-
-/// Review 4704557874. A compaction on day 10 keeping 7 days removes the
-/// day-0 events but keeps the generation markers of day 0, whose anchor is
-/// the oldest time read. A summary from day 1 reaches before the cutoff on
-/// day 3 and is truncated; one from day 4 is complete.
-#[test]
-fn a_daily_summary_reaching_before_the_retention_cutoff_is_truncated_though_its_anchor_was_kept() {
-    let mut days = Days::open();
-    days.day(0);
-    days.day(5);
-    let applied = days.compact(10, 7);
-    assert_eq!(applied.cutoff_ms, START_MS + 3 * DAY_MS);
-    assert_eq!(day_zero_markers(&days), 2, "the day-0 anchor was not kept");
-    let today = |from_day: u64| {
-        let outcome = days
-            .store
-            .today(
-                Some("work"),
-                START_MS + from_day * DAY_MS,
-                days.wall.now() + 1,
-                days.now(),
-            )
-            .unwrap();
-        let Outcome::Today { today } = outcome else {
-            panic!("{outcome:?}");
-        };
-        today
-    };
-    assert!(today(1).truncated, "{:#?}", today(1));
-    assert!(!today(4).truncated, "{:#?}", today(4));
 }
 
 /// What the classification of failing tests keeps per workspace and session

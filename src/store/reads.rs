@@ -1,59 +1,18 @@
-//! Reads answered from the event log: the dashboard's refusals, the daily
-//! account, a recap's catch-up, a definition's history and a workspace's changes.
+//! Reads answered from the event log: the dashboard's refusals, the summary
+//! of who works now, a definition's history and a workspace's changes.
 
 use super::fit::fits;
 use super::sql::{
-    ANCHOR_LOOKUP, ANCHORS, FORGETTING_LOOKUP, HISTORY_BEFORE, HISTORY_FOLLOWING, MOVES_LOOKUP,
-    RETRACTION_LOOKUP,
+    ANCHORS, FORGETTING_LOOKUP, HISTORY_BEFORE, HISTORY_FOLLOWING, MOVES_LOOKUP, RETRACTION_LOOKUP,
 };
-use super::{HISTORY_BUDGET_BYTES, PAGE_BUDGET_BYTES, Store, StoreResult, retention, wall_now_ms};
+use super::{HISTORY_BUDGET_BYTES, Store, StoreResult};
 use langspan_core::{
-    ClockAnchor, Command, DASHBOARD_ITEMS, DENIAL_WINDOW, DenialRecord, Denials, Event,
-    HISTORY_EVENTS, HISTORY_MOVES, HistoryQuery, LeaseStatus, Outcome, RecordedEvent, TodayQuery,
-    TodayWindow, dashboard_denials, definition_history,
+    Command, DASHBOARD_ITEMS, DENIAL_WINDOW, DenialRecord, Denials, Event, HISTORY_EVENTS,
+    HISTORY_MOVES, HistoryQuery, LeaseStatus, Outcome, RecordedEvent, dashboard_denials,
+    definition_history,
 };
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
-
-/// What no account of the log reads, and most of an idle log is.
-const UNREAD: [&str; 2] = [
-    r#"{"type":"scan_coverage_observed","#,
-    r#"{"type":"session_liveness_observed","#,
-];
-
-/// Events kept between daily accounts; a compaction drops them.
-#[derive(Default)]
-pub(super) struct Newest {
-    limit: usize,
-    events: Vec<RecordedEvent>,
-}
-
-impl Newest {
-    pub(super) fn read(
-        &mut self,
-        connection: &Connection,
-        limit: usize,
-    ) -> StoreResult<&[RecordedEvent]> {
-        if self.limit != limit {
-            *self = Self {
-                limit,
-                events: Vec::new(),
-            };
-        }
-        let after = self.events.last().map_or(0, |last| last.seq);
-        let new = Store::events_after(connection, after, limit)?;
-        if new.len() == limit {
-            self.events = new;
-        } else {
-            self.events.extend(new);
-        }
-        if self.events.len() > limit + limit / 4 {
-            self.events.drain(..self.events.len() - limit);
-        }
-        let older = self.events.len().saturating_sub(limit);
-        Ok(self.events.get(older..).unwrap_or_default())
-    }
-}
 
 impl Store {
     /// Recent refusals for the dashboard. Conflicts are receipts, not
@@ -257,143 +216,22 @@ impl Store {
         Ok(conflicts)
     }
 
-    /// The daily account of the newest `TODAY_EVENTS` events at most.
-    pub fn today(
+    /// Who works, waits or needs a person now, the refusals since the asked
+    /// time, and the last event of the log.
+    pub(super) fn state_summary(
         &self,
-        workspace_id: Option<&str>,
+        root: Option<&str>,
         from_ms: u64,
-        wall_ms: u64,
         now_ms: u64,
     ) -> StoreResult<Outcome> {
-        self.daily(workspace_id, from_ms, wall_ms, now_ms, |query| {
-            let mut today = langspan_core::today(&self.state, query);
-            today.shrink_until(|today| fits(today, PAGE_BUDGET_BYTES));
-            Ok(Outcome::Today { today })
+        let head: Option<i64> =
+            self.connection
+                .query_row("SELECT max(seq) FROM events", [], |row| row.get(0))?;
+        let paused = self.paused(now_ms)?;
+        Ok(Outcome::StateSummary {
+            summary: langspan_core::state_summary(&self.state, root, from_ms, &paused, now_ms),
+            head_seq: head.map_or(0, |seq| u64::try_from(seq).unwrap_or(0)),
         })
-    }
-
-    pub(super) fn daily(
-        &self,
-        workspace_id: Option<&str>,
-        from_ms: u64,
-        wall_ms: u64,
-        now_ms: u64,
-        derive: impl FnOnce(&TodayQuery) -> StoreResult<Outcome>,
-    ) -> StoreResult<Outcome> {
-        if let Some(refused) = self.refused_window(workspace_id, from_ms, wall_ms) {
-            return Ok(refused);
-        }
-        let mut newest = self.newest.borrow_mut();
-        let events = newest.read(&self.connection, self.today_events)?;
-        let (anchor, earlier) = Self::before_events(&self.connection, events)?;
-        let retained_from_ms = retention::since_ms(&self.connection)?;
-        let query = TodayQuery {
-            workspace_id,
-            window: TodayWindow {
-                from_ms,
-                to_ms: wall_ms,
-            },
-            events,
-            anchor,
-            earlier,
-            retained_from_ms,
-            now_ms,
-        };
-        derive(&query)
-    }
-
-    /// Why a window of the event log cannot be read: an unknown workspace,
-    /// or a start after now.
-    fn refused_window(
-        &self,
-        workspace_id: Option<&str>,
-        from_ms: u64,
-        wall_ms: u64,
-    ) -> Option<Outcome> {
-        if let Some(workspace_id) = workspace_id
-            && !self.state.workspaces().contains_key(workspace_id)
-        {
-            return Some(Outcome::Error {
-                code: "unknown_workspace".into(),
-                message: "no workspace has this ID; `langspan status` lists them".into(),
-            });
-        }
-        (from_ms > wall_ms.max(wall_now_ms())).then(|| Outcome::Error {
-            code: "invalid_window".into(),
-            message: "the window starts after now; give a --since time in the past".into(),
-        })
-    }
-
-    /// The newest `limit` events, oldest first (`UNREAD` ones only hold their
-    /// place), the anchor before them and whether older events exist.
-    pub(super) fn newest_events(
-        connection: &Connection,
-        limit: usize,
-    ) -> StoreResult<(Vec<RecordedEvent>, Option<ClockAnchor>, bool)> {
-        let events = Self::events_after(connection, 0, limit)?;
-        let (anchor, earlier) = Self::before_events(connection, &events)?;
-        Ok((events, anchor, earlier))
-    }
-
-    fn events_after(
-        connection: &Connection,
-        seq: u64,
-        limit: usize,
-    ) -> StoreResult<Vec<RecordedEvent>> {
-        let snapshot_seq = retention::compacted_seq(connection)?;
-        let cutoff_ms = retention::since_ms(connection)?.unwrap_or(0);
-        let mut statement = connection.prepare(&format!(
-            "SELECT seq, event_json FROM events WHERE seq > ?4 AND {} ORDER BY seq DESC LIMIT ?1",
-            retention::LEFT
-        ))?;
-        let mut rows = statement.query([
-            i64::try_from(limit)?,
-            i64::try_from(snapshot_seq)?,
-            i64::try_from(cutoff_ms).unwrap_or(i64::MAX),
-            i64::try_from(seq)?,
-        ])?;
-        let mut events = Vec::new();
-        while let Some(row) = rows.next()? {
-            let seq: i64 = row.get(0)?;
-            let json = row.get_ref(1)?.as_str()?;
-            events.push(RecordedEvent {
-                seq: u64::try_from(seq)?,
-                event: if UNREAD.iter().any(|kind| json.starts_with(kind)) {
-                    Event::ScanCoverageObserved {
-                        workspace_id: String::new(),
-                        coverage: None,
-                    }
-                } else {
-                    serde_json::from_str(json)?
-                },
-            });
-        }
-        events.reverse();
-        Ok(events)
-    }
-
-    fn before_events(
-        connection: &Connection,
-        events: &[RecordedEvent],
-    ) -> StoreResult<(Option<ClockAnchor>, bool)> {
-        let first = events.first().map_or(0, |recorded| recorded.seq);
-        let first = i64::try_from(first)?;
-        let earlier: bool = connection.query_row(
-            "SELECT EXISTS(SELECT 1 FROM events WHERE seq < ?1)",
-            [first],
-            |row| row.get(0),
-        )?;
-        let before: Option<String> = connection
-            .query_row(ANCHOR_LOOKUP, [first], |row| row.get(0))
-            .optional()?;
-        let anchor = match before
-            .map(|json| serde_json::from_str::<Event>(&json))
-            .transpose()?
-        {
-            Some(Event::ClockAnchored { anchor }) => Some(anchor),
-            _ => None,
-        };
-        Ok((anchor, earlier))
     }
 
     /// A definition's history (roadmap D4): the newest `HISTORY_EVENTS`

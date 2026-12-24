@@ -285,8 +285,7 @@ corresponding state or the page claims a read the events cannot show.
 - No TLS. Off the machine, the transport's security is the tunnel's.
 - The counts are what one bounded view reports, not daily totals or measured
   outcomes. Refusals are a lower bound when the store found more than it
-  passed. A daily count through `langspan today` remains a possible later
-  addition. The Live view shows the newest 4,000 feed rows at most; earlier
+  passed. The Live view shows the newest 4,000 feed rows at most; earlier
   work in a long log is not drawn.
 - A binary older than this change cannot decode a newer coordinator's view,
   as with every earlier addition to it; the dashboard and the daemon normally

@@ -132,14 +132,10 @@ impl World {
         }
     }
     fn notes(&self, tag: Option<&str>) -> Vec<Value> {
-        let mut args = vec!["recap", "app"];
-        if let Some(tag) = tag {
-            args.extend(["--tag", tag]);
-        }
-        self.json(&args)["recap"]["notes"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
+        let notes = self.json(&["status"])["state"]["notes"]["app"].clone();
+        let mut notes = notes.as_array().cloned().unwrap_or_default();
+        notes.retain(|note| tag.is_none_or(|tag| note["tags"] == json!([tag])));
+        notes
     }
     fn state_of(&self, note: &str) -> Option<String> {
         self.notes(None)
@@ -370,14 +366,6 @@ fn an_anchored_note_reports_its_definitions_changes_in_rust_and_python() {
     )
     .unwrap();
     w.wait_for_state("note-7", "gone");
-    let (code, text) = w.cli(&["recap", "app"]);
-    assert_eq!(code, 0, "{text}");
-    assert!(
-        text.contains(
-            r#"Remembered (note-7) (about parse_upload in "src/api.rs"; that definition is no longer there) [api]: "parse_upload must not touch the network.""#
-        ),
-        "{text}"
-    );
     let (code, _) = w.cli(&["forget", "app", "note-7", "--request-id", "f1"]);
     assert_eq!(code, 0);
     assert_eq!(w.state_of("note-7"), None);

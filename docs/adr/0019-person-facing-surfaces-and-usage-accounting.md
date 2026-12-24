@@ -22,7 +22,7 @@ such numbers to be measured.
 | --- | --- | --- | --- |
 | H2 | Status line: agents here, catches today | Built (amended below) | First not now: the launch is about coordination between agents; `status` and the local page cover the owner |
 | H3 | Desktop pings and a sound | Built 25 November 2026 ([issue #77](https://github.com/Langspan/LangSpan.dev/issues/77)): `langspan notify on\|off\|status [--sound on\|off]`; see "Desktop notices (H3)" below. Not yet run on a macOS or Linux desktop | First not now: needs OS integration outside the state directory |
-| H4 | A daily summary | Built 25 November 2026 ([issue #78](https://github.com/Langspan/LangSpan.dev/issues/78)): `langspan today` and MCP `langspan_today`; see "Daily summary (H4)" below. Not yet run on a host over a working day | |
+| H4 | A daily summary | Withdrawn 23 December 2026. Built 25 November 2026 ([issue #78](https://github.com/Langspan/LangSpan.dev/issues/78)): `langspan today` and MCP `langspan_today`; see "Daily summary (H4)" below. Not yet run on a host over a working day | |
 | C10 | A "since you left" briefing | Withdrawn 23 December 2026. Built 27 November 2026 ([issue #47](https://github.com/Langspan/LangSpan.dev/issues/47)): `recap --since-away\|--since-seq SEQ`, MCP `langspan_recap`'s `since_away` and `since_seq`, and a section at session start; see "Since the last session (C10)" below. Not yet run on a host after an overnight gap | First not now: can be derived from events, and briefings already carry current peer work. Built when wanted, derived from the event log on request |
 | H5 | Monthly refusal count | Withdrawn 23 December 2026. Built 25 November 2026 ([issue #79](https://github.com/Langspan/LangSpan.dev/issues/79)): `langspan count`, a line in `langspan today` and on the local page; see "Monthly refusal count (H5)" below. Not yet run on a host | First not now: a count of refusals is not evidence of rework avoided. Built as a count of what LangSpan did, which claims no outcome |
 | H6 | Daily "tokens saved" line | Not now | No such number is shown until it is measured |
@@ -48,6 +48,13 @@ verification share separately from what the host measured. Keep missing usage an
 unknown purpose visible. Session totals alone cannot attribute tokens to
 verification. Revisit when a host reports usage by task or phase.
 [Engineering standard](../engineering-standard.md#organic-engineering)
+
+**The day and the recap withdrawn, 23 December 2026.** `langspan today`,
+`recap` and `watch`, their MCP tools and the status line's counts of prevented
+conflicts, landings and failed checks (H4) are removed: they counted the past.
+`langspan status` shows what is open now, and the status line counts today's
+refusals from the state, without reading the event log. The records below are
+kept as history.
 
 **"Since you left" withdrawn, 23 December 2026.** `recap --since-away`,
 `--since-seq` and the section at session start (C10) are removed: a session
@@ -550,7 +557,7 @@ Decided for the history counts and the command:
 
 ## Consequences
 
-- At launch the owner sees coordination through `status`, `recap`, `doctor`
+- At launch the owner sees coordination through `status`, `doctor`
   and `langspan dashboard`, and no usage or savings figure. Claude Code users
   can add the status line (H2), which counts refusals but claims no saving.
 - Adding transcript reading later needs its own ADR and an update to the
@@ -560,4 +567,4 @@ Decided for the history counts and the command:
 
 These rows are on the public roadmap. They are worked on in the open after the first
 release of `Langspan/LangSpan.dev`, by many agent sessions developing LangSpan with
-LangSpan itself; the release does not wait for them. What would change it: users asking for a notice or summary that `status`, `recap` and the local page do not give; for J10, J11 and E3, an accepted STRIDE review of reading transcripts; for H6, a measurement that ties a figure to avoided rework (H5 is built as a count that claims no outcome).
+LangSpan itself; the release does not wait for them. What would change it: users asking for a notice or summary that `status` and the local page do not give; for J10, J11 and E3, an accepted STRIDE review of reading transcripts; for H6, a measurement that ties a figure to avoided rework (H5 is built as a count that claims no outcome).

@@ -24,13 +24,6 @@ export interface HistoryCommand {
   before_seq?: number;
 }
 
-/** Read-only: what happened since `from_ms` (Unix milliseconds). */
-export interface TodayCommand {
-  op: "today";
-  workspace_id?: string;
-  from_ms: number;
-}
-
 /** Read-only: the collisions of one workspace, refusals still to reconcile first; capability `collisions`. */
 export interface CollisionsCommand {
   op: "collisions";

@@ -59,11 +59,9 @@ agents share, with where you meet it and a check that shows it working.
 
 ## [Try the coordination loop with the CLI](usage/try-the-coordination-loop-with-the-cli.md)
 
-## [Recap, notes and messages](usage/recap-notes-and-messages.md)
+## [Notes and messages](usage/recap-notes-and-messages.md)
 
 ### [Notes about a definition](usage/recap-notes-and-messages.md#notes-about-a-definition)
-
-## [The day so far](usage/the-day-so-far.md)
 
 ## [The live dashboard](usage/the-live-dashboard.md)
 
@@ -218,7 +216,6 @@ time:
 | `invalid_ttl` | No | A lease or push-turn duration is out of range. |
 | `invalid_turn` | No | A landing both renews and waits for a turn. |
 | `invalid_wait` | No | A wait is out of range or given where it does not apply. |
-| `invalid_window` | No | A time window starts after now or is out of range. |
 | `invalid_workspace_verification` | No | A verified overlap names an unknown workspace or the same root. |
 | `lease_expired` | No | The lease has expired; request a new admission. |
 | `lease_id_reused` | No | The lease ID already exists; use a new request ID. |

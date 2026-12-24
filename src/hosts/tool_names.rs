@@ -39,7 +39,6 @@ pub const TOOL_NAMES: &[&str] = &[
     "langspan_plan_work",
     "langspan_policy",
     "langspan_recall",
-    "langspan_recap",
     "langspan_references",
     "langspan_remember",
     "langspan_retract_message",
@@ -48,7 +47,6 @@ pub const TOOL_NAMES: &[&str] = &[
     "langspan_show_message",
     "langspan_status",
     "langspan_symbol",
-    "langspan_today",
     "langspan_workspace_register",
 ];
 

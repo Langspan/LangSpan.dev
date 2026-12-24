@@ -179,37 +179,9 @@ impl Drop for Fixture {
     }
 }
 
-#[test]
-fn retries_count_once_until_the_holder_releases() {
-    let fixture = Fixture::new();
-    for session in [ALICE, BOB, CAROL] {
-        fixture.prompt(session);
-    }
-    let (mut held, coverage) = fixture.edit(BOB);
-    assert_eq!(coverage, "admitted");
-    for _ in 0..3 {
-        assert_eq!(fixture.edit(ALICE).1, "denied");
-    }
-    let count = || {
-        let (out, _) = status_line(&fixture.state(), &["--json"], Some(&fixture.input()));
-        let status: Value = serde_json::from_str(&text(&out)).unwrap();
-        status["summary"]["collisions_avoided_today"]
-            .as_u64()
-            .unwrap()
-    };
-    assert_eq!(count(), 1);
-    assert_eq!(fixture.edit(CAROL).1, "denied");
-    assert_eq!(count(), 2);
-    held["hook_event_name"] = json!("PostToolUse");
-    fixture.hook(&held);
-    assert_eq!(fixture.edit(BOB).1, "admitted");
-    assert_eq!(fixture.edit(ALICE).1, "denied");
-    assert_eq!(count(), 3);
-}
-
 /// The day starts in the reader's own time zone, read without starting `date`.
 #[test]
-fn the_line_and_today_read_the_zone_without_starting_date() {
+fn the_line_reads_the_zone_without_starting_date() {
     let fixture = Fixture::new();
     fixture.prompt(ALICE);
     fixture.prompt(BOB);
@@ -234,10 +206,8 @@ fn the_line_and_today_read_the_zone_without_starting_date() {
         Some("America/New_York"),
         Some("EST5EDT,M3.2.0,M11.1.0"),
     ] {
-        let today = run(&["today", "work"], zone);
-        assert!(today.contains("(since 00:00)"), "{zone:?}: {today}");
         let line = run(&["statusline", "--root", &root], zone);
-        assert!(line.contains("1 conflict prevented"), "{zone:?}: {line}");
+        assert!(line.contains("1 refusal today"), "{zone:?}: {line}");
     }
     assert!(!calls.exists(), "`date` was started");
 }
@@ -278,7 +248,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     }
     assert_eq!(
         fixture.line(),
-        "◆ langspan  2 working · 1 waiting · 1 conflict prevented"
+        "◆ langspan  2 working · 1 waiting · 1 refusal today"
     );
     let (output, _) = status_line(
         &fixture.state(),
@@ -320,7 +290,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
             "workspace_id": "work", "sessions_here": 3,
             "refusals_today": 1, "coordinator": "running",
             "summary": {"active":3,"waiting":0,"needs_human":0,"total":3,"settled":1,"snoozed":0,
-            "collisions_avoided_today":1,"shipped_today":0,"broken_builds_today":0},
+            "refusals_today":1},
         })
     );
     assert!(!fixture.line().contains("a.txt"));
@@ -567,252 +537,12 @@ fn install_adds_the_status_line_and_uninstall_removes_only_it() {
 }
 
 #[test]
-fn headless_status_and_watch_share_the_snapshot_and_stream_persisted_events() {
-    use std::io::{BufRead, BufReader};
-    let fixture = Fixture::new();
-    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .arg("--state-dir")
-        .arg(fixture.state())
-        .args(["status", "--json"])
-        .output()
-        .unwrap();
-    let status: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(status["summary"]["total"], 0);
-    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
-    command
-        .arg("--state-dir")
-        .arg(fixture.state())
-        .args(["watch", "--ndjson", "--max-lines", "2"])
-        .stdout(Stdio::piped());
-    let mut child = support::Owned::spawn(&mut command);
-    let mut lines = BufReader::new(child.child().stdout.take().unwrap()).lines();
-    let snapshot: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
-    assert_eq!(snapshot["type"], "snapshot");
-    assert_eq!(snapshot["summary"], status["summary"]);
-    fixture.prompt(ALICE);
-    let event: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
-    assert_eq!(event["type"], "event");
-    assert_eq!(
-        event["seq"].as_u64(),
-        snapshot["seq"].as_u64().map(|s| s + 1)
-    );
-    let response = client::call(
-        &fixture.state(),
-        &Request::new(
-            "read",
-            Command::Events {
-                after: snapshot["seq"].as_u64().unwrap(),
-                limit: 1,
-            },
-        ),
-    )
-    .unwrap();
-    let Outcome::Events { events } = response.outcome else {
-        panic!("no event page")
-    };
-    assert_eq!(
-        event["event_type"],
-        serde_json::to_value(&events[0].event).unwrap()["type"]
-    );
-    assert!(event["summary"]["total"].is_number());
-    assert!(child.child().wait().unwrap().success());
-}
-
-#[test]
-fn watch_reports_unavailability_and_requires_ndjson() {
-    let base = base("watch-down");
-    let ask = |args: &[&str]| {
-        Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .arg("--state-dir")
-            .arg(base.join("state"))
-            .arg("watch")
-            .args(args)
-            .output()
-            .unwrap()
-    };
-    let down = ask(&["--ndjson"]);
-    assert_eq!(down.status.code(), Some(1));
-    assert_eq!(down.stdout, b"{\"type\":\"unavailable\"}\n");
-    let missing = ask(&[]);
-    assert!(!missing.status.success());
-    assert!(String::from_utf8_lossy(&missing.stderr).contains("--ndjson"));
-}
-
-#[test]
-fn summary_line_grammar_and_width_keep_human_attention_visible() {
-    use langspan::person::status_line::summary_text;
-    use langspan_core::StateSummary;
-    for (n, attention, conflicts, checks) in [
-        (0, "all clear", "", ""),
-        (
-            1,
-            "1 needs you",
-            " · 1 conflict prevented",
-            " · 1 broken build",
-        ),
-        (
-            2,
-            "2 need you",
-            " · 2 conflicts prevented",
-            " · 2 broken builds",
-        ),
-    ] {
-        let s = StateSummary {
-            needs_human: n,
-            active: n,
-            total: n,
-            collisions_avoided_today: n,
-            broken_builds_today: n,
-            ..Default::default()
-        };
-        let short = format!("◆ langspan  {n} working · {attention}");
-        let middle = format!("{short}{checks}");
-        let full = format!("{short}{conflicts}{checks}");
-        assert_eq!(summary_text(&s, n, None), full);
-        assert_eq!(summary_text(&s, n, Some(full.chars().count())), full);
-        assert_eq!(summary_text(&s, n, Some(middle.chars().count())), middle);
-        assert_eq!(summary_text(&s, n, Some(1)), short);
-    }
-}
-
-#[test]
-fn checks_tick_needs_a_passing_check_and_no_broken_build_today() {
-    use langspan::person::status_line::summary_text;
-    use langspan_core::StateSummary;
-    let calm = StateSummary::default();
-    let broken = StateSummary {
-        broken_builds_today: 1,
-        ..Default::default()
-    };
-    let base = "◆ langspan  0 working · all clear";
-    assert_eq!(summary_text(&calm, 0, None), base);
-    assert_eq!(summary_text(&calm, 3, None), format!("{base} · checks ✓"));
-    assert_eq!(
-        summary_text(&broken, 3, None),
-        format!("{base} · 1 broken build")
-    );
-}
-
-#[test]
-fn the_line_shows_checks_only_after_a_check_passed_today() {
-    let fixture = Fixture::new();
-    fixture.prompt(ALICE);
-    assert_eq!(fixture.line(), "◆ langspan  1 working · all clear");
-    fixture.pass_check();
-    assert_eq!(
-        fixture.line(),
-        "◆ langspan  1 working · all clear · checks ✓"
-    );
-}
-
-impl Fixture {
-    fn pass_check(&self) {
-        let response = client::call(
-            &self.state(),
-            &Request::new(
-                "record-check-work",
-                Command::RecordCheck {
-                    workspace_id: "work".into(),
-                    name: "unit".into(),
-                    command: "cargo test".into(),
-                    tree_oid: "a".repeat(40),
-                    head_oid: None,
-                    inputs: Vec::new(),
-                    result: langspan_core::CheckResult::Passed {},
-                    duration_ms: 10,
-                    report: None,
-                    tests: None,
-                    rerun: None,
-                    writes_before: None,
-                    command_id: None,
-                    symbol_findings: None,
-                },
-            ),
-        )
-        .unwrap();
-        assert!(
-            !matches!(response.outcome, Outcome::Error { .. }),
-            "{response:?}"
-        );
-    }
-}
-
-#[test]
-fn the_tick_waits_for_a_failure_free_view_of_todays_checks() {
-    use std::io::{BufRead, BufReader};
-    let base = base("racing-checks");
-    let state = base.join("state");
-    support::private_dir(&state);
-    let path = state.join("daemon.sock");
-    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-    let summary = |broken| {
-        let summary = langspan_core::StateSummary {
-            broken_builds_today: broken,
-            ..Default::default()
-        };
-        json!({"type":"state_summary","summary":summary})
-    };
-    let runs = [(1, 1, ""), (0, 1, ""), (0, 0, " · checks ✓")];
-    let server = std::thread::spawn(move || {
-        for (failed, last, _) in runs {
-            for (step, op) in ["state_summary", "status_line", "today", "state_summary"]
-                .into_iter()
-                .enumerate()
-            {
-                let (mut socket, _) = listener.accept().unwrap();
-                let mut input = String::new();
-                BufReader::new(&socket).read_line(&mut input).unwrap();
-                let request: Value = serde_json::from_str(&input).unwrap();
-                assert_eq!(request["command"]["op"], op);
-                let outcome = match op {
-                    "state_summary" => summary(if step == 0 { 0 } else { last }),
-                    "status_line" => {
-                        json!({"type":"status_line","line":{"workspace_id":"w","sessions_here":0,"refusals_today":0}})
-                    }
-                    _ => json!({"type":"today","today":{
-                        "workspace_id":"w","window":{"from_ms":0,"to_ms":1},"sessions":[],
-                        "refusals":{},"checks":{"passed":1,"failed":failed,"inconclusive":0},
-                        "landings":{"landed":0,"refused":0,"not_combinable":0,"other":0},
-                        "open":{"admissions":[],"intents":[],"messages":[],"handoffs":[],"failing_checks":[]},
-                        "truncated":false}}),
-                };
-                let answer = json!({"version":request["version"],"request_id":request["request_id"],"replayed":false,"generation":1,"lease_valid":null,"outcome":outcome});
-                writeln!(socket, "{answer}").unwrap();
-            }
-        }
-    });
-    let args = ["--root", ".", "--deadline-ms", "2000"];
-    for (_, _, checks) in runs {
-        assert_eq!(
-            text(&status_line(&state, &args, None).0),
-            format!("◆ langspan  0 working · all clear{checks}")
-        );
-    }
-    server.join().unwrap();
-    fs::remove_dir_all(base).unwrap();
-}
-
-#[test]
-fn watch_resolves_relative_roots_from_the_calling_checkout() {
-    let fixture = Fixture::new();
-    fixture.prompt(ALICE);
-    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .arg("--state-dir")
-        .arg(fixture.state())
-        .current_dir(fixture.work())
-        .args(["watch", "--ndjson", "--max-lines", "1", "--root", "."])
-        .output()
-        .unwrap();
-    let snapshot: Value = serde_json::from_str(&text(&output)).unwrap();
-    assert_eq!(snapshot["summary"]["active"], 1);
-}
-
-#[test]
 fn statusline_honors_width_before_columns_and_ignores_color_settings() {
     let fixture = Fixture::new();
     fixture.prompt(ALICE);
-    fixture.pass_check();
+    fixture.prompt(BOB);
+    assert_eq!(fixture.edit(BOB).1, "admitted");
+    assert_eq!(fixture.edit(ALICE).1, "denied");
     let render = |width: Option<&str>, no_color: bool| {
         let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
         cmd.arg("--state-dir")
@@ -831,47 +561,63 @@ fn statusline_honors_width_before_columns_and_ignores_color_settings() {
         text(&cmd.output().unwrap())
     };
     for no_color in [false, true] {
-        assert_eq!(render(None, no_color), "◆ langspan  1 working · all clear");
+        let short = "◆ langspan  1 working · 1 waiting";
+        assert_eq!(render(None, no_color), short);
         assert_eq!(
             render(Some("200"), no_color),
-            "◆ langspan  1 working · all clear · checks ✓"
+            format!("{short} · 1 refusal today")
         );
     }
 }
 
 #[test]
-fn watch_exits_successfully_when_the_snapshot_reader_closes() {
-    use std::io::{BufRead, BufReader};
+fn the_line_drops_the_refusals_before_what_needs_a_person() {
+    use langspan::person::status_line::summary_text;
+    use langspan_core::StateSummary;
+    for (n, attention, refusals) in [
+        (0, "all clear", ""),
+        (1, "1 needs you", " · 1 refusal today"),
+        (2, "2 need you", " · 2 refusals today"),
+    ] {
+        let summary = StateSummary {
+            needs_human: n,
+            active: n,
+            total: n,
+            refusals_today: n,
+            ..Default::default()
+        };
+        let short = format!("◆ langspan  {n} working · {attention}");
+        let full = format!("{short}{refusals}");
+        assert_eq!(summary_text(&summary, None), full);
+        assert_eq!(summary_text(&summary, Some(full.chars().count())), full);
+        assert_eq!(
+            summary_text(&summary, Some(full.chars().count() - 1)),
+            if n == 0 { full } else { short.clone() }
+        );
+        assert_eq!(summary_text(&summary, Some(1)), short);
+    }
+}
+
+/// Another repository's sessions and refusals are not this one's.
+#[test]
+fn the_line_counts_this_repository_only() {
     let fixture = Fixture::new();
-    let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
-    cmd.arg("--state-dir")
-        .arg(fixture.state())
-        .args(["watch", "--ndjson"])
-        .stdout(Stdio::piped());
-    let mut child = support::Owned::spawn(&mut cmd);
-    let mut reader = BufReader::new(child.child().stdout.take().unwrap());
-    let mut snapshot = String::new();
-    reader.read_line(&mut snapshot).unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(&snapshot).unwrap()["type"],
-        "snapshot"
-    );
-    drop(reader);
-    let started = Instant::now();
-    let status = support::wait_for(
-        "watch to exit after stdout closes",
-        Duration::from_secs(5),
-        || {
-            child
-                .child()
-                .try_wait()
-                .unwrap()
-                .ok_or_else(|| "still running".into())
-        },
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(3),
-        "watch still polling after stdout closed"
-    );
-    assert_eq!(status.code(), Some(0));
+    fixture.prompt(ALICE);
+    fixture.prompt(BOB);
+    assert_eq!(fixture.edit(BOB).1, "admitted");
+    assert_eq!(fixture.edit(ALICE).1, "denied");
+    let other = fixture.base.join("other");
+    fs::create_dir(&other).unwrap();
+    let command = Command::WorkspaceRegister {
+        workspace_id: "other".into(),
+        root: fs::canonicalize(&other)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned(),
+    };
+    client::call(&fixture.state(), &Request::new("register-other", command)).unwrap();
+    let input = INPUT.replace("__CWD__", &other.to_string_lossy());
+    let (output, _) = status_line(&fixture.state(), &[], Some(&input));
+    assert_eq!(text(&output), "◆ langspan  0 working · all clear");
+    assert!(fixture.line().ends_with("1 refusal today"));
 }

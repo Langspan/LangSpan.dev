@@ -179,6 +179,13 @@ impl Fixture {
         )
     }
     /// `messages status WORKSPACE MESSAGE --json`: the status it reports.
+    /// The unacknowledged messages of the workspace, newest first.
+    fn pending(&self) -> Value {
+        let (code, text) = self.cli(&["status", "--json"]);
+        assert_eq!(code, 0, "{text}");
+        let reply: Value = serde_json::from_str(&text).unwrap();
+        reply["outcome"]["state"]["messages"]["work"].clone()
+    }
     fn status(&self, message: &str) -> Value {
         let (code, text) = self.cli(&["messages", "status", "work", message, "--json"]);
         assert_eq!(code, 0, "{text}");
@@ -475,11 +482,8 @@ fn the_owner_messages_a_claude_code_session_which_hears_it_at_its_next_prompt_on
         "m1",
     ]);
     assert!(sent.contains("Sent as m1"), "{sent}");
-    let (_, recap) = f.cli(&["recap", "work"]);
-    assert!(
-        recap.contains(r#"Message m1 from the owner to"#) && recap.contains("Leave a.txt"),
-        "a pending message is in the recap: {recap}"
-    );
+    let pending = f.pending();
+    assert_eq!(pending[0]["message_id"], "m1", "{pending}");
 
     let prompt = f.prompt("claude-code", ALICE);
     assert_eq!(prompt.coverage, "briefed");
@@ -500,8 +504,7 @@ fn the_owner_messages_a_claude_code_session_which_hears_it_at_its_next_prompt_on
         ("no_briefing", ""),
         "delivered once"
     );
-    let (_, recap) = f.cli(&["recap", "work"]);
-    assert!(!recap.contains("Message m1"), "acknowledged: {recap}");
+    assert_eq!(f.pending(), json!(null), "acknowledged");
 
     let (code, text) = f.cli(&[
         "message",
@@ -557,8 +560,7 @@ fn a_message_cut_in_a_briefing_is_shown_in_full_even_after_it_is_acknowledged() 
         cut.contains(&r#"- From the owner: "short""#),
         "a short message has no suffix: {context}"
     );
-    let (_, recap) = f.cli(&["recap", "work"]);
-    assert!(!recap.contains("Message m-9"), "acknowledged: {recap}");
+    assert_eq!(f.pending(), json!(null), "acknowledged");
 
     let (code, shown) = f.cli(&["messages", "show", "work", "m-9", "--json"]);
     assert_eq!(code, 0, "{shown}");
@@ -1033,15 +1035,6 @@ fn a_withdrawn_message_stops_spreading_and_its_claude_code_reader_is_told_to_dis
         "never delivered to a session that had not received it: {:?}",
         carol_prompt.context
     );
-
-    let (_, recap) = f.cli(&["recap", "work", "--json"]);
-    let recap: Value = serde_json::from_str(&recap).unwrap();
-    let messages = recap["outcome"]["recap"]["messages"].as_array().unwrap();
-    assert_eq!(messages.len(), 1, "{recap}");
-    assert_eq!(messages[0]["message_id"], "m-9");
-    assert_eq!(messages[0]["retracted"], true);
-    let (_, recap) = f.cli(&["recap", "work"]);
-    assert!(recap.contains("Withdrawn message m-9"), "{recap}");
 
     f.send(&[
         "message",

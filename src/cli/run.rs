@@ -46,8 +46,6 @@ mod option_matrix;
 #[cfg(test)]
 #[path = "run/option_table.rs"]
 mod option_table;
-#[path = "run/watch.rs"]
-mod watch;
 
 fn setup_command(
     options: &mut std::collections::BTreeMap<String, String>,
@@ -239,7 +237,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
                 json,
             );
         }
-        ["watch"] => return watch::run(&state_dir, &mut options),
         ["statusline"] => return status_line(&state_dir, &mut options, json),
         ["events", "verify"] if command.is_empty() => {
             return events_verify(&state_dir, &options, json);

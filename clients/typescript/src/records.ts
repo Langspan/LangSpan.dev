@@ -185,7 +185,6 @@ export type StatusSummary = Fields & { readonly semantic_status?: Record<string,
 export type StatusRecord = Fields;
 export type SymbolPath = Fields;
 export type SymbolRef = Fields;
-export type Today = Fields;
 export type Turn = Fields;
 export interface Swarm {
   readonly [field: string]: unknown;
@@ -245,8 +244,6 @@ export interface StateSummary {
   total: number;
   settled: number;
   snoozed: number;
-  collisions_avoided_today: number;
-  shipped_today: number;
-  broken_builds_today: number;
-  usage_pct?: number;
+  /** Refused writes and held commits since `from_ms`. */
+  refusals_today: number;
 }

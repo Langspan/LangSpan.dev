@@ -314,12 +314,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| before == ["watch"],
-        switches: &["--ndjson"],
-        values: &["--root", "--max-lines"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |_, before| before == ["statusline"],
         values: &["--root", "--deadline-ms", "--width"],
         ..Flags::NONE
@@ -513,11 +507,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| words.first() == Some(&"recap"),
-        tag: Repeat::Once("recap filters by one tag: give --tag once"),
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| words.first() == Some(&"decide"),
         values: &["--keep", "--avoid", "--session"],
         ..Flags::NONE
@@ -533,11 +522,6 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| matches!(words.first(), Some(&"events" | &"changes" | &"recall")),
         values: &["--after", "--limit", "--path"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words.first(), Some(&"today")),
-        values: &["--since"],
         ..Flags::NONE
     },
     Flags {
@@ -617,7 +601,7 @@ pub(crate) struct ParsedOptions {
     /// Each `--symbol NAME`, in order: one of the two options that may
     /// repeat.
     pub(crate) symbols: Vec<String>,
-    /// Each `--tag TAG`, in order (`remember`; `recap` takes one).
+    /// Each `--tag TAG`, in order (`remember`).
     pub(crate) tags: Vec<String>,
     pub(crate) json: bool,
     pub(crate) apply: bool,

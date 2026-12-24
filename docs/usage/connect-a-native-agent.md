@@ -148,16 +148,15 @@ gone at the next check.
 message:
 
 ```text
-◆ langspan  3 working · 1 needs you · 1 conflict prevented · checks ✓
+◆ langspan  3 working · 1 needs you · 1 refusal today
 ```
 
 The working count includes only active sessions. Sessions waiting for a landing
 turn or paused by a breaking-change refusal are left out of it, and swarm
 members waiting for permission or an answer count under "needs you". The line covers
-this repository and its linked worktrees. Conflicts prevented and failed checks
-count from local midnight. `checks ✓` appears only after a check in this
-checkout passed today with none failing. Set `--width N` or `COLUMNS` to drop the conflict
-count and then the check result as space runs out. Requests for input stay visible.
+this repository and its linked worktrees. Refusals count from local midnight.
+Set `--width N` or `COLUMNS` to drop them when space runs out. Requests for
+input stay visible.
 
 The setting is written only where no `statusLine` is set: a status line of your
 own is never replaced, and the dry run says so. `install` without

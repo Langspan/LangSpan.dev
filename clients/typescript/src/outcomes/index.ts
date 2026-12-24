@@ -90,7 +90,6 @@ import type {
   RecapOutcome,
   RecallOutcome,
   HistoryOutcome,
-  TodayOutcome,
   CollisionResolvedOutcome,
   StateSummaryOutcome,
   CollisionsOutcome,
@@ -220,7 +219,6 @@ export const OUTCOME_TYPES = [
   "status_records",
   "swarm",
   "task_ledger",
-  "today",
   "told_confirmed",
   "told_forgotten",
   "tool_batch_observed",
@@ -329,7 +327,6 @@ export type Outcome =
   | RecapOutcome
   | RecallOutcome
   | HistoryOutcome
-  | TodayOutcome
   | CollisionResolvedOutcome
   | StateSummaryOutcome
   | CollisionsOutcome

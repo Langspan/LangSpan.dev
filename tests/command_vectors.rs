@@ -104,7 +104,6 @@ vectors! {
         Recap => "recap-command-v10.json",
         Recall => "recall-command-v10.json",
         History => "history-command-v10.json",
-        Today => "today-command-v10.json",
         StateSummary => "state-summary-command-v10.json",
         Collisions => "collisions-command-v10.json",
         CollisionResolve => "collision-resolve-command-v10.json",
@@ -268,7 +267,6 @@ fn recorded_route(op: &str) -> Route {
         "state_summary" => Route::Store,
         "collisions" | "collision_resolve" => Route::Store,
         "events"
-        | "today"
         | "history"
         | "status_records"
         | "changes"

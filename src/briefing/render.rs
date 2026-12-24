@@ -1501,7 +1501,7 @@ pub(crate) fn unplaced_keys(
 pub(crate) const CODE_SKIPPED: &str =
     "(LangSpan source index context for this prompt was left out: no room after messages.)";
 
-/// What a note is about, as a briefing line and the recap show it: its
+/// What a note is about, as a briefing line shows it: its
 /// files, or its definition and whether that is still the code the note
 /// was written about (roadmap E1), then its tags. An anchored note never
 /// reads as current unless the index found its definition unchanged.

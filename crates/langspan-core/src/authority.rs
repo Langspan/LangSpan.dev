@@ -102,7 +102,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::Recap { .. }
         | Command::Recall { .. }
         | Command::History { .. }
-        | Command::Today { .. }
         | Command::StateSummary { .. }
         | Command::Collisions { .. }
         | Command::CollisionResolve { .. }

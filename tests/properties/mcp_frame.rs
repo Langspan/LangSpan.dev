@@ -182,13 +182,6 @@ enum Case {
         kind: TextKind,
         with_summary: bool,
     },
-    Recap {
-        sessions: usize,
-        intent_bytes: usize,
-        notes: usize,
-        note_bytes: usize,
-        kind: TextKind,
-    },
     NonCuttableError {
         kind: TextKind,
         bytes: usize,
@@ -322,25 +315,6 @@ fn build_case_response(case: &Case, request_id: String) -> Response {
                     summary: None,
                 }
             }
-        }
-        Case::Recap {
-            sessions,
-            intent_bytes,
-            notes,
-            note_bytes,
-            kind,
-        } => {
-            let state = build_state(*sessions, *intent_bytes, *notes, *note_bytes, *kind);
-            decide(
-                &state,
-                &Command::Recap {
-                    workspace_id: "app".into(),
-                    tag: None,
-                },
-                "rc",
-                50_000,
-            )
-            .outcome
         }
         Case::NonCuttableError { kind, bytes } => Outcome::Error {
             code: "test_error".into(),
@@ -529,7 +503,7 @@ proptest! {
                 prop_assert_eq!(result.is_error, Some(true));
                 prop_assert_eq!(val["code"].as_str(), Some("reply_too_large"));
             }
-            Outcome::Status { summary: Some(_), .. } | Outcome::Recap { .. } => {}
+            Outcome::Status { summary: Some(_), .. } => {}
             _ => {}
         }
     }

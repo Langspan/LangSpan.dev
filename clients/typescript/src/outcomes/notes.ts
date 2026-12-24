@@ -16,7 +16,6 @@ import type {
   ShownMessage,
   StateSummary,
   StatusLine,
-  Today,
 } from "../records.ts";
 
 export interface InterfaceObservedOutcome {
@@ -121,11 +120,6 @@ export interface RecallOutcome {
 export interface HistoryOutcome {
   type: "history";
   history: History;
-}
-
-export interface TodayOutcome {
-  type: "today";
-  today: Today;
 }
 
 export interface CollisionsOutcome {

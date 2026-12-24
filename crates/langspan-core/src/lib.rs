@@ -56,12 +56,9 @@ mod state;
 mod status;
 mod status_line;
 mod summary;
-pub use summary::{
-    ConflictHistory, ConflictReceipt, StateSummary, state_summary, state_summary_with_receipts,
-};
+pub use summary::{StateSummary, state_summary};
 mod subscription;
 mod swarm;
-mod today;
 mod typed_parts;
 mod validate;
 pub mod wcp;
@@ -170,11 +167,6 @@ pub use status_line::{
 };
 pub use subscription::{KeyPattern, MAX_SUBSCRIPTION_DEPTH, Subscription};
 pub use swarm::*;
-pub use today::{
-    OpenAdmission, OpenCheck, OpenIntent, OpenLimited, OpenMessage, TODAY_EVENTS, TODAY_FILES,
-    TODAY_OPEN, TODAY_SESSIONS, Today, TodayChecks, TodayLandings, TodayOpen, TodayQuery,
-    TodaySession, TodayWindow, today,
-};
 pub use typed_parts::{IntentPart, MAX_INTENT_PARTS, PartKind};
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
@@ -891,7 +883,6 @@ fn decide_checked(
         }
         // Refused above by route; named so a new decided command needs an arm.
         Command::Events { .. }
-        | Command::Today { .. }
         | Command::StateSummary { .. }
         | Command::Collisions { .. }
         | Command::CollisionResolve { .. }

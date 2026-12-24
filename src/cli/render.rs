@@ -11,7 +11,7 @@ mod state;
 mod task;
 mod workspaces;
 
-use crate::person::{collisions, today};
+use crate::person::collisions;
 use crate::protocol::Response;
 use graph::{
     print_blind_spots, print_graph, print_graph_imported, print_graph_inflight, print_map,
@@ -23,7 +23,7 @@ pub use landing::{
 };
 use langspan_core::Outcome;
 use messages::{print_message_sent, print_message_shown, print_message_status};
-use recaps::{print_history, print_recall, print_recap};
+use recaps::{print_history, print_recall};
 use remote::{print_compaction, print_remote_sent};
 use state::print_status;
 pub use workspaces::print_project_hook_reruns;
@@ -585,12 +585,9 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             sessions.join(", "),
             paths.join(", ")
         ),
-        Outcome::Recap { recap } => print_recap(recap)?,
+        Outcome::Recap { recap } => println!("{}", serde_json::to_string(recap)?),
         Outcome::Recall { recall } => print_recall(recall)?,
         Outcome::History { history } => print_history(history)?,
-        Outcome::Today { today } => {
-            println!("{}", today::text(today, &today::shown(&today.window)));
-        }
         Outcome::Collisions { list, .. } => collisions::print(list),
         Outcome::CollisionResolved { collision } => collisions::print_resolved(collision),
         Outcome::StateSummary { summary, .. } => {

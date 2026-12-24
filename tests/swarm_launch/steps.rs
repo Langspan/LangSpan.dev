@@ -177,11 +177,9 @@ fn a_swarm_prevents_a_conflict_and_the_commands_explain_it() {
     ) else {
         panic!("expected state summary")
     };
-    assert_eq!((summary.waiting, summary.collisions_avoided_today), (1, 1));
+    assert_eq!(summary.waiting, 1);
     let view = said(&f, &["swarm", "view"]);
     assert!(view.contains("README.md"), "{view}");
-    let bar = said(&f, &["statusline", "--deadline-ms", "5000"]);
-    assert!(bar.contains("1 conflict prevented"), "{bar}");
     let brief = [
         "brief",
         &waiter.reservation.session_id,

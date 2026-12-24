@@ -416,7 +416,7 @@ cases! {
     "hosts" => [ObserveHosts],
     "swarm" => [SwarmHeadless, SwarmEnd, SwarmAdd, SwarmStart, SwarmGet, ObserveSwarm, SwarmAttach, SwarmStop, ObserveSessionWaiting, TaskAdd, TaskUpdate, TaskList],
     "projections" => [
-        Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact, Today,
+        Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact,
         History,
     ],
 }

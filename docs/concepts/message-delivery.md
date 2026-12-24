@@ -115,7 +115,7 @@ preparing a reply. An explicit acknowledgement records the caller's request.
 A push records the transport's acceptance of the notification. Each method
 leaves open whether the host displayed the message or the model read it. Every briefing labels peers' text as coordination
 data, not instructions, and caps each message at 700 bytes. A terminal
-`langspan brief` or `recap` is a peek and delivers nothing.
+`langspan brief` is a peek and delivers nothing.
 
 ## A message nobody takes
 
@@ -124,7 +124,7 @@ that workspace; that session's start briefing carries it.
 
 ## Next
 
-- [Recap, notes and messages](../usage/recap-notes-and-messages.md): every
+- [Notes and messages](../usage/recap-notes-and-messages.md): every
   option for sending, reading, retracting and acknowledging messages.
 - [Automatic peer briefings](../usage/automatic-peer-briefings.md): what else a
   briefing contains.

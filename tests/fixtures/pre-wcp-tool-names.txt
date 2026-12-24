@@ -2,5 +2,5 @@ activity admit adopt blind_spots brief changes check_write
 collision_resolve collisions commit_mine complete decide decisions doctor events
 flaky_tests forget handoff history impact integrate_check intent_end
 intent_set land land_cancel land_queue map message_status my_changes path
-plan_work policy recall recap references remember retract_message
-send_message session_register show_message status symbol today workspace_register
+plan_work policy recall references remember retract_message
+send_message session_register show_message status symbol workspace_register

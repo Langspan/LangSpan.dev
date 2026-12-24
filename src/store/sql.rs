@@ -51,12 +51,6 @@ pub(super) const GENERATION_MARKER_INDEX: &str = concat!(
     pred!(marker)
 );
 
-pub(super) const ANCHOR_LOOKUP: &str = concat!(
-    "SELECT event_json FROM events WHERE seq < ?1 AND ",
-    pred!(marker),
-    " ORDER BY seq DESC LIMIT 1"
-);
-
 pub(super) const ANCHORS: &str = concat!(
     "SELECT event_json FROM events WHERE ",
     pred!(marker),

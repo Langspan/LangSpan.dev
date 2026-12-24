@@ -13,7 +13,7 @@ use crate::{
     PlanEdge, PlanLive, PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall, Recap,
     RecordedEvent, RemoteLink, Rename, Reservation, ScanFailure, ScanSummary, SemanticEdge,
     SentPublication, Session, SessionLiveness, ShownMessage, StaleFile, StaleKey, State,
-    StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Today, Turn, Workspace,
+    StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Turn, Workspace,
     WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck, WrittenLines,
     is_false, is_zero, is_zero_u64,
 };
@@ -469,9 +469,6 @@ pub enum Outcome {
         summary: crate::StateSummary,
         #[serde(default, skip_serializing_if = "is_zero_u64")]
         head_seq: u64,
-    },
-    Today {
-        today: Today,
     },
     /// The workspace's collisions, open ones first (roadmap B19).
     Collisions {

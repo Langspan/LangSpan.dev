@@ -104,7 +104,7 @@ Usage: langspan --help
                                  hook installs to rerun; edits no host configuration
   workspace remove ID [--apply] [--request-id ID]
                                  Dry run: what would end. With --apply, take the
-                                 workspace out of status, recap, briefings and the
+                                 workspace out of status, briefings and the
                                  dashboard; its events stay. Refused while a session
                                  holds an admission there, a landing holds or waits
                                  for its push turn, or remote sharing is on
@@ -312,14 +312,6 @@ Usage: langspan --help
                                  line, notes and messages naming the file within 30
                                  minutes, and changes back to an earlier signature.
                                  Reads only
-  recap WORKSPACE [--tag TAG]    A bounded account of one workspace: sessions, recent
-                                 edits, interface changes, checks, landings, notes and
-                                 messages not yet acknowledged, then withdrawn ones.
-                                 --tag lists only the notes carrying TAG.
-  today [WORKSPACE] [--since RFC3339]
-                                 What each session did since local midnight (or the
-                                 time given), refusals by kind, checks, landings, and
-                                 what is still open. Reads only; acknowledges nothing
   collisions WORKSPACE [--open]  Refused writes and held commits still to reconcile
                                  (at most 20 open), each naming both sessions: open
                                  until the refused session's retry is admitted, expired
@@ -497,12 +489,9 @@ Usage: langspan --help
   websocket token|revoke NAME    A client token for the opt-in loopback WebSocket
                                  ("websocket" in config.json), printed once and kept
                                  only as a digest; revoke stops it at once
-  watch --ndjson [--root DIR] [--max-lines N]
-                                 Stream a snapshot followed by one line per event.
-                                 Stop after N lines when --max-lines is given
   statusline [--root DIR] [--deadline-ms N] [--width N]
-                                 Working sessions, prompts needing you, prevented
-                                 conflicts and broken builds since midnight, as
+                                 Working sessions, prompts needing you and
+                                 refusals since midnight, as
                                  Claude Code's statusLine (directory from its input
                                  on stdin) or a shell prompt (--root). Never starts
                                  the coordinator; within 200 ms (100-5000) or it

@@ -306,11 +306,9 @@ fn a_repository_over_the_scan_bounds_is_scanned_partially_and_says_so() {
     );
     assert!(scan.file_count <= 4096, "{seen}");
 
-    let (_, recap) = w.cli(&["recap", "work"]);
-    assert!(recap.contains("The last scan was partial"), "{recap}");
-    assert!(recap.contains("\"big.bin\""), "{recap}");
     let (_, doctor) = w.cli(&["doctor"]);
     assert!(doctor.contains("The last scan was partial"), "{doctor}");
+    assert!(doctor.contains("\"big.bin\""), "{doctor}");
 
     w.wait("the index to hold a/lib.rs", || {
         let (_, text) = w.cli(&["graph", "symbol", "work", "coverage_marker", "--json"]);

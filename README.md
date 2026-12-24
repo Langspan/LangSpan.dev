@@ -61,11 +61,10 @@ LangSpan has no screen of its own: your agents' status lines show it. In a termi
 
 | You want | Use |
 | --- | --- |
-| A short status: who's working, who's waiting, what needs you | `langspan`, or `langspan watch` to follow along |
+| A short status: who's working, who's waiting, what needs you | `langspan` |
 | LangSpan inside Claude Code, in its status bar | Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`. A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`. |
-| Events for scripts and CI | `langspan watch --ndjson` prints one JSON line per event. `langspan status --json` adds `summary` counts. |
+| Status for scripts and CI | `langspan status --json` adds `summary` counts. |
 
-For a single event, run `langspan watch --ndjson --max-lines 1`.
 `langspan session list`, `langspan claim`, `langspan release` and `langspan gate status` script sessions, leases and check receipts.
 
 ## Start a swarm

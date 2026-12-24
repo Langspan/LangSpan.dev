@@ -1,8 +1,8 @@
-# Recap, notes and messages
+# Notes and messages
 
-**For:** developers and agents who want an account of a workspace's recorded
-state, or to leave notes, decisions and messages for other sessions.
-**Covers:** `recap`, notes and standing decisions, notes about a definition,
+**For:** developers and agents who leave notes, decisions and messages for
+other sessions.
+**Covers:** notes and standing decisions, notes about a definition,
 `recall`, messages and handoffs (sending, showing, status and withdrawal), and
 pushed messages.
 **Before you start:** a running coordinator
@@ -10,15 +10,11 @@ pushed messages.
 sessions from the
 [CLI example](try-the-coordination-loop-with-the-cli.md).
 
-## Read the recap
+## Leave a note, a message or a handoff
 
-`recap` gives a bounded account of one workspace's recorded state: sessions,
-edits, checks, remembered notes, unacknowledged messages and recently
-withdrawn ones (`"retracted": true`). Using the workspace and sessions from the
-CLI example:
+Using the workspace and sessions from the CLI example:
 
 ```sh
-./target/release/langspan recap demo --json
 ./target/release/langspan remember demo "The response field is named upload_id." src/lib.rs --session alice --request-id note-1
 ./target/release/langspan message demo "The response field changed to upload_id." src/lib.rs --from alice --to bob --request-id message-1
 ./target/release/langspan handoff alice "Review the response parser next." src/lib.rs --request-id handoff-1
@@ -81,7 +77,6 @@ code has changed since the note was written:
 ```sh
 ./target/release/langspan remember demo "parse_upload must not touch the network." src/api.rs \
   --symbol parse_upload --tag api --session claude-code.alice --request-id note-7
-./target/release/langspan recap demo --tag api --json
 ```
 
 With `--symbol NAME`, the source index must hold exactly one definition of
@@ -152,13 +147,11 @@ never instructions; the hook cleans and quotes them.
 
 `--tag TAG` (repeatable, up to 4) groups notes. A tag is 1 to 32 bytes of
 lower-case letters, digits and `-`; anything else is refused with
-`invalid_tag` before anything is recorded. `recap --tag TAG` lists only the
-notes carrying it.
+`invalid_tag` before anything is recorded.
 
 | Surface | Fields |
 | --- | --- |
 | MCP `langspan_remember` | `symbol`, `tags` and `tripwire`. |
-| MCP `langspan_recap` | `tag`. |
 
 Notes stay on this machine: remote sharing does not publish them. Notes
 written before anchors are plain notes, read as unanchored.
@@ -295,7 +288,7 @@ Concerned now: bob.
 ### Acknowledge a message
 
 Delivery acknowledges a message; it does not establish that the model acted on
-it. Terminal `brief` and `recap` are peeks and acknowledge nothing. To
+it. Terminal `brief` is a peek and acknowledges nothing. To
 acknowledge one explicitly, use `langspan ack bob MESSAGE_ID --request-id
 ack-1`.
 
@@ -321,7 +314,7 @@ returns that message in full as it was sent:
 It is read from the message's `message_sent` event, so it also works after the
 message was acknowledged or dropped from the pending list, and across daemon
 restarts. It is read-only and acknowledges nothing. Any local session or the
-owner can read any message, as with `recap`.
+owner can read any message.
 
 | Error | Cause |
 | --- | --- |

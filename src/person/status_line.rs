@@ -8,8 +8,9 @@
 //! time it prints the unavailable line and exits 0. Nothing it prints reaches
 //! the model, and it shows counts, never paths.
 
-use crate::protocol::Request;
+use crate::protocol::{Request, Response};
 use langspan_core::{Command, Outcome, StateSummary, StatusLine};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -26,16 +27,12 @@ pub const UNAVAILABLE: &str = "◆ langspan  paused · run langspan to restart";
 
 /// The answer: the line, or that the coordinator could not give one.
 pub enum Answer {
-    Summary(StateSummary, Option<StatusLine>, u32),
+    Summary(StateSummary, Option<StatusLine>),
     NoCounts(&'static str),
     Unavailable,
 }
 
-pub fn summary_text(
-    summary: &StateSummary,
-    checks_passed_today: u32,
-    width: Option<usize>,
-) -> String {
+pub fn summary_text(summary: &StateSummary, width: Option<usize>) -> String {
     let attention = match (summary.needs_human, summary.waiting) {
         (0, 0) => "all clear".into(),
         (0, n) => format!("{n} waiting"),
@@ -43,26 +40,16 @@ pub fn summary_text(
         (n, _) => format!("{n} need you"),
     };
     let base = format!("◆ langspan  {} working · {attention}", summary.active);
-    let conflicts = match summary.collisions_avoided_today {
-        0 => String::new(),
-        1 => " · 1 conflict prevented".into(),
-        n => format!(" · {n} conflicts prevented"),
+    let full = match summary.refusals_today {
+        0 => return base,
+        1 => format!("{base} · 1 refusal today"),
+        n => format!("{base} · {n} refusals today"),
     };
-    let checks = match (summary.broken_builds_today, checks_passed_today) {
-        (0, 0) => String::new(),
-        (0, _) => " · checks ✓".into(),
-        (1, _) => " · 1 broken build".into(),
-        (n, _) => format!(" · {n} broken builds"),
-    };
-    for text in [
-        format!("{base}{conflicts}{checks}"),
-        format!("{base}{checks}"),
-    ] {
-        if width.is_none_or(|w| text.chars().count() <= w) {
-            return text;
-        }
+    if width.is_none_or(|w| full.chars().count() <= w) {
+        full
+    } else {
+        base
     }
-    base
 }
 
 impl Answer {
@@ -72,7 +59,7 @@ impl Answer {
 
     pub fn text_at(&self, width: Option<usize>) -> String {
         match self {
-            Self::Summary(s, _, passed) => summary_text(s, *passed, width),
+            Self::Summary(summary, _) => summary_text(summary, width),
             Self::NoCounts(message) => (*message).into(),
             Self::Unavailable => UNAVAILABLE.into(),
         }
@@ -80,7 +67,7 @@ impl Answer {
 
     pub fn json(&self) -> Value {
         let (line, summary) = match self {
-            Self::Summary(summary, line, _) => (line.as_ref(), Some(summary)),
+            Self::Summary(summary, line) => (line.as_ref(), Some(summary)),
             Self::NoCounts(_) | Self::Unavailable => (None, None),
         };
         json!({
@@ -142,38 +129,6 @@ pub(crate) fn ask_for_output(
         crate::ipc::client::call_until(state_dir, &Request::new("read", command), deadline)
             .map(|r| r.outcome)
     };
-    let passed = |summary: &StateSummary, line: Option<&StatusLine>| {
-        if summary.broken_builds_today > 0 {
-            return 0;
-        }
-        let workspace_id = match line {
-            Some(line) => line.workspace_id.clone(),
-            None => match call(Command::StatusLine {
-                root: root.clone(),
-                from_ms,
-            }) {
-                Ok(Outcome::StatusLine { line }) => line.workspace_id,
-                _ => None,
-            },
-        };
-        let Some(workspace_id) = workspace_id else {
-            return 0;
-        };
-        let passed = match call(Command::Today {
-            workspace_id: Some(workspace_id),
-            from_ms,
-        }) {
-            Ok(Outcome::Today { today }) if today.checks.passed > 0 => today.checks.passed,
-            _ => return 0,
-        };
-        match call(Command::StateSummary {
-            root: Some(root.clone()),
-            from_ms,
-        }) {
-            Ok(Outcome::StateSummary { summary, .. }) if summary.broken_builds_today == 0 => passed,
-            _ => 0,
-        }
-    };
     let without_counts = |outcome| match outcome {
         Outcome::Error { code, .. } if code == "unknown_workspace" => {
             Answer::NoCounts("langspan · not set up here")
@@ -184,10 +139,6 @@ pub(crate) fn ask_for_output(
         root: Some(root.clone()),
         from_ms,
     }) {
-        Ok(Outcome::StateSummary { summary, .. }) if !legacy_counts => {
-            let checks_passed = passed(&summary, None);
-            return Answer::Summary(summary, None, checks_passed);
-        }
         Ok(Outcome::StateSummary { summary, .. }) => summary,
         Ok(other) => return without_counts(other),
         Err(crate::ipc::client::ClientError::Refused(_)) => {
@@ -195,15 +146,31 @@ pub(crate) fn ask_for_output(
         }
         Err(_) => return Answer::Unavailable,
     };
-    let line = call(Command::StatusLine {
-        root: root.clone(),
-        from_ms,
-    });
-    if let Ok(Outcome::StatusLine { line }) = line {
-        let checks_passed = passed(&summary, Some(&line));
-        return Answer::Summary(summary, Some(line), checks_passed);
+    let line = legacy_counts.then(|| call(Command::StatusLine { root, from_ms }));
+    match line {
+        Some(Ok(Outcome::StatusLine { line })) => Answer::Summary(summary, Some(line)),
+        _ => Answer::Summary(summary, None),
     }
-    Answer::Summary(summary, None, 0)
+}
+
+/// A `status --json` answer with the counts of every workspace.
+pub fn status_json(state: &Path, response: &Response) -> Result<String, crate::Error> {
+    #[derive(Serialize)]
+    struct Status<'a> {
+        #[serde(flatten)]
+        response: &'a Response,
+        summary: StateSummary,
+    }
+    let asked = Command::StateSummary {
+        root: None,
+        from_ms: crate::time::midnight_now_ms(crate::store::wall_now_ms()),
+    };
+    match crate::ipc::client::call(state, &Request::new("read", asked))?.outcome {
+        Outcome::StateSummary { summary, .. } => {
+            Ok(serde_json::to_string(&Status { response, summary })?)
+        }
+        other => Err(format!("state summary request failed: {other:?}").into()),
+    }
 }
 
 /// The status-line query for `root` resolved as workspace roots are stored

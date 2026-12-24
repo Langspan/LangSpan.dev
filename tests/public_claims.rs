@@ -275,7 +275,6 @@ fn public_markdown_keeps_the_planning_form_and_unbuilt_integrations_out() {
 }
 
 const HEADLESS_SENTENCES: &[&str] = &[
-    "`langspan watch --ndjson` prints one JSON line per event.",
     "`langspan status --json` adds `summary` counts.",
     "`langspan session list`, `langspan claim`, `langspan release` and `langspan gate status` script sessions, leases and check receipts.",
     "Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`.",
@@ -293,10 +292,6 @@ fn readme_gives_the_headless_commands() {
         .split_once("\n## ")
         .unwrap()
         .0;
-    assert!(
-        table.contains("langspan watch --ndjson --max-lines 1"),
-        "missing watch example"
-    );
     let bar = table
         .lines()
         .find(|row| row.contains("status bar"))

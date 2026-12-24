@@ -99,7 +99,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan hook HOST` | The hook a host runs for each event. Not for people to run. | [How LangSpan works](../concepts/how-langspan-works.md) |
 | `langspan guidance` | Prints LangSpan's block for `AGENTS.md`. `langspan guidance install` writes it into a file and `langspan guidance remove` takes it out. | [A LangSpan block in AGENTS.md](../usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd) |
 | `langspan git-hook install` | Installs a Git `pre-commit` hook that holds, once, a commit made in a terminal or editor that takes a live session's lines. `langspan git-hook run` is what the hook calls. | [Hold a commit made outside an agent shell](../usage/commits-in-a-shared-checkout.md#hold-a-commit-made-outside-an-agent-shell) |
-| `langspan statusline` | Working sessions, requests for input, prevented conflicts and failed checks in this repository. Set the character budget with `--width N`. | [A status line in Claude Code](../usage/connect-a-native-agent.md#a-status-line-in-claude-code) |
+| `langspan statusline` | Working sessions, requests for input and today's refusals in this repository. Set the character budget with `--width N`. | [A status line in Claude Code](../usage/connect-a-native-agent.md#a-status-line-in-claude-code) |
 | `langspan notify on` | Turns desktop notices on or off, or shows their state. | [Desktop notices](../usage/desktop-notices.md) |
 | `langspan daemon` | Runs the coordinator in the foreground. | [Start the coordinator](../usage/start-the-coordinator.md) |
 | `langspan mcp` | Serves MCP over stdin and stdout. | [MCP tools](../usage/mcp.md) |
@@ -109,7 +109,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan watch --ndjson` | Emit a snapshot and one line per new persisted event. Scope the summary with `--root DIR`. Stop after `--max-lines N` lines. | [Follow state changes](../usage/the-day-so-far.md#follow-state-changes) |
 | `langspan status` | Workspaces, sessions, intents and open holds. `langspan status --json` includes a top-level `summary` across all workspaces. `--mine` lists this session's uncommitted lines; `--all` reads every record. | [Commits in a shared checkout](../usage/commits-in-a-shared-checkout.md) |
 | `langspan workspace add ID ROOT` | Registers a workspace. A session's first hook does this for you. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan workspace list` | Every workspace, its root, sessions, notes and messages. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
@@ -172,16 +171,15 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | Command | What it does | Guide |
 | --- | --- | --- |
 | `langspan message WORKSPACE TEXT` | Sends a message to a session, to everyone, or with `--to-path` or `--to-symbol` to the sessions on a file or name. | [Message delivery](../concepts/message-delivery.md) |
-| `langspan handoff SESSION TEXT` | Leaves one line for the next other session. | [Recap, notes and messages](../usage/recap-notes-and-messages.md) |
-| `langspan ack SESSION MESSAGE` | Marks a message seen. | [Recap, notes and messages](../usage/recap-notes-and-messages.md) |
-| `langspan messages show WORKSPACE MESSAGE` | Prints a message in full. | [Recap, notes and messages](../usage/recap-notes-and-messages.md) |
+| `langspan handoff SESSION TEXT` | Leaves one line for the next other session. | [Notes and messages](../usage/recap-notes-and-messages.md) |
+| `langspan ack SESSION MESSAGE` | Marks a message seen. | [Notes and messages](../usage/recap-notes-and-messages.md) |
+| `langspan messages show WORKSPACE MESSAGE` | Prints a message in full. | [Notes and messages](../usage/recap-notes-and-messages.md) |
 | `langspan messages status WORKSPACE MESSAGE` | Which sessions a message was delivered to. | [Message delivery](../concepts/message-delivery.md) |
-| `langspan messages retract WORKSPACE MESSAGE` | Withdraws a message. | [Recap, notes and messages](../usage/recap-notes-and-messages.md) |
+| `langspan messages retract WORKSPACE MESSAGE` | Withdraws a message. | [Notes and messages](../usage/recap-notes-and-messages.md) |
 | `langspan remember WORKSPACE TEXT` | Keeps a note, optionally about a path or a definition. | [Notes about a definition](../usage/recap-notes-and-messages.md#notes-about-a-definition) |
-| `langspan forget WORKSPACE ID` | Removes a note or a standing decision. | [Recap, notes and messages](../usage/recap-notes-and-messages.md) |
+| `langspan forget WORKSPACE ID` | Removes a note or a standing decision. | [Notes and messages](../usage/recap-notes-and-messages.md) |
 | `langspan decide WORKSPACE TEXT PATH...` | Records a standing decision that briefings repeat. `langspan decisions` lists them. | [Standing decisions](../usage/recap-notes-and-messages.md#standing-decisions) |
-| `langspan recall WORKSPACE QUERY` | Finds remembered notes. | [Recap, notes and messages](../usage/recap-notes-and-messages.md) |
-| `langspan recap WORKSPACE` | A bounded account of one workspace: sessions, edits, checks, notes and messages. | [Read the recap](../usage/recap-notes-and-messages.md#read-the-recap) |
+| `langspan recall WORKSPACE QUERY` | Finds remembered notes. | [Notes and messages](../usage/recap-notes-and-messages.md) |
 
 ## Code index
 
@@ -203,7 +201,6 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | Command | What it does | Guide |
 | --- | --- | --- |
 | `langspan` | In a terminal, prints a short status: agents working, who waits for you and the tools connected. Before setup, shows what `langspan setup` would do and changes nothing. Without a terminal, prints the help. | [Watch from a terminal](../usage/the-live-dashboard.md#watch-from-a-terminal) |
-| `langspan today` | What each session did since local midnight, refusals, checks, landings, and what is still open. | [The day so far](../usage/the-day-so-far.md) |
 | `langspan collisions WORKSPACE` | Refused writes and held commits still to reconcile. | [Collisions](../usage/collisions.md) |
 | `langspan collision resolve WORKSPACE ID` | Mark an open collision resolved by hand. | [Collisions](../usage/collisions.md) |
 

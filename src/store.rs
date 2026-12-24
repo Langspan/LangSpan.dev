@@ -4,7 +4,7 @@
 //! receipts, and published only after commit. Receipts retain original outcomes;
 //! replay validity is calculated from the current recovered state.
 
-use crate::time::clock::{BootMs, UnixMs};
+use crate::time::clock::UnixMs;
 use faults::{FaultPoint, Faults, StoreEnv};
 /// An observation that changed nothing keeps no receipt; a refused
 /// liveness reading or scan keeps one, so its refusal can be read back.
@@ -24,8 +24,7 @@ fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> b
 #[cfg(test)]
 use langspan_core::LeaseStatus;
 use langspan_core::{
-    ClockAnchor, Command, Event, Outcome, Route, State, TODAY_EVENTS, apply, decide, expiry_events,
-    shrink_status,
+    ClockAnchor, Command, Event, Outcome, Route, State, apply, decide, expiry_events, shrink_status,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, types::Value};
 use std::path::Path;
@@ -40,12 +39,6 @@ pub const IDENTITY_CHANGED: &str =
 /// The wall clock in Unix milliseconds; 0 if it reads before the epoch.
 pub fn wall_now_ms() -> u64 {
     UnixMs::from_system_time(std::time::SystemTime::now()).as_millis()
-}
-
-pub(crate) fn anchored_now_ms(anchor: Option<ClockAnchor>) -> u64 {
-    anchor.map_or_else(wall_now_ms, |anchor| {
-        UnixMs::from_anchor(anchor, BootMs::now()).as_millis()
-    })
 }
 
 /// A read answer's body stops before this many bytes, leaving the rest of
@@ -65,7 +58,6 @@ pub const HISTORY_BUDGET_BYTES: usize = 28 * 1024;
 mod sql;
 pub mod chain;
 mod collisions;
-mod conflict_receipts;
 mod event_reader;
 pub(crate) mod faults;
 mod fit;
@@ -394,10 +386,6 @@ pub struct Store {
     /// The digest the next event chains from, or the rows still to chain
     /// (`chain`).
     head: chain::Head,
-    /// The newest events `today` reads: `TODAY_EVENTS`, which
-    /// a test lowers to cross it with a short log.
-    today_events: usize,
-    newest: std::cell::RefCell<reads::Newest>,
 }
 
 /// Events committed since the tap was last drained that its filter keeps,
@@ -520,7 +508,6 @@ impl Store {
             Self::recover_as_newest_writer(&connection, path, build_version, faults)?;
         let compacted_seq = retention::compacted_seq(&connection)?;
         replay::add_settlement_columns(&connection)?;
-        conflict_receipts::index(&connection)?;
         let head = chain::start(&connection)?;
         let generation = state
             .generation()
@@ -543,8 +530,6 @@ impl Store {
             rescans: Default::default(),
             deleting: None,
             head,
-            today_events: TODAY_EVENTS,
-            newest: std::cell::RefCell::default(),
         };
         let anchor = ClockAnchor {
             generation,
@@ -574,10 +559,6 @@ impl Store {
 
     pub fn state(&self) -> &State {
         &self.state
-    }
-
-    pub(crate) fn anchored_now_ms(&self) -> u64 {
-        anchored_now_ms(self.state.clock_anchor())
     }
 
     /// From now on, keep each committed event `keep` accepts, for
@@ -771,24 +752,7 @@ impl Store {
         now_ms: u64,
     ) -> StoreResult<Outcome> {
         if let Command::StateSummary { root, from_ms } = prepared {
-            let head: Option<i64> =
-                self.connection
-                    .query_row("SELECT max(seq) FROM events", [], |row| row.get(0))?;
-            let head_seq = head.map_or(0, |seq| u64::try_from(seq).unwrap_or(0));
-            let paused = self.paused(now_ms)?;
-            return self.daily(None, *from_ms, self.anchored_now_ms(), now_ms, |query| {
-                let history = self.conflict_receipts(query.events)?;
-                Ok(Outcome::StateSummary {
-                    summary: langspan_core::state_summary_with_receipts(
-                        &self.state,
-                        root.as_deref(),
-                        query,
-                        &paused,
-                        &history,
-                    ),
-                    head_seq,
-                })
-            });
+            return self.state_summary(root.as_deref(), *from_ms, now_ms);
         }
         Ok(match command {
             Command::StatusRecords { after, page_bytes } => {
@@ -796,15 +760,6 @@ impl Store {
             }
             Command::Events { after, limit } => self.events(*after, *limit)?,
             Command::Compact { keep_days, apply } => self.compact(*keep_days, *apply)?,
-            Command::Today {
-                workspace_id,
-                from_ms,
-            } => self.today(
-                workspace_id.as_deref(),
-                *from_ms,
-                self.anchored_now_ms(),
-                now_ms,
-            )?,
             Command::Collisions {
                 workspace_id,
                 open_only,
@@ -1152,152 +1107,6 @@ mod tests {
         ] {
             assert!(steps.iter().any(|step| step.contains(index)), "{steps:?}");
         }
-    }
-
-    /// `today` runs in the daemon's request handler: finding the anchor must
-    /// read the generation markers only, not every older event of a long
-    /// generation.
-    #[test]
-    fn the_anchor_lookup_reads_only_generation_markers() {
-        let directory = std::env::temp_dir().join(format!(
-            "langspan-anchor-plan-{}-{}",
-            std::process::id(),
-            wall_now_ms()
-        ));
-        std::fs::create_dir(&directory).unwrap();
-        let store = Store::open(&directory.join("state.sqlite")).unwrap();
-        let plan: Vec<String> = store
-            .connection
-            .prepare(&format!("EXPLAIN QUERY PLAN {ANCHOR_LOOKUP}"))
-            .unwrap()
-            .query_map([1_000_000i64], |row| row.get::<_, String>(3))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        drop(store);
-        std::fs::remove_dir_all(&directory).unwrap();
-        assert!(
-            plan.iter()
-                .any(|step| step.contains("events_generation_marker")),
-            "{plan:?}"
-        );
-    }
-
-    const ANCHOR_AHEAD_OF_WALL_CLOCK_MS: u64 = 60 * 60 * 1000;
-
-    fn open_with_anchor_ahead_of_wall_clock(path: &Path) -> Store {
-        Store::open_with_wall_clock(
-            path,
-            Box::new(|| wall_now_ms() + ANCHOR_AHEAD_OF_WALL_CLOCK_MS),
-        )
-        .unwrap()
-    }
-
-    fn anchored_now_ms(store: &Store) -> u64 {
-        let anchor = store.state.clock_anchor().unwrap();
-        anchor.wall(crate::time::clock::now_ms())
-    }
-
-    #[test]
-    fn a_since_start_after_the_anchor_but_before_the_wall_clock_is_not_refused() {
-        let directory = std::env::temp_dir().join(format!(
-            "langspan-window-start-behind-wall-{}-{}",
-            std::process::id(),
-            wall_now_ms()
-        ));
-        std::fs::create_dir(&directory).unwrap();
-        let mut store = Store::open_with_wall_clock(
-            &directory.join("state.sqlite"),
-            Box::new(|| wall_now_ms() - ANCHOR_AHEAD_OF_WALL_CLOCK_MS),
-        )
-        .unwrap();
-        let mut run = |id: &str, command: Command| {
-            let now = crate::time::clock::now_ms();
-            store.execute(id, &command, &command, now).unwrap().outcome
-        };
-        run(
-            "w",
-            Command::WorkspaceRegister {
-                workspace_id: "work".into(),
-                root: "/repos/work".into(),
-            },
-        );
-        let thirty_seconds_ago_on_the_wall_clock = wall_now_ms() - 30_000;
-        let outcome = run(
-            "today",
-            Command::Today {
-                workspace_id: Some("work".into()),
-                from_ms: thirty_seconds_ago_on_the_wall_clock,
-            },
-        );
-        drop(run);
-        drop(store);
-        std::fs::remove_dir_all(&directory).unwrap();
-        assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-    }
-
-    #[test]
-    fn today_until_now_includes_an_event_placed_after_a_stall_at_open() {
-        let directory = std::env::temp_dir().join(format!(
-            "langspan-today-until-now-{}-{}",
-            std::process::id(),
-            wall_now_ms()
-        ));
-        std::fs::create_dir(&directory).unwrap();
-        let mut store = open_with_anchor_ahead_of_wall_clock(&directory.join("state.sqlite"));
-        let run = |store: &mut Store, id: &str, command: Command| {
-            let now = crate::time::clock::now_ms();
-            let outcome = store.execute(id, &command, &command, now).unwrap().outcome;
-            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-            outcome
-        };
-        let alice = "claude-code.alice";
-        run(
-            &mut store,
-            "w",
-            Command::WorkspaceRegister {
-                workspace_id: "work".into(),
-                root: "/repos/work".into(),
-            },
-        );
-        run(
-            &mut store,
-            "s",
-            Command::SessionRegister {
-                session_id: alice.into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-        );
-        run(
-            &mut store,
-            "p",
-            Command::SessionPrompt {
-                session_id: alice.into(),
-                summary: "carry on".into(),
-                line_digests: Vec::new(),
-            },
-        );
-        let today = run(
-            &mut store,
-            "today",
-            Command::Today {
-                workspace_id: Some("work".into()),
-                from_ms: 0,
-            },
-        );
-        drop(store);
-        std::fs::remove_dir_all(&directory).unwrap();
-        let Outcome::Today { today } = today else {
-            panic!("{today:?}");
-        };
-        let prompts = today
-            .sessions
-            .iter()
-            .find(|row| row.session_id == alice)
-            .map(|row| row.prompts);
-        assert_eq!(prompts, Some(1), "{today:#?}");
     }
 
     /// A definition's history (roadmap D4) also runs in the request handler:
@@ -1843,127 +1652,6 @@ mod tests {
         assert_eq!(release(&format!("{at_bound}a")), None);
     }
 
-    #[test]
-    fn a_retry_past_the_event_window_is_not_a_new_conflict() {
-        let directory = std::env::temp_dir().join(format!(
-            "langspan-conflict-window-{}-{}",
-            std::process::id(),
-            wall_now_ms()
-        ));
-        std::fs::create_dir(&directory).unwrap();
-        let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
-        let later = crate::time::clock::now_ms();
-        let earlier = later.saturating_sub(10_000);
-        let run = |store: &mut Store, id: &str, command: Command, now: u64| {
-            let outcome = store
-                .execute(id, &command, &command, now)
-                .unwrap_or_else(|error| panic!("{id}: {error}"))
-                .outcome;
-            assert!(
-                !matches!(outcome, Outcome::Error { .. }),
-                "{id}: {outcome:?}"
-            );
-            outcome
-        };
-        let admit = |session: &str| Command::Admit {
-            session_id: session.into(),
-            paths: vec!["src/api.rs".into()],
-            ttl_ms: 60_000,
-        };
-        let register = |session: &str| Command::SessionRegister {
-            session_id: session.into(),
-            workspace_id: "app".into(),
-            parent: None,
-            headless: false,
-        };
-        run(
-            &mut store,
-            "workspace",
-            Command::WorkspaceRegister {
-                workspace_id: "app".into(),
-                root: "/repos/app".into(),
-            },
-            earlier,
-        );
-        run(&mut store, "bob", register("bob"), earlier);
-        run(&mut store, "alice", register("alice"), earlier);
-        run(&mut store, "grant", admit("bob"), earlier);
-        assert!(matches!(
-            run(&mut store, "denied", admit("alice"), earlier),
-            Outcome::Conflict { .. }
-        ));
-        assert_eq!(store.state().leases()["grant"].status, LeaseStatus::Active);
-        let opened: i64 = store
-            .connection
-            .query_row("SELECT coalesce(max(seq), 0) FROM events", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        let generation = store.state.generation();
-        store
-            .commit(
-                &(0..4)
-                    .map(|_| Event::SessionSeen {
-                        session_id: "bob".into(),
-                        at_ms: later,
-                        generation,
-                    })
-                    .collect::<Vec<_>>(),
-                None,
-            )
-            .unwrap();
-        assert!(matches!(
-            run(&mut store, "denied-again", admit("alice"), later),
-            Outcome::Conflict { .. }
-        ));
-        let after_retry: i64 = store
-            .connection
-            .query_row("SELECT coalesce(max(seq), 0) FROM events", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        store.today_events = usize::try_from(after_retry - opened).unwrap();
-        let anchor = store.state.clock_anchor().unwrap();
-        let from_ms = anchor.wall(earlier) + 1;
-        let conflicts = |store: &mut Store, id: &str| match run(
-            store,
-            id,
-            Command::StateSummary {
-                root: None,
-                from_ms,
-            },
-            later,
-        ) {
-            Outcome::StateSummary { summary, .. } => summary.collisions_avoided_today,
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(conflicts(&mut store, "summary-retry"), 0);
-        run(
-            &mut store,
-            "complete",
-            Command::Complete {
-                session_id: "bob".into(),
-                lease_id: "grant".into(),
-            },
-            later,
-        );
-        run(&mut store, "grant-again", admit("bob"), later);
-        assert!(matches!(
-            run(&mut store, "denied-new", admit("alice"), later),
-            Outcome::Conflict { .. }
-        ));
-        let after_new: i64 = store
-            .connection
-            .query_row("SELECT coalesce(max(seq), 0) FROM events", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        store.today_events = usize::try_from(after_new - after_retry).unwrap();
-        assert_eq!(conflicts(&mut store, "summary-new"), 1);
-        drop(store);
-        std::fs::remove_dir_all(&directory).unwrap();
-    }
-
     /// A refusal is kept as a receipt alone: there is no state to copy.
     #[test]
     fn a_commit_without_events_keeps_the_same_state() {
@@ -1984,90 +1672,6 @@ mod tests {
                 .replayed
         );
         assert!(Arc::ptr_eq(&before, &store.state));
-        drop(store);
-        std::fs::remove_dir_all(&directory).unwrap();
-    }
-
-    #[test]
-    fn the_events_no_account_reads_change_no_account() {
-        let directory =
-            std::env::temp_dir().join(format!("langspan-unread-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
-        let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
-        let scanned = |omitted| Command::ObserveScan {
-            workspace_id: "work".into(),
-            failure: None,
-            coverage: Some(langspan_core::ScanCoverage {
-                omitted,
-                ..Default::default()
-            }),
-        };
-        let commands = [
-            Command::WorkspaceRegister {
-                workspace_id: "work".into(),
-                root: "/repos/work".into(),
-            },
-            scanned(1),
-            Command::SessionRegister {
-                session_id: "claude-code.a".into(),
-                workspace_id: "work".into(),
-                parent: None,
-                headless: false,
-            },
-            scanned(2),
-            Command::ObserveSessionLiveness {
-                session_id: "claude-code.a".into(),
-                process: langspan_core::ProcessIdentity {
-                    pid: 7,
-                    start_token: "1".into(),
-                },
-                status: langspan_core::LivenessStatus::Alive,
-            },
-        ];
-        for (id, command) in commands.iter().enumerate() {
-            let outcome = store.execute(&id.to_string(), command, command, 1);
-            let outcome = outcome.unwrap().outcome;
-            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-        }
-        let (events, anchor, earlier) = Store::newest_events(&store.connection, 100).unwrap();
-        let stored: Vec<langspan_core::RecordedEvent> = store
-            .connection
-            .prepare("SELECT seq, event_json FROM events ORDER BY seq")
-            .unwrap()
-            .query_map([], |row| {
-                Ok(langspan_core::RecordedEvent {
-                    seq: row.get::<_, i64>(0)?.unsigned_abs(),
-                    event: serde_json::from_str(&row.get::<_, String>(1)?).unwrap(),
-                })
-            })
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        let unread = |event: &langspan_core::RecordedEvent| {
-            matches!(
-                event.event,
-                Event::ScanCoverageObserved { .. } | Event::SessionLivenessObserved { .. }
-            )
-        };
-        assert_eq!(stored.iter().filter(|event| unread(event)).count(), 3);
-        assert_ne!(events, stored);
-        let window = langspan_core::TodayWindow {
-            from_ms: 0,
-            to_ms: wall_now_ms(),
-        };
-        let accounts = |events: &[langspan_core::RecordedEvent]| {
-            let query = langspan_core::TodayQuery {
-                workspace_id: Some("work"),
-                window,
-                events,
-                anchor,
-                earlier,
-                retained_from_ms: None,
-                now_ms: 2,
-            };
-            serde_json::to_string(&langspan_core::today(&store.state, &query)).unwrap()
-        };
-        assert_eq!(accounts(&events), accounts(&stored));
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
     }

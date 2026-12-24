@@ -745,14 +745,9 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         before_seq: Option<u64>,
     },
-    /// Read-only, answered from the event log: what happened since
-    /// `from_ms` (wall clock, Unix milliseconds) in one workspace, or in
-    /// every workspace when none is named, and what is still open.
-    Today {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        workspace_id: Option<String>,
-        from_ms: u64,
-    },
+    /// Read-only: how many sessions work, wait or need a person, and the
+    /// refusals since `from_ms` (wall clock), in the repository at `root` or
+    /// in every workspace.
     StateSummary {
         #[serde(default)]
         root: Option<String>,

@@ -106,7 +106,6 @@ vectors! {
     Recap => "recap-outcome-v10.json",
     Recall => "recall-outcome-v10.json",
     History => "history-outcome-v10.json",
-    Today => "today-outcome-v10.json",
     StateSummary => "state-summary-outcome-v10.json",
     Collisions => "collisions-outcome-v10.json",
     CollisionResolved => "collision-resolved-outcome-v10.json",

@@ -92,7 +92,6 @@ export const ERROR_CODES = [
   "invalid_ttl",
   "invalid_turn",
   "invalid_wait",
-  "invalid_window",
   "invalid_workspace_verification",
   "lease_expired",
   "lease_id_reused",

@@ -65,7 +65,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/usage/set-up-in-one-command.md",
     "docs/usage/share-context-through-a-git-remote.md",
     "docs/usage/start-the-coordinator.md",
-    "docs/usage/the-day-so-far.md",
     "docs/usage/the-live-dashboard.md",
     "docs/usage/try-the-coordination-loop-with-the-cli.md",
 ];
@@ -98,7 +97,6 @@ const NOT_YET_CLEAN: &[(&str, &str)] = &[
     ("docs/usage/share-context-through-a-git-remote.md", "banned"),
     ("docs/usage/start-a-swarm.md", "banned"),
     ("docs/usage/start-the-coordinator.md", "banned"),
-    ("docs/usage/the-day-so-far.md", "banned"),
     (
         "docs/usage/try-the-coordination-loop-with-the-cli.md",
         "banned",
@@ -1723,7 +1721,7 @@ fn docs_live_dashboard_url_is_a_stub_for_the_plain_commands() {
         "{page} has {nonempty} nonempty lines; the website URL should be a short stub"
     );
     assert!(
-        text.contains("`langspan watch`") && text.contains("`langspan` prints a short status"),
+        text.contains("`langspan` prints a short status"),
         "{page} must name what replaced the screens"
     );
     let anchors = slugs(&text);
@@ -1965,15 +1963,9 @@ fn docs_pipe_ends_the_command() {
 }
 
 #[test]
-fn headless_reference_documents_the_stream_and_its_bounded_form() {
+fn headless_reference_documents_the_status_summary_and_the_line_width() {
     let reference = include_str!("../../docs/reference/cli.md");
-    for term in [
-        "watch --ndjson",
-        "--max-lines",
-        "status --json",
-        "summary",
-        "--width",
-    ] {
+    for term in ["status --json", "summary", "--width"] {
         assert!(reference.contains(term), "CLI reference lacks {term}");
     }
 }

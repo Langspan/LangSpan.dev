@@ -92,7 +92,6 @@ import type {
   RecapCommand,
   RecallCommand,
   HistoryCommand,
-  TodayCommand,
   CollisionResolveCommand,
   StateSummaryCommand,
   CollisionsCommand,
@@ -274,7 +273,6 @@ export const OPS = [
   "task_add",
   "task_list",
   "task_update",
-  "today",
   "turn_queue",
   "version",
   "workspace_list",
@@ -367,7 +365,6 @@ export type Command =
   | RecapCommand
   | RecallCommand
   | HistoryCommand
-  | TodayCommand
   | CollisionResolveCommand
   | StateSummaryCommand
   | CollisionsCommand

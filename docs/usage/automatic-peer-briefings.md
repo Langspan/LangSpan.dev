@@ -528,7 +528,6 @@ Re-read a listed file before changing it.
 | Decisions | The watcher holds, refuses and allows nothing. Claude Code gives a background hook's decision fields no effect, and the watcher writes none. |
 | Recording | The coordinator records each notice it tells as `interface_notices_told` with `via` `between_steps`. A briefing's notices are recorded with `via` `briefing` only once they reach the session: a hook reports the ones its rendered text showed (`interface_shown`), since the briefing's byte cap can leave some out, and `langspan_brief` records all it returns. |
 | No repeats | A notice told between steps is left out of later briefings; one shown by a briefing or told by a write-time alert is not told between steps. Two watchers of one session never tell one notice twice. |
-| Recap | `langspan recap` lists, under each interface change, the sessions it was told to and how (`recap.notice_recipients`, capability `notice_recipients`). The coordinator keeps the last 64 notices told per session, so an old delivery drops out of the list; `langspan events` keeps each one with its time. |
 | Nothing to tell | An ask with nothing to tell writes nothing to the store and does not count as the session's activity. |
 
 ### When the watcher exits
@@ -594,6 +593,6 @@ session's next prompt, its briefing names that session and the file, and
 
 ## Next steps
 
-- [Recap, notes and messages](recap-notes-and-messages.md)
+- [Notes and messages](recap-notes-and-messages.md)
 - [Source versions](source-versions.md)
 - [Look up symbols and affected files](look-up-symbols-and-affected-files.md)

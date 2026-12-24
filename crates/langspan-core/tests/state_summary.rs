@@ -1,45 +1,8 @@
-use langspan_core::{
-    AgentState, ClockAnchor, Command, Outcome, RecordedEvent, State, TodayQuery, TodayWindow,
-    decide, state_summary,
-};
+use langspan_core::{AgentState, Command, Outcome, State, decide, state_summary};
 use proptest::prelude::*;
-use serde_json::{Value, json};
-
-fn query(events: &[RecordedEvent], from_ms: u64) -> TodayQuery<'_> {
-    TodayQuery {
-        workspace_id: None,
-        events,
-        window: TodayWindow {
-            from_ms,
-            to_ms: 10000,
-        },
-        now_ms: 5000,
-        anchor: Some(ClockAnchor {
-            generation: 2,
-            clock_ms: 0,
-            wall_ms: 0,
-        }),
-        earlier: false,
-        retained_from_ms: None,
-    }
-}
+use serde_json::json;
 
 proptest! {
-    #[test]
-    fn retries_belong_to_the_window_of_the_first_refusal(retries in 1..20usize) {
-        let mut refusal: Value = serde_json::from_str(include_str!(
-            "../../../fixtures/write-refused-event-v10.json"
-        )).unwrap();
-        refusal["peer_session_id"] = json!("holder");
-        let events: Vec<_> = (0..=retries).map(|i| {
-            refusal["at_ms"] = json!(5000 + i);
-            RecordedEvent { seq: i as u64 + 1, event: serde_json::from_value(refusal.clone()).unwrap() }
-        }).collect();
-        let count = |from| state_summary(&State::default(), None, &query(&events, from), &Default::default()).collisions_avoided_today;
-        prop_assert_eq!(count(5000), 1);
-        prop_assert_eq!(count(5001), 0);
-    }
-
     #[test]
     fn summary_partitions_local_dashboard_sessions(cases in prop::collection::vec((0u8..6,0u8..5,any::<bool>()), 1..12)) {
         let mut data = serde_json::to_value(State::default()).unwrap();
@@ -85,122 +48,9 @@ proptest! {
                 other=>panic!("unexpected local state {other:?}")
             }]+=1;
         }
-        let s=state_summary(&state,None,&query(&[],0),&Default::default());
+        let s=state_summary(&state,None,0,&Default::default(),5000);
         prop_assert_eq!([s.active,s.waiting,s.needs_human,s.settled,s.snoozed], buckets);
         prop_assert_eq!(s.total,s.active+s.waiting+s.needs_human);
         prop_assert_eq!((s.total+s.settled+s.snoozed) as usize,cases.iter().filter(|c| c.0!=0).count());
-        prop_assert_eq!(s.usage_pct,None);
     }
-}
-
-#[test]
-fn summary_counts_only_placed_collisions_landings_and_failures() {
-    let fixture = |s: &str| serde_json::from_str::<Value>(s).unwrap();
-    let conflict = fixture(include_str!(
-        "../../../fixtures/write-refused-event-v10.json"
-    ));
-    let mut stale = conflict.clone();
-    stale["kind"] = json!("stale_base");
-    let mut admitted = fixture(include_str!(
-        "../../../fixtures/write-waited-event-v10.json"
-    ));
-    admitted["holder_session_id"] = json!("peer");
-    let mut refused = admitted.clone();
-    refused["result"] = json!("refused_conflict");
-    let mut failed = fixture(include_str!(
-        "../../../fixtures/check-recorded-event-v10.json"
-    ));
-    failed["check"]["result"] = json!({"type":"failed","exit_code":1});
-    let landed = fixture(include_str!(
-        "../../../fixtures/turn-released-event-v10.json"
-    ));
-    let events: Vec<_> = [conflict, stale, admitted, refused, failed, landed]
-        .into_iter()
-        .enumerate()
-        .map(|(i, e)| RecordedEvent {
-            seq: i as u64 + 1,
-            event: serde_json::from_value(e).unwrap(),
-        })
-        .collect();
-    let counts = |n, from| {
-        let s = state_summary(
-            &State::default(),
-            None,
-            &query(&events[..n], from),
-            &Default::default(),
-        );
-        (
-            s.collisions_avoided_today,
-            s.shipped_today,
-            s.broken_builds_today,
-        )
-    };
-    assert_eq!(counts(1, 5000), (1, 0, 0));
-    assert_eq!(counts(2, 5000), (1, 0, 0));
-    assert_eq!(counts(3, 5000), (2, 0, 0));
-    assert_eq!(counts(4, 5000), (2, 0, 0));
-    assert_eq!(counts(6, 5000), (2, 1, 1));
-    assert_eq!(counts(6, 5001), (0, 0, 0));
-}
-
-#[test]
-fn resumed_holder_starts_a_new_conflict_episode() {
-    let refuse = |at| {
-        json!({
-            "type": "write_refused",
-            "session_id": "alice",
-            "workspace_id": "app",
-            "kind": "conflict",
-            "paths": ["src/api.rs"],
-            "peer_session_id": "bob",
-            "at_ms": at,
-            "generation": 2
-        })
-    };
-    let grant = |id| {
-        json!({
-            "type": "lease_granted",
-            "lease": {
-                "lease_id": id,
-                "session_id": "bob",
-                "workspace_id": "app",
-                "paths": ["src/api.rs"],
-                "generation": 2,
-                "expires_at_ms": 9000,
-                "status": "active"
-            }
-        })
-    };
-    let resume = json!({
-        "type": "session_resumed",
-        "exited": {"pid": 1, "start_token": "old"},
-        "liveness": {
-            "session_id": "bob",
-            "process": {"pid": 2, "start_token": "new"},
-            "status": "alive",
-            "observed_at_ms": 6000,
-            "generation": 2
-        }
-    });
-    let events: Vec<_> = [
-        grant("one"),
-        refuse(5000),
-        resume,
-        grant("two"),
-        refuse(7000),
-    ]
-    .into_iter()
-    .enumerate()
-    .map(|(i, event)| RecordedEvent {
-        seq: i as u64 + 1,
-        event: serde_json::from_value(event).unwrap(),
-    })
-    .collect();
-    let summary = state_summary(
-        &State::default(),
-        None,
-        &query(&events, 0),
-        &Default::default(),
-    );
-    assert_eq!(summary.collisions_avoided_today, 2);
 }

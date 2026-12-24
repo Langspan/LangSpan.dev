@@ -542,8 +542,8 @@ it, or a handoff it took) or a `Task:` line both share. Neither is required, so
 the person or agent decides.
 
 The adopting session is found as for `commit
---mine`. The MCP tool `langspan_adopt` does the same. `recap` names the
-transfer under both sessions, as do `status` and the dashboard.
+--mine`. The MCP tool `langspan_adopt` does the same. `status` and the
+dashboard name the transfer.
 
 ### Adopt and commit in one step
 

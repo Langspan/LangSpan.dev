@@ -5,7 +5,6 @@ use crate::flags::{absolute_option, number, plan_units};
 use langspan::cli::ask;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
-use langspan::person::today;
 use langspan::{
     ipc::client,
     protocol::{Request, with_tripwire},
@@ -404,10 +403,6 @@ pub(crate) fn request(
                 limit: u32::try_from(number(&mut options, "--limit", 50)?)
                     .map_err(|_| "--limit is too large")?,
             },
-            ["recap", workspace] => Command::Recap {
-                workspace_id: (*workspace).into(),
-                tag: tags.first().cloned(),
-            },
             ["collisions", workspace] => Command::Collisions {
                 workspace_id: (*workspace).into(),
                 open_only: options.remove("--open").is_some(),
@@ -427,13 +422,6 @@ pub(crate) fn request(
                         .map_err(|_| "--limit is too large")?,
                 }
             }
-            ["today", workspace @ ..] if workspace.len() <= 1 => Command::Today {
-                workspace_id: workspace.first().map(|id| (*id).into()),
-                from_ms: today::window_start(
-                    options.remove("--since").as_deref(),
-                    langspan::store::wall_now_ms(),
-                )?,
-            },
             ["policy", workspace] => Command::Policy {
                 workspace_id: (*workspace).into(),
             },
@@ -560,13 +548,11 @@ pub(crate) fn request(
                 | Command::GraphExport { .. }
                 | Command::GraphImport { .. }
                 | Command::CheckWrite { .. }
-                | Command::Recap { .. }
                 | Command::ShowMessage { .. }
                 | Command::MessageStatus { .. }
                 | Command::Recall { .. }
                 | Command::Decisions { .. }
                 | Command::Collisions { .. }
-                | Command::Today { .. }
                 | Command::Compact { .. }
                 | Command::History { .. }
                 | Command::Policy { .. }
@@ -623,7 +609,7 @@ pub(crate) fn request(
     }
     if json {
         let output = if words == ["status"] && matches!(request.command, Command::Status) {
-            langspan::person::watch::status_json(&state_dir, &response)?
+            langspan::person::status_line::status_json(&state_dir, &response)?
         } else {
             response_json(&response)?
         };

@@ -138,7 +138,7 @@ explicit failure (the CLI exits with status 1; over MCP it is the tool error
 `workspace_not_found`.
 
 Since E1, a found note also carries its `anchor`, `anchor_state` and `tags`
-when it has them. Recall has no tag filter; `recap --tag` filters by tag.
+when it has them. Recall has no tag filter.
 Not yet observed: a real Claude Code session calling `langspan_recall` and
 acting on the result.
 
@@ -190,8 +190,7 @@ chosen current and plain notes first, then unknown, then changed and gone,
 each newest first; a note whose state changes is told again. The line names
 the definition and its state, then the tags, for example `Remembered for this
 repository (about parse_upload in "src/api.rs"; the code changed since this
-note was written) [api]: "…"`. `recap --tag TAG` and `langspan_recap` with
-`tag` list only notes carrying it. The 400-byte note, the 2,400-byte briefing
+note was written) [api]: "…"`. The 400-byte note, the 2,400-byte briefing
 and its 4-note limit are unchanged. Notes stay local: remote sharing does not
 publish them.
 

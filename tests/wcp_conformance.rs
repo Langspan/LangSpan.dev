@@ -909,7 +909,7 @@ fn wcp_gates_pin_receipts_to_commit_tree_oid() {
 }
 
 #[test]
-fn wcp_notifications_and_state_stream_reconcile_surfaces() {
+fn wcp_notifications_get_no_reply_and_status_counts_reconcile() {
     let mut h = WcpHarness::new();
     h.start(&[]);
     h.setup();
@@ -924,36 +924,4 @@ fn wcp_notifications_and_state_stream_reconcile_surfaces() {
 
     let status = h.ok(&["status"]);
     assert_reconciled(&status["summary"], "status --json");
-    let mut cmd = Command::new(target_bin());
-    cmd.env("LANGSPAN_AUTOSTART", "off")
-        .arg("--state-dir")
-        .arg(h.state())
-        .args(["watch", "--ndjson", "--max-lines", "3"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut watch = support::Owned::spawn(&mut cmd);
-    let mut watch_out = BufReader::new(watch.child().stdout.take().unwrap());
-    let snap = read_ndjson_frame(&mut watch_out, Some(MAX_FRAME_BYTES)).unwrap();
-    assert_eq!(snap["type"], "snapshot");
-    assert_eq!(snap["summary"], status["summary"]);
-    assert_reconciled(&snap["summary"], "watch snapshot");
-
-    h.claim(ALICE, &["src/lib.rs"], "w-lease", 0);
-    h.handoff(ALICE, "Ready for review", "src/lib.rs", "w-ho");
-    let e1 = read_ndjson_frame(&mut watch_out, Some(MAX_FRAME_BYTES)).unwrap();
-    let e2 = read_ndjson_frame(&mut watch_out, Some(MAX_FRAME_BYTES)).unwrap();
-    assert_eq!(e1["type"], "event");
-    assert_eq!(e2["type"], "event");
-    assert_eq!(e1["event_type"], "lease_granted");
-    assert_eq!(e2["event_type"], "message_sent");
-    assert!(e1["seq"].as_u64().unwrap() > snap["seq"].as_u64().unwrap());
-    assert!(e2["seq"].as_u64().unwrap() > e1["seq"].as_u64().unwrap());
-    assert_reconciled(&e1["summary"], "watch event 1");
-    assert_reconciled(&e2["summary"], "watch event 2");
-    assert!(watch.wait_with_output().status.success());
-
-    let absent = WcpHarness::new();
-    let (code, out, _) = absent.cli(&["watch", "--ndjson"]);
-    assert_eq!(code, 1);
-    assert_eq!(out, "{\"type\":\"unavailable\"}\n");
 }

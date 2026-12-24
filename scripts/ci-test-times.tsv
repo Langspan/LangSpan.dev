@@ -50,7 +50,6 @@ linux	langspan-core::replay	*	0.1	4
 linux	langspan-core::source_versions	*	0.1	12
 linux	langspan-core::status	*	0.2	7
 linux	langspan-core::status_line	*	0.2	7
-linux	langspan-core::today	*	0.2	10
 linux	langspan-core::tool_identity	*	0.1	9
 linux	langspan-core::turns	*	0.2	12
 linux	langspan-core::uncoordinated	*	0.1	8
@@ -233,10 +232,7 @@ linux	langspan::status_history	smaller_pages_asked_for_still_read_every_record	2
 linux	langspan::status_history	status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_through_them	4.4	1
 linux	langspan::status_line	*	1.6	6
 linux	langspan::store	*	1.6	25
-linux	langspan::store	today_finds_the_anchor_behind_a_hundred_thousand_events_of_one_generation	3.8	1
 linux	langspan::store_scan_integration	*	2.2	9
-linux	langspan::today	*	1.0	2
-linux	langspan::today	a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing	2.5	1
 linux	langspan::tool_count_in_docs	*	0.4	3
 linux	langspan::turn_events	*	2.2	12
 linux	langspan::user_install	*	8.8	24
@@ -303,7 +299,6 @@ macos	langspan-core::replay	*	0.3	4
 macos	langspan-core::source_versions	*	0.3	12
 macos	langspan-core::status	*	0.3	7
 macos	langspan-core::status_line	*	0.3	7
-macos	langspan-core::today	*	0.3	10
 macos	langspan-core::tool_identity	*	0.3	9
 macos	langspan-core::turns	*	0.4	12
 macos	langspan-core::uncoordinated	*	0.3	8
@@ -557,11 +552,7 @@ macos	langspan::status_history	smaller_pages_asked_for_still_read_every_record	2
 macos	langspan::status_history	status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_through_them	3.5	1
 macos	langspan::status_line	*	1.9	6
 macos	langspan::store	*	1.9	25
-macos	langspan::store	today_finds_the_anchor_behind_a_hundred_thousand_events_of_one_generation	3.4	1
 macos	langspan::store_scan_integration	*	9.6	9
-macos	langspan::today	*	0.1	1
-macos	langspan::today	a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing	2.8	1
-macos	langspan::today	the_mcp_answer_stays_within_a_briefing_with_twenty_sessions	2.0	1
 macos	langspan::tool_count_in_docs	*	0.4	3
 macos	langspan::turn_events	*	5.1	12
 macos	langspan::user_install	*	9.6	25

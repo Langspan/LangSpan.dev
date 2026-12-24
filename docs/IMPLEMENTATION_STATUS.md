@@ -656,11 +656,10 @@ oversized input, and two end-to-end cases with a real daemon in which files
 change on disk. No native-agent run uses the index yet, and no measurement
 shows it improving an outcome.
 
-### Recap, remembered notes and diagnostics (branch `feat/recap-remember-doctor`)
+### Remembered notes and diagnostics (branch `feat/recap-remember-doctor`)
 
 | Area | Implemented | Remaining boundary |
 | --- | --- | --- |
-| Recap | `recap WORKSPACE` and MCP `langspan_recap`: a bounded account from projected state, under 48 KiB | One workspace at a time. `status` is bounded the same way and pages full history with `status --all`. |
 | Notes | `remember` / `forget` and MCP tools; one line of at most 400 bytes about the workspace or up to 8 files; told to sessions working there; kept across restarts; 64 per workspace | Local only. Any local session can read and forget any note. |
 | Scan outcome | A failed scan is state (`scan_failed`), recorded once per distinct reason and cleared by a complete scan | The reason is the observer's own bounded message. |
 | Reserved numbers | `reserve SESSION KEY [AFTER]` (capability `reservations`, [ADR 0044](adr/0044-reserved-numbers.md), issue #299) takes the next number of a counter per repository; other running sessions' claims appear in briefings. Two sessions in two worktrees getting different numbers and seeing each other's claim is tested in-process (`crates/langspan-core/tests/reservations.rs`); the CLI reply and briefing line in `tests/golden/transcript/coordination.txt` | No MCP tool. Numbers are not read from files or branches. No host run. |

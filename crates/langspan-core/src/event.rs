@@ -67,7 +67,7 @@ pub enum Event {
         sha256: String,
     },
     /// The daemon's clock read with the wall clock as a generation started,
-    /// so its times can be placed on a day (the status line, `langspan today`).
+    /// so its times can be placed on a day (the status line).
     ClockAnchored {
         anchor: ClockAnchor,
     },
