@@ -51,7 +51,9 @@ impl World {
         serde_json::from_str(&text).unwrap()
     }
     fn hook_in(&self, vendor: &str, workspace: &str, root: &Path, event: Value) -> HookRun {
-        support::hook_run(&self.state_dir(), vendor, workspace, root, &[], &event)
+        let state = self.state_dir();
+        let mut command = support::hook_command(&state, vendor, workspace, root, &[]);
+        HookRun::of(&mut command, &event)
     }
     /// A Claude Code `Write` of `file` in `workspace` before it lands.
     /// A present file is read first so this is the write itself, not the

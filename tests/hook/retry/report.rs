@@ -1,8 +1,8 @@
 use super::*;
 use std::path::Path;
 
-fn observe_edit(f: &Fixture, state: &Path, coverage: &str) {
-    fs::write(f.root().join("a.txt"), "hello world\n").unwrap();
+fn observe_edit(f: &World, state: &Path, coverage: &str) {
+    fs::write(f.work().join("a.txt"), "hello world\n").unwrap();
     let post = f.event("PostToolUse", ALICE, "edit", "a.txt");
     for _ in 0..2 {
         let run = f.hook_at(&post, state, BUDGET_MS, false);
@@ -10,7 +10,7 @@ fn observe_edit(f: &Fixture, state: &Path, coverage: &str) {
     }
 }
 
-fn check_report(f: &Fixture, admitted: usize, unadmitted: usize) {
+fn check_report(f: &World, admitted: usize, unadmitted: usize) {
     let events = f.events();
     assert_eq!(granted(&events), admitted);
     assert_eq!(
@@ -20,7 +20,7 @@ fn check_report(f: &Fixture, admitted: usize, unadmitted: usize) {
             .count(),
         1
     );
-    let (code, out, err) = support::cli(&f.state_dir(), &["report", "demo", "--json"]);
+    let (code, out, err) = support::cli(&f.state_dir(), &["report", "work", "--json"]);
     assert_eq!(code, 0, "{err}");
     let json: Value = serde_json::from_str(&out).unwrap();
     let report = &json["outcome"]["report"];
@@ -35,7 +35,7 @@ fn check_report(f: &Fixture, admitted: usize, unadmitted: usize) {
 
 #[test]
 fn report_excludes_the_edit_admitted_when_reader_capacity_returns() {
-    let mut f = Fixture::new();
+    let mut f = World::new();
     start_with_reader_gate(&mut f);
     let proxy = f.base.join("proxy");
     support::private_dir(&proxy);
@@ -69,7 +69,7 @@ fn report_excludes_the_edit_admitted_when_reader_capacity_returns() {
 
 #[test]
 fn report_counts_the_edit_once_after_the_busy_reader_deadline() {
-    let mut f = Fixture::new();
+    let mut f = World::new();
     start_with_reader_gate(&mut f);
     let pre = f.event("PreToolUse", ALICE, "edit", "a.txt");
     with_full_reader(&f, |release| {
@@ -81,7 +81,7 @@ fn report_counts_the_edit_once_after_the_busy_reader_deadline() {
             elapsed >= Duration::from_millis(BUDGET_MS - 100),
             "{elapsed:?}"
         );
-        assert_eq!((run.code, run.stdout.as_str()), (0, ""));
+        assert_eq!(run.stdout, "");
         assert!(
             matches!(run.coverage.as_str(), "unavailable" | "timeout"),
             "{}",

@@ -9,126 +9,65 @@ use std::{
     fs,
     io::Write,
     path::PathBuf,
-    process::{Child, Command as Process, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
 mod support;
+use support::World;
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 
-struct Fixture {
-    base: PathBuf,
-    child: Option<Child>,
-    calls: AtomicU64,
-}
-
-impl Fixture {
-    fn new() -> Self {
-        Self::with_env(&[])
-    }
-    /// A daemon started with `env` set, for the test-only overrides.
-    fn with_env(env: &[(&str, &str)]) -> Self {
-        let base = support::scratch_dir("ls-outcome");
-        fs::create_dir(base.join("work")).unwrap();
-        fs::write(base.join("work/a.txt"), "hello\n").unwrap();
-        fs::write(base.join("work/b.txt"), "hello\n").unwrap();
-        let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
-        daemon
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["daemon", "--state-dir"])
-            .arg(support::socket_fits(base.join("state")))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        for (name, value) in env {
-            daemon.env(name, value);
-        }
-        let fixture = Self {
-            child: Some(daemon.spawn().unwrap()),
-            base,
-            calls: AtomicU64::new(0),
-        };
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while !fixture.base.join("state/daemon.sock").exists() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        fixture
+impl World {
+    /// A coordinator started with `env`, for the test-only overrides.
+    fn new(env: &[(&str, &str)]) -> Self {
+        World::files("ls-outcome", &[("a.txt", "hello\n"), ("b.txt", "hello\n")]).started(env)
     }
     fn file(&self, name: &str) -> PathBuf {
-        self.base.join("work").join(name)
+        self.work().join(name)
     }
     /// One hook run: its diagnostic's `coverage`.
-    fn run(&self, vendor: &str, event: Value) -> String {
-        let output = support::hook_call(
-            &self.base.join("state"),
-            vendor,
-            "work",
-            &self.base.join("work"),
-            &[],
-            &event,
-        );
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        diagnostic["coverage"].as_str().unwrap().into()
+    fn sends(&self, vendor: &str, event: Value) -> String {
+        self.hook(vendor, event).coverage
     }
-    /// A Claude Code `Write` of `file` with `content`, as tool call `call`.
-    fn claude_write(&self, phase: &str, call: &str, file: &str, content: &str) -> String {
-        self.run(
+    /// Alice's Claude Code `Write` of `file` with `content`, as tool call `call`.
+    fn alice_hook(&self, phase: &str, call: &str, file: &str, content: &str) -> String {
+        let input = json!({"file_path": self.file(file), "content": content});
+        self.sends(
             "claude-code",
-            json!({
-                "session_id": ALICE, "cwd": self.base.join("work"), "hook_event_name": phase,
-                "tool_name": "Write", "tool_use_id": call,
-                "tool_input": {"file_path": self.file(file), "content": content},
-            }),
+            self.tool_event(ALICE, phase, call, "Write", input),
         )
     }
     /// A whole Claude Code write: admitted, written to disk, reported.
     /// A present file is read first so this is the write itself, not the
     /// one-time refusal of a file the session has never seen.
-    fn claude_writes(&self, call: &str, file: &str, content: &str) -> String {
-        let path = self.file(file);
-        if path.is_file() {
-            assert_eq!(self.claude_read(file), "read_recorded");
+    fn alice_writes(&self, call: &str, file: &str, content: &str) -> String {
+        if self.file(file).is_file() {
+            self.alice_reads(file);
         }
-        let pre = self.claude_write("PreToolUse", call, file, content);
+        let pre = self.alice_hook("PreToolUse", call, file, content);
         if pre == "admitted" {
-            fs::write(path, content).unwrap();
-            self.claude_write("PostToolUse", call, file, content);
+            fs::write(self.file(file), content).unwrap();
+            self.alice_hook("PostToolUse", call, file, content);
         }
         pre
     }
-    fn claude_read(&self, file: &str) -> String {
-        let call = format!("read-{}", self.calls.fetch_add(1, Ordering::Relaxed));
-        self.run(
-            "claude-code",
-            json!({
-                "session_id": ALICE, "cwd": self.base.join("work"),
-                "hook_event_name": "PostToolUse", "tool_name": "Read", "tool_use_id": call,
-                "tool_input": {"file_path": self.file(file)},
-            }),
-        )
+    fn alice_reads(&self, file: &str) {
+        self.claude_reads(ALICE, &self.call_id(), file);
     }
     fn claude_prompt(&self) {
-        self.run(
-            "claude-code",
-            json!({"session_id": ALICE, "cwd": self.base.join("work"),
-                   "hook_event_name": "UserPromptSubmit", "prompt": "carry on"}),
-        );
+        self.claude_prompts(ALICE, "carry on");
     }
     fn claude_ends(&self) {
-        self.run(
+        self.sends(
             "claude-code",
-            json!({"session_id": ALICE, "cwd": self.base.join("work"),
+            json!({"session_id": ALICE, "cwd": self.work(),
                    "hook_event_name": "SessionEnd", "reason": "prompt_input_exit"}),
         );
     }
     fn codex_patch(&self, session: &str, phase: &str, call: &str, to: &str) -> String {
         let mut event = json!({
-            "session_id": session, "turn_id": "turn", "cwd": self.base.join("work"),
+            "session_id": session, "turn_id": "turn", "cwd": self.work(),
             "hook_event_name": phase, "tool_name": "apply_patch", "tool_use_id": call,
             "tool_input": {"command": format!(
                 "*** Begin Patch\n*** Update File: a.txt\n@@\n-hello\n+{to}\n*** End Patch")},
@@ -136,7 +75,7 @@ impl Fixture {
         if phase == "PostToolUse" {
             event["tool_response"] = json!("Success. Updated the following files:\nM a.txt\n");
         }
-        self.run("codex", event)
+        self.sends("codex", event)
     }
     /// A whole Codex patch of `a.txt`: admitted, written to disk, reported.
     fn codex_writes(&self, session: &str, call: &str, to: &str) -> String {
@@ -152,42 +91,10 @@ impl Fixture {
     }
     /// The coordination report's counts for `session` (a host-prefixed ID).
     fn counts(&self, session: &str) -> Value {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .arg("--state-dir")
-            .arg(self.base.join("state"))
-            .args(["report", "work", "--json"])
-            .output()
-            .unwrap();
-        let text = String::from_utf8(output.stdout).unwrap();
-        assert!(output.status.success(), "{text}");
-        let reply: Value = serde_json::from_str(&text).unwrap();
-        reply["outcome"]["report"]["sessions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["session_id"] == session)
-            .unwrap_or_else(|| panic!("no row for {session}: {text}"))["counts"]
-            .clone()
-    }
-    fn text(&self) -> String {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .arg("--state-dir")
-            .arg(self.base.join("state"))
-            .args(["report", "work"])
-            .output()
-            .unwrap();
-        assert!(output.status.success());
-        String::from_utf8(output.stdout).unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_dir_all(&self.base);
+        let report = self.json(&["report", "work"]);
+        let mut rows = report["report"]["sessions"].as_array().unwrap().iter();
+        let row = rows.find(|row| row["session_id"] == session);
+        row.unwrap_or_else(|| panic!("no row for {session}: {report}"))["counts"].clone()
     }
 }
 
@@ -200,38 +107,36 @@ fn outcomes(counts: &Value) -> &Value {
 }
 
 /// Alice reads `a.txt`, Bob changes it, and Alice's write is refused stale.
-fn stale_refusal(f: &Fixture) {
-    assert_eq!(f.claude_read("a.txt"), "read_recorded");
+fn stale_refusal(f: &World) {
+    f.alice_reads("a.txt");
     assert_eq!(f.codex_writes(BOB, "bob-1", "hi"), "admitted");
     assert_eq!(
-        f.claude_write("PreToolUse", "a-1", "a.txt", "mine\n"),
+        f.alice_hook("PreToolUse", "a-1", "a.txt", "mine\n"),
         "denied_stale"
     );
 }
 
 /// Bob (Codex) holds `a.txt`, and Alice's write of it is refused.
-fn conflict_refusal(f: &Fixture, call: &str, content: &str) {
-    assert_eq!(
-        f.claude_write("PreToolUse", call, "a.txt", content),
-        "denied"
-    );
+fn conflict_refusal(f: &World, call: &str, content: &str) {
+    assert_eq!(f.alice_hook("PreToolUse", call, "a.txt", content), "denied");
 }
 
 #[test]
 fn a_stale_refusal_followed_by_a_read_and_an_edit_is_adapted() {
-    let f = Fixture::new();
+    let f = World::new(&[]);
     stale_refusal(&f);
     assert_eq!(
         outcomes(&f.counts(&alice())),
         &json!({"pending": 1}),
         "nothing has settled it yet"
     );
-    assert_eq!(f.claude_read("a.txt"), "read_recorded");
-    assert_eq!(f.claude_writes("a-2", "a.txt", "mine, on hi\n"), "admitted");
+    f.alice_reads("a.txt");
+    assert_eq!(f.alice_writes("a-2", "a.txt", "mine, on hi\n"), "admitted");
     let counts = f.counts(&alice());
     assert_eq!(outcomes(&counts), &json!({"adapted": 1}), "{counts:#}");
     assert_eq!(counts["refusals"], json!({"stale_base": 1}));
-    let text = f.text();
+    let (code, text, _) = f.cli(&["report", "work"]);
+    assert_eq!(code, 0);
     assert!(
         text.contains("Refusal outcomes: claude-code 1 adapted"),
         "{text}"
@@ -240,14 +145,14 @@ fn a_stale_refusal_followed_by_a_read_and_an_edit_is_adapted() {
 
 #[test]
 fn a_refusal_followed_by_the_identical_retry_is_retried_unchanged() {
-    let f = Fixture::new();
+    let f = World::new(&[]);
     stale_refusal(&f);
     assert_eq!(
-        f.claude_write("PreToolUse", "a-2", "a.txt", "mine\n"),
+        f.alice_hook("PreToolUse", "a-2", "a.txt", "mine\n"),
         "admitted"
     );
     fs::write(f.file("a.txt"), "mine\n").unwrap();
-    f.claude_write("PostToolUse", "a-2", "a.txt", "mine\n");
+    f.alice_hook("PostToolUse", "a-2", "a.txt", "mine\n");
     let counts = f.counts(&alice());
     assert_eq!(
         outcomes(&counts),
@@ -258,13 +163,13 @@ fn a_refusal_followed_by_the_identical_retry_is_retried_unchanged() {
 
 #[test]
 fn a_conflict_refusal_then_the_holders_completion_then_a_write_is_waited() {
-    let f = Fixture::new();
+    let f = World::new(&[]);
     assert_eq!(f.codex_patch(BOB, "PreToolUse", "bob-1", "hi"), "admitted");
     conflict_refusal(&f, "a-1", "mine\n");
     fs::write(f.file("a.txt"), "hi\n").unwrap();
     assert_eq!(f.codex_patch(BOB, "PostToolUse", "bob-1", "hi"), "observed");
-    assert_eq!(f.claude_read("a.txt"), "read_recorded");
-    assert_eq!(f.claude_writes("a-2", "a.txt", "mine, on hi\n"), "admitted");
+    f.alice_reads("a.txt");
+    assert_eq!(f.alice_writes("a-2", "a.txt", "mine, on hi\n"), "admitted");
     let counts = f.counts(&alice());
     assert_eq!(outcomes(&counts), &json!({"waited": 1}), "{counts:#}");
 }
@@ -272,7 +177,7 @@ fn a_conflict_refusal_then_the_holders_completion_then_a_write_is_waited() {
 #[test]
 fn no_write_within_the_window_settles_abandoned() {
     let window = Duration::from_millis(3000);
-    let f = Fixture::with_env(&[(
+    let f = World::new(&[(
         "LANGSPAN_TEST_REFUSAL_WINDOW_MS",
         &window.as_millis().to_string(),
     )]);
@@ -281,7 +186,7 @@ fn no_write_within_the_window_settles_abandoned() {
     // A write of another file settles nothing: the refusal is still
     // pending, or, on a machine slow enough that the window has passed
     // since the refusal, abandoned, never adapted or waited.
-    assert_eq!(f.claude_writes("b-1", "b.txt", "other\n"), "admitted");
+    assert_eq!(f.alice_writes("b-1", "b.txt", "other\n"), "admitted");
     let seen = f.counts(&alice());
     if refused.elapsed() < window {
         assert_eq!(outcomes(&seen), &json!({"pending": 1}));
@@ -303,13 +208,13 @@ fn no_write_within_the_window_settles_abandoned() {
         },
     );
     f.claude_prompt();
-    assert_eq!(f.claude_writes("a-2", "a.txt", "mine\n"), "admitted");
+    assert_eq!(f.alice_writes("a-2", "a.txt", "mine\n"), "admitted");
     assert_eq!(outcomes(&f.counts(&alice())), &json!({"abandoned": 1}));
 }
 
 #[test]
 fn ending_the_session_settles_abandoned_at_once() {
-    let f = Fixture::new();
+    let f = World::new(&[]);
     stale_refusal(&f);
     f.claude_ends();
     let counts = f.counts(&alice());
@@ -318,7 +223,7 @@ fn ending_the_session_settles_abandoned_at_once() {
 
 #[test]
 fn three_refusals_of_one_session_and_path_set_are_one_outcome_settled_once() {
-    let f = Fixture::new();
+    let f = World::new(&[]);
     assert_eq!(f.codex_patch(BOB, "PreToolUse", "bob-1", "hi"), "admitted");
     conflict_refusal(&f, "a-1", "one\n");
     conflict_refusal(&f, "a-2", "two\n");
@@ -326,22 +231,22 @@ fn three_refusals_of_one_session_and_path_set_are_one_outcome_settled_once() {
     assert_eq!(outcomes(&f.counts(&alice())), &json!({"pending": 1}));
     fs::write(f.file("a.txt"), "hi\n").unwrap();
     assert_eq!(f.codex_patch(BOB, "PostToolUse", "bob-1", "hi"), "observed");
-    assert_eq!(f.claude_writes("a-4", "a.txt", "one\n"), "admitted");
+    assert_eq!(f.alice_writes("a-4", "a.txt", "one\n"), "admitted");
     let counts = f.counts(&alice());
     assert_eq!(counts["refusals"], json!({"conflict": 3}), "{counts:#}");
     assert_eq!(outcomes(&counts), &json!({"waited": 1}), "{counts:#}");
-    assert_eq!(f.claude_writes("a-5", "a.txt", "four\n"), "admitted");
+    assert_eq!(f.alice_writes("a-5", "a.txt", "four\n"), "admitted");
     f.claude_ends();
     assert_eq!(outcomes(&f.counts(&alice())), &json!({"waited": 1}));
 }
 
 #[test]
 fn a_codex_identical_retry_is_unknown_read_and_a_changed_one_adapted() {
-    let f = Fixture::new();
+    let f = World::new(&[]);
     let bob = format!("codex.{BOB}");
     assert_eq!(f.codex_writes(BOB, "bob-1", "hi"), "admitted");
-    assert_eq!(f.claude_read("a.txt"), "read_recorded");
-    assert_eq!(f.claude_writes("a-1", "a.txt", "hello\n"), "admitted");
+    f.alice_reads("a.txt");
+    assert_eq!(f.alice_writes("a-1", "a.txt", "hello\n"), "admitted");
     assert_eq!(
         f.codex_patch(BOB, "PreToolUse", "bob-2", "yo"),
         "denied_stale"
@@ -349,8 +254,8 @@ fn a_codex_identical_retry_is_unknown_read_and_a_changed_one_adapted() {
     assert_eq!(f.codex_writes(BOB, "bob-3", "yo"), "admitted");
     assert_eq!(outcomes(&f.counts(&bob)), &json!({"unknown_read": 1}));
 
-    assert_eq!(f.claude_read("a.txt"), "read_recorded");
-    assert_eq!(f.claude_writes("a-2", "a.txt", "hello\n"), "admitted");
+    f.alice_reads("a.txt");
+    assert_eq!(f.alice_writes("a-2", "a.txt", "hello\n"), "admitted");
     assert_eq!(
         f.codex_patch(BOB, "PreToolUse", "bob-4", "hey"),
         "denied_stale"
@@ -362,13 +267,13 @@ fn a_codex_identical_retry_is_unknown_read_and_a_changed_one_adapted() {
     );
 }
 
-impl Fixture {
+impl World {
     /// One request written to the daemon's socket as it is, as a client of
     /// any build would send it.
     fn raw(&self, request: &Value) -> Value {
         use std::io::{BufRead, BufReader};
         let mut stream =
-            std::os::unix::net::UnixStream::connect(self.base.join("state/daemon.sock")).unwrap();
+            std::os::unix::net::UnixStream::connect(self.state_dir().join("daemon.sock")).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
@@ -418,7 +323,7 @@ fn every_counts(reply: &Value) -> Vec<&Value> {
 /// their own version, with every other figure the same.
 #[test]
 fn clients_of_protocol_4_and_3_get_reports_without_refusal_outcomes() {
-    let f = Fixture::new();
+    let f = World::new(&[]);
     stale_refusal(&f);
     for version in [
         langspan::protocol::PROTOCOL_VERSION,

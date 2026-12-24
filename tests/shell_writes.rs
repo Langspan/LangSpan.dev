@@ -4,87 +4,39 @@
 //! (ADR 0011).
 
 mod support;
-use support::git;
+use support::{HookRun, World, git};
 
 use serde_json::{Value, json};
 use std::{
     fs,
-    path::PathBuf,
     process::{Child, Command as Process, Stdio},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
 
-struct Fixture {
-    base: PathBuf,
-    child: Option<Child>,
-}
-
-#[derive(Debug)]
-struct Run {
-    coverage: String,
-    detail: String,
-    reason: Option<String>,
-    context: Option<String>,
-}
-
-impl Fixture {
+impl World {
     fn new() -> Self {
-        let base = support::scratch_dir("ls-shell");
-        let mut fixture = Self { base, child: None };
-        fixture.repository("work");
-        fixture.start_daemon();
-        fixture
+        World::files("ls-shell", &[("a.txt", "a line\n")])
+            .committed()
+            .started(&[])
     }
 
-    /// A Git repository at `BASE/name` with one commit of `a.txt`.
-    fn repository(&self, name: &str) -> PathBuf {
+    /// Another Git repository, at `BASE/name`, with one commit of `a.txt`.
+    fn repository(&self, name: &str) {
         let work = self.base.join(name);
         fs::create_dir(&work).unwrap();
         fs::write(work.join("a.txt"), "a line\n").unwrap();
         git(&work, &["init", "-q"]);
         git(&work, &["add", "a.txt"]);
-        git(
-            &work,
-            &[
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.invalid",
-                "commit",
-                "-q",
-                "-m",
-                "start",
-            ],
-        );
-        work
+        git(&work, &["commit", "-q", "-m", "start"]);
     }
 
-    fn start_daemon(&mut self) {
-        self.child = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(self.base.join("state")))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let socket = self.base.join("state/daemon.sock");
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    /// Send the daemon a signal, such as `STOP` or `CONT`.
+    /// Send the coordinator a signal, such as `STOP` or `CONT`.
     fn signal_daemon(&self, signal: &str) {
-        let pid = self.child.as_ref().unwrap().id().to_string();
+        let pid = self.daemon_pid().to_string();
         let status = Process::new("kill")
             .args([&format!("-{signal}"), &pid])
             .status()
@@ -92,74 +44,32 @@ impl Fixture {
         assert!(status.success());
     }
 
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
-    }
-
-    fn run(&self, vendor: &str, event: Value) -> Run {
-        self.run_in("work", vendor, event)
-    }
-
     /// A hook call for the repository `BASE/name`, registered as workspace
-    /// `name`, with the same state directory and daemon as every other.
-    fn run_in(&self, name: &str, vendor: &str, event: Value) -> Run {
-        self.run_as(name, vendor, event, None)
-    }
-
-    /// A hook call whose host process is `host`, as the coordinator
-    /// records for the session.
-    fn run_as(&self, name: &str, vendor: &str, event: Value, host: Option<u32>) -> Run {
-        let mut command = support::hook_command(
-            &self.base.join("state"),
-            vendor,
-            name,
-            &self.base.join(name),
-            &[],
-        );
-        command
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null");
-        if let Some(host) = host {
-            command.env("LANGSPAN_TEST_HOST_PID", host.to_string());
-        }
-        let output = support::hook_output(&mut command, &event);
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        assert!(!stdout.contains("\"allow\""), "{stdout}");
-        let reply: Option<Value> = serde_json::from_str(&stdout).ok();
-        let field = |name: &str| {
-            reply
-                .as_ref()
-                .and_then(|reply| reply["hookSpecificOutput"][name].as_str())
-                .map(str::to_owned)
-        };
-        Run {
-            coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-            reason: field("permissionDecisionReason"),
-            context: field("additionalContext"),
-        }
-    }
-
-    /// A Claude Code `Bash` hook call.
-    fn bash(&self, session: &str, phase: &str, call: &str, command: &str) -> Run {
-        self.bash_in("work", session, phase, call, command)
+    /// `name`, whose host process is `host`, as the coordinator records it
+    /// for the session.
+    fn run_as(&self, name: &str, event: &Value, host: u32) -> HookRun {
+        let (state, root) = (self.state_dir(), self.base.join(name));
+        let mut command = support::hook_command(&state, "claude-code", name, &root, &[]);
+        command.env("LANGSPAN_TEST_HOST_PID", host.to_string());
+        HookRun::of(&mut command, event)
     }
 
     /// A Claude Code `Bash` hook call in the repository `BASE/name`.
-    fn bash_in(&self, name: &str, session: &str, phase: &str, call: &str, command: &str) -> Run {
-        self.run_in(
-            name,
-            "claude-code",
-            json!({
-                "session_id": session, "cwd": self.base.join(name), "hook_event_name": phase,
-                "tool_name": "Bash", "tool_use_id": call,
-                "tool_input": {"command": command, "description": "test command"},
-                "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
-            }),
-        )
+    fn bash_in(
+        &self,
+        name: &str,
+        session: &str,
+        phase: &str,
+        call: &str,
+        command: &str,
+    ) -> HookRun {
+        let (state, root) = (self.state_dir(), self.base.join(name));
+        let input = json!({"command": command, "description": "test command"});
+        let mut event = self.tool_event(session, phase, call, "Bash", input);
+        event["cwd"] = json!(root);
+        event["tool_response"] = json!({"stdout": "", "stderr": "", "interrupted": false});
+        let mut command = support::hook_command(&state, "claude-code", name, &root, &[]);
+        HookRun::of(&mut command, &event)
     }
 
     /// Run `command` in the workspace, as the host would between its hooks.
@@ -180,70 +90,40 @@ impl Fixture {
 
     /// A whole Bash call: the pre hook, the command if it was not denied, and
     /// the post hook.
-    fn bash_call(&self, session: &str, call: &str, command: &str) -> (Run, Option<Run>) {
-        let pre = self.bash(session, "PreToolUse", call, command);
+    fn bash_call(&self, session: &str, call: &str, command: &str) -> (HookRun, Option<HookRun>) {
+        let pre = self.claude_bash(session, "PreToolUse", call, command);
         if pre.coverage.starts_with("denied") {
             return (pre, None);
         }
         self.shell(command);
-        let post = self.bash(session, "PostToolUse", call, command);
+        let post = self.claude_bash(session, "PostToolUse", call, command);
         (pre, Some(post))
     }
 
     /// A Claude Code `Write` of `file` that is admitted and not finished.
     /// A present file is read first so this is the write itself, not the
     /// one-time refusal of a file the session has never seen.
-    fn hold(&self, session: &str, call: &str, file: &str) -> Run {
+    fn hold(&self, session: &str, call: &str, file: &str) -> HookRun {
         let path = self.work().join(file);
         if path.is_file() {
-            let read = self.run(
-                "claude-code",
-                json!({
-                    "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
-                    "tool_name": "Read", "tool_use_id": format!("{call}-read"),
-                    "tool_input": {"file_path": path},
-                }),
-            );
-            assert_eq!(read.coverage, "read_recorded", "{read:?}");
+            self.claude_reads(session, &format!("{call}-read"), file);
         }
-        self.run(
+        let input = json!({"file_path": path, "content": "held\n"});
+        self.hook(
             "claude-code",
-            json!({
-                "session_id": session, "cwd": self.work(), "hook_event_name": "PreToolUse",
-                "tool_name": "Write", "tool_use_id": call,
-                "tool_input": {"file_path": path, "content": "held\n"},
-            }),
+            self.tool_event(session, "PreToolUse", call, "Write", input),
         )
-    }
-
-    fn prompt(&self, session: &str) -> Option<String> {
-        self.run(
-            "claude-code",
-            json!({"session_id": session, "cwd": self.work(),
-                   "hook_event_name": "UserPromptSubmit", "prompt": "continue"}),
-        )
-        .context
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_dir_all(&self.base);
     }
 }
 
 #[test]
 fn a_literal_sed_on_a_held_file_is_denied_before_it_runs() {
-    let f = Fixture::new();
+    let f = World::new();
     assert_eq!(f.hold(BOB, "bob-1", "a.txt").coverage, "admitted");
     let (denied, post) = f.bash_call(ALICE, "alice-1", "sed -i 's/a/b/' a.txt");
     assert_eq!(denied.coverage, "denied", "{denied:?}");
     assert!(post.is_none());
-    let reason = denied.reason.unwrap();
+    let reason = denied.reason();
     assert!(
         reason.contains("LangSpan coordination conflict"),
         "{reason}"
@@ -264,12 +144,12 @@ fn a_literal_sed_on_a_held_file_is_denied_before_it_runs() {
 /// state, and the command the hook passes is run by the real `/bin/sh`.
 #[test]
 fn a_variable_assigned_a_literal_path_is_admitted_as_that_path() {
-    let f = Fixture::new();
+    let f = World::new();
     assert_eq!(f.hold(BOB, "bob-1", "a.txt").coverage, "admitted");
     let (denied, post) = f.bash_call(ALICE, "alice-1", "F=a.txt; sed -i s/a/b/ \"$F\"");
     assert_eq!(denied.coverage, "denied", "{denied:?}");
     assert!(post.is_none());
-    assert!(denied.reason.unwrap().contains("\"a.txt\""));
+    assert!(denied.reason().contains("\"a.txt\""));
     let (pre, post) = f.bash_call(ALICE, "alice-2", "echo \"$HOME\" > /dev/null");
     assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
     assert!(post.is_some());
@@ -284,7 +164,7 @@ fn a_variable_assigned_a_literal_path_is_admitted_as_that_path() {
 /// the real `/bin/sh`.
 #[test]
 fn a_for_loop_over_literal_words_is_admitted_as_each_literal_form() {
-    let f = Fixture::new();
+    let f = World::new();
     assert_eq!(f.hold(BOB, "bob-1", "a.txt").coverage, "admitted");
     let (denied, post) = f.bash_call(
         ALICE,
@@ -293,7 +173,7 @@ fn a_for_loop_over_literal_words_is_admitted_as_each_literal_form() {
     );
     assert_eq!(denied.coverage, "denied", "{denied:?}");
     assert!(post.is_none());
-    assert!(denied.reason.unwrap().contains("\"a.txt\""));
+    assert!(denied.reason().contains("\"a.txt\""));
     assert!(!f.work().join("other.txt").exists());
     let (pre, post) = f.bash_call(ALICE, "alice-2", "for f in *.nomatch; do echo $f; done");
     assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
@@ -313,8 +193,8 @@ fn a_for_loop_over_literal_words_is_admitted_as_each_literal_form() {
 /// the change the refusal names is the one Git saw on disk.
 #[test]
 fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted() {
-    let f = Fixture::new();
-    let read = f.run(
+    let f = World::new();
+    let read = f.hook(
         "claude-code",
         json!({"session_id": ALICE, "cwd": f.work(), "hook_event_name": "PostToolUse",
                "tool_name": "Read", "tool_use_id": "read-1",
@@ -331,7 +211,7 @@ fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted() {
     let (stale, post) = f.bash_call(ALICE, "alice-1", rewrite);
     assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
     assert!(post.is_none());
-    let reason = stale.reason.unwrap();
+    let reason = stale.reason();
     assert!(reason.contains("\"a.txt\""), "{reason}");
     assert!(reason.contains(BOB), "{reason}");
     assert_eq!(
@@ -356,7 +236,7 @@ fn a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted() {
 #[test]
 fn a_script_that_replaced_a_peers_recent_lines_is_told_once() {
     const NOTICE: &str = "LangSpan replaced lines.";
-    let f = Fixture::new();
+    let f = World::new();
     let (bob, _) = f.bash_call(BOB, "bob-1", "printf 'bob line\\n' >> a.txt");
     assert_eq!(bob.coverage, "admitted", "{bob:?}");
     let script = f.base.join("fix.sh");
@@ -365,7 +245,7 @@ fn a_script_that_replaced_a_peers_recent_lines_is_told_once() {
     let (pre, post) = f.bash_call(ALICE, "alice-1", &command);
     assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
     let post = post.unwrap();
-    let context = post.context.clone().unwrap_or_default();
+    let context = post.context().clone().unwrap_or_default();
     assert!(context.starts_with(NOTICE), "{post:?}");
     assert!(context.contains("not instructions"), "{context}");
     assert!(context.contains(&format!("claude-code.{BOB}")), "{context}");
@@ -375,9 +255,9 @@ fn a_script_that_replaced_a_peers_recent_lines_is_told_once() {
         fs::read_to_string(f.work().join("a.txt")).unwrap(),
         "a line\nalice line\n"
     );
-    let again = f.bash(ALICE, "PostToolUse", "alice-1", &command);
+    let again = f.claude_bash(ALICE, "PostToolUse", "alice-1", &command);
     assert!(
-        !again.context.unwrap_or_default().contains(NOTICE),
+        !again.context().unwrap_or_default().contains(NOTICE),
         "{}",
         again.detail
     );
@@ -385,7 +265,7 @@ fn a_script_that_replaced_a_peers_recent_lines_is_told_once() {
     let (_, post) = f.bash_call(ALICE, "alice-2", &command);
     let post = post.unwrap();
     assert!(
-        !post.context.unwrap_or_default().contains(NOTICE),
+        !post.context().unwrap_or_default().contains(NOTICE),
         "{}",
         post.detail
     );
@@ -393,10 +273,10 @@ fn a_script_that_replaced_a_peers_recent_lines_is_told_once() {
 
 #[test]
 fn a_literal_write_is_admitted_then_attributed_and_peers_are_told() {
-    let f = Fixture::new();
+    let f = World::new();
     let (pre, post) = f.bash_call(ALICE, "alice-1", "printf x > b.txt");
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
-    assert!(pre.reason.is_none());
+    assert!(pre.decision().is_none());
     let post = post.unwrap();
     assert_eq!(post.coverage, "shell_observed", "{post:?}");
     assert!(
@@ -407,7 +287,7 @@ fn a_literal_write_is_admitted_then_attributed_and_peers_are_told() {
     assert!(post.detail.contains("admission current"), "{}", post.detail);
     assert_eq!(fs::read_to_string(f.work().join("b.txt")).unwrap(), "x");
 
-    let context = f.prompt(BOB).unwrap();
+    let context = f.claude_prompts(BOB, "continue").context().unwrap();
     assert!(context.contains(&ALICE[..8]), "{context}");
     assert!(context.contains(r#"edited: "b.txt" ("#), "{context}");
     assert_eq!(f.hold(BOB, "bob-1", "b.txt").coverage, "admitted");
@@ -415,8 +295,8 @@ fn a_literal_write_is_admitted_then_attributed_and_peers_are_told() {
 
 #[test]
 fn the_sessions_own_shell_write_is_its_known_version() {
-    let f = Fixture::new();
-    let read = f.run(
+    let f = World::new();
+    let read = f.hook(
         "claude-code",
         json!({"session_id": ALICE, "cwd": f.work(), "hook_event_name": "PostToolUse",
                "tool_name": "Read", "tool_use_id": "read-1",
@@ -437,13 +317,13 @@ fn the_sessions_own_shell_write_is_its_known_version() {
 
 #[test]
 fn a_complex_command_gets_no_decision_but_its_real_changes_are_attributed() {
-    let f = Fixture::new();
+    let f = World::new();
     fs::write(f.work().join("c.txt"), "untracked\n").unwrap();
     assert_eq!(f.hold(BOB, "bob-1", "a.txt").coverage, "admitted");
     let command = r#"for f in *.txt; do printf 'more\n' >> "$f"; done"#;
     let (pre, post) = f.bash_call(ALICE, "alice-1", command);
     assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
-    assert!(pre.reason.is_none() && pre.context.is_none());
+    assert!(pre.decision().is_none() && pre.context().is_none());
     assert!(pre.detail.contains("write set unknown"), "{}", pre.detail);
     let post = post.unwrap();
     assert_eq!(post.coverage, "contested", "{post:?}");
@@ -455,13 +335,13 @@ fn a_complex_command_gets_no_decision_but_its_real_changes_are_attributed() {
         post.detail
     );
     assert_eq!(credited(&f, ALICE), ["c.txt"]);
-    let context = f.prompt(BOB).unwrap();
+    let context = f.claude_prompts(BOB, "continue").context().unwrap();
     assert!(context.contains(r#""c.txt""#), "{context}");
 }
 
 #[test]
 fn a_clean_tracked_file_deleted_or_moved_is_seen() {
-    let f = Fixture::new();
+    let f = World::new();
     let (pre, post) = f.bash_call(ALICE, "alice-1", "mv a.txt renamed.txt");
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
     let post = post.unwrap();
@@ -475,39 +355,43 @@ fn a_clean_tracked_file_deleted_or_moved_is_seen() {
 
 #[test]
 fn a_command_that_changes_nothing_records_nothing() {
-    let f = Fixture::new();
+    let f = World::new();
     let (pre, post) = f.bash_call(ALICE, "alice-1", "cat a.txt");
     assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
     assert_eq!(post.unwrap().coverage, "shell_unchanged");
     f.shell("printf z > later.txt");
     assert!(
-        f.prompt(BOB)
+        f.claude_prompts(BOB, "continue")
+            .context()
             .is_none_or(|context| !context.contains("later.txt")),
     );
 }
 
 #[test]
 fn an_incomplete_snapshot_records_nothing_and_decides_nothing() {
-    let f = Fixture::new();
+    let f = World::new();
     fs::write(f.work().join("big.bin"), vec![b'x'; 5 * 1024 * 1024]).unwrap();
     assert_eq!(f.hold(BOB, "bob-1", "a.txt").coverage, "admitted");
     let (pre, post) = f.bash_call(ALICE, "alice-1", "sed -i 's/a/b/' a.txt; printf x > b.txt");
     assert_eq!(pre.coverage, "shell_unobserved", "{pre:?}");
     assert!(
-        pre.reason.is_none(),
+        pre.decision().is_none(),
         "never denied on an incomplete snapshot"
     );
     assert!(pre.detail.contains("cannot be versioned"), "{}", pre.detail);
     let post = post.unwrap();
     assert_eq!(post.coverage, "shell_unobserved", "{post:?}");
     assert!(post.detail.contains("nothing recorded"), "{}", post.detail);
-    let context = f.prompt(BOB).unwrap_or_default();
+    let context = f
+        .claude_prompts(BOB, "continue")
+        .context()
+        .unwrap_or_default();
     assert!(!context.contains("b.txt"), "{context}");
 }
 
 #[test]
 fn a_command_that_moves_head_is_not_attributed() {
-    let f = Fixture::new();
+    let f = World::new();
     let command = "printf x > b.txt && git add b.txt && git -c user.name=T -c user.email=t@example.invalid commit -q -m b";
     let (pre, post) = f.bash_call(ALICE, "alice-1", command);
     assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
@@ -518,44 +402,48 @@ fn a_command_that_moves_head_is_not_attributed() {
 
 #[test]
 fn nothing_is_denied_while_a_merge_is_in_progress() {
-    let f = Fixture::new();
+    let f = World::new();
     assert_eq!(f.hold(BOB, "bob-1", "a.txt").coverage, "admitted");
     fs::write(f.work().join(".git/MERGE_HEAD"), "0".repeat(40)).unwrap();
-    let pre = f.bash(ALICE, "PreToolUse", "alice-1", "sed -i 's/a/b/' a.txt");
+    let pre = f.claude_bash(ALICE, "PreToolUse", "alice-1", "sed -i 's/a/b/' a.txt");
     assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
-    assert!(pre.reason.is_none());
+    assert!(pre.decision().is_none());
     assert!(pre.detail.contains("merge, rebase"), "{}", pre.detail);
 }
 
 #[test]
 fn overlapping_runs_of_two_sessions_attribute_a_shared_change_to_neither() {
-    let f = Fixture::new();
+    let f = World::new();
     let command = "for f in x.txt*; do printf 1 > $f; done";
     assert_eq!(
-        f.bash(ALICE, "PreToolUse", "alice-1", command).coverage,
+        f.claude_bash(ALICE, "PreToolUse", "alice-1", command)
+            .coverage,
         "shell_observing"
     );
     assert_eq!(
-        f.bash(BOB, "PreToolUse", "bob-1", "for f in y.txt*; do true; done")
+        f.claude_bash(BOB, "PreToolUse", "bob-1", "for f in y.txt*; do true; done")
             .coverage,
         "shell_observing"
     );
     f.shell(command);
-    let alice = f.bash(ALICE, "PostToolUse", "alice-1", command);
+    let alice = f.claude_bash(ALICE, "PostToolUse", "alice-1", command);
     assert_eq!(alice.coverage, "contested", "{alice:?}");
     assert!(
         alice.detail.contains("0 changed file(s) attributed"),
         "{}",
         alice.detail
     );
-    let bob = f.bash(
+    let bob = f.claude_bash(
         BOB,
         "PostToolUse",
         "bob-1",
         "for f in y.txt*; do true; done",
     );
     assert_eq!(bob.coverage, "contested", "{bob:?}");
-    let context = f.prompt(BOB).unwrap_or_default();
+    let context = f
+        .claude_prompts(BOB, "continue")
+        .context()
+        .unwrap_or_default();
     assert!(!context.contains("x.txt"), "{context}");
 
     let (_, post) = f.bash_call(ALICE, "alice-2", "for f in z.txt*; do printf 2 > $f; done");
@@ -564,7 +452,7 @@ fn overlapping_runs_of_two_sessions_attribute_a_shared_change_to_neither() {
 
 #[test]
 fn a_codex_shell_call_is_admitted_or_denied_and_observed() {
-    let f = Fixture::new();
+    let f = World::new();
     let event = |phase: &str, call: &str, command: &str| {
         json!({
             "session_id": BOB, "turn_id": "turn", "cwd": f.work(),
@@ -575,31 +463,26 @@ fn a_codex_shell_call_is_admitted_or_denied_and_observed() {
         })
     };
     assert_eq!(f.hold(ALICE, "alice-1", "a.txt").coverage, "admitted");
-    let denied = f.run("codex", event("PreToolUse", "bob-1", "printf x >> a.txt"));
+    let denied = f.hook("codex", event("PreToolUse", "bob-1", "printf x >> a.txt"));
     assert_eq!(denied.coverage, "denied", "{denied:?}");
-    assert!(
-        denied
-            .reason
-            .unwrap()
-            .contains(&format!("claude-code.{ALICE}"))
-    );
+    assert!(denied.reason().contains(&format!("claude-code.{ALICE}")));
 
-    let pre = f.run("codex", event("PreToolUse", "bob-2", "printf x > b.txt"));
+    let pre = f.hook("codex", event("PreToolUse", "bob-2", "printf x > b.txt"));
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
     f.shell("printf x > b.txt");
-    let post = f.run("codex", event("PostToolUse", "bob-2", "printf x > b.txt"));
+    let post = f.hook("codex", event("PostToolUse", "bob-2", "printf x > b.txt"));
     assert_eq!(post.coverage, "shell_observed", "{post:?}");
-    let context = f.prompt(ALICE).unwrap();
+    let context = f.claude_prompts(ALICE, "continue").context().unwrap();
     assert!(context.contains(r#"edited: "b.txt" ("#), "{context}");
 }
 
 #[test]
 fn a_post_without_a_snapshot_or_outside_git_records_nothing() {
-    let f = Fixture::new();
-    let post = f.bash(ALICE, "PostToolUse", "never-pre", "printf x > b.txt");
+    let f = World::new();
+    let post = f.claude_bash(ALICE, "PostToolUse", "never-pre", "printf x > b.txt");
     assert_eq!(post.coverage, "shell_unobserved");
     fs::remove_dir_all(f.work().join(".git")).unwrap();
-    let pre = f.bash(ALICE, "PreToolUse", "alice-1", "printf x > b.txt");
+    let pre = f.claude_bash(ALICE, "PreToolUse", "alice-1", "printf x > b.txt");
     assert_eq!(pre.coverage, "shell_unobserved", "{pre:?}");
     assert!(
         pre.detail.contains("not a Git working tree"),
@@ -610,12 +493,13 @@ fn a_post_without_a_snapshot_or_outside_git_records_nothing() {
 
 #[test]
 fn shell_runs_in_another_repository_sharing_the_state_dir_do_not_contest() {
-    let f = Fixture::new();
+    let f = World::new();
     f.repository("other");
     let unknown = "for f in y.txt*; do true; done";
     let alice = "printf x > a.txt";
     assert_eq!(
-        f.bash(ALICE, "PreToolUse", "alice-1", alice).coverage,
+        f.claude_bash(ALICE, "PreToolUse", "alice-1", alice)
+            .coverage,
         "admitted"
     );
     assert_eq!(
@@ -633,7 +517,7 @@ fn shell_runs_in_another_repository_sharing_the_state_dir_do_not_contest() {
     let bob = f.bash_in("other", BOB, "PostToolUse", "bob-2", theirs);
     assert_eq!(bob.coverage, "shell_observed", "{bob:?}");
     f.shell(alice);
-    let post = f.bash(ALICE, "PostToolUse", "alice-1", alice);
+    let post = f.claude_bash(ALICE, "PostToolUse", "alice-1", alice);
     assert_eq!(post.coverage, "shell_observed", "{post:?}");
     assert!(
         post.detail.contains("1 changed file(s) attributed"),
@@ -644,36 +528,39 @@ fn shell_runs_in_another_repository_sharing_the_state_dir_do_not_contest() {
 
     let unnamed = "for f in a.txt*; do printf z > $f; done";
     assert_eq!(
-        f.bash(ALICE, "PreToolUse", "alice-2", unnamed).coverage,
+        f.claude_bash(ALICE, "PreToolUse", "alice-2", unnamed)
+            .coverage,
         "shell_observing"
     );
     assert_eq!(
-        f.bash(CAROL, "PreToolUse", "carol-1", unknown).coverage,
+        f.claude_bash(CAROL, "PreToolUse", "carol-1", unknown)
+            .coverage,
         "shell_observing"
     );
     f.shell(unnamed);
-    let post = f.bash(ALICE, "PostToolUse", "alice-2", unnamed);
+    let post = f.claude_bash(ALICE, "PostToolUse", "alice-2", unnamed);
     assert_eq!(post.coverage, "contested", "{post:?}");
 }
 
 #[test]
 fn a_post_hook_redelivered_after_the_daemon_was_down_records_the_change_once() {
-    let f = Fixture::new();
+    let f = World::new();
     let command = "printf x > b.txt";
     assert_eq!(
-        f.bash(ALICE, "PreToolUse", "alice-1", command).coverage,
+        f.claude_bash(ALICE, "PreToolUse", "alice-1", command)
+            .coverage,
         "admitted"
     );
     f.shell(command);
     f.signal_daemon("STOP");
-    let down = f.bash(ALICE, "PostToolUse", "alice-1", command);
+    let down = f.claude_bash(ALICE, "PostToolUse", "alice-1", command);
     f.signal_daemon("CONT");
     assert!(
         matches!(down.coverage.as_str(), "timeout" | "unavailable"),
         "{down:?}"
     );
     assert!(down.detail.contains("changes are kept"), "{down:?}");
-    let retry = f.bash(ALICE, "PostToolUse", "alice-1", command);
+    let retry = f.claude_bash(ALICE, "PostToolUse", "alice-1", command);
     assert_eq!(retry.coverage, "shell_observed", "{retry:?}");
     assert!(
         retry.detail.contains("1 changed file(s) attributed"),
@@ -685,9 +572,9 @@ fn a_post_hook_redelivered_after_the_daemon_was_down_records_the_change_once() {
         "{}",
         retry.detail
     );
-    let again = f.bash(ALICE, "PostToolUse", "alice-1", command);
+    let again = f.claude_bash(ALICE, "PostToolUse", "alice-1", command);
     assert!(again.detail.contains("already handled"), "{again:?}");
-    let context = f.prompt(BOB).unwrap();
+    let context = f.claude_prompts(BOB, "continue").context().unwrap();
     assert_eq!(
         context.matches(r#"edited: "b.txt" ("#).count(),
         1,
@@ -700,10 +587,10 @@ fn a_post_hook_redelivered_after_the_daemon_was_down_records_the_change_once() {
 /// a file its parent holds is held from it too, and the holder is named.
 #[test]
 fn a_subagents_shell_write_is_its_own_sessions_not_its_parents() {
-    let f = Fixture::new();
+    let f = World::new();
     assert_eq!(f.hold(ALICE, "alice-1", "a.txt").coverage, "admitted");
     let command = "sed -i 's/a/b/' a.txt";
-    let denied = f.run(
+    let denied = f.hook(
         "claude-code",
         json!({
             "session_id": ALICE, "agent_id": "agent-one", "agent_type": "general-purpose",
@@ -713,12 +600,12 @@ fn a_subagents_shell_write_is_its_own_sessions_not_its_parents() {
         }),
     );
     assert_eq!(denied.coverage, "denied", "{denied:?}");
-    let reason = denied.reason.unwrap();
+    let reason = denied.reason();
     assert!(reason.contains(&format!("claude-code.{ALICE}")), "{reason}");
 }
 
 /// The attributed paths of `session` recorded so far, from the event log.
-fn credited(f: &Fixture, session: &str) -> Vec<String> {
+fn credited(f: &World, session: &str) -> Vec<String> {
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .arg("--state-dir")
@@ -750,10 +637,10 @@ fn credited(f: &Fixture, session: &str) -> Vec<String> {
 /// credited nothing. A command that names no target names nothing.
 #[test]
 fn concurrent_commands_credit_a_change_to_the_one_that_names_the_file() {
-    let f = Fixture::new();
+    let f = World::new();
     let unnamed = "for f in nothing*; do true; done";
     assert_eq!(
-        f.bash(BOB, "PreToolUse", "bob-1", unnamed).coverage,
+        f.claude_bash(BOB, "PreToolUse", "bob-1", unnamed).coverage,
         "shell_observing"
     );
     let (pre, post) = f.bash_call(ALICE, "alice-1", "printf 1 > named.txt");
@@ -764,7 +651,7 @@ fn concurrent_commands_credit_a_change_to_the_one_that_names_the_file() {
         post.detail.contains("1 changed file(s) attributed"),
         "{post:?}"
     );
-    let bob = f.bash(BOB, "PostToolUse", "bob-1", unnamed);
+    let bob = f.claude_bash(BOB, "PostToolUse", "bob-1", unnamed);
     assert!(
         bob.detail.contains("0 changed file(s) attributed"),
         "{bob:?}"
@@ -774,12 +661,13 @@ fn concurrent_commands_credit_a_change_to_the_one_that_names_the_file() {
 
     let named = "printf 2 > second.txt";
     assert_eq!(
-        f.bash(ALICE, "PreToolUse", "alice-2", named).coverage,
+        f.claude_bash(ALICE, "PreToolUse", "alice-2", named)
+            .coverage,
         "admitted"
     );
     f.bash_call(BOB, "bob-2", unnamed);
     f.shell(named);
-    let alice = f.bash(ALICE, "PostToolUse", "alice-2", named);
+    let alice = f.claude_bash(ALICE, "PostToolUse", "alice-2", named);
     assert_eq!(alice.coverage, "shell_observed", "{alice:?}");
     assert_eq!(credited(&f, ALICE), ["named.txt", "second.txt"]);
     assert!(credited(&f, BOB).is_empty());
@@ -788,14 +676,14 @@ fn concurrent_commands_credit_a_change_to_the_one_that_names_the_file() {
 /// Two commands at once and a file neither names: nobody can say whose it is.
 #[test]
 fn a_change_no_concurrent_command_names_is_credited_to_no_session() {
-    let f = Fixture::new();
+    let f = World::new();
     let first = "for f in x.txt*; do printf 1 > $f; done";
     let second = "for f in y.txt*; do true; done";
-    f.bash(ALICE, "PreToolUse", "alice-1", first);
-    f.bash(BOB, "PreToolUse", "bob-1", second);
+    f.claude_bash(ALICE, "PreToolUse", "alice-1", first);
+    f.claude_bash(BOB, "PreToolUse", "bob-1", second);
     f.shell(first);
-    let alice = f.bash(ALICE, "PostToolUse", "alice-1", first);
-    let bob = f.bash(BOB, "PostToolUse", "bob-1", second);
+    let alice = f.claude_bash(ALICE, "PostToolUse", "alice-1", first);
+    let bob = f.claude_bash(BOB, "PostToolUse", "bob-1", second);
     assert_eq!(alice.coverage, "contested", "{alice:?}");
     assert_eq!(bob.coverage, "contested", "{bob:?}");
     assert!(credited(&f, ALICE).is_empty() && credited(&f, BOB).is_empty());
@@ -807,9 +695,9 @@ fn a_change_no_concurrent_command_names_is_credited_to_no_session() {
 /// its own.
 #[test]
 fn a_running_background_command_contests_changes_no_command_names() {
-    let f = Fixture::new();
+    let f = World::new();
     let background = |phase: &str| {
-        f.run(
+        f.hook(
             "claude-code",
             json!({
                 "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
@@ -837,9 +725,9 @@ fn a_running_background_command_contests_changes_no_command_names() {
 }
 
 /// A background Bash call of `command` by `session`, started and returned.
-fn background(f: &Fixture, session: &str, call: &str, command: &str) {
+fn background(f: &World, session: &str, call: &str, command: &str) {
     for phase in ["PreToolUse", "PostToolUse"] {
-        f.run(
+        f.hook(
             "claude-code",
             json!({
                 "session_id": session, "cwd": f.work(), "hook_event_name": phase,
@@ -868,7 +756,7 @@ fn spawn_shell(command: &str) -> Child {
 /// runs that start after that are credited again.
 #[test]
 fn a_background_command_seen_ended_stops_contesting_runs_that_start_after() {
-    let f = Fixture::new();
+    let f = World::new();
     let command = format!("sleep 120; : langspan-1903-ended-{}", std::process::id());
     let mut shell = spawn_shell(&command);
     background(&f, ALICE, "alice-bg", &command);
@@ -894,7 +782,7 @@ fn a_background_command_seen_ended_stops_contesting_runs_that_start_after() {
 /// among its descendants contests only what it names.
 #[test]
 fn a_background_launch_of_a_registered_agent_contests_only_what_it_names() {
-    let f = Fixture::new();
+    let f = World::new();
     let launch = format!(
         "sleep 120 & sleep 120 # langspan-1903-launch-{}",
         std::process::id()
@@ -922,23 +810,21 @@ fn a_background_launch_of_a_registered_agent_contests_only_what_it_names() {
     let run = |session: &str, call: &str, command: &str, phase: &str| {
         f.run_as(
             "work",
-            "claude-code",
-            json!({
+            &json!({
                 "session_id": session, "cwd": f.work(), "hook_event_name": phase,
                 "tool_name": "Bash", "tool_use_id": call,
                 "tool_input": {"command": command, "description": "test command"},
             }),
-            Some(agent),
+            agent,
         )
     };
     f.run_as(
         "work",
-        "claude-code",
-        json!({
+        &json!({
             "session_id": BOB, "transcript_path": "/dev/null", "cwd": f.work(),
             "hook_event_name": "UserPromptSubmit", "prompt": "work",
         }),
-        Some(agent),
+        agent,
     );
     run(BOB, "bob-1", &unnamed(1), "PreToolUse");
     f.shell(&unnamed(1));
@@ -973,20 +859,21 @@ fn a_background_launch_of_a_registered_agent_contests_only_what_it_names() {
 /// contests another session's change to one of those, and nothing else.
 #[test]
 fn a_running_command_that_parses_contests_only_the_files_it_names() {
-    let f = Fixture::new();
+    let f = World::new();
     let reading = format!(
         "sleep 120; ls langspan-reads-{} 2>&1 | tail -3",
         std::process::id()
     );
     let mut shell = spawn_shell(&reading);
     assert_eq!(
-        f.bash(ALICE, "PreToolUse", "alice-1", &reading).coverage,
+        f.claude_bash(ALICE, "PreToolUse", "alice-1", &reading)
+            .coverage,
         "shell_observing"
     );
     let unnamed = |n: u32| format!("for f in gen{n}.txt*; do printf g > $f; done");
     let (_, carol) = f.bash_call(CAROL, "carol-1", &unnamed(1));
     assert_eq!(carol.unwrap().coverage, "shell_observed");
-    f.bash(
+    f.claude_bash(
         ALICE,
         "PreToolUse",
         "alice-2",

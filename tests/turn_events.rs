@@ -14,7 +14,7 @@ mod support;
 use support::{HookRun, World};
 
 use langspan::{ipc::client, protocol::Request};
-use langspan_core::{Command, Event, LeaseStatus, Outcome, State};
+use langspan_core::{Command, Event, LeaseStatus, State};
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt};
 
@@ -37,25 +37,12 @@ impl World {
     }
     /// Every record: these tests read closed admissions, which `status`
     /// only counts.
-    fn state(&self) -> State {
+    fn full_state(&self) -> State {
         client::full_state(&self.state_dir()).unwrap()
-    }
-    fn events(&self) -> Vec<Event> {
-        let request = Request::new(
-            "read",
-            Command::Events {
-                after: 0,
-                limit: 1000,
-            },
-        );
-        match client::call(&self.state_dir(), &request).unwrap().outcome {
-            Outcome::Events { events } => events.into_iter().map(|e| e.event).collect(),
-            other => panic!("{other:?}"),
-        }
     }
     /// Lease statuses of one LangSpan session, by path.
     fn leases(&self, session: &str) -> Vec<(Vec<String>, LeaseStatus)> {
-        self.state()
+        self.full_state()
             .leases()
             .values()
             .filter(|lease| lease.session_id == session)
@@ -353,7 +340,7 @@ fn a_subagent_stop_releases_and_ends_that_subagent_only() {
         [(vec!["a.txt".to_owned()], LeaseStatus::Active)],
         "the parent is still in its reply"
     );
-    let state = f.state();
+    let state = f.full_state();
     assert!(state.activity()[&subagent].ended);
     assert!(
         state
@@ -389,7 +376,7 @@ fn a_stop_from_a_session_the_coordinator_never_saw_does_nothing() {
     let stop = f.hook("claude-code", f.captured("stop", BOB));
     assert_eq!(stop.coverage, "no_session", "{}", stop.detail);
     assert!(stop.stdout.is_empty());
-    assert!(!f.state().sessions().contains_key(&claude(BOB)));
+    assert!(!f.full_state().sessions().contains_key(&claude(BOB)));
 }
 
 #[test]
@@ -427,7 +414,7 @@ fn a_subagent_tool_batch_is_the_subagents_own() {
     let batch = f.hook("claude-code", f.captured("post-tool-batch-subagent", ALICE));
     assert_eq!(batch.coverage, "batch_recorded", "{}", batch.detail);
     let subagent = format!("{}.{CAPTURED_AGENT}", claude(ALICE));
-    let state = f.state();
+    let state = f.full_state();
     assert_eq!(
         state.sessions()[&subagent].parent.as_deref(),
         Some(claude(ALICE).as_str())
@@ -469,9 +456,9 @@ fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
     let end = f.hook("codex", f.codex_captured(7));
     assert_eq!(end.coverage, "session_ended", "{}", end.detail);
     assert!(end.stdout.is_empty(), "{}", end.stdout);
-    assert!(f.state().activity()[CODEX_A].ended);
+    assert!(f.full_state().activity()[CODEX_A].ended);
     assert_eq!(f.codex_replay(8..=8).coverage, "briefed");
-    assert!(!f.state().activity()[CODEX_A].ended);
+    assert!(!f.full_state().activity()[CODEX_A].ended);
 
     let mut sub = json!({"session_id": ALICE, "cwd": f.work(), "hook_event_name": "Stop",
                          "turn_id": "t", "agent_id": "agent-1"});
@@ -659,7 +646,7 @@ fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
         "told once"
     );
     prompt(&f, ALICE);
-    let state = f.state();
+    let state = f.full_state();
     assert!(state.activity().values().all(|a| a.limited.is_none()));
     assert!(
         state.intents().contains_key(&claude(ALICE)),

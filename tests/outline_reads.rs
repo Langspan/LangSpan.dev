@@ -53,8 +53,7 @@ impl World {
     }
     /// The hook for `event`. The only reply it may give is a refusal.
     fn read(&self, extra: &[&str], event: &Value) -> HookRun {
-        let (state, work) = (self.state_dir(), self.work());
-        let run = support::hook_run(&state, "claude-code", "work", &work, extra, event);
+        let run = self.hook_with("claude-code", extra, event);
         if !run.stdout.is_empty() {
             run.reason();
         }

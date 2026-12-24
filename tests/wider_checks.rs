@@ -8,8 +8,7 @@
 mod support;
 use support::World;
 
-use langspan::{ipc::client, protocol::Request};
-use langspan_core::{CheckRecord, CheckResult, Command, Outcome, State};
+use langspan_core::{CheckRecord, CheckResult};
 use serde_json::json;
 use std::{
     fs,
@@ -100,15 +99,6 @@ impl Fixture {
             .lines()
             .map(str::to_owned)
             .collect()
-    }
-    fn state(&self) -> State {
-        match client::call(&self.state_dir(), &Request::new("read", Command::Status))
-            .unwrap()
-            .outcome
-        {
-            Outcome::Status { state, .. } => state,
-            other => panic!("{other:?}"),
-        }
     }
     /// The workspace's check records, oldest first.
     fn checks(&self) -> Vec<CheckRecord> {

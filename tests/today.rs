@@ -6,7 +6,7 @@
 //! an injected clock and by the adapter's unit tests.
 
 use serde_json::{Value, json};
-use std::{fs, path::PathBuf, process::Command as Process, time::Duration};
+use std::{process::Command as Process, time::Duration};
 
 use langspan::protocol::Request;
 use langspan_core::{Command, Outcome, ToolResult};
@@ -16,101 +16,29 @@ use rmcp::{ServiceExt, model::ContentBlock};
 
 #[allow(dead_code)] // Only the wall-clock wait and the process helpers are used here.
 mod support;
-use support::git;
-
-struct World {
-    base: PathBuf,
-    daemon: Option<support::Owned>,
-}
+use support::{HookRun, World};
 
 impl World {
     fn new() -> Self {
-        let base = support::scratch_dir("ls-today");
-        fs::create_dir_all(base.join("work/src")).unwrap();
-        let state = base.join("state");
-        support::private_dir(&state);
-        let world = Self { base, daemon: None };
-        fs::write(world.work().join("src/lib.rs"), "pub fn lib() {}\n").unwrap();
-        git(&world.work(), &["init", "-q", "-b", "main"]);
-        git(&world.work(), &["add", "."]);
-        git(&world.work(), &["commit", "-q", "-m", "start"]);
-        world
-    }
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
-    }
-    fn state(&self) -> PathBuf {
-        self.base.join("state")
-    }
-    fn start(&mut self) {
-        self.daemon = Some(support::coordinator(&self.state()));
-    }
-    fn stop(&mut self) {
-        drop(self.daemon.take());
-    }
-    fn cli_full(&self, args: &[&str]) -> (i32, String, String) {
-        support::cli(&self.state(), args)
-    }
-    fn cli(&self, args: &[&str]) -> (i32, String) {
-        let (code, out, _) = self.cli_full(args);
-        (code, out)
+        World::files("ls-today", &[("src/lib.rs", "pub fn lib() {}\n")]).committed()
     }
     fn today_json(&self, args: &[&str]) -> Value {
-        let mut all = vec!["today"];
-        all.extend_from_slice(args);
-        all.push("--json");
-        let (code, out, err) = self.cli_full(&all);
-        assert_eq!(code, 0, "{out}{err}");
-        serde_json::from_str::<Value>(&out).unwrap()["outcome"]["today"].clone()
+        self.json(&[&["today"], args].concat())["today"].take()
     }
-    /// One hook event; the reply's JSON, if any.
-    fn hook(&self, event: Value) -> Value {
-        let output = support::hook_call(
-            &self.state(),
+    fn session_start(&self, session: &str) {
+        let event = json!({"session_id": session, "cwd": self.work(),
+                           "hook_event_name": "SessionStart", "source": "startup"});
+        self.hook("claude-code", event);
+    }
+    fn write_call(&self, session: &str, call: &str, file: &str, stage: &str) -> HookRun {
+        let input = json!({"file_path": self.work().join(file), "content": "x"});
+        self.hook(
             "claude-code",
-            "app",
-            &self.work(),
-            &[],
-            &event,
-        );
-        serde_json::from_slice(&output.stdout).unwrap_or(Value::Null)
-    }
-    fn lifecycle(&self, session: &str, name: &str) -> Value {
-        let mut event = json!({"session_id": session, "cwd": self.work(), "hook_event_name": name});
-        if name == "UserPromptSubmit" {
-            event["prompt"] = json!("carry on with the parser");
-        }
-        if name == "SessionStart" {
-            event["source"] = json!("startup");
-        }
-        self.hook(event)
-    }
-    fn write_call(&self, session: &str, call: &str, file: &str, stage: &str) -> Value {
-        self.hook(json!({
-            "session_id": session, "cwd": self.work(), "hook_event_name": stage,
-            "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": self.work().join(file), "content": "x"},
-        }))
+            self.tool_event(session, stage, call, "Write", input),
+        )
     }
     fn edits(&self, session: &str, call: &str, file: &str) {
-        let path = self.work().join(file);
-        if path.is_file() {
-            self.hook(json!({
-                "session_id": session, "cwd": self.work(), "hook_event_name": "PostToolUse",
-                "tool_name": "Read", "tool_use_id": format!("{call}-read"),
-                "tool_input": {"file_path": path},
-            }));
-        }
-        self.write_call(session, call, file, "PreToolUse");
-        fs::write(path, format!("// {session} {call}\n")).unwrap();
-        self.write_call(session, call, file, "PostToolUse");
-    }
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        self.stop();
-        let _ = fs::remove_dir_all(&self.base);
+        self.claude_writes(session, call, file, &format!("// {session} {call}\n"));
     }
 }
 
@@ -123,62 +51,52 @@ fn now_rfc3339() -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-fn denied(reply: &Value) -> bool {
-    reply["hookSpecificOutput"]["permissionDecision"] == "deny"
-}
-
 #[test]
 fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
     let mut w = World::new();
-    w.start();
+    w.start(&[]);
     let (alice, bob) = ("claude-code.alice", "claude-code.bob");
-    w.lifecycle("alice", "SessionStart");
-    w.lifecycle("bob", "SessionStart");
+    w.session_start("alice");
+    w.session_start("bob");
     w.edits("alice", "y1", "src/old.rs");
-    assert!(!denied(&w.write_call(
-        "bob",
-        "y-hold",
-        "src/held.rs",
-        "PreToolUse"
-    )));
-    assert!(denied(&w.write_call(
-        "alice",
-        "y-try",
-        "src/held.rs",
-        "PreToolUse"
-    )));
+    assert!(
+        w.write_call("bob", "y-hold", "src/held.rs", "PreToolUse")
+            .decision()
+            .is_none()
+    );
+    assert!(
+        w.write_call("alice", "y-try", "src/held.rs", "PreToolUse")
+            .decision()
+            .as_deref()
+            == Some("deny")
+    );
     w.write_call("bob", "y-hold", "src/held.rs", "PostToolUse");
     // Midnight, in a second of its own: `--since` counts whole seconds.
     support::next_wall_second();
     let midnight = now_rfc3339();
     support::next_wall_second();
-    w.lifecycle("alice", "UserPromptSubmit");
+    w.claude_prompts("alice", "carry on with the parser");
     w.edits("alice", "t1", "src/a.rs");
     w.edits("alice", "t2", "src/b.rs");
-    w.lifecycle("alice", "UserPromptSubmit");
+    w.claude_prompts("alice", "carry on with the parser");
     w.edits("alice", "t3", "src/c.rs");
     w.edits("alice", "t4", "src/a.rs");
-    w.hook(json!({
-        "session_id": "bob", "cwd": w.work(), "hook_event_name": "PostToolUse",
-        "tool_name": "Read", "tool_use_id": "t-hold-read",
-        "tool_input": {"file_path": w.work().join("src/lib.rs")},
-    }));
-    assert!(!denied(&w.write_call(
-        "bob",
-        "t-hold",
-        "src/lib.rs",
-        "PreToolUse"
-    )));
-    assert!(denied(&w.write_call(
-        "alice",
-        "t-try",
-        "src/lib.rs",
-        "PreToolUse"
-    )));
+    w.claude_reads("bob", "t-hold-read", "src/lib.rs");
+    assert!(
+        w.write_call("bob", "t-hold", "src/lib.rs", "PreToolUse")
+            .decision()
+            .is_none()
+    );
+    assert!(
+        w.write_call("alice", "t-try", "src/lib.rs", "PreToolUse")
+            .decision()
+            .as_deref()
+            == Some("deny")
+    );
     w.write_call("alice", "t-try", "src/lib.rs", "PreToolUse");
-    let (code, out) = w.cli(&[
+    let (code, out, _) = w.cli(&[
         "message",
-        "app",
+        "work",
         "parse() now returns a Result",
         "--from",
         alice,
@@ -189,7 +107,7 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
     ]);
     assert_eq!(code, 0, "{out}");
 
-    let today = w.today_json(&["app", "--since", &midnight]);
+    let today = w.today_json(&["work", "--since", &midnight]);
     let sessions = today["sessions"].as_array().unwrap();
     let alice_row = sessions
         .iter()
@@ -217,7 +135,7 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
         today["window"]["from_ms"].as_u64().unwrap() <= today["window"]["to_ms"].as_u64().unwrap()
     );
 
-    let (code, text) = w.cli(&["today", "app", "--since", &midnight]);
+    let (code, text, _) = w.cli(&["today", "work", "--since", &midnight]);
     assert_eq!(code, 0, "{text}");
     assert!(text.lines().count() <= 40, "{text}");
     assert!(text.contains("claude-code.alice"), "{text}");
@@ -232,21 +150,18 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
         "{text}"
     );
 
-    let reply = w.lifecycle("bob", "UserPromptSubmit");
-    let context = reply["hookSpecificOutput"]["additionalContext"]
-        .as_str()
-        .unwrap_or_default();
+    let reply = w.claude_prompts("bob", "carry on with the parser");
     assert!(
-        context.contains("parse() now returns a Result"),
-        "{reply:#}"
+        reply.told().contains("parse() now returns a Result"),
+        "{reply:?}"
     );
-    let after = w.today_json(&["app", "--since", &midnight]);
+    let after = w.today_json(&["work", "--since", &midnight]);
     assert!(
         after["open"]["messages"].as_array().unwrap().is_empty(),
         "{after:#}"
     );
 
-    let everything = w.today_json(&["app", "--since", "1970-01-01T00:00:00Z"]);
+    let everything = w.today_json(&["work", "--since", "1970-01-01T00:00:00Z"]);
     let alice_row = everything["sessions"]
         .as_array()
         .unwrap()
@@ -260,14 +175,14 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
         w.today_json(&["--since", &midnight])["workspace_id"],
         Value::Null
     );
-    let (code, text) = w.cli(&["today", "app"]);
+    let (code, text, _) = w.cli(&["today", "work"]);
     assert_eq!(code, 0, "{text}");
-    assert!(text.starts_with("Today in app (since 00:00)"), "{text}");
+    assert!(text.starts_with("Today in work (since 00:00)"), "{text}");
 
-    let (code, _, err) = w.cli_full(&["today", "app", "--since", "yesterday"]);
+    let (code, _, err) = w.cli(&["today", "work", "--since", "yesterday"]);
     assert_eq!(code, 1);
     assert!(err.contains("RFC 3339"), "{err}");
-    let (code, out) = w.cli(&["today", "nowhere", "--since", &midnight]);
+    let (code, out, _) = w.cli(&["today", "nowhere", "--since", &midnight]);
     assert_eq!(code, 1, "{out}");
     assert!(
         out.contains("unknown_workspace") || out.contains("no workspace"),
@@ -275,12 +190,12 @@ fn a_day_is_summarised_from_events_and_reading_it_acknowledges_nothing() {
     );
 
     w.stop();
-    let (code, _, err) = w.cli_full(&["today", "app", "--since", &midnight]);
+    let (code, _, err) = w.cli(&["today", "work", "--since", &midnight]);
     assert_eq!(code, 1, "the coordinator is down");
     assert!(err.contains("coordination unavailable"), "{err}");
-    w.start();
+    w.start(&[]);
     w.edits("alice", "t5", "src/d.rs");
-    let restarted = w.today_json(&["app", "--since", &midnight]);
+    let restarted = w.today_json(&["work", "--since", &midnight]);
     let alice_row = restarted["sessions"]
         .as_array()
         .unwrap()
@@ -335,8 +250,8 @@ fn call(state: &std::path::Path, id: &str, command: Command) -> Outcome {
 #[tokio::test]
 async fn the_mcp_answer_stays_within_a_briefing_with_twenty_sessions() {
     let mut w = World::new();
-    w.start();
-    let state = w.state();
+    w.start(&[]);
+    let state = w.state_dir();
     let root = w.work().to_string_lossy().into_owned();
     let since = now_rfc3339();
     tokio::task::spawn_blocking(support::next_wall_second)
@@ -349,7 +264,7 @@ async fn the_mcp_answer_stays_within_a_briefing_with_twenty_sessions() {
                 &state,
                 "w",
                 Command::WorkspaceRegister {
-                    workspace_id: "app".into(),
+                    workspace_id: "work".into(),
                     root,
                 },
             );
@@ -360,7 +275,7 @@ async fn the_mcp_answer_stays_within_a_briefing_with_twenty_sessions() {
                     &format!("s{index}"),
                     Command::SessionRegister {
                         session_id: session.clone(),
-                        workspace_id: "app".into(),
+                        workspace_id: "work".into(),
                         parent: None,
                         headless: false,
                     },
@@ -392,7 +307,7 @@ async fn the_mcp_answer_stays_within_a_briefing_with_twenty_sessions() {
     command.arg("mcp").arg("--state-dir").arg(&state);
     let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
     let request = CallToolRequestParams::new("langspan_today").with_arguments(
-        json!({"workspace_id": "app", "since": since})
+        json!({"workspace_id": "work", "since": since})
             .as_object()
             .unwrap()
             .clone(),
@@ -422,7 +337,7 @@ async fn the_mcp_answer_stays_within_a_briefing_with_twenty_sessions() {
         "what was cut is said: {text}"
     );
     let request = CallToolRequestParams::new("langspan_today").with_arguments(
-        json!({"workspace_id": "app", "since": "2999-01-01T00:00:00Z"})
+        json!({"workspace_id": "work", "since": "2999-01-01T00:00:00Z"})
             .as_object()
             .unwrap()
             .clone(),

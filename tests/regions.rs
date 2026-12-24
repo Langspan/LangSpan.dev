@@ -4,22 +4,11 @@
 //! function are serialized, and the denial names it.
 
 mod support;
+use support::{HookRun, World};
 
-use langspan::{ipc::client, protocol::Request};
-use langspan_core::{Command, Event, Outcome, Region};
+use langspan_core::{Event, Region};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::PathBuf,
-    process::{Child, Command as Process, Stdio},
-    time::{Duration, Instant},
-};
-
-/// How long a test waits for a coordinator it started, at most: a guard
-/// against a hang, not a margin; on a busy machine a start can take far
-/// longer than any fixed margin, and no test here checks how long (#887).
-const START_HANG: Duration = Duration::from_secs(150);
+use std::fs;
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
@@ -35,69 +24,23 @@ pub fn beta() -> u32 {
 }
 ";
 
-struct Fixture {
-    base: PathBuf,
-    daemon: Option<Child>,
-}
-
-impl Fixture {
+impl World {
     fn new() -> Self {
-        let base = support::scratch_dir("ls-regions");
-        fs::create_dir_all(base.join("work/src")).unwrap();
-        fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
-        fs::write(base.join("work/src/lib.rs"), SOURCE).unwrap();
-        let mut fixture = Self { base, daemon: None };
-        fixture.daemon = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(fixture.state_dir()))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let deadline = Instant::now() + START_HANG;
-        while client::call(&fixture.state_dir(), &request(Command::Status)).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        fixture
+        World::files("ls-regions", &[("src/lib.rs", SOURCE)]).started(&[])
     }
 
-    fn state_dir(&self) -> PathBuf {
-        self.base.join("state")
-    }
-
-    fn root(&self) -> PathBuf {
-        fs::canonicalize(self.base.join("work")).unwrap()
-    }
-
-    /// Runs the hook; returns its diagnostic and its stdout.
-    fn hook(&self, adapter: &str, event: &Value) -> (Value, String) {
-        let output = support::hook_call(
-            &self.state_dir(),
-            adapter,
-            "demo",
-            &self.root(),
-            &["--ttl-ms", "30000"],
-            event,
-        );
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        assert!(!stdout.contains("\"allow\""), "{stdout}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        (diagnostic, stdout)
+    /// One hook, whose admission lasts 30 s.
+    fn sends(&self, adapter: &str, event: &Value) -> HookRun {
+        self.hook_with(adapter, &["--ttl-ms", "30000"], event)
     }
 
     fn claude(&self, session: &str, id: &str, old: &str, new: &str) -> Value {
         json!({
             "hook_event_name": "PreToolUse", "session_id": session,
             "transcript_path": "/dev/null", "permission_mode": "default",
-            "tool_use_id": id, "tool_name": "Edit", "cwd": self.root(),
+            "tool_use_id": id, "tool_name": "Edit", "cwd": self.work(),
             "tool_input": {
-                "file_path": self.root().join("src/lib.rs"),
+                "file_path": self.work().join("src/lib.rs"),
                 "old_string": old, "new_string": new, "replace_all": false
             }
         })
@@ -109,7 +52,7 @@ impl Fixture {
         ))
         .unwrap();
         event["session_id"] = json!(CODEX);
-        event["cwd"] = json!(self.root());
+        event["cwd"] = json!(self.work());
         event["tool_use_id"] = json!(id);
         event["tool_input"]["command"] = json!(patch);
         event
@@ -117,50 +60,22 @@ impl Fixture {
 
     fn finish_alice(&self) {
         fs::write(
-            self.root().join("src/lib.rs"),
+            self.work().join("src/lib.rs"),
             SOURCE.replace("    one\n", "    one + 1\n"),
         )
         .unwrap();
         let mut event = self.claude(ALICE, "toolu_a", "    one\n", "    one + 1\n");
         event["hook_event_name"] = json!("PostToolUse");
-        assert_eq!(self.hook("claude-code", &event).0["coverage"], "observed");
+        assert_eq!(self.sends("claude-code", &event).coverage, "observed");
     }
 
     fn leases(&self) -> Vec<langspan_core::Lease> {
-        match client::call(
-            &self.state_dir(),
-            &request(Command::Events {
-                after: 0,
-                limit: 1000,
-            }),
-        )
-        .unwrap()
-        .outcome
-        {
-            Outcome::Events { events } => events
-                .into_iter()
-                .filter_map(|recorded| match recorded.event {
-                    Event::LeaseGranted { lease } => Some(lease),
-                    _ => None,
-                })
-                .collect(),
-            other => panic!("{other:?}"),
-        }
+        let granted = |event| match event {
+            Event::LeaseGranted { lease } => Some(lease),
+            _ => None,
+        };
+        self.events().into_iter().filter_map(granted).collect()
     }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.daemon.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_dir_all(&self.base);
-    }
-}
-
-fn request(command: Command) -> Request {
-    Request::new("read", command)
 }
 
 fn keys(lease: &langspan_core::Lease) -> Vec<String> {
@@ -175,37 +90,17 @@ fn keys(lease: &langspan_core::Lease) -> Vec<String> {
         .collect()
 }
 
-fn reason(stdout: &str) -> String {
-    let value: Value = serde_json::from_str(stdout).expect("deny JSON");
-    assert_eq!(value["hookSpecificOutput"]["permissionDecision"], "deny");
-    value["hookSpecificOutput"]["permissionDecisionReason"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
 #[test]
 fn an_unobserved_write_holds_the_file_until_its_lease_expires() {
-    let f = Fixture::new();
+    let f = World::new();
     let alice = f.claude(ALICE, "short", "    one\n", "    one + 1\n");
-    let alice = support::hook_call(
-        &f.state_dir(),
-        "claude-code",
-        "demo",
-        &f.root(),
-        &["--ttl-ms", "800"],
-        &alice,
-    );
-    assert!(
-        String::from_utf8(alice.stderr)
-            .unwrap()
-            .contains("\"coverage\":\"admitted\"")
-    );
-    let (bob, _) = f.hook(
+    let alice = f.hook_with("claude-code", &["--ttl-ms", "800"], &alice);
+    assert_eq!(alice.coverage, "admitted");
+    let bob = f.sends(
         "claude-code",
         &f.claude(BOB, "after-expiry", "    2\n", "    20\n"),
     );
-    assert_eq!(bob["coverage"], "admitted", "{bob}");
+    assert_eq!(bob.coverage, "admitted", "{bob:?}");
     let leases = f.leases();
     assert_eq!(leases.len(), 2);
     assert!(
@@ -216,18 +111,18 @@ fn an_unobserved_write_holds_the_file_until_its_lease_expires() {
 
 #[test]
 fn a_stalled_disjoint_edit_names_the_file_and_retry_in_plain_words() {
-    let f = Fixture::new();
+    let f = World::new();
     assert_eq!(
-        f.hook(
+        f.sends(
             "claude-code",
             &f.claude(ALICE, "held", "    one\n", "    one + 1\n")
         )
-        .0["coverage"],
+        .coverage,
         "admitted"
     );
-    let (bob, stdout) = f.hook("claude-code", &f.claude(BOB, "busy", "    2\n", "    20\n"));
-    assert_eq!(bob["coverage"], "denied", "{bob}");
-    let text = reason(&stdout);
+    let bob = f.sends("claude-code", &f.claude(BOB, "busy", "    2\n", "    20\n"));
+    assert_eq!(bob.coverage, "denied", "{bob:?}");
+    let text = bob.reason();
     assert!(
         text.contains("src/lib.rs") && text.contains("retry"),
         "{text}"
@@ -237,24 +132,24 @@ fn a_stalled_disjoint_edit_names_the_file_and_retry_in_plain_words() {
 
 #[test]
 fn two_claude_sessions_editing_different_functions_of_one_file_are_both_admitted() {
-    let f = Fixture::new();
-    let (alice, stdout) = f.hook(
+    let f = World::new();
+    let alice = f.sends(
         "claude-code",
         &f.claude(ALICE, "toolu_a", "    one\n", "    one + 1\n"),
     );
     assert_eq!(
-        (alice["coverage"].as_str(), stdout.as_str()),
-        (Some("admitted"), "")
+        (alice.coverage.as_str(), alice.stdout.as_str()),
+        ("admitted", "")
     );
     f.finish_alice();
-    let (bob, stdout) = f.hook(
+    let bob = f.sends(
         "claude-code",
         &f.claude(BOB, "toolu_b", "    2\n", "    20\n"),
     );
     assert_eq!(
-        (bob["coverage"].as_str(), stdout.as_str()),
-        (Some("admitted"), ""),
-        "{bob}"
+        (bob.coverage.as_str(), bob.stdout.as_str()),
+        ("admitted", ""),
+        "{bob:?}"
     );
     let leases = f.leases();
     assert_eq!(leases.len(), 2);
@@ -264,21 +159,21 @@ fn two_claude_sessions_editing_different_functions_of_one_file_are_both_admitted
 
 #[test]
 fn a_second_edit_of_the_same_function_is_denied_with_a_reason_naming_it() {
-    let f = Fixture::new();
+    let f = World::new();
     assert_eq!(
-        f.hook(
+        f.sends(
             "claude-code",
             &f.claude(ALICE, "toolu_a", "    one\n", "    one + 1\n")
         )
-        .0["coverage"],
+        .coverage,
         "admitted"
     );
-    let (bob, stdout) = f.hook(
+    let bob = f.sends(
         "claude-code",
         &f.claude(BOB, "toolu_b", "let one = 1;", "let one = 10;"),
     );
-    assert_eq!(bob["coverage"], "denied");
-    let reason = reason(&stdout);
+    assert_eq!(bob.coverage, "denied");
+    let reason = bob.reason();
     assert!(reason.contains("\"alpha\""), "{reason}");
     assert!(reason.contains(&format!("claude-code.{ALICE}")), "{reason}");
     assert!(reason.contains("src/lib.rs"), "{reason}");
@@ -287,44 +182,44 @@ fn a_second_edit_of_the_same_function_is_denied_with_a_reason_naming_it() {
 
 #[test]
 fn an_edit_that_cannot_be_placed_is_held_as_the_whole_file() {
-    let f = Fixture::new();
+    let f = World::new();
     assert_eq!(
-        f.hook(
+        f.sends(
             "claude-code",
             &f.claude(ALICE, "toolu_a", "    one\n", "    one + 1\n")
         )
-        .0["coverage"],
+        .coverage,
         "admitted"
     );
-    let (bob, stdout) = f.hook("claude-code", &f.claude(BOB, "toolu_b", "}\n", "};\n"));
-    assert_eq!(bob["coverage"], "denied");
-    let reason = reason(&stdout);
+    let bob = f.sends("claude-code", &f.claude(BOB, "toolu_b", "}\n", "};\n"));
+    assert_eq!(bob.coverage, "denied");
+    let reason = bob.reason();
     assert!(reason.contains("\"alpha\""), "{reason}");
     assert!(reason.contains("whole file"), "{reason}");
 }
 
 #[test]
 fn a_codex_patch_and_a_claude_edit_in_different_functions_are_both_admitted() {
-    let f = Fixture::new();
+    let f = World::new();
     assert_eq!(
-        f.hook(
+        f.sends(
             "claude-code",
             &f.claude(ALICE, "toolu_a", "    one\n", "    one + 1\n")
         )
-        .0["coverage"],
+        .coverage,
         "admitted"
     );
     let same = "*** Begin Patch\n*** Update File: src/lib.rs\n@@\n     let one = 1;\n-    one\n+    one * 2\n }\n*** End Patch";
-    let (codex, stdout) = f.hook("codex", &f.codex("call_alpha", same));
-    assert_eq!(codex["coverage"], "denied");
-    assert!(reason(&stdout).contains("\"alpha\""));
+    let codex = f.sends("codex", &f.codex("call_alpha", same));
+    assert_eq!(codex.coverage, "denied");
+    assert!(codex.reason().contains("\"alpha\""));
     f.finish_alice();
     let patch = "*** Begin Patch\n*** Update File: src/lib.rs\n@@ pub fn beta() -> u32 {\n-    2\n+    20\n*** End Patch";
-    let (codex, stdout) = f.hook("codex", &f.codex("call_beta", patch));
+    let codex = f.sends("codex", &f.codex("call_beta", patch));
     assert_eq!(
-        (codex["coverage"].as_str(), stdout.as_str()),
-        (Some("admitted"), ""),
-        "{codex}"
+        (codex.coverage.as_str(), codex.stdout.as_str()),
+        ("admitted", ""),
+        "{codex:?}"
     );
     let leases = f.leases();
     assert_eq!(leases.len(), 2);

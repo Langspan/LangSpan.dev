@@ -8,8 +8,7 @@
 use serde_json::{Value, json};
 use std::{
     fs,
-    path::PathBuf,
-    process::{Command as Process, Stdio},
+    process::Command as Process,
     time::{Duration, Instant},
 };
 
@@ -20,6 +19,7 @@ use rmcp::transport::TokioChildProcess;
 use rmcp::{ServiceExt, model::ContentBlock};
 
 mod support;
+use support::{HookRun, World};
 
 #[path = "report/observed_unadmitted.rs"]
 mod observed_unadmitted;
@@ -28,105 +28,21 @@ fn recorded(text: &str) -> Value {
     serde_json::from_str(text).unwrap()
 }
 
-struct World {
-    base: PathBuf,
-    daemon: Option<support::Owned>,
-}
-
 impl World {
     fn new() -> Self {
-        let base = support::scratch_dir("ls-report");
-        fs::create_dir_all(base.join("work/src")).unwrap();
-        let state = base.join("state");
-        support::private_dir(&state);
-        let world = Self { base, daemon: None };
-        for file in ["src/lib.rs", "src/api.rs"] {
-            fs::write(world.work().join(file), "old\n").unwrap();
-        }
-        support::git(&world.work(), &["init", "-q", "-b", "main"]);
-        support::git(&world.work(), &["add", "."]);
-        support::git(&world.work(), &["commit", "-q", "-m", "start"]);
-        world
-    }
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
-    }
-    fn state(&self) -> PathBuf {
-        self.base.join("state")
-    }
-    fn start(&mut self) {
-        self.start_with(&[]);
-    }
-    /// Start the daemon with `env` set and wait for it to answer.
-    fn start_with(&mut self, env: &[(&str, &str)]) {
-        let mut daemon = support::Owned::spawn(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(self.state()))
-                .envs(env.iter().copied())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null()),
-        );
-        support::daemon_started(&self.state(), &mut daemon);
-        self.daemon = Some(daemon);
-    }
-    fn stop(&mut self) {
-        if let Some(mut child) = self.daemon.take() {
-            child.stop();
-        }
-    }
-    fn cli_full(&self, args: &[&str]) -> (i32, String, String) {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .arg("--state-dir")
-            .arg(self.state())
-            .args(args)
-            .output()
-            .unwrap();
-        (
-            output.status.code().unwrap(),
-            String::from_utf8(output.stdout).unwrap(),
-            String::from_utf8(output.stderr).unwrap(),
-        )
-    }
-    fn cli(&self, args: &[&str]) -> (i32, String) {
-        let (code, out, _) = self.cli_full(args);
-        (code, out)
+        let files = [("src/lib.rs", "old\n"), ("src/api.rs", "old\n")];
+        World::files("ls-report", &files).committed()
     }
     fn report_json(&self, args: &[&str]) -> Value {
-        let mut all = vec!["report", "demo"];
-        all.extend_from_slice(args);
-        all.push("--json");
-        let (code, out, err) = self.cli_full(&all);
-        assert_eq!(code, 0, "{out}{err}");
-        serde_json::from_str::<Value>(&out).unwrap()["outcome"]["report"].clone()
+        self.json(&[&["report", "work"], args].concat())["report"].take()
     }
-    /// One hook event: its reply on stdout (if any) and its diagnostic.
-    fn hook(&self, adapter: &str, mut event: Value) -> (Value, Value) {
+    /// One hook of a recorded `event`, moved to this world's directory.
+    fn sends(&self, adapter: &str, mut event: Value) -> HookRun {
         event["cwd"] = json!(self.work());
-        let mut command = support::hook_command(&self.state(), adapter, "demo", &self.work(), &[]);
-        command
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null");
-        let output = support::hook_output(&mut command, &event);
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic = stderr
-            .lines()
-            .last()
-            .and_then(|line| serde_json::from_str(line).ok())
-            .unwrap_or(Value::Null);
-        let reply = serde_json::from_slice(&output.stdout).unwrap_or(Value::Null);
-        (reply, diagnostic)
+        self.hook(adapter, event)
     }
     fn file(&self, path: &str) -> String {
         self.work().join(path).to_string_lossy().into_owned()
-    }
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        self.stop();
-        let _ = fs::remove_dir_all(&self.base);
     }
 }
 
@@ -176,10 +92,6 @@ fn codex_lifecycle(name: &str) -> Value {
     event
 }
 
-fn denied(reply: &Value) -> bool {
-    reply["hookSpecificOutput"]["permissionDecision"] == "deny"
-}
-
 fn row<'a>(report: &'a Value, session: &str) -> &'a Value {
     report["sessions"]
         .as_array()
@@ -210,12 +122,12 @@ fn now_rfc3339() -> String {
 #[test]
 fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
     let mut w = World::new();
-    w.start();
+    w.start(&[]);
     let (claude, codex) = (format!("claude-code.{CLAUDE}"), format!("codex.{CODEX}"));
     let mut start = recorded(include_str!("../fixtures/codex-0.171.0/session-start.json"));
     start["session_id"] = json!(CODEX);
-    w.hook("codex", start);
-    w.hook(
+    w.sends("codex", start);
+    w.sends(
         "claude-code",
         json!({"session_id": CLAUDE, "hook_event_name": "SessionStart", "source": "startup"}),
     );
@@ -227,55 +139,55 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
     read["tool_use_id"] = json!("read-1");
     read["tool_input"] = json!({"file_path": w.file("src/lib.rs")});
     read["tool_response"] = json!("1\told\n");
-    w.hook("claude-code", read);
+    w.sends("claude-code", read);
 
-    let (reply, diagnostic) = w.hook(
+    let run = w.sends(
         "codex",
         codex_patch("PreToolUse", "p1", "src/api.rs", "old", "new"),
     );
-    assert!(!denied(&reply), "{reply:#} {diagnostic:#}");
+    assert!(run.decision().is_none(), "{run:?}");
     fs::write(w.work().join("src/api.rs"), "new\n").unwrap();
-    w.hook(
+    w.sends(
         "codex",
         codex_patch("PostToolUse", "p1", "src/api.rs", "old", "new"),
     );
     support::next_wall_second();
     let middle = now_rfc3339();
     support::next_wall_second();
-    w.hook("codex", codex_lifecycle("UserPromptSubmit"));
-    let (reply, _) = w.hook(
+    w.sends("codex", codex_lifecycle("UserPromptSubmit"));
+    let run = w.sends(
         "codex",
         codex_patch("PreToolUse", "p2", "src/api.rs", "new", "newer"),
     );
-    assert!(!denied(&reply), "{reply:#}");
+    assert!(run.decision().is_none(), "{run:?}");
     fs::write(w.work().join("src/api.rs"), "newer\n").unwrap();
-    w.hook(
+    w.sends(
         "codex",
         codex_patch("PostToolUse", "p2", "src/api.rs", "new", "newer"),
     );
 
-    let (reply, _) = w.hook(
+    let run = w.sends(
         "codex",
         codex_patch("PreToolUse", "p3", "src/lib.rs", "old", "new"),
     );
-    assert!(!denied(&reply), "{reply:#}");
-    let (reply, diagnostic) = w.hook(
+    assert!(run.decision().is_none(), "{run:?}");
+    let run = w.sends(
         "claude-code",
         claude_edit(&w, "PreToolUse", "e1", "src/lib.rs"),
     );
-    assert!(denied(&reply), "{reply:#} {diagnostic:#}");
-    w.hook(
+    assert!(run.decision().as_deref() == Some("deny"), "{run:?}");
+    w.sends(
         "claude-code",
         claude_edit(&w, "PreToolUse", "e1", "src/lib.rs"),
     );
-    w.hook("codex", codex_lifecycle("Stop"));
-    let (reply, diagnostic) = w.hook(
+    w.sends("codex", codex_lifecycle("Stop"));
+    let run = w.sends(
         "claude-code",
         claude_edit(&w, "PreToolUse", "e2", "src/lib.rs"),
     );
-    assert!(!denied(&reply), "{reply:#} {diagnostic:#}");
+    assert!(run.decision().is_none(), "{run:?}");
     fs::write(w.work().join("src/lib.rs"), "new\n").unwrap();
-    w.hook(
+    w.sends(
         "claude-code",
         claude_edit(&w, "PostToolUse", "e2", "src/lib.rs"),
     );
@@ -289,19 +201,19 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
             "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
         })
     };
-    let (_, pre) = w.hook("claude-code", bash("PreToolUse"));
-    assert_eq!(pre["coverage"], "shell_observing", "{pre:#}");
+    let pre = w.sends("claude-code", bash("PreToolUse"));
+    assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
     let status = Process::new("/bin/sh")
         .args(["-c", command])
         .current_dir(w.work())
         .status()
         .unwrap();
     assert!(status.success());
-    let (_, post) = w.hook("claude-code", bash("PostToolUse"));
-    assert_eq!(post["coverage"], "shell_observed", "{post:#}");
+    let post = w.sends("claude-code", bash("PostToolUse"));
+    assert_eq!(post.coverage, "shell_observed", "{post:?}");
 
     for (id, session) in [("i1", &claude), ("i2", &codex)] {
-        let (code, out) = w.cli(&[
+        let (code, out, _) = w.cli(&[
             "intent",
             "set",
             session,
@@ -313,14 +225,14 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         ]);
         assert_eq!(code, 0, "{out}");
     }
-    let (code, out) = w.cli(&["intent", "end", &codex, "--request-id", "i3"]);
+    let (code, out, _) = w.cli(&["intent", "end", &codex, "--request-id", "i3"]);
     assert_eq!(code, 0, "{out}");
-    w.hook("codex", codex_lifecycle("UserPromptSubmit"));
+    w.sends("codex", codex_lifecycle("UserPromptSubmit"));
     let mut end = recorded(include_str!(
         "../fixtures/claude-code-2.1.330/session-end.json"
     ));
     end["session_id"] = json!(CLAUDE);
-    w.hook("claude-code", end);
+    w.sends("claude-code", end);
 
     let report = w.report_json(&[]);
     let c = &row(&report, &claude)["counts"];
@@ -398,10 +310,10 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         "{later:#}"
     );
 
-    let (code, text) = w.cli(&["report", "demo"]);
+    let (code, text, _) = w.cli(&["report", "work"]);
     assert_eq!(code, 0, "{text}");
     assert!(
-        text.starts_with("Coordination report for demo, every recorded event"),
+        text.starts_with("Coordination report for work, every recorded event"),
         "{text}"
     );
     let codex_line = text
@@ -428,7 +340,7 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
     // events at any moment, so compare by sequence number: whatever follows
     // the report must be that observation, never something the report did.
     let event_list = |w: &World| -> Vec<Value> {
-        let (_, out) = w.cli(&["events", "--json"]);
+        let (_, out, _) = w.cli(&["events", "--json"]);
         let reply: Value = serde_json::from_str(&out).unwrap();
         reply["outcome"]["events"].as_array().unwrap().clone()
     };
@@ -450,17 +362,17 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         );
     }
 
-    let (code, _, err) = w.cli_full(&["report", "demo", "--since", "yesterday"]);
+    let (code, _, err) = w.cli(&["report", "work", "--since", "yesterday"]);
     assert_eq!(code, 1);
     assert!(err.contains("RFC 3339"), "{err}");
-    let (code, out) = w.cli(&["report", "nowhere"]);
+    let (code, out, _) = w.cli(&["report", "nowhere"]);
     assert_eq!(code, 1, "{out}");
     assert!(
         out.contains("unknown_workspace") || out.contains("no workspace"),
         "{out}"
     );
     w.stop();
-    let (code, _, err) = w.cli_full(&["report", "demo"]);
+    let (code, _, err) = w.cli(&["report", "work"]);
     assert_eq!(code, 1, "the coordinator is down");
     assert!(err.contains("coordination unavailable"), "{err}");
 }
@@ -492,8 +404,8 @@ fn call(state: &std::path::Path, id: &str, command: Command) -> Outcome {
 #[tokio::test]
 async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
     let mut w = World::new();
-    w.start();
-    let state = w.state();
+    w.start(&[]);
+    let state = w.state_dir();
     let root = w.work().to_string_lossy().into_owned();
     let setup = {
         let state = state.clone();
@@ -502,7 +414,7 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
                 &state,
                 "w",
                 Command::WorkspaceRegister {
-                    workspace_id: "demo".into(),
+                    workspace_id: "work".into(),
                     root,
                 },
             );
@@ -518,7 +430,7 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
                     &format!("s{index}"),
                     Command::SessionRegister {
                         session_id: session.clone(),
-                        workspace_id: "demo".into(),
+                        workspace_id: "work".into(),
                         parent: None,
                         headless: false,
                     },
@@ -556,7 +468,7 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
     command.arg("mcp").arg("--state-dir").arg(&state);
     let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
     let request = CallToolRequestParams::new("langspan_report")
-        .with_arguments(json!({"workspace_id": "demo"}).as_object().unwrap().clone());
+        .with_arguments(json!({"workspace_id": "work"}).as_object().unwrap().clone());
     let result = tokio::time::timeout(Duration::from_secs(10), client.call_tool(request))
         .await
         .unwrap()
@@ -589,7 +501,7 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
     );
     assert!(text.contains("more session(s) not shown"), "{text}");
     let request = CallToolRequestParams::new("langspan_report").with_arguments(
-        json!({"workspace_id": "demo", "since": "yesterday"})
+        json!({"workspace_id": "work", "since": "yesterday"})
             .as_object()
             .unwrap()
             .clone(),
@@ -604,13 +516,13 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
 fn a_report_still_reading_never_delays_an_admission() {
     const ADMISSION_LIMIT: Duration = Duration::from_secs(4);
     let mut w = World::new();
-    w.start_with(&[("LANGSPAN_TEST_REPORT_GATE", "1")]);
-    let state = w.state();
+    w.start(&[("LANGSPAN_TEST_REPORT_GATE", "1")]);
+    let state = w.state_dir();
     call(
         &state,
         "w",
         Command::WorkspaceRegister {
-            workspace_id: "demo".into(),
+            workspace_id: "work".into(),
             root: w.work().to_string_lossy().into_owned(),
         },
     );
@@ -619,7 +531,7 @@ fn a_report_still_reading_never_delays_an_admission() {
         "s",
         Command::SessionRegister {
             session_id: "claude-code.alice".into(),
-            workspace_id: "demo".into(),
+            workspace_id: "work".into(),
             parent: None,
             headless: false,
         },
@@ -632,7 +544,7 @@ fn a_report_still_reading_never_delays_an_admission() {
                 &state,
                 "r",
                 Command::Report {
-                    workspace_id: "demo".into(),
+                    workspace_id: "work".into(),
                     from_ms: 0,
                 },
             );
@@ -665,21 +577,21 @@ fn a_report_still_reading_never_delays_an_admission() {
 #[test]
 fn a_session_gets_its_briefing_while_a_report_is_reading() {
     let mut w = World::new();
-    w.start_with(&[("LANGSPAN_TEST_REPORT_GATE", "1")]);
+    w.start(&[("LANGSPAN_TEST_REPORT_GATE", "1")]);
     let mut start = recorded(include_str!("../fixtures/codex-0.171.0/session-start.json"));
     start["session_id"] = json!(CODEX);
-    w.hook("codex", start);
-    let (reply, _) = w.hook(
+    w.sends("codex", start);
+    let run = w.sends(
         "codex",
         codex_patch("PreToolUse", "p1", "src/api.rs", "old", "new"),
     );
-    assert!(!denied(&reply), "{reply:#}");
+    assert!(run.decision().is_none(), "{run:?}");
     fs::write(w.work().join("src/api.rs"), "new\n").unwrap();
-    w.hook(
+    w.sends(
         "codex",
         codex_patch("PostToolUse", "p1", "src/api.rs", "old", "new"),
     );
-    let state = w.state();
+    let state = w.state_dir();
     let reporter = {
         let state = state.clone();
         std::thread::spawn(move || {
@@ -687,7 +599,7 @@ fn a_session_gets_its_briefing_while_a_report_is_reading() {
                 &state,
                 "r",
                 Command::Report {
-                    workspace_id: "demo".into(),
+                    workspace_id: "work".into(),
                     from_ms: 0,
                 },
             )
@@ -695,19 +607,17 @@ fn a_session_gets_its_briefing_while_a_report_is_reading() {
     };
     let gate = support::fixture_entered(&state, "report-reading");
     let started = Instant::now();
-    let (reply, diagnostic) = w.hook(
+    let run = w.sends(
         "claude-code",
         json!({"session_id": CLAUDE, "hook_event_name": "SessionStart", "source": "startup"}),
     );
     let took = started.elapsed();
-    let context = reply["hookSpecificOutput"]["additionalContext"]
-        .as_str()
-        .unwrap_or_default();
+    let context = run.told();
     assert!(
         context.contains("src/api.rs"),
-        "no briefing of the peer's edit: {reply:#} {diagnostic:#}"
+        "no briefing of the peer's edit: {run:?}"
     );
-    assert_ne!(diagnostic["coverage"], "no_briefing", "{diagnostic:#}");
+    assert_ne!(run.coverage, "no_briefing", "{run:?}");
     assert!(took < Duration::from_secs(8), "the briefing took {took:?}");
     assert!(!reporter.is_finished());
     support::release_fixture(&gate);
@@ -718,13 +628,13 @@ fn a_session_gets_its_briefing_while_a_report_is_reading() {
 fn a_report_past_the_readers_queue_is_refused_not_held() {
     const SENT: usize = 6;
     let mut w = World::new();
-    w.start_with(&[("LANGSPAN_TEST_REPORT_GATE", "1")]);
-    let state = w.state();
+    w.start(&[("LANGSPAN_TEST_REPORT_GATE", "1")]);
+    let state = w.state_dir();
     call(
         &state,
         "w",
         Command::WorkspaceRegister {
-            workspace_id: "demo".into(),
+            workspace_id: "work".into(),
             root: w.work().to_string_lossy().into_owned(),
         },
     );
@@ -735,7 +645,7 @@ fn a_report_past_the_readers_queue_is_refused_not_held() {
             std::thread::spawn(move || {
                 together.wait();
                 let report = Command::Report {
-                    workspace_id: "demo".into(),
+                    workspace_id: "work".into(),
                     from_ms: 0,
                 };
                 call(&state, &format!("r{index}"), report)
@@ -780,13 +690,13 @@ fn slow_an_admission_completes_promptly_while_reports_read_a_long_history() {
     const HISTORY_PAIRS: i64 = 400_000;
     const ADMISSION_LIMIT: Duration = Duration::from_secs(1);
     let mut w = World::new();
-    w.start();
-    let state = w.state();
+    w.start(&[]);
+    let state = w.state_dir();
     call(
         &state,
         "w",
         Command::WorkspaceRegister {
-            workspace_id: "demo".into(),
+            workspace_id: "work".into(),
             root: w.work().to_string_lossy().into_owned(),
         },
     );
@@ -796,7 +706,7 @@ fn slow_an_admission_completes_promptly_while_reports_read_a_long_history() {
             &format!("s-{session}"),
             Command::SessionRegister {
                 session_id: session.into(),
-                workspace_id: "demo".into(),
+                workspace_id: "work".into(),
                 parent: None,
                 headless: false,
             },
@@ -845,14 +755,14 @@ fn slow_an_admission_completes_promptly_while_reports_read_a_long_history() {
             .unwrap();
     }
     let booted = Instant::now();
-    w.start();
+    w.start(&[]);
     eprintln!("restart over the long history {:?}", booted.elapsed());
     call(
         &state,
         "s-again",
         Command::SessionRegister {
             session_id: "claude-code.alice".into(),
-            workspace_id: "demo".into(),
+            workspace_id: "work".into(),
             parent: None,
             headless: false,
         },
@@ -865,7 +775,7 @@ fn slow_an_admission_completes_promptly_while_reports_read_a_long_history() {
                 &state,
                 "r",
                 Command::Report {
-                    workspace_id: "demo".into(),
+                    workspace_id: "work".into(),
                     from_ms: 0,
                 },
             );

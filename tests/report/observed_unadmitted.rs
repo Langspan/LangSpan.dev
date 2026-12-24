@@ -4,8 +4,8 @@ use langspan_core::{LeaseRelation, SHELL_TOOL, ToolResult};
 
 fn world_with_observed_edit() -> World {
     let mut world = World::new();
-    world.start();
-    world.hook(
+    world.start(&[]);
+    world.sends(
         "claude-code",
         claude_edit(&world, "PostToolUse", "first", "src/lib.rs"),
     );
@@ -24,7 +24,7 @@ fn edit_appears_in_report_rows() {
         assert_eq!(counts["edits_observed_unadmitted"], 1);
         assert_eq!(counts["edits_admitted"], 0);
     }
-    let (code, text) = w.cli(&["report", "demo"]);
+    let (code, text, _) = w.cli(&["report", "work"]);
     assert_eq!(code, 0);
     for name in ["claude-code", &session] {
         let line = text
@@ -38,15 +38,15 @@ fn edit_appears_in_report_rows() {
 #[test]
 fn status_names_the_observed_edit() {
     let mut w = world_with_observed_edit();
-    let (code, out) = w.cli(&["status"]);
+    let (code, out, _) = w.cli(&["status"]);
     assert_eq!(code, 0);
     assert!(
         out.contains("Edits observed without admission this generation: 1"),
         "{out}"
     );
     w.stop();
-    w.start();
-    let (code, out) = w.cli(&["status"]);
+    w.start(&[]);
+    let (code, out, _) = w.cli(&["status"]);
     assert_eq!(code, 0);
     assert!(
         !out.contains("Edits observed without admission this generation: 1"),
@@ -79,7 +79,7 @@ fn status_activity_reaches_only_clients_that_name_the_capability() {
         ] {
             let mut request = Request::new("read", command);
             request.capabilities = Some(names.clone());
-            let response = langspan::ipc::client::call(&w.state(), &request).unwrap();
+            let response = langspan::ipc::client::call(&w.state_dir(), &request).unwrap();
             let value = serde_json::to_value(response.outcome).unwrap();
             let activity = if let Some(records) = value["records"].as_array() {
                 &records
@@ -107,13 +107,13 @@ fn check_observations(
 ) {
     let session = format!("claude-code.{CLAUDE}");
     let mut w = World::new();
-    w.start();
-    let state = w.state();
+    w.start(&[]);
+    let state = w.state_dir();
     call(
         &state,
         "workspace",
         Command::WorkspaceRegister {
-            workspace_id: "demo".into(),
+            workspace_id: "work".into(),
             root: w.file(""),
         },
     );
@@ -122,7 +122,7 @@ fn check_observations(
         "session",
         Command::SessionRegister {
             session_id: session.clone(),
-            workspace_id: "demo".into(),
+            workspace_id: "work".into(),
             parent: None,
             headless: false,
         },

@@ -10,15 +10,13 @@ use langspan::{
     ipc::client,
     protocol::{PROTOCOL_VERSION, Request},
 };
-use langspan_core::{Command, Outcome, State};
+use langspan_core::{Command, Outcome};
 mod support;
-use support::git;
+use support::{HookRun, World};
 
 use serde_json::{Value, json};
 use std::{
     fs,
-    path::PathBuf,
-    process::{Child, Command as Process, Stdio},
     time::{Duration, Instant},
 };
 
@@ -30,64 +28,14 @@ const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
 const BOB_LINE: &str = "codex session 00000000";
 const CAROL_LINE: &str = "claude-code session 00000000";
 
-struct Fixture {
-    base: PathBuf,
-    child: Option<Child>,
-}
-
-struct Run {
-    context: Option<String>,
-    coverage: String,
-    /// The hook's own diagnostic line, for a failure's message.
-    diagnostic: String,
-}
-
-impl Fixture {
+impl World {
     fn new() -> Self {
-        let base = support::scratch_dir("ls-delta");
-        let root = base.join("work");
-        fs::create_dir_all(root.join("src")).unwrap();
         let files = [
             "a.txt", "b.txt", "d.txt", "e.txt", "f0.txt", "f1.txt", "f2.txt", "src/c.rs",
         ];
-        for file in files {
-            fs::write(root.join(file), "hello\n").unwrap();
-        }
-        git(&root, &["init", "--quiet", "--initial-branch=main"]);
-        git(&root, &["add", "."]);
-        git(&root, &["commit", "--quiet", "-m", "fixture"]);
-        let mut fixture = Self { base, child: None };
-        fixture.start();
-        fixture
-    }
-    fn state_dir(&self) -> PathBuf {
-        self.base.join("state")
-    }
-    fn root(&self) -> PathBuf {
-        self.base.join("work")
-    }
-    fn start(&mut self) {
-        self.child = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(self.state_dir()))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while client::call(&self.state_dir(), &status()).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-    fn state(&self) -> State {
-        match client::call(&self.state_dir(), &status()).unwrap().outcome {
-            Outcome::Status { state, .. } => state,
-            other => panic!("{other:?}"),
-        }
+        World::files("ls-delta", &files.map(|file| (file, "hello\n")))
+            .committed()
+            .started(&[])
     }
     /// The peer's branch is part of what a briefing says: learn it before the
     /// first briefing, so that a scan finishing mid-test is not news.
@@ -98,139 +46,53 @@ impl Fixture {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
-    fn run(&self, vendor: &str, event: &Value) -> Run {
-        let output =
-            support::hook_call(&self.state_dir(), vendor, "work", &self.root(), &[], event);
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        let context = serde_json::from_str::<Value>(&stdout)
-            .ok()
-            .and_then(|reply| {
-                reply["hookSpecificOutput"]["additionalContext"]
-                    .as_str()
-                    .map(str::to_owned)
-            });
-        Run {
-            context,
-            coverage: diagnostic["coverage"].as_str().unwrap().into(),
-            diagnostic: diagnostic.to_string(),
-        }
-    }
-    fn lifecycle(&self, name: &str, session: &str, prompt: Option<&str>) -> Run {
-        let mut event = json!({
-            "session_id": session, "transcript_path": "/dev/null", "cwd": self.root(),
-            "hook_event_name": name,
+    fn start_session(&self, session: &str) -> HookRun {
+        let event = json!({
+            "session_id": session, "transcript_path": "/dev/null", "cwd": self.work(),
+            "hook_event_name": "SessionStart", "source": "startup",
         });
-        match name {
-            "SessionStart" => event["source"] = json!("startup"),
-            _ => event["prompt"] = json!(prompt.unwrap_or("continue")),
-        }
-        self.run("claude-code", &event)
-    }
-    fn start_session(&self, session: &str) -> Run {
-        self.lifecycle("SessionStart", session, None)
-    }
-    fn prompt(&self, session: &str) -> Run {
-        self.lifecycle("UserPromptSubmit", session, Some("carry on"))
-    }
-    fn claude_tool(&self, name: &str, tool: &str, session: &str, call: &str, input: Value) -> Run {
-        let mut event = json!({
-            "session_id": session, "cwd": self.root(), "hook_event_name": name,
-            "tool_name": tool, "tool_use_id": call, "tool_input": input,
-        });
-        if name == "PostToolUse" && tool == "Read" {
-            event["tool_response"] = json!({"stdout": "", "stderr": "", "interrupted": false});
-        }
-        self.run("claude-code", &event)
-    }
-    /// A completed Claude Code `Write` of `file`, by a session that has read
-    /// it as it is; the post's own reply, which carries any mid-turn
-    /// briefing. The read is of the session's own file: nothing new to say.
-    fn write(&self, session: &str, call: &str, file: &str, content: &str) -> Run {
-        self.read(session, &format!("{call}-read"), file);
-        let input = json!({"file_path": self.root().join(file), "content": content});
-        let pre = self.claude_tool("PreToolUse", "Write", session, call, input.clone());
-        assert_eq!(pre.coverage, "admitted", "{}", pre.diagnostic);
-        fs::write(self.root().join(file), content).unwrap();
-        let post = self.claude_tool("PostToolUse", "Write", session, call, input);
-        assert_eq!(post.coverage, "observed", "{}", post.diagnostic);
-        post
-    }
-    fn read(&self, session: &str, call: &str, file: &str) -> Run {
-        let input = json!({"file_path": self.root().join(file)});
-        let read = self.claude_tool("PostToolUse", "Read", session, call, input);
-        assert_eq!(read.coverage, "read_recorded", "{}", read.diagnostic);
-        read
+        self.hook("claude-code", event)
     }
     /// A Codex `apply_patch` of `file`, admitted and left open: Bob holds it.
     fn codex_hold(&self, session: &str, call: &str, file: &str) {
         let event = json!({
             "session_id": session, "turn_id": "turn", "transcript_path": null,
-            "cwd": self.root(), "hook_event_name": "PreToolUse", "model": "example",
+            "cwd": self.work(), "hook_event_name": "PreToolUse", "model": "example",
             "permission_mode": "default", "tool_name": "apply_patch", "tool_use_id": call,
             "tool_input": {"command": format!(
                 "*** Begin Patch\n*** Update File: {file}\n@@\n-hello\n+hi\n*** End Patch"
             )},
         });
-        assert_eq!(self.run("codex", &event).coverage, "admitted");
+        assert_eq!(self.hook("codex", &event).coverage, "admitted");
     }
     /// A Claude Code `Write` of `file` admitted after a read and not yet
     /// finished: the session holds the file.
     fn claude_hold(&self, session: &str, call: &str, file: &str) {
-        self.read(session, &format!("{call}-read"), file);
-        let input = json!({"file_path": self.root().join(file), "content": "theirs\n"});
-        let pre = self.claude_tool("PreToolUse", "Write", session, call, input);
-        assert_eq!(pre.coverage, "admitted", "{}", pre.diagnostic);
+        self.claude_reads(session, &format!("{call}-read"), file);
+        let input = json!({"file_path": self.work().join(file), "content": "theirs\n"});
+        let event = self.tool_event(session, "PreToolUse", call, "Write", input);
+        let pre = self.hook("claude-code", event);
+        assert_eq!(pre.coverage, "admitted", "{pre:?}");
     }
-    fn cli(&self, args: &[&str]) -> String {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .arg("--state-dir")
-            .arg(self.state_dir())
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{args:?}: {output:?}");
-        String::from_utf8(output.stdout).unwrap()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_dir_all(&self.base);
-    }
-}
-
-fn status() -> Request {
-    Request::new("read", Command::Status)
 }
 
 /// Two peers at work before Alice starts: Bob holds `a.txt`, Carol edited
 /// `b.txt` and then `src/c.rs`.
-fn two_peers_at_work(f: &Fixture) {
+fn two_peers_at_work(f: &World) {
     f.codex_hold(BOB, "bob-1", "a.txt");
-    f.write(CAROL, "carol-1", "b.txt", "one\n");
-    f.write(CAROL, "carol-2", "src/c.rs", "fn one() {}\n");
+    f.claude_writes(CAROL, "carol-1", "b.txt", "one\n");
+    f.claude_writes(CAROL, "carol-2", "src/c.rs", "fn one() {}\n");
     f.wait_for_repository();
-}
-
-/// The text a hook added to the model's context, or none.
-fn added(run: &Run) -> &str {
-    run.context.as_deref().unwrap_or("")
 }
 
 #[test]
 fn many_turns_while_peers_keep_to_the_same_files_repeat_nothing_after_the_first() {
-    let f = Fixture::new();
+    let f = World::new();
     two_peers_at_work(&f);
     let first = f.start_session(ALICE);
-    let context = first.context.expect("the first turn carries the full view");
+    let context = first
+        .context()
+        .expect("the first turn carries the full view");
     assert!(context.contains(BOB_LINE), "{context}");
     assert!(context.contains(r#"editing now: "a.txt""#), "{context}");
     assert!(context.contains(r#""b.txt""#), "{context}");
@@ -238,25 +100,25 @@ fn many_turns_while_peers_keep_to_the_same_files_repeat_nothing_after_the_first(
 
     for turn in 0..6 {
         let file = if turn % 2 == 0 { "b.txt" } else { "src/c.rs" };
-        f.write(
+        f.claude_writes(
             CAROL,
             &format!("carol-again-{turn}"),
             file,
             &format!("{turn}\n"),
         );
-        let prompt = f.prompt(ALICE);
+        let prompt = f.claude_prompts(ALICE, "carry on");
         assert_eq!(
-            (prompt.coverage.as_str(), added(&prompt)),
-            ("no_briefing", ""),
+            (prompt.coverage.as_str(), prompt.told()),
+            ("no_briefing", String::new()),
             "turn {turn} repeated what Alice was already told"
         );
-        let post = f.write(
+        let post = f.claude_writes(
             ALICE,
             &format!("alice-{turn}"),
             "d.txt",
             &format!("{turn}\n"),
         );
-        assert_eq!(added(&post), "", "turn {turn}: a tool call repeated it");
+        assert_eq!(post.told(), "", "turn {turn}: a tool call repeated it");
     }
 }
 
@@ -267,7 +129,7 @@ fn many_turns_while_peers_keep_to_the_same_files_repeat_nothing_after_the_first(
 /// were shown are not repeated.
 #[test]
 fn peers_a_full_briefing_could_not_show_are_named_at_the_next_prompt() {
-    let f = Fixture::new();
+    let f = World::new();
     let peers: Vec<String> = (1..=5)
         .map(|n| format!("{n}{n}{n}{n}{n}{n}{n}{n}-0000-4000-8000-00000000000{n}"))
         .collect();
@@ -275,13 +137,13 @@ fn peers_a_full_briefing_could_not_show_are_named_at_the_next_prompt() {
     for (n, peer) in peers.iter().enumerate() {
         for file in 0..4 {
             let name = format!("peer{n}_{file}_{}.txt", "x".repeat(90));
-            fs::write(f.root().join(&name), "hello\n").unwrap();
-            f.write(peer, &format!("w-{n}-{file}"), &name, "changed\n");
+            fs::write(f.work().join(&name), "hello\n").unwrap();
+            f.claude_writes(peer, &format!("w-{n}-{file}"), &name, "changed\n");
         }
     }
     f.wait_for_repository();
     let first = f.start_session(ALICE);
-    let context = first.context.expect("the start carries a briefing");
+    let context = first.context().expect("the start carries a briefing");
     assert!(context.contains("more session(s) not shown"), "{context}");
     let unshown: Vec<&String> = peers
         .iter()
@@ -289,8 +151,8 @@ fn peers_a_full_briefing_could_not_show_are_named_at_the_next_prompt() {
         .collect();
     assert!(!unshown.is_empty(), "{context}");
 
-    let next = f.prompt(ALICE);
-    let context = next.context.expect("the peers left out are news");
+    let next = f.claude_prompts(ALICE, "carry on");
+    let context = next.context().expect("the peers left out are news");
     for peer in &unshown {
         assert!(
             context.contains(&line(peer)),
@@ -309,14 +171,14 @@ fn peers_a_full_briefing_could_not_show_are_named_at_the_next_prompt() {
 
 #[test]
 fn when_a_peer_changes_something_the_next_turn_names_only_that_change() {
-    let f = Fixture::new();
+    let f = World::new();
     two_peers_at_work(&f);
-    assert!(f.start_session(ALICE).context.is_some());
-    assert_eq!(added(&f.prompt(ALICE)), "");
+    assert!(f.start_session(ALICE).context().is_some());
+    assert_eq!(f.claude_prompts(ALICE, "carry on").told(), "");
 
-    f.write(CAROL, "carol-3", "e.txt", "new\n");
-    let changed = f.prompt(ALICE);
-    let context = changed.context.expect("the change reaches the next turn");
+    f.claude_writes(CAROL, "carol-3", "e.txt", "new\n");
+    let changed = f.claude_prompts(ALICE, "carry on");
+    let context = changed.context().expect("the change reaches the next turn");
     assert!(context.contains(r#""e.txt""#), "{context}");
     assert!(context.contains(CAROL_LINE), "{context}");
     for told in [r#""a.txt""#, r#""b.txt""#, r#""src/c.rs""#, BOB_LINE] {
@@ -325,41 +187,41 @@ fn when_a_peer_changes_something_the_next_turn_names_only_that_change() {
     assert!(!context.contains("langspan_brief"), "{context}");
 
     let session = format!("claude-code.{ALICE}");
-    let full = f.cli(&["brief", &session, "--request-id", "full-view"]);
+    let (_, full, _) = f.cli(&["brief", &session, "--request-id", "full-view"]);
     for part in [BOB_LINE, r#""a.txt""#, r#""b.txt""#, r#""e.txt""#] {
         assert!(
             full.contains(part),
             "{part} missing from the full view: {full}"
         );
     }
-    assert_eq!(added(&f.prompt(ALICE)), "");
+    assert_eq!(f.claude_prompts(ALICE, "carry on").told(), "");
 }
 
 #[test]
 fn a_hold_on_a_file_the_session_works_on_repeats_when_it_acts_on_that_file_again() {
-    let f = Fixture::new();
-    f.write(ALICE, "alice-1", "a.txt", "mine\n");
+    let f = World::new();
+    f.claude_writes(ALICE, "alice-1", "a.txt", "mine\n");
     f.claude_hold(CAROL, "carol-1", "a.txt");
     f.wait_for_repository();
     let told = f
-        .prompt(ALICE)
-        .context
+        .claude_prompts(ALICE, "carry on")
+        .context()
         .expect("Carol's hold on Alice's file");
     assert!(told.contains("shares files with your work"), "{told}");
     assert!(told.contains(r#"editing now: "a.txt""#), "{told}");
 
-    let elsewhere = f.write(ALICE, "alice-2", "d.txt", "x\n");
-    assert_eq!(added(&elsewhere), "");
-    assert_eq!(added(&f.prompt(ALICE)), "");
+    let elsewhere = f.claude_writes(ALICE, "alice-2", "d.txt", "x\n");
+    assert_eq!(elsewhere.told(), "");
+    assert_eq!(f.claude_prompts(ALICE, "carry on").told(), "");
 
-    let again = f.read(ALICE, "alice-3", "a.txt");
+    let again = f.claude_reads(ALICE, "alice-3", "a.txt");
     let context = again
-        .context
+        .context()
         .expect("the hold is repeated once she acts on a.txt");
     assert!(context.contains(CAROL_LINE), "{context}");
     assert!(context.contains(r#"editing now: "a.txt""#), "{context}");
     assert!(context.contains("shares files with your work"), "{context}");
-    assert_eq!(added(&f.prompt(ALICE)), "");
+    assert_eq!(f.claude_prompts(ALICE, "carry on").told(), "");
 }
 
 /// The most context LangSpan may add to a typical session per turn, on
@@ -370,7 +232,7 @@ const BUDGET_BYTES_PER_TURN: u64 = langspan::hook::CONTEXT_BUDGET_BYTES_PER_TURN
 
 #[test]
 fn a_typical_session_stays_within_the_context_budget_per_turn_and_status_shows_it() {
-    let f = Fixture::new();
+    let f = World::new();
     two_peers_at_work(&f);
     f.start_session(ALICE);
     let turns = 12;
@@ -379,15 +241,15 @@ fn a_typical_session_stays_within_the_context_budget_per_turn_and_status_shows_i
             3 => format!("f{}.txt", turn / 4),
             _ => "b.txt".to_owned(),
         };
-        f.write(
+        f.claude_writes(
             CAROL,
             &format!("carol-turn-{turn}"),
             &file,
             &format!("{turn}\n"),
         );
-        f.prompt(ALICE);
+        f.claude_prompts(ALICE, "carry on");
         for call in 0..3 {
-            f.write(
+            f.claude_writes(
                 ALICE,
                 &format!("alice-{turn}-{call}"),
                 "d.txt",
@@ -395,9 +257,8 @@ fn a_typical_session_stays_within_the_context_budget_per_turn_and_status_shows_i
             );
         }
     }
-    let status: Value = serde_json::from_str(&f.cli(&["status", "--json"])).unwrap();
-    let context =
-        &status["outcome"]["state"]["activity"][format!("claude-code.{ALICE}")]["context"];
+    let status: Value = f.json(&["status"]);
+    let context = &status["state"]["activity"][format!("claude-code.{ALICE}")]["context"];
     let bytes = context["bytes"]
         .as_u64()
         .unwrap_or_else(|| panic!("{status}"));
@@ -413,7 +274,7 @@ fn a_typical_session_stays_within_the_context_budget_per_turn_and_status_shows_i
         per_turn <= BUDGET_BYTES_PER_TURN,
         "{per_turn} bytes per turn, over the budget of {BUDGET_BYTES_PER_TURN}: {context}"
     );
-    let text = f.cli(&["status"]);
+    let (_, text, _) = f.cli(&["status"]);
     let line = text
         .lines()
         .find(|line| line.contains("Added context"))
@@ -430,15 +291,16 @@ fn a_typical_session_stays_within_the_context_budget_per_turn_and_status_shows_i
 /// what it checks.
 #[test]
 fn a_turn_is_counted_before_its_briefing_is_asked_for() {
-    let f = Fixture::new();
+    let f = World::new();
     two_peers_at_work(&f);
     let start = f.start_session(ALICE);
-    let told = start.context.expect("the first turn carries the full view");
-    f.prompt(ALICE);
-    let page: Value =
-        serde_json::from_str(&f.cli(&["events", "--limit", "1000", "--json"])).unwrap();
+    let told = start
+        .context()
+        .expect("the first turn carries the full view");
+    f.claude_prompts(ALICE, "carry on");
+    let page: Value = f.json(&["events", "--limit", "1000"]);
     let session = format!("claude-code.{ALICE}");
-    let order: Vec<&str> = page["outcome"]["events"]
+    let order: Vec<&str> = page["events"]
         .as_array()
         .unwrap_or_else(|| panic!("{page}"))
         .iter()
@@ -465,8 +327,8 @@ fn a_turn_is_counted_before_its_briefing_is_asked_for() {
         2,
         "{order:?}"
     );
-    let status: Value = serde_json::from_str(&f.cli(&["status", "--json"])).unwrap();
-    let context = &status["outcome"]["state"]["activity"][&session]["context"];
+    let status: Value = f.json(&["status"]);
+    let context = &status["state"]["activity"][&session]["context"];
     assert_eq!(context["turns"], 2, "{context}");
     let bytes = context["bytes"]
         .as_u64()
@@ -490,15 +352,15 @@ fn a_turn_is_counted_before_its_briefing_is_asked_for() {
 /// while a client of version 7 or later (8, 10) has them.
 #[test]
 fn an_earlier_client_reads_activity_given_in_parts_without_the_fields_version_7_added() {
-    let f = Fixture::new();
+    let f = World::new();
     two_peers_at_work(&f);
     for n in 0..8 {
         let file = format!("{}{n}.txt", "long-name-".repeat(20));
-        fs::write(f.root().join(&file), "hello\n").unwrap();
-        f.read(ALICE, &format!("alice-read-{n}"), &file);
+        fs::write(f.work().join(&file), "hello\n").unwrap();
+        f.claude_reads(ALICE, &format!("alice-read-{n}"), &file);
     }
     f.start_session(ALICE);
-    f.prompt(ALICE);
+    f.claude_prompts(ALICE, "carry on");
     let alice = format!("claude-code.{ALICE}");
     for version in [
         langspan::protocol::PROTOCOL_VERSION_7,
@@ -528,7 +390,7 @@ fn an_earlier_client_reads_activity_given_in_parts_without_the_fields_version_7_
 
 /// Every record a client of `version` reads in parts, with the smallest
 /// page, joined as its JSON.
-fn joined_parts(f: &Fixture, version: u16) -> Vec<Value> {
+fn joined_parts(f: &World, version: u16) -> Vec<Value> {
     let mut joined = Vec::new();
     let mut part = String::new();
     let mut after = None;

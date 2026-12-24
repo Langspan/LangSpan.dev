@@ -16,7 +16,7 @@ use std::{
 #[path = "between_steps/lifetime.rs"]
 mod lifetime;
 mod support;
-use support::git;
+use support::{World, git};
 
 const WAIT: Duration = Duration::from_secs(60);
 /// How long the receiving session makes no hook call (issue #214).
@@ -28,83 +28,23 @@ const GRACE: Duration = Duration::from_secs(1);
 const UPLOAD: &str = "pub fn upload(path: &str) -> bool {\n    !path.is_empty()\n}\n";
 const MAIN: &str = "mod upload;\nfn main() {\n    upload::upload(\"a.txt\");\n}\n";
 
-struct World {
-    base: PathBuf,
-    daemon: Option<Child>,
-}
-
 impl World {
+    /// The recorded events of type `kind`, as `langspan events` prints them.
+    fn events_of(&self, kind: &str) -> Vec<Value> {
+        let events = self.json(&["events", "--limit", "1000"])["events"].take();
+        let events = events.as_array().unwrap().iter();
+        let events = events.map(|record| record["event"].clone());
+        events.filter(|event| event["type"] == kind).collect()
+    }
     fn new() -> Self {
-        let base = support::scratch_dir("ls-between");
-        let work = base.join("work");
-        for (path, content) in [("src/upload.rs", UPLOAD), ("src/main.rs", MAIN)] {
-            let path = work.join(path);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, content).unwrap();
-        }
-        git(&work, &["init", "--quiet", "--initial-branch=main"]);
-        git(&work, &["add", "."]);
-        git(&work, &["commit", "--quiet", "-m", "init"]);
-        let state = base.join("state");
-        fs::create_dir(&state).unwrap();
-        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
-        let mut world = Self { daemon: None, base };
-        world.start_daemon();
-        let root = world.work();
-        let (code, text) = world.cli(&[
-            "workspace",
-            "add",
-            "app",
-            root.to_str().unwrap(),
-            "--request-id",
-            "ws",
-        ]);
-        assert_eq!(code, 0, "{text}");
-        world
-    }
-    fn start_daemon(&mut self) {
-        self.daemon = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(self.base.join("state")))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while self.cli(&["status"]).0 != 0 {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-    fn stop_daemon(&mut self) {
-        if let Some(mut child) = self.daemon.take() {
-            child.kill().unwrap();
-            child.wait().unwrap();
-        }
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while self.cli(&["status"]).0 == 0 {
-            assert!(Instant::now() < deadline, "daemon did not stop");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-    fn work(&self) -> PathBuf {
-        self.base.join("work")
-    }
-    fn cli(&self, args: &[&str]) -> (i32, String) {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .arg("--state-dir")
-            .arg(self.base.join("state"))
-            .args(args)
-            .output()
-            .unwrap();
-        (
-            output.status.code().unwrap(),
-            String::from_utf8(output.stdout).unwrap(),
+        let world = World::files(
+            "ls-between",
+            &[("src/upload.rs", UPLOAD), ("src/main.rs", MAIN)],
         )
+        .committed()
+        .started(&[]);
+        world.register("work", &world.work());
+        world
     }
     fn hook_process(&self, options: &[&str]) -> Child {
         self.hook_command(options).spawn().unwrap()
@@ -113,9 +53,9 @@ impl World {
     /// whatever session runs these tests.
     fn hook_command(&self, options: &[&str]) -> Process {
         let mut command = support::hook_command(
-            &self.base.join("state"),
+            &self.state_dir(),
             "claude-code",
-            "app",
+            "work",
             &self.work(),
             options,
         );
@@ -125,28 +65,6 @@ impl World {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         command
-    }
-    /// The hook's coverage and additional context.
-    fn hook(&self, event: Value) -> (String, Option<String>) {
-        let mut child = self.hook_process(&[]);
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
-        let reply: Option<Value> = serde_json::from_slice(&output.stdout).ok();
-        (
-            diagnostic["coverage"].as_str().unwrap().into(),
-            reply.and_then(|reply| {
-                reply["hookSpecificOutput"]["additionalContext"]
-                    .as_str()
-                    .map(str::to_owned)
-            }),
-        )
     }
     /// The watcher Claude Code starts in the background at a prompt, as the
     /// install registers it, with the tests' start grace.
@@ -168,70 +86,18 @@ impl World {
             .unwrap();
         child
     }
-    /// A complete reported edit that really rewrites the file.
-    /// A present file is read first so this is the write itself, not the
-    /// one-time refusal of a file the session has never seen.
-    fn edits(&self, session: &str, call: &str, file: &str, content: &str) {
-        let root = self.work();
-        let path = root.join(file);
-        if path.is_file() {
-            assert_eq!(
-                self.hook(json!({
-                    "session_id": session, "cwd": root, "hook_event_name": "PostToolUse",
-                    "tool_name": "Read", "tool_use_id": format!("{call}-read"),
-                    "tool_input": {"file_path": path},
-                }))
-                .0,
-                "read_recorded",
-                "Read {call}"
-            );
-        }
-        let mut event = json!({
-            "session_id": session, "cwd": root, "hook_event_name": "PreToolUse",
-            "tool_name": "Write", "tool_use_id": call,
-            "tool_input": {"file_path": path, "content": content},
-        });
-        assert_eq!(self.hook(event.clone()).0, "admitted", "PreToolUse {call}");
-        fs::write(root.join(file), content).unwrap();
-        event["hook_event_name"] = json!("PostToolUse");
-        assert_eq!(self.hook(event).0, "observed", "PostToolUse {call}");
-    }
     fn prompt(&self, session: &str) -> Option<String> {
-        self.hook(prompt_event(&self.work(), session)).1
+        self.claude_prompts(session, "continue").context()
     }
-    /// Wait until the index answers `graph QUERY app SUBJECT` with `done`.
+    /// Wait until the index answers `graph QUERY work SUBJECT` with `done`.
     fn indexed(&self, what: &str, query: &str, subject: &str, done: impl Fn(&Value) -> bool) {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            let (_, text) = self.cli(&["graph", query, "app", subject, "--json"]);
-            let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
+        support::wait_for(what, WAIT, || {
+            let outcome = self.json(&["graph", query, "work", subject]);
             if done(&outcome) {
-                return;
+                return Ok(());
             }
-            assert!(Instant::now() < deadline, "never saw {what}: {outcome:#}");
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
-    fn events(&self) -> Vec<Value> {
-        let (code, text) = self.cli(&["events", "--limit", "1000", "--json"]);
-        assert_eq!(code, 0, "{text}");
-        let response: Value = serde_json::from_str(&text).unwrap();
-        response["outcome"]["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|recorded| recorded["event"].clone())
-            .collect()
-    }
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.daemon.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_dir_all(&self.base);
+            Err(format!("{outcome:#}"))
+        });
     }
 }
 
@@ -278,7 +144,7 @@ fn finished(mut child: Child, within: Duration) -> (i32, String) {
 
 /// Bob changes `upload`'s signature, which alice's `src/main.rs` calls.
 fn change_signature(w: &World) {
-    w.edits(
+    w.claude_writes(
         "bob",
         "b1",
         "src/upload.rs",
@@ -289,7 +155,7 @@ fn change_signature(w: &World) {
 /// Alice writes `src/main.rs`, then submits a prompt: the sync hook
 /// briefs her and the watcher starts.
 fn alice_starts_a_turn(w: &World) -> Child {
-    w.edits("alice", "a1", "src/main.rs", &format!("{MAIN}// touched\n"));
+    w.claude_writes("alice", "a1", "src/main.rs", &format!("{MAIN}// touched\n"));
     w.indexed("alice's edit indexed", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 2
     });
@@ -337,18 +203,14 @@ fn slow_a_notice_reaches_a_session_that_makes_no_hook_call_for_30_seconds() {
         "only the notice reaches the model: {stderr}"
     );
 
-    let told: Vec<Value> = w
-        .events()
-        .into_iter()
-        .filter(|event| event["type"] == "interface_notices_told")
-        .collect();
+    let told = w.events_of("interface_notices_told");
     assert_eq!(told.len(), 1, "{told:#?}");
     assert_eq!(told[0]["session_id"], "claude-code.alice");
     assert_eq!(told[0]["via"], "between_steps");
     let added: Vec<Value> = w
-        .events()
+        .events_of("context_added")
         .into_iter()
-        .filter(|event| event["type"] == "context_added" && event["bytes"] == stderr.len())
+        .filter(|event| event["bytes"] == stderr.len())
         .collect();
     assert_eq!(added.len(), 1, "{added:#?}");
     assert_eq!(added[0]["turn"], false);
@@ -364,7 +226,10 @@ fn slow_a_notice_reaches_a_session_that_makes_no_hook_call_for_30_seconds() {
         Duration::from_secs(3),
         || again.try_wait().unwrap().is_none(),
     );
-    w.hook(json!({"session_id": "alice", "cwd": w.work(), "hook_event_name": "Stop"}));
+    w.hook(
+        "claude-code",
+        json!({"session_id": "alice", "cwd": w.work(), "hook_event_name": "Stop"}),
+    );
     let (code, stderr) = finished(again, WAIT);
     assert_eq!(code, 0, "{stderr}");
     assert!(stderr.contains("the turn is over"), "{stderr}");
@@ -379,7 +244,10 @@ fn a_watcher_stops_when_its_turn_ends_and_never_wakes_an_idle_session() {
         Duration::from_secs(2),
         || watcher.try_wait().unwrap().is_none(),
     );
-    w.hook(json!({"session_id": "alice", "cwd": w.work(), "hook_event_name": "Stop"}));
+    w.hook(
+        "claude-code",
+        json!({"session_id": "alice", "cwd": w.work(), "hook_event_name": "Stop"}),
+    );
     let (code, stderr) = finished(watcher, Duration::from_secs(10));
     assert_eq!(code, 0, "{stderr}");
     assert!(stderr.contains("the turn is over"), "{stderr}");
@@ -389,10 +257,9 @@ fn a_watcher_stops_when_its_turn_ends_and_never_wakes_an_idle_session() {
             .is_some_and(|context| context.contains("Interface change in \"src/upload.rs\""))
     });
     assert!(
-        !w.events()
+        w.events_of("interface_notices_told")
             .iter()
-            .any(|event| event["type"] == "interface_notices_told"
-                && event["via"] == "between_steps"),
+            .all(|event| event["via"] != "between_steps"),
         "nothing was told between steps"
     );
 }
@@ -423,7 +290,7 @@ fn a_cursor_event_or_another_event_ends_the_watcher_at_once() {
 #[test]
 fn a_watcher_started_before_the_coordinator_waits_for_it_and_still_tells() {
     let mut w = World::new();
-    w.stop_daemon();
+    w.stop();
     let event = prompt_event_for(&w.work(), "alice", "prompt-1");
     let mut watcher = w.watcher_with_grace(event, Duration::from_secs(5));
     support::holds_for(
@@ -431,8 +298,8 @@ fn a_watcher_started_before_the_coordinator_waits_for_it_and_still_tells() {
         Duration::from_secs(1),
         || watcher.try_wait().unwrap().is_none(),
     );
-    w.start_daemon();
-    w.edits("alice", "a1", "src/main.rs", &format!("{MAIN}// touched\n"));
+    w.start(&[]);
+    w.claude_writes("alice", "a1", "src/main.rs", &format!("{MAIN}// touched\n"));
     w.indexed("alice's edit indexed", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 2
     });
@@ -450,7 +317,7 @@ fn a_watcher_started_before_the_coordinator_waits_for_it_and_still_tells() {
 #[test]
 fn a_watcher_ends_quietly_when_the_coordinator_never_comes() {
     let mut w = World::new();
-    w.stop_daemon();
+    w.stop();
     let started = Instant::now();
     let mut watcher = w.watcher(prompt_event_for(&w.work(), "alice", "prompt-1"));
     support::holds_for(
@@ -471,20 +338,27 @@ fn a_watcher_ends_quietly_when_the_coordinator_never_comes() {
 #[test]
 fn a_watcher_whose_prompt_already_finished_ends_and_never_wakes_the_session() {
     let w = World::new();
-    w.edits("alice", "a1", "src/main.rs", &format!("{MAIN}// touched\n"));
+    w.claude_writes("alice", "a1", "src/main.rs", &format!("{MAIN}// touched\n"));
     w.indexed("alice's edit indexed", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 2
     });
-    w.hook(prompt_event_for(&w.work(), "alice", "prompt-1"));
+    w.hook(
+        "claude-code",
+        prompt_event_for(&w.work(), "alice", "prompt-1"),
+    );
     assert_eq!(
-        w.hook(stop_event(&w.work(), "alice", "prompt-1")).0,
+        w.hook("claude-code", stop_event(&w.work(), "alice", "prompt-1"))
+            .coverage,
         "stopped"
     );
     let late = w.watcher(prompt_event_for(&w.work(), "alice", "prompt-1"));
     let (code, stderr) = finished(late, Duration::from_secs(10));
     assert_eq!(code, 0, "{stderr}");
     assert!(stderr.contains("the turn is over"), "{stderr}");
-    w.hook(prompt_event_for(&w.work(), "alice", "prompt-2"));
+    w.hook(
+        "claude-code",
+        prompt_event_for(&w.work(), "alice", "prompt-2"),
+    );
     let mut next = w.watcher(prompt_event_for(&w.work(), "alice", "prompt-2"));
     support::holds_for(
         "the next prompt's watcher waits while its turn runs",
@@ -494,11 +368,7 @@ fn a_watcher_whose_prompt_already_finished_ends_and_never_wakes_the_session() {
     change_signature(&w);
     let (code, stderr) = finished(next, WAIT);
     assert_eq!(code, 2, "{stderr}");
-    let stopped: Vec<Value> = w
-        .events()
-        .into_iter()
-        .filter(|event| event["type"] == "session_stopped")
-        .collect();
+    let stopped = w.events_of("session_stopped");
     assert_eq!(stopped.len(), 1, "{stopped:#?}");
     assert_eq!(stopped[0]["prompt_id"], "prompt-1");
 }
@@ -565,8 +435,11 @@ fn a_watcher_that_cannot_run_exits_0_and_says_why() {
 #[test]
 fn a_watcher_in_a_non_interactive_session_ends_at_once() {
     let w = World::new();
-    w.edits("alice", "a1", "src/main.rs", &format!("{MAIN}// touched\n"));
-    w.hook(prompt_event_for(&w.work(), "alice", "prompt-1"));
+    w.claude_writes("alice", "a1", "src/main.rs", &format!("{MAIN}// touched\n"));
+    w.hook(
+        "claude-code",
+        prompt_event_for(&w.work(), "alice", "prompt-1"),
+    );
     for entrypoint in [Some("sdk-cli"), Some("sdk-ts"), None] {
         let mut command = w.hook_command(&["--mode", "between-steps"]);
         match entrypoint {
@@ -623,7 +496,7 @@ fn a_watcher_ends_quietly_at_its_bound() {
         presence_window_ms: 600_000,
         ..langspan::hook::claude_code::Config::new(
             w.base.join("state"),
-            "app",
+            "work",
             w.work(),
             langspan::install::Vendor::ClaudeCode,
         )
@@ -647,7 +520,7 @@ fn a_watcher_ends_quietly_at_its_bound() {
 #[test]
 fn a_notice_a_prompt_briefing_showed_is_recorded_and_not_told_again() {
     let w = World::new();
-    w.edits("alice", "a1", "src/main.rs", &format!("{MAIN}// touched\n"));
+    w.claude_writes("alice", "a1", "src/main.rs", &format!("{MAIN}// touched\n"));
     w.indexed("alice's edit indexed", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 2
     });
@@ -656,11 +529,7 @@ fn a_notice_a_prompt_briefing_showed_is_recorded_and_not_told_again() {
         w.prompt("alice")
             .is_some_and(|context| context.contains(r#"Interface change in "src/upload.rs""#))
     });
-    let told: Vec<Value> = w
-        .events()
-        .into_iter()
-        .filter(|event| event["type"] == "interface_notices_told")
-        .collect();
+    let told = w.events_of("interface_notices_told");
     assert_eq!(told.len(), 1, "{told:#?}");
     assert_eq!(told[0]["via"], "briefing");
     let mut watcher = w.watcher(prompt_event_for(&w.work(), "alice", "prompt-3"));
@@ -670,7 +539,8 @@ fn a_notice_a_prompt_briefing_showed_is_recorded_and_not_told_again() {
         || watcher.try_wait().unwrap().is_none(),
     );
     assert_eq!(
-        w.hook(stop_event(&w.work(), "alice", "prompt-3")).0,
+        w.hook("claude-code", stop_event(&w.work(), "alice", "prompt-3"))
+            .coverage,
         "stopped"
     );
     let (code, stderr) = finished(watcher, WAIT);

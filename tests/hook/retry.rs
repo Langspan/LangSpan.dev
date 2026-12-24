@@ -26,7 +26,7 @@ impl Drop for StopProxy {
 }
 
 fn through_reader(
-    f: &Fixture,
+    f: &World,
     event: &Value,
     user_level: bool,
     answer: impl FnMut(&Request) -> Option<Response> + Send,
@@ -81,11 +81,11 @@ fn busy(request: &Request) -> Response {
     }
 }
 
-fn start_with_reader_gate(f: &mut Fixture) {
-    f.start_with(&[("LANGSPAN_TEST_WORKSPACE_READER_GATE", "1")]);
+fn start_with_reader_gate(f: &mut World) {
+    f.start(&[("LANGSPAN_TEST_WORKSPACE_READER_GATE", "1")]);
 }
 
-fn with_full_reader(f: &Fixture, test: impl FnOnce(&mut (dyn FnMut() + Send))) {
+fn with_full_reader(f: &World, test: impl FnOnce(&mut (dyn FnMut() + Send))) {
     let fill = |index| {
         f.call(
             &format!("fill-{index}"),
@@ -130,15 +130,15 @@ fn with_full_reader(f: &Fixture, test: impl FnOnce(&mut (dyn FnMut() + Send))) {
 
 #[test]
 fn capacity_returns_and_the_same_edit_is_admitted_once() {
-    let mut f = Fixture::new();
-    support::git(&f.root(), &["init", "--quiet"]);
+    let mut f = World::new();
+    support::git(&f.work(), &["init", "--quiet"]);
     start_with_reader_gate(&mut f);
     assert!(matches!(
         f.call(
             "alias",
             Command::WorkspaceRegister {
-                workspace_id: "demo".into(),
-                root: f.root().to_str().unwrap().into(),
+                workspace_id: "work".into(),
+                root: f.work().to_str().unwrap().into(),
             }
         )
         .outcome,
@@ -178,13 +178,13 @@ fn capacity_returns_and_the_same_edit_is_admitted_once() {
 
 #[test]
 fn busy_reader_exhausts_the_original_hook_budget() {
-    let mut f = Fixture::new();
+    let mut f = World::new();
     start_with_reader_gate(&mut f);
     let event = f.event("PreToolUse", ALICE, "edit", "a.txt").to_string();
     let config = langspan::hook::Config::new(
         f.state_dir(),
-        "demo",
-        f.root(),
+        "work",
+        f.work(),
         langspan::install::Vendor::ClaudeCode,
     );
     assert_eq!(config.budget, Duration::from_millis(BUDGET_MS));
@@ -214,14 +214,14 @@ fn busy_reader_exhausts_the_original_hook_budget() {
 
 #[test]
 fn a_blocking_transport_read_after_busy_stops_at_the_hook_budget() {
-    let f = Fixture::new();
+    let f = World::new();
     let proxy = f.base.join("proxy");
     support::private_dir(&proxy);
     let event = f.event("PreToolUse", ALICE, "edit", "a.txt").to_string();
     let config = langspan::hook::Config::new(
         proxy.clone(),
-        "demo",
-        f.root(),
+        "work",
+        f.work(),
         langspan::install::Vendor::ClaudeCode,
     );
     assert_eq!(config.budget, Duration::from_millis(BUDGET_MS));
@@ -268,8 +268,8 @@ fn a_blocking_transport_read_after_busy_stops_at_the_hook_budget() {
 
 #[test]
 fn a_busy_hook_spaces_its_retries_and_exits_without_a_decision() {
-    let mut f = Fixture::new();
-    f.start();
+    let mut f = World::new();
+    f.start(&[]);
     let event = f.event("PreToolUse", ALICE, "edit", "a.txt");
     let mut attempts = Vec::new();
     let started = Instant::now();
@@ -292,7 +292,7 @@ fn a_busy_hook_spaces_its_retries_and_exits_without_a_decision() {
         let late = *at - first;
         assert!(late <= budget + slack, "{late:?}");
     }
-    assert_eq!((run.code, run.stdout.as_str()), (0, ""));
+    assert_eq!(run.stdout, "");
     assert!(matches!(run.coverage.as_str(), "unavailable" | "timeout"));
     assert_eq!(granted(&f.events()), 0);
     let delays_ms = [10, 20, 40].into_iter().chain(std::iter::repeat(50));
@@ -304,16 +304,16 @@ fn a_busy_hook_spaces_its_retries_and_exits_without_a_decision() {
 
 #[test]
 fn a_conflict_after_a_busy_registration_is_denied_on_its_first_answer() {
-    let mut f = Fixture::new();
-    f.start();
+    let mut f = World::new();
+    f.start(&[]);
     assert_eq!(
-        f.hook(&f.event("PreToolUse", ALICE, "holder", "a.txt"))
+        f.claude(&f.event("PreToolUse", ALICE, "holder", "a.txt"))
             .coverage,
         "admitted"
     );
     let mut refused = false;
     let mut admissions = 0;
-    let ordinary = f.hook(&f.event("PreToolUse", BOB, "direct", "a.txt"));
+    let ordinary = f.claude(&f.event("PreToolUse", BOB, "direct", "a.txt"));
     let event = f.event("PreToolUse", BOB, "edit", "a.txt");
     let run = through_reader(&f, &event, false, |request| {
         if matches!(request.command, Command::WorkspaceRegister { .. }) && !refused {
@@ -328,10 +328,7 @@ fn a_conflict_after_a_busy_registration_is_denied_on_its_first_answer() {
     assert!(refused);
     assert_eq!(run.coverage, "denied", "{}", run.detail);
     assert_eq!(run.stdout, ordinary.stdout);
-    let value = denial(&run);
-    let reason = value["hookSpecificOutput"]["permissionDecisionReason"]
-        .as_str()
-        .unwrap();
+    let reason = run.reason();
     assert!(
         reason.contains(ALICE) && reason.contains("a.txt"),
         "{reason}"
@@ -342,8 +339,8 @@ fn a_conflict_after_a_busy_registration_is_denied_on_its_first_answer() {
 
 #[test]
 fn a_lost_admission_reply_replays_the_committed_admission() {
-    let mut f = Fixture::new();
-    f.start();
+    let mut f = World::new();
+    f.start(&[]);
     let mut admits = Vec::new();
     let event = f.event("PreToolUse", ALICE, "edit", "a.txt");
     let run = through_reader(&f, &event, false, |request| {

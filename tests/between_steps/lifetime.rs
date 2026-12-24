@@ -11,7 +11,7 @@ fn user_hook(w: &World, event: Value, watch: bool) -> Owned {
     cmd.env("CLAUDE_CODE_ENTRYPOINT", "cli")
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["hook", "claude-code", "--state-dir"])
-        .arg(w.base.join("state"))
+        .arg(w.state_dir())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -109,9 +109,8 @@ fn stop_ends_a_waiting_user_watcher_in_a_derived_workspace() {
         "stopped"
     );
     quiet_exit(watcher);
-    assert!(w.events().iter().any(|e| {
-        e["type"] == "session_stopped"
-            && e["session_id"] == polled
+    assert!(w.events_of("session_stopped").iter().any(|e| {
+        e["session_id"] == polled
             && e["session_id"]
                 .as_str()
                 .unwrap()
