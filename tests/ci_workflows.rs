@@ -5605,6 +5605,29 @@ fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
     assert!(job(&publish, "publish").contains("id-token: write"));
 }
 
+/// GHSA-r4rr-x8p7-qv2x: earlier versions could leak a token to later steps.
+#[test]
+fn the_codeql_action_is_at_least_the_version_that_fixes_its_token_leak() {
+    let mut uses = 0;
+    for name in ["codeql.yml", "scorecard.yml"] {
+        for line in workflow(name).lines() {
+            let Some((_, pin)) = line.split_once("uses: github/codeql-action/") else {
+                continue;
+            };
+            uses += 1;
+            let (action, version) = pin.split_once(" # v").expect(line);
+            let commit = action.split_once('@').expect(line).1;
+            assert!(
+                commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()),
+                "{name}: {line}"
+            );
+            let version: Vec<u32> = version.split('.').map(|n| n.parse().unwrap()).collect();
+            assert!(version >= vec![4, 39, 7], "{name}: {line}");
+        }
+    }
+    assert_eq!(uses, 3);
+}
+
 #[test]
 fn no_workflow_merges_pull_requests() {
     for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
