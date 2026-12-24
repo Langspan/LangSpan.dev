@@ -1351,10 +1351,11 @@ fn push_hook(
     };
     for change in &changes {
         let path = brand::literal(change.path.display());
-        let command = brand::literal(change.content.as_deref().unwrap_or_default());
         output.say(match (install, apply) {
             (true, true) => format!("Added {path}."),
-            (true, false) => format!("{path} would be added. It runs: {command}"),
+            (true, false) => format!(
+                "{path} would be added. It gets LangSpan's check, which Git runs before each push."
+            ),
             (false, true) => format!("Removed {path}."),
             (false, false) => format!("{path} would be removed."),
         });
