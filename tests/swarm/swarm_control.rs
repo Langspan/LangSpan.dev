@@ -390,12 +390,16 @@ fn member_and_outside_session_cannot_stop_or_end_the_owners_run() {
                 status: langspan_core::LivenessStatus::Alive,
             },
         );
-        for (verb, words) in [
-            ("stop", vec!["stop", &run.swarm_id, "--yes"]),
-            ("end", vec!["end", &run.swarm_id, "--yes"]),
-            ("attach to", vec!["attach", &run.swarm_id]),
-            ("attach to", vec!["attach", "--member", "claude-1"]),
-            ("write as the owner to", vec!["message", "hello"]),
+        let cannot = |verb: &str| format!("Session {session} cannot {verb} it");
+        for (says, words) in [
+            (cannot("stop"), vec!["stop", &run.swarm_id, "--yes"]),
+            (cannot("end"), vec!["end", &run.swarm_id, "--yes"]),
+            (cannot("attach to"), vec!["attach", &run.swarm_id]),
+            (cannot("attach to"), vec!["attach", "--member", "claude-1"]),
+            (
+                format!("cannot write as the owner. Add `--from` with your session ID: {session},"),
+                vec!["message", "hello"],
+            ),
         ] {
             let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
             let result = support::in_home(&mut cli, &f.home())
@@ -411,11 +415,10 @@ fn member_and_outside_session_cannot_stop_or_end_the_owners_run() {
                 .unwrap();
             assert!(!result.status.success());
             assert!(
-                String::from_utf8_lossy(&result.stderr)
-                    .contains(&format!("Session {session} cannot {verb} it")),
+                String::from_utf8_lossy(&result.stderr).contains(&says),
                 "{result:?}"
             );
-            assert!(f.swarm().unwrap().ended.is_none(), "{verb}");
+            assert!(f.swarm().unwrap().ended.is_none(), "{says}");
         }
         assert_eq!(f.swarm().unwrap().swarm_id, run.swarm_id);
         for member in &run.members {

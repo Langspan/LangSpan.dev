@@ -309,10 +309,16 @@ pub(crate) fn check_owner(
     state_dir: &Path,
     action: &str,
 ) -> Result<&'static [(ProcessIdentity, String)], crate::Error> {
-    let around = Around::read(state_dir).filter(|around| !around.agent());
-    (around.map(|around| around.above)).ok_or_else(|| {
-        format!("Only the owner can {action} a swarm. An agent started this, or the programs above it cannot be read. Use your own terminal.").into()
-    })
+    let why = match Around::read(state_dir) {
+        Some(around) if !around.agent() => return Ok(around.above),
+        Some(around) => around
+            .host()
+            .map_or("An agent started this.".to_owned(), |host| {
+                format!("Session {} cannot {action} it.", host.session_id)
+            }),
+        None => "The programs above this one cannot be read.".to_owned(),
+    };
+    Err(format!("Only the owner can {action} a swarm. {why} Use your own terminal.").into())
 }
 
 /// Refuses `session` when it runs in a live process elsewhere and this one
