@@ -343,6 +343,31 @@ fn a_grok_edit_of_a_held_file_is_denied_in_the_form_groks_guide_gives() {
     assert!(reason.as_str().unwrap().contains("cart.py"), "{reply}");
 }
 
+/// A real session whose first edit was refused: Grok did not make it, read the
+/// file again and then edited.
+#[test]
+fn a_captured_grok_session_reads_again_after_a_refusal_and_then_edits() {
+    let f = World::new();
+    let events: Vec<Value> = include_str!("../fixtures/grok-build-1.0.116-refused.jsonl")
+        .replace("/work/demo", f.work().to_str().unwrap())
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let refused = &events[0]["tool_use_id"];
+    let of_refused = events.iter().filter(|e| e["tool_use_id"] == *refused);
+    assert_eq!(of_refused.count(), 1, "no result: Grok did not make it");
+    let peer = |phase: &str| {
+        f.claude_tool(BOB, None, phase, "call-b", "cart.py")
+            .coverage
+    };
+    assert_eq!(peer("PreToolUse"), "admitted");
+    let mut answers = vec![f.grok(&events[0]).coverage];
+    assert_eq!(peer("PostToolUse"), "observed");
+    answers.extend(events[1..].iter().map(|event| f.grok(event).coverage));
+    assert_eq!(answers[0], "denied");
+    assert_eq!(answers[2..], ["read_recorded", "admitted", "observed"]);
+}
+
 /// From Grok's guide, not captured: a tool input over 128 KiB comes with its
 /// long texts cut and `toolInputTruncated` set. `write` is from the guide too.
 #[test]

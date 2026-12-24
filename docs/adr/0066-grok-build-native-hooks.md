@@ -34,7 +34,10 @@ exists. When Grok is selected, the plan includes its hooks at the same
 path. Applying the plan creates the directory.
 It copies the Claude Code user-level hook groups for events Grok lists and
 adds `SubagentStart` and `PermissionDenied`. It leaves out `PostToolBatch` and
-the between-steps watcher. Each command
+the between-steps watcher. Its tool matchers also name `StrReplace`, which in
+Grok's guide stands for `search_replace` and `hashline_edit`. The guide does not
+say what `hashline_edit` is given, so LangSpan holds nothing for it and tells
+the agent that the change was not checked. Each command
 carries `--caller grok` and the marker `# langspan-managed:grok:v1`.
 Uninstall removes those entries and deletes the file if they were its
 only contents.
@@ -124,9 +127,15 @@ own, in `~/.claude/settings.json`: the watcher between Claude Code's steps,
 under `UserPromptSubmit`. It ends at once inside Grok, so only the notice
 remains, and it goes away when the import above is turned off.
 
+In a second session the first edit was refused with a recorded LangSpan
+answer. Grok did not make it: the file was unchanged at the next event, no
+`PostToolUse` came for the call, and Grok read the file again and then edited.
+[`fixtures/grok-build-1.0.116-refused.jsonl`](../../fixtures/grok-build-1.0.116-refused.jsonl)
+holds those five events. Grok gave its agent only the first 256 characters of
+the reason, then `… [+122 chars]`: what to do next was in the part it left out.
+
 ## What is unverified
 
-- That Grok obeys the refusal: nothing was refused in that session.
 - The cut tool input, the cut result and the background command: they follow
   Grok's guide.
 - A failed edit in a hook event. Its form is the one Grok 1.0.116 keeps in its
@@ -135,8 +144,7 @@ remains, and it goes away when the import above is turned off.
 - `PermissionDenied` for an edit: the session showed it only for the start of a
   subagent.
 - Folder trust for hooks of a project.
-- Edits with `hashline_edit`. In a matcher, `Edit` and `Write` stand for
-  `search_replace` only, so Grok does not run these hooks for it.
+- That Grok runs the hooks for `hashline_edit`. No session used it.
 
 ## Consequences
 

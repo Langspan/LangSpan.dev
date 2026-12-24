@@ -27,11 +27,11 @@ The native hooks admit or refuse edits and brief the session, as they do
 for Claude Code. The coordinator records Grok sessions as Claude Code
 sessions (issue #1201). Each subagent Grok starts is a session of its own
 below yours, so two of them are kept apart like two agents. Grok's other edit
-tools, such as `hashline_edit`, are not checked: Grok does not run these hooks
-for them, so nothing says so either.
+tools, such as `hashline_edit`, are not checked; LangSpan tells the agent so
+once a session.
 
-A real Grok Build 1.0.116 session showed these events. No edit was refused in
-it, so whether Grok stops at a refusal is not proven yet.
+Real Grok Build 1.0.116 sessions showed these events. In one, the first edit
+was refused: Grok left the file as it was, read it again and then made the edit.
 
 ## In a swarm
 
