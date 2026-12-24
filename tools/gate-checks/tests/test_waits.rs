@@ -131,14 +131,25 @@ fn a_limit_nextest_never_lets_run_out_is_refused() {
         "tests/a.rs",
         "const START_HANG: Duration = Duration::from_secs(300);\nfn a() {\n    let deadline = Instant::now() + Duration::from_secs(240);\n    let old = SystemTime::now() - Duration::from_secs(7200);\n    file.set_modified(UNIX_EPOCH + Duration::from_secs(7200));\n    let far = Instant::now() + Duration::from_secs(3600);\n    wait_for(\"ready\", Duration::from_secs(170), || true);\n    finish(&mut child, Duration::from_micros(180_000_000));\n    run(Settings { check_timeout: Duration::from_secs(600) });\n    // INVARIANT: never reached: the fake exits at once\n    finish(&mut child, Duration::from_secs(600));\n}\n",
     );
-    let sites = [1, 3, 8, 9]
-        .map(|line| format!("tests/a.rs:{line}"))
-        .join(", ");
+    tree.write(
+        "tests/b.rs",
+        "fn b() {\n    support::wait_until(&format!(\"{} exits\", name()), Duration::from_secs(600), || true);\n    finish(child.as_mut().unwrap(), Duration::from_secs(600));\n    run_until(|| { ready() }, Duration::from_secs(600));\n    support::settles(\"burst\", Duration::from_millis(200), Duration::from_secs(600), || 1);\n    assert!(finish(&mut child, Some(Duration::from_secs(600))));\n    wait_for(n - 1, Duration::from_secs(600), || true);\n}\n",
+    );
+    tree.write(
+        "tests/c.rs",
+        "fn c() {\n    assert_eq!(parse(\"1h\"), Some(Duration::from_secs(3600)));\n    assert_eq!(parse(\"1h\"), Ok(Duration::from_secs(3600)));\n    clock.advance(Duration::from_secs(3600));\n    let old = SystemTime::now().checked_sub(Duration::from_secs(7200));\n}\n",
+    );
+    let sites = |file: &str, lines: &[usize]| {
+        let sites: Vec<String> = lines.iter().map(|line| format!("{file}:{line}")).collect();
+        let why = "a limit no shorter than the time after which nextest kills the test";
+        format!("{}: {why}", sites.join(", "))
+    };
     assert_eq!(
         tree.failures(),
-        [format!(
-            "{sites}: a limit no shorter than the time after which nextest kills the test"
-        )]
+        [
+            sites("tests/a.rs", &[1, 3, 8, 9]),
+            sites("tests/b.rs", &[2, 3, 4, 5, 6, 7]),
+        ]
     );
 }
 

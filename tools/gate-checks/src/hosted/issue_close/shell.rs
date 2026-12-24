@@ -8,6 +8,7 @@ pub struct Word {
 pub struct Command {
     pub words: Vec<Word>,
     pub stdin: Option<Word>,
+    pipeline: usize,
 }
 
 struct Heredoc {
@@ -21,27 +22,35 @@ struct Reader<'a> {
     text: &'a str,
     at: usize,
     commands: Vec<Command>,
+    pipeline: usize,
 }
 
 pub fn commands(text: &str) -> Result<Vec<Command>, String> {
-    let mut reader = Reader {
-        text,
-        at: 0,
-        commands: Vec::new(),
-    };
+    let mut reader = Reader::new(text);
     reader.list(None)?;
     reader.commands.retain(|command| !command.words.is_empty());
     Ok(reader.commands)
 }
 
-fn runs_its_input(line: &str) -> bool {
-    crate::re!(
-        r"\b(?:ba|z|da|k|fi)?sh\b|\b(?:ssh|eval|source|xargs|python3?|perl|ruby|node)\b|\$\{?SHELL\b"
-    )
-    .is_match(line)
-}
+impl<'a> Reader<'a> {
+    fn new(text: &'a str) -> Reader<'a> {
+        Reader {
+            text,
+            at: 0,
+            commands: Vec::new(),
+            pipeline: 0,
+        }
+    }
 
-impl Reader<'_> {
+    fn pipeline_names(&self, command: usize, programs: &crate::py::Re) -> bool {
+        let pipeline = self.commands[command].pipeline;
+        self.commands
+            .iter()
+            .filter(|command| command.pipeline == pipeline)
+            .flat_map(|command| &command.words)
+            .any(|word| programs.is_match(&word.text))
+    }
+
     fn rest(&self) -> &str {
         &self.text[self.at..]
     }
@@ -61,14 +70,20 @@ impl Reader<'_> {
     }
 
     fn open(&mut self) -> usize {
-        self.commands.push(Command::default());
+        self.commands.push(Command {
+            pipeline: self.pipeline,
+            ..Command::default()
+        });
         self.commands.len() - 1
     }
 
     fn list(&mut self, end: Option<char>) -> Result<(), String> {
+        let (nested, mut piped) = (end.is_some(), false);
+        if !nested {
+            self.pipeline = self.commands.len();
+        }
         let mut current = self.open();
         let mut heredocs = Vec::new();
-        let mut line = self.at;
         loop {
             if self.take("\\\n") {
                 continue;
@@ -90,12 +105,14 @@ impl Reader<'_> {
                     return Ok(());
                 }
                 '\n' => {
-                    let header = self.text[line..self.at].to_string();
                     self.at += 1;
                     for heredoc in std::mem::take(&mut heredocs) {
-                        self.heredoc(&heredoc, &header)?;
+                        self.heredoc(&heredoc)?;
                     }
-                    line = self.at;
+                    piped = false;
+                    if !nested {
+                        self.pipeline = self.commands.len();
+                    }
                     current = self.open();
                 }
                 '(' => {
@@ -105,6 +122,10 @@ impl Reader<'_> {
                 }
                 ')' | ';' | '|' | '&' => {
                     self.at += 1;
+                    piped |= c == '|' && !self.take("|");
+                    if !nested && !piped {
+                        self.pipeline = self.commands.len();
+                    }
                     current = self.open();
                 }
                 '<' | '>' => self.redirect(current, end, &mut heredocs)?,
@@ -145,7 +166,7 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn heredoc(&mut self, heredoc: &Heredoc, header: &str) -> Result<(), String> {
+    fn heredoc(&mut self, heredoc: &Heredoc) -> Result<(), String> {
         let mut lines = Vec::new();
         loop {
             if self.rest().is_empty() {
@@ -166,16 +187,20 @@ impl Reader<'_> {
             }
         }
         let body = lines.join("\n");
-        if runs_its_input(header) {
-            self.commands.extend(commands(&body)?);
+        let shell =
+            crate::re!(r"^(?:.*/)?(?:(?:ba|z|da|k|fi)?sh|ssh|eval|source|\.|xargs|\$\{?SHELL\}?)$");
+        let script = crate::re!(r"^(?:.*/)?(?:python[\d.]*|perl|ruby|node)$");
+        let strict = self.pipeline_names(heredoc.command, shell);
+        if strict || self.pipeline_names(heredoc.command, script) {
+            match commands(&body) {
+                Ok(inner) => self.commands.extend(inner),
+                Err(e) if strict || crate::re!(r"\bgh\b").is_match(&body) => return Err(e),
+                Err(_) => {}
+            }
         }
         let mut word = Word::default();
         if heredoc.expands {
-            let mut inner = Reader {
-                text: &body,
-                at: 0,
-                commands: Vec::new(),
-            };
+            let mut inner = Reader::new(&body);
             inner.quoted(&mut word, None)?;
             self.commands.extend(inner.commands);
         } else {
@@ -205,16 +230,18 @@ impl Reader<'_> {
                     Some('\n') => {}
                     Some(c) => word.text.push(c),
                 },
-                '$' if self.take("'") => {
-                    word.unread = true;
-                    loop {
-                        match self.next().ok_or("no closing quotation")? {
-                            '\'' => break,
-                            '\\' => drop(self.next()),
-                            _ => {}
-                        }
+                '$' if self.take("'") => loop {
+                    match self.next().ok_or("no closing quotation")? {
+                        '\'' => break,
+                        '\\' => match self.next().ok_or("no escaped character")? {
+                            'n' => word.text.push('\n'),
+                            't' => word.text.push('\t'),
+                            c if "\\'\"".contains(c) => word.text.push(c),
+                            _ => word.unread = true,
+                        },
+                        c => word.text.push(c),
                     }
-                }
+                },
                 '$' | '`' => self.expansion(c, &mut word)?,
                 c => word.text.push(c),
             }
@@ -331,7 +358,8 @@ mod tests {
             ("x -b\"$(cat f)\"", "-b$", true),
             ("x `cat f`", "$", true),
             ("x \"$1\"", "$1", true),
-            ("x $'a\\'b'", "", true),
+            ("x $'a\\'b\\tc'", "a'b\tc", false),
+            ("x $'a\\x20b'", "a20b", true),
         ] {
             let found = commands(text).unwrap_or_else(|e| panic!("{text}: {e}"));
             let command = found.iter().find(|c| c.words[0].text == "x").unwrap();

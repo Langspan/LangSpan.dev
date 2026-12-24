@@ -69,6 +69,29 @@ fn call_args(code: &str, open: usize) -> Vec<(usize, usize)> {
     args
 }
 
+fn waited(code: &str, mut at: usize) -> bool {
+    let mut depth = 0i64;
+    let mut wrapped = false;
+    while let Some(open) = code[..at].rfind(['(', '[', '{', ')', ']', '}']) {
+        at = open;
+        match code.as_bytes()[open] {
+            b')' | b']' | b'}' => depth += 1,
+            _ if depth > 0 => depth -= 1,
+            b'{' => return wrapped,
+            b'[' => {}
+            _ => match re!(r"(\w+!?)\s*\z").find(&code[..open]).map(|m| m.as_str()) {
+                Some("Some" | "Ok") => wrapped = true,
+                Some(name) => {
+                    return !name.trim_end().ends_with('!')
+                        && !matches!(name.trim_end(), "advance" | "checked_sub");
+                }
+                None => {}
+            },
+        }
+    }
+    wrapped
+}
+
 fn scan(raw: &str, kill_ns: u128) -> Found {
     let code = strip(raw, PLAIN);
     let raw_lines = py::splitlines(raw);
@@ -141,10 +164,10 @@ fn scan(raw: &str, kill_ns: u128) -> Found {
             found.short.insert(line);
         }
         let limit = re!(
-            r"(?i)\b(?:const|static|let)\s+(?:mut\s+)?\w*(?:hang|timeout|deadline|limit|budget|bound|until)\w*\b|(?:timeout|deadline|limit|budget|bound)\w*\s*:\s*\z|\w\s*\([^)]*\z"
+            r"(?i)\b(?:const|static|let)\s+(?:mut\s+)?\w*(?:hang|timeout|deadline|limit|budget|bound|until)\w*\b|(?:timeout|deadline|limit|budget|bound)\w*\s*:\s*\z"
         );
-        let past = re!(r"\s-\s|UNIX_EPOCH").is_match(before);
-        if ns >= kill_ns && !past && limit.is_match(before) {
+        let past = re!(r"-\s*\z|\bUNIX_EPOCH\s*\+\s*\z").is_match(before);
+        if ns >= kill_ns && !past && (limit.is_match(before) || waited(&code, start)) {
             found.long.insert(line);
         }
     }

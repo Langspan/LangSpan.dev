@@ -716,6 +716,62 @@ mod tests {
     }
 
     #[test]
+    fn words_and_scripts_beside_a_clean_write_do_not_refuse_it() {
+        for command in [
+            "git commit -m \"$(cat <<'EOF'\nfix: source files\nEOF\n)\" && gh pr create --title t --body-file - <<'EOF'\nIt's done\nEOF",
+            "git commit -m \"fix the node check\n\nbody\" && git push && gh pr create --title t --body-file - <<'EOF'\nDon't\nEOF",
+            "gh pr create --title 'read the source' --body-file - <<'EOF'\nIt's done\nEOF",
+            "gh issue comment 5 --body $'one\\n\\ttwo \\'three\\' \\\\ \\\"four\\\"'",
+        ] {
+            assert_allowed(command);
+        }
+        for script in [
+            "python3 - <<'EOF'\nx = 1 << 2\nprint(x)\nEOF",
+            "python3 - <<'EOF'\nt = t.replace(\"\"\"x `y\\n\"\"\", 'z')\nEOF",
+            "node - <<'EOF'\nconst s = `a (b`;\nEOF",
+            "n=$(python3 - <<'EOF'\nx = 'it\\'s'\nEOF\n)",
+        ] {
+            assert_allowed(&format!("{script}\ngh pr create --title t --body ok"));
+        }
+    }
+
+    #[test]
+    fn a_heredoc_some_command_runs_is_read_as_commands() {
+        let link = session_link();
+        let write = format!("gh issue comment 5 --body '{link}'");
+        for (before, after) in [
+            ("bash <<'EOF'\n", "\nEOF"),
+            ("ssh host sh -s <<'EOF'\n", "\nEOF"),
+            ("cat <<'EOF' | sudo /bin/bash -s\n", "\nEOF"),
+            ("cat <<'EOF' | (cd x; bash)\n", "\nEOF"),
+            (
+                "cat <<'EOF' | while read -r l; do eval \"$l\"; done\n",
+                "\nEOF",
+            ),
+            ("source <(cat <<'EOF'\n", "\nEOF\n)"),
+            ("bash <(cat <<'EOF'\n", "\nEOF\n)"),
+            ("eval $(cat <<'EOF'\n", "\nEOF\n)"),
+            ("eval \"$(true; cat <<'EOF'\n", "\nEOF\n)\""),
+            ("bash -c \"$(cat <<'EOF'\n", "\nEOF\n)\""),
+            ("python3 - <<'EOF'\n", "\nEOF"),
+        ] {
+            assert_refused(&format!("{before}{write}{after}"), "agent session link");
+        }
+        for command in [
+            "python3 - <<'EOF'\nrun('gh issue close 5', 1 << 2, 'it\\'s')\nEOF",
+            "bash <<'EOF'\necho it's\nEOF\ngh issue comment 5 --body ok",
+            "eval \"$(cat <<'EOF'\necho it's\nEOF\n)\"\ngh issue comment 5 --body ok",
+        ] {
+            assert_refused(command, "can't read the command");
+        }
+        assert_refused(
+            &format!("gh issue comment 5 --body $'ok\\n{link}'"),
+            "comment:2: agent session link",
+        );
+        assert_refused("gh issue comment 5 --body $'\\x68i'", "can't read a body");
+    }
+
+    #[test]
     fn magic_fields_graphql_variables_and_nested_bodies_are_checked() {
         let link = session_link();
         let dir = std::env::temp_dir().join(format!("gh-write-fields-{}", std::process::id()));
