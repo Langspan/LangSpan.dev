@@ -29,43 +29,11 @@ pub(crate) fn newer_record(path: &Path, error: &serde_json::Error) -> Option<Str
     unknown_name(error).map(|name| written_by_newer(path, &name))
 }
 
-/// `message` about the hand-edited file at `path` that `error` failed to
-/// read, with the advice for a newer LangSpan's file added when `error`
-/// names a field or variant this build lacks, which may also be a typo.
-pub(crate) fn or_newer(path: &Path, error: &serde_json::Error, message: String) -> String {
-    if unknown_name(error).is_some() {
-        format!(
-            "{message}; if a newer LangSpan wrote it, upgrade, or move {} aside",
-            path.display()
-        )
-    } else {
-        message
-    }
-}
-
 /// The one-line refusal for a state file at `path` that holds `unknown`, a
 /// field, variant or version only a newer LangSpan writes.
 pub(crate) fn written_by_newer(path: &Path, unknown: &str) -> String {
     format!(
         "{0} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or move {0} aside",
-        path.display()
-    )
-}
-
-/// [`or_newer`] for a repository file read from Git at `revision`, which a
-/// person changes there rather than moves aside.
-pub(crate) fn or_newer_at(revision: &str, error: &serde_json::Error, message: String) -> String {
-    if unknown_name(error).is_some() {
-        format!("{message}; if a newer LangSpan wrote it, upgrade, or change it at {revision}")
-    } else {
-        message
-    }
-}
-
-/// [`written_by_newer`] for a repository file read from Git at `revision`.
-pub(crate) fn written_by_newer_at(path: &Path, revision: &str, unknown: &str) -> String {
-    format!(
-        "{} at {revision} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or change it at {revision}",
         path.display()
     )
 }

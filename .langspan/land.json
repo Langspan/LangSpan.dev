@@ -2,14 +2,7 @@
   "version": 1,
   "onto": "main",
   "remote": "origin",
-  "quarantine": ".langspan/quarantine.json",
   "gate": ["sh", "scripts/land-gate.sh", "tier1"],
   "policy": ["tools/gate-checks", "rust-toolchain.toml", ".config"],
-  "issue_ci": [
-    "bash", "-euo", "pipefail", "-c",
-    "git show \"$1:.langspan/issue-ci.sh\" | GH_REPO=\"$3\" bash -s -- \"$1\" \"$2\"",
-    "--", "{base}", "{commit}", "{repo}"
-  ],
-  "close_issue": ["gh", "issue", "close", "{issue}", "--repo", "{repo}", "--comment", "Main CI passed for {commit}."],
   "timeout_s": 60
 }

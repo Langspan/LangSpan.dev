@@ -5413,8 +5413,8 @@ file - 1 crates/core/Cargo.toml
 file - 2 crates/core/src/lib.rs
 file - 2 src/a.rs
 file - 2 src/b.rs
-file - 334 src/lib.rs
 file - 2 src/b/inner.rs
+file - 334 src/lib.rs
 arg 15
 arg 9
 code 0

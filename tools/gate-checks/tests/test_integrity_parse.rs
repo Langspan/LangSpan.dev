@@ -276,17 +276,8 @@ fn in_mod(name: &str) -> String {
     )
 }
 
-fn quarantined(entry: &str) -> Files {
-    files! {
-        ".langspan/land.json" => "{\"quarantine\": \".langspan/quarantine.json\"}",
-        ".langspan/quarantine.json" => format!("{{\"version\": 1, \"tests\": [{{\"test\": \"{entry}\", \"issue\": 1, \"expires\": \"2026-12-31\"}}]}}"),
-    }
-}
-
-const QUARANTINED: &str = "renamed test in tests/a.rs is listed in the quarantine .langspan/quarantine.json: old_name -> new_name";
-
 #[test]
-fn a_rename_matching_a_module_qualified_name_filter_or_the_quarantine_is_a_finding() {
+fn a_rename_matching_a_module_qualified_name_filter_is_a_finding() {
     for (label, path, expression) in [
         ("exact", "tests/a.rs", "test(=tests::old_name)"),
         ("glob", "tests/a.rs", "test(#tests::old_*)"),
@@ -309,20 +300,6 @@ fn a_rename_matching_a_module_qualified_name_filter_or_the_quarantine_is_a_findi
                 "renamed test in {path} matches a name filter in .config/nextest.toml: old_name -> new_name"
             ),
         );
-    }
-    for (label, listed, flagged) in [
-        ("listed", "p::a tests::old_name", true),
-        ("unlisted", "p::a tests::other", false),
-    ] {
-        eprintln!("subtest {label}");
-        let extra = quarantined(listed);
-        let base = files! {..extra; "tests/a.rs" => in_mod("old_name")};
-        let head = files! {..extra; "tests/a.rs" => in_mod("new_name")};
-        if flagged {
-            assert_flagged(&base, &head, QUARANTINED);
-        } else {
-            assert_clean(&base, &head);
-        }
     }
 }
 
@@ -622,23 +599,7 @@ fn a_failed_helper_lookup_flags_the_dropped_call_with_a_warning() {
 }
 
 #[test]
-fn a_quarantine_entry_matches_by_full_name_and_binary() {
-    for (label, entry, flagged) in [
-        ("same_binary", "p::a tests::old_name", true),
-        ("bare_name", "tests::old_name", true),
-        ("other_binary", "p::b tests::old_name", false),
-        ("other_module", "p::a other::old_name", false),
-    ] {
-        eprintln!("subtest {label}");
-        let extra = quarantined(entry);
-        let base = files! {..extra; "tests/a.rs" => in_mod("old_name")};
-        let head = files! {..extra; "tests/a.rs" => in_mod("new_name")};
-        if flagged {
-            assert_flagged(&base, &head, QUARANTINED);
-        } else {
-            assert_clean(&base, &head);
-        }
-    }
+fn a_filter_matches_a_test_in_a_module_file() {
     let nextest = files! {".config/nextest.toml" => "[profile.ci]\ndefault-filter = \"test(=tests::x::old_name)\"\n", "src/lib.rs" => "mod tests;\n"};
     assert_flagged(
         &files! {..nextest; "src/tests.rs" => "mod x;\n", "src/tests/x.rs" => rust_test("old_name", "    assert!(true);\n")},

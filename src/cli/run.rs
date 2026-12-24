@@ -3,7 +3,6 @@
 use crate::check::{auto_check, evidence, flaky_tests};
 use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
 use crate::help::HELP;
-use crate::land::{integrate, landing_queue};
 use crate::local::{adopt, demo, events_verify, git, replay, status_line, status_mine};
 use crate::request::request;
 use crate::serve::{daemon, mcp};
@@ -80,18 +79,6 @@ fn help_asked(input: &[String]) -> Option<String> {
 
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
     use std::io::{ErrorKind, Write};
-    if let [flag, state, action, workspace, key] = input
-        && flag == "--state-dir"
-        && matches!(action.as_str(), "land-supervise" | "land-resume")
-    {
-        langspan::checks::landing::gate::resume_submission(
-            std::path::Path::new(state),
-            workspace,
-            key,
-            action == "land-supervise",
-        )?;
-        return Ok(Some(0));
-    }
     if let Some(text) = help_asked(input) {
         if let Err(error) = std::io::stdout().lock().write_all(text.as_bytes())
             && error.kind() != ErrorKind::BrokenPipe
@@ -261,15 +248,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
                 json,
             );
         }
-        ["land-queue", workspace] | ["land-cancel", workspace] if command.is_empty() => {
-            return landing_queue(
-                &state_dir,
-                workspace,
-                before_command[0] == "land-cancel",
-                &mut options,
-                json,
-            );
-        }
         ["line", form @ ..] if command.is_empty() => {
             return crate::land::line(&state_dir, form, &options);
         }
@@ -286,19 +264,8 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         ["status"] if options.remove("--mine").is_some() => {
             return status_mine(&state_dir, &mut options, json);
         }
-        ["land"] if !options.contains_key("--onto") && command.is_empty() => {
-            return crate::land::land_commits(&state_dir, &[], &mut options, json);
-        }
-        ["integrate", "check", workspace, branches @ ..] | ["land", workspace, branches @ ..] => {
-            return integrate(
-                &state_dir,
-                workspace,
-                branches,
-                (before_command[0] == "land").then_some(apply),
-                &command,
-                &mut options,
-                json,
-            );
+        ["land", commits @ ..] => {
+            return crate::land::land_commits(&state_dir, commits, &mut options, json);
         }
         _ => {}
     }
@@ -310,7 +277,7 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     }
     if apply && !flags.apply {
         return Err(
-            "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact` and `workspace remove`"
+            "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `compact` and `workspace remove`"
                 .into(),
         );
     }

@@ -3,12 +3,11 @@ name: Release
 # keeps one release pull request open on main with the next version, the
 # Cargo.toml and Cargo.lock bump and the CHANGELOG.md section. Merging it
 # creates the tag vX.Y.Z at once and a draft Release. The jobs below then build
-# the binaries from that tag, run the two-developer demonstration on each,
-# write checksums, an SBOM per target and attestations, attach them to the
+# the binaries from that tag, write checksums, an SBOM per target and attestations, attach them to the
 # draft and publish it, once smoke passed on the packed archives and the
 # owner reviewed any change of hosted policy since the last release.
-# verify-published then downloads each archive, checks it and runs the
-# demonstration again; withdraw handles a failure, and after a pass
+# verify-published then downloads each archive, checks it and
+# installs it; withdraw handles a failure, and after a pass
 # homebrew-tap updates the Homebrew formula and npm calls npm-publish.yml to
 # publish the npm package. verify-latest installs the result from npm, and
 # kill-switch stops later releases if that fails.
@@ -431,15 +430,6 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      # Only the demonstration is taken from the tag; the binary under test
-      # and the install script come from the published release.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.TAG }}
-          path: source
-          sparse-checkout: scripts/demo-two-developers.sh
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
       - name: Download, check SHA256SUMS and verify the attestations
         run: |
           set -euo pipefail
@@ -465,8 +455,6 @@ jobs:
           got=$("$RUNNER_TEMP/install-home/.local/bin/langspan" --version)
           echo "$got"
           [ "$got" = "langspan ${TAG#v}" ]
-      - name: Two-developer demonstration on the installed binary
-        run: LANGSPAN="$RUNNER_TEMP/install-home/.local/bin/langspan" bash source/scripts/demo-two-developers.sh
 
   # The Homebrew tap (issue #84): once every published archive passed
   # verify-published, write Formula/langspan.rb in the owner's homebrew-tap
