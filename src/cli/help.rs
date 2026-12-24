@@ -314,8 +314,7 @@ Usage: langspan --help
                                  --now with --to pushes it into that session at once
                                  when the session turned pushes on; the result says
                                  whether it was pushed.
-                                 --to-symbol NAME tells the sessions working on a
-                                 file that mentions NAME. --to-path tells each session concerned
+                                 --to-path tells each session concerned
                                  with a PATH, decided at each briefing until the
                                  sender ends (for the owner's: for 30 minutes)
   handoff SESSION TEXT [PATH...] Leave one line for the next other session that starts

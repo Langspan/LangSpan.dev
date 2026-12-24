@@ -924,7 +924,7 @@ fn with_an_incomplete_index_a_grep_adds_nothing_and_says_why() {
 }
 
 #[test]
-fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a_later_one() {
+fn a_message_to_files_reaches_the_sessions_on_them_including_a_later_one() {
     let w = Fixture::new();
     w.indexed();
     for session in ["alice", "bob", "carol"] {
@@ -941,8 +941,9 @@ fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a
         "message",
         "work",
         "upload now takes a Path",
-        "--to-symbol",
-        "upload",
+        "src/main.rs",
+        "src/upload.rs",
+        "--to-path",
         "--from",
         "claude-code.alice",
         "--request-id",
@@ -958,7 +959,9 @@ fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a
     let bob = w.batch("bob", "b2");
     let context = bob.context().expect("bob is told");
     assert!(
-        context.contains(r#"to sessions working on "upload": "upload now takes a Path""#),
+        context.contains(
+            r#"to sessions working on "src/main.rs", "src/upload.rs": "upload now takes a Path""#
+        ),
         "{context}"
     );
     assert!(
@@ -987,8 +990,8 @@ fn a_message_to_a_name_reaches_the_sessions_on_files_that_mention_it_including_a
         "message",
         "work",
         "x",
-        "--to-symbol",
-        "upload",
+        "src/main.rs",
+        "--to-path",
         "--to",
         "claude-code.bob",
         "--request-id",

@@ -22,7 +22,6 @@ pub(crate) fn decide_send(
         text,
         paths,
         to_paths,
-        to_symbol,
         sender_source,
         now,
     } = command
@@ -36,7 +35,7 @@ pub(crate) fn decide_send(
         (from, sender_source),
         to,
         text,
-        (paths, to_paths, to_symbol),
+        (paths, to_paths),
         request_id,
         now_ms,
     )

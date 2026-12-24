@@ -494,9 +494,6 @@ fn message_command(
         } else {
             Vec::new()
         },
-        to_symbol: options
-            .remove("--to-symbol")
-            .map(langspan_core::ToSymbol::named),
         now: options.remove("--now").is_some(),
     })
 }

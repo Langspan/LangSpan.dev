@@ -335,7 +335,6 @@ TestFailure
 TestHistory
 TestLearning
 TestResults
-ToSymbol
 TokenCounts
 ToldNotice
 ToolIdentity

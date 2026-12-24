@@ -250,15 +250,12 @@ is not awakened.
 A handoff waits for the next other session's start, prompt or delivered MCP
 briefing, and does not change leases, intents or recorded activity.
 
-### Messages to the sessions working on a file or name
+### Messages to the sessions working on a file
 
-To tell the sessions working on a file or a name without naming them, choose
-the recipients this way:
-
-| Option | Recipients |
-| --- | --- |
-| `--to-path` | The paths after the text also choose the recipients (at most 8). A session receives it when one of those files is held, declared in an intent, recently edited or read by it. Cannot be combined with `--to`. |
-| `--to-symbol NAME` (MCP `to_symbol`) | The daemon takes the (at most 32) files its index finds defining or mentioning NAME when the message is sent. A session is concerned when it holds, edits or reads one of them. A name match, not a resolved use. Cannot be combined with `--to` or `--to-path`. |
+With `--to-path` the paths after the text (at most 8) also choose the
+recipients: a session receives the message when one of those files is held,
+declared in an intent, recently edited or read by it. It cannot be combined
+with `--to`.
 
 For example: `langspan message demo "api.rs changed shape." src/api.rs
 --to-path --from alice`.
@@ -267,9 +264,6 @@ Who is told is decided at each briefing, not at send time, until the sender
 ends; for a message from the owner, for 30 minutes. That includes a session that starts on the
 file later. The sender never receives it, and each session receives it once.
 
-With `--to-symbol`, a send without a complete index scan is refused, and a name
-the index does not know is held and reaches nobody.
-
 The briefing line reads `From session alice to sessions working on
 "src/api.rs": ...`. A client that does not know the recipient (capability
 `message_paths`) sees it as a message to every session. The send result's
@@ -277,16 +271,12 @@ The briefing line reads `From session alice to sessions working on
 now. It is empty when none is concerned yet, and absent for a message to a
 session or to everyone.
 
-In this run, `bob`'s intent named `src/cli.rs`, which
-calls `upload`, and no session was working on `src/net.rs` yet:
+In this run no session was working on `src/net.rs` yet:
 
 ```text
 $ langspan message demo "net.rs changes shape." src/net.rs --to-path --from alice --request-id r7
 Sent as r7. Each other session concerned with ["src/net.rs"] is told once, at its next briefing until alice ends.
 No session is concerned now; one that becomes concerned is told.
-$ langspan message demo "upload becomes put_file." --to-symbol upload --from alice --request-id r8
-Sent as r8. Each other session working on upload (2 files) is told once, at its next briefing until alice ends.
-Concerned now: bob.
 ```
 
 ### Acknowledge a message

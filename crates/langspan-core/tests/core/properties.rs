@@ -1477,7 +1477,6 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
                 text: format!("message {n}"),
                 paths: Vec::new(),
                 to_paths: Vec::new(),
-                to_symbol: None,
                 sender_source: None,
                 now: false,
             })?;

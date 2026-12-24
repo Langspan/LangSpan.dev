@@ -12,8 +12,8 @@ use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, InterfaceChange,
     LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase,
     PresenceKind, ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin,
-    SymbolFindings, TestResults, ToSymbol, ToolIdentity, ToolResult, TurnQueueing, WaitResult,
-    WiderCheck, WrittenLines, is_false, is_zero_u64,
+    SymbolFindings, TestResults, ToolIdentity, ToolResult, TurnQueueing, WaitResult, WiderCheck,
+    WrittenLines, is_false, is_zero_u64,
 };
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 
@@ -494,11 +494,6 @@ pub enum Command {
         /// each briefing (roadmap E4). Exclusive with `to`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         to_paths: Vec<String>,
-        /// Address it to the sessions concerned with a name (roadmap E4).
-        /// A client gives the name; the daemon fills in the files the
-        /// index finds it in. Exclusive with `to` and `to_paths`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        to_symbol: Option<ToSymbol>,
         /// Where `from` came from: `shell_hook`, `given` or `mcp`. Without
         /// `from`: `OWN_TERMINAL` for the owner, absent when unknown.
         #[serde(default, skip_serializing_if = "Option::is_none")]
