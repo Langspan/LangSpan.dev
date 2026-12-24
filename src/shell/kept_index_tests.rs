@@ -122,7 +122,9 @@ fn second() -> u64 {
 fn next_second() {
     let now = second();
     while second() == now {
-        std::thread::yield_now();
+        let passed = SystemTime::UNIX_EPOCH.elapsed().unwrap().subsec_nanos();
+        let left = Duration::from_nanos(u64::from(1_000_000_000 - passed));
+        crate::process::bounded::wait_for_deadline(Instant::now() + left);
     }
 }
 
@@ -253,10 +255,124 @@ fn listed(printed: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// What random steps found before.
+fn found() -> Vec<Vec<Step>> {
+    vec![
+        vec![
+            Step::Move("three/four"),
+            Step::Remove("one/two/d.log"),
+            Step::Remove("b.log"),
+            Step::Ignore(".git/info/exclude", "two/\n"),
+            Step::Folder("three/four"),
+            Step::Git(&["add", "one"]),
+            Step::Repository("three/four"),
+            Step::Slip("one", 187),
+            Step::Slip("three/four", 20),
+            Step::Remove("one/a.txt"),
+            Step::Write("a.txt", "b\n"),
+            Step::Write("a.txt", "a\n"),
+            Step::Write("one/two/a.txt", "longer\n"),
+            Step::Repository("one"),
+            Step::Write("one/c.txt", "longer\n"),
+            Step::Write("one/two/d.log", "longer\n"),
+        ],
+        vec![
+            Step::Slip("one/two", 3),
+            Step::Absorb("three/four"),
+            Step::Absorb("one/two"),
+            Step::Git(&["clean", "-qfd"]),
+            Step::Ignore(".git/info/exclude", "!b.log\n"),
+            Step::Slip("one/two", 172),
+            Step::Commit,
+            Step::Repository("one"),
+            Step::Remove("one/two/a.txt"),
+            Step::Git(&["add", "-A"]),
+            Step::Commit,
+            Step::Remove("a.txt"),
+            Step::Slip("one/two", 91),
+            Step::Move("one/two"),
+            Step::Move("one/two"),
+            Step::Write("one/a.txt", "b\n"),
+            Step::Write("a.txt", "longer\n"),
+            Step::Swap("one/two/a.txt"),
+            Step::Slip("one/two", 32),
+        ],
+        vec![
+            Step::Swap("one/two/a.txt"),
+            Step::Git(&["add", "-A"]),
+            Step::Remove("one/c.txt"),
+            Step::Swap("one/two/d.log"),
+            Step::Slip("one", 61),
+            Step::Absorb("one/two"),
+            Step::Ignore(".git/info/exclude", "*.log\n"),
+            Step::Git(&["reset", "-q"]),
+            Step::Swap("one/two/d.log"),
+            Step::Swap("b.log"),
+            Step::Absorb("one/two"),
+            Step::Absorb("three/four"),
+            Step::Swap("a.txt"),
+            Step::Folder("one"),
+            Step::Repository("one/two"),
+        ],
+    ]
+}
+
+/// How many answers came from a copy, if every answer was right.
+fn follow(checkout: &Checkout, steps: &[Step]) -> Result<usize, String> {
+    let mut from_copies = 0;
+    let same = |asked: &[u8], step: Option<&Step>| {
+        let (asked, plain) = (listed(asked), listed(&checkout.plain()));
+        let told = || format!("after {step:?} of {steps:?}: {asked:?}, not {plain:?}");
+        (asked == plain).then_some(()).ok_or_else(told)
+    };
+    same(&checkout.asked(), None)?;
+    for (at, step) in steps.iter().enumerate() {
+        if at % 3 != 0 {
+            checkout.settle();
+            checkout.asked();
+        }
+        take(checkout, step);
+        let copied = checkout.answer_of_the_copy();
+        from_copies += usize::from(copied.is_some());
+        same(&copied.unwrap_or_else(|| checkout.asked()), Some(step))?;
+    }
+    Ok(from_copies)
+}
+
+/// Eight at a time.
+fn each<T: Sync, R: Send>(all: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let run = || {
+        let mine = std::iter::from_fn(|| all.get(next.fetch_add(1, Ordering::Relaxed)));
+        mine.map(&work).collect::<Vec<_>>()
+    };
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..8).map(|_| scope.spawn(run)).collect();
+        let done = workers
+            .into_iter()
+            .flat_map(|worker| worker.join().unwrap());
+        done.collect()
+    })
+}
+
+/// All histories wait for the same second.
+fn follow_all(histories: &[Vec<Step>]) -> Result<usize, String> {
+    let numbered: Vec<_> = histories.iter().enumerate().collect();
+    let ready = each(&numbered, |(n, steps)| {
+        let checkout = Checkout::new(&format!("steps-{n}"));
+        checkout.settle();
+        (checkout, *steps)
+    });
+    next_second();
+    let done = each(&ready, |(checkout, steps)| follow(checkout, steps));
+    done.into_iter().sum()
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
-        cases: 24,
+        cases: 1,
         max_shrink_iters: 200,
+        max_shrink_time: 20_000,
         failure_persistence: Some(Box::new(FileFailurePersistence::Direct(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/proptest-regressions/properties/kept_index.txt"
@@ -264,35 +380,14 @@ proptest! {
         ..ProptestConfig::default()
     })]
 
-    fn any_steps_are_answered_as_from_the_users_own(steps in prop::collection::vec(step(), 1..20)) {
-        let checkout = Checkout::new("steps");
-        checkout.settle();
-        next_second();
-        prop_assert_eq!(checkout.asked(), checkout.plain());
-        for (at, step) in steps.iter().enumerate() {
-            if at % 3 != 0 {
-                checkout.settle();
-                checkout.asked();
-            }
-            take(&checkout, step);
-            let copied = checkout.answer_of_the_copy();
-            FROM_COPIES.fetch_add(usize::from(copied.is_some()), Ordering::Relaxed);
-            let asked = copied.unwrap_or_else(|| checkout.asked());
-            let plain = checkout.plain();
-            prop_assert_eq!(listed(&asked), listed(&plain),
-                "after {:?}", step
-            );
-        }
+    #[test]
+    fn a_kept_index_answers_as_the_users_own(
+        histories in prop::collection::vec(prop::collection::vec(step(), 1..20), 24)
+    ) {
+        let all: Vec<_> = found().into_iter().chain(histories).collect();
+        let from_copies = follow_all(&all).map_err(TestCaseError::fail)?;
+        prop_assert!(from_copies >= 24, "{from_copies} answers from a copy");
     }
-}
-
-static FROM_COPIES: AtomicUsize = AtomicUsize::new(0);
-
-#[test]
-fn a_kept_index_answers_as_the_users_own() {
-    any_steps_are_answered_as_from_the_users_own();
-    let from_copies = FROM_COPIES.load(Ordering::Relaxed);
-    assert!(from_copies >= 24, "{from_copies} answers from a copy");
 }
 
 #[test]
