@@ -187,19 +187,9 @@ fn the_oldest_vectors_keep_their_meaning() {
         Command::AdmitTool { .. }
     ));
     assert!(matches!(
-        command("changes-request-v10.json"),
-        Command::Changes { .. }
-    ));
-    assert!(matches!(
         command("disk-request-v10.json"),
         Command::ObserveDisk { .. }
     ));
-    let changes: Response = read(&wire("changes-response-v10.json"));
-    assert!(!changes.replayed);
-    assert!(
-        matches!(changes.outcome, Outcome::Changes { events, scan: Some(scan) }
-        if events.is_empty() && scan.workspace_id == "work" && scan.generation == 2)
-    );
 }
 
 /// Each field `admit_tool` gained is empty in the vectors from before it.
@@ -942,13 +932,11 @@ fn the_client_ignores_response_fields_it_does_not_know() {
     briefing["outcome"]["briefing"]["peers"][0]["later"] = json!(1);
     briefing["outcome"]["briefing"]["peers"][0]["recent"][0]["later"] = json!(1);
     serde_json::from_value::<Response>(briefing).unwrap();
-    let mut changes: Value =
-        serde_json::from_slice(include_bytes!("../../fixtures/changes-outcome-v10.json")).unwrap();
-    changes["outcome"]["scan"]["later"] = json!(1);
-    serde_json::from_value::<Response>(changes).unwrap();
 
-    let mut request: Value =
-        serde_json::from_slice(include_bytes!("../../fixtures/changes-command-v10.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(include_bytes!(
+        "../../fixtures/ack-message-command-v10.json"
+    ))
+    .unwrap();
     request["command"]["later"] = json!(1);
     assert!(serde_json::from_value::<Request>(request).is_err());
     let event: Value = serde_json::from_slice(include_bytes!(

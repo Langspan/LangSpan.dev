@@ -355,9 +355,6 @@ pub struct Store {
     /// which starts again at every boot.
     wall_ms: Box<dyn Fn() -> u64 + Send>,
     compaction_gate: Option<std::path::PathBuf>,
-    /// When each workspace was last found as its stored scan has it: its scan
-    /// summary, newer than the stored one only in its time.
-    rescans: std::collections::HashMap<String, String>,
     scans: std::collections::HashMap<String, baseline::Previous>,
     /// The files no scan got to since a switch of the checkout they are in.
     behind: std::collections::HashMap<String, std::collections::BTreeSet<String>>,
@@ -502,7 +499,6 @@ impl Store {
             replayed_at_open,
             wall_ms,
             compaction_gate: configured_gate(path, "LANGSPAN_TEST_COMPACT_GATE", "compacting"),
-            rescans: Default::default(),
             scans: Default::default(),
             behind: Default::default(),
             deleting: None,
@@ -718,11 +714,6 @@ impl Store {
                 )?;
                 decision.outcome
             }
-            Command::Changes {
-                workspace_id,
-                after,
-                limit,
-            } => self.changes(workspace_id, *after, *limit)?,
             _ => decide(&self.state, prepared, request_id, now_ms).outcome,
         })
     }
@@ -748,7 +739,7 @@ impl Store {
         &mut self,
         events: &[Event],
         receipt: Option<(&str, &Command, &Outcome)>,
-        snapshot: Option<(&str, &baseline::Rows, &str)>,
+        snapshot: Option<(&str, &baseline::Rows)>,
     ) -> StoreResult<()> {
         self.commit_receipted(events, receipt, None, snapshot)
     }
@@ -758,7 +749,7 @@ impl Store {
         events: &[Event],
         receipt: Option<(&str, &Command, &Outcome)>,
         settlement: Option<replay::Settlement<'_>>,
-        snapshot: Option<(&str, &baseline::Rows, &str)>,
+        snapshot: Option<(&str, &baseline::Rows)>,
     ) -> StoreResult<()> {
         let encoded = encode_events_for_commit(events)?;
         let mut next_state = Arc::clone(&self.state);
@@ -786,7 +777,6 @@ impl Store {
             }
             | Event::WorkspaceRemoved { workspace_id } = event
             {
-                self.rescans.remove(workspace_id.as_str());
                 self.scans.remove(workspace_id.as_str());
                 self.behind.remove(workspace_id.as_str());
                 transaction.execute(
@@ -824,16 +814,15 @@ impl Store {
                 ],
             )?;
         }
-        if let Some((workspace_id, rows, summary_json)) = snapshot {
-            self.rescans.remove(workspace_id);
+        if let Some((workspace_id, rows)) = snapshot {
             if rows.afresh {
                 transaction.execute(FORGET_PARTS, [workspace_id])?;
             }
             let mut write = transaction.prepare_cached(
                 "INSERT INTO git_snapshots(workspace_id,snapshot_json,summary_json) VALUES (?1,?2,?3)
-                 ON CONFLICT(workspace_id) DO UPDATE SET snapshot_json=excluded.snapshot_json,summary_json=excluded.summary_json",
+                 ON CONFLICT(workspace_id) DO UPDATE SET snapshot_json=excluded.snapshot_json",
             )?;
-            write.execute(params![workspace_id, rows.row, summary_json])?;
+            write.execute(params![workspace_id, rows.row, ""])?;
             for (part, files) in &rows.parts {
                 write.execute(params![format!("{workspace_id}/{part}"), files, ""])?;
             }

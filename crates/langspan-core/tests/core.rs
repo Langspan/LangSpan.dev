@@ -17,8 +17,6 @@ mod briefing;
 mod briefing_changes;
 #[path = "core/call_breaks.rs"]
 mod call_breaks;
-#[path = "core/changes.rs"]
-mod changes;
 #[path = "core/checkout_runs.rs"]
 mod checkout_runs;
 #[path = "core/checks.rs"]

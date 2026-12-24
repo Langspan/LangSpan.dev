@@ -10,7 +10,6 @@
 {"version":10,"request_id":"between-steps-1","command":{"op":"between_steps","session_id":"claude-code.alice"}}
 {"version":10,"request_id":"brief-1","command":{"op":"brief","session_id":"claude-code.alice","max_peers":1,"deliver":true}}
 {"version":10,"request_id":"brief-remote-1","command":{"op":"brief","session_id":"codex.bob","max_peers":8,"deliver":true,"confirm":true,"remote_messages":true}}
-{"version":10,"request_id":"changes-1","command":{"op":"changes","workspace_id":"app","after":1,"limit":1}}
 {"version":10,"request_id":"check-calls-1","command":{"op":"check_calls","session_id":"claude-code.alice","calls":[{"path":"src/api.rs","line":1,"name":"parse","args":1,"member":true}]}}
 {"version":10,"request_id":"check-status-1","command":{"op":"check_status","workspace_id":"app","tree_oid":"4b825dc642cb6eb9a060e54bf8d69288fbee4904"}}
 {"version":10,"request_id":"check-write-1","command":{"op":"check_write","session_id":"claude-code.alice","paths":["src/api.rs"]}}

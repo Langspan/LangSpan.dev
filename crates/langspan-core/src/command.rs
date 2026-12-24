@@ -1005,11 +1005,6 @@ pub enum Command {
         after: u64,
         limit: u32,
     },
-    Changes {
-        workspace_id: String,
-        after: u64,
-        limit: u32,
-    },
     /// Retention (ADR 0025, J7): snapshot the derived state and delete the
     /// events and receipts recorded more than `keep_days` ago. A dry run
     /// (`apply` false) deletes nothing and reports what would go. Answered

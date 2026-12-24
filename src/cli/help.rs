@@ -343,7 +343,6 @@ Usage: langspan --help
                                  sender ends (for the owner's: for 30 minutes)
   handoff SESSION TEXT [PATH...] Leave one line for the next other session that starts
                                  or is prompted in SESSION's workspace
-  ack SESSION MESSAGE            Mark a message seen so it is not delivered again
   messages show WORKSPACE MESSAGE
                                  One message in full, as it was sent, also after it
                                  was acknowledged: what a briefing line marked
@@ -393,12 +392,6 @@ Usage: langspan --help
                                  writing nothing; prints the peers, admissions,
                                  intents, notes and pending messages a session
                                  (--session) or every session would have been told
-  compact [--keep-days N] [--apply]
-                                 Delete events and receipts older than N days (default
-                                 90, 7..3650) after snapshotting the state they built.
-                                 A dry run unless --apply: shows what would go
-  changes WORKSPACE [--after SEQ] [--limit N]
-                                 Read disk and local-branch observations and scan freshness
   request JSON                   Send a complete version 3 request envelope
   hook claude-code|codex|antigravity [--event NAME] [--caller grok]
        [--workspace ID --root DIR]

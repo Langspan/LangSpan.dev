@@ -4,8 +4,9 @@
 //! bounds, a merge stopped on a conflict, and a checkout that changes under
 //! the sessions working in it.
 
+use langspan::git::observer::Snapshot;
 use langspan::{ipc::client, protocol::Request};
-use langspan_core::{Command, Event, Outcome, ScanSummary, State};
+use langspan_core::{Command, Event, Outcome, State};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -85,22 +86,13 @@ impl World {
             other => panic!("{other:?}"),
         }
     }
-    fn changes(&self) -> (Vec<Event>, Option<ScanSummary>) {
-        let command = Command::Changes {
-            workspace_id: "work".into(),
-            after: 0,
-            limit: 1000,
-        };
-        match client::call(&self.state_dir(), &request(command))
-            .unwrap()
-            .outcome
-        {
-            Outcome::Changes { events, scan } => (
-                events.into_iter().map(|record| record.event).collect(),
-                scan,
-            ),
-            other => panic!("{other:?}"),
-        }
+    fn changes(&self) -> (Vec<Event>, Option<Snapshot>) {
+        let database = self.state_dir().join("state.sqlite3");
+        let (events, scan) = support::scanned(&database, "work", 0);
+        (
+            events.into_iter().map(|record| record.event).collect(),
+            scan,
+        )
     }
     fn wait<T>(&self, what: &str, mut done: impl FnMut() -> Option<T>) -> T {
         let deadline = Instant::now() + WAIT;
@@ -117,7 +109,7 @@ impl World {
         let head = ok(&self.work(), &["rev-parse", "HEAD"]);
         self.wait("a scan of the current HEAD", || {
             let (_, scan) = self.changes();
-            (scan?.head_oid? == head).then_some(())
+            (scan?.head? == head).then_some(())
         });
     }
     fn cli(&self, args: &[&str]) -> (i32, String) {
@@ -280,17 +272,17 @@ fn a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound() {
     });
     let scan = w.wait("every file to be read", || {
         w.changes().1.filter(|scan| {
-            let coverage = scan.coverage.clone().unwrap_or_default();
+            let coverage = scan.coverage.clone();
             assert_eq!(
-                scan.file_count + coverage.too_large + coverage.omitted,
+                scan.files.len() as u64 + coverage.too_large + coverage.omitted,
                 4202,
-                "a scan accounts for every file: {scan:?}"
+                "a scan accounts for every file: {coverage:?}"
             );
             coverage.omitted == 0
         })
     });
-    let coverage = scan.coverage.clone().unwrap_or_default();
-    assert_eq!(scan.file_count, 4201, "{coverage:?}");
+    let coverage = scan.coverage.clone();
+    assert_eq!(scan.files.len(), 4201, "{coverage:?}");
     assert_eq!(coverage.too_large_paths, ["big.bin"], "{coverage:?}");
 
     let (_, doctor) = w.cli(&["doctor", "--all"]);

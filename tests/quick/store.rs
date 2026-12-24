@@ -428,7 +428,7 @@ fn semantic_tool_input_is_part_of_durable_retry_identity() {
 }
 
 #[test]
-fn observation_pages_fit_frames_and_the_cursor_loses_no_records() {
+fn a_page_of_observations_fits_a_frame() {
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();
     register(&mut store);
@@ -450,38 +450,6 @@ fn observation_pages_fit_frames_and_the_cursor_loses_no_records() {
             Outcome::DiskObserved { .. }
         ));
     }
-    let mut after = 0;
-    let mut count = 0;
-    loop {
-        let outcome = execute(
-            &mut store,
-            "read-changes",
-            Command::Changes {
-                workspace_id: "workspace".into(),
-                after,
-                limit: 1000,
-            },
-            31,
-        );
-        assert!(
-            langspan::protocol::encode(&outcome).is_ok(),
-            "page exceeds transport frame"
-        );
-        let Outcome::Changes { events, .. } = outcome else {
-            panic!("missing changes projection: {outcome:?}")
-        };
-        if events.is_empty() {
-            break;
-        }
-        assert!(
-            events.len() < 30,
-            "byte budget must page before count limit"
-        );
-        assert!(events.iter().all(|event| event.seq > after));
-        after = events.last().unwrap().seq;
-        count += events.len();
-    }
-    assert_eq!(count, 30);
     let events = execute(
         &mut store,
         "events-read",
@@ -523,28 +491,6 @@ fn scan_fixture(digest: char, dirty: bool) -> langspan::git::observer::Snapshot 
     }
 }
 
-fn changes(
-    store: &mut Store,
-) -> (
-    Vec<langspan_core::RecordedEvent>,
-    Option<langspan_core::ScanSummary>,
-) {
-    let outcome = execute(
-        store,
-        "read-scan",
-        Command::Changes {
-            workspace_id: "workspace".into(),
-            after: 0,
-            limit: 1000,
-        },
-        100,
-    );
-    let Outcome::Changes { events, scan } = outcome else {
-        panic!("unexpected changes outcome: {outcome:?}")
-    };
-    (events, scan)
-}
-
 #[test]
 fn complete_git_scan_retains_baseline_across_restart_without_claiming_an_author() {
     let database = Database::new();
@@ -557,14 +503,14 @@ fn complete_git_scan_retains_baseline_across_restart_without_claiming_an_author(
         "HEAD and local branch baseline"
     );
     assert!(
-        changes(&mut store)
+        support::scanned(&database.path(), "workspace", 0)
             .0
             .iter()
             .all(|event| matches!(event.event, langspan_core::Event::BranchObserved { .. }))
     );
     let changed = scan_fixture('b', true);
     assert_eq!(store.record_scan("workspace", &changed, 2).unwrap(), 1);
-    let (events, summary) = changes(&mut store);
+    let (events, summary) = support::scanned(&database.path(), "workspace", 0);
     let observation = events
         .iter()
         .find_map(|event| match &event.event {
@@ -580,7 +526,7 @@ fn complete_git_scan_retains_baseline_across_restart_without_claiming_an_author(
         observation.related_operation_ids.is_empty(),
         "filesystem timing is not an author proof"
     );
-    assert_eq!(summary.unwrap().observed_at_ms, 2);
+    assert_eq!(summary.unwrap().files, changed.files);
     drop(store);
     let mut reopened = Store::open(&database.path()).unwrap();
     assert_eq!(
@@ -588,8 +534,6 @@ fn complete_git_scan_retains_baseline_across_restart_without_claiming_an_author(
         0,
         "restart must not duplicate unchanged facts"
     );
-    let (_, summary) = changes(&mut reopened);
-    assert_eq!(summary.unwrap().generation, reopened.state().generation());
 }
 
 #[test]
@@ -599,7 +543,7 @@ fn initial_dirty_file_has_unknown_before_and_symlink_identity_survives() {
     register(&mut store);
     let mut snapshot = scan_fixture('a', true);
     store.record_scan("workspace", &snapshot, 1).unwrap();
-    let (events, _) = changes(&mut store);
+    let (events, _) = support::scanned(&database.path(), "workspace", 0);
     assert!(events.iter().any(|event| matches!(&event.event, langspan_core::Event::DiskObserved {observation} if observation.before.is_none())));
     snapshot.files.get_mut("a.rs").unwrap().kind = langspan::git::observer::FileKind::Symlink;
     assert_eq!(
@@ -607,7 +551,7 @@ fn initial_dirty_file_has_unknown_before_and_symlink_identity_survives() {
         1,
         "same digest with different file kind is a change"
     );
-    let (events, _) = changes(&mut store);
+    let (events, _) = support::scanned(&database.path(), "workspace", 0);
     let json = serde_json::to_string(&events.last().unwrap().event).unwrap();
     assert!(
         json.contains("symlink"),
@@ -634,7 +578,13 @@ fn scan_projection_and_events_commit_together_or_leave_the_previous_scan() {
         before,
         "rolled-back snapshot must not leave orphan change facts"
     );
-    assert_eq!(changes(&mut store).1.unwrap().observed_at_ms, 1);
+    assert_eq!(
+        support::scanned(&database.path(), "workspace", 0)
+            .1
+            .unwrap()
+            .files,
+        scan_fixture('a', false).files
+    );
     database
         .connection()
         .execute_batch("DROP TRIGGER reject_scan")
@@ -657,7 +607,11 @@ fn scan_from_a_different_root_cannot_replace_the_registered_workspace() {
     let before = event_count(&database.connection());
     assert!(store.record_scan("workspace", &snapshot, 1).is_err());
     assert_eq!(event_count(&database.connection()), before);
-    assert!(changes(&mut store).1.is_none());
+    assert!(
+        support::scanned(&database.path(), "workspace", 0)
+            .1
+            .is_none()
+    );
 }
 
 fn admission(session: &str, path: &str, ttl_ms: u64) -> Command {
@@ -1953,7 +1907,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "events",
         "history",
         "status_records",
-        "changes",
         "compact",
         "show_message",
         "session_seen",

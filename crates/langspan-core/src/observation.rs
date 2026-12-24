@@ -74,22 +74,6 @@ impl BranchObservation {
     }
 }
 
-/// Bounded metadata for the store's most recent completed workspace scan. A
-/// missing summary means no baseline, distinct from a scan with zero files.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ScanSummary {
-    pub workspace_id: String,
-    pub observed_at_ms: u64,
-    pub generation: u64,
-    pub file_count: u64,
-    pub branch_count: u64,
-    pub head_oid: Option<String>,
-    pub branch_ref: Option<String>,
-    /// What the scan did not version. Absent when it versioned every file.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub coverage: Option<ScanCoverage>,
-}
-
 /// Paths listed in a workspace that its last completed scan did not
 /// version, by reason. A scan is partial when `omitted` or `too_large` is
 /// above zero: some working files of the checkout itself were not read.

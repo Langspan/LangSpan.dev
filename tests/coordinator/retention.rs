@@ -911,6 +911,16 @@ mod daemon {
                 let _ = child.wait();
             }
         }
+        fn compact(&self, keep_days: u32, apply: bool) -> Process {
+            let command = Command::Compact { keep_days, apply };
+            let request = langspan::protocol::Request::new("compact", command);
+            let mut process = Process::new(env!("CARGO_BIN_EXE_langspan"));
+            let body = serde_json::to_string(&request).unwrap();
+            process.args(["--state-dir"]).arg(self.state());
+            process.args(["request", &body, "--json"]);
+            process
+        }
+
         fn cli(&self, args: &[&str]) -> Output {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .args(args)
@@ -939,12 +949,12 @@ mod daemon {
         let before_dry = daemon.directory.file("before-dry.sqlite3");
         copy(&daemon.database(), &before_dry);
 
-        let dry = daemon.cli(&["compact", "--keep-days", "90"]);
+        let dry = daemon.compact(90, false).output().unwrap();
         let text = String::from_utf8_lossy(&dry.stdout);
-        assert!(dry.status.success(), "{text}");
-        assert!(text.contains("would delete"), "{text}");
-        assert!(text.contains("dry run: add --apply to compact"), "{text}");
-        assert!(text.contains("snapshot at seq"), "{text}");
+        assert!(
+            dry.status.success() && text.contains(r#""applied":false"#),
+            "{text}"
+        );
         let database = daemon.database();
         assert_eq!(missing(&before_dry, &database, "events", "seq"), 0);
         assert_eq!(missing(&before_dry, &database, "receipts", "request_id"), 0);
@@ -955,7 +965,7 @@ mod daemon {
         copy(&daemon.database(), &untouched);
         let log = daemon.directory.file("daemon.log");
         daemon.start_logged(&[], &log);
-        let applied = daemon.cli(&["compact", "--keep-days", "90", "--apply", "--json"]);
+        let applied = daemon.compact(90, true).output().unwrap();
         assert!(
             applied.status.success(),
             "{}{}",
@@ -1098,9 +1108,8 @@ mod daemon {
         copy(&daemon.database(), &untouched);
         daemon.start(&[("LANGSPAN_TEST_COMPACT_GATE", "1")]);
         daemon.configure(r#"{"owner_grants":true,"retention_days":3650}"#);
-        let mut compaction = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["compact", "--keep-days", "30", "--apply", "--state-dir"])
-            .arg(daemon.state())
+        let mut compaction = daemon
+            .compact(30, true)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -1126,9 +1135,9 @@ mod daemon {
         drop(Wall::at(langspan::store::wall_now_ms()).open(&database));
 
         daemon.start(&[]);
-        let applied = daemon.cli(&["compact", "--keep-days", "30", "--apply"]);
+        let applied = daemon.compact(30, true).output().unwrap();
         assert!(applied.status.success());
-        assert!(String::from_utf8_lossy(&applied.stdout).starts_with("deleting "));
+        assert!(String::from_utf8_lossy(&applied.stdout).contains(r#""applied":true"#));
         assert_eq!(count(&daemon.database(), "snapshots"), 1);
     }
 
@@ -1139,9 +1148,8 @@ mod daemon {
         daemon
             .configure(r#"{"owner_grants":true,"request_timeout_ms":1500,"retention_days":3650}"#);
         daemon.start_logged(&[("LANGSPAN_TEST_COMPACT_GATE", "1")], &log);
-        let mut compaction = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["compact", "--keep-days", "30", "--apply", "--state-dir"])
-            .arg(daemon.state())
+        let mut compaction = daemon
+            .compact(30, true)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()

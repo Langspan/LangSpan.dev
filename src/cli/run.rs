@@ -271,7 +271,7 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     }
     if apply && !flags.apply {
         return Err(
-            "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact` and `workspace remove`"
+            "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land` and `workspace remove`"
                 .into(),
         );
     }

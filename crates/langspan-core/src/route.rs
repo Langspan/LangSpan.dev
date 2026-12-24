@@ -57,7 +57,6 @@ impl Command {
             | Command::StateSummary { .. }
             | Command::History { .. }
             | Command::StatusRecords { .. }
-            | Command::Changes { .. }
             | Command::Compact { .. }
             | Command::ConfirmMessageOutput { .. }
             | Command::ShowMessage { .. } => Route::Store,

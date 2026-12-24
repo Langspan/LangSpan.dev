@@ -297,9 +297,7 @@ Concerned now: bob.
 ### Acknowledge a message
 
 Delivery acknowledges a message; it does not establish that the model acted on
-it. Terminal `brief` is a peek and acknowledges nothing. To
-acknowledge one explicitly, use `langspan ack bob MESSAGE_ID --request-id
-ack-1`.
+it. Terminal `brief` is a peek and acknowledges nothing.
 
 ### Show a whole message
 

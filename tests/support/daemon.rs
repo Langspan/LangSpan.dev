@@ -152,3 +152,48 @@ pub fn event_recorded(
         },
     )
 }
+
+/// The files and branches seen to change after event `after`, and the last
+/// complete scan.
+pub fn scanned(
+    database: &std::path::Path,
+    workspace: &str,
+    after: u64,
+) -> (
+    Vec<langspan_core::RecordedEvent>,
+    Option<langspan::git::observer::Snapshot>,
+) {
+    let connection = rusqlite::Connection::open(database).unwrap();
+    connection
+        .busy_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    let rows = |sql: &str, bound: &[&dyn rusqlite::ToSql]| -> Vec<(i64, String)> {
+        let mut statement = connection.prepare(sql).unwrap();
+        let rows = statement.query_map(bound, |row| Ok((row.get(0)?, row.get(1)?)));
+        rows.unwrap().map(Result::unwrap).collect()
+    };
+    let after = i64::try_from(after).unwrap();
+    let seen = "SELECT seq, event_json FROM events WHERE seq > ?1
+        AND json_extract(event_json, '$.type') IN ('disk_observed', 'branch_observed')
+        AND json_extract(event_json, '$.observation.workspace_id') = ?2 ORDER BY seq";
+    let events = rows(seen, &[&after, &workspace])
+        .into_iter()
+        .map(|(seq, event)| langspan_core::RecordedEvent {
+            seq: u64::try_from(seq).unwrap(),
+            event: serde_json::from_str(&event).unwrap(),
+        })
+        .collect();
+    let scans = "SELECT rowid, snapshot_json FROM git_snapshots
+        WHERE workspace_id = ?1 OR workspace_id LIKE ?1 || '/%' ORDER BY workspace_id";
+    let mut stored = rows(scans, &[&workspace]).into_iter().map(|(_, json)| json);
+    let scan = stored.next().map(|row| {
+        let mut scan: langspan::git::observer::Snapshot = serde_json::from_str(&row).unwrap();
+        for part in stored {
+            let files: std::collections::BTreeMap<String, _> = serde_json::from_str(&part).unwrap();
+            scan.coverage.omitted -= files.len() as u64;
+            scan.files.extend(files);
+        }
+        scan
+    });
+    (events, scan)
+}

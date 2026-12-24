@@ -349,20 +349,12 @@ fn a_change_no_hook_reported_is_told_once_naming_the_registered_codex_session() 
     f.start();
     f.lifecycle("codex", "SessionStart", BOB, &f.root());
     f.lifecycle("claude-code", "SessionStart", ALICE, &f.root());
-    let changes = Request::new(
-        "changes",
-        Command::Changes {
-            workspace_id: "work".into(),
-            after: u64::MAX,
-            limit: 1,
-        },
-    );
     support::wait_until(
         "a scan of all three fixture files",
         Duration::from_secs(20),
         || {
-            let outcome = client::call(&f.state_dir(), &changes).unwrap().outcome;
-            matches!(outcome, Outcome::Changes { scan: Some(scan), .. } if scan.file_count == 3)
+            let (_, scan) = support::scanned(&f.state_dir().join("state.sqlite3"), "work", 0);
+            scan.is_some_and(|scan| scan.files.len() == 3)
         },
     );
     fs::write(f.root().join("a.txt"), "edited with no hook\n").unwrap();

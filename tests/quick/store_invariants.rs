@@ -1875,7 +1875,7 @@ proptest! {
 #[test]
 fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
     use langspan::git::observer::{BranchRecord, FileKind as ObsFileKind, FileVersion, Snapshot};
-    use langspan_core::{ScanCoverage, ScanSummary};
+    use langspan_core::ScanCoverage;
 
     let scratch = Scratch::new("s11-scan");
     let path = scratch.db("state.sqlite");
@@ -1964,19 +1964,16 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
     assert_eq!(receipt_count(&path, "direct-big-uncoord"), 0);
     assert_eq!(store.state(), &direct_state_before);
 
-    let read_git_snapshot = |db: &Path| -> (Snapshot, ScanSummary) {
+    let read_git_snapshot = |db: &Path| -> Snapshot {
         let conn = Connection::open(db).expect("open sqlite");
-        let (snap_json, sum_json): (String, String) = conn
+        let stored: String = conn
             .query_row(
-                "SELECT snapshot_json, summary_json FROM git_snapshots WHERE workspace_id = 'w1'",
+                "SELECT snapshot_json FROM git_snapshots WHERE workspace_id = 'w1'",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| row.get(0),
             )
             .expect("git_snapshots row");
-        (
-            serde_json::from_str(&snap_json).expect("decode snapshot"),
-            serde_json::from_str(&sum_json).expect("decode summary"),
-        )
+        serde_json::from_str(&stored).expect("decode snapshot")
     };
 
     let huge_coverage = ScanCoverage {
@@ -2010,24 +2007,8 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
         .expect("oversized scan delta must split and commit atomically");
     assert_eq!(observed, 8, "all 8 disk changes must be observed");
 
-    let (saved_snapshot, saved_summary) = read_git_snapshot(&path);
+    let saved_snapshot = read_git_snapshot(&path);
     assert_eq!(saved_snapshot.files, changed.files);
-    assert_eq!(saved_summary.observed_at_ms, 2);
-    let bounded_coverage = saved_summary
-        .coverage
-        .expect("summary retains bounded coverage");
-    assert_eq!(bounded_coverage.omitted, 2);
-    assert_eq!(bounded_coverage.too_large, 8);
-    assert_eq!(bounded_coverage.submodules, 8);
-    assert_eq!(bounded_coverage.skip_worktree, 1);
-    assert!(event_fits_page(
-        serde_json::to_string(&Event::ScanCoverageObserved {
-            workspace_id: "w1".into(),
-            coverage: Some(bounded_coverage.clone()),
-        })
-        .expect("json")
-        .len()
-    ));
 
     let mut disk_paths = BTreeSet::new();
     let mut uncoord_events = 0usize;
@@ -2127,6 +2108,10 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
     }
     assert_eq!(delivered_paths, expected_paths);
 
+    let bounded_coverage = ScanCoverage {
+        omitted: 2,
+        ..ScanCoverage::default()
+    };
     let observe_cov = Command::ObserveScan {
         workspace_id: "w1".into(),
         failure: None,
@@ -2150,23 +2135,6 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
         events_before_rescan,
         "rescan must not re-emit already-recorded changes"
     );
-    let changes = Command::Changes {
-        workspace_id: "w1".into(),
-        after: 0,
-        limit: 1,
-    };
-    let rescanned = store
-        .execute("changes-after-rescan", &changes, &changes, 3)
-        .expect("changes")
-        .outcome;
-    let Outcome::Changes {
-        scan: Some(rescan_summary),
-        ..
-    } = rescanned
-    else {
-        panic!("expected Changes with a scan, got {rescanned:?}");
-    };
-    assert_eq!(rescan_summary.observed_at_ms, 3);
     let cov_rescan = store
         .execute("scan-cov-2", &observe_cov, &observe_cov, 3)
         .expect("rescan coverage");

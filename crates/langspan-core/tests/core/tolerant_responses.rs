@@ -23,7 +23,6 @@ const STRICT: &[&str] = &[
     "call-breaks-outcome-v10.json /outcome/breaks/N/after_arity",
     "call-breaks-outcome-v10.json /outcome/breaks/N/before_arity",
     "call-breaks-outcome-v10.json /outcome/breaks/N/call",
-    "changes-outcome-v10.json /outcome/events/N",
     "check-recorded-outcome-v10.json /outcome/check",
     "check-recorded-outcome-v10.json /outcome/check/result",
     "checkout-observed-outcome-v10.json /outcome/change",

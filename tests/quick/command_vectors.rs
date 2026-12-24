@@ -127,7 +127,6 @@ vectors! {
         Dashboard => "dashboard-command-v10.json",
         Version => "version-command-v10.json",
         Events => "events-command-v10.json",
-        Changes => "changes-command-v10.json",
         Compact => "compact-command-v10.json",
     }
     not_on_wire {
@@ -198,7 +197,6 @@ fn recorded_route(op: &str) -> Route {
         "events"
         | "history"
         | "status_records"
-        | "changes"
         | "compact"
         | "show_message"
         | "confirm_message_output" => Route::Store,

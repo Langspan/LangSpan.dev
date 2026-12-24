@@ -51,7 +51,6 @@ langspan complete bob bob-other-1 --request-id bob-other-complete-1
 langspan admit bob src/lib.rs --ttl-ms 60000 --request-id bob-edit-2
 langspan complete bob bob-edit-2 --request-id bob-complete-2
 langspan events --after 0 --limit 20 --json
-langspan changes demo --after 0 --limit 20 --json
 ```
 
 ```mermaid

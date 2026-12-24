@@ -43,7 +43,6 @@ vectors! {
     Status => "status-outcome-v10.json",
     StatusRecords => "status-records-outcome-v10.json",
     Events => "events-outcome-v10.json",
-    Changes => "changes-outcome-v10.json",
     WorkspaceGit => "workspace-git-outcome-v10.json",
     SessionPrompted => "session-prompted-outcome-v10.json",
     PromptTargets => "prompt-targets-outcome-v10.json",

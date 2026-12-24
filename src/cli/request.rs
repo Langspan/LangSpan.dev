@@ -386,11 +386,6 @@ pub(crate) fn request(
                 text: (*text).into(),
                 paths: paths.iter().map(|path| (*path).into()).collect(),
             },
-            ["ack", session, message] => Command::AckMessage {
-                session_id: (*session).into(),
-                message_id: (*message).into(),
-                pushed: false,
-            },
             ["messages", "show", workspace, message] => Command::ShowMessage {
                 workspace_id: (*workspace).into(),
                 message_id: (*message).into(),
@@ -400,17 +395,6 @@ pub(crate) fn request(
                 page_bytes: None,
             },
             ["status"] => Command::Status,
-            ["changes", workspace] => Command::Changes {
-                workspace_id: (*workspace).into(),
-                after: number(&mut options, "--after", 0)?,
-                limit: u32::try_from(number(&mut options, "--limit", 100)?)
-                    .map_err(|_| "--limit is too large")?,
-            },
-            ["compact"] => Command::Compact {
-                keep_days: u32::try_from(number(&mut options, "--keep-days", 90)?)
-                    .map_err(|_| "--keep-days is too large")?,
-                apply,
-            },
             ["events"] => Command::Events {
                 after: options
                     .remove("--after")
@@ -432,7 +416,6 @@ pub(crate) fn request(
             Command::Status
                 | Command::StatusRecords { .. }
                 | Command::Events { .. }
-                | Command::Changes { .. }
                 | Command::GraphSymbol { .. }
                 | Command::GraphReferences { .. }
                 | Command::GraphImpact { .. }
@@ -444,7 +427,6 @@ pub(crate) fn request(
                 | Command::ShowMessage { .. }
                 | Command::Recall { .. }
                 | Command::Decisions { .. }
-                | Command::Compact { .. }
                 | Command::History { .. }
                 | Command::Policy { .. }
                 | Command::WorkspaceList { .. }

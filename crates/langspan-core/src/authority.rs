@@ -125,8 +125,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::StatusRecords { .. }
         | Command::Dashboard
         | Command::Version
-        | Command::Events { .. }
-        | Command::Changes { .. } => Authority::Coordination,
+        | Command::Events { .. } => Authority::Coordination,
     }
 }
 

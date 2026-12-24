@@ -414,7 +414,7 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| matches!(words.first(), Some(&"events" | &"changes" | &"recall")),
+        form: |words, _| matches!(words.first(), Some(&"events" | &"recall")),
         values: &["--after", "--limit", "--path"],
         ..Flags::NONE
     },
@@ -432,12 +432,6 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |_, before| before == ["replay"],
         values: &["--at", "--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["compact"],
-        values: &["--keep-days"],
-        apply: true,
         ..Flags::NONE
     },
 ];
@@ -704,7 +698,7 @@ mod option_tests {
     }
 
     #[test]
-    fn flags_and_values_from_setup_brief_and_retention_all_parse() {
+    fn flags_and_values_from_setup_and_brief_all_parse() {
         let options = parsed(&[
             "x",
             "--yes",
@@ -713,20 +707,13 @@ mod option_tests {
             "e",
             "--before",
             "b",
-            "--keep-days",
-            "7",
             "--wait-ms",
             "300",
         ]);
         for flag in ["--yes", "--recent"] {
             assert_eq!(options[flag], "", "{flag}");
         }
-        for (key, value) in [
-            ("--event", "e"),
-            ("--before", "b"),
-            ("--keep-days", "7"),
-            ("--wait-ms", "300"),
-        ] {
+        for (key, value) in [("--event", "e"), ("--before", "b"), ("--wait-ms", "300")] {
             assert_eq!(options[key], value, "{key}");
         }
     }

@@ -974,7 +974,7 @@ by the next hook run that can connect.
 ## Retention
 
 [ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)
-(J7): `langspan compact` and `config.json`'s `retention_days` replace old
+(J7): `config.json`'s `retention_days` replaces old
 events with a snapshot of the state they built, and delete old receipts. No
 new listener, file outside the state directory or network call: the request
 is an ordinary command on the owner-only socket, and the setting is read from

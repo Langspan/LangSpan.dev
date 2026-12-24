@@ -5,6 +5,7 @@
 //! changes nothing, and a removed workspace leaves every view but the log.
 
 use crate::support;
+use langspan::git::observer::Snapshot;
 
 use support::git;
 
@@ -285,17 +286,20 @@ impl Home {
         }
         self.start();
     }
+    fn scanned(&self, workspace: &str) -> (Vec<langspan_core::RecordedEvent>, Option<Snapshot>) {
+        support::scanned(&self.state_dir().join("state.sqlite3"), workspace, 0)
+    }
     /// Wait until a completed scan of `workspace` has seen HEAD at `head`.
     fn wait_for_scan(&self, workspace: &str, head: &str) {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
-            let changes = self.json(&["changes", workspace, "--after", "0", "--limit", "1"]);
-            if changes["outcome"]["scan"]["head_oid"] == head {
+            let seen = self.scanned(workspace).1.and_then(|scan| scan.head);
+            if seen.as_deref() == Some(head) {
                 return;
             }
             assert!(
                 Instant::now() < deadline,
-                "no scan of {head}: {changes} {}",
+                "no scan of {head}: {seen:?} {}",
                 self.status()["scan_failures"]
             );
             std::thread::sleep(Duration::from_millis(50));
@@ -994,12 +998,8 @@ fn a_link_to_another_repository_at_the_registered_root_is_an_identity_change() {
             .contains("identity changed"),
         "{refused}"
     );
-    let changes = home.json(&["changes", "app", "--after", "0", "--limit", "1"]);
-    assert_ne!(
-        changes["outcome"]["scan"]["head_oid"],
-        head(&stranger).as_str(),
-        "{changes}"
-    );
+    let seen = home.scanned("app").1.and_then(|scan| scan.head);
+    assert_ne!(seen, Some(head(&stranger)));
 }
 
 /// A registered root that is now a link to the checkout's new place still
@@ -1282,13 +1282,8 @@ fn a_commit_made_while_the_checkout_moved_behind_a_link_is_observed() {
     home.start();
     home.wait_for_scan("app", &head(&new));
     assert!(home.status()["scan_failures"].get("app").is_none());
-    let changes = home.json(&["changes", "app", "--after", "0", "--limit", "1000"]);
-    assert!(
-        changes["outcome"]["events"]
-            .to_string()
-            .contains("src/a.rs"),
-        "{changes}"
-    );
+    let seen = format!("{:?}", home.scanned("app").0);
+    assert!(seen.contains("src/a.rs"), "{seen}");
 }
 
 fn head(root: &Path) -> String {

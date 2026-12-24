@@ -293,7 +293,6 @@ SWARM_HOSTS
 SYMBOL_BYTES
 ScanCoverage
 ScanFailure
-ScanSummary
 SentRecord
 Session
 SessionActivity

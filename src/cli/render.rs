@@ -6,7 +6,6 @@ mod intents;
 mod landing;
 mod messages;
 mod recall;
-mod retention;
 mod state;
 mod task;
 mod workspaces;
@@ -22,7 +21,6 @@ pub use landing::{
 use langspan_core::Outcome;
 use messages::{print_message_sent, print_message_shown};
 use recall::{print_history, print_recall};
-use retention::print_compaction;
 use state::print_status;
 pub use workspaces::print_project_hook_reruns;
 use workspaces::{context_line, print_workspace_removal, print_workspaces};
@@ -228,18 +226,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 println!("{} {}", event.seq, serde_json::to_string(&event.event)?);
             }
         }
-        Outcome::Changes { events, scan } => {
-            match scan {
-                Some(scan) => println!(
-                    "Latest complete scan: {} files, {} local branches, generation {}, observed at {} ms. Disk changes are unattributed.",
-                    scan.file_count, scan.branch_count, scan.generation, scan.observed_at_ms
-                ),
-                None => println!("No complete Git baseline yet; coverage is unknown."),
-            }
-            for event in events {
-                println!("{} {}", event.seq, serde_json::to_string(&event.event)?);
-            }
-        }
         Outcome::WorkspaceGit { git } => println!(
             "Workspace {} is in repository {} on {:?}.",
             git.workspace_id, git.repository_id, git.branch_ref
@@ -335,7 +321,17 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::SourceObserved { session_id, files } => {
             println!("Recorded {files} file version(s) for {session_id}.")
         }
-        Outcome::Compaction { report } => print_compaction(report),
+        Outcome::Compaction { report } => println!(
+            "{} {} events and {} receipts before {}",
+            if report.applied {
+                "deleting"
+            } else {
+                "would delete"
+            },
+            report.events,
+            report.receipts,
+            crate::time::clock::utc(report.cutoff_ms)
+        ),
         Outcome::CheckRecorded { check } => {
             println!("Check {} recorded for tree {}.", check.name, check.tree_oid)
         }

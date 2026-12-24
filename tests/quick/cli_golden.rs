@@ -267,7 +267,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["brief", "s1", "--max-peers", "99999999999"],
     &["events", "--after", "start"],
     &["events", "--limit", "all"],
-    &["changes", "w", "--after", "start"],
     &["graph", "history", "w", "name", "--before", "then"],
     &["graph", "impact", "w", "a.rs", "--depth", "99999999999"],
     &["graph", "export", "w"],
@@ -302,7 +301,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
         "--request-id",
         "r1",
     ],
-    &["compact", "--keep-days", "99999999999"],
     &["statusline", "--deadline-ms", "1"],
     &["integrate", "check", "w", "--name", "n", "b", "--", "true"],
     &[

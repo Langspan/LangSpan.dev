@@ -738,7 +738,6 @@ fn decide_checked(
         | Command::StateSummary { .. }
         | Command::History { .. }
         | Command::StatusRecords { .. }
-        | Command::Changes { .. }
         | Command::Compact { .. }
         | Command::Version
         | Command::ConfirmMessageOutput { .. }

@@ -172,7 +172,7 @@ Get related work to each agent before its next affected decision, and stop confl
 `messages`: Send one line to a session, to everyone, or to the sessions on a file or name; each recipient is told once, and you can see who got it or withdraw it.
 
 - **Status:** released
-- **Where you meet it:** `langspan message WORKSPACE TEXT`, `langspan handoff SESSION TEXT`, `langspan messages show`, `langspan ack SESSION MESSAGE`, `langspan swarm message TEXT [--to NAME]`
+- **Where you meet it:** `langspan message WORKSPACE TEXT`, `langspan handoff SESSION TEXT`, `langspan messages show`, `langspan swarm message TEXT [--to NAME]`
 - **Code:** `crates/langspan-core/src/messages.rs`, `crates/langspan-core/src/messages`, `src/hook/message_output.rs`
 - **Docs:** [docs/concepts/message-delivery.md](concepts/message-delivery.md), [docs/usage/notes-and-messages.md](usage/notes-and-messages.md)
 - **Tests:** `tests/coordinator/messages.rs`, `tests/coordinator/sender.rs`
@@ -370,7 +370,7 @@ For tool builders and audits: the MCP server, the protocol and the event log eve
 `event-log`: Every event in order, a hash chain you can verify without the coordinator, the state at any event, disk observations, and compaction.
 
 - **Status:** released
-- **Where you meet it:** `langspan events [verify]`, `langspan replay [--at SEQ]`, `langspan changes WORKSPACE`, `langspan compact`
+- **Where you meet it:** `langspan events [verify]`, `langspan replay [--at SEQ]`
 - **Code:** `src/store.rs`, `src/store`, `src/cli/replay.rs`, `crates/langspan-core/src/event.rs`, `src/git/observer.rs`
 - **Docs:** [docs/usage/retries-and-recovery.md](usage/retries-and-recovery.md)
 - **Tests:** `tests/quick/event_chain.rs`, `tests/quick/event_replay.rs`, `tests/coordinator/retention.rs`, `tests/ownership/git_observer.rs`

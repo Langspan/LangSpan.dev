@@ -139,22 +139,19 @@ impl Transcript {
     /// log on every run and answers that use the index are complete.
     fn wait_for_scan(&self, workspace: &str) {
         let deadline = Instant::now() + Duration::from_secs(10);
+        let database = self.base.join("state/state.sqlite3");
         loop {
-            let (_, stdout, _) = self.run(&["changes", workspace, "--json"]);
-            let answer: Value = serde_json::from_str(&stdout).unwrap_or(Value::Null);
+            let (_, scan) = support::scanned(&database, workspace, 0);
             let (_, symbols, _) = self.run(&["graph", "symbol", workspace, "parse", "--json"]);
             let symbols: Value = serde_json::from_str(&symbols).unwrap_or(Value::Null);
-            if !answer["outcome"]["scan"].is_null()
+            if scan.is_some()
                 && symbols["outcome"]["symbols"]
                     .as_array()
                     .is_some_and(|found| !found.is_empty())
             {
                 return;
             }
-            assert!(
-                Instant::now() < deadline,
-                "no scan of {workspace}: {stdout}"
-            );
+            assert!(Instant::now() < deadline, "no scan of {workspace}");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -221,7 +218,6 @@ cases! {
     Status => "status",
     StatusRecords => "status --all",
     Events => "events",
-    Changes => "changes",
     WorkspaceGit => "observe workspace git",
     SessionPrompted => "session prompt",
     PromptTargets => "set prompt targets",
@@ -517,7 +513,6 @@ fn transcript_of_the_coordination_commands() {
             "r-p1",
         ],
     );
-    t.case("changes", &["changes", "w", "--limit", "3"]);
     t.case("events", &["events", "--limit", "3"]);
     t.request(
         "observe",
@@ -608,7 +603,6 @@ fn transcript_of_the_coordination_commands() {
         json!({"op":"brief","session_id":"s2","max_peers":4,"deliver":true,"confirm_messages":true}));
     t.request("confirm hook output", "r-b-confirm",
         json!({"op":"confirm_message_output","session_id":"s2","brief_id":"r-b-out","message_ids":[message]}));
-    t.case("ack", &["ack", "s2", &message, "--request-id", "r-m2"]);
     t.case(
         "handoff",
         &[
@@ -618,6 +612,11 @@ fn transcript_of_the_coordination_commands() {
             "--request-id",
             "r-m3",
         ],
+    );
+    t.request(
+        "ack",
+        "r-m2",
+        json!({"op":"ack_message","session_id":"s2","message_id":message}),
     );
     t.request(
         "session end",
@@ -638,7 +637,7 @@ fn transcript_of_the_coordination_commands() {
     t.case("status", &["status"]);
     t.case("status --all", &["status", "--all"]);
     t.case("graph history", &["graph", "history", "w", "parse"]);
-    t.case("compact", &["compact"]);
+    t.request("compact", "r-c1", json!({"op":"compact","keep_days":90}));
     t.case("workspace remove", &["workspace", "remove", "w"]);
     std::fs::rename(t.work(), t.base.join("moved")).unwrap();
     let moved = t.base.join("moved").display().to_string();

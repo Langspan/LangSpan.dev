@@ -7,8 +7,7 @@ use super::{
 };
 use crate::git::observer::{FileKind, FileVersion, Snapshot, Unread, repository_id};
 use langspan_core::{
-    Command, Event, FileState, ObservedFile, Outcome, ScanCoverage, ScanSummary,
-    UncoordinatedChange, decide,
+    Command, Event, FileState, ObservedFile, Outcome, ScanCoverage, UncoordinatedChange, decide,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -152,7 +151,7 @@ impl Store {
         commands.push(Command::ObserveWorkspaceGit {
             workspace_id: workspace_id.into(),
             repository_id: repository_id(&snapshot.common_dir),
-            branch_ref: to_branch.clone(),
+            branch_ref: to_branch,
         });
         let mut events = Vec::new();
         let mut observed = 0;
@@ -166,27 +165,14 @@ impl Store {
                 observed = events.len();
             }
         }
-        let summary = ScanSummary {
-            workspace_id: workspace_id.into(),
-            observed_at_ms: now_ms,
-            generation: self.state.generation(),
-            file_count: snapshot.files.len() as u64,
-            branch_count: snapshot.branches.len() as u64,
-            head_oid: snapshot.head.clone(),
-            branch_ref: to_branch,
-            coverage: (snapshot.coverage != ScanCoverage::default())
-                .then(|| bound_scan_coverage(workspace_id, snapshot.coverage.clone())),
-        };
-        let summary = serde_json::to_string(&summary)?;
         self.behind.insert(workspace_id.into(), left);
         let going_on = checked.same || snapshot.coverage.omitted > 0;
         if events.is_empty() && !checked.respelled && previous.is_some() && going_on {
-            self.rescans.insert(workspace_id.into(), summary);
             self.scans.insert(workspace_id.into(), checked.unstored());
             return Ok(observed);
         }
         let rows = checked.rows()?;
-        self.commit_with_snapshot(&events, None, Some((workspace_id, &rows, &summary)))?;
+        self.commit_with_snapshot(&events, None, Some((workspace_id, &rows)))?;
         let recorded = Previous::Known {
             scan: checked.scan,
             written: true,
@@ -463,8 +449,8 @@ mod tests {
             ..Limits::default()
         };
         let disk = |store: &Store| {
-            let Outcome::Changes { events, scan } = store.changes("work", 0, 1000).unwrap() else {
-                panic!("no changes");
+            let Outcome::Events { events } = store.events(0, 1000).unwrap() else {
+                panic!("no events");
             };
             let mut disk = Vec::new();
             for record in events {
@@ -472,7 +458,10 @@ mod tests {
                     disk.push((observation.path, observation.before, observation.after));
                 }
             }
-            (disk, scan.unwrap())
+            let Previous::Known { scan, .. } = store.previous_scan("work").unwrap() else {
+                panic!("no scan");
+            };
+            (disk, scan)
         };
         let first = stopped_at(&root, 3, limits);
         store.record_scan("work", &first, 1).unwrap();
@@ -481,8 +470,8 @@ mod tests {
             changes.is_empty(),
             "a clean baseline is silent: {changes:?}"
         );
-        assert_eq!(summary.file_count, 3);
-        let coverage = summary.coverage.expect("a partial scan says so");
+        assert_eq!(summary.files.len(), 3);
+        let coverage = &summary.coverage;
         assert_eq!(coverage.too_large_paths, ["big.bin"]);
         assert_eq!(coverage.omitted, 5);
 
@@ -546,13 +535,6 @@ mod tests {
         store.record_scan("w1", &scan, 4).expect("same scan");
         observe(&mut store, 5, None);
         assert_eq!(written(&store), before);
-        let scanned_at = |store: &Store| match store.changes("w1", 0, 1).expect("changes") {
-            Outcome::Changes {
-                scan: Some(scan), ..
-            } => scan.observed_at_ms,
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(scanned_at(&store), 4);
 
         observe(&mut store, 6, Some("unreadable"));
         let failed = written(&store);
@@ -563,7 +545,6 @@ mod tests {
         scan.head = Some("3".repeat(40));
         store.record_scan("w1", &scan, 8).expect("moved scan");
         assert!(written(&store) > failed);
-        assert_eq!(scanned_at(&store), 8);
 
         let moved = written(&store);
         let previous = store.previous_scan("w1").expect("previous scan");
@@ -803,12 +784,12 @@ mod tests {
             .connection
             .query_row("SELECT count(*) FROM events", [], |row| row.get(0))
             .expect("count events");
-        let snapshot_before: (String, String) = store
+        let snapshot_before: String = store
             .connection
             .query_row(
-                "SELECT snapshot_json, summary_json FROM git_snapshots WHERE workspace_id = 'w1'",
+                "SELECT snapshot_json FROM git_snapshots WHERE workspace_id = 'w1'",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| row.get(0),
             )
             .expect("read snapshot");
         let state_before = store.state().clone();
@@ -844,11 +825,7 @@ mod tests {
             afresh: true,
         };
         let err = store
-            .commit_with_snapshot(
-                &[oversized_event],
-                None,
-                Some(("w1", &replaced, r#"{"replaced":true}"#)),
-            )
+            .commit_with_snapshot(&[oversized_event], None, Some(("w1", &replaced)))
             .expect_err("commit_with_snapshot must refuse oversized events");
         assert!(err.to_string().contains(ErrorCode::EventTooLarge.as_str()));
 
@@ -856,12 +833,12 @@ mod tests {
             .connection
             .query_row("SELECT count(*) FROM events", [], |row| row.get(0))
             .expect("count events");
-        let snapshot_after: (String, String) = store
+        let snapshot_after: String = store
             .connection
             .query_row(
-                "SELECT snapshot_json, summary_json FROM git_snapshots WHERE workspace_id = 'w1'",
+                "SELECT snapshot_json FROM git_snapshots WHERE workspace_id = 'w1'",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| row.get(0),
             )
             .expect("read snapshot");
         assert_eq!(events_after, events_before);
@@ -961,17 +938,6 @@ mod tests {
             ..Snapshot::default()
         };
         store.record_scan("w1", &snapshot, 30).expect("record_scan");
-        let summary_json: String = store
-            .connection
-            .query_row(
-                "SELECT summary_json FROM git_snapshots WHERE workspace_id = 'w1'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("summary_json");
-        let summary: ScanSummary = serde_json::from_str(&summary_json).expect("summary");
-        assert_eq!(summary.coverage, Some(bounded));
-
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

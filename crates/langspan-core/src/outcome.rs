@@ -10,10 +10,10 @@ use crate::{
     DiskObservation, GraphCoverage, History, ImpactLevel, InflightNotice, Intent, IntentOverlaps,
     InterfaceImpact, InterfaceNotice, Landing, Lease, MapArea, MapEdge, Message, NameContext,
     NameRef, Note, Observation, PeerCallers, PlanEdge, PlanLive, PolicyRow, PresenceSetting,
-    QueuedLanding, Recall, RecordedEvent, Rename, ScanFailure, ScanSummary, Session,
-    SessionLiveness, ShownMessage, StaleFile, State, StatusLine, StatusRecord, StatusSummary,
-    SymbolPath, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept,
-    WorkspaceSummary, WrittenLines, is_zero, is_zero_u64,
+    QueuedLanding, Recall, RecordedEvent, Rename, ScanFailure, Session, SessionLiveness,
+    ShownMessage, StaleFile, State, StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef,
+    Turn, Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines,
+    is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -124,10 +124,6 @@ pub enum Outcome {
     },
     Events {
         events: Vec<RecordedEvent>,
-    },
-    Changes {
-        events: Vec<RecordedEvent>,
-        scan: Option<ScanSummary>,
     },
     WorkspaceGit {
         git: WorkspaceGit,

@@ -92,7 +92,6 @@ does and names the setting:
 | --- | --- |
 | `langspan policy set` | Changes the policy every session's admission meets. |
 | `langspan workspace remove` | Ends a workspace's sessions, notes and messages. |
-| `langspan compact` | Deletes events and receipts. |
 
 ```mermaid
 flowchart LR
@@ -155,20 +154,11 @@ first request is `subscribe` stays open.
 
 Events and receipts are kept until they are compacted
 ([ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)).
-The daemon keeps 7 days unless `retention_days` says more. `langspan compact`
-shows and does the same by hand. For example (the numbers are illustrative):
-
-```text
-$ langspan compact --keep-days 90
-would delete 812,440 events (seq 1..812440, before 2026-08-27T09:00:00Z) and 61,204 receipts
-snapshot at seq 812440; about 410 MiB freed
-dry run: add --apply to compact
-```
+The daemon keeps 7 days unless `retention_days` says more.
 
 ```mermaid
 flowchart LR
-    Cmd["langspan compact --apply"] -->|"asks"| Daemon["Coordinator"]
-    Daemon -->|"writes the state as a snapshot"| Snap["Snapshot"]
+    Daemon["Coordinator, at its start and once a day"] -->|"writes the state as a snapshot"| Snap["Snapshot"]
     Snap -->|"read back and checked"| Del["Deletes events and receipts<br/>before the window"]
     Snap -->|"differs from held state"| Stop["snapshot_mismatch, deletes nothing"]
 ```
@@ -176,11 +166,9 @@ flowchart LR
 *Figure 3. Compaction deletes only after the snapshot checks out against the
 state the daemon holds.*
 
-`compact` (default 90 days, 7–3650) is a dry run: it deletes nothing and
-reports what would go. With `--apply` the daemon writes the state those events
-built into a snapshot, answers, and then deletes the events and receipts
-recorded before the window in small steps between requests. The daemon does the same when it starts
-and then once a day, logging a `compacted` line. It keeps 7 days; to keep more,
+When it starts and then once a day, the daemon writes the state of the older
+events into a snapshot and deletes the events and receipts recorded before the
+window in small steps between requests, logging a `compacted` line. It keeps 7 days; to keep more,
 set `retention_days` in `config.json`, for example `{"retention_days": 90}`,
 and restart the daemon. The receipts of registrations, briefings, their
 confirmations and scans go after 1 day.

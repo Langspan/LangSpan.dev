@@ -146,7 +146,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | --- | --- | --- |
 | `langspan message WORKSPACE TEXT` | Sends a message to a session, to everyone, or with `--to-path` or `--to-symbol` to the sessions on a file or name. | [Message delivery](../concepts/message-delivery.md) |
 | `langspan handoff SESSION TEXT` | Leaves one line for the next other session. | [Notes and messages](../usage/notes-and-messages.md) |
-| `langspan ack SESSION MESSAGE` | Marks a message seen. | [Notes and messages](../usage/notes-and-messages.md) |
 | `langspan messages show WORKSPACE MESSAGE` | Prints a message in full. | [Notes and messages](../usage/notes-and-messages.md) |
 | `langspan remember WORKSPACE TEXT` | Keeps a note, optionally about a path or a definition. | [Notes about a definition](../usage/notes-and-messages.md#notes-about-a-definition) |
 | `langspan forget WORKSPACE ID` | Removes a note or a standing decision. | [Notes and messages](../usage/notes-and-messages.md) |
@@ -178,7 +177,5 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | Command | What it does | Guide |
 | --- | --- | --- |
 | `langspan events` | Reads the ordered event log; `events verify` recomputes its hash chain. | [Retries and recovery](../usage/retries-and-recovery.md) |
-| `langspan changes WORKSPACE` | Disk and local-branch observations, and how fresh the scan is. | [Retries and recovery](../usage/retries-and-recovery.md) |
 | `langspan replay` | Rebuilds the state at an event from the store file, without the coordinator, writing nothing. | [Retries and recovery](../usage/retries-and-recovery.md) |
-| `langspan compact` | Deletes events older than N days (default 90) after a snapshot of the state they built. Dry run unless `--apply`. | [Retention](../usage/configuration-and-limits.md#retention) |
 | `langspan request JSON` | Sends one raw protocol request. | [Coordination protocol](../protocol/README.md) |

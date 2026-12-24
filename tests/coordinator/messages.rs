@@ -688,7 +688,9 @@ fn a_message_whose_event_was_removed_is_answered_as_no_longer_kept() {
             id,
         ]);
     }
-    f.send(&["ack", &alice, "m-old", "--request-id", "ack-old"]);
+    let ack = json!({"version":10,"request_id":"ack-old","command":
+        {"op":"ack_message","session_id":alice,"message_id":"m-old"}});
+    f.send(&["request", &ack.to_string()]);
     let (code, unknown) = f.cli(&["messages", "show", "work", "m-404"]);
     assert_eq!(code, 1);
     assert!(unknown.contains("unknown_message"), "{unknown}");

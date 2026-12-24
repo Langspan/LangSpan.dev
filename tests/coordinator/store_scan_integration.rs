@@ -1,9 +1,7 @@
 #![cfg(unix)]
 
 use langspan::{git::observer, store::Store};
-use langspan_core::{
-    Command, DiskObservation, Event, FileKind, FileState, Outcome, RecordedEvent, ScanSummary,
-};
+use langspan_core::{Command, DiskObservation, Event, FileKind, FileState, Outcome, RecordedEvent};
 use rusqlite::{Connection, OptionalExtension};
 use std::{
     collections::BTreeMap,
@@ -90,21 +88,6 @@ impl Drop for Fixture {
     }
 }
 
-fn changes(store: &mut Store, after: u64) -> (Vec<RecordedEvent>, Option<ScanSummary>) {
-    let command = Command::Changes {
-        workspace_id: "work".into(),
-        after,
-        limit: 1000,
-    };
-    let execution = store
-        .execute("read-changes", &command, &command, 100)
-        .unwrap();
-    let Outcome::Changes { events, scan } = execution.outcome else {
-        panic!("unexpected changes response: {:?}", execution.outcome);
-    };
-    (events, scan)
-}
-
 fn disk_events(events: &[RecordedEvent]) -> Vec<&DiskObservation> {
     events
         .iter()
@@ -126,12 +109,12 @@ fn event_rows(connection: &Connection) -> Vec<(i64, String)> {
         .unwrap()
 }
 
-fn projection(connection: &Connection) -> Option<(String, String)> {
+fn projection(connection: &Connection) -> Option<String> {
     connection
         .query_row(
-            "SELECT snapshot_json,summary_json FROM git_snapshots WHERE workspace_id='work'",
+            "SELECT snapshot_json FROM git_snapshots WHERE workspace_id='work'",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| row.get(0),
         )
         .optional()
         .unwrap()
@@ -149,7 +132,7 @@ fn real_initial_dirty_files_have_unknown_before_but_later_new_paths_were_missing
     fs::remove_file(fixture.root.join("deleted.txt")).unwrap();
     let mut store = fixture.store();
     assert_eq!(store.record_scan("work", &fixture.scan(), 1).unwrap(), 5);
-    let (initial, summary) = changes(&mut store, 0);
+    let (initial, summary) = support::scanned(&fixture.database, "work", 0);
     let disk = disk_events(&initial);
     assert_eq!(
         disk.iter()
@@ -162,12 +145,12 @@ fn real_initial_dirty_files_have_unknown_before_but_later_new_paths_were_missing
             .all(|event| event.before.is_none() && event.related_operation_ids.is_empty())
     );
     assert_eq!(disk[0].after, FileState::Missing);
-    assert_eq!(summary.unwrap().file_count, 4);
+    assert_eq!(summary.unwrap().files.len(), 4);
 
     fixture.write("later-created.txt", b"new after baseline");
     let cursor = initial.last().unwrap().seq;
     assert_eq!(store.record_scan("work", &fixture.scan(), 2).unwrap(), 1);
-    let (later, _) = changes(&mut store, cursor);
+    let (later, _) = support::scanned(&fixture.database, "work", cursor);
     let disk = disk_events(&later);
     assert_eq!(disk.len(), 1);
     assert_eq!(disk[0].path, "later-created.txt");
@@ -191,7 +174,7 @@ fn real_type_changes_and_deletions_survive_restart_without_duplicate_facts() {
     fs::remove_file(fixture.root.join("file")).unwrap();
     symlink("target", fixture.root.join("file")).unwrap();
     assert_eq!(store.record_scan("work", &fixture.scan(), 2).unwrap(), 1);
-    let (events, _) = changes(&mut store, 0);
+    let (events, _) = support::scanned(&fixture.database, "work", 0);
     let disk = disk_events(&events);
     assert_eq!(disk.len(), 1);
     let Some(FileState::Present {
@@ -218,15 +201,13 @@ fn real_type_changes_and_deletions_survive_restart_without_duplicate_facts() {
     let mut reopened = Store::open(&fixture.database).unwrap();
     assert_eq!(reopened.state().generation(), previous_generation + 1);
     assert_eq!(reopened.record_scan("work", &fixture.scan(), 3).unwrap(), 0);
-    let (events, summary) = changes(&mut reopened, 0);
+    let (events, summary) = support::scanned(&fixture.database, "work", 0);
     assert_eq!(disk_events(&events).len(), 1);
-    let summary = summary.unwrap();
-    assert_eq!(summary.generation, reopened.state().generation());
-    assert_eq!(summary.observed_at_ms, 3);
+    assert!(summary.is_some());
 
     fs::remove_file(fixture.root.join("file")).unwrap();
     assert_eq!(reopened.record_scan("work", &fixture.scan(), 4).unwrap(), 1);
-    let (events, _) = changes(&mut reopened, 0);
+    let (events, _) = support::scanned(&fixture.database, "work", 0);
     let disk = disk_events(&events);
     assert_eq!(disk.len(), 2);
     assert!(matches!(
@@ -239,7 +220,7 @@ fn real_type_changes_and_deletions_survive_restart_without_duplicate_facts() {
     assert_eq!(disk[1].after, FileState::Missing);
     fixture.commit();
     reopened.record_scan("work", &fixture.scan(), 5).unwrap();
-    let (events, _) = changes(&mut reopened, 0);
+    let (events, _) = support::scanned(&fixture.database, "work", 0);
     assert_eq!(
         disk_events(&events).len(),
         2,
@@ -255,11 +236,11 @@ fn real_branch_creation_deletion_and_detachment_keep_commit_tree_pairs() {
     let mut store = fixture.store();
     let baseline = fixture.scan();
     store.record_scan("work", &baseline, 1).unwrap();
-    let (events, _) = changes(&mut store, 0);
+    let (events, _) = support::scanned(&fixture.database, "work", 0);
     let mut cursor = events.last().unwrap().seq;
     git(&fixture.root, &["branch", "feature/testing"]);
     assert_eq!(store.record_scan("work", &fixture.scan(), 2).unwrap(), 1);
-    let (created, _) = changes(&mut store, cursor);
+    let (created, _) = support::scanned(&fixture.database, "work", cursor);
     let Event::BranchObserved { observation } = &created[0].event else {
         panic!("expected created branch fact");
     };
@@ -270,26 +251,26 @@ fn real_branch_creation_deletion_and_detachment_keep_commit_tree_pairs() {
 
     git(&fixture.root, &["checkout", "--quiet", "--detach"]);
     assert_eq!(store.record_scan("work", &fixture.scan(), 3).unwrap(), 1);
-    let (detached, summary) = changes(&mut store, cursor);
+    let (detached, summary) = support::scanned(&fixture.database, "work", cursor);
     let Event::BranchObserved { observation } = &detached[0].event else {
         panic!("expected detached HEAD fact");
     };
     assert_eq!(observation.branch_ref, "HEAD");
     assert_eq!(observation.head_oid, baseline.head);
     assert_eq!(observation.tree_oid, baseline.head_tree);
-    assert_eq!(summary.unwrap().branch_ref, None);
+    assert_eq!(summary.unwrap().branch, None);
     cursor = detached.last().unwrap().seq;
 
     git(&fixture.root, &["branch", "--delete", "feature/testing"]);
     assert_eq!(store.record_scan("work", &fixture.scan(), 4).unwrap(), 1);
-    let (deleted, _) = changes(&mut store, cursor);
+    let (deleted, _) = support::scanned(&fixture.database, "work", cursor);
     let Event::BranchObserved { observation } = &deleted[0].event else {
         panic!("expected deleted branch fact");
     };
     assert_eq!(observation.branch_ref, "refs/heads/feature/testing");
     assert_eq!(observation.head_oid, None);
     assert_eq!(observation.tree_oid, None);
-    assert!(disk_events(&changes(&mut store, 0).0).is_empty());
+    assert!(disk_events(&support::scanned(&fixture.database, "work", 0).0).is_empty());
 }
 
 #[test]
@@ -351,7 +332,7 @@ fn real_scan_failures_roll_back_events_and_projection_and_retry_after_restart() 
         4,
         "the retry must recover all three files and the new branch"
     );
-    let (events, summary) = changes(&mut reopened, 0);
+    let (events, summary) = support::scanned(&fixture.database, "work", 0);
     let disk = disk_events(&events);
     assert_eq!(disk.len(), 3);
     let states: BTreeMap<_, _> = disk
@@ -359,7 +340,7 @@ fn real_scan_failures_roll_back_events_and_projection_and_retry_after_restart() 
         .map(|event| (event.path.as_str(), &event.before))
         .collect();
     assert_eq!(states["created.txt"], &Some(FileState::Missing));
-    assert_eq!(summary.unwrap().observed_at_ms, 4);
+    assert_eq!(summary.unwrap().files.len(), 3);
     assert_eq!(reopened.record_scan("work", &fixture.scan(), 5).unwrap(), 0);
 }
 
@@ -374,11 +355,11 @@ fn a_git_filename_outside_the_core_grammar_is_left_out_and_counted() {
     fixture.commit();
     let mut store = fixture.store();
     assert_eq!(store.record_scan("work", &fixture.scan(), 1).unwrap(), 2);
-    let (events, summary) = changes(&mut store, 0);
+    let (events, summary) = support::scanned(&fixture.database, "work", 0);
     assert!(disk_events(&events).is_empty());
     let summary = summary.unwrap();
-    assert_eq!(summary.file_count, 1);
-    let coverage = summary.coverage.expect("a scan says what it left out");
+    assert_eq!(summary.files.len(), 1);
+    let coverage = summary.coverage;
     assert_eq!(coverage.unreadable, 1);
     assert!(coverage.unreadable_paths.is_empty(), "{coverage:?}");
     let stored = projection(&fixture.connection()).unwrap();
@@ -393,9 +374,12 @@ fn a_git_filename_outside_the_core_grammar_is_left_out_and_counted() {
     .unwrap();
     fixture.commit();
     store.record_scan("work", &fixture.scan(), 3).unwrap();
-    let (_, summary) = changes(&mut store, 0);
+    let (_, summary) = support::scanned(&fixture.database, "work", 0);
     let summary = summary.unwrap();
-    assert_eq!((summary.file_count, summary.coverage), (2, None));
+    assert_eq!(
+        (summary.files.len(), summary.coverage),
+        (2, Default::default())
+    );
 }
 
 /// `git stash` and `git reset --hard`
@@ -599,15 +583,12 @@ fn a_change_made_while_a_file_was_over_the_size_bound_is_not_missed() {
     fixture.write("data.txt", &vec![b'x'; 4 * 1024 * 1024 + 1]);
     fixture.write("other.txt", b"edited");
     assert_eq!(store.record_scan("work", &fixture.scan(), 2).unwrap(), 1);
-    let (_, summary) = changes(&mut store, 0);
-    assert_eq!(
-        summary.unwrap().coverage.unwrap().too_large_paths,
-        ["data.txt"]
-    );
+    let (_, summary) = support::scanned(&fixture.database, "work", 0);
+    assert_eq!(summary.unwrap().coverage.too_large_paths, ["data.txt"]);
     fixture.write("data.txt", b"small again");
     fixture.commit();
     store.record_scan("work", &fixture.scan(), 3).unwrap();
-    let (events, _) = changes(&mut store, 0);
+    let (events, _) = support::scanned(&fixture.database, "work", 0);
     let seen: Vec<_> = disk_events(&events)
         .iter()
         .map(|seen| (seen.path.as_str(), seen.before.is_some()))
@@ -638,8 +619,8 @@ fn a_repository_of_1100_branches_is_recorded() {
     support::pack_branches(&fixture.root, "team", 1100);
     let mut store = fixture.store();
     store.record_scan("work", &fixture.scan(), 1).unwrap();
-    let (_, summary) = changes(&mut store, 0);
-    assert_eq!(summary.unwrap().branch_count, 1101);
+    let (_, summary) = support::scanned(&fixture.database, "work", 0);
+    assert_eq!(summary.unwrap().branches.len(), 1101);
     let last = event_rows(&fixture.connection()).last().unwrap().0 as u64;
 
     git(
@@ -647,8 +628,8 @@ fn a_repository_of_1100_branches_is_recorded() {
         &["update-ref", "-d", "refs/heads/team/00700"],
     );
     store.record_scan("work", &fixture.scan(), 2).unwrap();
-    let (events, summary) = changes(&mut store, last);
-    assert_eq!(summary.unwrap().branch_count, 1100);
+    let (events, summary) = support::scanned(&fixture.database, "work", last);
+    assert_eq!(summary.unwrap().branches.len(), 1100);
     let gone: Vec<_> = events
         .iter()
         .filter_map(|record| match &record.event {
