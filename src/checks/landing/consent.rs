@@ -277,19 +277,27 @@ impl Place {
             let policy = Policy::find(&self.root, &from, soon())?;
             Ok::<_, Error>(policy.map(|policy| Agreed { policy, from }))
         };
-        let mut found = read(main.to_owned())?;
-        for name in waiting {
-            if let (None, Some(from)) = (&found, commit_at(&self.root, name)) {
-                found = match read(from) {
-                    Ok(found) => found,
-                    Err(why) => {
-                        return Ok(Err(format!(
-                            "{why}. Commit a corrected file here; the newest one counts"
-                        )));
-                    }
-                };
+        let mut found = read(main.to_owned());
+        for from in waiting
+            .iter()
+            .filter_map(|name| commit_at(&self.root, name))
+        {
+            if matches!(found, Ok(Some(_))) {
+                break;
+            }
+            found = read(from);
+            if found.is_err() {
+                break;
             }
         }
+        let found = match found {
+            Ok(found) => found,
+            Err(why) => {
+                return Ok(Err(format!(
+                    "{why}. Commit a corrected file here; the newest one counts"
+                )));
+            }
+        };
         let Some(found) = found else {
             let why = found_check::is_missing(&self.root, main, (&self.remote, &self.onto));
             return Ok(Err(format!(

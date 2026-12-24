@@ -287,3 +287,38 @@ fn without_a_check_file_the_answer_names_the_check_that_was_found() {
     assert!(!done, "{said}");
     assert_eq!(world.on_main()[..2], [".langspan/land.json", "good.txt"]);
 }
+
+#[test]
+fn a_push_whose_answer_was_lost_is_settled_by_what_main_holds() {
+    for (hook, is_taken) in [("post-receive", true), ("pre-receive", false)] {
+        let world = World::new();
+        let person = world.person();
+        support::write_executable(
+            world.base.join("hub/hooks").join(hook),
+            "#!/bin/sh\nkill -9 $PPID\n",
+        );
+        fs::write(person.join("a.txt"), "x\n").unwrap();
+        world.commit(&person, "a.txt", "a.txt");
+        let mut land = world.command(support::langspan_executable(), &person);
+        let (done, text) = said(land.args(["land", "HEAD"]));
+        assert_eq!(done, is_taken, "{hook}: {text}");
+        let main = world.on_main();
+        assert_eq!(main.contains(&"a.txt".to_owned()), is_taken, "{main:?}");
+        assert!(done || text.contains("push to"), "{text}");
+    }
+}
+
+#[test]
+fn a_shallow_clone_is_refused_before_anything_is_fetched() {
+    let world = World::new();
+    world.made("a.txt", "x\n");
+    git(&world.person(), &["push", "-q", "origin", "main"]);
+    let hub = format!("file://{}", world.base.join("hub").display());
+    let shallow = world.base.join("shallow");
+    git(&world.base, &["clone", "-q", "--depth=1", &hub, "shallow"]);
+    let mut land = world.command(support::langspan_executable(), &shallow);
+    let (done, text) = said(land.args(["land", "HEAD"]));
+    assert!(!done && text.contains("this clone is shallow"), "{text}");
+    let refs = git(&shallow, &["for-each-ref", "refs/langspan"]);
+    assert_eq!(refs, "");
+}

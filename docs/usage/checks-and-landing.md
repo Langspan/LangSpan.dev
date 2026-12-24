@@ -65,7 +65,9 @@ From then on, finished work that passes goes there by itself.
 
 - If the remote's address, the branch or the check changes, the yes no longer
   counts and you are asked again. LangSpan compares them before the check and
-  once more right before the push, and pushes to the address you saw.
+  once more right before the push, and pushes to the address you saw. So your
+  pre-push hook gets that address as its first word, and settings under the
+  remote's name, such as its own proxy or `receivepack`, don't apply.
 - The commit that changes the check is still checked with the command you agreed
   to. What comes after it waits for your new yes.
 - Your last answer counts. After a no, nothing goes out and no agent asks again.
