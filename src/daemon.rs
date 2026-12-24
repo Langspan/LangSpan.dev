@@ -26,7 +26,8 @@ mod unix {
     use super::connection::{Context, MAX_HELD, accept_socket};
     use super::host_worker::host_worker;
     use super::index_queries::{
-        checked_calls, graph_context, graph_query, observe_elsewhere, prepare_brief,
+        checked_calls, graph_context, graph_query, inflight_worktrees, observe_elsewhere,
+        prepare_brief,
     };
     use super::index_worker::{
         IndexJob, IndexWork, PruneJob, PruneResult, index_worker, open_index,
@@ -666,19 +667,39 @@ mod unix {
     /// The configured `recent_window_ms`, set once at start.
     pub(super) static RECENT_WINDOW_MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 
-    /// The workspace a request is about, when it is one where a session is
-    /// acting: a registration, an edit, a prompt.
-    fn touched_workspace(state: &State, command: &Command) -> Option<String> {
+    /// The checkouts a request is about, and whether a session acts there: a
+    /// registration, an edit, a prompt. A renamed name is about every worktree
+    /// of the repository, and being alive about none.
+    fn touched_workspaces(state: &State, command: &Command) -> (Vec<String>, bool) {
+        let of_session = |id: &str| {
+            let session = state.sessions().get(id);
+            session.map(|session| session.workspace_id.clone())
+        };
         match command {
             Command::WorkspaceRegister { workspace_id, .. }
-            | Command::WorkspaceMove { workspace_id, .. } => Some(workspace_id.clone()),
+            | Command::WorkspaceMove { workspace_id, .. } => (vec![workspace_id.clone()], true),
+            Command::SessionRegister { workspace_id, .. }
+            | Command::GraphReferences { workspace_id, .. }
+            | Command::GraphContext { workspace_id, .. } => (vec![workspace_id.clone()], false),
             Command::AdmitTool { session_id, .. }
             | Command::ObserveTool { session_id, .. }
-            | Command::SessionPrompt { session_id, .. } => state
-                .sessions()
-                .get(session_id)
-                .map(|session| session.workspace_id.clone()),
-            _ => None,
+            | Command::SessionPrompt { session_id, .. } => {
+                (of_session(session_id).into_iter().collect(), true)
+            }
+            Command::CheckCalls {
+                session_id,
+                renamed,
+                ..
+            } if !renamed.is_empty() => {
+                let own = of_session(session_id).unwrap_or_default();
+                let others = inflight_worktrees(state, &own).into_iter();
+                (others.map(|(other, _)| other.clone()).collect(), false)
+            }
+            Command::ObserveSessionLiveness { .. } => (Vec::new(), false),
+            _ => {
+                let acting = langspan_core::acting_session(command);
+                (acting.and_then(of_session).into_iter().collect(), false)
+            }
         }
     }
 
@@ -809,11 +830,12 @@ mod unix {
     }
 
     /// The next workspace after `after`, in ID order and wrapping around,
-    /// whose root is a directory now. One whose root is missing, such as a
+    /// that has a live session and whose root is a directory now. One whose root is missing, such as a
     /// removed worktree or one on an unmounted volume, is not scanned until
     /// it is back.
     pub(super) fn next_workspace(state: &State, after: Option<&str>) -> Option<(String, PathBuf)> {
         use std::ops::Bound::{Excluded, Unbounded};
+        let live = langspan_core::live_workspaces(state);
         let later = after.into_iter().flat_map(|cursor| {
             state
                 .workspaces()
@@ -821,7 +843,9 @@ mod unix {
         });
         later
             .chain(state.workspaces())
-            .find(|(_, workspace)| Path::new(&workspace.root).is_dir())
+            .find(|(id, workspace)| {
+                live.contains(id.as_str()) && Path::new(&workspace.root).is_dir()
+            })
             .map(|(id, workspace)| (id.to_string(), PathBuf::from(&workspace.root)))
     }
 

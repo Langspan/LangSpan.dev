@@ -2383,6 +2383,7 @@ fn a_git_mv_of_a_file_without_exports_keeps_its_notes_under_the_new_path() {
             ("src/main.rs", "mod helper;\nfn main() {}\n"),
         ],
     );
+    w.prompt("alice");
     w.wait_for("the first index", "references", "helper", |outcome| {
         outcome["coverage"]["current_files"] == 2
             && outcome["symbols"][0]["path"] == "src/helper.rs"
@@ -2412,6 +2413,7 @@ fn a_git_mv_of_a_file_without_definitions_keeps_its_notes_under_the_new_path() {
             ("src/main.rs", "mod prelude;\nfn main() {}\n"),
         ],
     );
+    w.prompt("alice");
     w.wait_for("the first index", "references", "main", |outcome| {
         outcome["coverage"]["current_files"] == 2
     });
@@ -2435,6 +2437,7 @@ fn a_git_mv_of_a_file_without_definitions_keeps_its_notes_under_the_new_path() {
 #[test]
 fn a_file_moved_back_and_forth_records_every_move_and_keeps_its_notes() {
     let w = World::new();
+    w.prompt("alice");
     w.wait_for("the first index", "references", "upload", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });

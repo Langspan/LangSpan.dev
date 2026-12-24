@@ -115,7 +115,9 @@ pub use recent::{
     RECENT_WINDOW_MS, RecentChanges, RecentInterfaceChange,
 };
 pub use removed::*;
-pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
+pub use rename_holds::{
+    HeldRename, MAX_RENAMED, PeerCallers, live_sessions, live_workspaces, validate_renamed,
+};
 pub use retention::*;
 pub use route::Route;
 pub(crate) use sessions::activity::*;

@@ -289,6 +289,7 @@ impl Home {
     fn wait_for_scan(&self, workspace: &str, head: &str) {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
+            self.run(&["graph", "references", workspace, "a"]);
             let changes = self.json(&["changes", workspace, "--after", "0", "--limit", "1"]);
             if changes["outcome"]["scan"]["head_oid"] == head {
                 return;
@@ -974,6 +975,7 @@ fn a_link_to_another_repository_at_the_registered_root_is_an_identity_change() {
     std::os::unix::fs::symlink(&stranger, &old).unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
+        home.run(&["graph", "references", "app", "a"]);
         let failure = home.status()["scan_failures"]["app"]["detail"].clone();
         if failure
             .as_str()

@@ -327,7 +327,10 @@ fn say_partial(
 
 /// The other worktrees of `workspace_id`'s repository whose index has a
 /// complete scan, in workspace order, with their registrations.
-fn inflight_worktrees<'a>(state: &'a State, workspace_id: &str) -> Vec<(&'a String, Registration)> {
+pub(super) fn inflight_worktrees<'a>(
+    state: &'a State,
+    workspace_id: &str,
+) -> Vec<(&'a String, Registration)> {
     let Some(git) = state.workspace_git().get(workspace_id) else {
         return Vec::new();
     };

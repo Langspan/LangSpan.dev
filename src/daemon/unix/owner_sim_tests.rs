@@ -178,17 +178,21 @@ impl Sim {
             return flow;
         }
         let scanned = self.scan_jobs.try_recv().ok();
-        let expected = !self.scan_pending && now >= self.next_scan;
+        let due = !self.scan_pending && now >= self.next_scan;
+        let live = langspan_core::live_workspaces(self.owner.parts.store.state());
+        let expected = due && !live.is_empty();
         assert_eq!(
             scanned.is_some(),
             expected,
             "seed {seed}: scan at {now} ms, scheduled for {} ms",
             self.next_scan
         );
-        if let Some((of, _)) = scanned {
-            self.scan_pending = true;
+        if due {
             self.scan_began = now;
             self.next_scan = now + self.scan_every;
+        }
+        if let Some((of, _)) = scanned {
+            self.scan_pending = true;
             self.scans += 1;
             self.scan_reply_at = Some((now + self.rng.below(3000), of));
         }

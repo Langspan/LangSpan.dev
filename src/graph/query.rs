@@ -189,7 +189,7 @@ impl Index {
             [workspace_id],
             |r| r.get(0),
         )?;
-        // `Index::open` clears the summaries, so none means no scan yet.
+        // `Index::open` and `unlook` clear the summary, so none means no scan yet.
         let scan_running = unread.is_none();
         Ok(GraphCoverage {
             indexable_files: indexable,

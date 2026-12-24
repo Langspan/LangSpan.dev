@@ -2,6 +2,7 @@
 //! them (issue #213).
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 use crate::{CoreError, Session, State, error, notices::live_session, validate::current_session};
 
@@ -93,5 +94,13 @@ pub fn live_sessions(state: &State, workspace_id: &str) -> Vec<String> {
         .filter(|session| live_session(state, &session.session_id))
         .map(|session| session.session_id.clone())
         .take(4)
+        .collect()
+}
+
+/// The workspaces with a live session.
+pub fn live_workspaces(state: &State) -> BTreeSet<&str> {
+    (state.sessions.values())
+        .filter(|session| live_session(state, &session.session_id))
+        .map(|session| session.workspace_id.as_str())
         .collect()
 }

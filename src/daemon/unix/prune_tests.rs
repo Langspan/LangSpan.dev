@@ -65,6 +65,23 @@ pub(super) struct Harness {
     worker: Option<std::thread::JoinHandle<()>>,
 }
 
+fn begins(session_id: &str, workspace_id: &str) -> Command {
+    Command::SessionRegister {
+        session_id: session_id.into(),
+        workspace_id: workspace_id.into(),
+        parent: None,
+        headless: false,
+    }
+}
+
+fn asks_about(workspace_id: &str) -> Command {
+    Command::GraphReferences {
+        workspace_id: workspace_id.into(),
+        name: "one_fn".into(),
+        limit: 9,
+    }
+}
+
 impl Harness {
     pub(super) fn new(tag: &str, workspaces: &[(&str, &str)]) -> (Self, BTreeMap<String, PathBuf>) {
         let root = std::env::temp_dir().join(format!("ls-p-{tag}-{}", std::process::id()));
@@ -86,6 +103,9 @@ impl Harness {
                 .execute(&format!("ws-{index}"), &register, &register, 1)
                 .unwrap();
             assert!(!matches!(exec.outcome, Outcome::Error { .. }), "{id}");
+            let begins = begins(&format!("in-{id}"), id);
+            let exec = store.execute(&format!("in-{id}"), &begins, &begins, now_ms());
+            assert!(!matches!(exec.unwrap().outcome, Outcome::Error { .. }));
             dirs.insert((*id).to_owned(), ws_dir);
         }
         let generation = store.state().generation();
@@ -693,13 +713,6 @@ fn a_quiet_checkout_is_looked_at_every_thirty_seconds_and_at_once_when_asked_abo
     let _entered = runtime.enter();
     let body = "pub fn one_fn() -> u32 { 1 }\n";
     let (mut h, _) = Harness::new("quiet", &[("work", body)]);
-    let register = Command::SessionRegister {
-        session_id: "s".into(),
-        workspace_id: "work".into(),
-        parent: None,
-        headless: false,
-    };
-    h.request("begins", register);
     let rests = |h: &mut Harness, took: u64, looks: usize| -> Vec<u64> {
         let look = |_| {
             let (rested, of) = h.next_job();
@@ -719,16 +732,11 @@ fn a_quiet_checkout_is_looked_at_every_thirty_seconds_and_at_once_when_asked_abo
     }
     let asks = [
         Command::SessionStop {
-            session_id: "s".into(),
+            session_id: "in-work".into(),
             failure: None,
             prompt_id: None,
         },
-        Command::GraphReferences {
-            workspace_id: "work".into(),
-            name: "one_fn".into(),
-            limit: 1,
-            blind_in_scope: false,
-        },
+        asks_about("work"),
     ];
     for (n, ask) in asks.into_iter().enumerate() {
         rests(&mut h, 60, 200);
@@ -737,4 +745,57 @@ fn a_quiet_checkout_is_looked_at_every_thirty_seconds_and_at_once_when_asked_abo
         let waited = rests(&mut h, 60, 1)[0];
         assert!(waited <= 200, "{waited} ms until the look asked for, {n}");
     }
+}
+
+/// The looks begun, and answered, in `seconds` in which nobody asks.
+fn looks_unasked(h: &mut Harness, seconds: u64) -> usize {
+    let mut looks = 0;
+    for _ in 0..seconds * 10 {
+        h.clock.advance(100);
+        h.step(None);
+        if let Ok((of, _)) = h.scan_jobs.try_recv() {
+            h.end(of, 60, Err("nothing new"));
+            looks += 1;
+        }
+    }
+    looks
+}
+
+#[test]
+fn checkouts_without_a_session_are_not_looked_at_and_say_so_until_they_are_asked_about() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids: Vec<String> = (0..20).map(|n| format!("w{n:02}")).collect();
+    let registered: Vec<_> = ids.iter().map(|id| (id.as_str(), body)).collect();
+    let (mut h, dirs) = Harness::new("nobody", &registered);
+    let (_, of) = h.next_job();
+    assert_eq!(of.workspace_id, "w00");
+    h.end(of, 60, Ok(snapshot_of(&dirs["w00"], body)));
+    h.wait_indexed("w00");
+    for id in &ids {
+        let ends = Command::SessionEnd {
+            session_id: format!("in-{id}"),
+        };
+        h.request(&format!("ends-{id}"), ends);
+    }
+    assert_eq!(looks_unasked(&mut h, 600), 0, "looks nobody asked for");
+    let mut current = Vec::new();
+    for round in 0..2 {
+        let Outcome::Graph { coverage, .. } =
+            h.request(&format!("asks-{round}"), asks_about("w00"))
+        else {
+            panic!("no answer");
+        };
+        current.push((coverage.current_files, coverage.scan_running));
+        if round == 0 {
+            let (waited, of) = h.next_job();
+            assert!(waited <= 200 && of.workspace_id == "w00", "{waited} ms");
+            h.end(of, 60, Ok(snapshot_of(&dirs["w00"], body)));
+            h.wait_indexed("w00");
+        }
+    }
+    assert_eq!(current, [(0, true), (1, false)]);
 }

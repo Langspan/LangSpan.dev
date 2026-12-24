@@ -1157,8 +1157,8 @@ A local client can keep a session it names in peers' briefings by sending
 requests for it; that is the same trust any such client already has over a
 session's prompts and edits. An unrecognised session is refused.
 
-**Git observations.** Scans have a two-second budget and rotate across workspaces
-on two-second opportunities. They bound file counts, content bytes, branches and
+**Git observations.** Scans rotate across the workspaces with a live session
+at the pace of [ADR 0003](../adr/0003-native-coordination-observation.md). They bound file counts, content bytes, branches and
 output; a warning, missing required data, metadata movement or exceeded bound
 leaves the scan incomplete. File reads use workspace-relative no-follow access,
 and regular files and symlinks have distinct content identities. All snapshot

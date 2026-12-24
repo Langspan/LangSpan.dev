@@ -525,7 +525,7 @@ fn workspace_status_findings(
             let behind = coverage.indexable_files - coverage.current_files;
             index_pending |= behind > 0 || coverage.scan_running || !coverage.scanned;
             note(
-                behind == 0,
+                behind == 0 || coverage.scan_running,
                 format!(
                     "Workspace {id}: index holds {} of {} supported source files at their current content{}.",
                     coverage.current_files,

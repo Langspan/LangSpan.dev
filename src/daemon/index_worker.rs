@@ -36,6 +36,8 @@ pub(super) struct PruneJob {
 pub(super) enum IndexWork {
     Update(IndexJob),
     Prune(PruneJob),
+    /// The workspace is no longer looked at: nothing in it counts as current.
+    Unlooked(String),
 }
 
 const RETAIN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -217,6 +219,13 @@ pub(super) fn index_worker(
             IndexWork::Prune(prune) => {
                 unfinished.clear();
                 run_prune(&mut index, &mut next_retain, prune);
+                continue;
+            }
+            IndexWork::Unlooked(id) => {
+                unfinished.retain(|(of, _)| of.workspace_id != id);
+                if let Err(error) = index.unlook(&id) {
+                    unavailable(&mut std::io::stderr().lock(), &error.to_string());
+                }
                 continue;
             }
             IndexWork::Update(job) => job,

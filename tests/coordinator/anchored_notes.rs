@@ -151,6 +151,7 @@ impl World {
                 "{note} never {state}: {:#?}",
                 self.notes(None)
             );
+            self.json(&["graph", "references", "app", "parse_upload"]);
             std::thread::sleep(Duration::from_millis(100));
         }
     }

@@ -3,7 +3,7 @@ use super::{
     PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, WATCH_EVERY,
     auto_check_of, boundary_session, handle, indexed_workspaces, interface_message, next_workspace,
     observe_elsewhere, panic_for_test, rest_after, retired, scan_due, scan_timing_of, stale_report,
-    touched_workspace,
+    touched_workspaces,
 };
 use super::{AskedToStop, Inputs, auto_check, auto_check_message};
 use crate::daemon::scan_worker::{MOST_PATIENCE, PATIENCE};
@@ -56,7 +56,8 @@ pub(super) enum Flow {
 const INITIAL_PRUNE_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
 
-/// How often each checkout is looked at, however long nothing stirs.
+/// How often each checkout with a live session is looked at, however long
+/// nothing stirs, and how long a look counts in one without.
 const LONGEST_REST: Duration = Duration::from_secs(30);
 
 pub(super) struct Owner {
@@ -69,11 +70,11 @@ pub(super) struct Owner {
     scan_every: Duration,
     urgent_after: Duration,
     next_scan: Instant,
-    /// When the next turn may come at the earliest: a call ends the quiet.
-    turn_from: Instant,
     /// When an urgent scan may start. All checkouts share one allowance: a
     /// fifth of a core for one busy checkout, half of one for any number.
     next_urgent: Instant,
+    /// The checkouts whose map is kept up to date, with their last scan.
+    looked: BTreeMap<String, Instant>,
     /// The files each checkout has that no scan got to yet.
     unread: BTreeMap<String, u64>,
     /// When a scan last found something, or a session last asked for one.
@@ -113,7 +114,12 @@ fn is_needed(parts: &Parts, now: u64) -> bool {
 /// a quarter of the `quiet` since, until each checkout has its `LONGEST_REST`
 /// or looks take a tenth of the time. A `most` shortened for a test stays the
 /// longest.
-fn rest_of_turn(took: Duration, most: Duration, quiet: Duration, checkouts: usize) -> Duration {
+pub(super) fn rest_of_turn(
+    took: Duration,
+    most: Duration,
+    quiet: Duration,
+    checkouts: usize,
+) -> Duration {
     if most < Duration::from_secs(2) {
         return rest_after(took, 50, most);
     }
@@ -123,15 +129,6 @@ fn rest_of_turn(took: Duration, most: Duration, quiet: Duration, checkouts: usiz
     works
         .max((took * 4).min(LONGEST_REST))
         .max((quiet / 4).min(longest))
-}
-
-/// Whether a session acts, more than being alive, or asks about files.
-fn ends_the_quiet(command: &Command) -> bool {
-    match command {
-        Command::ObserveSessionLiveness { .. } => false,
-        Command::GraphReferences { .. } => true,
-        _ => langspan_core::acting_session(command).is_some(),
-    }
 }
 
 impl Owner {
@@ -155,8 +152,8 @@ impl Owner {
             scan_every,
             urgent_after,
             next_scan,
-            turn_from: next_scan,
             next_urgent: next_scan,
+            looked: BTreeMap::new(),
             unread: BTreeMap::new(),
             stirred: next_scan,
             unindexed: BTreeMap::new(),
@@ -267,6 +264,7 @@ impl Owner {
         parts.hub.committed();
         if watch_ticked {
             self.check_retired_workspaces();
+            self.leave_unlooked(clock.instant());
         }
         self.start_scan(clock);
         self.flush_prune(clock);
@@ -296,13 +294,9 @@ impl Owner {
             };
             let store = &mut parts.store;
             let graph_reader = self.graph_reader.as_ref();
-            let touched = touched_workspace(store.state(), &job.request.command);
+            let (touched, acts) = touched_workspaces(store.state(), &job.request.command);
             let check_before = auto_check_of(store.state(), &job.request.command);
             let boundary = boundary_session(&job.request.command);
-            if ends_the_quiet(&job.request.command) {
-                self.stirred = now;
-                self.next_scan = self.next_scan.min(self.turn_from);
-            }
             let response = handle(store, graph_reader, &parts.directory, job.request, inputs);
             let removed = (!response.replayed)
                 .then(|| match &response.outcome {
@@ -340,11 +334,14 @@ impl Owner {
                     );
                 }
             }
-            if let Some(id) = touched
-                && !self.urgent.contains(&id)
-                && self.urgent.len() < 64
-            {
-                self.urgent.push_back(id);
+            for id in touched {
+                let looked = self.looked.get(&id);
+                if (acts || looked.is_none_or(|at| now >= *at + self.scan_every))
+                    && !self.urgent.contains(&id)
+                    && self.urgent.len() < 64
+                {
+                    self.urgent.push_back(id);
+                }
             }
             parts.hub.1.answer(store.state(), response, job.reply);
             if let Some(id) = removed {
@@ -403,15 +400,15 @@ impl Owner {
             self.stirred = self.scan_began;
         }
         let ended = self.scan_began + took;
+        self.looked.insert(workspace_id.clone(), ended);
         if self.was_urgent {
             let others_wait = self.urgent.iter().any(|id| *id != workspace_id);
             let times = if others_wait || goes_on { 1 } else { 4 };
             self.next_urgent = ended + rest_after(took, times, self.urgent_after.max(took));
         } else {
-            let checkouts = self.parts.store.state().workspaces().len();
-            let rest = |quiet| rest_of_turn(took, self.scan_every, quiet, checkouts);
-            self.turn_from = ended + rest(Duration::ZERO);
-            self.next_scan = ended + rest(self.scan_began.duration_since(self.stirred));
+            let checkouts = langspan_core::live_workspaces(self.parts.store.state()).len();
+            let quiet = self.scan_began.duration_since(self.stirred);
+            self.next_scan = ended + rest_of_turn(took, self.scan_every, quiet, checkouts);
         }
         let late = found.is_none() && (PATIENCE..MOST_PATIENCE).contains(&took);
         if (goes_on || self.was_urgent && late) && !self.urgent.contains(&workspace_id) {
@@ -512,6 +509,7 @@ impl Owner {
         });
         if let Some(of) = workspace {
             self.urgent.retain(|id| *id != of.workspace_id);
+            self.looked.insert(of.workspace_id.clone(), now);
             let previous = self.parts.store.previous_scan(&of.workspace_id);
             match self.parts.scan_sender.try_send((of, previous)) {
                 Ok(()) => {
@@ -527,12 +525,25 @@ impl Owner {
             self.next_urgent = self.scan_began + self.urgent_after;
         } else {
             self.next_scan = self.scan_began + self.scan_every;
-            self.turn_from = self.next_scan;
         }
+    }
+
+    /// Puts each checkout without a live session, once its last look is old,
+    /// in the state it has in a new process: nothing is claimed as current.
+    fn leave_unlooked(&mut self, now: Instant) {
+        let live = langspan_core::live_workspaces(self.parts.store.state());
+        self.looked.retain(|id, at| {
+            live.contains(id.as_str())
+                || now < *at + LONGEST_REST
+                || (self.parts.index_sender)
+                    .try_send(IndexWork::Unlooked(id.clone()))
+                    .is_err()
+        });
     }
 
     fn drop_workspace_tracking(&mut self, workspace_id: &str) {
         self.urgent.retain(|id| id != workspace_id);
+        self.looked.remove(workspace_id);
         self.unread.remove(workspace_id);
         self.unindexed.remove(workspace_id);
         self.scan_errors.remove(workspace_id);

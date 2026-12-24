@@ -391,6 +391,7 @@ is_graph_name
 is_qualifier
 live_lease
 live_sessions
+live_workspaces
 message_status
 owed_messages
 owner_grant_effect

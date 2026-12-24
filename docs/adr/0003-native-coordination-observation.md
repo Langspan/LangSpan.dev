@@ -205,19 +205,22 @@ also keeps a session current where no process is bound (row J12).
 ### Bounded, passive Git observations
 
 One background worker reads Git metadata and file contents outside the state
-owner. Every checkout has its turn. From one turn to the next is fifty times
-what the scan took, divided by the number of checkouts up to five, and at most
-two seconds, or five times what it took where that is longer. When nothing
-stirs, the rest grows to a quarter of the time since a scan last found
-something or a session last called, until each checkout is looked at every 30 s.
+owner. Every checkout with a live session has its turn. From one turn to the next
+is fifty times what the scan took, divided by the number of such checkouts up to
+five, and at most two seconds, or five times what it took where that is longer.
+When nothing stirs, the rest grows to a quarter of the time since a scan last
+found something or was asked for, until each checkout is looked at every 30 s.
 Where looks take so long that this would be more than a tenth of the time, they
-get a tenth. Any call of a session, and a question about where a name is used,
-ends the quiet: the next turn comes as soon as it would have while something
-stirs.
+get a tenth.
+A checkout without a live session is not looked at. Thirty seconds after its last
+scan it is in the state it has in a new coordinator: an answer from its map says
+that the scan is still to come and counts no file as current. A call that names
+such a checkout, or one whose last scan is two seconds old, has it scanned at once;
+a check of a renamed name does so for every worktree of the repository.
 Every rest counts from the end of a scan. One that is not read whole yet goes on out of its turn,
 at half of a core at most, for as long as each scan leaves less unread. A checkout an agent works in never takes two scans while another's turn
 is due. No global freshness guarantee is implied: an edit made
-outside any hook in a checkout at rest is seen by its next turn, about 30 s
+outside any hook in a checkout with a session at rest is seen by its next turn, about 30 s
 later at most, or ten times what a look takes there. A write waits for none: the hook reads the file itself.
 
 The scanner uses fixed read-only Git operations with optional locks disabled.

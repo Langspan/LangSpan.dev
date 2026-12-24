@@ -864,6 +864,12 @@ fn doctor_reports_a_scanned_workspace_when_status_leaves_its_git_out() {
     f.start();
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
+        let asks = Command::GraphReferences {
+            workspace_id: "w".into(),
+            name: "start".into(),
+            limit: 1,
+        };
+        f.call("asks", asks);
         let (state, _) = client::status_from(&f.state_dir(), &["workspace_git"]).unwrap();
         if state.workspace_git().contains_key("w") {
             break;
