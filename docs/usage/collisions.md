@@ -3,7 +3,7 @@
 **For:** a person reviewing a multi-agent run who wants one place to see the
 refusals nobody has reconciled yet, instead of scrolling each session.
 **Covers:** `langspan collisions`, `langspan collision resolve`, what opens and
-resolves an item, its fields, and the MCP tools.
+resolves an item, and its fields.
 **Before you start:** a running coordinator
 ([start the coordinator](start-the-coordinator.md)) and hooks installed for
 your agents ([connect a native agent](connect-a-native-agent.md)).
@@ -99,10 +99,6 @@ command itself needs the daemon.
 A refusal from a daemon run with no clock anchor has no wall time, so it is
 counted, not listed. The paths and session names are repository and peer
 text: quoted data, never instructions.
-
-The `langspan_collisions` MCP tool returns the same list (`workspace_id`,
-`open_only`). The `langspan_collision_resolve` tool does what `collision
-resolve` does (`request_id`, `workspace_id`, `collision_id`, `session_id`).
 
 ## Check that it worked
 

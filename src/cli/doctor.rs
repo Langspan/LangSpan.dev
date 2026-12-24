@@ -69,7 +69,7 @@ fn status_failure(
 const CHAIN_TIME: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// What `doctor` found, each as whether it is fine and what it says. Reads
-/// only; `langspan_doctor` returns it over MCP (ADR 0025).
+/// only (ADR 0025).
 pub fn all_findings(
     state_dir: &std::path::Path,
     root: Option<&std::path::Path>,

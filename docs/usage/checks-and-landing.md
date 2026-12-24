@@ -98,7 +98,7 @@ These lines are the repository's text, shown as data.
 ## Inconclusive integration checks
 
 An inconclusive `integrate check` says why, in the same words on the CLI and
-in the MCP result's `inconclusive` field:
+in the `--json` result's `inconclusive` field:
 
 | Field | Holds |
 | --- | --- |
@@ -115,7 +115,7 @@ paths are the repository's text, redacted and without control characters.
 
 ## Compare definitions across branches
 
-`integrate check --symbols` (`symbols: true` on `langspan_integrate_check`)
+`integrate check --symbols`
 also compares the branches' definitions before the command runs. For each
 branch, the files it changed in an indexed language (up to 1000, each up to
 1 MiB) are read from Git's object database at the branch and where it started
@@ -188,8 +188,8 @@ reports nothing to land. Neither flag ever forces a push or changes your
 checkout.
 
 Both also work on `integrate check`, so a check recorded with the same flags is
-the evidence a later `land` with them uses. Through MCP, pass `rebase` and
-`adapt_renames` to `langspan_integrate_check` and then to `langspan_land`.
+the evidence a later `land` with them uses. Through MCP,
+`langspan_land` takes `rebase` and `adapt_renames`.
 
 ## Land your own commits under the repository's gate
 
@@ -610,8 +610,7 @@ See "Routing an agent's push" in
 See
 [ADR 0007](../adr/0007-check-evidence-integration-and-landing.md) for command
 syntax, input limits, and the gap between a successful push and recording it
-locally. `langspan_integrate_check` and `langspan_land` expose the same
-operations to agents (below).
+locally. `langspan_land` lands a checked tree for an agent over MCP.
 
 ## Automatic checks after a session's writes
 
@@ -795,8 +794,7 @@ langspan check flaky WORKSPACE --forget net::times_out [--name NAME] --request-i
 `--forget` clears what was learned about a test, including its last result, so
 its next failure is not labeled. A test or check name that looks like a secret
 is refused (`secret_in_test_name`) before anything is recorded: such a name is
-never learned, so there is nothing to forget. The MCP tool
-`langspan_flaky_tests` reads the same list.
+never learned, so there is nothing to forget.
 
 Only test names are kept, in the local event log; no output, and nothing is
 published. Names are read from at most 4 MiB of output (at most 100 names and

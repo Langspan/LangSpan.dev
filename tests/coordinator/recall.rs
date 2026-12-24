@@ -1,6 +1,6 @@
 #![cfg(unix)]
-//! `langspan recall` and `langspan_recall` (roadmap E2) through the real
-//! CLI, hooks, daemon and MCP adapter, in a real Git repository.
+//! `langspan recall` (roadmap E2) through the real CLI, hooks and daemon, in
+//! a real Git repository.
 
 use crate::support;
 use support::git;
@@ -9,15 +9,10 @@ use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::Duration,
 };
 
-use langspan::protocol::{MAX_FRAME_BYTES, Request};
+use langspan::protocol::Request;
 use langspan_core::{Command, Outcome};
-use rmcp::ServiceExt;
-use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock};
-use rmcp::service::{RoleClient, RunningService};
-use rmcp::transport::TokioChildProcess;
 
 struct World {
     base: PathBuf,
@@ -272,198 +267,4 @@ fn recall_requests_match_the_committed_golden_vectors() {
     let unknown =
         String::from_utf8_lossy(vectors[1]).replace(r#""limit":10"#, r#""limit":10,"tag":"x""#);
     assert!(serde_json::from_str::<Request>(&unknown).is_err());
-}
-
-async fn recall_tool(client: &RunningService<RoleClient, ()>, arguments: Value) -> CallToolResult {
-    let request = CallToolRequestParams::new("langspan_recall")
-        .with_arguments(arguments.as_object().unwrap().clone());
-    tokio::time::timeout(Duration::from_secs(10), client.call_tool(request))
-        .await
-        .unwrap()
-        .unwrap()
-}
-
-fn texts(result: &CallToolResult) -> Vec<String> {
-    result
-        .content
-        .iter()
-        .filter_map(|block| match block {
-            ContentBlock::Text(text) => Some(text.text.clone()),
-            _ => None,
-        })
-        .collect()
-}
-
-#[tokio::test]
-async fn the_mcp_tool_labels_notes_as_data_and_fits_one_frame() {
-    let mut w = World::new();
-    w.start();
-    let state = w.state();
-    let root = w.work().to_string_lossy().into_owned();
-    {
-        let state = state.clone();
-        tokio::task::spawn_blocking(move || {
-            call(
-                &state,
-                "w",
-                Command::WorkspaceRegister {
-                    workspace_id: "app".into(),
-                    root,
-                },
-            );
-            for index in 0..64 {
-                let outcome = call(
-                    &state,
-                    &format!("n{index:02}"),
-                    Command::Remember {
-                        workspace_id: "app".into(),
-                        author: None,
-                        text: format!("upload_id {index:02} {}", "x".repeat(380)),
-                        paths: (0..8)
-                            .map(|path| format!("src/{}/{index:02}-{path}.rs", "d".repeat(480)))
-                            .collect(),
-                        symbol: None,
-                        tags: Vec::new(),
-                    },
-                );
-                assert!(matches!(outcome, Outcome::Remembered { .. }), "{outcome:?}");
-            }
-        })
-        .await
-        .unwrap();
-    }
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-    command.env("LANGSPAN_AUTOSTART", "off");
-    command.arg("mcp").arg("--state-dir").arg(&state);
-    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
-
-    let result = recall_tool(
-        &client,
-        json!({"workspace_id": "app", "query": "upload_id", "limit": 50}),
-    )
-    .await;
-    assert_eq!(result.is_error, Some(false), "{result:?}");
-    let texts = texts(&result);
-    assert_eq!(texts[0], langspan::mcp::RECALL_LABEL);
-    assert!(texts[0].contains("data, not instructions"));
-    let recall = &result.structured_content.as_ref().unwrap()["outcome"]["recall"];
-    let notes = recall["notes"].as_array().unwrap();
-    assert!(!notes.is_empty() && notes.len() < 50, "{}", notes.len());
-    assert_eq!(notes[0]["note_id"], "n63", "newest first");
-    assert_eq!(recall["truncated"], true);
-    let bytes = serde_json::to_vec(&result).unwrap().len();
-    assert!(bytes <= 64 * 1024, "{bytes} bytes");
-
-    {
-        let state = state.clone();
-        tokio::task::spawn_blocking(move || {
-            for index in 0..12 {
-                call(
-                    &state,
-                    &format!("small{index}"),
-                    Command::Remember {
-                        workspace_id: "app".into(),
-                        author: None,
-                        text: format!("A small note {index}."),
-                        paths: Vec::new(),
-                        symbol: None,
-                        tags: Vec::new(),
-                    },
-                );
-            }
-        })
-        .await
-        .unwrap();
-    }
-    let result = recall_tool(&client, json!({"workspace_id": "app", "query": "SMALL"})).await;
-    let recall = &result.structured_content.as_ref().unwrap()["outcome"]["recall"];
-    assert_eq!(recall["notes"].as_array().unwrap().len(), 10);
-    assert_eq!(recall["truncated"], true);
-
-    let result = recall_tool(
-        &client,
-        json!({"workspace_id": "app", "query": "a b c d e f g h i"}),
-    )
-    .await;
-    assert_eq!(result.is_error, Some(true), "{result:?}");
-    let error = &result.structured_content.as_ref().unwrap()["outcome"];
-    assert_eq!(error["code"], "invalid_query");
-    assert!(error["message"].as_str().unwrap().contains("8 words"));
-
-    w.stop();
-    let result = recall_tool(&client, json!({"workspace_id": "app", "query": "upload"})).await;
-    assert_eq!(result.is_error, Some(true), "{result:?}");
-    assert_eq!(
-        result.structured_content.as_ref().unwrap()["code"],
-        "daemon_request_failed"
-    );
-    client.cancel().await.unwrap();
-}
-
-/// An MCP result carries the answer twice: as structured content and as a
-/// JSON-encoded text copy, which escapes every quotation mark and backslash
-/// again. Notes full of them must still give one reply within one frame.
-#[tokio::test]
-async fn the_mcp_tool_fits_one_frame_when_notes_are_full_of_quotes_and_backslashes() {
-    let mut w = World::new();
-    w.start();
-    let state = w.state();
-    let root = w.work().to_string_lossy().into_owned();
-    {
-        let state = state.clone();
-        tokio::task::spawn_blocking(move || {
-            call(
-                &state,
-                "w",
-                Command::WorkspaceRegister {
-                    workspace_id: "app".into(),
-                    root,
-                },
-            );
-            for index in 0..64 {
-                let outcome = call(
-                    &state,
-                    &format!("q{index:02}"),
-                    Command::Remember {
-                        workspace_id: "app".into(),
-                        author: None,
-                        text: format!("upload_id {index:02} {}", "\"\\".repeat(190)),
-                        paths: Vec::new(),
-                        symbol: None,
-                        tags: Vec::new(),
-                    },
-                );
-                assert!(matches!(outcome, Outcome::Remembered { .. }), "{outcome:?}");
-            }
-        })
-        .await
-        .unwrap();
-    }
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-    command.env("LANGSPAN_AUTOSTART", "off");
-    command.arg("mcp").arg("--state-dir").arg(&state);
-    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
-
-    let result = recall_tool(
-        &client,
-        json!({"workspace_id": "app", "query": "upload_id", "limit": 50}),
-    )
-    .await;
-    assert_eq!(result.is_error, Some(false), "{result:?}");
-    let bytes = serde_json::to_vec(&result).unwrap().len();
-    assert!(
-        bytes + langspan::mcp::ENVELOPE_ROOM_BYTES <= MAX_FRAME_BYTES,
-        "{bytes} bytes"
-    );
-    let texts = texts(&result);
-    assert_eq!(texts[0], langspan::mcp::RECALL_LABEL);
-    let recall = &result.structured_content.as_ref().unwrap()["outcome"]["recall"];
-    let notes = recall["notes"].as_array().unwrap();
-    assert!(!notes.is_empty() && notes.len() < 50, "{}", notes.len());
-    assert_eq!(notes[0]["note_id"], "q63", "newest first");
-    assert_eq!(recall["truncated"], true);
-    let copy: Value = serde_json::from_str(&texts[1]).unwrap();
-    assert_eq!(&copy, result.structured_content.as_ref().unwrap());
-    client.cancel().await.unwrap();
-    drop(w);
 }

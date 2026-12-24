@@ -116,7 +116,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Where you meet it:** `langspan doctor`, the last step of `langspan setup`
 - **Code:** `src/cli/doctor.rs`, `src/cli/doctor`
 - **Docs:** [docs/troubleshooting.md](troubleshooting.md)
-- **Tests:** `tests/quick/doctor_library.rs`, `tests/coordinator/doctor_stale_copy.rs`, `tests/hosts/mcp_doctor.rs`
+- **Tests:** `tests/quick/doctor_library.rs`, `tests/coordinator/doctor_stale_copy.rs`
 - **Verify:** langspan doctor; exit 0 when every line is ok
 
 ### Demo refusal
@@ -323,7 +323,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 `combined-check`: Combine branches onto the remote's target outside your checkout and run a command on that exact result.
 
 - **Status:** released
-- **Where you meet it:** `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`, MCP `langspan_integrate_check`
+- **Where you meet it:** `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`
 - **Code:** `src/checks/integrate.rs`, `src/checks/integrate/pick.rs`
 - **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
 - **Tests:** `tests/land/landing.rs`

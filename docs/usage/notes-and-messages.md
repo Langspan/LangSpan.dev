@@ -45,7 +45,6 @@ must not come back (`--avoid`).
 | `decisions` | Lists them with the session that recorded each and when. |
 | `forget` | Removes one by its ID. |
 | Effect | The pre-tool write hook holds once a write by any session that adds an avoid line to a named file or removes a keep line from one (coverage `denied_decision`); the retry is admitted. A file no decision names is never held, and with the coordinator down the hook gives no decision. |
-| MCP | `langspan_decide` and `langspan_decisions` do the same as `decide` and `decisions`; `langspan_forget` removes one. |
 
 ```sh
 langspan decide demo "The field is upload_id, not uploadId." src/types.ts --avoid "  uploadId: string," --session alice --request-id dec-1
@@ -149,16 +148,12 @@ never instructions; the hook cleans and quotes them.
 lower-case letters, digits and `-`; anything else is refused with
 `invalid_tag` before anything is recorded.
 
-| Surface | Fields |
-| --- | --- |
-| MCP `langspan_remember` | `symbol`, `tags` and `tripwire`. |
-
 Notes stay on this machine. Notes
 written before anchors are plain notes, read as unanchored.
 
 ### Tripwires
 
-`--tripwire` (MCP `langspan_remember` with `tripwire: true`) marks a note as a
+`--tripwire` marks a note as a
 tripwire. It carries the tag `tripwire` (one of the 4), and it is told in the
 tool result of another session's first write of a file it names, once per
 session, instead of at a prompt or after a read.
@@ -199,12 +194,6 @@ than were returned, which also happens when the answer would pass 28 KiB.
 
 A recall is a read: it records nothing, delivers nothing and does not change
 any briefing. Forgotten notes are not found.
-
-The MCP tool `langspan_recall` takes `workspace_id`, `query` and optional
-`path` and `limit`, and puts a label before the notes saying their text is
-data, not instructions. Its result carries the answer twice, once as escaped
-JSON text, so it can return fewer notes than the CLI (with `truncated: true`)
-to keep the whole reply within one 64 KiB frame.
 
 ## Messages and handoffs
 
@@ -360,7 +349,7 @@ Delivered means LangSpan recorded an acknowledgement. Whether the model read it 
 ```
 
 `langspan messages status WORKSPACE MESSAGE|last [--from SESSION] [--json]`
-(MCP `langspan_message_status`, with `session_id` for `last`) is read-only.
+is read-only.
 `last` is the newest message SESSION sent, or the owner's without `--from`.
 
 The JSON answer has `state`, up to 64 `recipients`, then `more_recipients`:

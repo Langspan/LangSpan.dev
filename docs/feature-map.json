@@ -87,7 +87,7 @@
           "commands": ["doctor"],
           "modules": ["src/cli/doctor.rs", "src/cli/doctor"],
           "docs": ["docs/troubleshooting.md"],
-          "tests": ["tests/quick/doctor_library.rs", "tests/coordinator/doctor_stale_copy.rs", "tests/hosts/mcp_doctor.rs"],
+          "tests": ["tests/quick/doctor_library.rs", "tests/coordinator/doctor_stale_copy.rs"],
           "verify": "langspan doctor; exit 0 when every line is ok"
         },
         {
@@ -326,7 +326,7 @@
           "name": "Combined check",
           "status": "released",
           "summary": "Combine branches onto the remote's target outside your checkout and run a command on that exact result.",
-          "where": ["`langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`", "MCP `langspan_integrate_check`"],
+          "where": ["`langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`"],
           "commands": ["integrate"],
           "modules": ["src/checks/integrate.rs", "src/checks/integrate/pick.rs"],
           "docs": ["docs/usage/checks-and-landing.md"],

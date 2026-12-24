@@ -687,7 +687,7 @@ fn with_rename_hint(reason: String, notes: &Notes) -> String {
         .collect();
     names.dedup();
     format!(
-        "{reason}; the target renamed {}, which this branch still calls: land again with --adapt-renames --check-again -- <command> (through MCP: langspan_integrate_check, then langspan_land, each with adapt_renames)",
+        "{reason}; the target renamed {}, which this branch still calls: land again with --adapt-renames --check-again -- <command>",
         names.join(", ")
     )
 }

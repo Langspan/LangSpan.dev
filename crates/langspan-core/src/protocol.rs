@@ -158,17 +158,3 @@ pub struct Response {
     pub lease_valid: Option<bool>,
     pub outcome: Outcome,
 }
-
-impl Response {
-    /// The same response carrying another outcome: an answer cut to fit.
-    pub fn with_outcome(&self, outcome: Outcome) -> Self {
-        Self {
-            version: self.version,
-            request_id: self.request_id.clone(),
-            replayed: self.replayed,
-            generation: self.generation,
-            lease_valid: self.lease_valid,
-            outcome,
-        }
-    }
-}

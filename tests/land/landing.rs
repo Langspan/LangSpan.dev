@@ -673,6 +673,22 @@ fn integrate_and_land_in_a_shallow_clone_are_refused_with_what_to_do() {
 }
 
 impl World {
+    /// `integrate check` of `branches` onto main as "unit", recorded under `id`.
+    fn checked(&self, id: &str, branches: &[&str], command: &[&str]) -> (i32, serde_json::Value) {
+        let fixed = [
+            "integrate",
+            "check",
+            "app",
+            "--onto",
+            "main",
+            "--name",
+            "unit",
+            "--json",
+            "--request-id",
+            id,
+        ];
+        self.json(&[&fixed[..], branches, &["--"], command].concat())
+    }
     fn json(&self, args: &[&str]) -> (i32, serde_json::Value) {
         let output = self.spawn(args).wait_with_output().unwrap();
         let text = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -1478,15 +1494,7 @@ async fn an_mcp_landing_whose_record_fails_reports_the_push_and_commit() {
             result.structured_content.unwrap()
         }
     };
-    let checked = call(
-        "langspan_integrate_check",
-        serde_json::json!({
-            "request_id": "agent-check-1", "workspace_id": "app", "onto": "main",
-            "name": "unit", "branches": ["feature-a"],
-            "command": ["test", "-f", "a.txt"], "timeout_s": 60,
-        }),
-    )
-    .await;
+    let (_, checked) = w.checked("agent-check-1", &["feature-a"], &["test", "-f", "a.txt"]);
     assert_eq!(checked["check"]["result"]["type"], "passed", "{checked}");
     w.stop_daemon_in_pre_push();
     let landed = call(
@@ -1517,43 +1525,17 @@ async fn an_mcp_landing_whose_record_fails_reports_the_push_and_commit() {
     client.cancel().await.unwrap();
 }
 
-#[tokio::test]
-async fn an_mcp_check_whose_command_creates_an_untracked_file_says_so_and_what_to_do() {
-    use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
+#[test]
+fn a_check_whose_command_creates_an_untracked_file_says_so_and_what_to_do() {
     let w = World::new();
-    let mut command = tokio::process::Command::from(support::gate_command());
-    command.env("LANGSPAN_AUTOSTART", "off");
-    command
-        .arg("mcp")
-        .arg("--state-dir")
-        .arg(w.base.join("state"));
-    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
-    let call = |arguments: serde_json::Value| {
-        let request = CallToolRequestParams::new("langspan_integrate_check")
-            .with_arguments(arguments.as_object().unwrap().clone());
-        let client = &client;
-        async move {
-            let result = tokio::time::timeout(Duration::from_secs(60), client.call_tool(request))
-                .await
-                .unwrap()
-                .unwrap();
-            assert_eq!(result.is_error, Some(false), "{result:?}");
-            result.structured_content.unwrap()
-        }
+    let check = || {
+        let command = ["sh", "-c", "echo generated > Generated.lock"];
+        w.checked("agent-check-gen", &["feature-a"], &command)
     };
-    let check = serde_json::json!({
-        "request_id": "agent-check-gen", "workspace_id": "app", "onto": "main",
-        "name": "unit", "branches": ["feature-a"],
-        "command": ["sh", "-c", "echo generated > Generated.lock"], "timeout_s": 60,
-    });
-    let first = call(check.clone()).await;
+    let (code, first) = check();
     assert_eq!(
-        (
-            &first["result"],
-            &first["exit_code"],
-            &first["check"]["result"]["type"]
-        ),
-        (&"checked".into(), &5.into(), &"inconclusive".into()),
+        (&first["result"], code, &first["check"]["result"]["type"]),
+        (&"checked".into(), 5, &"inconclusive".into()),
         "{first}"
     );
     let reason = &first["inconclusive"];
@@ -1577,7 +1559,7 @@ async fn an_mcp_check_whose_command_creates_an_untracked_file_says_so_and_what_t
         reason["data"].as_str().unwrap().contains("data"),
         "the paths are labelled as data: {first}"
     );
-    let retry = call(check).await;
+    let (_, retry) = check();
     assert_eq!(retry["replayed"], true, "{retry}");
     assert_eq!(retry["inconclusive"]["cause"], "replayed", "{retry}");
     assert!(
@@ -1588,17 +1570,16 @@ async fn an_mcp_check_whose_command_creates_an_untracked_file_says_so_and_what_t
         "{retry}"
     );
     let token = format!("ghp_{}", "aB3".repeat(12));
-    let secret = call(serde_json::json!({
-        "request_id": "agent-check-secret", "workspace_id": "app", "onto": "main",
-        "name": "unit", "branches": ["feature-a"],
-        "command": ["sh", "-c", format!("echo x > {token}")], "timeout_s": 60,
-    }))
-    .await;
+    let command = format!("echo x > {token}");
+    let (_, secret) = w.checked(
+        "agent-check-secret",
+        &["feature-a"],
+        &["sh", "-c", &command],
+    );
     let reason = &secret["inconclusive"];
     assert_eq!(reason["changed"][0]["path"], "[redacted]", "{secret}");
     assert_eq!(reason["changed"][0]["untracked"], true, "{secret}");
     assert!(!reason.to_string().contains(&token), "{secret}");
-    client.cancel().await.unwrap();
 }
 
 /// Every byte of the daemon's SQLite store, its write-ahead log included.
@@ -1613,9 +1594,8 @@ fn store_bytes(state: &Path) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-#[tokio::test]
-async fn a_secret_on_a_check_command_line_never_reaches_the_store_cli_or_mcp() {
-    use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
+#[test]
+fn a_secret_on_a_check_command_line_never_reaches_the_store_or_the_cli() {
     let w = World::new();
     let token = format!("ghp_{}", "aB3".repeat(12));
     let password = "hunter2-plain";
@@ -1640,56 +1620,22 @@ async fn a_secret_on_a_check_command_line_never_reaches_the_store_cli_or_mcp() {
         "{status}"
     );
 
-    let mut command = tokio::process::Command::from(support::gate_command());
-    command.env("LANGSPAN_AUTOSTART", "off");
-    command
-        .arg("mcp")
-        .arg("--state-dir")
-        .arg(w.base.join("state"));
-    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
-    let call = |name: &'static str, arguments: serde_json::Value| {
-        let request =
-            CallToolRequestParams::new(name).with_arguments(arguments.as_object().unwrap().clone());
-        let client = &client;
-        async move {
-            let result = tokio::time::timeout(Duration::from_secs(60), client.call_tool(request))
-                .await
-                .unwrap()
-                .unwrap();
-            assert_eq!(result.is_error, Some(false), "{result:?}");
-            result.structured_content.unwrap()
-        }
-    };
-    let checked = call(
-        "langspan_integrate_check",
-        serde_json::json!({
-            "request_id": "agent-check-secret-argv", "workspace_id": "app", "onto": "main",
-            "name": "unit", "branches": ["feature-a"],
-            "command": ["true", "--token", password, &token], "timeout_s": 60,
-        }),
-    )
-    .await;
+    let command = ["true", "--token", password, &token];
+    let (_, checked) = w.checked("agent-check-secret-argv", &["feature-a"], &command);
     assert_eq!(checked["check"]["result"]["type"], "passed", "{checked}");
     assert_eq!(
         checked["check"]["command"], "true --token [redacted] [redacted]",
         "{checked}"
     );
-    let events = call(
-        "langspan_events",
-        serde_json::json!({"after": 0, "limit": 1000}),
-    )
-    .await;
-    assert!(
-        events.to_string().contains("true --token [redacted]"),
-        "{events}"
-    );
-    for shown in [checked.to_string(), events.to_string()] {
+    let (_, events) = w.json(&["events", "--after", "0", "--limit", "1000", "--json"]);
+    let events = events.to_string();
+    assert!(events.contains("true --token [redacted]"), "{events}");
+    for shown in [checked.to_string(), events] {
         assert!(
             !shown.contains(&token) && !shown.contains(password),
             "{shown}"
         );
     }
-    client.cancel().await.unwrap();
 
     let stored = store_bytes(&w.base.join("state"));
     assert!(
@@ -1703,7 +1649,7 @@ async fn a_secret_on_a_check_command_line_never_reaches_the_store_cli_or_mcp() {
 }
 
 #[tokio::test]
-async fn agents_check_and_land_through_the_mcp_adapter() {
+async fn an_agent_lands_a_checked_tree_through_the_mcp_adapter() {
     use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
     let w = World::new();
     let before = w.checkout();
@@ -1729,25 +1675,13 @@ async fn agents_check_and_land_through_the_mcp_adapter() {
             result.structured_content.unwrap()
         }
     };
-    let check = serde_json::json!({
-        "request_id": "agent-check-1", "workspace_id": "app", "onto": "main",
-        "name": "unit", "branches": ["feature-a", "feature-b"],
-        "command": ["sh", "-c", "grep -q A a.txt && grep -q B b.txt"], "timeout_s": 60,
-    });
-    let first = call("langspan_integrate_check", check.clone()).await;
-    assert_eq!(
-        (
-            &first["result"],
-            &first["exit_code"],
-            &first["check"]["result"]["type"]
-        ),
-        (&"checked".into(), &0.into(), &"passed".into()),
-        "{first}"
+    let (code, first) = w.checked(
+        "agent-check-1",
+        &["feature-a", "feature-b"],
+        &["sh", "-c", "grep -q A a.txt && grep -q B b.txt"],
     );
-    assert_eq!(first["check"]["check_id"], "agent-check-1");
-    let retry = call("langspan_integrate_check", check).await;
-    assert_eq!(retry["replayed"], true, "{retry}");
-    assert_eq!(retry["check"], first["check"]);
+    assert_eq!((&first["result"], code), (&"checked".into(), 0), "{first}");
+    assert_eq!(first["check"]["result"]["type"], "passed", "{first}");
 
     let land = |apply: bool, id: &'static str| {
         serde_json::json!({
@@ -1918,7 +1852,7 @@ fn uncommitted_work_in_the_checkout_never_blocks_a_landing_and_is_never_pushed()
 }
 
 #[tokio::test]
-async fn agents_see_the_landing_queue_and_conflict_hunks_and_cancel_a_wait_through_mcp() {
+async fn an_agent_sees_conflict_hunks_and_a_busy_turn_through_mcp() {
     use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
     let w = World::new();
     let mut command = tokio::process::Command::from(support::gate_command());
@@ -1943,11 +1877,11 @@ async fn agents_see_the_landing_queue_and_conflict_hunks_and_cancel_a_wait_throu
     };
 
     let conflict = call(
-        "langspan_integrate_check",
+        "langspan_land",
         serde_json::json!({
-            "request_id": "agent-check-c", "workspace_id": "app", "onto": "main",
-            "name": "unit", "branches": ["feature-a", "feature-c"],
-            "command": ["true"], "timeout_s": 60,
+            "request_id": "agent-land-c", "workspace_id": "app", "onto": "main",
+            "name": "unit", "branches": ["feature-a", "feature-c"], "apply": false,
+            "session_id": "agent-1",
         }),
     )
     .await;
@@ -1991,15 +1925,6 @@ async fn agents_see_the_landing_queue_and_conflict_hunks_and_cancel_a_wait_throu
         .concat(),
     );
     w.queue_until(|queue| queue["waiting"][0]["ticket"] == "land-2");
-    let queue = call(
-        "langspan_land_queue",
-        serde_json::json!({"workspace_id": "app", "onto": "main"}),
-    )
-    .await;
-    assert_eq!(queue["holder"]["turn_id"], "land-1", "{queue}");
-    assert_eq!(queue["waiting"][0]["ticket"], "land-2", "{queue}");
-    assert_eq!(queue["waiting"][0]["position"], 1, "{queue}");
-
     let busy = call(
         "langspan_land",
         serde_json::json!({
@@ -2017,12 +1942,16 @@ async fn agents_see_the_landing_queue_and_conflict_hunks_and_cancel_a_wait_throu
     assert_eq!(busy["holder"]["turn_id"], "land-1", "{busy}");
     assert_eq!(busy["waiting"][0]["ticket"], "land-2", "{busy}");
 
-    let cancelled = call(
-        "langspan_land_cancel",
-        serde_json::json!({"workspace_id": "app", "onto": "main", "request_id": "land-2"}),
-    )
-    .await;
-    assert_eq!(cancelled["left"], true, "{cancelled}");
+    let cancel = [
+        "land-cancel",
+        "app",
+        "--onto",
+        "main",
+        "--request-id",
+        "land-2",
+    ];
+    let (code, text) = w.cli(&cancel);
+    assert_eq!(code, 0, "{text}");
     let (code, _, text) = finish(waiter);
     assert_eq!(code, 7, "{text}");
     assert!(text.contains("canceled"), "{text}");
@@ -2931,19 +2860,11 @@ async fn two_agent_sessions_landing_through_mcp_land_in_arrival_order() {
     };
     let (one, two) = (connect().await, connect().await);
     for (id, branches) in [
-        ("c-a", vec!["feature-a"]),
-        ("c-ab", vec!["feature-a", "feature-b"]),
+        ("c-a", &["feature-a"][..]),
+        ("c-ab", &["feature-a", "feature-b"]),
     ] {
-        let checked = call(
-            &one,
-            "langspan_integrate_check",
-            serde_json::json!({
-                "request_id": id, "workspace_id": "app", "onto": "main", "name": "unit",
-                "branches": branches, "command": ["true"], "timeout_s": 60,
-            }),
-        )
-        .await;
-        assert_eq!(checked["exit_code"], 0, "{checked}");
+        let (code, checked) = w.checked(id, branches, &["true"]);
+        assert_eq!(code, 0, "{checked}");
     }
     w.pre_push("sleep 3");
     let land = |id: &str, branch: &str, session: &str| {
@@ -3424,53 +3345,6 @@ fn symbols_past_their_time_limit_are_skipped_with_a_note_and_the_check_runs() {
         found["note"].as_str().unwrap().contains("skipped"),
         "{report}"
     );
-}
-
-#[tokio::test]
-async fn agents_ask_for_definition_findings_through_mcp() {
-    use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
-    let w = World::with_definitions();
-    let mut command = tokio::process::Command::from(support::gate_command());
-    command.env("LANGSPAN_AUTOSTART", "off");
-    command
-        .arg("mcp")
-        .arg("--state-dir")
-        .arg(w.base.join("state"));
-    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
-    let call = |arguments: serde_json::Value| {
-        let request = CallToolRequestParams::new("langspan_integrate_check")
-            .with_arguments(arguments.as_object().unwrap().clone());
-        let client = &client;
-        async move {
-            let result = tokio::time::timeout(Duration::from_secs(60), client.call_tool(request))
-                .await
-                .unwrap()
-                .unwrap();
-            assert_eq!(result.is_error, Some(false), "{result:?}");
-            result.structured_content.unwrap()
-        }
-    };
-    let arguments = serde_json::json!({
-        "request_id": "agent-symbols", "workspace_id": "app", "onto": "main",
-        "name": "unit", "branches": ["feature-sync", "feature-import"],
-        "command": ["true"], "timeout_s": 60, "symbols": true,
-    });
-    let first = call(arguments.clone()).await;
-    assert_eq!(first["exit_code"], 0, "{first}");
-    let findings = &first["check"]["symbol_findings"]["findings"];
-    assert_eq!(findings[0]["finding"], "changed_and_called", "{first}");
-    assert_eq!(findings[0]["other_path"], "src/import.rs", "{first}");
-    let retry = call(arguments).await;
-    assert_eq!(retry["replayed"], true, "{retry}");
-    assert_eq!(retry["check"], first["check"]);
-    let plain = call(serde_json::json!({
-        "request_id": "agent-plain", "workspace_id": "app", "onto": "main",
-        "name": "unit", "branches": ["feature-sync", "feature-import"],
-        "command": ["true"], "timeout_s": 60,
-    }))
-    .await;
-    assert!(!plain.to_string().contains("symbol_findings"), "{plain}");
-    client.cancel().await.unwrap();
 }
 
 #[test]
