@@ -8,7 +8,7 @@ use crate::{
     InterfaceNotice, Landing, Lease, LeaseStatus, LivenessStatus, Message, Note, PresenceSetting,
     RetractedMessage, ScanCoverage, ScanFailure, Session, SessionActivity, SessionId,
     SessionLiveness, State, TestLearning, Turn, TurnWaiter, UninstalledHost, Workspace,
-    WorkspaceGit, error, is_zero_u64,
+    WorkspaceGit, error, is_zero_u64, state::Shared,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
@@ -24,8 +24,8 @@ pub const STATUS_RECENT_MS: u64 = 60 * 60 * 1000;
 /// coordinator from a trimmed answer.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StatusSummary {
-    /// Admissions no longer open (completed, expired or invalidated), per
-    /// session. They are not listed.
+    /// Admissions lately completed, expired or invalidated, per session.
+    /// They are not listed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub closed_admissions: BTreeMap<String, u64>,
     /// Closed admissions of sessions left out of `closed_admissions` to keep
@@ -112,7 +112,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
     let mut summary = StatusSummary::default();
     let mut open = BTreeMap::new();
     let mut holding = BTreeSet::new();
-    for (id, lease) in leases {
+    for (id, lease) in leases.iter() {
         if lease.status == LeaseStatus::Active {
             holding.insert(lease.session_id.as_str());
             open.insert(id.clone(), lease.clone());
@@ -150,7 +150,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         generation: *generation,
         workspaces: workspaces.clone(),
         intents: keep_keys(intents, &shown_sessions),
-        leases: open,
+        leases: open.into(),
         session_liveness: keep_keys(session_liveness, &shown_sessions),
         workspace_git: workspace_git.clone(),
         activity: view_activity,
@@ -183,17 +183,19 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
 fn keep<K: Ord + Clone, V: Clone>(
     map: &BTreeMap<K, V>,
     wanted: impl Fn(&K, &V) -> bool,
-) -> BTreeMap<K, V> {
-    map.iter()
+) -> Shared<BTreeMap<K, V>> {
+    let kept: BTreeMap<K, V> = map
+        .iter()
         .filter(|(key, value)| wanted(key, value))
         .map(|(key, value)| (key.clone(), value.clone()))
-        .collect()
+        .collect();
+    kept.into()
 }
 
 fn keep_keys<V: Clone>(
     map: &BTreeMap<String, V>,
     sessions: &BTreeMap<SessionId, Session>,
-) -> BTreeMap<String, V> {
+) -> Shared<BTreeMap<String, V>> {
     keep(map, |id, _| sessions.contains_key(id))
 }
 
@@ -201,7 +203,7 @@ fn keep_keys<V: Clone>(
 fn keep_adoptions(
     adoptions: &BTreeMap<String, Adoption>,
     sessions: &BTreeMap<SessionId, Session>,
-) -> BTreeMap<String, Adoption> {
+) -> Shared<BTreeMap<String, Adoption>> {
     keep(adoptions, |from, adoption| {
         sessions.contains_key(from) || sessions.contains_key(&adoption.session_id)
     })
@@ -240,7 +242,7 @@ macro_rules! activity {
                     .fold(false, |any, activity| any | take(&mut activity.$field))
             },
             restore: |view, full| {
-                for (id, activity) in &mut view.activity {
+                for (id, activity) in view.activity.iter_mut() {
                     if let Some(complete) = full.activity.get(id) {
                         activity.$field = complete.$field.clone();
                     }

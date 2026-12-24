@@ -947,6 +947,40 @@ mod tests {
         std::fs::remove_dir_all(&path).unwrap();
     }
 
+    #[test]
+    fn a_write_copies_only_the_part_of_the_state_it_changes() {
+        let path = std::env::temp_dir().join(format!("langspan-parts-{}", std::process::id()));
+        std::fs::create_dir(&path).unwrap();
+        let mut store = Store::open(&path.join("state.sqlite")).unwrap();
+        let register = |id: &str| Command::WorkspaceRegister {
+            workspace_id: id.into(),
+            root: format!("/{id}"),
+        };
+        store
+            .execute("w1", &register("w1"), &register("w1"), 1)
+            .unwrap();
+        let session = Command::SessionRegister {
+            session_id: "codex.s1".into(),
+            workspace_id: "w1".into(),
+            parent: None,
+            headless: false,
+        };
+        store.execute("s1", &session, &session, 1).unwrap();
+        let before = store.state_snapshot();
+        store
+            .execute("w2", &register("w2"), &register("w2"), 2)
+            .unwrap();
+        let after = store.state();
+        assert_eq!(
+            (before.workspaces().len(), after.workspaces().len()),
+            (1, 2)
+        );
+        assert!(std::ptr::eq(before.sessions(), after.sessions()));
+        assert!(std::ptr::eq(before.leases(), after.leases()));
+        drop(store);
+        std::fs::remove_dir_all(&path).unwrap();
+    }
+
     /// Issue #700: while rows wait to be chained, the coordinator maintains
     /// the store again without waiting for a request, and holds the daily
     /// compaction back; once they are chained, both return to normal. A
