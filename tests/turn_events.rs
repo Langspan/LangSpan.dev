@@ -473,11 +473,92 @@ fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
     assert_eq!(f.codex_replay(8..=8).coverage, "briefed");
     assert!(!f.state().activity()[CODEX_A].ended);
 
-    let mut sub = json!({"session_id": ALICE, "cwd": f.work(), "hook_event_name": "Stop",
-                         "turn_id": "t", "agent_id": "agent-1"});
-    assert_eq!(f.hook("codex", sub.clone()).coverage, "unsupported");
-    sub["hook_event_name"] = json!("SubagentStop");
-    assert_eq!(f.hook("codex", sub).coverage, "unsupported");
+    let nameless = json!({"session_id": ALICE, "cwd": f.work(), "turn_id": "t",
+                          "hook_event_name": "SubagentStop"});
+    assert_eq!(f.hook("codex", nameless).coverage, "unsupported");
+}
+
+/// Shaped after Codex's published input schema (`agent_id` and `agent_type`
+/// beside the parent's `session_id`), not a capture: no real Codex subagent has
+/// been observed.
+#[test]
+fn codex_subagents_are_sessions_of_their_own_below_the_one_that_started_them() {
+    let shared = "def total():\n    return 1\n\n\ndef other():\n    return 2\n";
+    let f = World::files("ls-turn-sub", &[("shared.py", shared)]);
+    let f = f.committed().started(&[]);
+    let event = |name: &str, agent: Option<&str>, call: &str, more: Value| {
+        let mut event = json!({"session_id": ALICE, "turn_id": "t", "cwd": f.work(),
+            "hook_event_name": name, "permission_mode": "default", "transcript_path": null,
+            "model": "example-model"});
+        let agent = agent.map_or(
+            json!({}),
+            |id| json!({"agent_id": id, "agent_type": "worker"}),
+        );
+        let call = match call {
+            "" => json!({}),
+            id => json!({"tool_use_id": id}),
+        };
+        for part in [agent, call, more] {
+            let part = part.as_object().unwrap().clone();
+            event.as_object_mut().unwrap().extend(part);
+        }
+        f.hook("codex", event)
+    };
+    let patch = |to: &str| {
+        let text = format!(
+            "*** Begin Patch\n*** Update File: shared.py\n@@\n def total():\n-    return 1\n+    return {to}\n*** End Patch"
+        );
+        json!({"tool_name": "apply_patch", "tool_input": {"command": text}})
+    };
+    let parent = format!("codex.{ALICE}");
+    let (one, two) = (format!("{parent}.sub-1"), format!("{parent}.sub-2"));
+
+    event("SessionStart", None, "", json!({"source": "startup"}));
+    let first = event("PreToolUse", Some("sub-1"), "call-1", patch("3"));
+    assert_eq!(first.coverage, "admitted", "{}", first.detail);
+    let second = event("PreToolUse", Some("sub-2"), "call-2", patch("4"));
+    assert_eq!(second.coverage, "denied", "{}", second.detail);
+    assert!(second.stdout.contains("sub-1"), "{}", second.stdout);
+    for (own, held) in [(&one, 1), (&two, 0), (&parent, 0)] {
+        assert_eq!(f.leases(own).len(), held, "{own}");
+    }
+    let sessions = f.state().sessions().clone();
+    for own in [&one, &two] {
+        assert_eq!(sessions[own].parent.as_deref(), Some(parent.as_str()));
+    }
+
+    let command = "printf 'made\\n' > made.txt";
+    let shell = |response: Option<&str>| {
+        let mut call = json!({"tool_name": "Bash", "tool_input": {"command": command}});
+        if let Some(text) = response {
+            call["tool_response"] = json!(text);
+        }
+        call
+    };
+    event("PreToolUse", Some("sub-2"), "call-3", shell(None));
+    fs::write(f.work().join("made.txt"), "made\n").unwrap();
+    event("PostToolUse", Some("sub-2"), "call-3", shell(Some("")));
+    let wrote: Vec<_> = f
+        .events()
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::OperationObserved { observation } if observation.paths == ["made.txt"] => {
+                Some(observation.session_id)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(wrote, [two.clone()]);
+
+    let more = json!({"agent_transcript_path": null, "stop_hook_active": false,
+        "last_assistant_message": "done"});
+    let stop = event("SubagentStop", Some("sub-1"), "", more);
+    assert_eq!(stop.coverage, "subagent_ended", "{}", stop.detail);
+    assert!(stop.stdout.is_empty(), "{}", stop.stdout);
+    let ended = |own: &String| f.state().activity().get(own).is_some_and(|a| a.ended);
+    assert!(ended(&one) && !ended(&two) && !ended(&parent));
+    let again = event("PreToolUse", Some("sub-2"), "call-4", patch("4"));
+    assert_eq!(again.coverage, "admitted", "{}", again.detail);
 }
 
 #[test]

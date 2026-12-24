@@ -120,6 +120,7 @@ impl Home {
                 "PostToolUse" => "post_tool_use",
                 "SessionStart" => "session_start",
                 "SessionEnd" => "session_end",
+                "SubagentStop" => "subagent_stop",
                 "UserPromptSubmit" => "user_prompt_submit",
                 "Stop" => "stop",
                 other => panic!("unexpected installed event {other}"),
@@ -941,7 +942,10 @@ fn a_user_install_registers_the_end_of_reply_events_and_doctor_names_any_left_ou
             ".claude/settings.json",
             &["Stop", "StopFailure", "SubagentStop", "PostToolBatch"][..],
         ),
-        (".codex/hooks.json", &["Stop", "SessionEnd"][..]),
+        (
+            ".codex/hooks.json",
+            &["Stop", "SubagentStop", "SessionEnd"][..],
+        ),
     ] {
         for event in events {
             assert!(
