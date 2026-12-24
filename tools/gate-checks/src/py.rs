@@ -25,10 +25,6 @@ pub fn compile(pattern: &str) -> Re {
     Re::new(pattern).unwrap_or_else(|e| panic!("bad pattern {pattern}: {e}"))
 }
 
-pub fn translate(pattern: &str) -> Result<(String, bool), String> {
-    Ok((pattern.to_string(), false))
-}
-
 pub fn finds<'h>(re: &Re, hay: &'h str, pos: usize) -> Vec<Caps<'h>> {
     finds_where(re, hay, pos, |_| true)
 }
