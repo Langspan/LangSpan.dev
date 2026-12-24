@@ -1,0 +1,51 @@
+#![cfg(unix)]
+
+use crate::{own_folders::World, support, support::git};
+use std::fs;
+
+impl World {
+    fn hub(&self, args: &[&str]) -> String {
+        git(&self.base.join("hub"), args)
+    }
+}
+
+#[test]
+fn a_push_sends_nothing_that_the_yes_does_not_name() {
+    let world = World::new();
+    let person = world.person();
+    git(&world.base, &["init", "-q", "--bare", "-b", "main", "lib"]);
+    git(&world.base, &["clone", "-q", "lib", "made"]);
+    let made = world.base.join("made");
+    fs::write(made.join("lib.txt"), "x\n").unwrap();
+    world.commit(&made, "lib.txt", "first");
+    git(&made, &["push", "-q", "origin", "HEAD:main"]);
+    let file = ["-c", "protocol.file.allow=always"];
+    let add = ["submodule", "--quiet", "add", "../lib", "lib"];
+    git(&person, &[&file[..], &add].concat());
+    let lib = person.join("lib");
+    fs::write(lib.join("lib.txt"), "unfinished\n").unwrap();
+    world.commit(&lib, "lib.txt", "unfinished");
+    world.commit(&person, "lib", "moves lib");
+    git(&person, &["tag", "-a", "v1", "-m", "not yet", "HEAD^"]);
+    let options = "#!/bin/sh\necho \"$GIT_PUSH_OPTION_COUNT\" > options\n";
+    support::write_executable(world.base.join("hub/hooks/pre-receive"), options);
+    world.hub(&["config", "receive.advertisePushOptions", "true"]);
+    for (name, value) in [
+        ("push.followTags", "true"),
+        ("push.recurseSubmodules", "on-demand"),
+        ("push.pushOption", "ci.skip"),
+    ] {
+        git(&person, &["config", name, value]);
+    }
+    let (done, said) = world.land(&["HEAD"]);
+    assert!(done, "{said}");
+    assert_eq!(world.on_main(), ["moves lib", "base"]);
+    assert_eq!(
+        world.hub(&["for-each-ref", "--format=%(refname)"]).trim(),
+        "refs/heads/main"
+    );
+    let lib = git(&world.base.join("lib"), &["log", "--format=%s", "main"]);
+    assert_eq!(lib.trim(), "first");
+    let options = fs::read_to_string(world.base.join("hub/options")).unwrap();
+    assert!(["", "0"].contains(&options.trim()), "{options}");
+}

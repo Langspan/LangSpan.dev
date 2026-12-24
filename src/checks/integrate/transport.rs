@@ -94,8 +94,8 @@ impl Refusal {
     }
 }
 
-/// Push `commit` to the remote's `onto` branch. Never forced: if the branch
-/// moved since `remote_tip`, the remote refuses. The owner's pre-push hooks
+/// Push `commit` to the remote's `onto` branch, and nothing that the owner's settings add.
+/// Never forced: if the branch moved since `remote_tip`, the remote refuses. Their pre-push hooks
 /// run, as for any push of their code; `no_hook_file` says that the file is LangSpan's own.
 pub(crate) fn push_candidate(
     root: &Path,
@@ -111,10 +111,23 @@ pub(crate) fn push_candidate(
     } else {
         &[]
     };
-    let push = ["push", "--porcelain", "--quiet", address, &target];
+    let push = [
+        "push",
+        "--porcelain",
+        "--quiet",
+        "--no-follow-tags",
+        "--recurse-submodules=no",
+        address,
+        &target,
+    ];
     let (status, out, said) = git::network_output_in_c(
         root,
-        &[&["-c", crate::git::PUSH_CHECKED], no_file, &push].concat(),
+        &[
+            &["-c", crate::git::PUSH_CHECKED, "-c", "push.pushOption="],
+            no_file,
+            &push,
+        ]
+        .concat(),
         deadline,
         64 * 1024,
     )?;
