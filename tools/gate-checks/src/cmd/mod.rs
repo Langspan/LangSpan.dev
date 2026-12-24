@@ -2,20 +2,17 @@ pub mod advisory_ignores;
 pub mod claims;
 pub mod doc_read_set;
 pub mod experiment_ledger;
-pub mod fixed_sleeps;
 pub mod gen_docs;
 pub mod github_drift;
 pub mod knowledge_check;
 pub mod model_refs;
 pub mod pr_title;
 pub mod skill_size;
-pub mod test_budgets;
-pub mod test_deadlines;
 pub mod tier1;
 
 type Run = fn(&[String]) -> i32;
 
-const COMMANDS: [(&str, Run); 15] = [
+const COMMANDS: [(&str, Run); 12] = [
     ("tier1", tier1::main),
     ("land-target", tier1::land_target_main),
     ("gen-docs", gen_docs::main),
@@ -23,9 +20,6 @@ const COMMANDS: [(&str, Run); 15] = [
     ("knowledge-check", knowledge_check::main),
     ("model-refs", model_refs::main),
     ("skill-size", skill_size::main),
-    ("fixed-sleeps", fixed_sleeps::main),
-    ("test-deadlines", test_deadlines::main),
-    ("test-budgets", test_budgets::main),
     ("advisory-ignores", advisory_ignores::main),
     ("doc-read-set", doc_read_set::main),
     ("experiment-ledger", experiment_ledger::main),

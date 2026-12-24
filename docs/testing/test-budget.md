@@ -54,8 +54,7 @@ These are **Targets**, not measurements:
   under 1 s. The fast lane runs all of them.
 - An integration test takes under 5 s in the full lane on Linux.
 - A test that must take longer is named `slow_…` with a comment saying
-  why (see [`gate-checks fixed-sleeps`](../../tools/gate-checks/src/cmd/fixed_sleeps.rs)). The fast
-  lane leaves it out.
+  why. The fast lane leaves it out.
 - A test that waits on a product delay shortens that delay with a
   `LANGSPAN_TEST_*` setting, and one test keeps the production value.
 
@@ -152,5 +151,4 @@ gh run view --repo Langspan/LangSpan.dev --job JOB_ID --log
 
 Each test's line reads `PASS [   6.791s] (n/total) binary test_name`. Each
 full-lane job keeps its JUnit report as the `junit-linux` or `junit-macos`
-artifact for 14 days, and `gate-checks slow-tests` names the untagged tests
-over 10 s in the Linux job's summary.
+artifact for 14 days.

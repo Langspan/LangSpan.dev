@@ -1,0 +1,5 @@
+exit 1
+@@@@ stdout
+@@@@ argv
+gh [issue] [list] [--repo] [o/r] [--state] [open] [--search] ["main-red: macOS checks failing on main" in:title] [--limit] [20] [--json] [number,title]
+@@@@ body

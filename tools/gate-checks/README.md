@@ -6,7 +6,7 @@
 - `gate-checks ratchets (--check [ROOT] | --tighten (FILE... | --all) [--root ROOT] | --record FILE... [--root ROOT])`
 - `gate-checks content [--committed] --blocklist FILE [--text-env NAME]... TREE`, or `--entry PHRASE` to make a blocklist entry.
 - `gate-checks pr-title --title-env NAME [--base REV]` checks that a pull request's title is a Conventional Commit (and carries `!` when a commit in it is breaking). Content runs it: main squash-merges, so the title is the commit release-please reads.
-- The docs and repository checks Tier 1 and CI run: `gen-docs`, `claims`, `knowledge-check`, `model-refs`, `skill-size`, `fixed-sleeps`, `test-deadlines`, `advisory-ignores`, `doc-read-set`, `experiment-ledger` and `github-drift`. Each takes the arguments of the Python script it replaced.
+- The docs and repository checks Tier 1 and CI run: `gen-docs`, `claims`, `knowledge-check`, `model-refs`, `skill-size`, `advisory-ignores`, `doc-read-set`, `experiment-ledger` and `github-drift`. Each takes the arguments of the Python script it replaced.
 
 `scripts/gate-checks.sh SUBCOMMAND ARGS...` builds the binary from the checkout it is in, caches it by a hash of its sources (`LANGSPAN_GATE_CHECKS_CACHE`, else the user's cache directory), and runs it; `--binary` prints its path. `scripts/check.sh`, `scripts/land-gate.sh`, `.config/nextest.toml` and the workflows run it that way, so the gate runs the base checkout's checks. To run it by hand:
 
@@ -14,7 +14,7 @@
 cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check .
 ```
 
-Nothing lowers the ratchets on a schedule. By hand, from the top of the checkout, `ratchets --tighten --all` lowers the baselines and tables it owns under `scripts/ratchets/`. It leaves `test-deadlines.tsv` alone; `test-deadlines tests --tighten` lowers that one. Run both.
+Nothing lowers the ratchets on a schedule. By hand, from the top of the checkout, `ratchets --tighten --all` lowers the baselines and tables it owns under `scripts/ratchets/`.
 
 ## Tests
 

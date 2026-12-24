@@ -1,411 +1,419 @@
-mod bodies;
 mod shell;
 
-use super::cla::pyval::{self, Outcome, get, str_of};
+use crate::proc::{Captured, Failure, capture, tool};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashSet};
-use std::io::{Read, Write};
-use std::path::Path;
-use std::process::Command;
+use shell::Word;
+use std::collections::HashSet;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const DEADLINE_S: f64 = 20.0;
+const MAX_BODY_BYTES: u64 = 1024 * 1024;
+const LATE: &str = "main CI couldn't be checked in time; try again.";
 
-enum Stop {
-    Deny(String),
-    Crash(String),
-}
+type Checked<T> = Result<T, String>;
 
-type Res<T> = Result<T, Stop>;
-
-fn deny<T>(reason: impl Into<String>) -> Res<T> {
-    Err(Stop::Deny(reason.into()))
-}
-
-fn gh_word(text: &str) -> bool {
-    crate::re!(r"(?i)\bgh\b").is_match(text)
-}
-
-fn may_close(text: &str) -> bool {
+fn concerns_us(text: &str) -> bool {
     let text = text.replace("\\\n", "");
-    gh_word(&text) && crate::re!(r"(?i)close|\bapi\b").is_match(&text)
-}
-
-fn may_publish(text: &str) -> bool {
-    let text = text.replace("\\\n", "");
-    gh_word(&text)
+    crate::re!(r"(?i)\bgh\b").is_match(&text)
         && crate::re!(
             r"(?i)close|\bapi\b|\bcomment\b|\breview\b|\bcreate\b|\bedit\b|body-file|--body"
         )
         .is_match(&text)
 }
 
+struct Call<'a> {
+    words: Vec<&'a Word>,
+    flags: Vec<(&'static str, Word)>,
+    given: &'a [Word],
+    stdin: Option<&'a Word>,
+    repo: Option<String>,
+}
+
+fn flag(verb: &str, name: &str) -> Option<&'static str> {
+    Some(match (verb, name) {
+        (_, "-R" | "--repo") => "repo",
+        (_, "--hostname") => "",
+        ("", _) => return None,
+        ("api", "-X" | "--method") => "method",
+        ("api", "-f" | "--raw-field") => "raw-field",
+        ("api", "-F" | "--field") => "field",
+        ("api", "--input") => "file",
+        ("api", "-H" | "--header" | "-q" | "--jq" | "-t" | "--template") => "",
+        ("api", "-p" | "--preview" | "--cache") => "",
+        ("api", _) => return None,
+        ("close", "-c" | "--comment") => "comment",
+        ("close", "-r" | "--reason") => "reason",
+        ("close", "--duplicate-of") => "",
+        (_, "-b" | "--body") => "body",
+        (_, "-F" | "--body-file") => "file",
+        (_, "-t" | "--title") => "title",
+        _ => return None,
+    })
+}
+
+type Parsed<'a> = (Vec<&'a Word>, Vec<(&'static str, Word)>);
+
+fn parse<'a>(verb: &str, args: &'a [Word]) -> Parsed<'a> {
+    let (mut words, mut flags) = (Vec::new(), Vec::new());
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let text = arg.text.as_str();
+        let (long, value) = text.split_once('=').unwrap_or((text, ""));
+        let kept = |value: &str| Word {
+            text: value.to_string(),
+            unread: arg.unread,
+        };
+        if let Some(name) = flag(verb, text) {
+            flags.push((name, args.next().cloned().unwrap_or_default()));
+        } else if let Some(name) = flag(verb, long).filter(|_| long.starts_with("--")) {
+            flags.push((name, kept(value)));
+        } else if let Some((short, value)) = text.split_at_checked(2)
+            && let Some(name) = flag(verb, short)
+        {
+            flags.push((name, kept(value.strip_prefix('=').unwrap_or(value))));
+        } else if !text.starts_with('-') {
+            words.push(arg);
+        }
+    }
+    (words, flags)
+}
+
+impl<'a> Call<'a> {
+    fn read(command: &'a shell::Command) -> Option<Self> {
+        let at = command.words.iter().position(|word| {
+            let name = word.text.rsplit('/').next().unwrap_or_default();
+            name.eq_ignore_ascii_case("gh") || name.eq_ignore_ascii_case("agent-gh")
+        })?;
+        let given = &command.words[at + 1..];
+        let (words, _) = parse("", given);
+        let verb = match (words.first()?.text.as_str(), words.get(1)) {
+            ("api", _) => "api",
+            ("issue" | "pr", Some(verb)) => verb.text.as_str(),
+            _ => return None,
+        };
+        let (words, flags) = parse(verb, given);
+        let from_flag = flags.iter().rfind(|(name, _)| *name == "repo");
+        let prefix = command.words[..at]
+            .iter()
+            .find_map(|word| word.text.strip_prefix("GH_REPO="));
+        let repo = from_flag
+            .map(|(_, word)| word.text.clone())
+            .or(prefix.map(str::to_string))
+            .or(std::env::var("GH_REPO").ok())
+            .filter(|repo| !repo.is_empty());
+        Some(Call {
+            words,
+            flags,
+            given,
+            stdin: command.stdin.as_ref(),
+            repo,
+        })
+    }
+
+    fn word(&self, at: usize) -> &str {
+        self.words.get(at).map_or("", |word| &word.text)
+    }
+
+    fn all(&self, name: &str) -> impl Iterator<Item = &Word> {
+        self.flags
+            .iter()
+            .filter(move |(known, _)| *known == name)
+            .map(|(_, word)| word)
+    }
+
+    fn last(&self, name: &str) -> &str {
+        self.all(name).last().map_or("", |word| &word.text)
+    }
+
+    fn fields(&self, cwd: &Path) -> Vec<Field> {
+        let read = |(name, word): &(&'static str, Word)| {
+            let (key, value) = word.text.split_once('=').unwrap_or((&word.text, ""));
+            let file = match value.strip_prefix('@') {
+                Some(rest) if *name == "field" && !rest.is_empty() => Some(rest),
+                _ => None,
+            };
+            let (text, loose) = match file {
+                _ if word.unread => (None, true),
+                Some(rest) if rest.starts_with('@') => (Some(rest.to_string()), false),
+                Some(file) => (self.file(cwd, file).ok(), true),
+                None => (Some(value.to_string()), false),
+            };
+            Field {
+                key: key.to_string(),
+                text,
+                loose,
+            }
+        };
+        let fields = self.flags.iter();
+        let fields = fields.filter(|(name, _)| matches!(*name, "raw-field" | "field"));
+        fields.map(read).collect()
+    }
+
+    fn file(&self, cwd: &Path, name: &str) -> Result<String, std::io::ErrorKind> {
+        if matches!(name, "-" | "/dev/stdin") {
+            let known = self.stdin.filter(|input| !input.unread);
+            return known
+                .map(|input| input.text.clone())
+                .ok_or(std::io::ErrorKind::Other);
+        }
+        let path = cwd.join(name);
+        let meta = std::fs::metadata(&path).map_err(|e| e.kind())?;
+        if !meta.is_file() || meta.len() > MAX_BODY_BYTES {
+            return Err(std::io::ErrorKind::Other);
+        }
+        std::fs::read_to_string(path).map_err(|_| std::io::ErrorKind::Other)
+    }
+}
+
+struct Field {
+    key: String,
+    text: Option<String>,
+    loose: bool,
+}
+
+impl Field {
+    fn writes(&self) -> bool {
+        writes(self.text.as_deref())
+    }
+}
+
+fn writes(query: Option<&str>) -> bool {
+    query.is_none_or(|query| query.to_lowercase().contains("mutation"))
+}
+
+#[derive(Default)]
+struct Found {
+    texts: Vec<(&'static str, String)>,
+    unread: bool,
+    closes: Vec<Close>,
+}
+
 struct Close {
     repo: Option<String>,
-    reason: String,
+    not_planned: bool,
     comment: String,
     issue: Option<String>,
 }
 
-type Values = BTreeMap<&'static str, Vec<shell::Word>>;
-
-fn close_flag(name: &str) -> Option<Option<&'static str>> {
-    Some(match name {
-        "-R" | "--repo" => Some("repo"),
-        "-r" | "--reason" => Some("reason"),
-        "-c" | "--comment" => Some("comment"),
-        "--duplicate-of" => None,
-        _ => return None,
-    })
+fn not_planned(reason: &str) -> bool {
+    reason.trim().to_lowercase().replace('_', " ") == "not planned"
 }
 
-fn api_flag(name: &str) -> Option<Option<&'static str>> {
-    Some(match name {
-        "-X" | "--method" => Some("method"),
-        "-f" | "-F" | "--field" | "--raw-field" => Some("field"),
-        "--input" => Some("input"),
-        "-H" | "--header" | "-q" | "--jq" | "-t" | "--template" | "-p" | "--preview"
-        | "--hostname" | "--cache" => None,
-        _ => return None,
-    })
-}
-
-fn any_flag(name: &str) -> Option<Option<&'static str>> {
-    close_flag(name).or_else(|| api_flag(name))
-}
-
-fn kept(word: &shell::Word, text: &str) -> shell::Word {
-    shell::Word {
-        text: text.to_string(),
-        substitutes: word.substitutes,
-    }
-}
-
-fn options(
-    args: &[shell::Word],
-    table: fn(&str) -> Option<Option<&'static str>>,
-) -> (Values, Vec<shell::Word>) {
-    let mut values = Values::new();
-    let mut words = Vec::new();
-    let mut args = args.iter();
-    while let Some(word) = args.next() {
-        let (name, eq, value) = match word.split_once('=') {
-            Some((n, v)) => (n, true, v),
-            None => (word.as_str(), false, ""),
-        };
-        let two: String = word.chars().take(2).collect();
-        let (key, value) = if name.starts_with("--") && eq && table(name).is_some() {
-            (table(name), kept(word, value))
-        } else if table(word).is_some() {
-            (table(word), args.next().cloned().unwrap_or_default())
-        } else if table(&two).is_some() && !word.starts_with("--") && word.chars().count() > 2 {
-            let rest = &word.text[two.len()..];
-            (
-                table(&two),
-                kept(word, rest.strip_prefix('=').unwrap_or(rest)),
-            )
-        } else {
-            if !word.starts_with('-') {
-                words.push(word.clone());
-            }
-            continue;
-        };
-        if let Some(Some(key)) = key {
-            values.entry(key).or_default().push(value);
+impl Found {
+    fn publish(&mut self, label: &'static str, text: Option<String>) {
+        match text {
+            Some(text) => self.texts.push((label, text)),
+            None => self.unread = true,
         }
     }
-    (values, words)
+
+    fn work_item(&mut self, call: &Call, cwd: &Path) {
+        let label = match call.word(1) {
+            "review" => "review",
+            "comment" | "close" => "comment",
+            "create" | "edit" => "body",
+            _ => return,
+        };
+        for (name, word) in &call.flags {
+            let known = (!word.unread).then(|| word.text.clone());
+            match *name {
+                "body" => self.publish(label, known),
+                "comment" => self.publish("comment", known),
+                "title" => self.publish("title", known),
+                "file" => self.publish(label, known.and_then(|name| call.file(cwd, &name).ok())),
+                _ => {}
+            }
+        }
+        let body = call.all("body").chain(call.all("file")).next();
+        let editor = call.given.iter().any(|word| {
+            let name = word.text.split('=').next().unwrap_or_default();
+            matches!(name, "-e" | "--editor" | "-w" | "--web")
+        });
+        self.unread |= body.is_none() && editor;
+        if call.word(0) == "issue" && call.word(1) == "close" {
+            self.closes.push(issue_close(call));
+        }
+    }
+
+    fn api(&mut self, call: &Call, cwd: &Path) {
+        let method = call.last("method").to_uppercase();
+        let fields = call.fields(cwd);
+        let inputs: Vec<_> = call
+            .all("file")
+            .map(|word| match word.unread {
+                true => Err(std::io::ErrorKind::Other),
+                false => call.file(cwd, &word.text),
+            })
+            .collect();
+        if method == "GET" || method.is_empty() && fields.is_empty() && inputs.is_empty() {
+            return;
+        }
+        self.closes
+            .extend(api_close(call, &fields, !inputs.is_empty()));
+        let graphql = call.word(1) == "graphql";
+        let sends_a_write = inputs.iter().any(|input| {
+            let sent = input.as_ref().ok();
+            let sent = sent.and_then(|text| serde_json::from_str::<Value>(text).ok());
+            writes(sent.as_ref().and_then(|sent| sent["query"].as_str()))
+        });
+        let query = fields.iter().find(|field| field.key == "query");
+        if graphql && !sends_a_write && !query.is_some_and(Field::writes) {
+            return;
+        }
+        for Field { key, text, .. } in fields {
+            let mut parts = key.rsplit(['[', ']', '.']);
+            match parts.find(|part| !part.is_empty()) {
+                Some("title") => self.publish("title", text),
+                Some("comment") => self.publish("comment", text),
+                Some("query") if graphql => self.publish("query", text),
+                Some("body") => self.publish("body", text),
+                _ if graphql => self.publish("body", text),
+                _ => {}
+            }
+        }
+        for input in inputs {
+            match input.map(|text| serde_json::from_str(&text)) {
+                Ok(Ok(value)) => self.strings(value),
+                Err(std::io::ErrorKind::NotFound) => {}
+                _ => self.unread = true,
+            }
+        }
+    }
+
+    fn strings(&mut self, value: Value) {
+        match value {
+            Value::String(text) => self.texts.push(("body", text)),
+            Value::Array(items) => items.into_iter().for_each(|item| self.strings(item)),
+            Value::Object(items) => items.into_values().for_each(|item| self.strings(item)),
+            _ => {}
+        }
+    }
 }
 
-fn is_gh(word: &shell::Word) -> bool {
-    let name = word.rsplit('/').next().unwrap_or(word);
-    name.eq_ignore_ascii_case("gh") || name.eq_ignore_ascii_case("agent-gh")
+fn issue_close(call: &Call) -> Close {
+    let issue = call.word(2);
+    let url = crate::re!(r"^https?://[^/]+/([^/]+/[^/]+)/issues/(\d+)").captures(issue);
+    let bare = issue.trim_start_matches('#');
+    let (repo, number) = match &url {
+        Some(url) => (Some(url[1].to_string()), Some(url[2].to_string())),
+        None => (None, bare.parse::<u64>().ok().map(|n| n.to_string())),
+    };
+    let comments: Vec<_> = call.all("comment").map(|word| word.text.as_str()).collect();
+    Close {
+        repo: repo.or(call.repo.clone()),
+        not_planned: not_planned(call.last("reason")),
+        comment: comments.join(" "),
+        issue: number,
+    }
 }
 
-fn closes(command: &str) -> Result<Vec<Close>, String> {
-    let mut found = Vec::new();
-    for segment in shell::segments(command)? {
-        let Some(at) = segment.iter().position(is_gh) else {
-            continue;
-        };
-        let env_repo = segment[..at]
-            .iter()
-            .find_map(|w| w.strip_prefix("GH_REPO="))
-            .map(str::to_string);
-        let (values, words) = options(&segment[at + 1..], any_flag);
-        let close = if words.len() >= 2 && words[0] == "issue" && words[1] == "close" {
-            Some(close_args(&segment[at + 1..], &values))
-        } else if words.first().is_some_and(|w| w == "api") {
-            api_close(&values, &words[1..])
-        } else {
-            continue;
-        };
-        if let Some(mut close) = close {
-            let from_env = std::env::var("GH_REPO").ok();
-            close.repo = [close.repo.take(), env_repo, from_env]
-                .into_iter()
-                .flatten()
-                .find(|r| !r.is_empty());
-            found.push(close);
+fn api_close(call: &Call, fields: &[Field], sent: bool) -> Option<Close> {
+    let field = |key: &str| fields.iter().rfind(|field| field.key == key);
+    let known = fields.iter().filter_map(|field| field.text.as_deref());
+    let text = known.collect::<Vec<_>>().join(" ");
+    let close = crate::re!(r"(?i)closeIssue|updateIssue(?:.|\n)*\bstate\s*:\s*CLOSED");
+    let is_closed = |field: &Field| {
+        let text = field.text.as_deref().unwrap_or("closed");
+        text.trim().eq_ignore_ascii_case("closed")
+    };
+    if close.is_match(&text)
+        || call.word(1) == "graphql"
+            && (sent
+                || field("query").is_some_and(|query| {
+                    let any = |field: &Field| field.loose || is_closed(field);
+                    query.loose || query.writes() && fields.iter().any(any)
+                }))
+    {
+        return Some(Close {
+            repo: call.repo.clone(),
+            not_planned: text.contains("NOT_PLANNED"),
+            comment: String::new(),
+            issue: None,
+        });
+    }
+    let path = crate::re!(r"^(?:https?://[^/]+)?/?repos/([^/]+/[^/]+)/issues/(\d+)/?$")
+        .captures(call.word(1))?;
+    let closed = sent || field("state").is_some_and(is_closed);
+    let reason = field("state_reason").and_then(|field| field.text.as_deref());
+    closed.then(|| Close {
+        repo: match path[1].contains(['{', ':']) {
+            true => call.repo.clone(),
+            false => Some(path[1].to_string()),
+        },
+        not_planned: reason.is_some_and(not_planned),
+        comment: String::new(),
+        issue: Some(path[2].to_string()),
+    })
+}
+
+fn read(command: &str, cwd: &Path) -> Checked<Found> {
+    let mut found = Found::default();
+    for command in &shell::commands(command)? {
+        match Call::read(command) {
+            Some(call) if call.word(0) == "api" => found.api(&call, cwd),
+            Some(call) => found.work_item(&call, cwd),
+            None => {}
         }
     }
     Ok(found)
 }
 
-fn last(values: &Values, key: &str) -> Option<String> {
-    values
-        .get(key)
-        .and_then(|v| v.last().map(|w| w.text.clone()))
-}
-
-fn py_isdigit(text: &str) -> bool {
-    !text.is_empty()
-        && text.chars().all(|c| {
-            c.is_ascii_digit()
-                || "⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉".contains(c)
-                || !c.is_ascii() && crate::re!(r"^\p{Nd}\z").is_match(c.encode_utf8(&mut [0; 4]))
-        })
-}
-
-fn close_args(args: &[shell::Word], global: &Values) -> Close {
-    let (values, words) = options(args, close_flag);
-    let issue = words.get(2).map(|w| w.text.clone()).unwrap_or_default();
-    let url = crate::re!(r"^https?://[^/]+/([^/]+/[^/]+)/issues/(\d+)").captures(&issue);
-    let repo = values
-        .get("repo")
-        .filter(|v| !v.is_empty())
-        .or_else(|| global.get("repo").filter(|v| !v.is_empty()))
-        .and_then(|v| v.last().map(|w| w.text.clone()));
-    let bare = issue.trim_start_matches('#');
-    let number = match &url {
-        Some(found) => found.get(2).map(|m| m.as_str().to_string()),
-        None if py_isdigit(bare) => Some(bare.to_string()),
-        None => None,
-    };
-    let url_repo = url
-        .as_ref()
-        .and_then(|found| found.get(1).map(|m| m.as_str().to_string()));
-    Close {
-        repo: repo.filter(|r| !r.is_empty()).or(url_repo),
-        reason: last(&values, "reason").unwrap_or_default(),
-        comment: values
-            .get("comment")
-            .map(|v| {
-                v.iter()
-                    .map(|w| w.text.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-            .unwrap_or_default(),
-        issue: number,
-    }
-}
-
-fn api_close(values: &Values, words: &[shell::Word]) -> Option<Close> {
-    let listed = values.get("field").cloned().unwrap_or_default();
-    let mut fields: Vec<(String, String)> = Vec::new();
-    for f in &listed {
-        let (k, v) = f.split_once('=').unwrap_or((f.as_str(), ""));
-        match fields.iter_mut().find(|(known, _)| known == k) {
-            Some(slot) => slot.1 = v.to_string(),
-            None => fields.push((k.to_string(), v.to_string())),
-        }
-    }
-    let field = |key: &str| {
-        fields
-            .iter()
-            .find(|(k, _)| k == key)
-            .map_or("", |(_, v)| v.as_str())
-    };
-    let text = listed
-        .iter()
-        .map(|word| word.text.as_str())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let graphql = words.first().is_some_and(|w| w == "graphql");
-    let query = field("query");
-    let unread: Vec<&str> = fields
-        .iter()
-        .map(|(_, v)| v.as_str())
-        .filter(|v| v.starts_with('@') || v.contains("$(") || v.contains('`'))
-        .collect();
-    let has_input = values.get("input").is_some_and(|v| !v.is_empty());
-    let graphql_close = crate::re!(r"(?i)closeIssue|updateIssue(?:.|\n)*\bstate\s*:\s*CLOSED");
-    if graphql_close.is_match(&text)
-        || graphql
-            && (has_input
-                || unread.contains(&query)
-                || query.to_lowercase().contains("mutation")
-                    && (!unread.is_empty()
-                        || fields
-                            .iter()
-                            .any(|(_, v)| crate::py::strip(v).to_uppercase() == "CLOSED")))
-    {
-        let reason = if text.to_uppercase().contains("NOT_PLANNED") {
-            "not planned"
-        } else {
-            ""
-        };
-        return Some(Close {
-            repo: None,
-            reason: reason.into(),
-            comment: String::new(),
-            issue: None,
-        });
-    }
-    let path = words.first().and_then(|w| {
-        crate::re!(r"^(?:https?://[^/]+)?/?repos/([^/]+)/([^/]+)/issues/(\d+)/?\n?\z").captures(w)
-    })?;
-    let method = last(values, "method")
-        .unwrap_or_else(|| "POST".into())
-        .to_uppercase();
-    let closed = crate::py::strip(field("state")).to_lowercase() == "closed";
-    if method == "GET" || !(closed || has_input) {
-        return None;
-    }
-    let group = |i| path.get(i).map_or("", |m| m.as_str());
-    let (owner, name, number) = (group(1), group(2), group(3));
-    let joined = format!("{owner}{name}");
-    let repo = (!joined.contains('{') && !joined.contains(':')).then(|| format!("{owner}/{name}"));
-    Some(Close {
-        repo,
-        reason: field("state_reason").to_string(),
-        comment: String::new(),
-        issue: Some(number.to_string()),
-    })
-}
-
 struct Guard {
-    cwd: Value,
+    cwd: PathBuf,
     deadline: Instant,
 }
 
-struct Ran {
-    status: i32,
-    stdout: String,
-    stderr: String,
-}
-
-fn error_class(e: &std::io::Error) -> &'static str {
-    match e.raw_os_error() {
-        Some(libc::ENOENT) => "FileNotFoundError",
-        Some(libc::ENOTDIR) => "NotADirectoryError",
-        Some(libc::EACCES | libc::EPERM) => "PermissionError",
-        Some(libc::EISDIR) => "IsADirectoryError",
-        _ => "OSError",
-    }
-}
-
-fn type_name(value: &Value) -> &'static str {
-    match value {
-        Value::Null => "NoneType",
-        Value::Bool(_) => "bool",
-        Value::Number(n) if n.is_f64() => "float",
-        Value::Number(_) => "int",
-        Value::String(_) => "str",
-        Value::Array(_) => "list",
-        Value::Object(_) => "dict",
-    }
-}
-
-fn decode(bytes: &str) -> String {
-    crate::py::universal_newlines(bytes.to_string())
-}
-
 impl Guard {
-    fn remaining(&self) -> Res<Duration> {
-        match self.deadline.checked_duration_since(Instant::now()) {
-            Some(left) if !left.is_zero() => Ok(left),
-            _ => deny("main CI couldn't be checked in time; try again."),
+    fn run(&self, program: &str, args: &[&str], repo: Option<&str>) -> Checked<Captured> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(LATE.into());
         }
+        let mut command = tool(program);
+        command
+            .args(args)
+            .args(repo.into_iter().flat_map(|repo| ["-R", repo]))
+            .current_dir(&self.cwd);
+        capture(&mut command, left).map_err(|failure| match failure {
+            Failure::TimedOut => LATE.into(),
+            Failure::Io(e) => format!("`{program}` did not start ({e}), so main CI is unknown."),
+        })
     }
 
-    fn run(&self, argv: &[String]) -> Res<Ran> {
-        self.remaining()?;
-        let Value::String(cwd) = &self.cwd else {
-            return Err(Stop::Crash(format!(
-                "TypeError: expected str, bytes or os.PathLike object, not {}",
-                type_name(&self.cwd)
-            )));
+    fn git(&self, args: &[&str]) -> Checked<Option<String>> {
+        let ran = self.run("git", args, None)?;
+        Ok(ran.status.success().then(|| ran.stdout.trim().to_string()))
+    }
+
+    fn landing_commit(&self, comment: &str) -> Checked<(String, String)> {
+        let named = |rev: &str| {
+            let spec = format!("{rev}^{{commit}}");
+            self.git(&["rev-parse", "--verify", "--quiet", &spec])
         };
-        let mut command = Command::new(&argv[0]);
-        command.args(&argv[1..]).current_dir(cwd);
-        let started = std::time::Instant::now();
-        let budget = self
-            .deadline
-            .checked_duration_since(started)
-            .unwrap_or_default();
-        let spawned = pyval::run_with_timeout(command, budget, true);
-        let (outcome, _) = match spawned {
-            Ok(found) => found,
-            Err(e) => {
-                let name = if Path::new(cwd).is_dir() {
-                    argv[0].clone()
-                } else {
-                    cwd.clone()
-                };
-                return Err(Stop::Crash(format!(
-                    "{}: {}",
-                    error_class(&e),
-                    crate::py::os_error(&e, Path::new(&name))
-                )));
+        for word in comment.split(|c: char| !c.is_alphanumeric() && c != '_') {
+            if !(7..=40).contains(&word.len()) || !word.bytes().all(|b| b.is_ascii_hexdigit()) {
+                continue;
             }
-        };
-        match outcome {
-            Outcome::Done(ran) => Ok(Ran {
-                status: ran.status,
-                stdout: decode(&ran.stdout),
-                stderr: decode(&ran.stderr),
-            }),
-            Outcome::TimedOut if budget.is_zero() => {
-                deny("main CI couldn't be checked in time; try again.")
-            }
-            Outcome::TimedOut => deny(format!(
-                "`{}` didn't answer in time; main CI is unknown. Try again.",
-                argv[1..argv.len().min(3)].join(" ")
-            )),
-        }
-    }
-
-    fn git(&self, args: &[&str]) -> Res<Option<String>> {
-        let mut argv = vec!["git".to_string()];
-        argv.extend(args.iter().map(|a| (*a).to_string()));
-        let ran = self.run(&argv)?;
-        Ok((ran.status == 0).then(|| crate::py::strip(&ran.stdout).to_string()))
-    }
-
-    fn landing_commit(&self, comment: &str) -> Res<(String, String)> {
-        let sha = crate::re!(r"\b[0-9a-fA-F]{7,40}\b");
-        for word in crate::py::finds(sha, comment, 0) {
-            let Some(word) = word.get(0) else { continue };
-            let spec = format!("{}^{{commit}}", word.as_str());
-            let full = self.git(&["rev-parse", "--verify", "--quiet", &spec])?;
-            let Some(full) = full.filter(|f| !f.is_empty()) else {
+            let Some(full) = named(word)? else {
                 continue;
             };
-            if self
-                .git(&["merge-base", "--is-ancestor", &full, "origin/main"])?
-                .is_some()
-            {
-                let label = format!("{} (named in the comment)", pyval::chars_prefix(&full, 12));
+            let on_main = ["merge-base", "--is-ancestor", &full, "origin/main"];
+            if self.git(&on_main)?.is_some() {
+                let label = format!("{:.12} (named in the comment)", full);
                 return Ok((full, label));
             }
         }
-        let head = self.git(&["rev-parse", "--verify", "--quiet", "origin/main^{commit}"])?;
-        match head.filter(|h| !h.is_empty()) {
-            Some(head) => {
-                let label = format!("origin/main head {}", pyval::chars_prefix(&head, 12));
-                Ok((head, label))
-            }
-            None => deny(
-                "origin/main is unknown in this checkout; run `git fetch origin` and try again.",
-            ),
-        }
+        let head = named("origin/main")?.ok_or(
+            "origin/main is unknown in this checkout; run `git fetch origin` and try again.",
+        )?;
+        let label = format!("origin/main head {head:.12}");
+        Ok((head, label))
     }
 
-    fn check_green(&self, gh: &str, repo: Option<&str>, commit: &str, label: &str) -> Res<()> {
-        let mut argv: Vec<String> = [
-            gh,
+    fn check_green(&self, repo: Option<&str>, commit: &str, label: &str) -> Checked<()> {
+        let args = [
             "run",
             "list",
             "--branch",
@@ -416,62 +424,41 @@ impl Guard {
             "100",
             "--json",
             "status,conclusion,name",
-        ]
-        .iter()
-        .map(|s| (*s).to_string())
-        .collect();
-        if let Some(repo) = repo {
-            argv.extend(["-R".to_string(), repo.to_string()]);
-        }
-        let ran = self.run(&argv)?;
-        if ran.status != 0 {
-            return deny(format!(
+        ];
+        let ran = self.run("gh", &args, repo)?;
+        if !ran.status.success() {
+            return Err(format!(
                 "`gh run list` failed ({}); main CI for {label} is unknown. Run `gh auth status` and try again.",
-                last_line(&ran)
+                ran.error()
             ));
         }
-        let runs = match serde_json::from_str::<Value>(&ran.stdout) {
-            Ok(Value::Array(runs)) if runs.iter().all(Value::is_object) => runs,
-            _ => {
-                return deny(format!(
-                    "`gh run list` printed no list of runs; main CI for {label} is unknown."
-                ));
-            }
-        };
+        let runs: Vec<Value> = serde_json::from_str(&ran.stdout).map_err(|_| {
+            format!("`gh run list` printed no list of runs; main CI for {label} is unknown.")
+        })?;
         if runs.is_empty() {
-            return deny(format!(
+            return Err(format!(
                 "main has no workflow runs for {label} yet. Wait for CI, or name a pushed main head in --comment."
             ));
         }
-        let name = |r: &Value| r.get("name").map_or_else(|| "?".to_string(), str_of);
-        let mut going: Vec<String> = runs
-            .iter()
-            .filter(|r| get(r, "status") != "completed")
-            .map(name)
-            .collect();
-        going.sort();
+        let mut going = Vec::new();
+        let mut red = Vec::new();
+        for run in &runs {
+            let name = run["name"].as_str().unwrap_or("?");
+            let conclusion = run["conclusion"].as_str().filter(|text| !text.is_empty());
+            if run["status"] != "completed" {
+                going.push(name);
+            } else if conclusion != Some("success") {
+                red.push(format!("{name}: {}", conclusion.unwrap_or("none")));
+            }
+        }
         if !going.is_empty() {
-            return deny(format!(
+            return Err(format!(
                 "main CI for {label} is still running ({}). Close the issue after it finishes green.",
                 going.join(", ")
             ));
         }
-        let mut red: Vec<String> = runs
-            .iter()
-            .filter(|r| get(r, "conclusion") != "success")
-            .map(|r| {
-                let conclusion = get(r, "conclusion");
-                let shown = if pyval::truthy(conclusion) {
-                    str_of(conclusion)
-                } else {
-                    "none".into()
-                };
-                format!("{}: {shown}", name(r))
-            })
-            .collect();
-        red.sort();
         if !red.is_empty() {
-            return deny(format!(
+            return Err(format!(
                 "main CI for {label} is not green ({}). Leave the issue open until main CI passes, or close it with --reason \"not planned\" if it isn't fixed.",
                 red.join("; ")
             ));
@@ -479,266 +466,102 @@ impl Guard {
         Ok(())
     }
 
-    fn main_red(&self, gh: &str, close: &Close) -> Res<bool> {
+    fn is_main_red(&self, close: &Close) -> Checked<bool> {
         let Some(issue) = &close.issue else {
             return Ok(true);
         };
-        let mut argv: Vec<String> = [gh, "issue", "view", issue, "--json", "labels"]
-            .iter()
-            .map(|s| (*s).to_string())
-            .collect();
-        if let Some(repo) = &close.repo {
-            argv.extend(["-R".to_string(), repo.clone()]);
-        }
-        let ran = self.run(&argv)?;
-        if ran.status != 0 {
-            return deny(format!(
+        let args = ["issue", "view", issue, "--json", "labels"];
+        let ran = self.run("gh", &args, close.repo.as_deref())?;
+        if !ran.status.success() {
+            return Err(format!(
                 "`gh issue view` failed ({}), so whether #{issue} is labeled main-red is unknown. Run `gh auth status` and try again.",
-                last_line(&ran)
+                ran.error()
             ));
         }
-        match labels(&ran.stdout) {
-            Some(names) => Ok(names.contains("main-red")),
-            None => deny(format!("`gh issue view` printed no labels for #{issue}.")),
-        }
+        let seen: Value = serde_json::from_str(&ran.stdout).unwrap_or_default();
+        let names: Option<Vec<&str>> = seen["labels"]
+            .as_array()
+            .and_then(|labels| labels.iter().map(|label| label["name"].as_str()).collect());
+        let names = names.ok_or(format!("`gh issue view` printed no labels for #{issue}."))?;
+        Ok(names.contains(&"main-red"))
     }
 }
 
-fn labels(out: &str) -> Option<HashSet<String>> {
-    let parsed: Value = serde_json::from_str(out).ok()?;
-    let Value::Object(map) = &parsed else {
-        return None;
-    };
-    match map.get("labels")? {
-        Value::Array(items) => items
-            .iter()
-            .map(|label| match label {
-                Value::Object(fields) => fields.get("name").map(str_of),
-                _ => None,
-            })
-            .collect(),
-        Value::Object(fields) if fields.is_empty() => Some(HashSet::new()),
-        Value::String(s) if s.is_empty() => Some(HashSet::new()),
-        _ => None,
+fn blocklist(cwd: &Path) -> Option<PathBuf> {
+    match std::env::var_os("LANGSPAN_CONTENT_BLOCKLIST") {
+        Some(given) => Some(PathBuf::from(given)),
+        None => cwd
+            .ancestors()
+            .map(|dir| dir.join("scripts/content-blocklist.txt"))
+            .find(|path| path.is_file()),
     }
 }
 
-fn last_line(ran: &Ran) -> String {
-    crate::py::splitlines(crate::py::strip(&ran.stderr))
-        .last()
-        .map_or_else(|| format!("exit {}", ran.status), |l| (*l).to_string())
-}
-
-fn executable(path: &Path) -> bool {
-    use std::os::unix::ffi::OsStrExt;
-    let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
-        return false;
-    };
-    path.exists() && !path.is_dir() && unsafe { libc::access(c.as_ptr(), libc::X_OK) } == 0
-}
-
-fn gh_path() -> Res<String> {
-    let search = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
-    let mut seen = HashSet::new();
-    for dir in search.split(':') {
-        if !seen.insert(dir) {
-            continue;
-        }
-        let candidate = Path::new(dir).join("gh");
-        if executable(&candidate) {
-            return Ok(candidate.to_string_lossy().into_owned());
-        }
-    }
-    for path in ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"] {
-        if executable(Path::new(path)) {
-            return Ok(path.into());
-        }
-    }
-    deny("`gh` is not installed or not on PATH, so main CI can't be checked.")
-}
-
-fn py_float(text: &str) -> Option<f64> {
-    let text = crate::py::strip(text);
-    let bytes = text.as_bytes();
-    let joined = bytes.iter().enumerate().all(|(i, b)| {
-        *b != b'_'
-            || i > 0
-                && bytes[i - 1].is_ascii_digit()
-                && bytes.get(i + 1).is_some_and(u8::is_ascii_digit)
-    });
-    if !joined {
-        return None;
-    }
-    text.replace('_', "").parse::<f64>().ok()
-}
-
-fn deadline_seconds() -> Res<f64> {
-    let Ok(raw) = std::env::var("ISSUE_CLOSE_GUARD_DEADLINE_S") else {
-        return Ok(DEADLINE_S);
-    };
-    match py_float(&raw) {
-        Some(seconds) if seconds < DEADLINE_S => Ok(seconds),
-        Some(_) => Ok(DEADLINE_S),
-        None => Err(Stop::Crash(format!(
-            "ValueError: could not convert string to float: {}",
-            crate::py::repr(&raw)
-        ))),
-    }
-}
-
-fn event_command(raw: &str) -> Option<(Value, Value)> {
-    let event: Value = serde_json::from_str(raw).ok()?;
-    let input = event.as_object()?.get("tool_input")?;
-    let command = input.as_object()?.get("command")?.clone();
-    let cwd = get(&event, "cwd").clone();
-    Some((command, cwd))
-}
-
-fn guard(raw: &str) -> Res<()> {
-    let Some((command, cwd)) = event_command(raw) else {
-        if may_close(raw) {
-            return deny("the hook input is unreadable and may close an issue.");
-        }
-        if may_publish(raw) {
-            return deny("the hook input is unreadable and may publish a body.");
-        }
-        return Ok(());
-    };
-    let cwd = if pyval::truthy(&cwd) {
-        cwd
-    } else {
-        match std::env::current_dir() {
-            Ok(dir) => json!(dir.to_string_lossy()),
-            Err(e) => {
-                return Err(Stop::Crash(format!(
-                    "{}: {}",
-                    error_class(&e),
-                    crate::py::os_error(&e, Path::new("")).trim_end_matches(": ''")
-                )));
-            }
-        }
-    };
-    let Value::String(command) = command else {
-        return Ok(());
-    };
-    let joined = command.replace("\\\n", "");
-    let stdin_bodies = shell::body_file_stdin(&joined);
-    let command = shell::resolve_heredocs(&command);
-    if !may_publish(&command) {
+fn guard(raw: &str) -> Checked<()> {
+    let event: Value = serde_json::from_str(raw).unwrap_or_default();
+    let command = event["tool_input"]["command"].as_str();
+    if !concerns_us(command.unwrap_or(raw)) {
         return Ok(());
     }
-    let seconds = deadline_seconds()?;
-    let started = Instant::now();
-    let deadline = if seconds > 0.0 {
-        started + Duration::try_from_secs_f64(seconds).unwrap_or(Duration::ZERO)
-    } else {
-        started
+    let command =
+        command.ok_or("the hook input is unreadable and may close an issue or publish a body.")?;
+    let cwd = PathBuf::from(event["cwd"].as_str().unwrap_or("."));
+    let seconds = match std::env::var("ISSUE_CLOSE_GUARD_DEADLINE_S") {
+        Ok(given) => given.parse::<f64>().map_err(|e| e.to_string())?,
+        Err(_) => DEADLINE_S,
     };
-    let found = match closes(&command) {
-        Ok(found) => found,
-        Err(error) => {
-            if !gh_word(&command) {
-                return Ok(());
-            }
-            return deny(format!(
-                "can't read the command ({error}); write the close as a plain command."
-            ));
-        }
-    };
-    let cwd_text = match &cwd {
-        Value::String(text) => text.clone(),
-        _ => ".".to_string(),
-    };
-    let published = match bodies::publication(&command, &stdin_bodies, Path::new(&cwd_text)) {
-        Ok(published) => published,
-        Err(error) => {
-            return deny(format!(
-                "can't read the command ({error}); write the close as a plain command."
-            ));
-        }
-    };
-    match bodies::content_hits(&published, Path::new(&cwd_text)) {
-        Ok(hits) if hits.is_empty() => {}
-        Ok(hits) => return deny(hits.join(" ")),
-        Err(error) => {
-            return deny(format!(
-                "the content check could not read its blocklist ({error})."
-            ));
-        }
+    let deadline = Instant::now() + Duration::from_secs_f64(seconds.clamp(0.0, DEADLINE_S));
+    let found = read(command, &cwd).map_err(|error| {
+        format!("can't read the command ({error}); write the close as a plain command.")
+    })?;
+    let blocklist = blocklist(&cwd);
+    let mut hits = Vec::new();
+    for (name, text) in &found.texts {
+        let seen = crate::content::scan_public_text(blocklist.as_deref(), name, text);
+        hits.extend(seen.map_err(|e| format!("the blocklist could not be read ({e})."))?);
+    }
+    if !hits.is_empty() {
+        return Err(hits.join(" "));
     }
     let guard = Guard { cwd, deadline };
-    let mut checked: HashSet<(Option<String>, String)> = HashSet::new();
-    for close in &found {
-        let gh = gh_path()?;
-        let mut red_issue = false;
-        if crate::py::strip(&close.reason)
-            .to_lowercase()
-            .replace('_', " ")
-            == "not planned"
-        {
-            red_issue = guard.main_red(&gh, close)?;
-            if !red_issue {
-                continue;
-            }
-        }
-        let (commit, label) = guard.landing_commit(&close.comment)?;
-        let key = (close.repo.clone(), commit);
-        if checked.contains(&key) {
+    let mut checked = HashSet::new();
+    for close in &found.closes {
+        let red_issue = close.not_planned && guard.is_main_red(close)?;
+        if close.not_planned && !red_issue {
             continue;
         }
-        match guard.check_green(&gh, close.repo.as_deref(), &key.1, &label) {
-            Err(Stop::Deny(reason)) if red_issue => {
-                let which = match &close.issue {
-                    Some(issue) if !issue.is_empty() => format!("#{issue} is labeled main-red"),
-                    _ => "this close names no issue number, so it may be the main-red issue".into(),
-                };
-                return deny(format!(
-                    "{which}, and closing that for any reason needs green main CI: {reason}"
-                ));
-            }
-            other => other?,
+        let (commit, label) = guard.landing_commit(&close.comment)?;
+        if !checked.insert((close.repo.clone(), commit.clone())) {
+            continue;
         }
-        checked.insert(key);
+        let green = guard.check_green(close.repo.as_deref(), &commit, &label);
+        green.map_err(|reason| match (&close.issue, red_issue) {
+            (_, false) => reason,
+            (Some(issue), true) => format!(
+                "#{issue} is labeled main-red, and closing that for any reason needs green main CI: {reason}"
+            ),
+            (None, true) => format!(
+                "this close names no issue number, so it may be the main-red issue, and closing that for any reason needs green main CI: {reason}"
+            ),
+        })?;
     }
-    if published.opaque {
-        return deny(
-            "can't read a body, title or comment this command would publish; pass it with --body or a readable --body-file.",
-        );
+    if found.unread {
+        return Err("can't read a body, title or comment this command would publish; pass it with --body or a readable --body-file.".into());
     }
     Ok(())
 }
 
-fn print_deny(reason: &str) {
-    let inner = pyval::dumps_pairs(&[
-        ("hookEventName", json!("PreToolUse")),
-        ("permissionDecision", json!("deny")),
-        (
-            "permissionDecisionReason",
-            json!(format!("issue-close guard: {reason}")),
-        ),
-    ]);
-    let mut out = std::io::stdout().lock();
-    let _ = write!(out, "{{\"hookSpecificOutput\": {inner}}}");
-    let _ = out.flush();
-}
-
 pub fn main(_args: &[String]) -> i32 {
-    let mut bytes = Vec::new();
-    let read = std::io::stdin().read_to_end(&mut bytes);
-    let outcome = match (read, String::from_utf8(bytes)) {
-        (Err(e), _) => Err(Stop::Crash(format!("OSError: {e}"))),
-        (Ok(_), Err(e)) => Err(Stop::Crash(format!(
-            "UnicodeDecodeError: {}",
-            crate::py::decode_error(e.as_bytes(), &e.utf8_error())
-        ))),
-        (Ok(_), Ok(text)) => guard(&crate::py::universal_newlines(text)),
-    };
-    match outcome {
-        Ok(()) => {}
-        Err(Stop::Deny(reason)) => print_deny(&reason),
-        Err(Stop::Crash(error)) => print_deny(&format!(
-            "the guard failed ({error}), so the close is denied."
-        )),
+    let mut raw = String::new();
+    let read = std::io::stdin().read_to_string(&mut raw);
+    let decision = read.map_err(|e| format!("the hook input is unreadable ({e})."));
+    if let Err(reason) = decision.and_then(|_| guard(&raw)) {
+        let answer = json!({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": format!("issue-close guard: {reason}"),
+        }});
+        print!("{answer}");
     }
     0
 }
@@ -747,73 +570,12 @@ pub fn main(_args: &[String]) -> i32 {
 mod tests {
     use super::*;
 
-    fn found(command: &str) -> Vec<(Option<String>, String, String, Option<String>)> {
-        closes(command)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|c| (c.repo, c.reason, c.comment, c.issue))
-            .collect()
-    }
-
-    #[test]
-    fn issue_close_and_api_closes_are_read_with_their_repository_and_reason() {
-        assert_eq!(
-            found("gh issue close --repo=acme/w 12 -r 'not planned' -c a -c b"),
-            [(
-                Some("acme/w".into()),
-                "not planned".into(),
-                "a b".into(),
-                Some("12".into())
-            )]
-        );
-        assert_eq!(
-            found("gh api -XPATCH repos/acme/w/issues/5 -Fstate=closed -f state_reason=x"),
-            [(
-                Some("acme/w".into()),
-                "x".into(),
-                String::new(),
-                Some("5".into())
-            )]
-        );
-        assert!(found("gh api -X GET repos/acme/w/issues/5 --input b.json").is_empty());
-        assert!(found("gh pr close 3").is_empty());
-    }
-
-    #[test]
-    fn only_text_naming_gh_and_a_close_or_the_api_may_close() {
-        assert!(may_close("GH issue close 1"));
-        assert!(may_close("g\\\nh api x"));
-        assert!(!may_close("ghost close"));
-        assert!(!may_close("gh issue view 1"));
-    }
-
-    #[test]
-    fn a_bot_comment_with_a_session_link_is_refused_on_that_line() {
-        let link = format!("https://{}/code/session_{}", "claude.ai", "0123");
-        let command = format!("gh issue comment 9 --body 'ready\n{link}\n'");
-        let raw =
-            serde_json::json!({"tool_input": {"command": command}, "cwd": "/tmp"}).to_string();
-        match guard(&raw) {
-            Err(Stop::Deny(reason)) => {
-                assert!(reason.contains("comment:2: agent session link"), "{reason}");
-                assert!(!reason.contains(&link), "{reason}");
-            }
-            Err(Stop::Crash(error)) => panic!("crashed: {error}"),
-            Ok(()) => panic!("the session link was published"),
-        }
-    }
-
     fn session_link() -> String {
         format!("https://{}/code/session_{}", "claude.ai", "0123")
     }
 
     fn decide(command: &str, cwd: &str) -> Result<(), String> {
-        let raw = serde_json::json!({"tool_input": {"command": command}, "cwd": cwd}).to_string();
-        match guard(&raw) {
-            Ok(()) => Ok(()),
-            Err(Stop::Deny(reason)) => Err(reason),
-            Err(Stop::Crash(error)) => panic!("{command}: {error}"),
-        }
+        guard(&json!({"tool_input": {"command": command}, "cwd": cwd}).to_string())
     }
 
     fn assert_allowed(command: &str) {
@@ -821,10 +583,9 @@ mod tests {
     }
 
     fn assert_refused(command: &str, line: &str) {
-        let link = session_link();
         let reason = decide(command, "/tmp").expect_err(command);
         assert!(reason.contains(line), "{command}\n{reason}");
-        assert!(!reason.contains(&link), "{reason}");
+        assert!(!reason.contains(&session_link()), "{reason}");
     }
 
     #[test]
@@ -955,6 +716,62 @@ mod tests {
     }
 
     #[test]
+    fn words_and_scripts_beside_a_clean_write_do_not_refuse_it() {
+        for command in [
+            "git commit -m \"$(cat <<'EOF'\nfix: source files\nEOF\n)\" && gh pr create --title t --body-file - <<'EOF'\nIt's done\nEOF",
+            "git commit -m \"fix the node check\n\nbody\" && git push && gh pr create --title t --body-file - <<'EOF'\nDon't\nEOF",
+            "gh pr create --title 'read the source' --body-file - <<'EOF'\nIt's done\nEOF",
+            "gh issue comment 5 --body $'one\\n\\ttwo \\'three\\' \\\\ \\\"four\\\"'",
+        ] {
+            assert_allowed(command);
+        }
+        for script in [
+            "python3 - <<'EOF'\nx = 1 << 2\nprint(x)\nEOF",
+            "python3 - <<'EOF'\nt = t.replace(\"\"\"x `y\\n\"\"\", 'z')\nEOF",
+            "node - <<'EOF'\nconst s = `a (b`;\nEOF",
+            "n=$(python3 - <<'EOF'\nx = 'it\\'s'\nEOF\n)",
+        ] {
+            assert_allowed(&format!("{script}\ngh pr create --title t --body ok"));
+        }
+    }
+
+    #[test]
+    fn a_heredoc_some_command_runs_is_read_as_commands() {
+        let link = session_link();
+        let write = format!("gh issue comment 5 --body '{link}'");
+        for (before, after) in [
+            ("bash <<'EOF'\n", "\nEOF"),
+            ("ssh host sh -s <<'EOF'\n", "\nEOF"),
+            ("cat <<'EOF' | sudo /bin/bash -s\n", "\nEOF"),
+            ("cat <<'EOF' | (cd x; bash)\n", "\nEOF"),
+            (
+                "cat <<'EOF' | while read -r l; do eval \"$l\"; done\n",
+                "\nEOF",
+            ),
+            ("source <(cat <<'EOF'\n", "\nEOF\n)"),
+            ("bash <(cat <<'EOF'\n", "\nEOF\n)"),
+            ("eval $(cat <<'EOF'\n", "\nEOF\n)"),
+            ("eval \"$(true; cat <<'EOF'\n", "\nEOF\n)\""),
+            ("bash -c \"$(cat <<'EOF'\n", "\nEOF\n)\""),
+            ("python3 - <<'EOF'\n", "\nEOF"),
+        ] {
+            assert_refused(&format!("{before}{write}{after}"), "agent session link");
+        }
+        for command in [
+            "python3 - <<'EOF'\nrun('gh issue close 5', 1 << 2, 'it\\'s')\nEOF",
+            "bash <<'EOF'\necho it's\nEOF\ngh issue comment 5 --body ok",
+            "eval \"$(cat <<'EOF'\necho it's\nEOF\n)\"\ngh issue comment 5 --body ok",
+        ] {
+            assert_refused(command, "can't read the command");
+        }
+        assert_refused(
+            &format!("gh issue comment 5 --body $'ok\\n{link}'"),
+            "comment:2: agent session link",
+        );
+        assert_refused("gh issue comment 5 --body $'\\x68i'", "can't read a body");
+    }
+
+    #[test]
     fn magic_fields_graphql_variables_and_nested_bodies_are_checked() {
         let link = session_link();
         let dir = std::env::temp_dir().join(format!("gh-write-fields-{}", std::process::id()));
@@ -983,12 +800,11 @@ mod tests {
             assert!(!reason.contains(&link), "{reason}");
         };
         let quiet = |command: &str| {
-            let found = bodies::publication(command, &[], Path::new(cwd))
-                .unwrap_or_else(|error| panic!("{command}: {error}"));
-            let hits = bodies::content_hits(&found, Path::new(cwd))
-                .unwrap_or_else(|error| panic!("{command}: {error}"));
-            assert!(!found.opaque, "{command}");
-            assert!(hits.is_empty(), "{command}\n{hits:?}");
+            let reason = decide(command, cwd).expect_err(command);
+            assert!(
+                reason.contains("origin/main is unknown"),
+                "{command}\n{reason}"
+            );
         };
 
         refuse(
@@ -1108,13 +924,10 @@ mod tests {
             "gh api graphql -f query=`cat mut.graphql`",
             "gh api graphql -F query=@missing-d06c-query.graphql",
         ] {
-            let found = bodies::publication(command, &shell::body_file_stdin(command), cwd)
-                .unwrap_or_else(|error| panic!("{command}: {error}"));
-            assert!(found.opaque, "{command}");
+            assert!(read(command, cwd).unwrap().unread, "{command}");
         }
         let readable = "gh api graphql -f query='query { viewer { login } }'";
-        let found = bodies::publication(readable, &[], cwd).unwrap();
-        assert!(!found.opaque, "{readable}");
+        assert!(!read(readable, cwd).unwrap().unread, "{readable}");
     }
 
     #[test]

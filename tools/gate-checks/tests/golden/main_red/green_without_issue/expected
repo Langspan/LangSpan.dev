@@ -1,0 +1,6 @@
+exit 0
+@@@@ stdout
+Linux is green and no main-red issue is open.
+@@@@ argv
+gh [issue] [list] [--repo] [o/r] [--state] [open] [--search] ["main-red: Linux checks failing on main" in:title] [--limit] [20] [--json] [number,title]
+@@@@ body
