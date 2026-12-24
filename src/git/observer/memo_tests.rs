@@ -382,7 +382,7 @@ fn a_linked_worktree_sees_a_branch_moved_from_the_main_checkout() {
 fn a_change_as_young_as_the_read_is_not_remembered() {
     let repo = Repo::new("young");
     let mut memo = Memo {
-        settle: Duration::from_millis(5),
+        settle: SETTLE,
         ..repo.quick()
     };
     for _ in 0..3 {
@@ -752,7 +752,7 @@ fn a_change_of_line_endings_is_seen() {
 fn edits_in_one_second_with_their_times_put_back_are_seen() {
     let repo = Repo::new("second");
     let mut memo = Memo {
-        settle: Duration::from_millis(5),
+        settle: SETTLE,
         ..repo.quick()
     };
     let file = repo.root.join("src/a.rs");
