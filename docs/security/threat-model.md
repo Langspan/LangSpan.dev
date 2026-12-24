@@ -620,8 +620,7 @@ could switch that off:
   and `.config/nextest.toml`: the list of checks, the test run, the
   partition that gives each shard its tests, and the profile that could filter, retry
   or wrap them. A change to any of these can make every required job pass
-  without running a test, in the hosted run and in the local full
-  verification alike;
+  without running a test;
 - `scripts/ci-changes.sh`: each job runs it for itself, so a `code=false`
   for the lint job alone gives a passed `Linux lint` that linted nothing;
 - `scripts/install-ci-tools.sh`: it names the download and digest of the
