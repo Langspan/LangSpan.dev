@@ -31,16 +31,7 @@
             "skills": {"type":"string","enum":["built","planned"]},
             "conflicts": {
               "type": "object",
-              "properties": {
-                "semantic": {
-                  "type": "object",
-                  "properties": {
-                    "maxHops": {"type":"integer","minimum":1,"maximum":1},
-                    "mode": {"type":"string","enum":["block"]}
-                  },
-                  "required": ["maxHops","mode"]
-                }
-              }
+              "properties": {}
             }
           },
           "required": ["leases","handoffs","gates","events","skills","conflicts"]

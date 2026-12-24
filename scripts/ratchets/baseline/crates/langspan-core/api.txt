@@ -34,7 +34,6 @@ CODEX_HOST
 COLLISIONS_CLOSED
 COLLISIONS_OPEN
 COLLISION_EXPIRY_MS
-CONFLICT_TABLE
 CONTEXT_DEFINITIONS
 CONTEXT_FILES
 CONTEXT_NAMES
@@ -69,11 +68,9 @@ CollisionQuery
 CollisionState
 Command
 CompactionReport
-Composition
 Conflict
 ConflictHistory
 ConflictReceipt
-ConflictTable
 ContestedPath
 ContextUse
 CoreError
@@ -151,11 +148,7 @@ InterfaceGrade
 InterfaceImpact
 InterfaceNotice
 KeptTests
-KeyHash
 KeyPattern
-KeyReport
-KeyVersion
-KeyedWrite
 KnownVersion
 LINE_HORIZON_MS
 Landing
@@ -211,7 +204,6 @@ MAX_INTENT_OVERLAPS
 MAX_INTENT_PARTS
 MAX_INTENT_SUMMARY_BYTES
 MAX_KEYS
-MAX_KEY_BASES
 MAX_KEY_DEPTH
 MAX_KNOWN
 MAX_LANDINGS
@@ -238,7 +230,6 @@ MAX_PROMPT_LINE_DIGEST
 MAX_PROMPT_SUMMARY_BYTES
 MAX_PROMPT_TARGETS
 MAX_RECENT_WINDOW_MS
-MAX_RECORDED_KEYS
 MAX_REFUSALS
 MAX_REFUSED
 MAX_REGIONS
@@ -287,7 +278,6 @@ MESSAGE_LINE_LIMIT
 MIN_PRESENCE_WINDOW_MS
 MIN_RECENT_WINDOW_MS
 MIN_RETENTION_DAYS
-MISSING
 MapArea
 MapEdge
 Message
@@ -400,7 +390,6 @@ RefusalOutcome
 Refusals
 RefusedRow
 Region
-Relation
 RemoteLink
 RemoteMessage
 RemoteMessageView
@@ -435,10 +424,6 @@ ScanCoverage
 ScanFailure
 ScanRow
 ScanSummary
-SemanticClaims
-SemanticDenial
-SemanticEdge
-SemanticStatus
 SentPublication
 SentRecord
 Session
@@ -459,7 +444,6 @@ SinceQuery
 SnapshotRecord
 SourceOrigin
 StaleFile
-StaleKey
 StaleRead
 Stamp
 Standing
