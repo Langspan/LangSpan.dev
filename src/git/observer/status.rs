@@ -156,7 +156,11 @@ fn ask(
     } else {
         "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904"
     };
-    let mut arguments = raw(&["-c", &cache, empty]);
+    let threads = match copy {
+        Some((_, Locks::None)) => "core.preloadIndex=false",
+        _ => "core.preloadIndex=true",
+    };
+    let mut arguments = raw(&["-c", &cache, "-c", threads, empty]);
     arguments.extend(STATUS.split_whitespace());
     let (index, locks) = copy.unwrap_or((&place.index, Locks::None));
     let env: [(&str, &OsStr); 1] = [("GIT_INDEX_FILE", index.as_os_str())];
