@@ -332,11 +332,9 @@ fn grok_native_hook_groups_round_trip_without_post_tool_batch() {
     let h = Home::with_grok();
     h.cli(&["install", "--apply"]);
     let mut expected = h.settings(CLAUDE)["hooks"].clone();
-    expected
-        .as_object_mut()
-        .unwrap()
-        .remove("PostToolBatch")
-        .unwrap();
+    for event in ["PostToolBatch", "Interrupt"] {
+        expected.as_object_mut().unwrap().remove(event).unwrap();
+    }
     expected["SubagentStart"] = expected["SubagentStop"].clone();
     expected["PermissionDenied"] = expected["PreToolUse"].clone();
     let mut native = h.settings(NATIVE);

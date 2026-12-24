@@ -218,7 +218,7 @@ The Claude installer uses `.claude/settings.local.json`; Codex uses
 | End-of-reply handling (`Stop`) | Claude Code and Codex |
 | `SubagentStop` ([ADR 0027](../adr/0027-turn-and-batch-events.md)) | Claude Code and Codex |
 | `SubagentStart` | Codex |
-| `StopFailure` and `PostToolBatch` | Claude Code |
+| `StopFailure`, `Interrupt` and `PostToolBatch` | Claude Code |
 
 Existing unrelated settings and hooks are preserved. The host's own folder and
 hook trust requirements still apply. For Codex, review the project hooks
@@ -309,7 +309,7 @@ flowchart LR
     Pre["Pre-tool hook"] -->|"conflict or stale_base"| Deny["Labelled denial"]
     Pre -->|"anything else"| Allow["No decision"]
     Tool["Tool call ends or reply ends"] -->|"post callback, Stop, SubagentStop"| Done["Matching admission completed"]
-    Interrupt["Turn interrupted: no Stop"] -->|"admissions expire"| Done
+    Interrupt["Turn interrupted in Codex: no Stop"] -->|"admissions expire"| Done
 ```
 
 *Figure 4. A hook denies only a fresh conflict or stale source; an admission
@@ -317,11 +317,13 @@ ends with the call, the reply, or its expiry.*
 
 A permission refusal or cancellation may produce no supported post callback.
 Its admission then ends when the reply does: `Stop` (and Claude Code's
-`StopFailure`) completes every admission the session's own tool calls still
+`StopFailure` and `Interrupt`) completes every admission the session's own tool calls still
 hold, and `SubagentStop` does the same for that subagent and ends its session.
 
-An admission requested by hand is left alone. A turn the owner interrupts sends
-no `Stop`, so its admissions expire normally. A stop hook never prints
+An admission requested by hand is left alone. Claude Code
+sends `Interrupt`, from version 2.1.335 on, when the owner stops the turn or
+rejects an edit at its prompt. An interrupted Codex turn sends no `Stop`, so
+its admissions expire normally. A stop hook never prints
 anything, because output there would keep the agent working.
 
 After each batch of tool calls, Claude Code's `PostToolBatch` records the batch

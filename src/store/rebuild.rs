@@ -15,6 +15,7 @@ use std::path::Path;
 pub fn state_at(path: &Path, at: Option<u64>) -> StoreResult<(u64, State)> {
     chain::read_only(path, |connection| {
         let read = connection.unchecked_transaction()?;
+        super::readable_schema(&read)?;
         let compacted = retention::compacted_seq(&read)?;
         let head: Option<i64> =
             read.query_row("SELECT max(seq) FROM events", [], |row| row.get(0))?;

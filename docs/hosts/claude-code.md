@@ -27,7 +27,7 @@ Setup writes these files:
 
 | File | What LangSpan adds |
 | --- | --- |
-| `~/.claude/settings.json` | Hooks for 10 events |
+| `~/.claude/settings.json` | Hooks for 11 events |
 | `~/.claude.json` | The MCP server `langspan` |
 | `~/.claude/skills/langspan/SKILL.md` | The LangSpan skill, with `langspan-land`, `langspan-recover`, `langspan-shared-commit` and `langspan-start` in sibling directories |
 
@@ -61,7 +61,7 @@ Claude Code runs `langspan hook claude-code` at these events:
 | `PostToolUse` | the same, and `Read`, `Grep` | Records the version read or written and a shell command's changes; tells interface notices and messages. |
 | `PostToolUseFailure` | `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash` | Ends the hold of a tool call that failed. |
 | `PostToolBatch` | | Tells what changed around the session, interface notices included; runs the automatic check after a batch of writes, when it is on. |
-| `Stop`, `StopFailure` | | Ends the holds the reply still has open. |
+| `Stop`, `StopFailure`, `Interrupt` | | Ends the holds the reply still has open. |
 | `SubagentStop` | | Ends the subagent's holds and its session. |
 | `SessionEnd` | | Ends the session. |
 
@@ -81,7 +81,7 @@ Look for three `ok` lines for Claude Code, with the home directory shown as `~`:
 
 ```text
 ok claude-code: the LangSpan skill is installed and up to date in ~/.claude/skills/langspan/SKILL.md.
-ok claude-code: user-level hooks installed in ~/.claude/settings.json for 10 event(s), state directory ~/.local/state/langspan.
+ok claude-code: user-level hooks installed in ~/.claude/settings.json for 11 event(s), state directory ~/.local/state/langspan.
 ok claude-code: MCP server `langspan` registered in ~/.claude.json, state directory ~/.local/state/langspan.
 ```
 

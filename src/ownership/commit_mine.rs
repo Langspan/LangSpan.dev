@@ -728,7 +728,7 @@ impl Hooks {
                 "the {name} hook ended without an exit code ({status})"
             )),
             None => Err(format!(
-                "the {name} hook did not finish within {} and was stopped",
+                "the {name} hook did not finish within {} and was stopped. Slow checks belong in the landing check: take them out of the commit hook, then commit again",
                 format_timeout(timeout)
             )),
         }

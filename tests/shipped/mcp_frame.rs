@@ -493,6 +493,7 @@ async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
     let cli_out = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("HOME", &home)
         .env("LANGSPAN_AUTOSTART", "off")
+        .env("CARGO_TARGET_DIR", home.join("build"))
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("CODEX_HOME")
         .env_remove("GEMINI_CLI_HOME")
@@ -532,6 +533,7 @@ async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
     command
         .env("HOME", &home)
         .env("LANGSPAN_AUTOSTART", "off")
+        .env("CARGO_TARGET_DIR", home.join("build"))
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("CODEX_HOME")
         .env_remove("GEMINI_CLI_HOME")
@@ -595,8 +597,9 @@ async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
         let mut out: Vec<_> = items
             .iter()
             .map(|(ok, detail)| {
-                if detail.starts_with("Event log: ") {
-                    (*ok, "Event log: <dynamic>".to_owned())
+                let changing = ["Event log: ", "Heavy builds on this machine now: "];
+                if let Some(line) = changing.into_iter().find(|line| detail.starts_with(line)) {
+                    (*ok, line.to_owned())
                 } else {
                     (*ok, detail.clone())
                 }

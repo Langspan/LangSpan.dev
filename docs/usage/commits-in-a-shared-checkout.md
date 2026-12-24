@@ -222,8 +222,9 @@ it runs. If `pre-commit`, `prepare-commit-msg` or `commit-msg` refuses,
 LangSpan stops before creating the commit and names the hook. With Git before
 2.36, hooks run from `core.hooksPath` or the Git directory's `hooks`.
 
-If a hook times out, LangSpan stops its process group. If it loses the result
-of a hook before the commit, it checks `HEAD` and stops. If Git loses the
+If a hook times out, LangSpan stops its process group. Slow checks belong
+in the landing check: take them out of the commit hook, then commit again. If
+it loses the result of a hook before the commit, it checks `HEAD` and stops. If Git loses the
 result of the branch update, LangSpan checks whether the branch contains the
 new commit. When it cannot establish the outcome, inspect `git reflog` before
 running `commit --mine` again.

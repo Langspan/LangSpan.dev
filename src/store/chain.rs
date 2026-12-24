@@ -430,7 +430,10 @@ pub(super) fn merge_gaps(transaction: &Transaction<'_>, from: i64, last: i64) ->
 /// Recompute the chain of the store at `path`, read-only, and report the
 /// first row whose digest is missing or wrong.
 pub fn verify(path: &Path) -> StoreResult<Verdict> {
-    read_only(path, |connection| check(connection))
+    read_only(path, |connection| {
+        super::readable_schema(connection)?;
+        check(connection)
+    })
 }
 
 pub(crate) fn verify_until(path: &Path, deadline: Instant) -> StoreResult<Option<Verdict>> {
