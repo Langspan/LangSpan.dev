@@ -70,7 +70,6 @@ pub(crate) fn live_in<'a>(
     Ok(judged(&names, &state, workspace_id))
 }
 
-/// `live_in`, judged from `every_record`: a state `full_state` read.
 pub(crate) fn live_of_all<'a>(
     every_record: &State,
     workspace_id: &str,
@@ -125,6 +124,35 @@ fn records_of(
         }
         Ok(outcome)
     })
+}
+
+/// The process of each session, of every workspace, that is not known to
+/// have exited.
+pub(crate) fn processes(
+    state_dir: &Path,
+    deadline: Instant,
+) -> Result<Vec<(String, u32)>, ClientError> {
+    const FROM: &str = "session_liveness:";
+    let mut first = Some(format!("{FROM}0+0+0:"));
+    let state = read_all(|resumed| {
+        let command = first
+            .take()
+            .map_or(resumed, |after| Command::StatusRecords {
+                after: Some(after),
+                page_bytes: None,
+            });
+        let request = crate::protocol::Request::new("read", command);
+        let mut outcome = call_until(state_dir, &request, deadline)?.outcome;
+        if let Outcome::StatusRecords { next, .. } = &mut outcome {
+            next.take_if(|next| !next.starts_with(FROM));
+        }
+        Ok(outcome)
+    })?;
+    let seen = state.session_liveness().values();
+    let running = seen.filter(|seen| seen.status != LivenessStatus::Exited);
+    Ok(running
+        .map(|seen| (seen.session_id.clone(), seen.process.pid))
+        .collect())
 }
 
 /// Drop from `left` the record just asked for and those up to `next`, where

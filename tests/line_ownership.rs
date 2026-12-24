@@ -207,8 +207,7 @@ impl Fixture {
             "no entry aged"
         );
     }
-    /// The one line journal entry kept, once more for each of `count`
-    /// sessions the coordinator does not know, in lines not known.
+    /// The one journal entry again for `count` sessions nobody knows.
     fn forge_newer_writers(&self, count: u64) {
         let below = |dir: PathBuf, name: &str| {
             let mut paths = fs::read_dir(&dir).unwrap().map(|item| item.unwrap().path());
@@ -602,8 +601,6 @@ fn lines_of_an_ended_session_refuse_nothing() {
     assert_eq!(run.coverage, "admitted", "{run:?}");
 }
 
-/// An admission names at most 64 writers: ended ones, however recent and
-/// however many, do not take the place of a live one.
 #[test]
 fn lines_of_a_live_session_are_protected_behind_65_newer_ended_ones() {
     let f = Fixture::new();
@@ -615,8 +612,6 @@ fn lines_of_a_live_session_are_protected_behind_65_newer_ended_ones() {
     assert!(reason.contains(&claude_session(ALICE)), "{reason}");
 }
 
-/// When the coordinator does not say who is live, the live writer may be cut
-/// behind newer ended ones: the write goes through, and says what is not known.
 #[test]
 fn a_cut_made_without_knowing_who_is_live_is_told() {
     let f = Fixture::new();
@@ -630,8 +625,6 @@ fn a_cut_made_without_knowing_who_is_live_is_told() {
     assert!(told.contains("did not say which still work"), "{told}");
 }
 
-/// Stand between the coordinator at `state` and its callers: a question
-/// that starts at a named record, which asks who is live, gets an error.
 fn fail_questions_by_name(state: &Path) {
     let socket = state.join("daemon.sock");
     let real = state.join("real.sock");

@@ -5,6 +5,8 @@ pub(crate) mod push_hook {
         ENTRY, PushFile, complete, lines_to_add, push_file, runs_the_entry,
     };
 }
+pub(crate) use super::head_files::states as head_states;
+pub(crate) use super::liveness::processes;
 pub(crate) use super::shell_credit::{Candidate, reformat_authors};
 use super::{liveness::live_in, uncommitted};
 pub(crate) use crate::ownership::formatter::notice as formatter_notice;
@@ -149,11 +151,8 @@ pub(crate) fn replaced_in(
     replaced_lines(config, session_id, before, &paths, deadline)
 }
 
-/// At most `MAX_WRITTEN` of the lines `found`, as an admission names them.
-/// Of more, those of sessions that are not live go first, and each file
-/// keeps its newest writer, so what is cut leaves no file of a live session
-/// unprotected, up to `MAX_WRITTEN` files. When it cannot be told who is
-/// live, a live writer may be cut behind newer ended ones; why is returned.
+/// At most `MAX_WRITTEN` of the lines `found`: of more, those of sessions not live
+/// go first, and each file keeps its newest writer. Also why no one could be asked.
 pub(crate) fn fitted(
     config: &Config,
     mut found: Vec<WrittenLines>,
@@ -187,8 +186,7 @@ pub(crate) type Located = (
 /// edit falls in that same version; and, given the state directory and this
 /// session's ID, the lines the edit would change that other sessions wrote
 /// recently ([ADR 0028](../docs/adr/0028-line-ownership.md)), from the line
-/// journal's entries for these files only (ADR 0026). The text `fitted` gives
-/// comes last. Each file
+/// journal's entries for these files only (ADR 0026). Each file
 /// is read once, so all three describe the same bytes. For a file that
 /// cannot be placed, or whose regions would take the admission past
 /// `MAX_REGIONS`, there are no regions (it is held whole) and the edit may
@@ -294,7 +292,7 @@ mod journal_lookup {
         crate::ownership::journal::entry_reads();
         fs::write(root.join("fresh.rs"), "y\n").unwrap();
         let keys = ["fresh.rs".to_owned()];
-        let (base_files, _, overwrites, _) =
+        let (base_files, _, overwrites, ..) =
             located_files(&root, &keys, &[], Instant::now(), Some((&state, "me")));
         assert_eq!(base_files.len(), 1);
         assert!(overwrites.is_empty());
@@ -305,8 +303,7 @@ mod journal_lookup {
         let _ = fs::remove_dir_all(&base);
     }
 
-    /// 70 writers of one file do not take the place of the only writer of the
-    /// next one, also when the coordinator cannot say who is live.
+    /// Also when the coordinator cannot say who is live.
     #[test]
     fn a_cut_leaves_each_file_its_newest_writer() {
         let config = Config {
@@ -370,7 +367,7 @@ mod journal_lookup {
         let later = Instant::now() + Duration::from_secs(60);
         let (_, _, overwrites, ..) = located_files(&root, &keys, &[], later, Some((&state, "me")));
         assert_eq!(overwrites.len(), 1, "in time, the peer's line is found");
-        let (files, _, overwrites, _) =
+        let (files, _, overwrites, ..) =
             located_files(&root, &keys, &[], Instant::now(), Some((&state, "me")));
         assert_eq!(files.len(), 1, "the version is still sent");
         assert!(overwrites.is_empty(), "{overwrites:?}");

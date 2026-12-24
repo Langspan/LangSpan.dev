@@ -18,9 +18,9 @@
 # selects. `leftovers` runs only the leftover-process sweep, so the gate can
 # finish several shards then sweep once.
 #
-# `lint` runs only lint, the two clippy passes, and LANGSPAN_CHECK_LINT=false
-# skips them in the other lanes: CI's Linux lint job runs them beside the
-# Linux build job, which sets that, so neither waits for the other.
+# `lint` runs the two clippy passes and the portable checks below, and
+# LANGSPAN_CHECK_LINT=false skips clippy in the other lanes: CI's Linux lint
+# job runs them beside the Linux build job, so neither waits for the other.
 #
 # LANGSPAN_CHECK_RELEASE=false skips the release build and the demonstration
 # on it. CI sets that except on the nightly run; nothing else reads the
@@ -58,7 +58,7 @@ case $lane in
   leftovers) ;;
   lint)
     if [ "$lint" = false ]; then
-      echo "check.sh: the lint lane runs only lint, which LANGSPAN_CHECK_LINT=false skips; unset one of them" >&2
+      echo "check.sh: the lint lane runs lint, which LANGSPAN_CHECK_LINT=false skips; unset one of them" >&2
       exit 2
     fi
     ;;
@@ -155,12 +155,6 @@ clippy() {
     -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic \
     -D clippy::unreachable -D clippy::unimplemented
 }
-if [ "$lane" = lint ]; then
-  clippy
-  leftovers
-  exit 0
-fi
-
 if [ "$portable" = true ]; then
   cargo fmt --all -- --check
   target=$(gate_checks land-target)
@@ -196,6 +190,10 @@ fi
 # A broken intra-doc link or any other rustdoc warning fails.
 if [ "$portable" = true ]; then
   RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
+fi
+if [ "$lane" = lint ]; then
+  leftovers
+  exit 0
 fi
 # The suite under cargo-nextest, with HOME at a read-only home holding a
 # foreign LangSpan install, so no test can depend on the machine's own

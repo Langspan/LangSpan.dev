@@ -18,27 +18,25 @@ appear in all capitals, as shown here.
 
 ## Status
 
-Protocol 1 is wire version 10 plus four capabilities (ADR 0043,
+Protocol 1 is wire version 10 plus the capabilities below (ADR 0043,
 "Versioning"). The reference coordinator answers wire version 10 today and
-grants all four:
+grants them all:
 
 | Capability | Status | What it adds | Slice |
 | --- | --- | --- | --- |
 | `subscriptions` | Built, over the socket and the opt-in WebSocket | [`subscribe`](#subscriptions), its `subscribed` and `event` frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628), [#653](https://github.com/Langspan/LangSpan.dev/issues/653) |
-| `versioned_keys` | Built in the coordinator; no hook sends it yet | Structured keys, `base_version`, `base_hash`, `observed_hash`, change kinds; [`report_keys`](#report_keys) | [#629](https://github.com/Langspan/LangSpan.dev/issues/629) |
-| `composition_table` | Built in the coordinator | [The conflict table](#the-conflict-table): a lease's `rebased_over` and its `rekeyed`, the conflicting change in `stale_base`, `conflict_table_loaded` | [#630](https://github.com/Langspan/LangSpan.dev/issues/630) |
 | `chained_events` | Built, on event pages and subscription frames | [The chain](#the-chain): `digest`, `prev_digest` and `stored` on each event | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
 
 This document specifies every frame of protocol 1, with schemas and, for the
 request and answer frames, scenario vectors. A coordinator conforms to
-protocol 1 when it grants all four capabilities and passes the scenario
+protocol 1 when it grants all of them and passes the scenario
 vectors. The reference coordinator conforms: [the conformance
 suite](#conformance-suite) passes every vector against it.
 
 The suite in `tests/protocol_conformance.rs` replays the vectors against the
 reference coordinator's decision core, so this document cannot drift from the
 code without a failing test. That test also fails when the reference
-coordinator gains one of the four capabilities while this table still says
+coordinator gains one of these capabilities while this table still says
 "Not built".
 
 ## Scope
@@ -129,11 +127,12 @@ client that names them. When a request names a capability the coordinator does n
 `capabilities`, the names it granted.
 
 **Versioning.** Protocol 1 adds no wire version: it is wire version 10 with
-the four capabilities of [Status](#status) (ADR 0043, "Versioning"), and a
-protocol 1 client names all four. A coordinator that does not know one of the
-four answers with `capabilities`, as for any name it does not know. The
+the capabilities of [Status](#status) (ADR 0043, "Versioning"), and a
+protocol 1 client names them all. A coordinator that does not know one of
+them answers with `capabilities`, as for any name it does not know. The
 client MUST treat each capability left out of that list as not granted, and
-use the wire version 10 form of what it gates, such as an `admit_tool` without `keys`. A breaking change becomes protocol
+use the wire version 10 form of what it gates, such as pages of `events`
+instead of a subscription. A breaking change becomes protocol
 2 and wire version 11.
 
 **Retries.** A request ID identifies one operation. A client that retries an
@@ -208,6 +207,7 @@ registered or granted them.
 | Observed file | `path` and `state`: a file version as a client saw it on disk. |
 | Tool identity | `operation_id`, `source` (the host), `tool` (the host's tool name), `input_digest` (a digest of the tool call's canonical input). It identifies one tool call. |
 | Region | A `symbol`, with `key` (1 to 8 names, outermost first, each 1 to 128 bytes without control characters), `digest`, `start_line` and `end_line`; or `lines`, with `start_line` and `end_line`. Lines are 1 to 2,000,000, one-based and inclusive. |
+| Key | `{"type":"file","path":P}` or `{"type":"symbol","path":P,"symbol":[N, ...]}` with 1 to 8 names, outermost first. A file key encloses every symbol key of its path; a symbol key encloses every key whose names it is a prefix of. |
 | Path regions | `path`, `digest` (the file version the regions were located in) and 1 to 64 `regions`. |
 
 **Leases.** A lease has `lease_id` (the request ID of the admission that
@@ -291,7 +291,6 @@ Fields: those of `admit`, plus:
 | `operation` | The tool identity of the call to admit. REQUIRED. |
 | `base` | OPTIONAL. Observed files: each admitted file as the client read it from disk just before asking. A path left out is admitted with an unknown base. |
 | `regions` | OPTIONAL. Path regions: where in each file the edit was located. A path left out, or whose `digest` is not the version its `base` names, is held whole. |
-| `keys` | OPTIONAL, capability `versioned_keys`. Up to 64 [keyed writes](#versioned-keys). A path with a key is decided per key instead of by step 2's file versions. |
 
 The reference coordinator also reads `overwrites`, a feature outside
 protocol 1.
@@ -317,9 +316,7 @@ name with `invalid_base`. The coordinator decides in this order:
    origin `refused`, recording each stale file's current version as the
    session's, then `write_refused` with kind `stale_base`. A retry from that
    version is therefore admitted: a change is refused once (ADR 0005,
-   ADR 0022). Each stale key of `keys`, decided as
-   [Versioned keys](#versioned-keys) says, is refused in the same answer,
-   under `keys`.
+   ADR 0022).
 3. **Admitted.** Otherwise it grants the lease as `admit` does, with
    `operation` and `regions`. When the request has a `base`, `base_unknown`
    lists each admitted path that is not in `base`, or has no recorded
@@ -360,94 +357,8 @@ that path and every pair of their regions is one of these:
 
 Every other pair conflicts: a path held whole on either side, a symbol with
 a line region, line regions of different file versions, and overlapping
-line ranges. A lease's `renamed_to` keys count as symbol regions of their
-path: a rename holds its new name too.
-
-#### Versioned keys
-
-Capability `versioned_keys` (ADR 0043, "The unit"). A **key** is
-`{"type":"file","path":P}` or `{"type":"symbol","path":P,"symbol":[N, ...]}`
-with 1 to 8 names, outermost first. A file key encloses every symbol key of
-its path; a symbol key encloses every key whose names it is a prefix of. A
-**key hash** is a digest, or `missing`. The coordinator keeps, per workspace,
-each key's **version**, a sequential number it assigns to every recorded
-change, and its last reported hash.
-
-A **keyed write** has `key`, `kind` (`body_edit`, `signature_change`,
-`rename`, `add`, `remove` or `replace`; a file key takes only `replace`,
-`add` or `remove`), OPTIONAL `base_version` (left out for none), `base_hash`,
-`observed_hash` (the key's hash on disk as the client asks) and, for a
-`rename` only, `renamed_to` (the new names, in the same file). Each key, and
-each new name, MUST appear once, in a path the admission names; a
-coordinator MUST refuse any other with `invalid_keys`.
-
-When the session's last refusal of the key recorded a later version than
-`base_version`, that version and its hash are the base. Then each key is
-decided in this order:
-
-1. **No record.** The base is unknown: the key is admitted, its path is
-   listed in `base_unknown`, and `observed_hash` is recorded as its hash at
-   the next version.
-2. **Changed outside any report.** `observed_hash` differs from the recorded
-   hash. The key is stale with `outside_report: true`. The refusal records
-   `observed_hash` at the next version as a `replace` by no session.
-3. **Current.** `base_hash` equals the recorded hash, and no key enclosing
-   this one changed after the base. The key is admitted.
-4. **Otherwise**, [the conflict table](#the-conflict-table) decides from each
-   change recorded after the base to a key in the same file.
-
-A rename is also decided against its new name: one the coordinator records
-as present, or that changed after the base, is stale. A stale key names
-`key`, `version` and `hash`, the values now recorded. The coordinator keeps
-the hash, at the version clock after the refusal, as the session's base for
-the key, the new name included, so the same change is refused once: the base
-acknowledges every change recorded so far, an enclosing key's or a hash
-refreshed at its version among them. A workspace moved to another root, or
-removed, drops its key records and its sessions' bases; the clock goes on.
-The refusal
-logs `keys_recorded` with `refused: true` before `write_refused`. An
-admission logs `keys_recorded` for the keys it saw first.
-
-#### The conflict table
-
-The rules for step 4 are data: one cell for each relation between the
-written key and a changed key (`same`; `encloses`, the changed key encloses
-the written one; `enclosed`, the written key encloses the changed one;
-`disjoint`), each recorded change kind and each stale write kind. A cell is
-`commute`, `rekey` or `conflict`. The reference ships
-[`conflict-table.txt`](../../crates/langspan-core/conflict-table.txt), the
-first table of ADR 0043: every cell conflicts except a `remove` over a
-`remove` of the same key and every `disjoint` cell, which commute, and a
-`rename` of the same key under a `body_edit`, or of an enclosing key under
-any write, which rekeys.
-
-A coordinator MUST refuse to start with a table that has a gap or a
-contradiction (a cell given twice, or `rekey` where the recorded change is
-not a `rename`), and MUST NOT decide from any other rule. It logs
-`conflict_table_loaded`, with the table's `sha256`, after each `booted`.
-
-The coordinator takes the changes in version order. When every cell
-commutes and at least one change is to a related key, the key is admitted,
-and the lease's `rebased_over` lists each change: `key`, `from_version` (the
-base), `to_version`, `kind` and the reporting `session_id`.
-
-A `rekey` cell follows the rename, when the changes before it commute. The
-new key is the `add` the rename's `report_keys` logged at the next version,
-and the coordinator decides the write again as a write of that key from that
-version. The rename's entry in `rebased_over` carries `rekeyed`, the key the
-write now names. A coordinator MUST follow a rename of the written key only
-when the write's `base_hash` is the hash the key had before the rename (for
-the first rename) or the base is no older than that version (for a later
-one, or a key inside a renamed key; such a key also follows a rename of a
-key the coordinator had no record of), MUST follow at most 8 renames for one
-write, and MUST NOT follow a rename the log records no `add` after.
-
-Otherwise the key is stale. The stale key's `change` is the kind of
-the first change that did not commute, another session's when there is one;
-`changed_by` is its session and `intent` that session's intent, as data.
-With no such change, `changed_by` names the session of the last change after
-the base to this key or one enclosing or enclosed by it, else the key's own
-last author.
+line ranges. A lease MAY carry `renamed_to` and `rebased_over`, which a removed
+feature stored: they hold nothing.
 
 ### `observe_source`
 
@@ -465,24 +376,6 @@ only by the coordinator.
 This command is protocol 1's report of a completed write: a client SHOULD
 send `origin: write` with the file states after the session's write
 succeeded.
-
-### `report_keys`
-
-Capability `versioned_keys`. Fields: `session_id` and `keys`, 1 to 64 reports
-of a completed write. Each has `key`, `kind`, `hash` (the key's hash after
-the write; a rename's is its new name's), `renamed_to` for a `rename`, and
-OPTIONAL `enclosing`: up to 9 keys that strictly enclose `key`, each with its
-`hash` after the write. A client SHOULD send every enclosing key it can hash.
-
-The coordinator records each reported key at the next version, as a change
-of its kind by the session. A rename records its old key as `missing` and
-its new key as an `add`. For each enclosing key it already records, and that
-the report does not change, it records the new hash at the key's current
-version, without a change. A later write of an enclosing key from its old
-hash is therefore stale and names the reporter. It answers `keys_reported`
-with each recorded key's `key`, `version` and `hash`, and logs
-`keys_recorded`. A coordinator MUST refuse a malformed report, or an
-enclosing key that does not enclose its key, with `invalid_keys`.
 
 ### `observe_tool`
 
@@ -558,7 +451,7 @@ know, and still read the rest of the page.
 | `lease_completed` | `lease_id` | `complete` succeeds. |
 | `lease_expired` | `lease_id` | A lease's expiry passes, before the next decision. |
 | `source_observed` | `session_id`, `files`, `origin`, `at_ms`, `generation` | `observe_source` succeeds, or a stale base is refused (`origin: refused`). |
-| `keys_recorded` | `workspace_id`, `session_id`, OPTIONAL `refused: true`, `keys` (1 to 704: `key`, `hash`, `version`, OPTIONAL `kind`) | `report_keys` succeeds, an admission sees a key first, or a stale key is refused (`refused`). An entry with a `kind` is a change at the next version; one without records a hash at the key's version, or a key's first hash at the next version. Capability `versioned_keys`. |
+| `keys_recorded` | `workspace_id`, `session_id`, OPTIONAL `refused: true`, `keys` | Never: a removed feature logged it. It stays readable and changes nothing. |
 | `operation_observed` | `observation` | `observe_tool` succeeds. |
 | `write_refused` | `session_id`, `workspace_id`, `kind` (`conflict`, `stale_base`, `unread_lines`, `commit_held` or, with the `landing_held` capability, `landing_held`, or with the `rename_held` capability, `rename_held`), `paths` (at most 64, sorted), OPTIONAL `peer_session_id`, OPTIONAL `input_digest`, OPTIONAL `renamed` (`rename_held` only: 1 to 8 of `path`, `name` and, for a rename rather than a removal, `to`), `at_ms`, `generation` | A tool admission is refused, or a commit, landing or rename is reported held. |
 | `refusal_settled` | `session_id`, `workspace_id`, `kind`, `paths`, `refused_at_ms`, `outcome` (`retried_admitted`, `moved_on` or `stopped`), OPTIONAL `ms_to_next_admitted`, `at_ms`, `generation` | The session's next admitted tool write, or its stop, after a refusal. |
@@ -586,7 +479,7 @@ Capability `subscriptions`
 | Field | Meaning |
 | --- | --- |
 | `workspace_id`, `session_id` | The workspace whose changes it watches, and the subscribing session, whose own changes are not sent. |
-| `keys` | 1 to 64 patterns, each a `key` (a [versioned key](#report_keys)) and OPTIONAL `below`. A pattern watches its key and every key that encloses it; with `below`, every key it encloses too. A file key with `below` is every key of the file. |
+| `keys` | 1 to 64 patterns, each a `key` (a [key](#shared-values)) and OPTIONAL `below`. A pattern watches its key and every key that encloses it; with `below`, every key it encloses too. A file key with `below` is every key of the file. |
 | `dependents` | OPTIONAL, 0 to 2: also watch each file that depends on the keys' files through the source index, up to that many edges. |
 | `after_seq` | OPTIONAL, on a connection's first subscription only: the last `seq` the client has. Without it the stream starts at the newest event. A coordinator refuses one (`invalid_subscription`) that is past its newest event, that it no longer keeps every event after, or that is further behind than it sends again; the reference sends at most 4,096 events again. |
 
@@ -609,9 +502,7 @@ The coordinator writes these frames:
   `chained_events` [`prev_digest` and `stored`](#the-chain). One frame per
   committed event that a subscription on the connection watches: an
   admission (`lease_granted`, by its symbols, or its files when it holds
-  lines or a whole file), a reported write or keys first seen
-  (`keys_recorded`, except one with `refused`, which records what a refusal
-  told its session and changed nothing) or a file seen changed on disk
+  lines or a whole file) or a file seen changed on disk
   (`disk_observed`). A subscription whose request names the capability
   `intent_frames` also gets an `intent_set` frame, and an `intent_ended`
   frame, for the intent of another session when its paths include a file
@@ -728,14 +619,6 @@ The vectors:
   refused once with the writer named, then admitted; an unknown base.
 - [`vectors/regions.json`](vectors/regions.json): two sessions on separate
   symbols of one file; an enclosing symbol and a whole-file edit conflict.
-- [`vectors/versioned-keys.json`](vectors/versioned-keys.json): a nested
-  write refreshes the enclosing keys, so a stale write of one names the
-  writer; a rename holds its new name.
-- [`vectors/conflict-table.json`](vectors/conflict-table.json): a remove
-  over a peer's remove commutes and lists what it was rebased over; a body
-  edit over a peer's body edit conflicts and names its kind.
-- [`vectors/conflict-rekey.json`](vectors/conflict-rekey.json): a body edit
-  over a peer's rename follows it to the new name, and `rekeyed` names it.
 
 The reference suite replays each vector through the wire decoder and the
 decision core in process, as the store applies them, and checks every

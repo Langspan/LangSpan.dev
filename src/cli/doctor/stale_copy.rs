@@ -186,8 +186,6 @@ fn workspace_for_root<'a>(state: &'a State, root: &Path) -> Option<&'a str> {
 
 /// Detect working copies in `root` that lack meaningful lines gained by recent
 /// modifying commits on `HEAD`, with no live session owning their removal.
-/// `every_record`: the state was read whole, so who is live is judged from it;
-/// a state cut for display is not, and the coordinator is asked.
 fn detect(
     state_dir: &Path,
     root: &Path,
