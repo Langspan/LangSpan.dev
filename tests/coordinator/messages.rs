@@ -136,8 +136,6 @@ impl Fixture {
                    FROM events
                    WHERE json_extract(event_json, '$.type') = 'messages_read'
                      AND EXISTS (SELECT 1 FROM json_each(event_json, '$.messages') WHERE value = ?1)
-                      OR json_extract(event_json, '$.type') = 'message_acknowledged'
-                     AND json_extract(event_json, '$.message_id') = ?1
                    ORDER BY seq"#,
             )
             .unwrap();
@@ -370,15 +368,15 @@ fn a_message_whose_event_was_removed_is_answered_as_no_longer_kept() {
     let f = Fixture::new();
     f.start_session("claude-code", ALICE);
     let alice = format!("claude-code.{ALICE}");
-    for id in ["m-old", "m-new"] {
-        f.send_line(
-            &format!("message work hello --to {alice} --request-id {id}"),
-            "",
-        );
-    }
-    let ack = json!({"version":10,"request_id":"ack-old","command":
-        {"op":"ack_message","session_id":alice,"message_id":"m-old"}});
-    f.send(&["request", &ack.to_string()]);
+    let send = |id| {
+        let line = format!("message work hello --to {alice} --request-id {id}");
+        f.send_line(&line, "");
+    };
+    send("m-old");
+    let read = json!({"version":11,"request_id":"read-old","command":
+        {"op":"brief","session_id":alice,"max_peers":4,"deliver":true}});
+    f.send(&["request", &read.to_string()]);
+    send("m-new");
     let (code, unknown, _) = f.cli(&["messages", "show", "work", "m-404"]);
     assert_eq!(code, 1);
     assert!(unknown.contains("unknown_message"), "{unknown}");

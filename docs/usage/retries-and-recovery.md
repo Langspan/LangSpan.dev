@@ -50,9 +50,9 @@ a hook's briefing whose output was confirmed.
 
 ## Protocol and schema versions
 
-The current wire protocol is version 10 and the SQLite schema marker version 6. The daemon answers version 10 only, which every release since
-0.5.0 speaks. After an upgrade restart the daemon: a client whose
-request a daemon of another build cannot read says so and asks for the restart.
+The current wire protocol is version 11 and the SQLite schema marker version 7. The daemon answers version 11 only. A session that began
+before the upgrade still runs the older build's tools: each of its calls says so and asks
+to restart the session.
 
 The daemon sends every client the whole answer. A client ignores a field it
 does not know in a response

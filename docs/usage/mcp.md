@@ -79,7 +79,7 @@ A message to the sessions concerned with a file, with `langspan_send_message`.
 ```
 
 ```json
-{"version":10,"request_id":"m5","replayed":false,"generation":3,"lease_valid":null,"outcome":{"type":"message_sent","message":{"message_id":"m5","workspace_id":"demo","from":"claude-code.carol","to":{"kind":"paths","paths":["src/net.rs"],"at_ms":2318081789,"generation":3},"text":"net.rs changes shape.","paths":[],"sender_source":"mcp"},"now_concerned":[]}}
+{"version":11,"request_id":"m5","replayed":false,"generation":3,"lease_valid":null,"outcome":{"type":"message_sent","message":{"message_id":"m5","workspace_id":"demo","from":"claude-code.carol","to":{"kind":"paths","paths":["src/net.rs"],"at_ms":2318081789,"generation":3},"text":"net.rs changes shape.","paths":[],"sender_source":"mcp"},"now_concerned":[]}}
 ```
 
 ## Everything else is a command

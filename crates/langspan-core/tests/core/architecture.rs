@@ -86,6 +86,7 @@ fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
     let allowed_imports = [
         &allowed_imports[..],
         &[
+            "use serde::Serialize;",
             "use std::borrow::Borrow;",
             "use std::collections::BTreeMap;",
             "use std::collections::BTreeSet;",

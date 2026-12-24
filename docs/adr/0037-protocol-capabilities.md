@@ -23,7 +23,7 @@ so a field the other side does not know fails the whole message.
 
 ## Decision
 
-**One version, one shape.** The wire version is 10 and the daemon answers no
+**One version, one shape.** The wire version is 11 and the daemon answers no
 other. A client and the daemon are of the same build: a new wire field needs
 no version and no name. The daemon sends every client the whole answer.
 
@@ -40,7 +40,7 @@ then; the client says to restart the daemon and does not ask again. The client
 takes an error without a request ID as the answer, and still refuses any other
 answer whose ID differs.
 
-**Golden vectors.** `fixtures/*-v10.json` hold the wire's shape. Each request
+**Golden vectors.** `fixtures/*-v11.json` hold the wire's shape. Each request
 and response vector must encode to its own bytes.
 
 ## Consequences

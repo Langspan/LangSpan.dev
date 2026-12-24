@@ -310,20 +310,6 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    /// The session was given one message: by a push, by `langspan ack`, or in
-    /// a log written before `MessagesRead`. `via`, `at_ms` and `generation`
-    /// are absent in records written before roadmap E12.
-    MessageAcknowledged {
-        workspace_id: String,
-        message_id: String,
-        session_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        via: Option<Delivery>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        at_ms: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        generation: Option<u64>,
-    },
     ScanFailed {
         failure: ScanFailure,
     },

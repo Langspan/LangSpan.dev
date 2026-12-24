@@ -18,7 +18,7 @@ appear in all capitals, as shown here.
 
 ## Status
 
-Protocol 1 is wire version 10 with the addition below (ADR 0043,
+Protocol 1 is wire version 11 with the addition below (ADR 0043,
 "Versioning"). The reference coordinator has it:
 
 | Addition | Status | What it adds | Slice |
@@ -88,7 +88,7 @@ define, or a command with a field that its `op` does not define, with
 `invalid_request`. It MUST answer `unsupported_version` to any other
 `version`.
 
-**Versioning.** Protocol 1 adds no wire version: it is wire version 10 with the
+**Versioning.** Protocol 1 adds no wire version: it is wire version 11 with the
 additions of [Status](#status) (ADR 0043, "Versioning"). A breaking change becomes protocol
 2 and wire version 11.
 

@@ -227,21 +227,9 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::SourceObserved { session_id, files } => {
             println!("Recorded {files} file version(s) for {session_id}.")
         }
-        Outcome::Compaction { report } => println!(
-            "{} {} events and {} receipts before {}",
-            if report.applied {
-                "deleting"
-            } else {
-                "would delete"
-            },
-            report.events,
-            report.receipts,
-            crate::time::clock::utc(report.cutoff_ms)
-        ),
         Outcome::CheckRecorded { check } => {
             println!("Check {} recorded for tree {}.", check.name, check.tree_oid)
         }
-        Outcome::Checks { checks } => println!("{} check record(s).", checks.len()),
         Outcome::InterfaceObserved { notice } => println!(
             "Interface change in {:?}: {} symbol(s).",
             notice.path,
@@ -265,9 +253,10 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             }
         ),
         Outcome::MessageSent { .. } => print_message_sent(&response.outcome),
-        Outcome::MessageAcknowledged { .. } | Outcome::MessageOutputConfirmed { .. } => {
-            messages::print_acknowledgement(&response.outcome)
-        }
+        Outcome::MessageOutputConfirmed {
+            session_id,
+            confirmed,
+        } => println!("Session {session_id} confirmed output for {confirmed} message(s)."),
         Outcome::MessageShown { message } => print_message_shown(message)?,
         Outcome::ScanObserved {
             workspace_id,

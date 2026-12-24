@@ -1,7 +1,7 @@
 //! A check result is evidence about one exact tree and nothing else.
 use crate::records;
 
-use langspan_core::{Applicability, CheckResult, Command, FileState, Outcome, State, decide};
+use langspan_core::{CheckResult, Command, FileState, Outcome, State, decide};
 use records::{RecordCheck, run};
 
 fn oid(c: char) -> String {
@@ -23,24 +23,6 @@ fn record(state: &mut State, id: &str, tree: char, result: CheckResult) -> Outco
         .of("work", "test", "cargo test", oid(tree), result),
         10,
     )
-}
-
-fn views(state: &mut State, tree: Option<char>) -> Vec<(String, Applicability)> {
-    match run(
-        state,
-        "read",
-        Command::CheckStatus {
-            workspace_id: "work".into(),
-            tree_oid: tree.map(oid),
-        },
-        20,
-    ) {
-        Outcome::Checks { checks } => checks
-            .into_iter()
-            .map(|view| (view.record.check_id, view.applicability))
-            .collect(),
-        other => panic!("{other:?}"),
-    }
 }
 
 fn disk_change(state: &mut State, id: &str, before: Option<char>) {
@@ -67,42 +49,13 @@ fn disk_change(state: &mut State, id: &str, before: Option<char>) {
 }
 
 #[test]
-fn a_pass_applies_only_to_the_tree_it_ran_on() {
-    let mut state = ready();
-    record(&mut state, "c1", 'a', CheckResult::Passed {});
-    assert_eq!(
-        views(&mut state, Some('a')),
-        [("c1".into(), Applicability::Current)]
-    );
-    assert_eq!(
-        views(&mut state, Some('b')),
-        [("c1".into(), Applicability::Stale)]
-    );
-    assert_eq!(
-        views(&mut state, None),
-        [("c1".into(), Applicability::Unknown)],
-        "with nothing to compare, it is not called current"
-    );
-}
-
-#[test]
 fn an_observed_file_change_makes_a_working_tree_check_stale_and_keeps_its_history() {
     let mut state = ready();
     record(&mut state, "c1", 'a', CheckResult::Passed {});
     disk_change(&mut state, "d0", None);
-    assert_eq!(
-        views(&mut state, None),
-        [("c1".into(), Applicability::Unknown)]
-    );
+    assert!(!state.checks()["work"][0].changed_since);
     disk_change(&mut state, "d1", Some('1'));
-    assert_eq!(
-        views(&mut state, None),
-        [("c1".into(), Applicability::Stale)]
-    );
-    assert_eq!(
-        views(&mut state, Some('a')),
-        [("c1".into(), Applicability::Current)]
-    );
+    assert!(state.checks()["work"][0].changed_since);
     record(&mut state, "c2", 'a', CheckResult::Inconclusive {});
     let kept = &state.checks()["work"];
     assert_eq!(kept.len(), 1, "one record per name and tree");

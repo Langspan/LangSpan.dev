@@ -559,9 +559,14 @@ mod unix {
     }
 
     /// Why a request of another protocol version is refused.
-    pub(super) fn unsupported_version() -> String {
+    pub(super) fn unsupported_version(asked: u16) -> String {
+        let what = if asked < PROTOCOL_VERSION {
+            "This session started before LangSpan was updated. Restart the session."
+        } else {
+            "LangSpan was updated while this coordinator ran. Restart the daemon."
+        };
         format!(
-            "expected protocol version {PROTOCOL_VERSION}; restart the daemon after upgrading LangSpan"
+            "{what} (The request is of protocol version {asked}; this coordinator reads {PROTOCOL_VERSION}.)"
         )
     }
 

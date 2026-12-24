@@ -7,7 +7,7 @@
   "required": ["version", "request_id", "command"],
   "additionalProperties": false,
   "properties": {
-    "version": {"const": 10},
+    "version": {"const": 11},
     "request_id": {"$ref": "common.schema.json#/$defs/id"},
     "command": {"$ref": "#/$defs/command"},
     "chained": {"type": "boolean"}

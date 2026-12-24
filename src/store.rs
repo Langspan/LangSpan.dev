@@ -89,7 +89,7 @@ pub(crate) use scan::bound_scan_coverage;
 use sql::{GENERATION_MARKER_INDEX, SENT_INDEX};
 
 /// The one store format this build reads and writes.
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 /// The newest build that has opened the store (ADR 0038): one row, raised by
 /// a later build and never lowered, so that an earlier build that cannot read
@@ -537,7 +537,6 @@ impl Store {
                 self.status_page(after.as_deref(), *page_bytes)
             }
             Command::Events { after, limit } => self.events(*after, *limit)?,
-            Command::Compact { keep_days, apply } => self.compact(*keep_days, *apply)?,
             Command::ShowMessage {
                 workspace_id,
                 message_id,

@@ -105,7 +105,7 @@ FIX claude-code: the LangSpan skill in ~/.claude/skills/langspan/SKILL.md differ
 ### The store was written by an older build
 
 ```text
-open coordination store: unsupported SQLite schema version 5; expected 6: an older LangSpan wrote this store; stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart to start with an empty store (this discards coordination history)
+open coordination store: unsupported SQLite schema version 5; expected 7: an older LangSpan wrote this store; stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart to start with an empty store (this discards coordination history)
 ```
 
 **Cause:** the store has an earlier format. The coordinator checks the store

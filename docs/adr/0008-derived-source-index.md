@@ -198,7 +198,7 @@ name, never resolved to a definition. No source text other than signatures
 and note text is returned. Definitions that would take the response past one
 64 KiB frame are left out, and `truncated` says so. Without `detail` the
 request and the answer are byte for byte what they were (golden vectors
-`fixtures/graph-symbol-detail-*-v10.json`; test
+`fixtures/graph-symbol-detail-*-v11.json`; test
 `a_detailed_lookup_adds_calls_callers_digest_notes_and_check_and_is_rebuilt`
 in `tests/awareness/graph.rs`).
 
@@ -277,7 +277,7 @@ also holds an earlier row for it. Tests: `blind_spots_name_partial_never_clean_a
 `impact_on_a_file_mentioned_only_by_a_partial_file_counts_one_blind_file` and
 `files_the_scan_did_not_read_and_other_languages_come_from_a_real_scan` in
 `src/graph.rs`; `blind_spots_name_the_files_the_index_cannot_answer_for` in
-`tests/awareness/graph.rs`; golden vectors `fixtures/graph-blind-spots-*-v10.json`.
+`tests/awareness/graph.rs`; golden vectors `fixtures/graph-blind-spots-*-v11.json`.
 
 **Impact level by level (added 25 November 2026, roadmap D2).**
 `graph_impact` takes `depth`, 1 to 3 (`MAX_IMPACT_DEPTH`); anything else is
@@ -392,8 +392,8 @@ in `crates/langspan-graph/tests/languages/resolve.rs`;
 `a_relative_typescript_import_resolves_by_path_and_the_map_counts_its_edges`,
 `max_hops_outside_one_to_six_is_refused_with_the_allowed_range` and
 `a_path_search_capped_at_its_edge_bound_says_truncated` in
-`tests/awareness/graph.rs`; the golden vectors `fixtures/graph-path-*-v10.json` and
-`fixtures/graph-map-*-v10.json`. Not yet called on a host.
+`tests/awareness/graph.rs`; the golden vectors `fixtures/graph-path-*-v11.json` and
+`fixtures/graph-map-*-v11.json`. Not yet called on a host.
 
 **Interface-change notices.** When a file is re-indexed, its exported symbols
 are compared with the previous version by name and kind. A removed symbol or
@@ -548,7 +548,7 @@ are out of scope, and Git is not read. Tests: the history tests at the end
 of `crates/langspan-core/tests/core/recap.rs` over constructed logs, and
 `a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted` and
 `history_requests_match_the_committed_golden_vector`
-(`fixtures/history-request-v10.json`) in `tests/awareness/graph.rs`, with a real daemon,
+(`fixtures/history-request-v11.json`) in `tests/awareness/graph.rs`, with a real daemon,
 index and repository changed across several scans, the CLI and the MCP tool;
 `history_reads_only_the_events_it_uses` in `src/store.rs` checks that the
 query plans use the partial indexes, and

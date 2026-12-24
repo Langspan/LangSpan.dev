@@ -163,7 +163,7 @@ impl Store {
             let id = &message.message_id;
             let theirs = match &message.to {
                 Recipient::Session { session_id } => session_id == session,
-                Recipient::NextSession { .. } => self.taken_by(seq, workspace, id, session)?,
+                Recipient::NextSession { .. } => self.taken_by(seq, id, session)?,
                 Recipient::Everyone {} | Recipient::Paths { .. } => false,
             };
             Ok(theirs.then_some(message.message_id))
@@ -259,15 +259,9 @@ impl Store {
         Ok(Some((seq, sent)))
     }
 
-    fn taken_by(
-        &self,
-        after: i64,
-        workspace_id: &str,
-        message_id: &str,
-        session: &str,
-    ) -> StoreResult<bool> {
+    fn taken_by(&self, after: i64, message_id: &str, session: &str) -> StoreResult<bool> {
         let mut statement = self.connection.prepare_cached(GIVEN)?;
-        Ok(statement.exists(params![after, workspace_id, message_id, session])?)
+        Ok(statement.exists(params![after, message_id, session])?)
     }
 
     /// `Some(N)` once events before sequence N have been deleted (by

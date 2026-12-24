@@ -173,7 +173,6 @@ fn decide_checked(
             text,
             paths,
         } => messages::decide_handoff(state, session_id, text, paths, request_id, now_ms),
-        Command::AckMessage { .. } => messages::decide_ack(state, command, now_ms),
         Command::Remember {
             workspace_id,
             author,
@@ -269,10 +268,6 @@ fn decide_checked(
             duration_ms,
             now_ms,
         ),
-        Command::CheckStatus {
-            workspace_id,
-            tree_oid,
-        } => checks::decide_check_status(state, workspace_id, tree_oid),
         Command::Observe {
             session_id,
             operation_id,
@@ -553,7 +548,6 @@ fn decide_checked(
         Command::Events { .. }
         | Command::StateSummary { .. }
         | Command::StatusRecords { .. }
-        | Command::Compact { .. }
         | Command::Version
         | Command::ConfirmMessageOutput { .. }
         | Command::ShowMessage { .. }
@@ -589,9 +583,9 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             messages::apply_note_anchor_changed(state, workspace_id, note_id, anchor, anchor_state)?
         }
         Event::MessageSent { message, .. } => messages::apply_message_sent(state, message)?,
-        Event::HandoffOffered { .. }
-        | Event::MessagesRead { .. }
-        | Event::MessageAcknowledged { .. } => messages::apply_message_output(state, event)?,
+        Event::HandoffOffered { .. } | Event::MessagesRead { .. } => {
+            messages::apply_message_output(state, event)?
+        }
         Event::CheckRecorded { check } => checks::apply_check_recorded(state, check)?,
         Event::OperationObserved { observation } => {
             observation::apply_operation_observed(state, observation)?

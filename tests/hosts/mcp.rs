@@ -595,22 +595,9 @@ async fn stdio_show_message_returns_the_whole_text_after_acknowledgement() {
     )
     .await;
     assert!(matches!(sent.outcome, Outcome::MessageSent { .. }));
-    let acknowledged = call_ipc(
-        &state_dir,
-        "ack",
-        Operation::AckMessage {
-            session_id: "agent-b".into(),
-            message_id: "m-9".into(),
-        },
-    )
-    .await;
-    assert!(matches!(
-        acknowledged.outcome,
-        Outcome::MessageAcknowledged {
-            acknowledged: true,
-            ..
-        }
-    ));
+    let read = support::reads_messages("agent-b");
+    let read = call_ipc(&state_dir, "read", read).await;
+    assert!(matches!(read.outcome, Outcome::Briefing { briefing } if briefing.messages.len() == 1));
 
     let client = connect(&state_dir).await;
     let shown = response(

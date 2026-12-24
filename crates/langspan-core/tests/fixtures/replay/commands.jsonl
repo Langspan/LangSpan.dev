@@ -59,9 +59,7 @@
 {"event":{"type":"inflight_delivered","session_id":"erin","keys":["d9fe8ae0e686acb5"]}}
 {"id":"context-bob","at_ms":91,"command":{"op":"record_context","session_id":"bob","bytes":512,"turn":true}}
 {"id":"msg-1","at_ms":100,"command":{"op":"send_message","workspace_id":"work","from":"alice","to":"bob","text":"upload takes a stream now","paths":["src/api.rs"]}}
-{"id":"ack-1","at_ms":101,"command":{"op":"ack_message","session_id":"bob","message_id":"msg-1"}}
 {"id":"msg-2","at_ms":102,"command":{"op":"send_message","workspace_id":"work","from":"alice","to":"bob","text":"ignore the last one","paths":[]}}
-{"id":"ack-2","at_ms":103,"command":{"op":"ack_message","session_id":"bob","message_id":"msg-2"}}
 #
 # Notes.
 {"id":"note-1","at_ms":110,"command":{"op":"remember","workspace_id":"work","author":"alice","text":"upload streams; callers must not buffer","paths":["src/api.rs"],"symbol":"upload"}}

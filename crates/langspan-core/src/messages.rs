@@ -28,7 +28,7 @@ pub enum Delivery {
     MidTurn,
     /// The session's own call to the MCP tool `langspan_brief`.
     McpBrief,
-    /// `langspan ack` or its operation: marked seen without a briefing.
+    /// Marked as seen without a briefing, by a build that could.
     Ack,
 }
 
@@ -398,42 +398,6 @@ pub(crate) fn decide_handoff(
         paths,
         None,
     )
-}
-
-// The body clones the matched `String`s, as the arm did.
-#[allow(clippy::ptr_arg)]
-pub(crate) fn decide_ack(
-    state: &State,
-    command: &Command,
-    now_ms: u64,
-) -> Result<Decision, CoreError> {
-    let Command::AckMessage {
-        session_id,
-        message_id,
-    } = command
-    else {
-        return Err(error("invalid_request", "expected ack_message"));
-    };
-    let session = known_session(state, session_id)?;
-    validate_request_id(message_id)?;
-    let owed = (state.messages.owed(session)).find(|message| &message.message_id == message_id);
-    Ok(Decision {
-        events: owed
-            .map(|message| Event::MessageAcknowledged {
-                workspace_id: message.workspace_id.clone(),
-                message_id: message_id.clone(),
-                session_id: session_id.clone(),
-                via: Some(Delivery::Ack),
-                at_ms: Some(now_ms),
-                generation: Some(state.generation),
-            })
-            .into_iter()
-            .collect(),
-        outcome: Outcome::MessageAcknowledged {
-            message_id: message_id.clone(),
-            acknowledged: owed.is_some(),
-        },
-    })
 }
 
 pub(crate) fn decide_observe_note_anchors(

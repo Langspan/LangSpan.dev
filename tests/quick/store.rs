@@ -1036,9 +1036,7 @@ fn a_retry_whose_events_a_compaction_removed_is_refused() {
         )
         .unwrap();
     wall.store(start + 100 * DAY_MS, std::sync::atomic::Ordering::Relaxed);
-    let Outcome::Compaction { report } = store.compact(30, true).unwrap() else {
-        panic!("expected a compaction report");
-    };
+    let report = store.compact(30).unwrap();
     drop(store);
     let (Some(before_seq), Some(1..)) = settlement_of(&database, "first") else {
         panic!("the receipt keeps its settlement");
@@ -1272,17 +1270,13 @@ fn a_check_command_recorded_before_redaction_is_redacted_when_shown() {
     assert!(stored.contains(&token), "the fixture holds the old form");
 
     let mut store = Store::open(&database.path()).unwrap();
-    let status = Command::CheckStatus {
-        workspace_id: "workspace".into(),
-        tree_oid: None,
-    };
     let events = Command::Events {
         after: 0,
         limit: 1000,
     };
     let replayed = store.replay("old-check", &record, 2).unwrap().unwrap();
     let shown = [
-        serde_json::to_string(&execute(&mut store, "read", status, 2)).unwrap(),
+        serde_json::to_string(store.state().checks()).unwrap(),
         serde_json::to_string(&execute(&mut store, "read", events, 2)).unwrap(),
         serde_json::to_string(&replayed.outcome).unwrap(),
     ];
@@ -1324,12 +1318,8 @@ fn a_check_command_near_the_limit_recorded_before_redaction_still_opens() {
         register(&mut store);
         execute(&mut store, "old-check", old_check(near_the_limit()), 1);
     }
-    let mut store = Store::open(&database.path()).expect("an older store still opens");
-    let status = Command::CheckStatus {
-        workspace_id: "workspace".into(),
-        tree_oid: None,
-    };
-    let shown = serde_json::to_string(&execute(&mut store, "read", status, 2)).unwrap();
+    let store = Store::open(&database.path()).expect("an older store still opens");
+    let shown = serde_json::to_string(store.state().checks()).unwrap();
     assert!(!shown.contains("--token x"), "{shown}");
     assert!(shown.contains("[redacted]"), "{shown}");
 }
@@ -1377,7 +1367,7 @@ fn store_records_and_replays_each_command_by_its_route() {
     let mut files: Vec<_> = fs::read_dir(&dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .filter(|name| name.ends_with("-command-v10.json"))
+        .filter(|name| name.ends_with("-command-v11.json"))
         .collect();
     files.sort();
     let mut commands: Vec<(String, Command)> = files
@@ -1401,7 +1391,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "status",
         "status_line",
         "state_summary",
-        "check_status",
         "workspace_list",
         "workspace_remove",
         "policy",
@@ -1410,7 +1399,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "decisions",
         "events",
         "status_records",
-        "compact",
         "show_message",
         "session_seen",
         "observe_note_anchors",
@@ -1678,7 +1666,7 @@ fn the_format_check_preserves_a_refused_wal_and_reads_an_uncheckpointed_one() {
         writer
             .execute_batch("PRAGMA wal_autocheckpoint = 0;")
             .unwrap();
-        writer.execute_batch("PRAGMA user_version = 6;").unwrap();
+        writer.execute_batch("PRAGMA user_version = 7;").unwrap();
         let work_wal = work_accept.join("state.sqlite3-wal");
         assert!(fs::metadata(&work_wal).unwrap().len() > 0);
         fs::copy(&work_db, accept_dir.join("state.sqlite3")).unwrap();
@@ -1891,4 +1879,53 @@ fn one_workspace_is_found_with_one_question() {
     let all = read_kinds(Default::default(), &["workspace", "adoption"], &mut ask).unwrap();
     assert_eq!(all.workspaces().len(), 501);
     assert!(questions <= 5, "1, and those for all 501: {questions}");
+}
+
+fn fields(of: &str, value: &serde_json::Value, found: &mut std::collections::BTreeSet<String>) {
+    match value {
+        serde_json::Value::Object(inner) => {
+            for (name, value) in inner {
+                let path = format!("{of}.{name}");
+                fields(&path, value, found);
+                found.insert(path);
+            }
+        }
+        serde_json::Value::Array(items) => items.iter().for_each(|item| fields(of, item, found)),
+        _ => {}
+    }
+}
+
+#[test]
+fn nothing_leaves_the_stored_form_under_the_same_schema() {
+    let database = Database::new();
+    drop(Store::open(&database.path()).unwrap());
+    let schema: i64 = database
+        .connection()
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    let schema = format!("schema {schema}\n");
+    let mut found = std::collections::BTreeSet::new();
+    let read = |json: &str| serde_json::from_str::<serde_json::Value>(json).unwrap();
+    let events = include_str!("../../crates/langspan-core/tests/fixtures/replay/events.jsonl");
+    for event in events.lines().map(read) {
+        fields(event["type"].as_str().unwrap(), &event, &mut found);
+    }
+    let state = read(include_str!(
+        "../../crates/langspan-core/tests/fixtures/replay/state.json"
+    ));
+    let kept = state["state"].as_object().unwrap().keys();
+    found.extend(kept.map(|name| format!("state.{name}")));
+    let now = found.into_iter().map(|field| field + "\n");
+    let now = schema.clone() + &now.collect::<String>();
+
+    let before = include_str!("../golden/stored-form.txt");
+    let gone = before
+        .lines()
+        .filter(|field| !now.lines().any(|now| now == *field));
+    let gone: Vec<&str> = gone.collect();
+    assert!(
+        !before.starts_with(&schema) || gone.is_empty(),
+        "a store of this schema can still hold {gone:?}: raise SCHEMA_VERSION in src/store.rs"
+    );
+    crate::golden::check("stored-form.txt", &now);
 }

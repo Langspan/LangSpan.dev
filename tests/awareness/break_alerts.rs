@@ -655,7 +655,7 @@ fn without_a_ready_index_a_write_is_not_checked_and_not_delayed() {
         "src/api.rs",
         "pub fn resize(width: u32, height: u32) -> u32 {\n    width * height\n}\n",
     );
-    let request = json!({"version": 10, "request_id": "notice-1", "command": {
+    let request = json!({"version": 11, "request_id": "notice-1", "command": {
         "op": "observe_interface", "workspace_id": "app", "path": "src/api.rs",
         "changes": [{"name": "resize", "kind": "function", "change": "signature_changed",
                      "before": "pub fn resize(width: u32) -> u32",

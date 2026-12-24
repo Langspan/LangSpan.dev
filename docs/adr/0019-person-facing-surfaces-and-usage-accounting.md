@@ -457,7 +457,7 @@ inherited times, the range of the setting, the list bounds and the cut),
 `src/since.rs` (the section's byte bound at every limit, quoting, the full
 form), `tests/awareness/briefing.rs` (a real daemon and real `SessionStart` events)
 and `tests/quick/protocol.rs` (the capability's vectors in
-`fixtures/recap-since-response-v10.json`). Not yet run on a host after an
+`fixtures/recap-since-response-v11.json`). Not yet run on a host after an
 overnight gap.
 
 **Status line (row H2), amended 25 November 2026.** H2 is built
