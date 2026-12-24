@@ -200,6 +200,46 @@ pub fn write_prewarmed_executable(path: impl AsRef<std::path::Path>, body: impl 
     }
 }
 
+#[cfg(unix)]
+fn examined(program: &std::path::Path) {
+    let ran = output_once_not_busy(|| {
+        let mut command = std::process::Command::new(program);
+        command.arg("--version");
+        command
+    });
+    assert!(
+        ran.status.code().is_some(),
+        "{}: {ran:?}",
+        program.display()
+    );
+}
+
+const STARTED: &str = "the stand-in has started";
+
+pub fn say_started() {
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{STARTED}")
+        .and_then(|()| out.flush())
+        .unwrap();
+}
+
+#[track_caller]
+pub fn spawn_started(command: &mut std::process::Command) -> std::process::Child {
+    let mut child = command
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let out = std::io::BufReader::new(child.stdout.as_mut().unwrap());
+    let said = std::io::BufRead::lines(out).any(|line| line.unwrap().contains(STARTED));
+    assert!(
+        said,
+        "{} ended before it said that it had started: {:?}",
+        std::path::Path::new(command.get_program()).display(),
+        child.wait()
+    );
+    child
+}
+
 /// A hard link to a read-only copy that every test shares.
 #[cfg(unix)]
 #[track_caller]
@@ -221,6 +261,13 @@ pub fn link_program(from: &std::path::Path, to: &std::path::Path) {
         std::fs::copy(from, fresh).unwrap();
         let copied = std::fs::File::open(fresh).unwrap();
         copied.set_modified(std::time::SystemTime::now()).unwrap();
+        drop(copied);
+        examined(fresh);
+        let first_link = fresh.with_extension("link");
+        if linked_exec::link(fresh, &first_link) {
+            examined(&first_link);
+            std::fs::remove_file(first_link).unwrap();
+        }
     });
     if !linked_exec::link(&shared, to) {
         std::fs::copy(from, to).unwrap();
