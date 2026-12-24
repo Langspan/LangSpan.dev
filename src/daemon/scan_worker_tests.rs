@@ -40,11 +40,13 @@ fn a_quiet_checkout_is_only_glanced_at_and_git_is_asked_again_in_a_minute() {
     kept.asked -= ASK_EVERY;
     assert!(!scan(&mut kept).files.contains_key("new.rs"));
 
+    let asked = kept.asked;
     fs::write(root.join("a.rs"), "fn b() {}\n").unwrap();
     assert!(
         scan(&mut kept).files["a.rs"].dirty,
         "an edit is seen at once"
     );
+    assert_eq!(kept.asked, asked, "Git is not asked about an edit");
     fs::remove_dir_all(&base).unwrap();
 }
 

@@ -230,11 +230,11 @@ replace the last complete view.
 Amended 23 December 2026. The worker keeps, for each checkout, what it last read
 and asks `git status` which files differ from the index.
 
-- Before it asks Git it looks at the stamps of every file and folder it knows,
-  of the index, `HEAD`, the packed refs and the folders of the branches. When
-  none moved, the last answer stands or the reading goes on where it stopped,
-  and no Git process starts. A setting, or a file in a folder that held only
-  ignored ones, does not show there: Git is asked once a minute anyway.
+- Before it asks Git it looks at the stamps of the folders and `.gitignore`
+  files it knows, of the index, `HEAD`, the packed refs and the folders of the
+  branches. When none moved, Git's last listing stands and no Git process
+  starts, also after a file was edited. A setting, or a file in a folder that
+  held only ignored ones, does not show there: Git is asked once a minute anyway.
 - When Git is asked, it answers from a copy of the index made for that scan,
   `<state>/scanned-index`, so that all it says is about the same index. The
   user's index is only read.
@@ -242,8 +242,9 @@ and asks `git status` which files differ from the index.
   was three seconds old when it was read. Every other file is read.
 - The branches are listed by name and commit; only a commit not seen before is
   opened for its tree.
-- While `HEAD` or the index moves all the time, what was read is published, and
-  the next scan asks again.
+- When `HEAD`, a branch or the index moved during a scan, it begins anew, so that
+  a merge is seen whole. The third time what was read is published, and the next
+  scan asks again.
 - Every half hour everything is asked and, as time allows, read again, for what
   no stamp shows.
 

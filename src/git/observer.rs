@@ -185,7 +185,7 @@ pub fn scan_with_limits(
     }
     #[cfg(unix)]
     {
-        let snapshot = scan_with_memo(root, deadline, &mut memo::Memo::within(limits))?;
+        let snapshot = scan_with_memo(root, deadline, &mut memo::Memo::within(limits), true)?;
         Ok(std::sync::Arc::unwrap_or_clone(snapshot))
     }
 }
@@ -341,20 +341,37 @@ fn open_root(root: &Path) -> Result<rustix::fd::OwnedFd, crate::git::GitError> {
     .map_err(|error| format!("cannot open physical workspace: {error}"))?)
 }
 
+/// So often a scan begins anew when `HEAD`, a branch or the index moved while it
+/// ran, so that a merge is seen whole. Then what was read counts.
 #[cfg(unix)]
+const LOOKS: u32 = 3;
+
 /// `scan_with_limits`, reading only what changed since the scan that last
 /// used `memo`. Once every file has been read its answer is the one a scan
 /// without a memo gives; until then it names what is still unread. What a
-/// scan that fails has learnt is kept for the next.
+/// scan that fails has learnt is kept for the next. Unless `ask`, the files are
+/// those Git listed last.
 #[cfg(unix)]
 pub(crate) fn scan_with_memo(
     root: &Path,
     deadline: Instant,
     memo: &mut memo::Memo,
+    mut ask: bool,
 ) -> Result<std::sync::Arc<Snapshot>, crate::git::GitError> {
     check_deadline(deadline)?;
-    memo.look(root, deadline)?;
-    memo.go_on(deadline)
+    let mut looks = LOOKS;
+    loop {
+        let refs = memo.refs();
+        let before = memo::stamps(&refs);
+        if ask {
+            memo.look(root, deadline)?;
+        }
+        let read = memo.read(deadline)?;
+        (ask, looks) = (true, looks - 1);
+        if looks == 0 || before == memo::stamps(&refs) {
+            return Ok(memo.publish(read));
+        }
+    }
 }
 
 #[cfg(unix)]

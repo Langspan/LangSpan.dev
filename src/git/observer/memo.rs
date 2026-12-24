@@ -13,7 +13,7 @@ use super::{
 use crate::git::GitError;
 use rustix::fd::OwnedFd;
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
     sync::Arc,
@@ -113,8 +113,6 @@ pub(crate) struct Memo {
     listing: Option<Listing>,
     candidates: Option<Candidates>,
     files: HashMap<String, KeptFile>,
-    /// The files not read yet, or read too soon after their last change.
-    unsure: BTreeSet<String>,
     published: Option<Arc<Snapshot>>,
     relisted: bool,
     auditing: bool,
@@ -129,6 +127,9 @@ pub(crate) struct Memo {
     slice: Option<Duration>,
     /// `SETTLE`, except where a test sets another.
     settle: Duration,
+    /// What happens once Git has answered, before any file is read.
+    #[cfg(test)]
+    meanwhile: Option<fn(&Path)>,
 }
 
 impl Default for Memo {
@@ -140,7 +141,6 @@ impl Default for Memo {
             listing: None,
             candidates: None,
             files: HashMap::new(),
-            unsure: BTreeSet::new(),
             published: None,
             relisted: true,
             auditing: false,
@@ -150,6 +150,8 @@ impl Default for Memo {
             since: Instant::now(),
             slice: None,
             settle: SETTLE,
+            #[cfg(test)]
+            meanwhile: None,
         }
     }
 }
@@ -264,6 +266,10 @@ impl Memo {
         }
         self.found = Some(found);
         self.list(old, listing);
+        #[cfg(test)]
+        if let (Some(meanwhile), Some(found)) = (self.meanwhile.take(), &self.found) {
+            meanwhile(&found.place.identity.root);
+        }
         Ok(())
     }
 
@@ -272,8 +278,8 @@ impl Memo {
         let kept = self.candidates.take().filter(|_| same);
         let candidates = kept.unwrap_or_else(|| listing.candidates());
         let there = candidates.paths.iter().filter(|path| listing.has(path));
-        self.unsure = there.cloned().collect();
-        self.files.retain(|path, _| self.unsure.contains(path));
+        let there: HashSet<_> = there.collect();
+        self.files.retain(|path, _| there.contains(path));
         self.candidates = Some(candidates);
         self.relisted |= !same || !old.is_some_and(|old| old.refs() == listing.refs());
         self.listing = Some(listing);
@@ -284,7 +290,7 @@ impl Memo {
         let found = self.found.as_ref().ok_or_else(unlisted)?;
         let folder = open_root(&found.place.identity.root)?;
         let candidates = self.candidates.take().ok_or_else(unlisted)?;
-        let waiting = self.waiting(&folder);
+        let waiting = self.waiting(&folder, &candidates.paths);
         self.auditing = false;
         let done = if waiting.is_empty() && !self.relisted && self.published.is_some() {
             Ok(None)
@@ -296,25 +302,25 @@ impl Memo {
         done
     }
 
-    fn waiting(&mut self, folder: &OwnedFd) -> Vec<Waiting> {
+    fn waiting(&self, folder: &OwnedFd, paths: &[String]) -> Vec<Waiting> {
         let Some(listing) = &self.listing else {
             return Vec::new();
         };
         let mut waiting = Vec::new();
-        for path in std::mem::take(&mut self.unsure) {
-            let stamp = stamp_below(folder, &path);
-            let gone = listing.status.reported.get(&path) == Some(&true);
+        for path in paths.iter().filter(|path| listing.has(path)) {
+            let stamp = stamp_below(folder, path);
+            let gone = listing.status.reported.get(path) == Some(&true);
             let as_was = |kept: &KeptFile| {
                 kept.seen.still(stamp) && (!gone || matches!(kept.content, Content::Missing))
             };
-            let rank = match self.files.get(&path) {
+            let rank = match self.files.get(path) {
                 Some(kept) if !as_was(kept) => Rank::Changed,
                 Some(kept) if kept.audit == self.audit => continue,
                 Some(_) => Rank::Audited,
-                None if listing.changed(&path) => Rank::Changed,
+                None if listing.changed(path) => Rank::Changed,
                 None => Rank::Unread,
             };
-            self.unsure.insert(path.clone());
+            let path = path.clone();
             waiting.push(Waiting { rank, path, stamp });
         }
         waiting.sort_by_key(|file| file.rank);
@@ -373,9 +379,6 @@ impl Memo {
                 content,
                 audit: self.audit,
             };
-            if kept.seen.trusted {
-                self.unsure.remove(&file.path);
-            }
             self.files.insert(file.path, kept);
             self.relisted = true;
         }
@@ -430,46 +433,46 @@ impl Memo {
         Ok(snapshot)
     }
 
-    /// What the file system says of all that is known here, as one number. It
-    /// tells only that Git need not be asked yet: what it does not show, such
-    /// as a setting, waits for the next time Git is.
-    pub(crate) fn glance(&self) -> Option<u64> {
-        let (found, listing) = (self.found.as_ref()?, self.listing.as_ref()?);
-        let candidates = self.candidates.as_ref()?;
-        let (root, common) = (&found.place.identity.root, &found.place.identity.common_dir);
-        let folder = open_root(root).ok()?;
-        let mut seen = std::hash::DefaultHasher::new();
-        for path in candidates.paths.iter().chain(&candidates.folders) {
-            stamp_below(&folder, path).hash(&mut seen);
-        }
+    /// What moves with the index, `HEAD` or a branch, once a checkout is known.
+    pub(super) fn refs(&self) -> Vec<PathBuf> {
+        let (Some(found), Some(listing)) = (&self.found, &self.listing) else {
+            return Vec::new();
+        };
+        let (index, common) = (&found.place.index, &found.place.identity.common_dir);
         let heads = common.join("refs/heads");
-        let mut git: BTreeSet<_> = [
-            found.place.index.clone(),
-            found.place.index.with_file_name("HEAD"),
+        let mut refs = vec![
+            index.clone(),
+            index.with_file_name("HEAD"),
             common.join("packed-refs"),
-        ]
-        .into();
+        ];
         let branches = listing
             .branches
             .iter()
             .map(|branch| heads.join(&branch.name));
-        git.extend(branches.filter_map(|branch| branch.parent().map(Path::to_path_buf)));
-        for path in git {
-            stamp_of(&path).hash(&mut seen);
+        refs.extend(branches.filter_map(|branch| branch.parent().map(Path::to_path_buf)));
+        refs.dedup();
+        refs
+    }
+
+    /// What the file system says of all that decides which files there are, as
+    /// one number. While it is the same Git need not be asked: what it does not
+    /// show, such as a setting, waits for the next time Git is.
+    pub(crate) fn glance(&self) -> Option<u64> {
+        let found = self.found.as_ref()?;
+        let candidates = self.candidates.as_ref()?;
+        let folder = open_root(&found.place.identity.root).ok()?;
+        let mut seen = std::hash::DefaultHasher::new();
+        let rules = |path: &&String| path.ends_with(".gitignore");
+        for path in candidates
+            .paths
+            .iter()
+            .filter(rules)
+            .chain(&candidates.folders)
+        {
+            stamp_below(&folder, path).hash(&mut seen);
         }
+        stamps(&self.refs()).hash(&mut seen);
         Some(seen.finish())
-    }
-
-    /// The last answer, if nothing is left to read or to look at again.
-    pub(crate) fn settled(&self) -> Option<Arc<Snapshot>> {
-        let last = self.published.clone();
-        last.filter(|_| !self.relisted && self.unsure.is_empty())
-    }
-
-    /// Read more of what Git listed last.
-    pub(crate) fn go_on(&mut self, deadline: Instant) -> Result<Arc<Snapshot>, GitError> {
-        let read = self.read(deadline)?;
-        Ok(self.publish(read))
     }
 
     pub(super) fn publish(&mut self, snapshot: Option<Snapshot>) -> Arc<Snapshot> {
@@ -500,6 +503,10 @@ fn stamp_below(root: &OwnedFd, path: &str) -> Option<Stamp> {
 
 /// Git makes and removes lock files in its own directory all the time; the
 /// files that matter there are stamped by name, so its own stamp has no times.
+pub(super) fn stamps(paths: &[PathBuf]) -> Vec<Option<Stamp>> {
+    paths.iter().map(|path| stamp_of(path)).collect()
+}
+
 fn stamp_of(path: &Path) -> Option<Stamp> {
     let stat = rustix::fs::lstat(path).ok()?;
     let mut stamp = Stamp::of(&stat);

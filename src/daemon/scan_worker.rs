@@ -102,17 +102,11 @@ impl Kept {
         self.memo.begin(crate::store::wall_now_ms());
         let deadline = Instant::now() + self.patience;
         let glance = self.memo.glance();
-        let as_listed =
-            glance.is_some() && glance == self.glance && self.asked.elapsed() < ASK_EVERY;
-        if as_listed && let Some(last) = self.memo.settled() {
-            return Ok(last);
-        }
-        let scanned = if as_listed {
-            self.memo.go_on(deadline)
-        } else {
+        let ask = glance.is_none() || glance != self.glance || self.asked.elapsed() >= ASK_EVERY;
+        if ask {
             self.asked = Instant::now();
-            observer::scan_with_memo(root, deadline, &mut self.memo)
-        };
+        }
+        let scanned = observer::scan_with_memo(root, deadline, &mut self.memo, ask);
         self.glance = glance.filter(|_| scanned.is_ok());
         self.patience = match scanned {
             Err(_) if Instant::now() >= deadline => (self.patience * 2).min(MOST_PATIENCE),
@@ -136,7 +130,16 @@ impl Memos {
     }
 }
 
-pub(super) fn run(
+pub(super) fn start(
+    state: std::path::PathBuf,
+    jobs: mpsc::Receiver<ScanJob>,
+    results: mpsc::SyncSender<ScanResult>,
+) -> std::io::Result<()> {
+    let reader = std::thread::Builder::new().name("langspan-git-reader".into());
+    reader.spawn(move || run(&state, jobs, results)).map(drop)
+}
+
+fn run(
     state: &std::path::Path,
     jobs: mpsc::Receiver<ScanJob>,
     results: mpsc::SyncSender<ScanResult>,

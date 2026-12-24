@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::git::observer::{FileKind, Snapshot, diff, scan, scan_with_memo};
-use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
+use std::{collections::BTreeSet, fs, os::unix::fs::PermissionsExt, path::PathBuf};
 
 struct Repo {
     base: PathBuf,
@@ -30,7 +30,7 @@ pub(crate) fn stopped_at(root: &Path, files: usize, limits: Limits) -> Snapshot 
     };
     loop {
         memo.begin(crate::store::wall_now_ms() + 3_600_000);
-        let part = scan_with_memo(root, far(), &mut memo).unwrap();
+        let part = scan_with_memo(root, far(), &mut memo, true).unwrap();
         if part.files.len() == files {
             return Arc::unwrap_or_clone(part);
         }
@@ -126,9 +126,17 @@ impl Repo {
         self.try_remembering(memo).unwrap()
     }
 
+    /// A scan that asks Git only when a glance shows something new.
+    fn glancing(&self, memo: &mut Memo, before: Option<u64>) -> Snapshot {
+        memo.begin(crate::store::wall_now_ms());
+        let ask = memo.glance() != before;
+        let scanned = scan_with_memo(&self.root, far(), memo, ask).unwrap();
+        Arc::unwrap_or_clone(scanned)
+    }
+
     fn try_remembering(&self, memo: &mut Memo) -> Result<Snapshot, crate::git::GitError> {
         memo.begin(crate::store::wall_now_ms());
-        scan_with_memo(&self.root, far(), memo).map(Arc::unwrap_or_clone)
+        scan_with_memo(&self.root, far(), memo, true).map(Arc::unwrap_or_clone)
     }
 
     /// Scan until Git's listing and every file are remembered.
@@ -356,18 +364,11 @@ fn a_glance_shows_every_change_but_these() {
     let repo = Repo::new("glance");
     let mut memo = repo.quick();
     let mut hidden = Vec::new();
-    for (what, visible, change) in STEPS {
+    for (what, _, change) in STEPS {
         repo.warm(&mut memo);
-        let before = (0..20).find_map(|_| {
-            std::thread::sleep(Duration::from_millis(15));
-            let glance = memo.glance();
-            let last = memo.settled();
-            repo.remembering(&mut memo);
-            last.filter(|_| glance == memo.glance()).and(glance)
-        });
-        assert!(before.is_some(), "a quiet checkout settles before: {what}");
+        let before = memo.glance();
         change(&repo);
-        if *visible && memo.glance() == before {
+        if repo.glancing(&mut memo, before) != repo.fresh() {
             hidden.push(*what);
         }
     }
@@ -986,6 +987,23 @@ fn a_folder_the_index_spells_otherwise_is_not_listed_twice() {
 }
 
 #[test]
+fn a_merge_that_ends_during_a_scan_is_seen_whole() {
+    let repo = Repo::new("merge-ends");
+    repo.git(&["branch", "before"]);
+    repo.write("src/a.rs", "pub fn merged() {}\n");
+    repo.git(&["commit", "-qam", "merged"]);
+    repo.git(&["branch", "merged"]);
+    repo.git(&["reset", "-q", "--hard", "before"]);
+    let mut memo = repo.quick();
+    repo.warm(&mut memo);
+    repo.git(&["read-tree", "-m", "-u", "before", "merged"]);
+    memo.meanwhile = Some(|root| {
+        crate::git::test_support::git(root, &["update-ref", "refs/heads/main", "merged"]);
+    });
+    assert_eq!(repo.remembering(&mut memo), repo.fresh());
+}
+
+#[test]
 fn an_audit_goes_on_until_every_file_was_read() {
     let repo = Repo::new("audit");
     let mut memo = repo.quick();
@@ -1285,12 +1303,12 @@ fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
     let given = Duration::from_micros(dice.below(120_000) as u64);
     let way = dice.below(5);
     if way == 0 {
-        let _ = scan_with_memo(&repo.root, Instant::now() + given, memo);
+        let _ = scan_with_memo(&repo.root, Instant::now() + given, memo, true);
         return format!("scan for {given:?}");
     }
     if way == 1 {
         memo.slice = Some(Duration::ZERO);
-        let _ = scan_with_memo(&repo.root, far(), memo);
+        let _ = scan_with_memo(&repo.root, far(), memo, true);
         memo.slice = None;
         return "scan and read one file".into();
     }
@@ -1356,16 +1374,17 @@ fn random_history(seed: u64) {
     let mut memo = main.quick();
     let mut history = Vec::new();
     let mut agreed = 0;
-    let mut last: Option<Snapshot> = None;
+    let mut settled = false;
     while agreed < 25 {
-        if let Some(last) = last.take() {
+        if std::mem::take(&mut settled) {
             let before = memo.glance();
             let step = random_step(&main, &mut dice);
             if !step.starts_with("rules in")
                 && memo.glance() == before
                 && let Ok(now) = scan(&main.root, far())
             {
-                only_beside_ignored_files(&last, &now, &step);
+                let seen = main.glancing(&mut memo, before);
+                only_beside_ignored_files(&seen, &now, &step);
             }
             history.push(step);
         }
@@ -1402,7 +1421,7 @@ fn random_history(seed: u64) {
             continue;
         }
         agreed += 1;
-        last = fresh.ok();
+        settled = true;
         history.push("-- the same".into());
     }
     let failed = history.iter().filter(|step| step.contains("same error"));
