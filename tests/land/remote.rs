@@ -1050,7 +1050,7 @@ fn a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_
     );
     assert_eq!(w.bob.edits("bob-1", "b0", "README.md", "t"), "admitted");
     w.alice.enable("Alice", &["--publish-as-branch"], "en-a");
-    let (_, doctor) = w.alice.cli(&["doctor"]);
+    let (_, doctor) = w.alice.cli(&["doctor", "--all"]);
     let alice = w.alice.participant();
     let alice_ref = format!("refs/heads/langspan/peers/{alice}");
     assert!(doctor.contains(&alice_ref), "{doctor}");
@@ -1165,7 +1165,7 @@ fn a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_
     );
     let state = w.alice.status();
     assert_eq!(state["remote_links"]["app"]["withdrawn"], false);
-    let (_, doctor) = w.alice.cli(&["doctor"]);
+    let (_, doctor) = w.alice.cli(&["doctor", "--all"]);
     assert!(
         doctor.contains(&format!("its ref {alice_ref} has not yet been removed")),
         "{doctor}"

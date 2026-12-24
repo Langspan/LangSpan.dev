@@ -29,14 +29,15 @@ fn run_doctor(
     json: bool,
 ) -> Result<u8, langspan::Error> {
     let root = options.remove("--root").map(PathBuf::from);
+    let every = options.remove("--all").is_some();
     no_unused_options(options)?;
     match rest {
         [] => {
             let home = UserHome::new(home_option)?;
-            doctor(state_dir, root.as_deref(), &home, json)
+            doctor(state_dir, root.as_deref(), &home, every, json)
         }
         ["restore", paths @ ..] => doctor_restore(state_dir, root.as_deref(), paths, apply, json),
-        _ => Err("usage: langspan doctor [--root DIR] [--home DIR] or doctor restore [--root DIR] [--apply] [PATH...]".into()),
+        _ => Err("usage: langspan doctor [--root DIR] [--home DIR] [--all] or doctor restore [--root DIR] [--apply] [PATH...]".into()),
     }
 }
 
@@ -60,7 +61,6 @@ fn setup_command(
     setup(options, json)
 }
 
-/// The help `input` asks for: of one command when it names one.
 fn help_asked(input: &[String]) -> Option<String> {
     let mut words: Vec<&str> = input.iter().map(String::as_str).collect();
     words.truncate(
@@ -303,7 +303,7 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     }
     if apply && !flags.apply {
         return Err(
-            "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact`, `workspace remove` and `graph import`"
+            "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact`, `workspace remove|prune` and `graph import`"
                 .into(),
         );
     }
@@ -318,6 +318,10 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         ["daemon"] => daemon(state_dir, &options).await,
         ["wcp"] => crate::serve::wcp(state_dir, &options).await,
         ["mcp"] => mcp(state_dir, options).await,
+        ["workspace", "prune"] => {
+            no_unused_options(&options)?;
+            crate::request::prune(&state_dir, apply, json)
+        }
         _ => request(state_dir, words, options, symbols, tags, apply, json),
     }
 }

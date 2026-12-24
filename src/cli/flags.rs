@@ -237,6 +237,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| before == ["doctor"],
+        switches: &["--all"],
         values: &["--root", "--home"],
         ..Flags::NONE
     },
@@ -389,7 +390,7 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| matches!(words, ["workspace", "remove", _]),
+        form: |words, _| matches!(words, ["workspace", "remove", _] | ["workspace", "prune"]),
         apply: true,
         ..Flags::NONE
     },

@@ -108,6 +108,9 @@ Usage: langspan --help
                                  dashboard; its events stay. Refused while a session
                                  holds an admission there, a landing holds or waits
                                  for its push turn, or remote sharing is on
+  workspace prune [--apply]      List every workspace whose folder no longer exists.
+                                 With --apply, remove them all at once as
+                                 `workspace remove` does
   session list [--json]          List sessions, generation and live lease counts
   session show ID [--json]       Show the session, its leases and intent
   claim PATH... --session ID --request-id ID [--ttl-ms N] [--shared]
@@ -443,8 +446,11 @@ Usage: langspan --help
                                  --from it is the owner, in a terminal of their own,
                                  who may withdraw any message;
                                  a session may withdraw only its own
-  doctor [--root DIR] [--home DIR]
-                                 Say what is and is not working: coordinator, scans,
+  doctor [--root DIR] [--home DIR] [--all]
+                                 Say what is and is not working, first for the
+                                 workspace of DIR or of the current folder; the others
+                                 share one line, and --all checks every one of them.
+                                 Covers the coordinator, scans,
                                  index, publication, working copies lacking lines
                                  HEAD gained with no live owner, the hooks installed
                                  in DIR, and the user-level install under the home,
@@ -641,8 +647,6 @@ or stopped, or the wait timed out or was canceled, 8 pushed
 but the landing not recorded, 9 whether a push happened is not known (see its output).
 "#;
 
-/// The help of the command `words` name (`["swarm", "start"]`), or of every
-/// command that starts with them; `None` when no command does.
 pub(crate) fn of_command(words: &[&str]) -> Option<String> {
     let mut parts = HELP.split("\n\n");
     let (title, usage, commands) = (parts.next()?, parts.next()?, parts.next()?);

@@ -165,7 +165,7 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
     assert_eq!(cancel, serde_json::json!({"ticket": "t-1", "left": false}));
 
     fs::remove_dir(&gone).unwrap();
-    let output = base.langspan(&["doctor"]);
+    let output = base.langspan(&["doctor", "--all"]);
     let text = String::from_utf8(output.stdout).unwrap();
     let line = line_with(&text, "Workspace app: its root");
     assert!(line.contains("no longer exists"), "{line}");
@@ -173,7 +173,10 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
     assert!(!line.starts_with("ok "), "{line}");
     assert_eq!(
         line,
-        line_with(&base.stdout_any(&["doctor"]), "Workspace app: its root"),
+        line_with(
+            &base.stdout_any(&["doctor", "--all"]),
+            "Workspace app: its root"
+        ),
         "the suggestion holds no clock, so every doctor run names the same request IDs"
     );
 
@@ -197,7 +200,7 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
         "r-app-again",
     ]);
     fs::remove_dir(&elsewhere).unwrap();
-    let text = base.stdout_any(&["doctor"]);
+    let text = base.stdout_any(&["doctor", "--all"]);
     let second = assert_stale_suggestion_follows_id_and_root(
         line_with(&text, "Workspace app: its root"),
         "app",
@@ -206,6 +209,94 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
         first, second,
         "a workspace re-added at another root gets new request IDs"
     );
+}
+
+/// Issue #1869: the person's own workspace first and in full, all others in one line.
+#[test]
+fn doctor_leads_with_its_own_workspace_and_one_command_removes_the_stale_ones() {
+    let base = Base::new();
+    let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut daemon, &base.home())
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("daemon")
+        .arg("--state-dir")
+        .arg(support::socket_fits(base.state()))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _daemon = support::Owned::spawn(&mut daemon);
+    support::daemon_ready(&base.state());
+    let add = |id: &str| {
+        let root = base.0.join(id);
+        fs::create_dir(&root).unwrap();
+        let request = format!("add-{id}");
+        let root_text = root.to_str().unwrap();
+        base.stdout(&["workspace", "add", id, root_text, "--request-id", &request]);
+        root
+    };
+    let own = add("own");
+    support::git(&own, &["init", "--quiet"]);
+    for n in 0..50 {
+        fs::remove_dir(add(&format!("gone-{n:02}"))).unwrap();
+    }
+    support::wait_for("the scan", std::time::Duration::from_secs(20), || {
+        let text = base.stdout_any(&["doctor", "--root", own.to_str().unwrap()]);
+        let scanned = text.contains("Workspace own: scanned");
+        scanned.then_some(()).ok_or(text)
+    });
+    let doctor = || {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        let output = support::in_home(&mut command, &base.home())
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("LANGSPAN_STATE_DIR", base.state())
+            .current_dir(&own)
+            .arg("doctor")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let text = doctor();
+    assert!(text.starts_with("ok Workspace own: scanned"), "{text}");
+    assert!(!text.contains("gone-"), "{text}");
+    let others = line_with(&text, "50 other workspace(s)");
+    assert!(
+        others.contains("The folder of 50 no longer exists"),
+        "{others}"
+    );
+    assert!(
+        others.contains("`langspan workspace prune --apply`"),
+        "{others}"
+    );
+    assert!(!others.contains("--request-id"), "{others}");
+    let every = base.stdout_any(&["doctor", "--all"]);
+    assert_eq!(
+        every
+            .matches("no longer exists, so the workspace is stale")
+            .count(),
+        50
+    );
+
+    let listed = base.stdout(&["workspace", "prune"]);
+    assert_eq!(
+        listed.matches("gone-").count(),
+        100,
+        "each ID and folder: {listed}"
+    );
+    assert!(
+        doctor().contains("50 other workspace(s)"),
+        "a dry run removes nothing"
+    );
+    let refused = base.langspan(&["workspace", "prune", "--apply"]);
+    assert!(
+        !refused.status.success(),
+        "only the owner removes: {refused:?}"
+    );
+    support::owner_grants(&base.state(), true);
+    let removed = base.stdout(&["workspace", "prune", "--apply"]);
+    assert_eq!(removed.matches("Removed gone-").count(), 50, "{removed}");
+    let left = base.stdout(&["workspace", "list"]);
+    assert!(left.contains("own") && !left.contains("gone-"), "{left}");
+    assert!(!doctor().contains("other workspace(s)"));
 }
 
 #[test]
@@ -233,7 +324,7 @@ fn doctor_suggests_request_ids_within_the_cap_for_a_128_character_workspace_id()
         "r-long",
     ]);
     fs::remove_dir(&gone).unwrap();
-    let text = base.stdout_any(&["doctor"]);
+    let text = base.stdout_any(&["doctor", "--all"]);
     let line = line_with(&text, &format!("Workspace {id}: its root"));
     let suggested: Vec<&str> = line
         .split("--request-id '")

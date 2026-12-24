@@ -2,6 +2,7 @@
 //! the edit (issue #899), and `langspan doctor restore`, which saves each
 //! leftover edit before restoring `HEAD`.
 
+use super::build_report::in_parallel;
 use crate::{
     fs::local::{private_directory, replace_file},
     git,
@@ -12,7 +13,7 @@ use crate::{
         liveness::{Live, live_in, live_of_all},
     },
 };
-use langspan_core::{LeaseStatus, State};
+use langspan_core::{LeaseStatus, State, Workspace};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -100,61 +101,35 @@ pub(super) struct StaleCopy {
     pub(super) writer: LastWriter,
 }
 
-/// Append `doctor` findings for stale working copies across all registered
-/// workspaces and (when not already covered by a registered workspace) `root`.
-pub(super) fn append_findings(
-    state_dir: &Path,
-    state: Option<&State>,
-    root: Option<&Path>,
-    findings: &mut Vec<(bool, String)>,
-) {
-    let mut checked: Vec<PathBuf> = Vec::new();
-    if let Some(state) = state {
-        for workspace in state.workspaces().values() {
-            let ws_root = Path::new(&workspace.root);
-            if !ws_root.is_dir() {
-                continue;
-            }
-            checked.push(ws_root.to_path_buf());
-            findings.extend(workspace_findings(
-                state_dir,
-                state,
-                &workspace.workspace_id,
-                ws_root,
-            ));
-        }
-    }
-    if let Some(root) = root
-        && root.is_dir()
-        && !checked
-            .iter()
-            .any(|seen| seen == root || same_root(seen, root))
-    {
-        findings.extend(checkout_findings(state_dir, state, root));
-    }
-}
-
-/// `doctor` findings for stale working copies in one registered workspace.
-fn workspace_findings(
+pub(super) fn workspace_findings(
     state_dir: &Path,
     state: &State,
-    workspace_id: &str,
-    root: &Path,
+    shown: &[&Workspace],
 ) -> Vec<(bool, String)> {
-    let items = detect(state_dir, root, Some((state, workspace_id)), false);
-    format_findings(&format!("Workspace {workspace_id}"), root, &items)
+    in_parallel(shown, |workspace| {
+        let (id, root) = (&workspace.workspace_id, Path::new(&workspace.root));
+        let items = match root.is_dir() {
+            true => detect(state_dir, root, Some((state, id)), false),
+            false => Vec::new(),
+        };
+        format_findings(&format!("Workspace {id}"), root, &items)
+    })
+    .into_iter()
+    .flatten()
+    .flatten()
+    .collect()
 }
 
-/// `doctor` findings for stale working copies in a checkout named with
-/// `--root` that was not already checked through a registered workspace.
-fn checkout_findings(state_dir: &Path, state: Option<&State>, root: &Path) -> Vec<(bool, String)> {
-    let matched = state.and_then(|s| workspace_for_root(s, root).map(|id| (s, id)));
-    let items = detect(state_dir, root, matched, false);
-    let label = match matched {
-        Some((_, id)) => format!("Workspace {id}"),
-        None => format!("Checkout {}", root.display()),
-    };
-    format_findings(&label, root, &items)
+pub(super) fn unregistered_findings(
+    state_dir: &Path,
+    state: Option<&State>,
+    root: &Path,
+) -> Vec<(bool, String)> {
+    if !root.is_dir() || state.is_some_and(|state| workspace_for_root(state, root).is_some()) {
+        return Vec::new();
+    }
+    let items = detect(state_dir, root, None, false);
+    format_findings(&format!("Checkout {}", root.display()), root, &items)
 }
 
 fn format_findings(label: &str, root: &Path, items: &[StaleCopy]) -> Vec<(bool, String)> {

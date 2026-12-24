@@ -48,6 +48,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "workspace list",
     "workspace move w ROOT --request-id r1",
     "workspace remove w",
+    "workspace prune",
     "session list",
     "session show s1",
     "claim a.rs --session s1 --request-id r1",
