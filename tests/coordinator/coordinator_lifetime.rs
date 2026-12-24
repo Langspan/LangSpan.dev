@@ -390,10 +390,10 @@ fn a_killed_test_leaves_a_coordinator_that_ends_once_idle() {
 #[test]
 fn a_test_coordinator_that_keeps_being_called_does_not_stop_for_idleness() {
     let root = Root::new();
-    let mut daemon = start(&root.0, Some(1000));
+    let mut daemon = start(&root.0, Some(500));
     support::holds_for(
         "the coordinator answers while it keeps being called",
-        Duration::from_secs(3),
+        Duration::from_millis(1500),
         || answers(&root.0.join("state")),
     );
     assert!(daemon.child().try_wait().unwrap().is_none());
@@ -410,7 +410,7 @@ fn a_test_coordinator_that_keeps_being_called_does_not_stop_for_idleness() {
 fn a_coordinator_with_a_subscriber_attached_does_not_stop_for_idleness() {
     use std::io::{BufRead, BufReader, Write};
     let root = Root::new();
-    let mut daemon = start(&root.0, Some(1000));
+    let mut daemon = start(&root.0, Some(500));
     let socket = fs::canonicalize(root.0.join("state"))
         .unwrap()
         .join("daemon.sock");
@@ -435,7 +435,7 @@ fn a_coordinator_with_a_subscriber_attached_does_not_stop_for_idleness() {
     assert!(frame.contains(r#""type":"subscribed""#), "{frame}");
     support::holds_for(
         "the coordinator keeps running with a subscriber attached",
-        Duration::from_secs(4),
+        Duration::from_millis(1500),
         || daemon.child().try_wait().unwrap().is_none(),
     );
     drop(stream);
@@ -451,7 +451,7 @@ fn a_coordinator_with_the_idle_exit_turned_off_keeps_running() {
     let mut daemon = start(&root.0, Some(0));
     support::holds_for(
         "the coordinator keeps running with the idle exit off",
-        Duration::from_secs(2),
+        Duration::from_millis(1500),
         || daemon.child().try_wait().unwrap().is_none(),
     );
     assert!(answers(&root.0.join("state")));
@@ -517,12 +517,6 @@ fn a_panic_in_the_index_worker_stops_the_coordinator() {
 
 #[cfg(debug_assertions)]
 #[test]
-fn a_panic_in_the_remote_worker_stops_the_coordinator() {
-    a_panic_in_the_worker_stops_the_coordinator("langspan-remote");
-}
-
-#[cfg(debug_assertions)]
-#[test]
 fn a_panic_in_the_host_worker_stops_the_coordinator() {
     a_panic_in_the_worker_stops_the_coordinator("langspan-hosts");
 }
@@ -549,6 +543,7 @@ fn doctor_within(state_dir: &Path, home: &Path, limit: Duration) -> String {
         .args(["doctor", "--home"])
         .arg(home)
         .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_TEST_CALL_MS", "1000")
         .env_remove("GEMINI_CLI_HOME")
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("CODEX_HOME")

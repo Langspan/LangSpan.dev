@@ -42,6 +42,13 @@ pub struct Config {
 }
 
 impl Config {
+    pub(crate) fn source(&self) -> &'static str {
+        match self.native_grok {
+            true => super::vendor::GROK_BUILD,
+            false => self.vendor.name(),
+        }
+    }
+
     /// A project-level hook's configuration with the `langspan hook`
     /// command's defaults for every option. Callers that set an option
     /// override it with `Config { field: value, ..Config::new(..) }`, so a

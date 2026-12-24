@@ -165,7 +165,7 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
     assert_eq!(cancel, serde_json::json!({"ticket": "t-1", "left": false}));
 
     fs::remove_dir(&gone).unwrap();
-    let output = base.langspan(&["doctor"]);
+    let output = base.langspan(&["doctor", "--all"]);
     let text = String::from_utf8(output.stdout).unwrap();
     let line = line_with(&text, "Workspace app: its root");
     assert!(line.contains("no longer exists"), "{line}");
@@ -173,7 +173,10 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
     assert!(!line.starts_with("ok "), "{line}");
     assert_eq!(
         line,
-        line_with(&base.stdout_any(&["doctor"]), "Workspace app: its root"),
+        line_with(
+            &base.stdout_any(&["doctor", "--all"]),
+            "Workspace app: its root"
+        ),
         "the suggestion holds no clock, so every doctor run names the same request IDs"
     );
 
@@ -197,7 +200,7 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
         "r-app-again",
     ]);
     fs::remove_dir(&elsewhere).unwrap();
-    let text = base.stdout_any(&["doctor"]);
+    let text = base.stdout_any(&["doctor", "--all"]);
     let second = assert_stale_suggestion_follows_id_and_root(
         line_with(&text, "Workspace app: its root"),
         "app",
@@ -206,6 +209,137 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
         first, second,
         "a workspace re-added at another root gets new request IDs"
     );
+}
+
+struct Registered {
+    base: Base,
+    _daemon: support::Owned,
+}
+
+impl Registered {
+    fn start() -> Self {
+        let base = Base::new();
+        let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        support::in_home(&mut daemon, &base.home())
+            .env("LANGSPAN_AUTOSTART", "off")
+            .arg("daemon")
+            .arg("--state-dir")
+            .arg(support::socket_fits(base.state()))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let _daemon = support::Owned::spawn(&mut daemon);
+        support::daemon_ready(&base.state());
+        Self { base, _daemon }
+    }
+
+    fn add(&self, id: &str) -> PathBuf {
+        let root = self.base.0.join(id);
+        fs::create_dir(&root).unwrap();
+        let root = fs::canonicalize(root).unwrap();
+        let (text, request) = (root.to_str().unwrap(), format!("add-{id}"));
+        self.base
+            .stdout(&["workspace", "add", id, text, "--request-id", &request]);
+        root
+    }
+
+    fn doctor_in(&self, folder: &Path) -> (Option<i32>, String) {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        let output = support::in_home(&mut command, &self.base.home())
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("LANGSPAN_STATE_DIR", self.base.state())
+            .current_dir(folder)
+            .arg("doctor")
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        (output.status.code(), text)
+    }
+}
+
+/// Issue #1869: the person's own workspace first and in full, all others in one line.
+#[test]
+fn doctor_leads_with_its_own_workspace_and_counts_the_others() {
+    let f = Registered::start();
+    let own = f.add("own");
+    support::git(&own, &["init", "--quiet"]);
+    for n in 0..50 {
+        fs::remove_dir(f.add(&format!("gone-{n:02}"))).unwrap();
+    }
+    support::wait_for("the scan", std::time::Duration::from_secs(20), || {
+        let (_, text) = f.doctor_in(&own);
+        let scanned = text.contains("Workspace own: scanned");
+        scanned.then_some(()).ok_or(text)
+    });
+    let (code, text) = f.doctor_in(&own);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.starts_with("ok Workspace own: scanned"), "{text}");
+    assert!(!text.contains("gone-"), "{text}");
+    let others = line_with(&text, "50 other workspace(s)");
+    let why = "The folder of 50 was not found (deleted, moved, or on a disk that is not connected)";
+    assert!(others.contains(why), "{others}");
+    let moved = others
+        .find("`langspan workspace move ID NEW_ROOT`")
+        .unwrap();
+    let removed = others.find("`langspan workspace remove ID`").unwrap();
+    assert!(moved < removed, "{others}");
+    assert!(!others.contains("--request-id"), "{others}");
+    let every = f.base.stdout_any(&["doctor", "--all"]);
+    let stale = every.matches("no longer exists, so the workspace is stale");
+    assert_eq!(stale.count(), 50);
+}
+
+#[test]
+fn doctor_in_a_renamed_checkout_says_how_to_move_its_workspace() {
+    let f = Registered::start();
+    let old = f.add("app");
+    support::git(&old, &["init", "--quiet"]);
+    let install = ["hooks", "install", "claude-code", "--workspace", "app"];
+    let at = ["--root", old.to_str().unwrap(), "--apply"];
+    f.base.stdout(&[&install[..], &at].concat());
+    fs::remove_dir(f.add("elsewhere")).unwrap();
+    let new = old.with_file_name("renamed");
+    fs::rename(&old, &new).unwrap();
+    fs::create_dir(new.join("src")).unwrap();
+
+    let (code, text) = f.doctor_in(&new.join("src"));
+    assert_eq!(code, Some(1), "{text}");
+    let first = text.lines().next().unwrap();
+    assert!(first.starts_with("FIX "), "{text}");
+    let command = format!(
+        "langspan workspace move 'app' '{}' --request-id ",
+        new.display()
+    );
+    assert!(first.contains(&command), "{first}");
+
+    let plain = old.with_file_name("plain");
+    fs::create_dir(&plain).unwrap();
+    let (code, text) = f.doctor_in(&plain);
+    assert_eq!(code, Some(0), "no checkout, no renamed project: {text}");
+    support::git(&plain, &["init", "--quiet"]);
+    let (code, text) = f.doctor_in(&plain);
+    assert_eq!(code, Some(1), "{text}");
+    let command = format!(
+        "langspan workspace move ID '{}' --request-id ",
+        plain.display()
+    );
+    let first = text.lines().next().unwrap();
+    assert!(
+        first.contains(&command),
+        "one of two, not known which: {first}"
+    );
+
+    let (_, text) = f.doctor_in(&new);
+    let words: Vec<&str> = line_with(&text, "workspace move 'app'")
+        .split('`')
+        .find(|part| part.starts_with("langspan workspace move"))
+        .unwrap()
+        .split(' ')
+        .skip(1)
+        .map(|word| word.trim_matches('\''))
+        .collect();
+    f.base.stdout(&words);
+    let (_, text) = f.doctor_in(&new);
+    assert!(text.contains("Workspace app: "), "{text}");
 }
 
 #[test]
@@ -233,7 +367,7 @@ fn doctor_suggests_request_ids_within_the_cap_for_a_128_character_workspace_id()
         "r-long",
     ]);
     fs::remove_dir(&gone).unwrap();
-    let text = base.stdout_any(&["doctor"]);
+    let text = base.stdout_any(&["doctor", "--all"]);
     let line = line_with(&text, &format!("Workspace {id}: its root"));
     let suggested: Vec<&str> = line
         .split("--request-id '")

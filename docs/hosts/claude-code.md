@@ -27,7 +27,7 @@ Setup writes these files:
 
 | File | What LangSpan adds |
 | --- | --- |
-| `~/.claude/settings.json` | Hooks for 10 events |
+| `~/.claude/settings.json` | Hooks for 11 events |
 | `~/.claude.json` | The MCP server `langspan` |
 | `~/.claude/skills/langspan/SKILL.md` | The LangSpan skill, with `langspan-land`, `langspan-recover`, `langspan-shared-commit` and `langspan-start` in sibling directories |
 
@@ -38,11 +38,11 @@ holds a skill that leads there and offers the install.
 
 When Grok Build is present, install writes `~/.grok/hooks/langspan.json`.
 Grok sets `GROK_HOOK_EVENT` even for imported Claude Code hooks.
-LangSpan's imported hooks drain stdin and exit. Only the native entries act, and
-their sessions appear as Claude Code. Doctor reports a missing native file.
+LangSpan's imported hooks do nothing there. Only the native entries act.
+`langspan doctor` reports a missing native file.
 
-LangSpan never edits `~/.grok/config.toml`. When Grok imports Claude Code
-hooks, setup and doctor warn. Import can stay on. To turn it off, add:
+When Grok imports Claude Code hooks, setup and doctor warn. Import can stay
+on. To turn it off, add this to `~/.grok/config.toml`:
 
 ```toml
 [compat.claude]
@@ -61,7 +61,7 @@ Claude Code runs `langspan hook claude-code` at these events:
 | `PostToolUse` | the same, and `Read`, `Grep` | Records the version read or written and a shell command's changes; tells interface notices and messages. |
 | `PostToolUseFailure` | `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Bash` | Ends the hold of a tool call that failed. |
 | `PostToolBatch` | | Tells what changed around the session, interface notices included; runs the automatic check after a batch of writes, when it is on. |
-| `Stop`, `StopFailure` | | Ends the holds the reply still has open. |
+| `Stop`, `StopFailure`, `Interrupt` | | Ends the holds the reply still has open. |
 | `SubagentStop` | | Ends the subagent's holds and its session. |
 | `SessionEnd` | | Ends the session. |
 
@@ -77,12 +77,11 @@ Run:
 langspan doctor
 ```
 
-Look for three `ok` lines for Claude Code. From a run of a trunk build of
-0.16.2, with the home directory shown as `~`:
+Look for three `ok` lines for Claude Code, with the home directory shown as `~`:
 
 ```text
 ok claude-code: the LangSpan skill is installed and up to date in ~/.claude/skills/langspan/SKILL.md.
-ok claude-code: user-level hooks installed in ~/.claude/settings.json for 10 event(s), state directory ~/.local/state/langspan.
+ok claude-code: user-level hooks installed in ~/.claude/settings.json for 11 event(s), state directory ~/.local/state/langspan.
 ok claude-code: MCP server `langspan` registered in ~/.claude.json, state directory ~/.local/state/langspan.
 ```
 

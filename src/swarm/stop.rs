@@ -8,6 +8,8 @@ use langspan_core::{ProcessIdentity, Swarm, SwarmMemberState, SwarmPane};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+const STOP_GRACE: Duration = Duration::from_secs(5);
+
 pub(super) fn stop_lock_wait() -> Duration {
     #[cfg(debug_assertions)]
     if let Some(ms) = crate::text::test_setting::var("LANGSPAN_TEST_STOP_LOCK_WAIT_MS")
@@ -250,7 +252,8 @@ pub(super) fn members(
             Pane::Gone => {}
         }
     }
-    let grace = Instant::now() + Duration::from_secs(5);
+    let grace = Instant::now()
+        + crate::text::test_setting::at_most("LANGSPAN_TEST_STOP_GRACE_MS", STOP_GRACE);
     while pending
         .iter()
         .any(|(_, group, _, _)| matches!(group.has_live_members(grace), Ok(true)))
@@ -326,6 +329,11 @@ mod properties;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stopped_agent_has_five_seconds_to_end_by_itself() {
+        assert_eq!(STOP_GRACE, Duration::from_secs(5));
+    }
 
     fn lock_state(name: &str) -> std::path::PathBuf {
         let state =

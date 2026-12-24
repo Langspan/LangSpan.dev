@@ -184,7 +184,6 @@ MAX_LANDING_ATTEMPTS
 MAX_LEARNED_CHECKS
 MAX_LEARNED_TESTS
 MAX_LEFT
-MAX_LOOKING
 MAX_MAP_AREAS
 MAX_MAP_DEPTH
 MAX_MAP_EDGES
@@ -213,7 +212,6 @@ MAX_REPORT_DEPENDENT_PATHS
 MAX_RESERVATION_KEYS
 MAX_RETENTION_DAYS
 MAX_REWRITTEN
-MAX_STANDING_QUESTIONS
 MAX_SUBSCRIPTION_DEPTH
 MAX_SWARM
 MAX_SYMBOL_CALLS
@@ -271,7 +269,6 @@ PRESENCE_PATHS
 PRESENCE_WINDOW_MS
 PROMOTION_CHECK
 PROTOCOL_VERSION
-PUBLICATION_BYTES
 PartKind
 PartialFile
 PathFacts
@@ -294,7 +291,6 @@ PresencePath
 PresenceSetting
 ProcessIdentity
 PromptTargets
-Publication
 PushReason
 QUALIFIER_BYTES
 QueuedLanding
@@ -312,9 +308,6 @@ RECENT_NOTICE_CHANGES
 RECENT_WINDOW_MS
 REFUSAL_PATHS
 REFUSAL_RETENTION_MS
-REMOTE_HORIZON_MS
-REMOTE_MESSAGE_MS
-REMOTE_WORK
 RETRACTED_TEXT_BYTES
 RankInputs
 RankReason
@@ -322,7 +315,6 @@ Rebased
 Recall
 RecalledNote
 Recap
-RecapSession
 RecentChanges
 RecentInterfaceChange
 RecentPath
@@ -336,11 +328,7 @@ RecordedKey
 RefusalKind
 Region
 RemoteLink
-RemoteMessage
-RemoteMessageView
 RemotePeer
-RemotePeerWork
-RemoteWork
 Rename
 Request
 Reservation
@@ -360,7 +348,6 @@ SYMBOL_BYTES
 ScanCoverage
 ScanFailure
 ScanSummary
-SentPublication
 SentRecord
 Session
 SessionActivity
@@ -482,7 +469,6 @@ is_qualifier
 live_lease
 live_sessions
 message_status
-messages_bytes
 owed_messages
 owner_grant_effect
 plan_work

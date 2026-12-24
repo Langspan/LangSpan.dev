@@ -129,7 +129,6 @@ impl Harness {
             check_runs,
             write_counts: auto_check::WriteCounts::default(),
             retention_days: None,
-            link_epochs: Default::default(),
         };
         let owner = Owner::start(parts, &clock);
         (

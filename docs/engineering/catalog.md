@@ -98,9 +98,6 @@ second column identifies a domain skill or the original playbook from the
 | compounding | Engineering | Capture verified lessons at the decision or check that can prevent rediscovery. |
 | defect-diagnosis | Domain | Reproduce a defect with a fast failing check, then refute hypotheses until one cause remains. |
 
-See the [domain intake decisions](domain-intake.md) for the evidence behind these routes.
-
-The [internal product factory](../factory/README.md) connects these capabilities to existing engineering and release work.
 
 ## Principles
 

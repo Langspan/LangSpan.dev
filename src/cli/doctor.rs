@@ -1,7 +1,6 @@
 //! `langspan doctor`: what would explain why nothing is being coordinated.
 
 use super::{ask, render::coverage_text};
-#[cfg(unix)]
 use crate::ipc::client;
 use crate::person::diagnostics::findings_json;
 use crate::swarm::requirements::codex as codex_trust;
@@ -12,13 +11,13 @@ use std::path::PathBuf;
 
 mod build_report;
 mod in_use;
+mod others;
 mod stale_copy;
 mod state_split;
 
 const REQUIRED_STATUS_PARTS: &[&str] = &[
     "workspaces",
     "workspace_git",
-    "remote_peers",
     "scan_failures",
     "adoptions",
     "activity",
@@ -26,15 +25,15 @@ const REQUIRED_STATUS_PARTS: &[&str] = &[
 
 /// Everything that would explain "why is nothing being coordinated": is the
 /// coordinator reachable, are hooks installed and pointing at it, is each
-/// workspace being scanned and indexed, is publication working. Exit 0 only
-/// when nothing needs attention.
+/// workspace being scanned and indexed. Exit 0 only when nothing needs attention.
 pub fn doctor(
     state_dir: &std::path::Path,
     root: Option<&std::path::Path>,
     home: &UserHome,
+    every_workspace: bool,
     json: bool,
 ) -> Result<u8, crate::Error> {
-    let findings = all_findings(state_dir, root, home)?;
+    let findings = findings(state_dir, root, home, every_workspace, CHAIN_TIME)?;
     Ok(report(&findings, json))
 }
 
@@ -48,6 +47,11 @@ pub fn restore(
     json: bool,
 ) -> Result<u8, crate::Error> {
     stale_copy::restore(state_dir, root, paths, apply, json)
+}
+
+fn status_timeout() -> std::time::Duration {
+    let real = std::time::Duration::from_secs(6);
+    crate::text::test_setting::at_most("LANGSPAN_TEST_CALL_MS", real)
 }
 
 fn status_failure(
@@ -75,6 +79,8 @@ fn status_failure(
     }
 }
 
+const CHAIN_TIME: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// What `doctor` found, each as whether it is fine and what it says. Reads
 /// only; `langspan_doctor` returns it over MCP (ADR 0025).
 pub fn all_findings(
@@ -82,18 +88,20 @@ pub fn all_findings(
     root: Option<&std::path::Path>,
     home: &UserHome,
 ) -> Result<Vec<(bool, String)>, crate::Error> {
-    findings(state_dir, root, home, std::time::Duration::from_secs(1))
+    findings(state_dir, root, home, false, CHAIN_TIME)
 }
 
+/// The workspace of `root` or of the current folder comes first and in full.
 pub(crate) fn findings(
     state_dir: &std::path::Path,
     root: Option<&std::path::Path>,
     home: &UserHome,
+    every_workspace: bool,
     chain_time: std::time::Duration,
 ) -> Result<Vec<(bool, String)>, crate::Error> {
+    let mut first: Vec<(bool, String)> = Vec::new();
     let mut findings: Vec<(bool, String)> = Vec::new();
     let mut note = |ok: bool, text: String| findings.push((ok, text));
-    #[cfg(unix)]
     note(
         true,
         match crate::tmux::Tmux::detect(state_dir) {
@@ -119,7 +127,7 @@ pub(crate) fn findings(
     let coordinator_state = match crate::ipc::client::status_with(
         |command| {
             let request = crate::protocol::Request::new("read", command);
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
+            let deadline = std::time::Instant::now() + status_timeout();
             crate::ipc::client::call_until(state_dir, &request, deadline).map(|reply| reply.outcome)
         },
         REQUIRED_STATUS_PARTS,
@@ -137,33 +145,9 @@ pub(crate) fn findings(
                     state.generation()
                 ),
             );
-            match ask(state_dir, "read".into(), Command::Version) {
-                Ok(Outcome::Version { version, pid }) => {
-                    let (ok, text) = coordinator_version(
-                        &version,
-                        pid,
-                        crate::install::binary_version::VERSION,
-                        &restart_hint(home, state_dir, Some(pid)),
-                    );
-                    note(ok, text);
-                    running = Some((version, pid));
-                }
-                // A coordinator from before `version` refuses it as a
-                // request it cannot parse.
-                answer => note(
-                    false,
-                    format!(
-                        "The coordinator does not report its version ({}), so it runs a build from before this one, {}; restart it: {}.",
-                        match answer {
-                            Ok(Outcome::Error { message, .. }) => message,
-                            Ok(other) => format!("unexpected answer {other:?}"),
-                            Err(error) => error.to_string(),
-                        },
-                        crate::install::binary_version::VERSION,
-                        restart_hint(home, state_dir, None)
-                    ),
-                ),
-            }
+            let ((ok, text), answered) = version_of_the_running(state_dir, home);
+            note(ok, text);
+            running = answered;
             let stale = state
                 .sessions()
                 .values()
@@ -183,7 +167,12 @@ pub(crate) fn findings(
                         .into(),
                 );
             }
-            index_pending = workspace_status_findings(state_dir, &state, &mut note);
+            let shown = others::shown(&state, root, every_workspace);
+            index_pending = workspace_status_findings(state_dir, &state, &shown, |ok, text| {
+                first.push((ok, text));
+            });
+            first.extend(stale_copy::workspace_findings(state_dir, &state, &shown));
+            first.extend(others::findings(&state, &shown, root));
             Some(state)
         }
     };
@@ -398,8 +387,15 @@ pub(crate) fn findings(
     ) {
         note(ok, text);
     }
-    stale_copy::append_findings(state_dir, coordinator_state.as_ref(), root, &mut findings);
-    Ok(findings)
+    first.append(&mut findings);
+    if let Some(root) = root {
+        first.extend(stale_copy::unregistered_findings(
+            state_dir,
+            coordinator_state.as_ref(),
+            root,
+        ));
+    }
+    Ok(first)
 }
 
 const MAX_REQUEST_ID_CHARS: usize = 128;
@@ -414,6 +410,28 @@ fn stale_request_id(kind: &str, id: &str, root: &str) -> String {
     } else {
         format!("{kind}-{episode}")
     }
+}
+
+fn version_of_the_running(
+    state_dir: &std::path::Path,
+    home: &UserHome,
+) -> ((bool, String), Option<(String, u32)>) {
+    let cli = crate::install::binary_version::VERSION;
+    let answer = match ask(state_dir, "read".into(), Command::Version) {
+        Ok(Outcome::Version { version, pid }) => {
+            let restart = restart_hint(home, state_dir, Some(pid));
+            let finding = coordinator_version(&version, pid, cli, &restart);
+            return (finding, Some((version, pid)));
+        }
+        Ok(Outcome::Error { message, .. }) => message,
+        Ok(other) => format!("unexpected answer {other:?}"),
+        Err(error) => error.to_string(),
+    };
+    let restart = restart_hint(home, state_dir, None);
+    let text = format!(
+        "The coordinator does not report its version ({answer}), so it runs a build from before this one, {cli}; restart it: {restart}."
+    );
+    ((false, text), None)
 }
 
 /// The coordinator's version against this command's own: an older
@@ -466,15 +484,16 @@ fn a_stale_request_id_follows_the_workspace_id_and_root_within_the_cap() {
     }
 }
 
-/// Per-workspace coordinator status findings: directory existence, scan state,
-/// index coverage and remote publication. Returns whether indexing is pending.
+/// Per-workspace coordinator status findings: directory existence, scan state
+/// and index coverage. Returns whether indexing is pending.
 fn workspace_status_findings(
     state_dir: &std::path::Path,
     state: &langspan_core::State,
+    shown: &[&langspan_core::Workspace],
     mut note: impl FnMut(bool, String),
 ) -> bool {
     let mut index_pending = false;
-    for workspace in state.workspaces().values() {
+    for workspace in shown {
         let id = &workspace.workspace_id;
         if !std::path::Path::new(&workspace.root).is_dir() {
             let quoted = crate::install::quote(id);
@@ -561,38 +580,6 @@ fn workspace_status_findings(
                     ),
                 );
             }
-        }
-        if let Some(link) = state.remote_links().get(id) {
-            let heard = state
-                .remote_peers()
-                .values()
-                .filter(|peer| &peer.workspace_id == id)
-                .count();
-            note(
-                link.enabled || link.withdrawn,
-                match (link.enabled, link.withdrawn) {
-                    (true, _) => format!(
-                        "Workspace {id}: publishing to {:?} at {} as {:?}; {} publication(s) recorded; {heard} teammate(s) heard.{}",
-                        link.remote,
-                        crate::git::remote::peer_ref(link),
-                        link.name,
-                        link.sequence,
-                        if link.sequence == 0 {
-                            " Nothing has been published yet: either there is no work to publish or the remote is not accepting it; see the coordinator's log."
-                        } else {
-                            ""
-                        }
-                    ),
-                    (false, true) => {
-                        format!("Workspace {id}: publication is off and its ref is removed.")
-                    }
-                    (false, false) => format!(
-                        "Workspace {id}: publication is off but its ref {} has not yet been removed from {:?}. The coordinator keeps trying; if the host refuses deletions (see its log), delete the ref there by hand.",
-                        crate::git::remote::peer_ref(link),
-                        link.remote
-                    ),
-                },
-            );
         }
     }
     index_pending
@@ -946,14 +933,9 @@ fn main_install_problem(
 const STALE_MATCHER: &str = "the matcher does not name the tools this version handles";
 
 /// Whether `state_dir`'s socket accepts a connection within a second.
-#[cfg(unix)]
 fn accepts_connections(state_dir: &std::path::Path) -> bool {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
     client::accepts(state_dir, deadline)
-}
-#[cfg(not(unix))]
-fn accepts_connections(_: &std::path::Path) -> bool {
-    false
 }
 
 /// How to restart the coordinator for `state_dir`: through the login

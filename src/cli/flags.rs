@@ -237,6 +237,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| before == ["doctor"],
+        switches: &["--all"],
         values: &["--root", "--home"],
         ..Flags::NONE
     },
@@ -413,23 +414,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| words.starts_with(&["remote", "enable"]),
-        switches: &["--publish-as-branch"],
-        values: &[
-            "--root",
-            "--remote",
-            "--name",
-            "--share-task",
-            "--share-messages",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["remote", "sent"]),
-        values: &["--limit"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| words.starts_with(&["graph", "symbol"]),
         switches: &["--detail", "--rank", "--renamed"],
         values: &["--limit", "--session"],
@@ -509,7 +493,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"message"),
-        values: &["--from", "--to", "--remote", "--to-symbol"],
+        values: &["--from", "--to", "--to-symbol"],
         switches: &["--to-path", "--now"],
         ..Flags::NONE
     },
@@ -715,17 +699,12 @@ pub(crate) fn number(
 pub(crate) fn state_dir(
     options: &mut BTreeMap<String, String>,
 ) -> Result<PathBuf, langspan::Error> {
-    state_dir_from(
-        options.remove("--state-dir"),
-        |name| std::env::var_os(name),
-        cfg!(windows),
-    )
+    state_dir_from(options.remove("--state-dir"), |name| std::env::var_os(name))
 }
 
 fn state_dir_from(
     option: Option<String>,
     env: impl Fn(&str) -> Option<std::ffi::OsString>,
-    windows: bool,
 ) -> Result<PathBuf, langspan::Error> {
     option
         .map(PathBuf::from)
@@ -734,7 +713,7 @@ fn state_dir_from(
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from)
         })
-        .or_else(|| langspan::install::default_state_dir_from(&env, windows))
+        .or_else(|| langspan::install::default_state_dir_from(&env))
         .ok_or_else(|| "choose --state-dir; no state directory environment is available".into())
 }
 
@@ -788,40 +767,14 @@ mod option_tests {
             }
         }
         assert_eq!(
-            super::state_dir_from(Some("/opt/s".into()), lookup(&[("HOME", "/h")]), false).unwrap(),
+            super::state_dir_from(Some("/opt/s".into()), lookup(&[("HOME", "/h")])).unwrap(),
             PathBuf::from("/opt/s")
         );
         assert_eq!(
-            super::state_dir_from(
-                None,
-                lookup(&[("HOME", "/h"), ("LOCALAPPDATA", "/la")]),
-                true
-            )
-            .unwrap(),
+            super::state_dir_from(None, lookup(&[("HOME", "/h")])).unwrap(),
             PathBuf::from("/h").join(".local/state/langspan")
         );
-        assert_eq!(
-            super::state_dir_from(
-                None,
-                lookup(&[("LOCALAPPDATA", r"C:\Users\u\AppData\Local")]),
-                true,
-            )
-            .unwrap(),
-            PathBuf::from(r"C:\Users\u\AppData\Local").join("langspan")
-        );
-        assert_eq!(
-            super::state_dir_from(None, lookup(&[("USERPROFILE", r"C:\Users\u")]), true).unwrap(),
-            PathBuf::from(r"C:\Users\u").join(".local/state/langspan")
-        );
-        assert!(
-            super::state_dir_from(
-                None,
-                lookup(&[("LOCALAPPDATA", r"C:\Users\u\AppData\Local")]),
-                false,
-            )
-            .is_err()
-        );
-        assert!(super::state_dir_from(None, lookup(&[]), true).is_err());
+        assert!(super::state_dir_from(None, lookup(&[])).is_err());
         let swarm = [
             ("HOME", "/h"),
             ("LANGSPAN_STATE_DIR", "/swarm"),
@@ -830,13 +783,13 @@ mod option_tests {
         for named in ["/h/.local/state/langspan", "/x/langspan", "/opt/s"] {
             for env in [&swarm[..2], &swarm[..]] {
                 assert_eq!(
-                    super::state_dir_from(Some(named.into()), lookup(env), false).unwrap(),
+                    super::state_dir_from(Some(named.into()), lookup(env)).unwrap(),
                     PathBuf::from(named)
                 );
             }
         }
         assert_eq!(
-            super::state_dir_from(None, lookup(&swarm), false).unwrap(),
+            super::state_dir_from(None, lookup(&swarm)).unwrap(),
             PathBuf::from("/swarm")
         );
     }

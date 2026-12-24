@@ -1,37 +1,18 @@
-//! Which file a path names, and how many hard links it has: the
-//! device and inode on Unix, the volume serial number and file index on
-//! Windows (ADR 0055). A file removed and made again at the same path is
+//! Which file a path names (its device and inode), and how many hard links
+//! it has. A file removed and made again at the same path is
 //! another file by this identity.
 
-use std::{io, path::Path};
-
-#[cfg(unix)]
-use std::os::unix::fs::MetadataExt;
+use std::{io, os::unix::fs::MetadataExt, path::Path};
 
 /// The identity of what is at `path`, not following a final link.
-#[cfg(unix)]
 pub(crate) fn of_path(path: &Path) -> io::Result<(u64, u64)> {
     let metadata = std::fs::symlink_metadata(path)?;
     Ok((metadata.dev(), metadata.ino()))
 }
 
-/// The identity of what is at `path`, not following a final link.
-#[cfg(windows)]
-pub(crate) fn of_path(path: &Path) -> io::Result<(u64, u64)> {
-    let id = langspan_windows::file_id_at(path, false)?;
-    Ok((u64::from(id.volume), id.index))
-}
-
 /// The hard links of the file at `path`, following links.
-#[cfg(unix)]
 pub(crate) fn links(path: &Path) -> io::Result<u64> {
     Ok(std::fs::metadata(path)?.nlink())
-}
-
-/// The hard links of the file at `path`, following links.
-#[cfg(windows)]
-pub(crate) fn links(path: &Path) -> io::Result<u64> {
-    Ok(u64::from(langspan_windows::file_id_at(path, true)?.links))
 }
 
 #[cfg(test)]
@@ -40,7 +21,7 @@ mod tests {
     use std::fs;
 
     /// The file system is what keeps a file's identity, so these use real
-    /// files. The same assertions hold on Unix and on Windows.
+    /// files.
     #[test]
     fn identity_follows_the_file_not_the_path() {
         let nanos = std::time::SystemTime::now()
@@ -53,7 +34,7 @@ mod tests {
         fs::create_dir(&directory).unwrap();
         let first = of_path(&directory).unwrap();
         assert_eq!(of_path(&directory).unwrap(), first);
-        // Moved aside rather than removed, so its inode or index stays in use
+        // Moved aside rather than removed, so its inode stays in use
         // and can't be given to the new directory.
         let held = root.join("held");
         fs::rename(&directory, &held).unwrap();

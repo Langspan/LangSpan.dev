@@ -93,7 +93,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan install` | Installs the hooks and the MCP server in each host's user configuration. Dry run unless `--apply`; `--skill` adds the skill. | [Connect a native agent](../usage/connect-a-native-agent.md) |
 | `langspan uninstall` | Removes only what `install` and `setup` wrote, and stops the coordinator. `--purge` also deletes the state directory and the install script's program. | [Quickstart](../quickstart.md#remove-langspan) |
 | `langspan hosts` | Lists each agent host, whether its configuration exists, and its install state. Reads only. | [Connect a native agent](../usage/connect-a-native-agent.md) |
-| `langspan doctor` | Says what is and isn't working, each line `ok` or `FIX` with the fix, including working copies lacking lines `HEAD` gained with no live owner. `langspan doctor restore` previews or (with `--apply`) saves those leftover edits under the state directory and reverses the saved patch in the working tree. Staged changes stay in the index. | [Troubleshooting](../troubleshooting.md) |
+| `langspan doctor` | Says what is and isn't working, each line `ok` or `FIX` with the fix, including working copies lacking lines `HEAD` gained with no live owner. The current folder's workspace (or `--root`'s) comes first; the others share one line, and `--all` checks every one. `langspan doctor restore` previews or (with `--apply`) saves those leftover edits under the state directory and reverses the saved patch in the working tree. Staged changes stay in the index. | [Troubleshooting](../troubleshooting.md) |
 | `langspan hooks install HOST` | Installs one project's hooks in that checkout. | [One project](../usage/connect-a-native-agent.md#one-project) |
 | `langspan hooks remove HOST` | Removes one project's hooks. | [One project](../usage/connect-a-native-agent.md#one-project) |
 | `langspan hook HOST` | The hook a host runs for each event. Not for people to run. | [How LangSpan works](../concepts/how-langspan-works.md) |
@@ -112,7 +112,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan workspace add ID ROOT` | Registers a workspace. A session's first hook does this for you. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan workspace list` | Every workspace, its root, sessions, notes and messages. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
 | `langspan workspace move ID NEW_ROOT` | Rebinds a workspace to a checkout you moved, keeping its history. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
-| `langspan workspace remove ID` | Takes a workspace out of status, briefings and the dashboard. Dry run unless `--apply`. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
+| `langspan workspace remove ID` | Takes a workspace out of status and briefings. Dry run unless `--apply`. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
 | `langspan session start ID WORKSPACE [--headless]` | Registers or reattaches a session. `--headless` marks it headless for headless swarms and handoffs. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan session attach-pid SESSION PID` | Observes a session's process (Linux, macOS). | [Retries and recovery](../usage/retries-and-recovery.md) |
 | `langspan session end ID --request-id KEY` | Ends an idle session and records who ended it. Recent activity, a live lease or a bound process without a verified exit prevents ending. | [Line ownership](../adr/0028-line-ownership.md) |
@@ -185,16 +185,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan collisions WORKSPACE` | Refused writes and held commits still to reconcile. | [Collisions](../usage/collisions.md) |
 | `langspan collision resolve WORKSPACE ID` | Mark an open collision resolved by hand. | [Collisions](../usage/collisions.md) |
 
-## Sharing
-
-| Command | What it does | Guide |
-| --- | --- | --- |
-| `langspan remote enable WORKSPACE --name NAME` | Publishes this workspace's work summary through the Git remote and receives teammates'. Off until enabled. | [Share context](../usage/share-context-through-a-git-remote.md) |
-| `langspan remote disable WORKSPACE` | Stops publishing and removes the published ref. | [Share context](../usage/share-context-through-a-git-remote.md) |
-| `langspan remote outbox WORKSPACE` | Shows exactly what is, or would be, published. | [What leaves your machine](what-leaves-your-machine.md) |
-| `langspan remote sent WORKSPACE` | Every publication that left the machine, newest first. | [What leaves your machine](what-leaves-your-machine.md) |
-
-## Records and protocol
+## Records
 
 | Command | What it does | Guide |
 | --- | --- | --- |

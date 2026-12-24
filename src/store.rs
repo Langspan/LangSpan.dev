@@ -208,7 +208,7 @@ fn check_upgrade_floor(connection: &Connection, path: &Path) -> StoreResult<Stri
     Err(refuse_older_store(&written, carried, path))
 }
 
-fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<Option<String>> {
+fn readable_schema(connection: &Connection) -> StoreResult<i64> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if !(0..=SCHEMA_VERSION).contains(&version) {
         return Err(format!(
@@ -216,7 +216,11 @@ fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<Opt
         )
         .into());
     }
-    if version == 0 {
+    Ok(version)
+}
+
+fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<Option<String>> {
+    if readable_schema(connection)? == 0 {
         let tables: i64 = connection.query_row(
             "SELECT count(*) FROM sqlite_schema
              WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
@@ -696,10 +700,6 @@ impl Store {
                 *before_seq,
                 now_ms,
             )?,
-            Command::RemoteSent {
-                workspace_id,
-                limit,
-            } => self.sent(workspace_id, *limit)?,
             Command::ShowMessage {
                 workspace_id,
                 message_id,
@@ -1154,7 +1154,7 @@ mod tests {
                     paths: Vec::new(),
                     acknowledged: Vec::new(),
                     retracted: false,
-                    remote: false,
+                    remote: Default::default(),
                     sender_source: None,
                 },
                 at_ms: Some(at.at_ms),
@@ -1318,7 +1318,7 @@ mod tests {
                     paths,
                     acknowledged: Vec::new(),
                     retracted: false,
-                    remote: false,
+                    remote: Default::default(),
                     sender_source: None,
                 },
                 at_ms: Some(at.at_ms),

@@ -5,8 +5,7 @@
 //! depends on a `date` program's arguments.
 //!
 //! `TZ` is resolved as the C library resolves it: unset is
-//! `/etc/localtime` (UTC when that file does not exist; on Windows, this
-//! year's rules from the system's time-zone settings), empty is UTC, a
+//! `/etc/localtime` (UTC when that file does not exist), empty is UTC, a
 //! leading `:` is dropped, an absolute path is that file, and a relative
 //! name is a file under `TZDIR` or the usual zone directories. A name that
 //! names no file is read as a POSIX rule. Unlike the C library, a value
@@ -71,19 +70,12 @@ impl Zone {
 
     /// The system's zone: `/etc/localtime`, UTC when that file does not
     /// exist.
-    #[cfg(not(windows))]
     fn system() -> Option<Self> {
         match read_bounded(Path::new("/etc/localtime")) {
             Ok(bytes) => parse_tzif(&bytes),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(Self::utc()),
             Err(_) => None,
         }
-    }
-
-    /// The system's zone: this year's rules from Windows' time-zone settings.
-    #[cfg(windows)]
-    fn system() -> Option<Self> {
-        parse_rule(&langspan_windows::local_zone()?).map(Self::ruled)
     }
 
     fn ruled(rule: Rule) -> Self {
@@ -602,15 +594,13 @@ mod tests {
         assert_eq!(parse_tzif(&huge), None);
     }
 
-    /// `/etc/localtime`, or on Windows its time-zone settings.
+    /// `/etc/localtime`.
     #[test]
     fn the_systems_own_zone_is_read() {
         assert!(Zone::system().is_some());
     }
 
-    /// Unix only: Windows keeps no zone files to look a name up in.
     #[test]
-    #[cfg(not(windows))]
     fn the_systems_new_york_file_agrees_with_its_rules() {
         let Some(zone) = Zone::load(Some("America/New_York")) else {
             panic!("no America/New_York zone file under TZDIR or {ZONE_DIRS:?}");

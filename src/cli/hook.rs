@@ -234,10 +234,7 @@ fn write_output(bytes: &[u8]) -> std::io::Result<()> {
     if bytes.is_empty() {
         return Ok(());
     }
-    #[cfg(unix)]
     let output = std::os::fd::AsFd::as_fd(&stdout).try_clone_to_owned()?;
-    #[cfg(windows)]
-    let output = std::os::windows::io::AsHandle::as_handle(&stdout).try_clone_to_owned()?;
     std::fs::File::from(output).write_all(bytes)
 }
 
@@ -260,7 +257,6 @@ fn capture(bytes: &[u8], event: &str) {
         );
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
-        #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let _ = options
             .open(dir.join(name))

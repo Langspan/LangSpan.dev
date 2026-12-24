@@ -3,7 +3,6 @@
 
 use crate::hook::{self, LifecycleEvent, Operation, TurnKind};
 use crate::hosts::port::{Config, Phase, Reply};
-use crate::hosts::vendor::Vendor;
 use crate::ids::{file_key, valid_host_id};
 use crate::regions::Edit;
 use crate::regions::patch_paths;
@@ -281,7 +280,7 @@ fn dispatch(input: impl Read, config: &Config, deadline: Instant) -> Reply {
         Ok(body) => body,
         Err(reply) => return reply,
     };
-    if let Some(reply) = hook::lifecycle_event(&body, Vendor::Codex, parse_turn, config, deadline) {
+    if let Some(reply) = hook::lifecycle_event(&body, SOURCE, parse_turn, config, deadline) {
         return reply;
     }
     let (operation, resolved) = match parse_event(&body, config, deadline) {
@@ -333,7 +332,7 @@ mod tests {
                 presence: true,
                 presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
                 outline_reads: false,
-                vendor: Vendor::Codex,
+                vendor: crate::hosts::vendor::Vendor::Codex,
                 user_level: false,
                 native_grok: false,
                 registered: false,
@@ -535,7 +534,7 @@ mod tests {
                 "add",
                 "--quiet",
                 "--detach",
-                crate::git::plain(path.as_os_str()).to_str().unwrap(),
+                path.to_str().unwrap(),
             ]);
         };
         add_worktree(&linked);

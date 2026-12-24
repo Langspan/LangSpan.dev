@@ -9,9 +9,7 @@ The implementation is Rust: a pure `langspan-core` crate, a single SQLite
 event/receipt store, a Unix-socket daemon, the `langspan` CLI and an
 official-SDK stdio MCP adapter. [ADR 0001](adr/0001-local-coordination.md)
 records the local foundation. The derived source index lives in
-`crates/langspan-graph`. The Win32 calls a native Windows build needs live in
-`crates/langspan-windows`, the one crate allowed `unsafe`, which is empty on
-other platforms ([ADR 0055](adr/0055-windows.md)).
+`crates/langspan-graph`.
 
 Wire protocol is version 10, the only one answered (a new wire field adds a
 named capability, not a version, ADR 0037), and the SQLite schema
@@ -30,7 +28,7 @@ what each interface promises across builds.
 [`scripts/ratchets/namespaces.tsv`](../scripts/ratchets/namespaces.tsv) gives
 each module its layer and the allowed same-layer edges; the layout ratchet
 holds this table to it ([`tools/gate-checks`](../tools/gate-checks/README.md)). A
-namespace may depend on lower layers. [Module decisions and handoffs](plans/1297-module-map.md#decisions-of-6-december-2026)
+namespace may depend on lower layers.
 
 | Layer | Namespace | Holds |
 | --- | --- | --- |

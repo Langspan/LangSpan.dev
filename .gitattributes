@@ -1,10 +1,10 @@
-# Every text file is LF in every checkout, including Windows with
+# Every text file is LF in every checkout, also with
 # core.autocrlf=true: tests read docs, fixtures and sources and split them on
 # "\n" (#85; no file is stored with CRLF). Git still detects binary files.
 * text=auto eol=lf
 
 # Tests compare these byte for byte with output written with LF, so keep them
-# LF in every checkout, including Windows with core.autocrlf=true (#568).
+# LF in every checkout, also with core.autocrlf=true (#568).
 crates/langspan-core/tests/golden/** text eol=lf
 crates/langspan-core/tests/fixtures/** text eol=lf
 scripts/ratchets/baseline/crates/langspan-core/api.txt text eol=lf

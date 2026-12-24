@@ -99,10 +99,6 @@ mod recall;
 mod recap;
 #[path = "core/regions.rs"]
 mod regions;
-#[path = "core/remote.rs"]
-mod remote;
-#[path = "core/remote_messages.rs"]
-mod remote_messages;
 #[path = "core/removed_features.rs"]
 mod removed_features;
 #[path = "core/renames.rs"]

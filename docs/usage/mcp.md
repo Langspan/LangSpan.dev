@@ -13,7 +13,7 @@ same state directory ([start the coordinator](start-the-coordinator.md)).
 Configure an MCP client to launch the built executable with `mcp`:
 
 ```sh
-./target/release/langspan mcp --state-dir /path/to/private/shared-state
+langspan mcp --state-dir /path/to/private/shared-state
 ```
 
 ```mermaid
@@ -49,7 +49,7 @@ only. The official Rust SDK handles initialization and stdio transport.
 | `langspan_complete` | Complete a currently valid held admission |
 | `langspan_decide` | Record a standing decision about named files: `keep` lines that must stay, `avoid` lines that must not come back; a write that reverses one is held once |
 | `langspan_decisions` | List a workspace's standing decisions, newest first, with author and time |
-| `langspan_doctor` | Read the same findings as `langspan doctor --json`: coordinator state, hooks per host, missing events, publication; changes nothing, so a fix stays the person's own command |
+| `langspan_doctor` | Read the same findings as `langspan doctor --json`: coordinator state, hooks per host, missing events; changes nothing, so a fix stays the person's own command |
 | `langspan_events` | Read an ordered page of persisted events |
 | `langspan_flaky_tests` | Read which tests are known to flip on unchanged code, with runs, flips and the age of the last flip |
 | `langspan_forget` | Remove a remembered note or a standing decision by ID |
@@ -104,7 +104,7 @@ agents should not do this.
 ## Example calls
 
 These are `tools/call` arguments and the text each result carried, from
-langspan 0.16.0 serving `langspan mcp` in a temporary repository.
+`langspan mcp` in a temporary repository.
 
 A message to the sessions concerned with a file, with `langspan_send_message`.
 `paths` is required and may be empty; `to_paths` chooses the recipients:
@@ -120,7 +120,7 @@ A message to the sessions concerned with a file, with `langspan_send_message`.
 ## Setup stays a person's command
 
 No tool installs, removes or enables anything, or changes host
-configuration or remote sharing ([ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)).
+configuration ([ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)).
 `langspan_doctor` reads: it returns the findings of `langspan doctor --json`
 (`problems`, and `findings` each with `ok` and `detail`), for the home the
 server runs in.
@@ -135,7 +135,7 @@ flowchart LR
 *Figure 2. An agent reads the finding and shows the dry run; only the person
 applies the fix.*
 
-`langspan_doctor` needs no arguments (`{}`). From langspan 0.16.2, in a
+`langspan_doctor` needs no arguments (`{}`). In a
 temporary repository with no host installed, the result's text was the
 following. It is shortened here to three of its eight findings:
 

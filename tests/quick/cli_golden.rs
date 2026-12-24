@@ -28,12 +28,7 @@ use std::{
 struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> Self {
-        #[cfg(unix)]
-        let root = PathBuf::from("/tmp");
-        // A named pipe's name doesn't depend on the path's length.
-        #[cfg(not(unix))]
-        let root = std::env::temp_dir();
-        let path = root.join(format!("lsg-{name}-{}", std::process::id()));
+        let path = PathBuf::from("/tmp").join(format!("lsg-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
         Self(path)
@@ -133,7 +128,12 @@ fn help_reads_the_same_however_asked_and_names_every_command() {
         );
     }
     let scratch = Scratch::new("help-forms");
-    for args in [&["--help"][..], &["-h"], &["status", "--help"]] {
+    for args in [
+        &["--help"][..],
+        &["-h"],
+        &["help"],
+        &["frobnicate", "--help"],
+    ] {
         let args: Vec<String> = args.iter().map(|arg| (*arg).into()).collect();
         let output = run(&scratch.0, &scratch.0.join("state"), &args);
         assert!(output.status.success(), "{args:?}: {output:?}");
@@ -142,10 +142,68 @@ fn help_reads_the_same_however_asked_and_names_every_command() {
     }
 }
 
+/// Issue #1876: help on one command is that command's usage, not all 640 lines.
+#[test]
+fn help_on_one_command_prints_only_that_command() {
+    let scratch = Scratch::new("help-one");
+    let shown = |line: &str| {
+        let args: Vec<String> = line.split(' ').map(Into::into).collect();
+        let output = run(&scratch.0, &scratch.0.join("state"), &args);
+        assert!(output.status.success(), "{line}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let usages = |text: &str| -> Vec<String> {
+        let lines = text.lines().filter_map(|line| line.strip_prefix("  "));
+        let usage = lines.filter(|line| line.starts_with(|c: char| c.is_ascii_lowercase()));
+        usage
+            .map(|line| {
+                line.split_whitespace()
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect()
+    };
+    let land = shown("land --help");
+    assert_eq!(
+        usages(&land),
+        ["land WORKSPACE", "land [COMMIT...]"],
+        "{land}"
+    );
+    assert!(
+        land.contains("--submit") && land.lines().count() < 60,
+        "{land}"
+    );
+    for line in [
+        "help land",
+        "land w b --onto main -h",
+        "--state-dir x land --help",
+    ] {
+        assert_eq!(shown(line), land, "{line}");
+    }
+    assert_eq!(usages(&shown("help swarm stop")), ["swarm stop"]);
+    assert_eq!(
+        usages(&shown("hooks install codex --help")),
+        ["hooks install"]
+    );
+    assert_eq!(usages(&shown("help session")).len(), 3);
+    for form in COMMANDS {
+        let first = form.split(' ').next().unwrap();
+        let text = shown(&format!("help {first}"));
+        assert!(
+            usages(&text)
+                .iter()
+                .all(|usage| usage.split(' ').next() == Some(first)),
+            "{first}: {text}"
+        );
+    }
+}
+
 /// One command line per usage error the CLI reports before it asks the
 /// coordinator anything.
 const USAGE_ERRORS: &[&[&str]] = &[
     &["frobnicate"],
+    &["help", "frobnicate"],
     &["swarm", "start"],
     &["swarm", "start", "--headless"],
     &[
@@ -214,18 +272,7 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["graph", "impact", "w", "a.rs", "--depth", "99999999999"],
     &["graph", "export", "w"],
     &["graph", "import", "w"],
-    &["remote", "enable", "w", "--request-id", "r1"],
-    &[
-        "remote",
-        "enable",
-        "w",
-        "--name",
-        "n",
-        "--share-task",
-        "maybe",
-        "--request-id",
-        "r1",
-    ],
+    &["remote", "enable", "w", "--name", "n", "--request-id", "r1"],
     &[
         "policy",
         "set",
@@ -302,19 +349,10 @@ fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
     let scratch = Scratch::new("usage");
     let state = scratch.0.join("state");
     support::private_dir(&state);
-    #[cfg(unix)]
     let mut cases: Vec<Vec<String>> = USAGE_ERRORS
         .iter()
         .map(|args| args.iter().map(|arg| (*arg).into()).collect())
         .collect();
-    #[cfg(not(unix))]
-    let cases: Vec<Vec<String>> = USAGE_ERRORS
-        .iter()
-        .map(|args| args.iter().map(|arg| (*arg).into()).collect())
-        .collect();
-    // Unix only: Windows CreateProcessW caps a command line at 32,767 UTF-16
-    // code units (os error 206), so a 64 KiB argv cannot be spawned there.
-    #[cfg(unix)]
     cases.push(vec![
         "request".into(),
         "x".repeat(langspan::protocol::MAX_FRAME_BYTES),

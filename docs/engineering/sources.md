@@ -252,7 +252,7 @@ SOFTWARE.
 
 ## Domain engineering resources
 
-The [domain intake](domain-intake.md) ties these sources to observable LangSpan decisions. The [Rust source audit](../../.agents/skills/rust-engineering/references/sources.md) records the inspected revisions, licenses, executable surfaces and decisions for Apollo GraphQL Skills, Actionbook Rust Skills and Microsoft Pragmatic Rust Guidelines. The [architecture source audit](../../.agents/skills/software-architecture/references/sources.md) covers Matt Pocock's skills, eralmansouri's collection, rust-analyzer and Ousterhout. No third-party plugin was installed.
+The [Rust source audit](../../.agents/skills/rust-engineering/references/sources.md) records the inspected revisions, licenses, executable surfaces and decisions for Apollo GraphQL Skills, Actionbook Rust Skills and Microsoft Pragmatic Rust Guidelines. The [architecture source audit](../../.agents/skills/software-architecture/references/sources.md) covers Matt Pocock's skills, eralmansouri's collection, rust-analyzer and Ousterhout. No third-party plugin was installed.
 
 | Supporting reference | Provenance and terms inspected | Decision |
 | --- | --- | --- |

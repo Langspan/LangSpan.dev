@@ -72,19 +72,16 @@ fn corrupt(error: impl std::fmt::Display) -> ClientError {
     ClientError::Corrupt(error.to_string())
 }
 
-/// Calls to the coordinator's local endpoint: its Unix socket, or on
-/// Windows its named pipe (ADR 0055).
+/// Calls to the coordinator's Unix socket.
 mod ipc {
     use super::{ClientError, corrupt};
     use crate::protocol::{PROTOCOL_VERSION, Request, Response, encode, read_frame};
     use langspan_core::{ErrorCode, Outcome};
-    #[cfg(unix)]
     use rustix::{
         event::{PollFd, PollFlags, Timespec, poll},
         io::Errno,
         net::{self, AddressFamily, SocketAddrUnix, SocketType},
     };
-    #[cfg(unix)]
     use std::{io::Read, os::unix::net::UnixStream};
     use std::{
         io::{self, Write},
@@ -94,8 +91,12 @@ mod ipc {
 
     const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 
+    pub(crate) fn call_timeout() -> Duration {
+        crate::text::test_setting::at_most("LANGSPAN_TEST_CALL_MS", CALL_TIMEOUT)
+    }
+
     pub fn call(state_dir: &Path, request: &Request) -> Result<Response, ClientError> {
-        call_until(state_dir, request, Instant::now() + CALL_TIMEOUT)
+        call_until(state_dir, request, Instant::now() + call_timeout())
     }
 
     /// `TimedOut` for an I/O error of that kind, otherwise `Unavailable`.
@@ -171,24 +172,27 @@ mod ipc {
         bytes: &[u8],
         deadline: Instant,
     ) -> Result<Vec<u8>, ClientError> {
-        let next = |down| match super::running(state_dir) {
+        let next = |before: &str, after: &str| match super::running(state_dir) {
             Ok(true) => {
                 "the coordinator is starting or busy: wait a few seconds, then repeat the same call"
+                    .to_owned()
             }
-            _ => down,
+            _ => format!(
+                "{before} `langspan daemon --state-dir {}`{after}",
+                crate::hosts::vendor::quote(&state_dir.to_string_lossy())
+            ),
         };
-        let start = "start `langspan daemon --state-dir <dir>`";
         crate::fs::local::check_endpoint(state_dir).map_err(|error| {
             ClientError::Unavailable(format!(
                 "coordination unavailable: {error}; {}",
-                next(start)
+                next("start", "")
             ))
         })?;
         let (endpoint, stream) = connect_endpoint(state_dir, deadline);
         let stream = stream.map_err(|error| {
             let message = format!(
                 "coordination unavailable at {endpoint}: {error}; {}",
-                next(start)
+                next("start", "")
             );
             lost(&error, message)
         })?;
@@ -200,7 +204,7 @@ mod ipc {
             .map_err(|error| {
                 let message = format!(
                     "coordination unavailable at {endpoint}: {error}; {}",
-                    next("once `langspan daemon --state-dir <dir>` is running, retry with the same request_id")
+                    next("once", " is running, retry with the same request_id")
                 );
                 lost(&error, message)
             })
@@ -220,7 +224,6 @@ mod ipc {
             .ok_or_else(timed_out)
     }
 
-    #[cfg(unix)]
     fn wait_ready(stream: &UnixStream, flags: PollFlags, deadline: Instant) -> io::Result<()> {
         loop {
             let timeout = Timespec::try_from(remaining(deadline)?).map_err(|_| {
@@ -246,7 +249,7 @@ mod ipc {
 
     /// Whether the daemon accepts a connection before `deadline`: the same
     /// owner-only endpoint checks and bounded connect as a call, so a full
-    /// listen backlog, busy pipe or stalled daemon answers "no" in time.
+    /// listen backlog or stalled daemon answers "no" in time.
     pub fn accepts(state_dir: &Path, deadline: Instant) -> bool {
         crate::fs::local::check_endpoint(state_dir).is_ok()
             && connect_endpoint(state_dir, deadline).1.is_ok()
@@ -254,51 +257,17 @@ mod ipc {
 
     /// Where the coordinator of `state_dir` listens, as messages name it,
     /// and a connection to it made before `deadline`.
-    #[cfg(unix)]
     fn connect_endpoint(state_dir: &Path, deadline: Instant) -> (String, io::Result<UnixStream>) {
         let socket = state_dir.join("daemon.sock");
         let stream = connect(&socket, deadline);
         (socket.display().to_string(), stream)
     }
 
-    /// Where the coordinator of `state_dir` listens, as messages name it,
-    /// and a connection to it made before `deadline`. The pipe refuses a
-    /// server of another user (`connect_pipe`).
-    #[cfg(windows)]
-    fn connect_endpoint(
-        state_dir: &Path,
-        deadline: Instant,
-    ) -> (String, io::Result<langspan_windows::PipeStream>) {
-        match crate::fs::local::pipe_name(state_dir) {
-            Ok(name) => {
-                let stream = langspan_windows::connect_pipe(&name, deadline);
-                (name, stream)
-            }
-            Err(error) => (
-                state_dir.display().to_string(),
-                Err(io::Error::other(error.to_string())),
-            ),
-        }
-    }
-
     /// `stream`, with each read and write stopping at `deadline`.
-    #[cfg(unix)]
     fn with_deadline(stream: UnixStream, deadline: Instant) -> io::Result<DeadlineStream> {
         DeadlineStream::new(stream, deadline)
     }
 
-    /// `stream`, whose reads and writes already stop at the deadline it was
-    /// connected with.
-    #[cfg(windows)]
-    fn with_deadline(
-        stream: langspan_windows::PipeStream,
-        deadline: Instant,
-    ) -> io::Result<langspan_windows::PipeStream> {
-        remaining(deadline)?;
-        Ok(stream)
-    }
-
-    #[cfg(unix)]
     fn connect(path: &Path, deadline: Instant) -> io::Result<UnixStream> {
         remaining(deadline)?;
         let address = SocketAddrUnix::new(path)?;
@@ -335,13 +304,11 @@ mod ipc {
         Ok(stream)
     }
 
-    #[cfg(unix)]
     struct DeadlineStream {
         stream: UnixStream,
         deadline: Instant,
     }
 
-    #[cfg(unix)]
     impl DeadlineStream {
         fn new(stream: UnixStream, deadline: Instant) -> io::Result<Self> {
             remaining(deadline)?;
@@ -367,14 +334,12 @@ mod ipc {
         }
     }
 
-    #[cfg(unix)]
     impl Read for DeadlineStream {
         fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
             self.perform(PollFlags::IN, |stream| stream.read(buffer))
         }
     }
 
-    #[cfg(unix)]
     impl Write for DeadlineStream {
         fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
             self.perform(PollFlags::OUT, |stream| stream.write(buffer))
@@ -386,9 +351,14 @@ mod ipc {
     }
 
     /// These stand in for the coordinator with a Unix socket of their own.
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn a_call_waits_five_seconds_for_the_coordinator() {
+            assert_eq!(CALL_TIMEOUT, Duration::from_secs(5));
+        }
 
         #[test]
         fn read_progress_does_not_restart_the_total_deadline() {
@@ -670,6 +640,7 @@ mod ipc {
     }
 }
 
+pub(crate) use ipc::call_timeout;
 pub use ipc::{accepts, call, call_until};
 
 /// Pages `full_state` reads before it gives up: far more than any real

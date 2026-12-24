@@ -3,7 +3,6 @@ use langspan_core::{LivenessStatus, ProcessIdentity};
 
 pub(crate) mod bounded;
 pub(crate) mod demo_daemon;
-#[cfg(unix)]
 pub(crate) mod exit_signals;
 pub(crate) mod group;
 pub(crate) mod terminal;
@@ -241,24 +240,6 @@ mod macos {
     }
 }
 
-/// On Windows a process is its ID and creation time (ADR 0055): a reused ID
-/// has another creation time, so another start token.
-#[cfg(windows)]
-mod windows {
-    use super::ProcessIdentity;
-
-    /// Process `pid`'s incarnation, and whether it has exited.
-    pub(crate) fn sample(pid: u32) -> std::io::Result<(ProcessIdentity, bool)> {
-        let sample = langspan_windows::sample_process(pid)?;
-        let input = format!(
-            "langspan-process-v1-windows\0{pid}\0{}",
-            sample.creation_time
-        );
-        let start_token = crate::ids::sha256::hex(&crate::ids::sha256::digest(input.as_bytes()));
-        Ok((ProcessIdentity { pid, start_token }, sample.exited))
-    }
-}
-
 pub fn identify(pid: u32) -> Result<ProcessIdentity, String> {
     #[cfg(target_os = "linux")]
     {
@@ -272,13 +253,7 @@ pub fn identify(pid: u32) -> Result<ProcessIdentity, String> {
             .map(|s| s.identity)
             .map_err(|e| format!("cannot identify process: {e}"))
     }
-    #[cfg(windows)]
-    {
-        windows::sample(pid)
-            .map(|(identity, _)| identity)
-            .map_err(|e| format!("cannot identify process: {e}"))
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = pid;
         Err("process-incarnation observation is supported on Linux and macOS only".into())
@@ -288,7 +263,7 @@ pub fn identify(pid: u32) -> Result<ProcessIdentity, String> {
 /// What one sample says of the incarnation `process`: a different
 /// incarnation in its PID, or a zombie, is the one that exited; a sample that
 /// could not be read, or of another user's process, says nothing.
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn status_of(
     process: &ProcessIdentity,
     sample: Result<(&ProcessIdentity, bool), std::io::ErrorKind>,
@@ -347,23 +322,7 @@ pub fn probe_all(processes: &[ProcessIdentity]) -> Vec<LivenessStatus> {
             })
             .collect()
     }
-    #[cfg(windows)]
-    {
-        processes
-            .iter()
-            .map(|process| {
-                let sample = windows::sample(process.pid);
-                status_of(
-                    process,
-                    sample
-                        .as_ref()
-                        .map(|(identity, exited)| (identity, *exited))
-                        .map_err(std::io::Error::kind),
-                )
-            })
-            .collect()
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         vec![LivenessStatus::Unknown; processes.len()]
     }
@@ -397,9 +356,10 @@ fn version_number(name: &str) -> bool {
 fn is_host(source: &str, name: &str) -> bool {
     match source {
         "codex" => name == "codex" || name.starts_with("codex-"),
-        "claude-code" => {
-            matches!(name, "claude" | "claude-code" | "grok" | "grok-native")
-                || version_number(name.strip_prefix("grok-").unwrap_or(name))
+        "claude-code" => matches!(name, "claude" | "claude-code") || version_number(name),
+        "grok" => {
+            matches!(name, "grok" | "grok-native")
+                || name.strip_prefix("grok-").is_some_and(version_number)
         }
         "antigravity" => matches!(name, "antigravity" | "agy"),
         _ => false,
@@ -410,7 +370,11 @@ fn is_host(source: &str, name: &str) -> bool {
 mod host_name_tests {
     #[test]
     fn claude_code_is_known_by_its_name_or_its_installed_version() {
-        for (host, name) in [("antigravity", "agy"), ("claude-code", "grok-native")] {
+        for (host, name) in [
+            ("antigravity", "agy"),
+            ("grok", "grok-native"),
+            ("grok", "grok-1.0.116"),
+        ] {
             assert!(super::is_host(host, name), "{name}");
         }
         for name in ["claude", "claude-code", "2.1.332", "10.0.1"] {
@@ -471,7 +435,7 @@ pub(crate) fn marker() -> bool {
 }
 
 pub(crate) fn is_agent(name: &str) -> bool {
-    let mut hosts = ["claude-code", "codex", "antigravity"].iter();
+    let mut hosts = ["claude-code", "codex", "antigravity", "grok"].iter();
     hosts.any(|host| is_host(host, name))
 }
 

@@ -11,10 +11,10 @@ use crate::HeldRename;
 use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, IntentPart,
     InterfaceChange, LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions,
-    PlanUnit, Policy, PolicyCase, PresenceKind, ProcessIdentity, Publication, RefusalKind,
-    Rewritten, ScanCoverage, SourceOrigin, SymbolFindings, TestResults, ToSymbol, ToolIdentity,
-    ToolResult, TurnQueueing, WaitResult, WiderCheck, WrittenLines, default_path_hops, is_false,
-    is_one, is_zero_u64, one,
+    PlanUnit, Policy, PolicyCase, PresenceKind, ProcessIdentity, RefusalKind, Rewritten,
+    ScanCoverage, SourceOrigin, SymbolFindings, TestResults, ToSymbol, ToolIdentity, ToolResult,
+    TurnQueueing, WaitResult, WiderCheck, WrittenLines, default_path_hops, is_false, is_one,
+    is_zero_u64, one,
 };
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 
@@ -249,64 +249,6 @@ pub enum Command {
         session_id: String,
         files: Vec<ObservedFile>,
         origin: SourceOrigin,
-    },
-    RemoteEnable {
-        workspace_id: String,
-        remote: String,
-        participant: String,
-        name: String,
-        share_task: bool,
-        /// Publish under `refs/heads/langspan/peers/` instead of
-        /// `refs/langspan/peers/`. ADR 0006.
-        #[serde(default, skip_serializing_if = "is_false")]
-        publish_as_branch: bool,
-        /// Messages sent with `remote` leave the machine (ADR 0041). Each
-        /// enable restates it: absent turns it off.
-        #[serde(default, skip_serializing_if = "is_false")]
-        share_messages: bool,
-    },
-    RemoteDisable {
-        workspace_id: String,
-    },
-    /// Read-only: what this workspace would publish next.
-    RemoteOutbox {
-        workspace_id: String,
-    },
-    /// The publication was pushed. `payload` is the exact `state.json` the
-    /// remote now holds (at most `PUBLICATION_BYTES`) and `published_at_ms`
-    /// the wall-clock time of the push in Unix milliseconds, for people.
-    RemotePublished {
-        workspace_id: String,
-        sequence: u64,
-        signature: String,
-        /// Absent from records written before payloads were kept.
-        #[serde(default, skip_serializing_if = "String::is_empty")]
-        payload: String,
-        #[serde(default, skip_serializing_if = "is_zero_u64")]
-        published_at_ms: u64,
-        /// The namespace the push went to (`true`: the branch namespace).
-        /// Absent from records of earlier builds, which are taken as current.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        as_branch: Option<bool>,
-    },
-    /// Read-only: the latest publications that left for a workspace, newest
-    /// first, with their exact payloads.
-    RemoteSent {
-        workspace_id: String,
-        limit: u32,
-    },
-    ObserveRemote {
-        workspace_id: String,
-        publication: Publication,
-    },
-    /// The teammate's ref is gone from the remote: they withdrew.
-    ForgetRemote {
-        workspace_id: String,
-        participant: String,
-    },
-    /// The daemon removed a disabled workspace's ref from the remote.
-    RemoteWithdrawn {
-        workspace_id: String,
     },
     RecordCheck {
         workspace_id: String,
@@ -572,18 +514,14 @@ pub enum Command {
         text: String,
         paths: Vec<String>,
         /// Address it to the sessions concerned with any of these files at
-        /// each briefing (roadmap E4). Exclusive with `to` and `remote`.
+        /// each briefing (roadmap E4). Exclusive with `to`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         to_paths: Vec<String>,
         /// Address it to the sessions concerned with a name (roadmap E4).
         /// A client gives the name; the daemon fills in the files the
-        /// index finds it in. Exclusive with `to`, `to_paths` and `remote`.
+        /// index finds it in. Exclusive with `to` and `to_paths`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         to_symbol: Option<ToSymbol>,
-        /// Publish it to the sessions on other machines too (ADR 0041,
-        /// capability `remote_messages`).
-        #[serde(default, skip_serializing_if = "is_false")]
-        remote: bool,
         /// Where `from` came from: `shell_hook`, `given` or `mcp`. Without
         /// `from`: `OWN_TERMINAL` for the owner, absent when unknown.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1126,11 +1064,6 @@ pub enum Command {
         /// Confirm the in-flight signatures that reached hook stdout (issue #1015).
         #[serde(default, skip_serializing_if = "is_false")]
         confirm_inflight: bool,
-        /// The client shows teammates' messages from other machines, so
-        /// the briefing may carry them (ADR 0041). Capability
-        /// `remote_messages`.
-        #[serde(default, skip_serializing_if = "is_false")]
-        remote_messages: bool,
     },
     /// Take over an ended session's journaled, uncommitted lines in the
     /// same workspace (issue #161). Refused for a live session and for one
@@ -1169,8 +1102,6 @@ pub enum Command {
         confirm_messages: bool,
         #[serde(default)]
         confirm_inflight: bool,
-        #[serde(default)]
-        remote_messages: bool,
         inflight: Vec<InflightSymbol>,
         #[serde(default)]
         inflight_partial: bool,
@@ -1217,8 +1148,8 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         page_bytes: Option<u32>,
     },
-    /// Read-only: a bounded view of every session on every machine heard
-    /// from, with what is held, what overlaps, evidence and health.
+    /// Read-only: a bounded view of every run and session, the push turns,
+    /// the recorded denials and the open collisions.
     #[serde(deserialize_with = "no_fields")]
     Dashboard,
     /// Read-only: the version the running coordinator was built as and its

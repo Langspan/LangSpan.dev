@@ -1,7 +1,7 @@
 use super::*;
 use std::os::unix::process::ExitStatusExt;
 
-fn interrupt(f: &Fixture, checkpoint: &str, extra: &[&str]) {
+fn interrupt(f: &Fixture, checkpoint: &str, pane_waits_ms: &str, extra: &[&str]) {
     let real = f.base.join("tools/tmux");
     let wrapper = f.tmux_stub_path();
     support::write_executable(
@@ -28,7 +28,7 @@ exec "{tmux}" "$@"
         .env("PATH", f.path())
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_TEST_SWARM_CALL_MS", "15000")
-        .env("LANGSPAN_TEST_PANE_START_MS", "5000")
+        .env("LANGSPAN_TEST_PANE_START_MS", pane_waits_ms)
         .env_remove("TMUX")
         .env_remove("TMUX_PANE")
         .env_remove("LANGSPAN_SWARM")
@@ -60,7 +60,7 @@ fn interrupted_before_started_leaves_a_visible_cancelled_pane() {
     }
     let f = Fixture::new();
     f.install_hooks();
-    interrupt(&f, "main-pane-height", &[]);
+    interrupt(&f, "main-pane-height", "1000", &[]);
     let swarm = f.live().unwrap();
     let member = &swarm.members[0];
     assert_eq!(member.state, SwarmMemberState::Reserved);
@@ -79,7 +79,7 @@ fn interrupted_after_started_rejects_stale_release_and_preserves_the_running_hos
     }
     let f = Fixture::new();
     f.install_hooks();
-    interrupt(&f, "@langspan-start", &["--with", "claude-code"]);
+    interrupt(&f, "@langspan-start", "5000", &["--with", "claude-code"]);
     let swarm = f.live().unwrap();
     let first = swarm.members[0].pane.as_ref().unwrap();
     let held = swarm.members[1].pane.as_ref().unwrap();

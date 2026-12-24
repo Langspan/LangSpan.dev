@@ -7,12 +7,12 @@ mod core_scratch;
 use core_scratch::Scratch;
 use langspan::store::Store;
 use langspan_core::{
-    Command, Event, FileState, ObservedFile, Outcome, RefusalKind, SettledOutcome, SourceOrigin,
-    State, WaitResult, apply, decide,
+    Command, Event, FileState, ObservedFile, Outcome, RefusalKind, SettledOutcome, State,
+    WaitResult, apply, decide,
 };
 use proptest::prelude::*;
 use rusqlite::Connection;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 fn config(cases: u32) -> ProptestConfig {
@@ -144,72 +144,6 @@ proptest! {
         prop_assert_eq!(settled, vec![SettledOutcome::Stopped]);
     }
 
-    /// #1308: a publication lists the completed writes of every session in
-    /// the repository's worktrees, whichever of them publishes, and none
-    /// from another repository.
-    #[test]
-    fn a_publication_covers_every_worktree_of_its_repository(
-        publisher in 0..3_usize,
-        homes in prop::collection::vec((0..4_usize, any::<bool>()), 1..=6),
-    ) {
-        let worktrees = ["w0", "w1", "w2", "foreign"];
-        let mut core = Core::new();
-        for id in worktrees {
-            core.ok(workspace(id), 0);
-            core.ok(
-                Command::ObserveWorkspaceGit {
-                    workspace_id: id.into(),
-                    repository_id: if id == "foreign" { "repo-b" } else { "repo-a" }.into(),
-                    branch_ref: None,
-                },
-                0,
-            );
-        }
-        let mut expected = BTreeSet::new();
-        for (index, (home, wrote)) in homes.iter().enumerate() {
-            let prefix = format!("session{index}");
-            let id = format!("codex.{prefix}");
-            let path = format!("src/{index}.rs");
-            core.ok(session(&id, worktrees[*home]), 0);
-            let origin = if *wrote { SourceOrigin::Write } else { SourceOrigin::Read };
-            core.ok(
-                Command::ObserveSource {
-                    session_id: id,
-                    files: vec![missing(&path)],
-                    origin,
-                },
-                10,
-            );
-            if *wrote && *home < 3 {
-                expected.insert((prefix, vec![path]));
-            }
-        }
-        core.ok(
-            Command::RemoteEnable {
-                workspace_id: worktrees[publisher].into(),
-                remote: "origin".into(),
-                participant: "a".repeat(32),
-                name: "Alice".into(),
-                share_task: false,
-                publish_as_branch: false,
-                share_messages: false,
-            },
-            10,
-        );
-        let (_, outcome) = core.ok(
-            Command::RemoteOutbox { workspace_id: worktrees[publisher].into() },
-            20,
-        );
-        let Outcome::RemoteOutbox { publication, .. } = outcome else {
-            panic!("{outcome:?}");
-        };
-        let published: BTreeSet<_> = publication
-            .work
-            .into_iter()
-            .map(|work| (work.session, work.recent))
-            .collect();
-        prop_assert_eq!(published, expected);
-    }
 }
 
 fn request() -> impl Strategy<Value = Command> {
@@ -223,7 +157,6 @@ fn request() -> impl Strategy<Value = Command> {
                 to: (!to_all).then(|| from.into()),
                 text,
                 paths: Vec::new(),
-                remote: false,
                 to_symbol: None,
                 to_paths: Vec::new(),
                 sender_source: None,

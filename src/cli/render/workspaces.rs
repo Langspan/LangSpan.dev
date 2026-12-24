@@ -83,9 +83,6 @@ pub(super) fn print_workspaces(workspaces: &[WorkspaceSummary], next: &Option<St
         if workspace.auto_check {
             extras.push(", automatic check on");
         }
-        if workspace.remote_sharing {
-            extras.push(", remote sharing on");
-        }
         println!(
             "{} {:?}{}: {} current sessions, {} notes, {} pending messages, {} check records{}",
             workspace.workspace_id,

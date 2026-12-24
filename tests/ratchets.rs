@@ -197,8 +197,7 @@ fn the_top_level_modules_are_the_listed_namespaces() {
     );
 }
 
-const BUILDS_ARE_SLOW_BECAUSE: &str =
-    "each case builds its own variant of tools/gate-checks with cargo";
+const BUILDS_ARE_SLOW_BECAUSE: &str = "it runs scripts/gate-checks.sh, which starts cargo";
 
 #[cfg(unix)]
 struct Builder {
@@ -246,6 +245,21 @@ impl Builder {
         let source = fs::read_to_string(&main).unwrap();
         assert!(source.contains("\"usage: gate-checks ("));
         Builder { dir, main, source }
+    }
+
+    fn of_one_file() -> Builder {
+        let mut builder = Self::new();
+        let tool = builder.dir.join("checkout/tools/gate-checks");
+        fs::remove_dir_all(&tool).unwrap();
+        fs::create_dir_all(tool.join("src")).unwrap();
+        let package = "name = \"gate-checks\"\nversion = \"0.1.0\"\n";
+        let manifest = format!("[package]\n{package}edition = \"2024\"\n");
+        fs::write(tool.join("Cargo.toml"), manifest).unwrap();
+        let lock = format!("version = 4\n\n[[package]]\n{package}");
+        fs::write(tool.join("Cargo.lock"), lock).unwrap();
+        builder.source =
+            "fn main() {\n    eprintln!(\"usage: gate-checks (one file)\");\n}\n".into();
+        builder
     }
 
     fn cache(&self) -> std::path::PathBuf {
@@ -377,7 +391,7 @@ fn killed_waiting_for_the_lock(builder: &Builder) {
 #[cfg(unix)]
 #[test]
 fn slow_gate_checks_build_runs_its_own_tree_and_prunes_stale_keys() {
-    let builder = Builder::new();
+    let builder = Builder::of_one_file();
     builder.variant("first");
     let hostile = [
         ("RUSTC_WRAPPER", "/usr/bin/false"),
@@ -1334,14 +1348,14 @@ fn a_release_build_reads_no_test_setting() {
             &["PANIC_ON_REQUEST"],
         ),
         (
+            "src/daemon/host_worker.rs",
+            "        panic!(",
+            &["PANIC_IN_THREAD"],
+        ),
+        (
             "src/daemon/index_worker.rs",
             "fixture_gate::configured(path, \"LANGSPAN",
             &["INDEX_OPEN_GATE"],
-        ),
-        (
-            "src/daemon/remote_worker.rs",
-            "        panic!(",
-            &["PANIC_IN_THREAD"],
         ),
         (
             "src/daemon/workspace_reader.rs",
@@ -1355,7 +1369,7 @@ fn a_release_build_reads_no_test_setting() {
         ),
         (
             "src/time/clock.rs",
-            "#[cfg(all(unix, debug_assertions))]\nfn test_ahead_ms(",
+            "#[cfg(debug_assertions)]\nfn test_ahead_ms(",
             &["CLOCK_AHEAD"],
         ),
         (
@@ -1395,7 +1409,7 @@ const JOINED: [&str; 9] = [
     "swarm",
 ];
 
-const ALONE: [&str; 15] = [
+const ALONE: [&str; 14] = [
     "adr_numbers",
     "ci_workflows",
     "claims",
@@ -1410,7 +1424,6 @@ const ALONE: [&str; 15] = [
     "swarm_launch",
     "tool_count_in_docs",
     "versions_in_docs",
-    "windows_coordinator",
 ];
 
 #[test]

@@ -58,9 +58,11 @@ impl McpAdapter {
         uri: String,
         peer: rmcp::Peer<rmcp::RoleServer>,
     ) {
+        let every =
+            crate::text::test_setting::at_most("LANGSPAN_TEST_ACTIVITY_EVERY_MS", UPDATE_EVERY);
         let mut seen = self.head_seq().await.unwrap_or(0);
         loop {
-            wait_for_deadline_async(tokio::time::Instant::now() + UPDATE_EVERY).await;
+            wait_for_deadline_async(tokio::time::Instant::now() + every).await;
             if !self.subscribed.lock().is_ok_and(|s| s.contains(&uri)) {
                 return;
             }
@@ -79,4 +81,9 @@ impl McpAdapter {
             }
         }
     }
+}
+
+#[test]
+fn a_client_is_told_at_most_every_five_seconds() {
+    assert_eq!(UPDATE_EVERY, Duration::from_secs(5));
 }

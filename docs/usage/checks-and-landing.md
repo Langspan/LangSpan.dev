@@ -212,7 +212,7 @@ commits are one landing, so a failing gate is bisected between workers,
 and each landing prints its own result; `--json` gives `ready` and one
 `landings` entry each. Commits named with `--ready` join the batch as the
 lead's own landing. While any handed-off commit is ready, `land` without
-`--ready` is refused before the gate (issue #1936): the refusal names each
+`--ready` is refused before the gate: the refusal names each
 ready commit by short ID and producing session and gives the `--ready`
 command, and with `--json` lists them under `ready`. `--alone` lands only
 the named commits, or the session's own, anyway. Handoffs are read from the
@@ -235,8 +235,7 @@ committed `.langspan/land.json`:
 > directory (the script alone when it sits at the top), and the paths
 > `land.json` lists under `policy`. A script that starts with
 > `cd "$(dirname "$0")/.."`, or finds the project root from `$0` some other
-> way, finds no project there and fails; earlier releases tested the
-> branch before the change and passed on code it never ran (issue #1886). Use
+> way, finds no project there and fails. Use
 > `$PWD` as the project root, and fail if the project isn't there:
 >
 > ```sh
@@ -246,348 +245,7 @@ committed `.langspan/land.json`:
 > List under `policy` the other files your gate reads from the branch's
 > copy, such as helper scripts in another directory or a checker's source,
 > as paths from the repository's top, at most 63. `$LANGSPAN_GATE_POLICY`
-> names the policy checkout. This repository's `scripts/land-gate.sh` takes
-> its helpers from `dirname "$0"`, builds `tools/gate-checks` from the
-> policy, and tests the current directory.
-
-In this repository, Tier 1 checks content, generated docs, engineering
-knowledge, fixed sleeps, ratchets and the Rust functions named in model READMEs.
-It also checks that each rendered task skill fits in 4,096 bytes, and that no
-test's own time limit is longer than the time nextest lets that test run
-(`.config/nextest.toml`), or passes test-integrity a `--deadline` under 60 s.
-An `// INVARIANT:` note on a limit that is never meant to be reached allows it.
-Workflow changes also run actionlint.
-Rust changes run format and `cargo clippy --all-targets -- -D warnings` for
-the changed packages, so a test that no longer compiles, or code with a clippy
-warning, is refused too. A change to a library crate under `crates/`, the root
-`Cargo.toml`, `Cargo.lock`, `clippy.toml`, the toolchain file, `.cargo/` or
-`.config/` lints the whole workspace instead. The ratchets include the caps on test files that
-define their own `fn git(` or `fn hook(` (`scripts/ratchets/file-ceilings.tsv`).
-Docs-only and scripts-only changes skip Cargo. The checks run in parallel
-lanes: ratchets, the content check, format with the other small checks, and
-Cargo. A timeout refuses the push. On macOS, Tier 1 runs Cargo without the
-`SDKROOT`, `CPATH` and `LIBRARY_PATH` that `/usr/bin/python3` adds, so the
-gate and your own Cargo runs reuse one another's build in a shared target
-directory.
-Tier 1 refuses a landing while the repository it lands to has an open issue
-labeled `main-red`. It reads the repository from the URL of the remote that
-`.langspan/land.json` names (`origin` by default) and asks `gh issue list`.
-The check runs beside the other lanes and has 10 s in all, so it adds no time
-to a passing gate, and an open issue stops the gate at once. Until the issue
-is closed, only reverts may land. Every commit in the landing must:
-
-- carry a line `Fixes-main-red: #N` naming an open `main-red` issue
-  (`Fixes-trunk-red: #N` still counts);
-- say `This reverts commit SHA.`, as `git revert` writes it, for a commit
-  on main;
-- hold exactly that commit reverted onto its parent, with no conflict, so
-  it changes nothing else;
-- revert a commit that broke main (see below).
-
-While the issue is open, a landing with a merge commit is refused: a
-main-red repair must be plain revert commits.
-
-Which commits broke main comes from the reports the `github-actions` bot
-wrote in the issue's body and comments (`The Linux checks ended with
-failure on main at SHA`, or `The macOS checks ...`); text people wrote
-there is ignored. A reverted
-commit qualifies when it is one of those red commits or comes before one,
-and came after the last commit that was green on the checks that failed:
-
-- for a Linux report, the newest main commit whose main runs all passed;
-- for a macOS report, the main commit the newest successful macOS
-  post-merge run tested (named in its `macos-postmerge-SHA` artifact).
-  A scheduled run that finds main's head already tested passes without
-  that artifact, so the gate reads up to the 30 newest successful runs and
-  skips those without one;
-- for a report that names neither, either one.
-
-The platform is the one the report's first line names; a failed test's
-name elsewhere in the report doesn't change that.
-
-If none of those 30 runs tested a main commit your clone knows, the
-gate can't check a revert of a macOS failure and refuses it. Fetch main
-first. If that doesn't help, dispatch `macos-postmerge.yml` with
-`sha=` set to a main commit known to be green (`gh workflow run
-macos-postmerge.yml -f sha=SHA`), wait for it to pass, then land again.
-
-When the issue has no bot report, the reverted commit must have landed
-after main's last green run. The gate fetches these with `gh` calls
-that run side by side inside the check's 10 s; a failed call refuses the
-landing. Checking a revert needs Git 2.40 or later (`git merge-tree
---merge-base`); an older Git refuses it with that reason. If someone edits
-the bot's own issue body, the gate can't tell and reads the edited text.
-
-The message alone is never enough: the gate rebuilds the revert itself.
-Merge reverts (`git revert -m 1`) and reverts made with `revert.reference`
-write other messages and are refused. A repair that isn't such a revert
-needs the owner's explicit
-approval. The refusal names the issue and each refused commit with its
-reason, and the gate log marks each revert it lets through with
-`TRUNK-RED REPAIR: COMMIT reverts SHA for #N`. The gate doesn't comment on
-the issue, since a comment would add a GitHub call that can fail on the
-landing path. When `gh`
-is missing, isn't signed in, runs out of time or fails, or the remote isn't
-on GitHub, Tier 1 refuses the landing too and says why; run `gh auth status`,
-fix what it reports and land again. No setting turns the check off. Tests
-that run the gate put a fake `gh` first on `PATH`.
-Tier 1 also runs `gate-checks test-integrity diff` without blocking the landing
-and appends one JSON line per run to the gate log. It reads Rust with its
-parse engine, which reads the files with tree-sitter, so it tells a string or
-comment opened on an unchanged line, a moved test, and code that never
-compiles (under `cfg(any())`, or in a file no crate root reaches through
-`mod`) apart from a weakened test. The record holds `findings`, `engine`
-(`parse`), `parse_verdict` and `renamed_tests`. A parse engine that runs out
-of time leaves only the file-level findings (deleted or renamed test files,
-golden files, CI and test selection) in the record, with `engine_warning`.
-
-The parse engine is linked into `gate-checks` (the `tree-sitter` and
-`tree-sitter-rust` crates), so there is nothing to install. It keeps a cache of
-`mod` declarations, by blob, in `langspan/test-integrity-cache.json` under the
-repository's Git common directory, so every worktree and gate checkout shares
-it; the cache is a trusted input, like `.git/hooks`, and a cache written by a
-different build of `gate-checks` is ignored.
-`--require-parse` (or `LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1`) makes a parse
-engine that times out or fails fail closed: `findings` gains a
-`parse_engine_incomplete` finding (not in `parse_verdict`) and the run exits
-1, so the change goes to review instead of passing on the file-level findings
-alone.
-Tier 1 must never pass `--require-parse`: its 3.0 s deadline and a cold cache
-would turn a large diff into a `parse_engine_incomplete` finding. Use it where
-the deadline is generous. `--deadline SECONDS` bounds the parse engine; Tier 1
-passes 3.0 s, and without the flag it is 60 s, because a CI run starts with a
-cold cache and a large diff must not time out at random under
-`--require-parse`.
-The text engine, which matched changed diff lines, is retired; `--engine` is
-still accepted for one release (`parse`, `auto` and `both` run the parse
-engine, `text` exits 2). The pull request workflow below passes
-`--require-parse`.
-
-Besides removed tests and assertions, the parse engine keeps an assertion or a
-helper call only if it runs under no condition it lacked before. A new `if`,
-`else`, `match` arm or loop around it flags, as does the right side of `&&` or
-`||`, a closure not known to run, or an earlier `if c { return; }`,
-`let ... else { return }` or statement whose macro arguments hold a `return`;
-a reformatted or removed condition is fine. A closure, or a function passed by name, runs when
-it is called in place, bound to a name the function then calls, or passed to a
-known invoker: `for_each`, `try_for_each`, `fold`, `try_fold`, `any`, `all`,
-`find`, `find_map`, `position`, `rposition`, `retain`, `retain_mut`, the
-`sort_by`/`sort_unstable_by` and `max_by`/`min_by` families, `reduce`,
-`partition`, `unwrap_or_else`, `map_or_else`, `map_or`, `or_else`, `and_then`,
-`get_or_insert_with`, `or_insert_with(_key)`, `spawn`, `scope` and
-`catch_unwind`. A lazy adapter (`map`, `filter`, `filter_map`, `flat_map`,
-`inspect`, `take_while`, `skip_while`, `map_while`, `scan`, `from_fn`,
-`repeat_with`, `successors`) counts only when the same chain ends in a consumer
-(`collect`, `count`, `sum`, `product`, `last`, `nth`, an eager invoker, `max`,
-`min`, `unzip`), is passed to `extend` or a consumer, or is what a `for` loop
-iterates. These names are trusted only when no function anywhere in the
-repository's Rust, at the base or head, could be the one called: one of the
-same name taking `self` and as many other arguments, for a method call, or as
-many arguments in all, for a path call, and any `fn` of that name the parser
-does not see as a function (one a `macro_rules!` writes). One `git grep` per
-revision finds them, cached by tree, and the files are parsed, cached by blob.
-A repository's own `for_each` or `and_then` may never call its closure, so a
-closure passed to it is a condition, as is every closure when the lookup fails
-(`engine_warning` says so). An assertion inside a macro other than `assert!`
-and its kin (`assert_eq!`, `assert_ne!`, `assert_matches!` and the
-`prop_assert` family), `vec!`, `format!`, `format_args!`, `print!`,
-`println!`, `eprint!`, `eprintln!`, `write!`, `writeln!`, `matches!`, `dbg!`,
-`panic!`, `todo!`, `unimplemented!`, `unreachable!` and `proptest!` is under
-that macro as a condition: a macro may drop its input. `debug_assert!` and
-its kin are not on that list, since release builds skip them. A listed name,
-the assertion macros included, that the repository defines or imports at that
-revision is not trusted either: `macro_rules ! NAME` (also `r#NAME`), a rename
-`as NAME`, or a one-line `use` of a non-std `...::NAME` (found by the same
-`git grep`; if it fails, every listed macro counts as not running its input).
-So an `assert_eq!` redefined at the head flags, and one redefined at both the
-base and head does not. A listed macro's arguments are read as tokens, not
-expressions, so an argument counts as run only when it is a whole listed macro
-call, such as `vec![assert_eq!(x, 1)]` or `&format!(..)`; anything else in it
-(a closure, `if`, `match`, `&&`, `||`, a block) is under that macro as a
-condition, and an assertion's message arguments (after its condition, or after
-both operands) run only when it fails. Anything else is a condition.
-
-A test that stops calling a helper that asserts flags, including a helper in an
-unchanged file of the same crate directory (looked up with `git grep` only for
-the dropped names and cached by blob; if the lookup fails, the dropped call
-flags and `engine_warning` says so), unless the helper's assertions moved into
-the test under the call's conditions; a local variable of the helper's name
-does not keep the call. An assertion moved out of the test into a function it
-calls always flags, as does an edited assertion, even one that only gained an
-argument when a function's signature grew. In a 50-commit sample, excusing
-either changed no commit's verdict, and each excuse could hide a weakening: a
-vacuous or mutated operand in the callee, or an inserted tolerance or mode.
-
-A `cfg` newly gating a test or its module that does not always hold flags
-(`new_cfg_gate`, such as `feature = "x"`, a platform, or a name `build.rs`
-declares). A test renamed with an unchanged body is listed under
-`renamed_tests` and is not a finding, unless a `::`-suffix of its full nextest
-name (module path from the file, then the inline modules) matches a
-`test(...)` filter in `.config/nextest.toml` (such as the `slow_` prefix the
-fast lane skips) or an entry of the quarantine named in `.langspan/land.json`
-(its full test name, in the same test binary when the file tells which), at
-the base or head, or either file cannot be read: then it is a
-`renamed_into_filter` finding, or `renamed_into_quarantine`, naming the
-quarantine file, for a quarantine entry. It ignores assertions after a
-statement that always leaves the block (so moving assertions after the
-`panic!` of a `#[should_panic]` test flags): `return`; `panic!`, `todo!`,
-`unimplemented!` or `unreachable!`, with any delimiters or path;
-`std::process::exit`, `std::panic::panic_any` or `std::panic::resume_unwind`,
-written with `std::` or `::std::`, from `process::` or `panic::`, or through a
-`use std::process::exit` (in braces too) and its `as` alias; a block holding
-one; an `if true` around one, or an `if`/`else` with one in every branch; or a
-`let` whose value is one. It also ignores assertions inside a nested `fn`, under `if false` or `if !true`, under a
-`cfg` that cannot hold, and in a `#[test]` that also carries
-`#[cfg(not(test))]`.
-
-Known limits:
-
-- Data flow: an assertion kept word for word whose operands changed meaning
-  (a value computed differently, a variable rebound earlier), or a condition
-  that is false but not written as a literal (`if 1 == 2`).
-- Early exits: `?`, `loop {}`, `break`, `continue` or a `match` arm that
-  returns.
-- Panics in helpers or under conditions: a `panic!` or exit inside a called
-  function, under an `if` that is not literally `true`, or written another way
-  (an exit function imported under another path or a glob, a `use` split over
-  lines, a `match` whose every arm panics, a constant that is `true`).
-- Runtime gates: a test that returns early on `cfg!(feature = ...)`, an
-  environment variable or a skip flag, and features or targets CI never
-  builds.
-- Selection by name outside `.config/nextest.toml` and the quarantine: a CLI
-  `-E` filter in a script or workflow, `ci-test-times.tsv`, or a shard list.
-- A loop whose header changed to iterate nothing (`0..0`), since a loop
-  counts by its pattern; a lazy iterator stored in a variable and
-  consumed later, which counts as not run (and flags); an invoker on the list
-  that skips its closure (`unwrap_or_else` on `Some`); a macro redefinition
-  through a `use` spread over several lines; and dropped method calls, which
-  are not tracked.
-- Extra flags (noise): the redefinition lookup reads the whole repository, so a comment that says `as dbg` (or `as` before any listed
-  macro name) anywhere, or a `use` that imports a listed name into one file,
-  makes that macro untrusted in every file; and a `return` inside a closure in
-  a macro's arguments guards the statements after it.
-
-To measure the parse engine on history,
-
-```sh
-bash scripts/gate-checks.sh test-integrity sample OUT.json --count 50 --rev origin/trunk
-```
-
-runs it over the last 50 first-parent commits that touch Rust, each with the
-gate's 3.0 s parse deadline, and writes its counts per commit and in total. A
-commit whose parse engine timed out or failed counts as incomplete, never as
-clean, and stays out of the `denominator` of `parse_flag_rate`. With
-`--labels FILE` (JSON `{"COMMIT": "genuine|benign|noise"}` or TSV
-`COMMIT<TAB>LABEL`; a third TSV column, the old text-only label, is ignored)
-it also reports the noise rate (noise-labeled flagged commits over the
-denominator) beside the raw flag rate, lists the flagged commits that still
-need a label, and says whether criterion 4 is met: noise under 5% and nothing
-left unlabeled.
-
-On pull requests,
-`.github/workflows/test-integrity.yml` escalates flagged test, golden-file or
-CI-selection changes to human review. The `Test integrity` check fails until an
-`OWNER`, `MEMBER` or `COLLABORATOR` account (not the author) approves the
-current head commit. A reviewer GitHub App listed in `REVIEWER_APPS`
-(`tools/gate-checks/src/hosted/test_integrity/reviewers.rs`, matched by bot
-login and numeric user id) can also approve it, but only when every finding is
-a modified (not deleted) golden file, the findings are for the approved head
-(or its merge ref) and the diff touches no hosted policy path; any other
-finding, including a deleted golden file, still needs a human. The allowlist holds one app, `langspan-reviewer[bot]` (user id 368378232). The check is not required on the `main` ruleset until
-after the burst proof. The workflow adds the
-`tier-2` label as a visible marker and never removes it automatically; the
-`tier-2` label must exist in the repository.
-Point `LANGSPAN_GATE_TARGET_DIR` at a persistent build directory outside
-the checkout to keep the build warm.
-
-The landing runs this repository’s gate from a separate checkout of the fetched
-base. Its scripts resolve delegated checkers beside themselves. Their working
-directory contains the candidate. The check record names both trees.
-
-Every push to `main` starts the full Linux lane on GitHub, and
-`macos-postmerge.yml` runs macOS after merge. When either fails,
-`scripts/main-red.sh` opens or updates one issue for that platform,
-labeled `main-red`. The owner chooses a repair or revert. The same command
-closes the issue once a later run of that platform passes on main, and
-comments with the green commit. Nothing is reverted automatically.
-
-Claude Code sessions in this repository can close an issue as completed only
-on green main CI. A `PreToolUse` hook in `.claude/settings.json` runs
-`.claude/hooks/issue-close.sh` before each Bash call. A command whose text
-names no `gh`, or names `gh` but none of `close`, `api`, `comment`, `review`,
-`create`, `edit`, `body-file` or `--body`, passes there at once. Any other goes to
-`gate-checks issue-close`, built and cached by `scripts/gate-checks.sh`. If
-that build fails or the guard doesn't answer within 25 s (a first build after
-a change to `tools/gate-checks` can take longer), the wrapper denies the
-command, and the build goes on in the background for the next call. The
-guard reads each command
-on each line and between shell operators, with continued lines joined and
-`#` comments left out. A here-document's body inside `"$(cat <<'EOF' ...
-EOF)"` is part of that argument. A body fed to a shell such as `bash`, or an
-unquoted delimiter's body holding `$(` or a backtick, is read as commands.
-Any other body is data and is left out, so apostrophes in prose can't pair
-quotes across bodies. The hook denies a command it can't parse, such as one
-with an unclosed quote. A close is
-`gh issue close`; `gh api` on `repos/OWNER/REPO/issues/N` with
-`state=closed`, or with a JSON body (`--input`), whose state the hook can't
-read; or `gh api graphql` with `closeIssue`, `updateIssue` to `CLOSED`, a
-field set to `CLOSED`, or a query it can't read (`--input`, an `@file`
-field, or `$(...)` or backticks in a field). The same guard checks text
-this command would publish. It reads `--body`, `--title`, `--comment` and
-`--body-file`, including a here-document fed to `-`. For `gh api`,
-`-f` and `--raw-field` stay literal, and `-F` and `--field` read `@file`
-for any file name. `@-` is unread stdin. `@@` is a literal `@`. A GraphQL
-mutation is checked in the query and in every variable. Any other write is
-checked on each `body`, `title` and `comment` field, including a nested
-name such as `comments[][body]`, and on a readable `--input` file. A `GET`,
-a GraphQL query, or `gh api` with no fields and no `--input` publishes
-nothing, so the guard does not scan it. Blocked text, including a session
-link, is denied as `name:line`, and the denial does not repeat that text. A
-body, title or comment the guard cannot read (a command substitution,
-`--editor` or `--web` with no body, `@-`, or a `--body-file` or `@file` it
-cannot read) is denied too. A missing `--input` file is left alone, because
-that call sends no body. The guard publishes nothing itself.
-
-A command that closes no issue and publishes no body passes at once, without
-a `gh` call. A close with
-reason "not planned" passes unless the issue is labeled `main-red`, which
-the hook reads with one `gh issue view`, or the close names no issue number
-(a GraphQL close). Those need green main CI like any other close, so closing
-the red issue can't unblock the gate; a `gh issue view` failure denies the
-call. For any other close the hook picks a
-commit: the first 7 to 40 digit hex ID in `--comment` that is on
-`origin/main`, or else the head of `origin/main`. It lists that commit's
-workflow runs on `main` with `gh run list --branch main --commit SHA`, and
-denies the call, with the reason, unless every run finished with conclusion
-`success`. No runs, a run still in progress, a `gh` failure, an unknown
-`origin/main`, an error in the hook or a check that takes over 20 s deny it
-as well, because Claude Code runs a call whose hook fails or times out. Only
-the head of each update to `main` gets runs, so name that head in the
-comment, or leave the ID out to use the head of `origin/main`. The hook
-takes the repository from `-R`/`--repo` (before or after `issue close`), an
-issue URL, the API path or a `GH_REPO=` prefix. It checks only the Bash
-tool's commands. In this repository, use a `Closes-after-green: #12`
-commit trailer to have landing close issue 12 after Linux, Windows and
-macOS CI pass for the landed commit. Use `Refs #12` for related work.
-The hook guards against slips, not evasion. It doesn't see a close in:
-
-- a command run through `bash -c`, `eval` or backticks;
-- words split by quotes, such as `"g"h` or `clo""se`;
-- a script written from a here-document and run later
-  (`cat > fix.sh <<'EOF' ... EOF`, then `sh fix.sh`);
-- a here-document fed to a shell it doesn't name, such as
-  `"$CMD" -s <<'EOF'`;
-- a double-quoted command substitution, such as `x="$(gh issue close 5)"`,
-  even when a here-document inside it feeds a shell, or when it sits inside
-  a here-document's argument.
-
-It also denies some commands that close nothing, because it can't read them:
-
-- an apostrophe in a `#` comment before a here-document;
-- a double-quoted `$( )` inside another one, with an apostrophe in its
-  here-document body;
-- a quoted here-document delimiter whose line ends in a carriage return
-  (CRLF line endings).
+> names the policy checkout.
 
 A repository whose gate runs only part of its checks can name its full
 verifier in `.langspan/promotion.json`, beside `land.json`: the command and the
@@ -605,7 +263,6 @@ for how a landing uses its result.
 | `timeout_s` | Optional; default 1800, at most 3600. |
 | `close_issue` | Optional: a command run after a landing is pushed, once for each issue a landed commit's message closes (`Fixes #12`, `closes #12`, `resolves #12`; not `Part of #12`), with `{issue}` and `{commit}` in its words replaced. |
 | `issue_ci` | Optional command that waits for CI on `main`. Its words must include `{commit}`, the pushed SHA, and can use `{base}`, the revision supplying the policy. Exit zero to run `close_issue`. Failure, interruption or a two-hour timeout leaves issues open. The `Closes-after-green: #12` trailer requires this check. |
-| `promote` | `false`, or leave it out. LangSpan no longer promotes an integration branch, so `true` refuses every landing except one that sets it to `false`. See [Promotion was removed](#promotion-was-removed). |
 | `quarantine` | Optional: a file in the repository, such as `".langspan/quarantine.json"`, that lists flaky tests a landing may fail. See [Quarantine a flaky test](#quarantine-a-flaky-test). |
 | Any other key | Refused. |
 
@@ -747,8 +404,7 @@ no build. A missing or inconclusive result leaves the failure unexplained.
 Record the declared `full` command on its declared platform with
 `langspan check run WORKSPACE --name full-gate -- COMMAND...`.
 Use the verifier's exact arguments in a checkout of the base. Both passing
-and failing records can explain a refusal. A result an earlier version saved
-under `STATE_DIR/promotion-proof/` still counts.
+and failing records can explain a refusal.
 
 For repositories with one gate, the base comparison works as follows.
 
@@ -774,10 +430,6 @@ flowchart LR
 | Asking the base | The gate runs once on the base in a checkout of its own, with `LANGSPAN_GATE_ONLY` naming the tests to run, and fails on those it names. A gate that ignores `LANGSPAN_GATE_ONLY` and runs everything gives the same answer, more slowly. |
 | Once per base | What the base fails is kept under `STATE_DIR/land-gate-base/`, by commit ID, owner-only; the newest 64 commits are kept. The next landing on the same base runs nothing more on it. |
 | Result | The landing's check is recorded as passed, its command ending `# failed only on N test(s) the base COMMIT fails too`; the gate's log lists the names after the base's output. |
-
-This repository's gate names failed tests from nextest's summary
-(`scripts/gate-tests.sh`): a test that passed a later try isn't named, and
-on the base only the named tests run.
 
 ### Quarantine a flaky test
 
@@ -840,19 +492,10 @@ consumer. Resume after the coordinator answers and you have checked the
 remote and queue for the previous outcome.
 
 After fetching, compare local patches with the remote integration branch.
-For example, `git cherry origin/trunk trunk` marks equivalent patches with
+For example, `git cherry origin/main` marks equivalent patches with
 `-` and unmatched patches with `+`. Inspect each candidate before landing.
 A cherry-pick changes commit IDs, so a commit range alone can include work
 already landed.
-
-In this run of langspan 0.16.0, `land.json` named `trunk` and the gate `["sh",
-"-c", "test -f notes.txt"]`, and the commit was the session's own:
-
-```text
-$ langspan land 40997ee --session claude-code.carol
-Landed 050db4eafc9a245942489bb61324569bd2eb6db4 on origin/trunk, on check lsh1-check-47a8a55e234533989099da83bfc364a8 for exactly its tree. Your local branches were not changed.
-LANDED 050db4eafc9a245942489bb61324569bd2eb6db4 on origin/trunk: 1 commit(s), the gate passed on exactly its tree.
-```
 
 ## Ship commits and open a pull request
 
@@ -885,24 +528,6 @@ succeeded, the error names the pushed branch and commit so rerunning the same
 command opens or updates the pull request without pushing again. See
 [Ship your commits to a pull-request branch](commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch)
 for push, conflict and `--sync` details.
-
-## Promotion was removed
-
-Earlier versions could carry an integration branch to the default branch
-through pull requests (`langspan promote`). LangSpan now lands on the branch
-`.langspan/land.json` names and does nothing after it.
-
-| You have | What happens | What to do |
-| --- | --- | --- |
-| `"promote": true` | `land` refuses and pushes nothing, also when what you land would turn it on. A push outside `land`, such as `ship`, isn't checked; the next `land` refuses. | Set it to `false`, set `onto` to the branch to land on, commit the file and land that commit; it is let through. If that branch takes only pull requests, use [`ship --pr`](#ship-commits-and-open-a-pull-request). |
-| `"promote": false`, or `snapshot`, `commit_override`, `max_batch` or `repair_checks` | Landings go on as before. LangSpan ignores these keys. | Remove them when you like. |
-| Commits on the old integration branch that were never promoted | They stay there. LangSpan doesn't move them, and landing on another branch doesn't include them. | Before you change `onto`, list them with `git log origin/main..origin/trunk`, and open a pull request from that branch, or merge it, yourself. |
-| An open promotion pull request | It stays open and nothing updates it. If auto-merge is on, GitHub still merges it once its checks pass. | Merge it, or turn auto-merge off with `gh pr merge NUMBER --disable-auto` and close it. |
-| A follower still running (`langspan promote --follow`) | It keeps running the old program for up to four hours, and can still open and merge pull requests. | Stop it when you upgrade: `pgrep -fl 'promote --follow'`, then `kill` that process. |
-
-LangSpan doesn't hold landings when the branch's own CI fails after a push. A
-repository can do that in its gate, as this one's
-[Tier 1 does](#land-your-own-commits-under-the-repositorys-gate).
 
 ## An agent's push to the default branch
 
@@ -982,8 +607,7 @@ server's branch rules for it.
 See "Routing an agent's push" in
 [ADR 0007's decision](../adr/0007-check-evidence-integration-and-landing.md#decision).
 
-Tests use real daemons, CLI commands and local file remotes. Hosted branch
-protection and native-agent workflows remain unverified. See
+See
 [ADR 0007](../adr/0007-check-evidence-integration-and-landing.md) for command
 syntax, input limits, and the gap between a successful push and recording it
 locally. `langspan_integrate_check` and `langspan_land` expose the same

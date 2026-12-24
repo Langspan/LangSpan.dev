@@ -56,10 +56,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "admit s1 a.rs --request-id r1",
     "complete s1 l1 --request-id r1",
     "brief s1 --request-id r1",
-    "remote enable w --name n --request-id r1",
-    "remote disable w --request-id r1",
-    "remote outbox w",
-    "remote sent w",
     "check run w --name n -- true",
     "check --mine -- true",
     "check status w",
@@ -154,7 +150,6 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--upstream-wins", None),
     ("--adapt-renames", None),
     ("--symbols", None),
-    ("--publish-as-branch", None),
     ("--mine", None),
     ("--same-task", None),
     ("--detail", None),
@@ -194,8 +189,6 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--max-peers", Some("4")),
     ("--remote", Some("origin")),
     ("--name", Some("n")),
-    ("--share-task", Some("on")),
-    ("--share-messages", Some("on")),
     ("--onto", Some("main")),
     ("--check", Some("verify")),
     ("--timeout-s", Some("5")),
@@ -301,17 +294,12 @@ pub(crate) fn prepare(form: &str, dir: &Path) {
     if form == "daemon" || form == "setup" {
         std::fs::write(dir.join("state"), "").unwrap();
     } else {
-        #[cfg(unix)]
-        {
-            std::fs::create_dir(dir.join("state")).unwrap();
-            std::fs::set_permissions(
-                dir.join("state"),
-                std::os::unix::fs::PermissionsExt::from_mode(0o700),
-            )
-            .unwrap();
-        }
-        #[cfg(windows)]
-        langspan_windows::create_private_directory(&dir.join("state")).unwrap();
+        std::fs::create_dir(dir.join("state")).unwrap();
+        std::fs::set_permissions(
+            dir.join("state"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o700),
+        )
+        .unwrap();
     }
 }
 

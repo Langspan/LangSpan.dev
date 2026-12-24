@@ -1208,7 +1208,7 @@ fn plan_and_apply(
         }
     }
     println!("langspan doctor:");
-    doctor(&state_dir, None, &home, false)?;
+    doctor(&state_dir, None, &home, false, false)?;
     next_steps(&tools);
     if !approved {
         println!(
@@ -1458,7 +1458,7 @@ fn remove_service(home: &UserHome, apply: bool) -> Result<usize, crate::Error> {
 /// On uninstall, stops the coordinator for `state_dir`, however it was
 /// started. Returns 1 when one runs, else 0.
 fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, crate::Error> {
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
     if !apply {
         let runs = crate::ipc::client::running(state_dir)?;
         if runs {
@@ -1466,7 +1466,10 @@ fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, c
         }
         return Ok(usize::from(runs));
     }
-    let stopped = crate::ipc::autostart::stop(state_dir, Instant::now() + Duration::from_secs(5))?;
+    let stopped = crate::ipc::autostart::stop(
+        state_dir,
+        Instant::now() + crate::ipc::client::call_timeout(),
+    )?;
     if stopped {
         println!("Stopped the coordinator.");
     }

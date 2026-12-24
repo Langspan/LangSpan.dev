@@ -262,9 +262,9 @@ fn claude(session: &str) -> String {
     format!("claude-code.{session}")
 }
 
-const GROK: &str = "claude-code.00000000-0000-7000-8000-00000000000a";
-const GROK_FIRST: &str = "claude-code.00000000-0000-7000-8000-00000000000b";
-const GROK_SECOND: &str = "claude-code.00000000-0000-7000-8000-00000000000c";
+const GROK: &str = "grok.00000000-0000-7000-8000-00000000000a";
+const GROK_FIRST: &str = "grok.00000000-0000-7000-8000-00000000000b";
+const GROK_SECOND: &str = "grok.00000000-0000-7000-8000-00000000000c";
 
 #[test]
 fn a_captured_grok_session_is_followed_through_its_own_tools_and_subagents() {
@@ -633,6 +633,22 @@ fn a_claude_stop_releases_an_admission_whose_post_tool_event_never_came() {
     assert!(f.events().iter().any(|event| matches!(event,
         Event::SessionStopped { session_id, released, failure: None, .. }
             if *session_id == claude(ALICE) && released.len() == 1)));
+}
+
+#[test]
+fn an_edit_the_person_rejects_at_the_prompt_no_longer_holds_the_file() {
+    let f = World::in_a_plain_directory();
+    let edit = |session, call| f.claude_tool(session, None, "PreToolUse", call, "a.txt");
+    assert_eq!(edit(ALICE, "call-a").coverage, "admitted");
+    assert_eq!(edit(BOB, "call-b").coverage, "denied");
+    let mut rejected = f.captured("stop", ALICE);
+    rejected["hook_event_name"] = json!("Interrupt");
+    rejected["source"] = json!("user");
+    rejected["reason"] = json!("permission_denied");
+    let rejected = f.hook("claude-code", rejected);
+    assert_eq!(rejected.coverage, "stopped", "{}", rejected.detail);
+    assert!(rejected.stdout.is_empty(), "{}", rejected.stdout);
+    assert_eq!(edit(BOB, "call-b2").coverage, "admitted");
 }
 
 #[test]
@@ -1098,6 +1114,26 @@ fn a_claude_edit_of_an_unread_file_is_not_given_a_snapshot() {
             ..
         }
     )));
+}
+
+#[test]
+fn a_background_tasks_notification_ends_the_limit_and_keeps_the_task() {
+    let f = World::in_a_plain_directory();
+    let prompt = |text: &str| {
+        let event = json!({"session_id": ALICE, "cwd": f.work(),
+            "hook_event_name": "UserPromptSubmit", "prompt": text});
+        f.hook("claude-code", event)
+    };
+    prompt("Fix the upload retry");
+    let mut stop = f.captured("stop-failure", ALICE);
+    stop["error"] = json!("rate_limit");
+    f.hook("claude-code", stop);
+    assert!(f.state().activity()[&claude(ALICE)].limited.is_some());
+    prompt("<task-notification>\n<task-id>b1</task-id>\n</task-notification>");
+    let state = f.state();
+    let alice = &state.activity()[&claude(ALICE)];
+    assert!(alice.limited.is_none(), "{alice:?}");
+    assert_eq!(alice.summary.as_deref(), Some("Fix the upload retry"));
 }
 
 #[test]

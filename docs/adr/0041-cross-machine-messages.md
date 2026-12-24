@@ -1,13 +1,17 @@
 # ADR 0041: Messages to sessions on other machines
 
-**Status:** Accepted; the owner asked for it to be built. Written 28 November
+**Status:** Removed, 24 December 2026, with the sharing it was part of
+([ADR 0006](0006-remote-awareness-through-git-refs.md)). Kept as the record of
+what was built.
+
+Before: accepted; the owner asked for it to be built. Written 28 November
 2026 for [issue #65](https://github.com/Langspan/LangSpan.dev/issues/65)
 (roadmap E9). Built: the opt-in, the send checks, the payload with its limits
 and retention, and delivery into briefings. Not built: `--to-participant`, the
 held reasons in `remote outbox` and `messages status` for a remote message.
 Built differently: the send quota and the 30 minutes are measured on the
 daemon's clock, which counts from the machine's boot, not on the wall clock
-(see the [threat model](../security/threat-model.md#messages-to-other-machines)),
+(the threat model said so),
 and the CLI flag is `--remote on`, because the parser gives a flag one meaning
 in every command and `--remote` takes a Git remote name elsewhere.
 It widens the payload of
@@ -289,8 +293,7 @@ the send cannot know it.
   and labeled like local messages.
 - The publication's 16 KiB bound and the work summary are unchanged. Messages
   take room only when there is room.
-- [The threat model](../security/threat-model.md#messages-to-other-machines)
-  gains a STRIDE section for the boundary.
+- The [threat model](../security/threat-model.md) gains a STRIDE section for the boundary.
 
 ## Implementation, once approved
 
