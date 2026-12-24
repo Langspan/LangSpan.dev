@@ -206,15 +206,6 @@ impl VerifiedBaseline {
         self.same && !self.respelled
     }
 
-    /// The files that changed, or none when they are very many.
-    pub(crate) fn changed_files(&self) -> BTreeSet<String> {
-        let few = Some(&self.changes).filter(|changes| changes.len() <= 256);
-        few.into_iter()
-            .flatten()
-            .map(|change| change.path.clone())
-            .collect()
-    }
-
     fn write(&self) -> StoreResult<Rows> {
         let stored = self.previous.as_deref().filter(|_| self.written);
         Rows::of(stored, &self.scan)

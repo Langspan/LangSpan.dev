@@ -59,7 +59,7 @@ struct Harness {
     clock: ManualClock,
     owner: Option<Owner>,
     owner_rx: mpsc::Receiver<Job>,
-    _scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
+    scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
     scan_results: mpsc::SyncSender<ScanResult>,
     transfer_sender: mpsc::SyncSender<Transfer>,
     _checks: mpsc::Receiver<auto_check::Message>,
@@ -143,7 +143,7 @@ impl Harness {
                 clock,
                 owner: Some(owner),
                 owner_rx,
-                _scan_jobs: scan_jobs,
+                scan_jobs,
                 scan_results,
                 transfer_sender,
                 _checks: checks,
@@ -176,6 +176,13 @@ impl Harness {
             }
         }
         panic!("timed out waiting for request {id}");
+    }
+
+    /// The indexer ends only once its last question has an answer.
+    fn answer_indexer(&mut self) {
+        while let Ok(job) = self.owner_rx.recv_timeout(Duration::from_millis(200)) {
+            self.step(Some(job));
+        }
     }
 
     fn deliver_scan(&mut self, of: Registration, snapshot: Snapshot) {
@@ -574,8 +581,38 @@ fn every_scan_reaches_the_index_once_a_busy_indexer_is_free_again() {
         let job = h.owner_rx.recv_timeout(Duration::from_millis(5)).ok();
         h.step(job);
     }
-    while let Ok(job) = h.owner_rx.recv_timeout(Duration::from_millis(200)) {
-        h.step(Some(job));
-    }
+    h.answer_indexer();
     assert_eq!(missing(), Vec::<&str>::new());
+}
+
+#[test]
+fn a_first_scan_goes_on_before_its_turn_while_it_gets_further() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids = ["large", "two", "three", "four"];
+    for (tag, unread) in [("on", [9, 6, 3, 0]), ("stuck", [9, 9, 9, 9])] {
+        let (mut h, dirs) = Harness::new(tag, &ids.map(|id| (id, body)));
+        let (mut others, mut left) = (0, unread.into_iter());
+        while !left.as_slice().is_empty() {
+            h.clock.advance(100);
+            let asked = h.owner_rx.try_recv().ok();
+            h.step(asked);
+            let Ok((of, _)) = h.scan_jobs.try_recv() else {
+                continue;
+            };
+            let id = of.workspace_id.clone();
+            let mut snapshot = snapshot_of(&dirs[&id], body);
+            if id == "large" {
+                snapshot.coverage.omitted = left.next().unwrap();
+            } else {
+                others += 1;
+            }
+            h.deliver_scan(of, snapshot);
+        }
+        h.answer_indexer();
+        assert_eq!(others <= 4, tag == "on", "{tag}: {others} scans of others");
+    }
 }

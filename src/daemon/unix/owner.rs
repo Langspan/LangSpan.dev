@@ -60,29 +60,6 @@ pub(super) enum Flow {
 const INITIAL_PRUNE_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Lane {
-    Turn,
-    Urgent,
-    Eager,
-}
-
-struct Eager {
-    due: Instant,
-    rest: Duration,
-    unread: u64,
-    changed: Instant,
-    files: BTreeSet<String>,
-}
-
-struct Found {
-    nothing: bool,
-    unread: u64,
-    files: BTreeSet<String>,
-}
-
-const LIVELY: Duration = Duration::from_secs(120);
-
 /// The longest wait between turns. A scan looks at every file, which in a
 /// very large repository takes long enough that a turn every two seconds
 /// would keep a good part of a core busy.
@@ -92,8 +69,9 @@ pub(super) struct Owner {
     parts: Parts,
     handoffs: notify::Handoffs,
     scan_pending: bool,
+    /// When the last scan began, and whether it was an urgent one.
     scan_began: Instant,
-    lane: Lane,
+    was_urgent: bool,
     graph_reader: Option<crate::graph::Index>,
     scan_every: Duration,
     urgent_after: Duration,
@@ -101,9 +79,8 @@ pub(super) struct Owner {
     /// When an urgent scan may start. All checkouts share one allowance: a
     /// fifth of a core for one busy checkout, half of one for any number.
     next_urgent: Instant,
-    eager: BTreeMap<String, Eager>,
-    /// When the next of them may be scanned. They share a fifth of a core.
-    next_eager: Instant,
+    /// The files each checkout has that no scan got to yet.
+    unread: BTreeMap<String, u64>,
     /// What a scan of each checkout takes when nothing changed and the machine
     /// is not busy, which makes one take many times longer.
     usual: BTreeMap<String, Duration>,
@@ -165,14 +142,13 @@ impl Owner {
             handoffs,
             scan_pending: false,
             scan_began: next_scan,
-            lane: Lane::Turn,
+            was_urgent: false,
             graph_reader: None,
             scan_every,
             urgent_after,
             next_scan,
             next_urgent: next_scan,
-            eager: BTreeMap::new(),
-            next_eager: next_scan,
+            unread: BTreeMap::new(),
             usual: BTreeMap::new(),
             unindexed: BTreeMap::new(),
             next_liveness,
@@ -405,50 +381,10 @@ impl Owner {
         }
     }
 
-    /// Decide when a checkout is scanned again out of turn: soon after a scan
-    /// that found something, and at once while a first one gets further. One
-    /// where the same files change all the time is scanned no more often.
-    fn pace(&mut self, workspace_id: &str, took: Duration, found: Option<Found>) {
-        let last = self.eager.remove(workspace_id);
-        let began = self.scan_began;
-        let left = last.as_ref().map_or(0, |last| last.unread);
-        let goes_on = found
-            .as_ref()
-            .is_some_and(|found| found.unread > 0 && (left == 0 || found.unread < left));
-        let found = found.unwrap_or(Found {
-            nothing: true,
-            unread: left,
-            files: BTreeSet::new(),
-        });
-        let usual = self.scan_every.max(took * 2);
-        let soon = if goes_on { took } else { (took * 5).min(usual) };
-        self.next_eager = began + soon;
-        let longest = (took * 10).clamp(self.scan_every / 2, usual);
-        let restless = |last: &Eager| {
-            began.duration_since(last.changed) < self.scan_every * 2
-                && !found.files.is_empty()
-                && found.files.is_subset(&last.files)
-        };
-        let (rest, changed, files) = match last {
-            _ if goes_on => (soon, began, found.files),
-            Some(last) if !found.nothing && restless(&last) => {
-                (self.scan_every, began, found.files)
-            }
-            _ if !found.nothing => (soon, began, found.files),
-            Some(last) => ((last.rest * 2).min(longest), last.changed, last.files),
-            None => return,
-        };
-        if began.duration_since(changed) < LIVELY {
-            let rest = rest.max(self.scan_every / 40);
-            let eager = Eager {
-                due: began + rest,
-                rest,
-                unread: found.unread,
-                changed,
-                files,
-            };
-            self.eager.insert(workspace_id.to_owned(), eager);
-        }
+    /// Whether a first scan got further and has more to read.
+    fn goes_on(&mut self, workspace_id: &str, unread: u64) -> bool {
+        let before = self.unread.insert(workspace_id.to_owned(), unread);
+        unread > 0 && before.is_none_or(|before| before == 0 || unread < before)
     }
 
     fn rest(&mut self, workspace_id: &str, took: Duration, nothing: bool) -> Duration {
@@ -476,25 +412,20 @@ impl Owner {
         };
         self.scan_pending = false;
         let workspace_id = of.workspace_id.clone();
-        let found = snapshot.as_ref().ok().map(|scanned| Found {
-            nothing: scanned.checked.found_nothing(),
-            unread: scanned.snapshot.coverage.omitted,
-            files: scanned.checked.changed_files(),
-        });
-        let began = self.scan_began;
-        match self.lane {
-            Lane::Urgent => {
-                let others_wait = self.urgent.iter().any(|id| *id != workspace_id);
-                let times = if others_wait { 2 } else { 5 };
-                self.next_urgent = began + rest_after(took, times, self.urgent_after);
-            }
-            Lane::Eager => {}
-            Lane::Turn => {
-                let nothing = found.as_ref().is_some_and(|found| found.nothing);
-                self.next_scan = began + self.rest(&workspace_id, took, nothing);
-            }
+        let found = snapshot.as_ref().ok();
+        let goes_on =
+            found.is_some_and(|found| self.goes_on(&workspace_id, found.snapshot.coverage.omitted));
+        if self.was_urgent {
+            let others_wait = self.urgent.iter().any(|id| *id != workspace_id);
+            let times = if others_wait || goes_on { 2 } else { 5 };
+            self.next_urgent = self.scan_began + rest_after(took, times, self.urgent_after);
+        } else {
+            let nothing = found.is_some_and(|found| found.checked.found_nothing());
+            self.next_scan = self.scan_began + self.rest(&workspace_id, took, nothing);
         }
-        self.pace(&workspace_id, took, found);
+        if goes_on && !self.urgent.contains(&workspace_id) {
+            self.urgent.push_back(workspace_id.clone());
+        }
         let parts = &mut self.parts;
         let store = &mut parts.store;
         let retired_scan = self.retired_workspaces.contains(&workspace_id) || retired(&of.root);
@@ -568,51 +499,26 @@ impl Owner {
 
     fn start_scan(&mut self, clock: &impl Clock) {
         let now = clock.instant();
-        let turn_due = now >= self.next_scan;
         let urgent_due = now >= self.next_urgent && !self.urgent.is_empty();
-        let eager_due = now >= self.next_eager && self.eager.values().any(|one| one.due <= now);
-        let out_of_turn = urgent_due || eager_due;
-        if !scan_due(now, self.next_scan, self.scan_pending, out_of_turn) {
+        if !scan_due(now, self.next_scan, self.scan_pending, urgent_due) {
             return;
         }
-        let turn_waits = self.lane != Lane::Turn && turn_due;
+        let turn_waits = self.was_urgent && now >= self.next_scan;
         self.check_retired_workspaces();
         let state = self.parts.store.state();
-        let live = |id: &str| Registration::of(state, id).filter(|of| of.root.is_dir());
-        let (urgent, eager) = (&mut self.urgent, &mut self.eager);
-        let mut chosen = (urgent_due && !turn_waits)
-            .then(|| std::iter::from_fn(|| urgent.pop_front()).find_map(|id| live(&id)))
-            .flatten()
-            .map(|of| (Lane::Urgent, of));
-        if chosen.is_none() && eager_due && !turn_waits {
-            chosen = std::iter::from_fn(|| {
-                let due = eager.iter().filter(|(_, one)| one.due <= now);
-                let (id, _) = due.min_by_key(|(_, one)| one.due)?;
-                let id = id.clone();
-                eager.get_mut(&id)?.due = now + LONGEST_REST;
-                Some(id)
+        let urgent = (urgent_due && !turn_waits)
+            .then(|| {
+                std::iter::from_fn(|| self.urgent.pop_front())
+                    .find_map(|id| Registration::of(state, &id).filter(|of| of.root.is_dir()))
             })
-            .find_map(|id| live(&id))
-            .map(|of| (Lane::Eager, of));
-        }
-        if chosen.is_none() && !turn_due {
-            return;
-        }
-        let (lane, workspace) = match chosen {
-            Some((lane, of)) => (lane, Some(of)),
-            None => {
-                let mut cursor = self.previous_workspace.clone();
-                let next = state.workspaces().iter().find_map(|_| {
-                    let (id, _) = next_workspace(state, cursor.as_deref())?;
-                    cursor = Some(id.clone());
-                    let rests = self.eager.get(&id).is_some_and(|one| one.due > now);
-                    (!rests).then(|| Registration::of(state, &id)).flatten()
-                });
-                self.previous_workspace = cursor;
-                (Lane::Turn, next)
-            }
-        };
-        self.lane = lane;
+            .flatten();
+        self.was_urgent = urgent.is_some();
+        let workspace = urgent.or_else(|| {
+            let (id, _) = next_workspace(state, self.previous_workspace.as_deref())?;
+            let next = Registration::of(state, &id)?;
+            self.previous_workspace = Some(next.workspace_id.clone());
+            Some(next)
+        });
         if let Some(of) = workspace {
             self.urgent.retain(|id| *id != of.workspace_id);
             let previous = self.parts.store.previous_scan(&of.workspace_id);
@@ -626,16 +532,16 @@ impl Owner {
             }
         }
         self.scan_began = clock.instant();
-        match self.lane {
-            Lane::Turn => self.next_scan = self.scan_began + self.scan_every,
-            Lane::Urgent => self.next_urgent = self.scan_began + self.urgent_after,
-            Lane::Eager => {}
+        if self.was_urgent {
+            self.next_urgent = self.scan_began + self.urgent_after;
+        } else {
+            self.next_scan = self.scan_began + self.scan_every;
         }
     }
 
     fn drop_workspace_tracking(&mut self, workspace_id: &str) {
         self.urgent.retain(|id| id != workspace_id);
-        self.eager.remove(workspace_id);
+        self.unread.remove(workspace_id);
         self.usual.remove(workspace_id);
         self.unindexed.remove(workspace_id);
         self.scan_errors.remove(workspace_id);
