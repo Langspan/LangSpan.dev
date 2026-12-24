@@ -17,7 +17,7 @@
 //!   Apple targets, so the explicitly documented one is used.)
 //!
 //! So `Instant` stops during a laptop's sleep on Linux and macOS, and this clock does
-//! not: ages shown to people, the activity, teammate and briefing horizons,
+//! not: ages shown to people, the activity and briefing horizons,
 //! and lease expiry all count a night with the lid closed.
 
 use std::ops::Sub;

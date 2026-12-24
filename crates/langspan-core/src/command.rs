@@ -1148,8 +1148,8 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         page_bytes: Option<u32>,
     },
-    /// Read-only: a bounded view of every session on every machine heard
-    /// from, with what is held, what overlaps, evidence and health.
+    /// Read-only: a bounded view of every run and session, the push turns,
+    /// the recorded denials and the open collisions.
     #[serde(deserialize_with = "no_fields")]
     Dashboard,
     /// Read-only: the version the running coordinator was built as and its

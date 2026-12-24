@@ -245,9 +245,8 @@ fn bounded<T>(
     (kept, count(omitted))
 }
 
-/// `host` and the first characters of the host's session ID, the way a
-/// publication names a session.
-pub(crate) fn host_and_prefix(session_id: &str) -> (String, String) {
+/// `host` and the first characters of the host's session ID.
+fn host_and_prefix(session_id: &str) -> (String, String) {
     let (host, id) = session_id.split_once('.').unwrap_or(("agent", session_id));
     (
         host.chars().take(32).collect(),
