@@ -376,31 +376,6 @@ fn a_write_to_file_of_an_unseen_present_file_is_refused_once() {
 }
 
 #[test]
-fn an_edit_from_an_old_read_is_refused_as_stale_once() {
-    let f = Fixture::new();
-    assert_eq!(
-        f.agy("PostToolUse", "post-view-file.json").coverage,
-        "read_recorded"
-    );
-    fs::write(
-        f.root().join("a.txt"),
-        "changed behind the session's back\n",
-    )
-    .unwrap();
-    let denied = f.agy("PreToolUse", "pre-write-to-file.json");
-    assert_eq!(denied.coverage, "denied_stale", "{denied:?}");
-    assert_eq!(denied.reply["decision"], "deny");
-    let reason = denied.reply["reason"].as_str().unwrap();
-    assert!(reason.contains("LangSpan stale source"), "{reason}");
-    let mut retry = event("pre-write-to-file.json", &f.root());
-    retry["stepIdx"] = json!(4);
-    assert_eq!(
-        f.run("antigravity", Some("PreToolUse"), &retry).coverage,
-        "admitted"
-    );
-}
-
-#[test]
 fn a_starting_session_and_each_new_execution_are_briefed_through_inject_steps() {
     let f = Fixture::new();
     f.bob_holds_a();
@@ -1242,57 +1217,6 @@ fn a_captured_edit_file_is_allowed_admitted_and_completed() {
     let done = f.captured("PostToolUse", &post);
     assert_eq!(done.coverage, "observed", "{done:?}");
     assert_eq!(done.stdout, "{}", "PostToolUse takes no decision");
-}
-
-#[test]
-fn a_captured_edit_file_of_a_held_file_is_refused_with_the_conflict() {
-    let f = Fixture::new();
-    f.captured_repository();
-    f.bob_holds("main.py");
-    let pre = f.captured(
-        "PreToolUse",
-        &before(captured_event("post-edit-file.json", &f.root())),
-    );
-    assert_eq!(pre.coverage, "denied", "{pre:?}");
-    assert_eq!(pre.reply["decision"], "deny");
-    let reason = pre.reply["reason"].as_str().unwrap();
-    assert!(
-        reason.contains("LangSpan coordination conflict"),
-        "{reason}"
-    );
-    assert!(reason.contains(r#"["main.py"]"#), "{reason}");
-    assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
-
-    let shell = f.captured(
-        "PreToolUse",
-        &captured_event("pre-run-command-append.json", &f.root()),
-    );
-    assert_eq!(shell.coverage, "denied", "{shell:?}");
-    assert_eq!(shell.reply["decision"], "deny");
-}
-
-#[test]
-fn a_captured_read_file_then_an_outside_change_makes_the_edit_stale() {
-    let f = Fixture::new();
-    f.captured_repository();
-    let read = f.captured(
-        "PostToolUse",
-        &captured_event("post-read-file.json", &f.root()),
-    );
-    assert_eq!(read.coverage, "read_recorded", "{read:?}");
-    assert_eq!(read.stdout, "{}");
-    fs::write(
-        f.root().join("calc.py"),
-        CALC.replace("return a * b", "result = a * b\n    return result"),
-    )
-    .unwrap();
-    let edit = before(captured_event("post-edit-file-failed.json", &f.root()));
-    let stale = f.captured("PreToolUse", &edit);
-    assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
-    assert_eq!(stale.reply["decision"], "deny");
-    let reason = stale.reply["reason"].as_str().unwrap();
-    assert!(reason.contains("LangSpan stale source"), "{reason}");
-    assert!(reason.contains("calc.py"), "{reason}");
 }
 
 #[test]

@@ -50,8 +50,8 @@ member calls (`a.f(x)`, `this.f()`, `super.f()`) and constructor calls
 (`new T(x)`, named by the type's last identifier); `this(x)` and `super(x)`
 are not. Tests: the Java tests in `crates/langspan-graph/tests/languages/extract.rs`
 and `calls.rs`, and
-`a_java_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session`
-in `tests/awareness/graph.rs`.
+`a_java_method_call_that_no_longer_fits_is_told_at_the_write` in
+`tests/awareness/break_alerts.rs`.
 
 **C#** (`.cs`, added 26 November 2026 for roadmap D6,
 [issue #55](https://github.com/Langspan/LangSpan.dev/issues/55)). Classes,
@@ -82,11 +82,9 @@ calls (`a.F(x)`, `a?.F(x)`, `F<T>(x)`) and constructor calls (`new T(x)`,
 named by the type's last identifier); a target-typed `new(x)`, an object
 initializer without parentheses and a `: base(x)` initializer are not.
 Tests: the C# tests in `crates/langspan-graph/tests/languages/extract.rs`, `calls.rs`
-and `renames.rs`; in `tests/awareness/graph.rs`,
-`a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session`,
-`a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged`; and
-`a_csharp_method_call_that_no_longer_fits_is_told_at_the_write` in
-`tests/awareness/break_alerts.rs`.
+and `renames.rs`, and
+`a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged` in
+`tests/awareness/graph.rs`.
 
 **C** (`.c`, and `.h` as `c_header`, added 28 November 2026 for roadmap D6,
 [issue #55](https://github.com/Langspan/LangSpan.dev/issues/55)). Function
@@ -116,7 +114,7 @@ a call through a dereferenced pointer (`(*f)(x)`) names no function. Tests:
 the C tests in `crates/langspan-graph/tests/languages/extract.rs`, `calls.rs`,
 `renames.rs` and `resolve.rs`, and
 `a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_session`
-in `tests/awareness/graph.rs`.
+in `tests/awareness/graph.rs`, which stands for every language there.
 
 **Everything is a name match.** Nothing resolves scopes, types, modules or
 imports. A mention of `open` matches every symbol called `open`. Every
