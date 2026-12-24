@@ -382,7 +382,7 @@ fn a_linked_worktree_sees_a_branch_moved_from_the_main_checkout() {
 fn a_change_as_young_as_the_read_is_not_remembered() {
     let repo = Repo::new("young");
     let mut memo = Memo {
-        settle: SETTLE,
+        settle: Duration::from_millis(5),
         ..repo.quick()
     };
     for _ in 0..3 {
@@ -406,6 +406,23 @@ fn a_branch_that_names_another_ref_moves_with_it() {
     repo.commit("two");
     repo.git(&["branch", "-f", "target", "main"]);
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
+}
+
+/// Git compares times in whole seconds and says nothing of a link made in the
+/// second of the copy. `SETTLE` is longer, so such a file is still doubted.
+#[test]
+fn a_hard_link_to_a_file_as_young_as_the_copy_is_refused_at_once() {
+    let repo = Repo::new("young-link");
+    let mut memo = Memo {
+        settle: SETTLE,
+        ..repo.quick()
+    };
+    for _ in 0..3 {
+        repo.remembering(&mut memo);
+    }
+    fs::hard_link(repo.root.join("src/a.rs"), repo.base.join("other-name")).unwrap();
+    let error = repo.try_remembering(&mut memo).unwrap_err().to_string();
+    assert!(error.contains("hard-linked"), "{error}");
 }
 
 #[test]
@@ -735,7 +752,7 @@ fn a_change_of_line_endings_is_seen() {
 fn edits_in_one_second_with_their_times_put_back_are_seen() {
     let repo = Repo::new("second");
     let mut memo = Memo {
-        settle: SETTLE,
+        settle: Duration::from_millis(5),
         ..repo.quick()
     };
     let file = repo.root.join("src/a.rs");
