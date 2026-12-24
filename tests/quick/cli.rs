@@ -192,7 +192,6 @@ fn apply_symbol_and_tag_are_valid_only_for_the_command_forms_that_read_them() {
         (&["install", "x", "--apply"], apply),
         (&["hooks", "install", "no-such-host", "--apply"], apply),
         (&["land", "--apply", "--", "w"], apply),
-        (&["guidance", "--apply", "--", "install"], apply),
         (&["compact", "x", "--apply"], apply),
         (&["workspace", "remove", "w", "x", "--apply"], apply),
         (

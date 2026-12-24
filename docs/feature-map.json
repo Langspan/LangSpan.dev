@@ -43,18 +43,6 @@
           "verify": "langspan hosts; then langspan install --home \"$(mktemp -d)\" shows the dry run"
         },
         {
-          "id": "agent-guidance",
-          "name": "Guidance block for hosts without hooks",
-          "status": "released",
-          "summary": "Write LangSpan's block into `AGENTS.md` so an agent without hooks knows which tools to call.",
-          "where": ["`langspan guidance`", "`langspan guidance install --root DIR --file FILE`"],
-          "commands": ["guidance"],
-          "modules": ["src/install/guidance.rs", "src/install/guidance.md"],
-          "docs": ["docs/usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd"],
-          "tests": ["tests/awareness/guidance.rs"],
-          "verify": "langspan guidance prints the block between its langspan:begin and langspan:end markers"
-        },
-        {
           "id": "state-summary",
           "name": "State summary",
           "status": "released",

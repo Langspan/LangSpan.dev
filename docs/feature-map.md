@@ -30,7 +30,7 @@ A status says how far a feature has gone:
 
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
-| [Getting started](#getting-started) | 9 | 9 | 0 | 0 |
+| [Getting started](#getting-started) | 8 | 8 | 0 | 0 |
 | [Agent coordination](#agent-coordination) | 6 | 6 | 0 | 0 |
 | [Swarms](#swarms) | 3 | 2 | 0 | 1 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
@@ -74,17 +74,6 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Docs:** [docs/usage/connect-a-native-agent.md](usage/connect-a-native-agent.md)
 - **Tests:** `tests/hosts/user_install.rs`, `tests/hosts/hook.rs`, `tests/hosts/codex.rs`, `tests/hosts/antigravity.rs`, `tests/quick/cursor_events.rs`
 - **Verify:** langspan hosts; then langspan install --home "$(mktemp -d)" shows the dry run
-
-### Guidance block for hosts without hooks
-
-`agent-guidance`: Write LangSpan's block into `AGENTS.md` so an agent without hooks knows which tools to call.
-
-- **Status:** released
-- **Where you meet it:** `langspan guidance`, `langspan guidance install --root DIR --file FILE`
-- **Code:** `src/install/guidance.rs`, `src/install/guidance.md`
-- **Docs:** [docs/usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd](usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd)
-- **Tests:** `tests/awareness/guidance.rs`
-- **Verify:** langspan guidance prints the block between its langspan:begin and langspan:end markers
 
 ### State summary
 

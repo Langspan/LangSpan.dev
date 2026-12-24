@@ -8,7 +8,6 @@
 pub(crate) mod agy;
 pub(crate) mod binary_version;
 pub(crate) mod grok;
-pub mod guidance;
 mod plan;
 pub(crate) mod service;
 mod settings;

@@ -225,13 +225,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, before| words.first() == Some(&"guidance") && words.len() == before.len(),
-        switches: &["--create"],
-        values: &["--format", "--root", "--file"],
-        apply: true,
-        ..Flags::NONE
-    },
-    Flags {
         form: |_, before| before == ["doctor"],
         switches: &["--all"],
         values: &["--root", "--home"],
@@ -730,34 +723,27 @@ mod option_tests {
     }
 
     #[test]
-    fn flags_and_values_from_setup_brief_retention_and_guidance_all_parse() {
+    fn flags_and_values_from_setup_brief_and_retention_all_parse() {
         let options = parsed(&[
             "x",
             "--yes",
             "--recent",
-            "--create",
             "--event",
             "e",
             "--before",
             "b",
             "--keep-days",
             "7",
-            "--format",
-            "cursor",
-            "--file",
-            "AGENTS.md",
             "--wait-ms",
             "300",
         ]);
-        for flag in ["--yes", "--recent", "--create"] {
+        for flag in ["--yes", "--recent"] {
             assert_eq!(options[flag], "", "{flag}");
         }
         for (key, value) in [
             ("--event", "e"),
             ("--before", "b"),
             ("--keep-days", "7"),
-            ("--format", "cursor"),
-            ("--file", "AGENTS.md"),
             ("--wait-ms", "300"),
         ] {
             assert_eq!(options[key], value, "{key}");

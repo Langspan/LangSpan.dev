@@ -1,4 +1,4 @@
-//! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
+//! `langspan install`, `uninstall`, `hooks`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
 
 mod brand;
 mod grok_flag;
@@ -264,85 +264,6 @@ struct FilePlan<'a> {
     original: Option<Vec<u8>>,
     replan: Box<crate::install::Planner<'a>>,
     remove: RemovePolicy,
-}
-
-/// `guidance`: print LangSpan's block for AGENTS.md and similar files, or
-/// write it into (`install`) or take it out of (`remove`) one file of the
-/// owner's repository. A dry run unless `--apply`. Needs no coordinator.
-pub fn guidance(
-    args: &[String],
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-    apply: bool,
-) -> Result<u8, crate::Error> {
-    use crate::install::guidance;
-    if json {
-        return Err("--json is not valid for guidance; it prints text".into());
-    }
-    options.remove("--state-dir");
-    let install = match args {
-        [] => {
-            if let Some(name) = options.remove("--format").filter(|name| name != "agents") {
-                return Err(format!("--format {name}: expected agents").into());
-            }
-            no_unused_options(options)?;
-            if apply {
-                return Err("--apply is valid for `guidance install` and `guidance remove`".into());
-            }
-            print!("{}", guidance::block());
-            return Ok(0);
-        }
-        [action] if action == "install" => true,
-        [action] if action == "remove" => false,
-        _ => {
-            return Err("usage: langspan guidance [--format agents] | guidance install --root DIR --file FILE [--create] [--apply] | guidance remove --root DIR --file FILE [--apply]".into());
-        }
-    };
-    let root = options
-        .remove("--root")
-        .ok_or("guidance install and remove need --root DIR, the repository")?;
-    let file = options
-        .remove("--file")
-        .ok_or("guidance install and remove need --file FILE, such as AGENTS.md")?;
-    let create = options.remove("--create").is_some();
-    if create && !install {
-        return Err("--create is valid only for `guidance install`".into());
-    }
-    no_unused_options(options)?;
-    let path = guidance::target(std::path::Path::new(&root), &file)?;
-    let plan = guidance::plan_file(&path, install, create)?;
-    if plan.unchanged() {
-        println!(
-            "{}",
-            if install {
-                format!("{file} already has LangSpan's block; nothing changed.")
-            } else {
-                format!("{file} has no LangSpan block; nothing changed.")
-            }
-        );
-        return Ok(0);
-    }
-    if !apply {
-        print!("{}", plan.diff());
-        if plan.planned.is_none() {
-            println!("{file} would be removed: it held only LangSpan's block.");
-        }
-        println!(
-            "dry run: add --apply to {} {file}",
-            if install { "write" } else { "change" }
-        );
-        return Ok(0);
-    }
-    plan.apply()?;
-    println!(
-        "{}",
-        match (install, plan.planned.is_some()) {
-            (true, _) => format!("wrote LangSpan's block to {file}"),
-            (false, true) => format!("removed LangSpan's block from {file}"),
-            (false, false) => format!("removed {file}: it held only LangSpan's block"),
-        }
-    );
-    Ok(0)
 }
 
 /// How `user_install` runs.

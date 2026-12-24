@@ -168,7 +168,6 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
     for (what, named) in [
         ("skill", langspan::cli::skill::tools()),
         ("task skills", langspan::cli::task_skills::tools()),
-        ("guidance block", langspan::install::guidance::tools()),
     ] {
         assert!(!named.is_empty(), "{what}");
         for tool in named {

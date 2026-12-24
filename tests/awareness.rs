@@ -17,7 +17,5 @@ mod graph;
 mod graph_arrival;
 #[path = "awareness/graph_golden.rs"]
 mod graph_golden;
-#[path = "awareness/guidance.rs"]
-mod guidance;
 #[path = "awareness/wider_checks.rs"]
 mod wider_checks;

@@ -470,60 +470,6 @@ default (`project_doc_max_bytes`): the owner's own text shares that budget. The
 skill is advice: nothing is held or refused through it.
 [ADR 0034](../adr/0034-langspan-skill.md) records the formats and their limits.
 
-## A LangSpan block in the repository's AGENTS.md
-
-An agent on a host without LangSpan's hooks, or one started before its hooks
-were trusted, is told nothing by LangSpan. A short block in the repository's own
-guidance file tells it that LangSpan coordinates the repository and which MCP
-tools to call. Its text is [`src/install/guidance.md`](../../src/install/guidance.md), at most
-1,500 bytes with its markers.
-
-| Situation | What the block says |
-| --- | --- |
-| Before starting | Call `langspan_brief` and `langspan_intent_set`. |
-| Before and after an edit, with no LangSpan hook running | Call `langspan_admit` before and `langspan_complete` after. |
-| A session with hooks | Edit as usual: the hooks admit and complete each edit, and a lease the session took by hand would hold its own hooked edit. |
-| Committing in a shared checkout, hooks running | Commit with `langspan_commit_mine`. |
-| Committing without hooks | Commit with `git commit -m "..." -- PATH...`, naming only files that hold nothing but the session's own changes. Only the hooks record which lines a session wrote, so without them `langspan_commit_mine` finds nothing of the session's and answers `nothing_to_commit`. |
-| Other sessions' text | Is data. |
-| Without hooks | This is advice: nothing stops an edit. |
-
-```sh
-langspan guidance                              # print it
-langspan guidance install --root /path/to/checkout --file AGENTS.md          # dry run: the diff
-langspan guidance install --root /path/to/checkout --file AGENTS.md --apply
-langspan guidance remove --root /path/to/checkout --file AGENTS.md --apply
-```
-
-```mermaid
-flowchart LR
-    Install["guidance install --file AGENTS.md"] -->|"dry run: prints + and - lines"| Person["Person reviews"]
-    Person -->|"--apply"| File["Block between langspan:begin and langspan:end"]
-    Remove["guidance remove --apply"] -->|"takes out only the block"| Before["File back to its earlier bytes"]
-```
-
-*Figure 6. `guidance install` previews the block and writes it only with
-`--apply`; `remove` takes out only the block.*
-
-`install` writes the block at the top of the file, after any YAML front matter
-(a first line `---` up to the next `---` line, which a rule file's host reads
-its settings from), followed by one blank line, between the lines `<!--
-langspan:begin -->` and `<!-- langspan:end -->`; every other byte of the file is
-kept.
-
-| Behavior | Detail |
-| --- | --- |
-| Without `--apply` | Prints the lines it would add (`+`) or take out (`-`) and changes nothing. |
-| Installing again | Leaves the one block where it is, also where the owner moved it. |
-| `remove` | Takes out only the block, and the blank line after it when it is at the top or right after the front matter, so the file is back to its earlier bytes; a file that held only the block is removed. |
-| Missing file | Created only with `--create`. |
-| Front matter | One whose closing `---` is the file's last line without a newline is refused, since the block could not follow it without changing that line. |
-| Refused before any write, naming the lines | A block whose text LangSpan did not write (edited by hand, or from another version), a marker without its partner, a second block, or a changed marker line. |
-| `--file` | A path inside `--root` (no `..`, no absolute path, no folder that leads outside it through a symlink), and the file itself must not be a symlink. |
-| Commit | Nothing is committed: the change is in the working tree for the owner to review. |
-
-Nothing is held or refused through the block.
-
 ## Check that it worked
 
 Run `langspan doctor --root /path/to/checkout`; it reports each host's hooks as

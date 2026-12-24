@@ -389,17 +389,6 @@ Usage: langspan --help
   hosts [--home DIR]             Show each host's detection and user-level install
                                  status (none, current, outdated, other_state_dir,
                                  unknown) and its install command. Reads only
-  guidance [--format agents]
-                                 Print LangSpan's coordination instructions for
-                                 AGENTS.md or a project rule. Without hooks they
-                                 are advice, not a gate
-  guidance install --root DIR --file FILE [--create] [--apply]
-  guidance remove --root DIR --file FILE [--apply]
-                                 Show (default) or write the block into FILE under DIR
-                                 between <!-- langspan:begin --> and <!-- langspan:end
-                                 -->, or take out only that block; every other byte of
-                                 FILE stays. A missing FILE is created only with
-                                 --create. A hand-edited block stops it, with its lines
   status [--json]                Show workspaces, live or recent sessions, intents and
                                  open admissions; closed ones are counted per session.
                                  JSON includes the all-workspace state summary

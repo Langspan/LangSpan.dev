@@ -37,7 +37,6 @@ namespace	graph	infrastructure
 namespace	shell	infrastructure
 namespace	tmux	infrastructure
 namespace	install	infrastructure
-role	install::guidance	module
 role	install::service	module
 role	install::setup_connection	module
 role	install::binary_version	module
@@ -61,13 +60,11 @@ allow	store	git::observer
 allow	graph	git
 allow	graph	git::observer
 allow	install	fs::settings_file
-allow	install::guidance	fs::settings_file
 allow	install::user_install	fs
 allow	install::setup_connection	fs
 allow	install::service	ipc::client
 allow	install::service	install::user_install
 allow	install::user_install	install
-allow	install::guidance	install
 allow	install::service	install
 allow	install::service	process
 

@@ -35,7 +35,6 @@ and a check that shows it working.
 
 ### [The LangSpan skill](usage/connect-a-native-agent.md#the-langspan-skill)
 
-### [A LangSpan block in the repository's AGENTS.md](usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd)
 
 ## [Source versions](usage/source-versions.md)
 

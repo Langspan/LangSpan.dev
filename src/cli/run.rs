@@ -9,7 +9,7 @@ use crate::request::request;
 use crate::serve::{daemon, mcp};
 use langspan::cli::doctor::doctor;
 use langspan::cli::options::no_unused_options;
-use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup};
+use langspan::cli::setup::{Mode, hooks, hosts_report, setup};
 use langspan::install::user_install::detect::UserHome;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -146,7 +146,6 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
 
 fn before_state_dir(
     args: &[String],
-    command_empty: bool,
     options: &mut std::collections::BTreeMap<String, String>,
     apply: bool,
     json: bool,
@@ -168,9 +167,6 @@ fn before_state_dir(
             langspan::cli::setup::setup_repository(&state_dir, options)?
         }
         [action] if action == "demo" => demo(options, json)?,
-        [action, rest @ ..] if action == "guidance" && command_empty => {
-            guidance(rest, options, json, apply)?
-        }
         _ => return Ok(None),
     };
     Ok(Some(code))
@@ -207,7 +203,7 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     let flags = flags_of(&words, before_command);
     flags.symbol.check("--symbol", symbols.len())?;
     flags.tag.check("--tag", tags.len())?;
-    if let Some(code) = before_state_dir(&args, command.is_empty(), &mut options, apply, json)? {
+    if let Some(code) = before_state_dir(&args, &mut options, apply, json)? {
         return Ok(code);
     }
     let home_option = options.remove("--home").map(PathBuf::from);

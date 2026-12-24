@@ -317,9 +317,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["install", "--hosts", "claude-code", "--statusline", "maybe"],
     &["install", "--mcp-tools", "some"],
     &["install", "--presence-minutes", "99"],
-    &["guidance", "--format", "html"],
-    &["guidance", "install"],
-    &["guidance", "install", "--root", "."],
     &[
         "hooks",
         "install",
@@ -427,7 +424,6 @@ const FAMILIES: &[&str] = &[
     "status --mine",
     "doctor",
     "hosts",
-    "guidance install --root ROOT --file AGENTS.md",
     "statusline",
     "request REQUEST",
     "hook claude-code",
