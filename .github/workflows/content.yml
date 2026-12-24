@@ -69,7 +69,6 @@ jobs:
             .github/workflows/macos-postmerge.yml
             scripts/ci-shard-results.sh
             .github/workflows/test-integrity.yml
-            scripts/verify-promotion.sh
             scripts/land-gate.sh
             scripts/green-sha.sh
             .github/workflows/incident-guard.yml
