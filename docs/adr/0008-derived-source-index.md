@@ -580,7 +580,7 @@ has no complete scan or nothing matched, and any failure adds nothing.
 `--code-briefing off` on the hook, or on `hooks install`, turns it off.
 
 **A ranked code briefing (added later, roadmap C2).** The hook sends
-`graph_context` with `rank: true`, its own session ID and up to 12
+`graph_context` with its own session ID and up to 12
 qualifiers from the same 16 KiB of the prompt: relative paths
 (`src/store/upload.rs`), source file names (`upload.rs`) and the leading
 parts of qualified names (`store` in `store::upload` or `store.upload`). The
@@ -626,10 +626,7 @@ as a definition with none does. A line is built from whole parts
 within 500 bytes: a dependent or definition that does not fit is counted (`and
 3 more file(s)`, `2 more definition(s) not shown`), never cut, and a name
 that does not fit is counted on the closing line as before. Paths and
-signatures are capped at 160 bytes each. Without `rank`, `graph_context`
-answers exactly as before. `graph symbol --rank [--session ID]` and
-`langspan_symbol` with `rank` and `session_id` give the same order outside a
-prompt, with up to 200 definitions in one frame. Nothing is resolved: a
+signatures are capped at 160 bytes each. Nothing is resolved: a
 dependent mentions the name and may mean another symbol of it.
 
 **Another worktree's in-flight signatures (added later, roadmap C7).** The

@@ -123,16 +123,14 @@ fn class(reasons: &[RankReason]) -> [bool; 4] {
 /// session ID, and at most `CONTEXT_NAMES` distinct relative paths or
 /// qualifiers of 1 to `QUALIFIER_BYTES` letters, digits, `_`, `-`, `.` and
 /// `/`.
-pub fn validate_rank(session_id: Option<&str>, qualifiers: &[String]) -> Result<(), CoreError> {
+pub fn validate_rank(session_id: &str, qualifiers: &[String]) -> Result<(), CoreError> {
     let invalid = || {
         error(
             "invalid_graph_context",
             "Rank with a valid session ID and at most 12 distinct qualifiers, each a relative path or name of 1 to 128 ASCII letters, digits, underscores, hyphens, dots or slashes",
         )
     };
-    if let Some(session_id) = session_id {
-        validate_id(session_id, "session ID").map_err(|_| invalid())?;
-    }
+    validate_id(session_id, "session ID").map_err(|_| invalid())?;
     let distinct: BTreeSet<&String> = qualifiers.iter().collect();
     if qualifiers.len() > CONTEXT_NAMES
         || distinct.len() != qualifiers.len()
@@ -157,14 +155,13 @@ pub fn is_qualifier(qualifier: &str) -> bool {
 }
 
 /// What ranks the definitions of names in `workspace_id` for `session_id`.
-/// Without a session, nothing is the session's own and every live session's
-/// work is a peer's. A peer is live as in a briefing: registered in this
+/// A peer is live as in a briefing: registered in this
 /// generation in the same workspace or a linked worktree of its repository,
 /// not exited, not ended, and not the asking session's parent.
 pub fn rank_inputs(
     state: &State,
     workspace_id: &str,
-    session_id: Option<&str>,
+    session_id: &str,
     qualifiers: &[String],
     now_ms: u64,
 ) -> RankInputs {
@@ -172,7 +169,7 @@ pub fn rank_inputs(
         qualifiers: qualifiers.to_vec(),
         ..RankInputs::default()
     };
-    let me = session_id.and_then(|id| state.sessions.get(id));
+    let me = state.sessions.get(session_id);
     if let Some(me) = me.filter(|me| me.workspace_id == workspace_id) {
         let (editing, _, _) = work_paths(state, &me.session_id, now_ms);
         let activity = state.activity.get(&me.session_id);
@@ -196,7 +193,7 @@ pub fn rank_inputs(
     }
     let mut latest: BTreeMap<String, (u64, String)> = BTreeMap::new();
     for peer in state.sessions.values() {
-        if Some(peer.session_id.as_str()) == session_id
+        if peer.session_id == session_id
             || peer.generation != state.generation
             || !related_workspace(state, workspace_id, &peer.workspace_id)
             || me.and_then(|me| me.parent.as_deref()) == Some(peer.session_id.as_str())

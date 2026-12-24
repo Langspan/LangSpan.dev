@@ -1168,9 +1168,7 @@ fn code_quoted(text: &str) -> String {
 /// One name's line, at most `CODE_LINE_LIMIT` bytes, built from whole
 /// parts: a definition or a file that does not fit is counted, never cut.
 /// A ranked answer (roadmap C2) puts the top definition first with why, and
-/// the files that use its name. `None` for an unranked answer, which no
-/// daemon since 0.3.0 gives the hook, or when not even the first
-/// definition fits.
+/// the files that use its name. `None` when not even the first definition fits.
 pub(crate) fn name_line(context: &langspan_core::NameContext) -> Option<String> {
     let budget = CODE_LINE_LIMIT - CODE_COUNTS;
     let mut definitions = context.definitions.iter();
@@ -1215,10 +1213,7 @@ pub(crate) fn name_line(context: &langspan_core::NameContext) -> Option<String> 
         line.push_str(&piece);
         shown += 1;
     }
-    let total = context
-        .definition_count
-        .unwrap_or(context.definitions.len() as u32);
-    let hidden = total.saturating_sub(shown);
+    let hidden = context.definition_count.saturating_sub(shown);
     if hidden > 0 {
         line.push_str(&format!("; {hidden} more definition(s) not shown"));
     }

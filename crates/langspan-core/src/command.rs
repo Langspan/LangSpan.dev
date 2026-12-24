@@ -700,19 +700,14 @@ pub enum Command {
         limit: u32,
     },
     /// Read-only: for each name that is defined in the workspace, up to
-    /// `limit` definitions and the files that mention it. Never recorded.
+    /// `limit` definitions, ranked, each with the files that mention its name
+    /// (roadmap C2). Never recorded.
     GraphContext {
         workspace_id: String,
         names: Vec<String>,
         limit: u32,
-        /// Rank each name's definitions and give each the files that
-        /// mention its name (roadmap C2). Without it the answer is the one
-        /// earlier builds give, in path order.
-        #[serde(default, skip_serializing_if = "is_false")]
-        rank: bool,
         /// The asking session, whose own files rank first.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        session_id: Option<String>,
+        session_id: String,
         /// Paths and qualifiers the prompt names (`store` in `store::upload`).
         /// Used for this query only: never logged, recorded or kept.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
