@@ -420,6 +420,12 @@ pub fn input_fingerprint(tool: &str, input: &Value) -> String {
 }
 
 fn place_news(session: &Session<'_>, ids: &Identities, reply: &mut Reply) {
+    if let Some(start) = super::lifecycle::owed_start(session, ids) {
+        reply.stdout = start.stdout;
+        reply.message_output = start.message_output;
+        reply.detail = format!("{}; start briefing delivered mid-turn", reply.detail);
+        return;
+    }
     if let Some((context, message_output)) = session.news(ids) {
         let context = with_entry_heading(session.config, &ids.session_id, context);
         reply.message_output = message_output;

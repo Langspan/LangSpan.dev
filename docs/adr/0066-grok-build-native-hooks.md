@@ -87,6 +87,18 @@ A refusal uses
 `hookSpecificOutput` with `permissionDecision: "deny"` and a reason, the
 form Grok's guide gives under “Output (Blocking Hooks)”.
 
+### Where Grok's agent is told something
+
+Grok's guide says that `additionalContext` reaches the agent with a tool's
+result and as a subagent starts, and that the text of `SessionStart` and of an
+allowed `UserPromptSubmit` is thrown away. So those two record the session and
+its prompt but deliver nothing. The start briefing, with a handoff and the
+messages that wait, comes with the session's first tool result, and later
+messages with the next one. A subagent is briefed at `SubagentStart`. A message
+counts as delivered only then. A session that uses no tool is told nothing, and
+its messages stay pending. LangSpan says nothing at `Stop`, where Grok would
+show it, because it would keep the agent going.
+
 ### The Grok env guard
 
 When `GROK_HOOK_EVENT` has a value, a `claude-code` hook without
@@ -144,6 +156,8 @@ the reason, then `… [+122 chars]`: what to do next was in the part it left out
 - `PermissionDenied` for an edit: the session showed it only for the start of a
   subagent.
 - Folder trust for hooks of a project.
+- That text at a tool's result or a subagent's start reaches the agent. It is
+  in Grok's guide; neither recorded session was given any.
 - That Grok runs the hooks for `hashline_edit`. No session used it.
 
 ## Consequences

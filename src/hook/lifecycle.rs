@@ -113,6 +113,7 @@ pub(crate) fn lifecycle_event(
         .source
         .as_deref()
         .filter(|_| kind == LifecycleKind::Start);
+    let owes = config.native_grok && kind == LifecycleKind::Start;
     let mut reply = lifecycle(
         source,
         (&host_session, derived_parent(source, &host_session)),
@@ -120,8 +121,12 @@ pub(crate) fn lifecycle_event(
         (&event.hook_event_name, event_id.as_deref(), start_source),
         &config,
         deadline,
-        BRIEFING_LIMIT,
+        BRIEFING_LIMIT * usize::from(!config.native_grok),
     );
+    if owes {
+        let session = format!("{source}.{host_session}");
+        let _ = held_once::mark(&config.state_dir.join(OWED_STARTS), &[session], "");
+    }
     if prompted {
         super::swarm::observe_for_reply(
             &config.state_dir,
@@ -136,8 +141,33 @@ pub(crate) fn lifecycle_event(
     Some(reply)
 }
 
-/// Registers a Grok Build subagent below the session that starts it: no later
-/// event of the subagent names its parent.
+const OWED_STARTS: &str = "grok-starts";
+
+/// The start briefing a Grok Build session is owed, for a tool's result: Grok
+/// shows no text of `SessionStart` or `UserPromptSubmit`, so those deliver none.
+pub(super) fn owed_start(session: &Session<'_>, ids: &Identities) -> Option<Reply> {
+    session.config.native_grok.then_some(())?;
+    let dir = session.config.state_dir.join(OWED_STARTS);
+    std::fs::remove_file(held_once::mark_path(&dir, &ids.session_id)).ok()?;
+    let (_, host_session) = ids.session_id.split_once('.')?;
+    let reply = lifecycle(
+        session.source,
+        (host_session, session.parent.map(str::to_owned)),
+        LifecycleKind::Start,
+        ("PostToolUse", None, None),
+        session.config,
+        session.deadline,
+        BRIEFING_LIMIT,
+    );
+    if reply.stdout.is_empty() {
+        let _ = held_once::mark(&dir, std::slice::from_ref(&ids.session_id), "");
+        return None;
+    }
+    Some(reply)
+}
+
+/// Registers a Grok Build subagent below the session that starts it, which no
+/// later event of the subagent names, and briefs it.
 fn subagent_started(
     event: &LifecycleEvent,
     source: &str,
@@ -153,11 +183,15 @@ fn subagent_started(
         Err(reply) => return reply,
     };
     let parent = format!("{source}.{host}");
-    let session = Session::new(&config, deadline, source, Some(&parent), false);
-    match session.attach(&identities_for(source, &agent, "subagent-start")) {
-        Ok(_) => Reply::none("subagent_started", "subagent recorded below its parent"),
-        Err(failure) => failure_reply(failure),
-    }
+    lifecycle(
+        source,
+        (&agent, Some(parent)),
+        LifecycleKind::Start,
+        (&event.hook_event_name, None, None),
+        &config,
+        deadline,
+        BRIEFING_LIMIT,
+    )
 }
 
 /// What a submitted prompt contributes, within the settings of the workspace
@@ -370,7 +404,7 @@ fn lifecycle(
         }
         LifecycleKind::Start => (CodeAsk::default(), false),
     };
-    session.count_turn(&ids);
+    session.count_turn(&ids, event_name != "PostToolUse");
     let mut away_note = String::new();
     let (own_id, id_room) = own_id_line(starting, &ids.session_id);
     let room = room.saturating_sub(id_room + swarm_room);
@@ -502,7 +536,7 @@ fn lifecycle(
             placed.as_ref().filter(|_| deliver),
         );
     }
-    session.count_placed(&ids, context.as_deref());
+    session.count_placed(&ids, context.as_deref().filter(|_| !config.native_grok));
     let Some(context) = context.clone().filter(|_| briefed) else {
         return nothing_new(context, event_name, &targets_note);
     };
@@ -1157,12 +1191,12 @@ impl Session<'_> {
     /// budget once its briefing is asked for has still counted the turn
     /// (issue #753). The briefing call after it has the same deadline, so a
     /// hook out of time before it counted the turn gets no briefing either.
-    pub(super) fn count_turn(&self, ids: &Identities) {
+    pub(super) fn count_turn(&self, ids: &Identities, turn: bool) {
         self.record_context(
             wire_id("context", &[self.source, &ids.operation_id]),
             &ids.session_id,
             0,
-            true,
+            turn,
         );
     }
 
