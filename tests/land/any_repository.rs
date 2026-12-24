@@ -594,13 +594,10 @@ fn without_a_check_pieces_wait_until_the_person_says_which_one() {
     assert_eq!(ran(), "ci\ntest\n");
     world.piece(&folder, "c.txt");
     land();
-    assert_eq!(ran(), "test\n");
-    world.piece(&folder, "package-lock.json");
-    land();
-    assert_eq!(ran(), "ci\ntest\n");
+    assert_eq!(ran(), "ci\ntest\n", "not what the person agreed to");
     world.piece(&folder, "broken.txt");
     assert!(land().contains("is taken out"));
-    assert_eq!(ran(), "test\nci\ntest\ntest\n");
+    assert_eq!(ran(), "ci\ntest\n".repeat(3));
 }
 
 #[test]

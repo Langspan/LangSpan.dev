@@ -1,5 +1,5 @@
 use super::consent::{Agreed, Target};
-use super::found_check::{self, Packages};
+use super::found_check;
 use super::included::{commit_checks_left_out, copy_included, persons};
 use super::own_folder::{back, follow, make, set_hook, settle};
 use super::{GIT_BUDGET, checkout, gate_log};
@@ -315,11 +315,8 @@ impl Place {
             let log = local::private_file(&log, true)?;
             log.set_len(0)?;
             copy_included(&persons(&self.root)?, dir)?;
-            let mut argv = config.gate.clone();
-            let packages = Packages::put_back(&self.own, dir, &mut argv);
-            let ran = checkout::run_policy(dir, by, &argv, limit, &log, &env)?;
+            let ran = checkout::run_policy(dir, by, &config.gate, limit, &log, &env)?;
             if ran == Ran::Exited(0) {
-                packages.keep(dir)?;
                 left = checkout::left(&self.own, dir)
                     .unwrap_or_else(|why| format!(". What it left was not looked at: {why}"));
             }

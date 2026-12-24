@@ -3,12 +3,8 @@ use crate::{
     Error,
     git::{self, landing_policy::CONFIG_PATH},
 };
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::Path;
 
-const INSTALLED: &str = "node_modules";
 const LOCK: &str = "package-lock.json";
 const NPM_INSTALLS_FIRST: [&str; 3] = ["sh", "-c", "npm ci && npm test"];
 
@@ -116,36 +112,4 @@ pub(super) fn is_missing(root: &Path, main: &str, (remote, onto): (&str, &str)) 
     format!(
         "nothing goes to {onto} until {CONFIG_PATH} names the command that checks this project. {looks}{others} The file to commit:\n{file}"
     )
-}
-
-pub(super) struct Packages {
-    kept: PathBuf,
-    lock: Option<Vec<u8>>,
-}
-
-impl Packages {
-    pub(super) fn put_back(own: &Path, dir: &Path, argv: &mut Vec<String>) -> Self {
-        let ours = argv.as_slice() == NPM_INSTALLS_FIRST;
-        let lock = ours.then(|| fs::read(dir.join(LOCK)).ok()).flatten();
-        let this = Self {
-            kept: own.join(INSTALLED),
-            lock,
-        };
-        let there = dir.join(INSTALLED);
-        let same = this.lock.is_some() && fs::read(this.kept.join(LOCK)).ok() == this.lock;
-        if same && !there.exists() && fs::rename(this.kept.join(INSTALLED), there).is_ok() {
-            *argv = vec!["npm".into(), "test".into()];
-        }
-        let _ = fs::remove_dir_all(&this.kept);
-        this
-    }
-
-    pub(super) fn keep(self, dir: &Path) -> Result<(), Error> {
-        let (Some(lock), true) = (self.lock, dir.join(INSTALLED).is_dir()) else {
-            return Ok(());
-        };
-        fs::create_dir_all(&self.kept)?;
-        fs::rename(dir.join(INSTALLED), self.kept.join(INSTALLED))?;
-        Ok(fs::write(self.kept.join(LOCK), lock)?)
-    }
 }
