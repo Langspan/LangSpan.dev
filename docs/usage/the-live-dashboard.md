@@ -12,7 +12,7 @@ In a terminal, `langspan` prints a short status: how many agents are working, wh
 
 ## Swarm control pane
 
-`langspan swarm view [SWARM]` prints who works, who waits for you and why, what holds others up (refused edits, files to reread, held commits and waiting landings), and task progress. `--member NAME` shows one member with its session ID. With `--wait` it ends when an agent needs you, so a tool can run it in the background and tell you where you are. While an agent has not joined, it says so instead of saying that no agent is waiting. With `--follow` it stays current; the top pane of a swarm's window runs it. The window title names the waiting agent, and `langspan swarm attach` goes to it, or to the member you name with `--member`. `langspan swarm message TEXT [--to NAME]` writes to every member or one.
+`langspan swarm view [SWARM]` prints who works, who waits for you and why, what holds others up (refused edits, files to reread and held commits), and task progress. `--member NAME` shows one member with its session ID. With `--wait` it ends when an agent needs you, so a tool can run it in the background and tell you where you are. While an agent has not joined, it says so instead of saying that no agent is waiting. With `--follow` it stays current; the top pane of a swarm's window runs it. The window title names the waiting agent, and `langspan swarm attach` goes to it, or to the member you name with `--member`. `langspan swarm message TEXT [--to NAME]` writes to every member or one.
 
 `langspan swarm end` ends the run for review and `langspan swarm stop` closes its panes.
 

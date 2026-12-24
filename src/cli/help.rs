@@ -96,15 +96,14 @@ Usage: langspan --help
   workspace move ID NEW_ROOT [--switch] --request-id ID
                                  Rebind a workspace to a checkout you moved (the old
                                  root is gone), or with --switch to another checkout of
-                                 the same repository. Notes, messages, checks,
-                                 landings and settings are kept. Prints the project
+                                 the same repository. Notes, messages, checks
+                                 and settings are kept. Prints the project
                                  hook installs to rerun; edits no host configuration
   workspace remove ID [--apply] [--request-id ID]
                                  Dry run: what would end. With --apply, take the
                                  workspace out of status and briefings; its
                                  events stay. Refused while a session holds an
-                                 admission there or a landing holds or waits for
-                                 its push turn
+                                 admission there
   session start ID WORKSPACE [--headless]
                                  Register or reattach a logical session; --headless
                                  marks it headless for headless swarms and handoffs

@@ -10,7 +10,6 @@ AnchorLookup
 AnchorState
 Applicability
 Arity
-AttemptResult
 Authority
 AutoCheck
 BRIEF_HORIZON_MS
@@ -122,8 +121,6 @@ KeptTests
 KeyPattern
 KnownVersion
 LINE_HORIZON_MS
-Landing
-LandingAttempt
 LanguageCount
 LastCheck
 LastTests
@@ -131,7 +128,6 @@ Lease
 LeaseRelation
 LeaseStatus
 LedgerTask
-LeftQueue
 LeftUncommitted
 LeftWork
 LimitKind
@@ -171,8 +167,6 @@ MAX_INTENT_SUMMARY_BYTES
 MAX_KEYS
 MAX_KEY_DEPTH
 MAX_KNOWN
-MAX_LANDINGS
-MAX_LANDING_ATTEMPTS
 MAX_LEARNED_CHECKS
 MAX_LEARNED_TESTS
 MAX_LEFT
@@ -200,13 +194,9 @@ MAX_RENAMES
 MAX_RENAME_HOPS
 MAX_REPORT_DEPENDENT_PATHS
 MAX_RETENTION_DAYS
-MAX_REWRITTEN
 MAX_SUBSCRIPTION_DEPTH
 MAX_SWARM
 MAX_SYMBOL_CALLS
-MAX_SYMBOL_FINDINGS
-MAX_SYMBOL_FINDINGS_NOTE
-MAX_SYMBOL_FINDING_TEXT
 MAX_SYMBOL_NOTES
 MAX_TAGS
 MAX_TEST_NAMES
@@ -214,9 +204,6 @@ MAX_TEST_NAME_BYTES
 MAX_TEST_RESULT_BYTES
 MAX_TOLD
 MAX_TOUCHED
-MAX_TURN_QUEUE
-MAX_TURN_TTL_MS
-MAX_TURN_WAIT_MS
 MAX_UNCOORDINATED
 MAX_UNCOORDINATED_FILES
 MAX_UNCOORDINATED_SESSIONS
@@ -253,7 +240,6 @@ Outcome
 OverlapKind
 PRESENCE_PATHS
 PRESENCE_WINDOW_MS
-PROMOTION_CHECK
 PROTOCOL_VERSION
 PartialFile
 PathRefusal
@@ -277,7 +263,6 @@ ProcessIdentity
 PromptTargets
 PushReason
 QUALIFIER_BYTES
-QueuedLanding
 RANK_CANDIDATES
 RECALL_LIMIT
 RECALL_QUERY_BYTES
@@ -318,7 +303,6 @@ Reservation
 Response
 Reversal
 ReversalKind
-Rewritten
 Route
 SESSION_SEEN_INTERVAL_MS
 SHELL_TOOL
@@ -368,14 +352,10 @@ SwarmTerminal
 SwarmView
 SwarmWait
 SwarmWaitingMember
-SymbolFinding
-SymbolFindingKind
-SymbolFindings
 SymbolNote
 SymbolPath
 SymbolRef
 TAG_BYTES
-TURN_WAITER_SILENCE_MS
 TaskAction
 TaskState
 TestFailure
@@ -391,9 +371,6 @@ TouchedPath
 Trail
 TrailCheck
 TrailFile
-Turn
-TurnQueueing
-TurnWaiter
 UNCOORDINATED_LINE_LIMIT
 UncoordinatedChange
 UncoordinatedNotice

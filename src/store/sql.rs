@@ -51,7 +51,8 @@ pub(super) const GENERATION_MARKER_INDEX: &str = concat!(
 pub(super) const DROP_INDEXES_OF_REMOVED: &str =
     "DROP INDEX IF EXISTS events_report_state; DROP INDEX IF EXISTS events_write_refused;
      DROP INDEX IF EXISTS events_grant_session; DROP INDEX IF EXISTS events_usage;
-     DROP INDEX IF EXISTS events_git_trouble; DROP INDEX IF EXISTS receipts_conflict_seq;";
+     DROP INDEX IF EXISTS events_git_trouble; DROP INDEX IF EXISTS receipts_conflict_seq;
+     DROP INDEX IF EXISTS events_collision_log;";
 
 pub(super) const ANCHORS: &str = concat!(
     "SELECT event_json FROM events WHERE ",

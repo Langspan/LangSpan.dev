@@ -69,25 +69,9 @@ pub fn redact_command(command: &mut Command) {
             command,
             tests,
             rerun,
-            symbol_findings,
             ..
         } => {
             *command = redact_bounded(command, langspan_core::MAX_CHECK_COMMAND_BYTES);
-            for finding in symbol_findings.iter_mut().flat_map(|f| &mut f.findings) {
-                for text in [
-                    &mut finding.name,
-                    &mut finding.path,
-                    &mut finding.before,
-                    &mut finding.other_path,
-                ]
-                .into_iter()
-                .chain(&mut finding.after)
-                .chain(&mut finding.renamed_to)
-                .chain(&mut finding.other_after)
-                {
-                    *text = redact_bounded(text, langspan_core::MAX_SYMBOL_FINDING_TEXT);
-                }
-            }
             for results in tests.iter_mut().chain(rerun.iter_mut()) {
                 for list in [
                     &mut results.failed,
@@ -704,10 +688,8 @@ mod tests {
             command_id: Some("a".repeat(64)),
             tree_oid: "a".repeat(40),
             head_oid: None,
-            inputs: vec![],
             result: langspan_core::CheckResult::Failed { exit_code: 101 },
             duration_ms: 1,
-            symbol_findings: None,
             report: None,
             tests: Some(results()),
             rerun: Some(results()),

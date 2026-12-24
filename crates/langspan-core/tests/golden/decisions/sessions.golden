@@ -567,8 +567,7 @@
     "kept": {
       "notes": 0,
       "messages_pending": 0,
-      "checks": 0,
-      "landings": 0
+      "checks": 0
     }
   }
 }
@@ -609,8 +608,7 @@
     "kept": {
       "notes": 0,
       "messages_pending": 0,
-      "checks": 0,
-      "landings": 0
+      "checks": 0
     }
   }
 }

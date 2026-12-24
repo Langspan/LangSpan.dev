@@ -209,17 +209,6 @@ fn admit(session: &str) -> Command {
     }
 }
 
-fn turn(session: &str) -> Command {
-    Command::TakeTurn {
-        workspace_id: WS.to_owned(),
-        onto: "trunk".to_owned(),
-        session_id: Some(session.to_owned()),
-        ttl_ms: TTL_MS,
-        turn_id: None,
-        queue: None,
-    }
-}
-
 fn build() -> State {
     let mut state = State::default();
     apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
@@ -278,7 +267,6 @@ fn build() -> State {
         },
     );
     must(&mut state, admit(HOME[2]));
-    must(&mut state, turn(HOME[2]));
     state
 }
 
@@ -346,8 +334,6 @@ fn same_authority(world: &World) -> bool {
         let now = world.now();
         decide(&world.core, &admit(session), "model", now).outcome
             == decide(&world.bare, &admit(session), "model", now).outcome
-            && decide(&world.core, &turn(session), "model", now).outcome
-                == decide(&world.bare, &turn(session), "model", now).outcome
     })
 }
 

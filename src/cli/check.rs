@@ -83,7 +83,7 @@ pub(crate) fn evidence(
         for view in checks {
             let record = view.record;
             println!(
-                "{} {:?}: {} on tree {}{}. {}",
+                "{} {:?}: {} on tree {}. {}",
                 record.name,
                 record.command,
                 match record.result {
@@ -92,11 +92,6 @@ pub(crate) fn evidence(
                     CheckResult::Inconclusive {} => "inconclusive".to_owned(),
                 },
                 record.tree_oid,
-                if record.inputs.is_empty() {
-                    String::new()
-                } else {
-                    format!(" (combination of {} commits)", record.inputs.len())
-                },
                 match view.applicability {
                     Applicability::Current => "Applies to the working tree as it is now.",
                     _ => "Does NOT apply to the working tree as it is now: the tree differs.",
@@ -151,7 +146,6 @@ pub(crate) fn evidence(
             command: recorded_command(&name, command),
             tree_oid: before.clone(),
             head_oid: head,
-            inputs: Vec::new(),
             result: result.clone(),
             duration_ms,
             report: None,
@@ -161,7 +155,6 @@ pub(crate) fn evidence(
                 .map(|_| langspan::checks::landing::command_id(command)),
             tests,
             rerun: None,
-            symbol_findings: None,
         },
     )?;
     if json {

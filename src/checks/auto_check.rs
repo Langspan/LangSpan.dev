@@ -790,10 +790,8 @@ fn report(
         command: crate::checks::landing::command_line(&check.argv),
         tree_oid: finished.tree,
         head_oid: finished.head,
-        inputs: Vec::new(),
         result: finished.result,
         duration_ms: finished.duration_ms,
-        symbol_findings: None,
         report: Some(Box::new(CheckReport {
             session_ids: sessions,
             tail: finished.tail,

@@ -47,10 +47,8 @@ fn record(
             command: "cargo test".into(),
             tree_oid: tree.into(),
             head_oid: None,
-            inputs: Vec::new(),
             result,
             duration_ms: 900,
-            symbol_findings: None,
             report: (!sessions.is_empty()).then(|| {
                 Box::new(CheckReport {
                     session_ids: names(sessions),
@@ -240,10 +238,8 @@ fn the_sessions_that_wrote_between_the_two_trees_are_named() {
             command: "cargo test".into(),
             tree_oid: tree('c'),
             head_oid: None,
-            inputs: Vec::new(),
             result: CheckResult::Failed { exit_code: 101 },
             duration_ms: 900,
-            symbol_findings: None,
             report: Some(Box::new(CheckReport {
                 session_ids: names(&["alice"]),
                 tail: String::new(),
@@ -265,19 +261,7 @@ fn the_sessions_that_wrote_between_the_two_trees_are_named() {
 }
 
 #[test]
-fn a_record_and_its_landing_answer_are_the_same_with_and_without_classification() {
-    let landing = |state: &mut State, tree: &str| {
-        run(
-            state,
-            "read",
-            Command::LandingReadiness {
-                workspace_id: "work".into(),
-                name: "tests".into(),
-                tree_oid: tree.into(),
-            },
-            200,
-        )
-    };
+fn a_record_is_the_same_with_and_without_classification() {
     let finish = |baseline: bool| {
         let mut state = ready(&["alice"]);
         if baseline {
@@ -292,24 +276,16 @@ fn a_record_and_its_landing_answer_are_the_same_with_and_without_classification(
             &["alice"],
         );
         let failed = state.checks()["work"][0].clone();
-        let failed_landing = landing(&mut state, &tree('b'));
         write(&mut state, "alice", "w2");
         record(&mut state, "c2", &tree('c'), Some(passing()), &["alice"]);
         let passed = state.checks()["work"][0].clone();
-        let passed_landing = landing(&mut state, &tree('c'));
-        (failed, failed_landing, passed, passed_landing)
+        (failed, passed)
     };
     let classified = finish(true);
     let plain = finish(false);
     assert_eq!(classified, plain);
-    assert!(matches!(
-        classified.1,
-        Outcome::Readiness { ready: false, .. }
-    ));
-    assert!(matches!(
-        classified.3,
-        Outcome::Readiness { ready: true, .. }
-    ));
+    assert_eq!(classified.0.result, CheckResult::Failed { exit_code: 101 });
+    assert_eq!(classified.1.result, CheckResult::Passed {});
 }
 
 #[test]
@@ -324,10 +300,8 @@ fn a_result_of_another_command_with_the_same_summary_is_no_baseline() {
             command: "cargo test".into(),
             tree_oid: tree('a'),
             head_oid: None,
-            inputs: Vec::new(),
             result: CheckResult::Passed {},
             duration_ms: 900,
-            symbol_findings: None,
             report: None,
             writes_before: Some(0),
             command_id: Some("d".repeat(64)),
@@ -382,10 +356,8 @@ fn record_taken_at(
             command: "cargo test".into(),
             tree_oid: tree.into(),
             head_oid: None,
-            inputs: Vec::new(),
             result: CheckResult::Failed { exit_code: 101 },
             duration_ms: 900,
-            symbol_findings: None,
             report: None,
             writes_before: Some(writes_before),
             command_id: Some("c".repeat(64)),
@@ -485,10 +457,8 @@ fn a_wider_check_is_graded_and_classified_for_each_session_it_tells() {
             command: "cargo test".into(),
             tree_oid: tree('b'),
             head_oid: None,
-            inputs: Vec::new(),
             result: CheckResult::Failed { exit_code: 101 },
             duration_ms: 900,
-            symbol_findings: None,
             report: Some(Box::new(CheckReport {
                 session_ids: names(&["alice"]),
                 tail: String::new(),

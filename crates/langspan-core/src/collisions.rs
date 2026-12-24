@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AttemptResult, ClockAnchor, Event, RecordedEvent, RefusalKind, SettledOutcome, Turn};
+use crate::{ClockAnchor, Event, RecordedEvent, RefusalKind, SettledOutcome};
 
 /// Item cap, and expiry window (24 hours).
 pub const COLLISIONS_OPEN: usize = 20;
@@ -19,34 +19,18 @@ pub enum CollisionKind {
     Stale,
     UnreadLines,
     Commit,
-    Landing,
 }
 
 impl CollisionKind {
-    /// `None` for `LandingHeld` (waits on branch) and `RenameHeld` (one-shot hold).
+    /// `None` for `RenameHeld` (one-shot hold).
     fn of(kind: RefusalKind) -> Option<Self> {
         match kind {
             RefusalKind::Conflict => Some(Self::Conflict),
             RefusalKind::StaleBase => Some(Self::Stale),
             RefusalKind::UnreadLines => Some(Self::UnreadLines),
             RefusalKind::CommitHeld => Some(Self::Commit),
-            RefusalKind::LandingHeld | RefusalKind::RenameHeld => None,
+            RefusalKind::RenameHeld => None,
         }
-    }
-}
-
-impl AttemptResult {
-    /// Sorted, deduplicated valid conflict paths, capped at `MAX_CONFLICT_PATHS`.
-    pub fn not_combinable(paths: &[String]) -> Self {
-        let mut paths: Vec<String> = paths
-            .iter()
-            .filter(|p| crate::validate_relative_path(p).is_ok())
-            .cloned()
-            .collect();
-        paths.sort();
-        paths.dedup();
-        paths.truncate(crate::validate::MAX_CONFLICT_PATHS);
-        Self::NotCombinable { paths }
     }
 }
 
@@ -79,8 +63,6 @@ pub fn collisions(query: &CollisionQuery<'_>) -> Vec<Collision> {
         query.anchors.iter().map(|a| (a.generation, a)).collect();
     let mut tracked: Vec<Option<Collision>> = Vec::new();
     let mut open: BTreeMap<(&str, &str, CollisionKind, &[String]), usize> = BTreeMap::new();
-    let mut landings: BTreeMap<(&str, Option<&str>, &str), usize> = BTreeMap::new();
-    let mut turns: BTreeMap<&str, &Turn> = BTreeMap::new();
     for recorded in query.events {
         match &recorded.event {
             Event::WriteRefused {
@@ -137,52 +119,6 @@ pub fn collisions(query: &CollisionQuery<'_>) -> Vec<Collision> {
                         paths.as_slice(),
                     );
                     close(&mut tracked, open.remove(&key));
-                }
-            }
-            Event::TurnTaken { turn } => {
-                turns.insert(&turn.turn_id, turn);
-            }
-            Event::TurnReleased {
-                workspace_id,
-                onto,
-                turn_id,
-                attempts,
-            } => {
-                let Some(turn) = turns.remove(turn_id.as_str()) else {
-                    continue;
-                };
-                let key = (
-                    workspace_id.as_str(),
-                    turn.session_id.as_deref(),
-                    onto.as_str(),
-                );
-                match attempts.last().map(|last| &last.result) {
-                    Some(AttemptResult::Landed {}) => {
-                        close(&mut tracked, landings.remove(&key));
-                    }
-                    Some(AttemptResult::NotCombinable { paths }) if !paths.is_empty() => {
-                        let Some(anchor) = anchors.get(&turn.generation) else {
-                            continue;
-                        };
-                        let wall = anchor.wall(turn.taken_ms);
-                        if let Some(entry) = landings
-                            .get(&key)
-                            .and_then(|&i| tracked.get_mut(i)?.as_mut())
-                        {
-                            entry.paths.clone_from(paths);
-                            entry.at_ms = wall;
-                            continue;
-                        }
-                        landings.insert(key, tracked.len());
-                        tracked.push(Some(Collision {
-                            kind: CollisionKind::Landing,
-                            workspace_id: workspace_id.clone(),
-                            paths: paths.clone(),
-                            sessions: turn.session_id.iter().cloned().collect(),
-                            at_ms: wall,
-                        }));
-                    }
-                    _ => {}
                 }
             }
             _ => {}

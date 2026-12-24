@@ -109,7 +109,6 @@ fn the_default_table_refuses_a_holder_and_fixes_every_other_case() {
             (PolicyCase::StaleBase, Policy::Refuse, false, 0),
             (PolicyCase::UnreadLines, Policy::Refuse, false, 0),
             (PolicyCase::CommitHeld, Policy::Refuse, false, 0),
-            (PolicyCase::LandingNotReady, Policy::Refuse, false, 0),
         ]
     );
 }
@@ -122,7 +121,6 @@ fn only_the_conflict_policy_can_be_set_and_within_its_bounds() {
         PolicyCase::StaleBase,
         PolicyCase::UnreadLines,
         PolicyCase::CommitHeld,
-        PolicyCase::LandingNotReady,
     ] {
         for policy in [Policy::Advisory, Policy::Wait, Policy::Refuse] {
             let outcome = set(&mut state, "x", case, policy, None);

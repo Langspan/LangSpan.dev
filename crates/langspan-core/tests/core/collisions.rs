@@ -1,9 +1,8 @@
 //! The queue of collided work (roadmap B19), derived from the log in
 //! process: every time and event is supplied, so nothing here needs a daemon.
 use langspan_core::{
-    AttemptResult, COLLISION_EXPIRY_MS, COLLISIONS_OPEN, ClockAnchor, CollisionKind,
-    CollisionQuery, Event, LandingAttempt, RecordedEvent, RefusalKind, SettledOutcome, Turn,
-    collisions,
+    COLLISION_EXPIRY_MS, COLLISIONS_OPEN, ClockAnchor, CollisionKind, CollisionQuery, Event,
+    RecordedEvent, RefusalKind, SettledOutcome, collisions,
 };
 
 /// Wall time of the daemon clock's zero.
@@ -56,30 +55,6 @@ impl Log {
     }
     /// A landing turn taken at `at` by `session` onto `onto`, released
     /// after one attempt that ended in `result`.
-    fn landing(&mut self, session: Option<&str>, onto: &str, at: u64, result: AttemptResult) {
-        let turn_id = format!("turn-{}", self.events.len());
-        self.push(Event::TurnTaken {
-            turn: Turn {
-                turn_id: turn_id.clone(),
-                workspace_id: "work".into(),
-                onto: onto.into(),
-                session_id: session.map(Into::into),
-                taken_ms: at,
-                expires_at_ms: at + 60_000,
-                generation: 1,
-            },
-        });
-        self.push(Event::TurnReleased {
-            workspace_id: "work".into(),
-            onto: onto.into(),
-            turn_id,
-            attempts: vec![LandingAttempt {
-                target_oid: Some("a".repeat(40)),
-                commit_oid: None,
-                result,
-            }],
-        });
-    }
     fn list(&self, now_ms: u64) -> Vec<langspan_core::Collision> {
         let anchors = [ClockAnchor {
             generation: 1,
@@ -218,69 +193,4 @@ fn a_refusal_of_a_generation_with_no_anchor_is_not_listed() {
     });
     let list = log.list(WALL_ZERO);
     assert!(list.is_empty());
-}
-
-fn conflict(paths: &[&str]) -> AttemptResult {
-    AttemptResult::not_combinable(&paths.iter().map(|p| (*p).to_string()).collect::<Vec<_>>())
-}
-
-#[test]
-fn a_landing_that_does_not_combine_is_open_until_the_same_session_lands_onto_that_target() {
-    let mut log = Log::new();
-    log.landing(Some("claude"), "main", 1_000, conflict(&["b.rs", "a.rs"]));
-    let open = log.list(WALL_ZERO + 2_000);
-    assert_eq!(open.len(), 1, "{open:?}");
-    let item = &open[0];
-    assert_eq!(item.kind, CollisionKind::Landing);
-    assert_eq!(item.paths, ["a.rs", "b.rs"]);
-    assert_eq!(item.sessions, ["claude"]);
-    assert_eq!(item.at_ms, WALL_ZERO + 1_000);
-    log.landing(Some("codex"), "main", 2_000, AttemptResult::Landed {});
-    log.landing(Some("claude"), "release", 3_000, AttemptResult::Landed {});
-    log.landing(Some("claude"), "main", 4_000, conflict(&["a.rs"]));
-    let open = log.list(WALL_ZERO + 5_000);
-    assert_eq!(open.len(), 1, "{open:?}");
-    assert_eq!(open[0].paths, ["a.rs"]);
-    assert_eq!(open[0].at_ms, WALL_ZERO + 4_000);
-    log.landing(Some("claude"), "main", 6_000, AttemptResult::Landed {});
-    assert!(log.list(WALL_ZERO + 7_000).is_empty());
-}
-
-#[test]
-fn a_landing_item_from_the_terminal_names_no_session_and_expires_after_a_day() {
-    let mut log = Log::new();
-    log.landing(None, "main", 1_000, conflict(&["a.rs"]));
-    let open = log.list(WALL_ZERO + 1_000 + COLLISION_EXPIRY_MS - 1);
-    assert!(open[0].sessions.is_empty());
-    let after = log.list(WALL_ZERO + 1_000 + COLLISION_EXPIRY_MS);
-    assert!(after.is_empty());
-}
-
-#[test]
-fn a_landing_that_stopped_without_conflicting_paths_is_no_item() {
-    let mut log = Log::new();
-    log.landing(Some("claude"), "main", 1_000, conflict(&[]));
-    log.landing(Some("claude"), "main", 2_000, AttemptResult::Moved {});
-    assert!(log.list(WALL_ZERO + 3_000).is_empty());
-    let old: AttemptResult = serde_json::from_str(r#"{"type":"not_combinable"}"#).unwrap();
-    assert_eq!(old, conflict(&[]));
-    assert_eq!(
-        serde_json::to_string(&old).unwrap(),
-        r#"{"type":"not_combinable"}"#
-    );
-}
-
-#[test]
-fn conflicting_paths_are_valid_file_keys_sorted_unique_and_bounded() {
-    let many: Vec<String> = (0..69)
-        .map(|n| format!("f{n:03}.rs"))
-        .chain(["../up.rs".into(), "a\\b.rs".into(), "f000.rs".into()])
-        .collect();
-    let AttemptResult::NotCombinable { paths } = AttemptResult::not_combinable(&many) else {
-        panic!("not_combinable");
-    };
-    assert_eq!(paths.len(), 64);
-    assert_eq!(paths[0], "f000.rs");
-    assert!(paths.windows(2).all(|pair| pair[0] < pair[1]));
-    assert!(paths.iter().all(|path| path.starts_with('f')));
 }

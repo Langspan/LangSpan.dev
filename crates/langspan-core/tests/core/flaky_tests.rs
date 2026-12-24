@@ -90,10 +90,8 @@ fn record_as(
             command: "cargo test".into(),
             tree_oid: tree.into(),
             head_oid: None,
-            inputs: Vec::new(),
             result,
             duration_ms: 900,
-            symbol_findings: None,
             report: Some(Box::new(CheckReport {
                 session_ids: vec!["alice".into()],
                 tail: "test net::times_out ... FAILED".into(),
@@ -334,10 +332,8 @@ fn results_of_two_commands_that_share_a_summary_are_not_compared() {
             command: "cargo test".into(),
             tree_oid: tree('a'),
             head_oid: None,
-            inputs: Vec::new(),
             result: CheckResult::Passed {},
             duration_ms: 1,
-            symbol_findings: None,
             report: None,
             tests: None,
             rerun: None,
@@ -481,19 +477,6 @@ fn after_two_flips_a_failure_is_labelled_with_its_counts_and_is_still_a_failure(
         state.checks()["work"][0].result,
         CheckResult::Failed { exit_code: 101 }
     );
-    match run(
-        &mut state,
-        "read",
-        Command::LandingReadiness {
-            workspace_id: "work".into(),
-            name: "tests".into(),
-            tree_oid: tree('b'),
-        },
-        3_001,
-    ) {
-        Outcome::Readiness { ready, .. } => assert!(!ready),
-        other => panic!("{other:?}"),
-    }
 }
 
 #[test]
@@ -629,10 +612,8 @@ fn test_results_are_bounded_and_belong_to_a_conclusive_working_tree_check() {
                     command: "cargo test".into(),
                     tree_oid: tree('a'),
                     head_oid: None,
-                    inputs: Vec::new(),
                     result,
                     duration_ms: 1,
-                    symbol_findings: None,
                     report: None,
                     tests: Some(tests),
                     rerun: None,
@@ -691,7 +672,7 @@ fn the_wire_forms_of_flaky_test_commands_outcomes_and_events_are_fixed() {
     use serde_json::json;
     let command: Command = serde_json::from_value(json!({
         "op": "record_check", "workspace_id": "work", "name": "tests", "command": "cargo test",
-        "tree_oid": tree('a'), "head_oid": null, "inputs": [], "result": {"type": "failed", "exit_code": 101},
+        "tree_oid": tree('a'), "head_oid": null, "result": {"type": "failed", "exit_code": 101},
         "duration_ms": 9,
         "tests": {"failed": ["net::times_out"], "passed": ["parser::keeps_order"]},
         "rerun": {"all_passed": true}, "writes_before": 0, "command_id": "c".repeat(64),

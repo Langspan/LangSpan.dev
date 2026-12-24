@@ -29,6 +29,7 @@ expect() {
 
 g() { git -c user.name=Demo -c user.email=demo@example.invalid "$@"; }
 cli() { local who=$1; shift; "$LANGSPAN" --state-dir "$BASE/$who-state" "$@"; }
+land() { cli "$1" land --root "$BASE/$1" "$2"; }
 start() {
   mkdir -p "$BASE/$1-state"; chmod 700 "$BASE/$1-state"
   "$LANGSPAN" daemon --state-dir "$BASE/$1-state" 2>>"$BASE/$1.log" &
@@ -84,6 +85,8 @@ g clone -q "$BASE/hub.git" "$BASE/alice" 2>/dev/null
   && printf 'pub fn upload(path: &str) -> bool {\n    !path.is_empty()\n}\n' > src/upload.rs \
   && printf 'mod upload;\nfn main() {\n    upload::upload("a.txt");\n}\n' > src/main.rs \
   && printf 'notes\n' > NOTES.md && printf 'guide\n' > GUIDE.md && printf 'changes\n' > CHANGELOG.md \
+  && mkdir .langspan && printf '{"version":1,"onto":"main","gate":["sh","check.sh"]}\n' > .langspan/land.json \
+  && printf 'test ! -e broken\n' > check.sh \
   && g add . && g commit -q -m init && g push -q origin main )
 g clone -q "$BASE/hub.git" "$BASE/bob"
 for who in alice bob; do ( cd "$BASE/$who" && g config user.name "$who" && g config user.email "$who@example.invalid" ); done
@@ -154,32 +157,27 @@ codex_edit bob codex-9 y1 CHANGELOG.md 'changes, rewritten by bob
 r=$(hook bob codex "$(codex_event bob codex-9 PreToolUse y2 src/upload.rs)")
 expect "bob may edit a file alice edited" admitted "${r%%$'\t'*}"
 
-step "7. Combined validation against exact revisions, then landing"
-( cd "$BASE/alice" && g checkout -q -b alice/retries && g push -q origin alice/retries && g checkout -q main )
-( cd "$BASE/bob" && g add -A && g commit -q -m "bob: changelog" && g push -q origin bob/changelog \
-  && g checkout -q -b bob/clash main && printf 'guide, bob disagrees\n' > GUIDE.md \
-  && g commit -q -am "bob: clash" && g push -q origin bob/clash && g checkout -q bob/changelog )
-( cd "$BASE/alice" && g fetch -q origin bob/changelog:bob/changelog bob/clash:bob/clash )
+step "7. Landing: only what passes the check on the newest main goes out"
+( cd "$BASE/bob" && g add -A && g commit -q -m "bob: changelog" )
+( cd "$BASE/bob" && g checkout -q -b bob/clash main && printf 'guide, bob disagrees\n' > GUIDE.md \
+  && g commit -q -am "bob: clash" && touch broken && g add broken && g commit -q -m "bob: broken" )
+out=$(land alice main 2>&1)
+expect "alice's commit lands" 'is on main' "$out"
+out=$(land bob bob/changelog 2>&1)
+expect "bob's lands on top of it, from a clone that never fetched it" 'is on main' "$out"
 set +e
-out=$(cli alice integrate check app --onto main --name unit alice/retries bob/clash -- true 2>&1); code=$?
+out=$(land bob bob/clash~1 2>&1); code=$?
 set -e
-expect "two branches that edit the same lines are reported before anything runs" 'Not combinable' "$out"
-expect "naming the conflicting file" 'GUIDE.md' "$out"; [ "$code" = 2 ] || fail "exit 2 expected, got $code"
+expect "a commit that edits the same lines is refused" 'clashes with main' "$out"
+expect "naming the conflicting file" 'GUIDE.md' "$out"; [ "$code" = 1 ] || fail "exit 1 expected, got $code"
 set +e
-out=$(cli alice land app --onto main --name unit alice/retries bob/changelog 2>&1); code=$?
+out=$(land bob bob/clash 2>&1); code=$?
 set -e
-expect "landing without evidence is refused" 'Not ready to land' "$out"; [ "$code" = 6 ] || fail "exit 6 expected, got $code"
-out=$(cli alice integrate check app --onto main --name unit alice/retries bob/changelog -- sh -c 'grep -q retries src/upload.rs && grep -q bob CHANGELOG.md' 2>&1)
-expect "both developers' branches pass together on one exact tree" 'unit passed on the combined tree' "$out"
-set +e
-out=$(cli alice land app --onto main --name unit alice/retries 2>&1); code=$?
-set -e
-expect "evidence for both together is not evidence for one alone" 'other trees' "$out"
-out=$(cli alice land app --onto main --name unit alice/retries bob/changelog --apply 2>&1)
-expect "that exact result is landed" 'Landed' "$out"
+expect "one that fails the project's check stays out" 'fails the check' "$out"; [ "$code" = 1 ] || fail "exit 1 expected, got $code"
 [ "$(g -C "$BASE/hub.git" show main:CHANGELOG.md)" = "changes, rewritten by bob" ] || fail "bob's change is not on main"
 g -C "$BASE/hub.git" show main:src/upload.rs | grep -q retries || fail "alice's change is not on main"
-ok "main on the shared remote holds both changes"
+g -C "$BASE/hub.git" cat-file -e main:broken 2>/dev/null && fail "the broken change is on main"
+ok "main on the shared remote holds both changes and nothing else"
 
 step "8. A coordinator restarts"
 kill "$PID_bob"; wait "$PID_bob" 2>/dev/null || true

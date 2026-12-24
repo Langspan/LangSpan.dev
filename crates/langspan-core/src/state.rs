@@ -12,10 +12,10 @@ use crate::Example;
 use crate::messages::mail::Mail;
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor,
-    Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal,
-    PresenceSetting, RecentRefusal, Rename, ScanCoverage, ScanFailure, Session, SessionActivity,
-    SessionId, SessionLiveness, TestLearning, Turn, TurnWaiter, UncoordinatedChange,
-    UninstalledHost, UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId, WriteRun,
+    Intent, InterfaceNotice, KeptTests, Lease, Message, Note, PathRefusal, PresenceSetting,
+    RecentRefusal, Rename, ScanCoverage, ScanFailure, Session, SessionActivity, SessionId,
+    SessionLiveness, TestLearning, UncoordinatedChange, UninstalledHost, UnsettledRefusal,
+    Workspace, WorkspaceGit, WorkspaceId, WriteRun,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -100,16 +100,6 @@ pub struct State {
     /// Check records per workspace, newest first, at most `MAX_CHECKS`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) checks: Shared<BTreeMap<String, Vec<CheckRecord>>>,
-    /// Landings per workspace, newest first, at most `MAX_LANDINGS`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) landings: Shared<BTreeMap<String, Vec<Landing>>>,
-    /// Push turns held now, keyed `workspace:onto`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) turns: Shared<BTreeMap<String, Turn>>,
-    /// Landings waiting for each push turn, keyed `workspace:onto`, first in
-    /// line first, at most `MAX_TURN_QUEUE` each.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) turn_queues: Shared<BTreeMap<String, Vec<TurnWaiter>>>,
     /// Interface changes per workspace, newest first, at most `MAX_NOTICES`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) interface_notices: Shared<BTreeMap<String, Vec<InterfaceNotice>>>,
@@ -335,10 +325,6 @@ impl State {
     pub fn unsettled(&self) -> &BTreeMap<String, Vec<UnsettledRefusal>> {
         &self.unsettled
     }
-    pub fn turn_queues(&self) -> &BTreeMap<String, Vec<TurnWaiter>> {
-        &self.turn_queues
-    }
-
     pub fn interface_notices(&self) -> &BTreeMap<String, Vec<InterfaceNotice>> {
         &self.interface_notices
     }
@@ -357,14 +343,6 @@ impl State {
 
     pub fn checkout_runs(&self) -> &BTreeMap<String, Vec<CheckoutRun>> {
         &self.checkout_runs
-    }
-
-    pub fn landings(&self) -> &BTreeMap<String, Vec<Landing>> {
-        &self.landings
-    }
-
-    pub fn turns(&self) -> &BTreeMap<String, Turn> {
-        &self.turns
     }
 
     pub fn notes(&self) -> &BTreeMap<String, Vec<Note>> {

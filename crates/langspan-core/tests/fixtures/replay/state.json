@@ -263,7 +263,6 @@
           "duration_ms": 900,
           "generation": 1,
           "head_oid": null,
-          "inputs": [],
           "name": "fast",
           "recorded_ms": 132,
           "result": {
@@ -279,7 +278,6 @@
           "duration_ms": 900,
           "generation": 1,
           "head_oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "inputs": [],
           "name": "tests",
           "recorded_ms": 130,
           "result": {
@@ -356,19 +354,6 @@
           "generation": 1,
           "notice_id": "iface",
           "path": "src/api.rs",
-          "workspace_id": "work"
-        }
-      ]
-    },
-    "landings": {
-      "work": [
-        {
-          "check_id": "check-1",
-          "commit_oid": "3333333333333333333333333333333333333333",
-          "inputs": [],
-          "landing_id": "land",
-          "onto": "main",
-          "tree_oid": "1111111111111111111111111111111111111111",
           "workspace_id": "work"
         }
       ]

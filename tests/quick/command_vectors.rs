@@ -65,12 +65,6 @@ vectors! {
         SwarmStop => "swarm-stop-command-v10.json",
         ObserveSessionWaiting => "observe-session-waiting-command-v10.json",
         CheckStatus => "check-status-command-v10.json",
-        LandingReadiness => "landing-readiness-command-v10.json",
-        RecordLanding => "record-landing-command-v10.json",
-        TakeTurn => "take-turn-command-v10.json",
-        ReleaseTurn => "release-turn-command-v10.json",
-        LeaveTurnQueue => "leave-turn-queue-command-v10.json",
-        TurnQueue => "turn-queue-command-v10.json",
         ObserveInterface => "observe-interface-command-v10.json",
         ObserveInterfaceDependents => "observe-interface-dependents-command-v10.json",
         Remember => "remember-command-v10.json",
@@ -210,8 +204,8 @@ fn recorded_route(op: &str) -> Route {
         | "retract_message"
         | "confirm_message_output" => Route::Store,
         "status" | "dashboard" | "status_line" | "check_status" | "flaky_tests"
-        | "landing_readiness" | "turn_queue" | "workspace_list" | "policy" | "holders"
-        | "recall" | "decisions" | "task_list" | "swarm_get" => Route::Read,
+        | "workspace_list" | "policy" | "holders" | "recall" | "decisions" | "task_list"
+        | "swarm_get" => Route::Read,
         "workspace_remove" => Route::Read,
         "plan_work" => Route::Index,
         _ => Route::Decide,

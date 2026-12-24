@@ -100,10 +100,8 @@ fn record(state: &mut State, id: &str, tree: char, sessions: &[&str], tail: &str
             command: "cargo test".into(),
             tree_oid: tree.to_string().repeat(40),
             head_oid: None,
-            inputs: Vec::new(),
             result: CheckResult::Failed { exit_code: 101 },
             duration_ms: 900,
-            symbol_findings: None,
             report: Some(Box::new(CheckReport {
                 session_ids: sessions.iter().map(|s| (*s).to_owned()).collect(),
                 tail: tail.into(),
@@ -330,10 +328,8 @@ fn several_waiting_results_are_delivered_one_per_briefing_newest_first() {
                 command: "cargo clippy".into(),
                 tree_oid: "b".repeat(40),
                 head_oid: None,
-                inputs: Vec::new(),
                 result: CheckResult::Passed {},
                 duration_ms: 10,
-                symbol_findings: None,
                 report: Some(Box::new(CheckReport {
                     session_ids: vec!["alice".into()],
                     tail: String::new(),

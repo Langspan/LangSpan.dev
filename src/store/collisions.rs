@@ -10,12 +10,12 @@ const COLLISION_EVENTS: usize = 5000;
 macro_rules! collision_kinds {
     () => {
         "CASE WHEN json_valid(event_json) THEN json_extract(event_json, '$.type') END
-         IN ('write_refused', 'refusal_settled', 'turn_taken', 'turn_released')"
+         IN ('write_refused', 'refusal_settled')"
     };
 }
 
 pub(super) const COLLISION_INDEX: &str = concat!(
-    "CREATE INDEX IF NOT EXISTS events_collision_log ON events(seq) WHERE ",
+    "CREATE INDEX IF NOT EXISTS events_open_collisions ON events(seq) WHERE ",
     collision_kinds!()
 );
 

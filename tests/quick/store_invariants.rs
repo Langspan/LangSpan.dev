@@ -49,8 +49,7 @@ use langspan::{ipc::autostart, ipc::client};
 use langspan_core::{
     AutoCheck, CheckResult, Command, ErrorCode, Event, FileKind, FileState, LeaseStatus,
     LivenessStatus, ObservedFile, Outcome, ProcessIdentity, SnapshotRecord, SourceOrigin, State,
-    SymbolFinding, SymbolFindingKind, SymbolFindings, ToolIdentity, TurnQueueing,
-    validate_request_id,
+    ToolIdentity, validate_request_id,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -66,7 +65,6 @@ const DAY_MS: u64 = 86_400_000;
 const START_WALL_MS: u64 = 1_767_225_600_000;
 const SESSIONS: [&str; 2] = ["alice", "bob"];
 const PATHS: [&str; 3] = ["src/a.rs", "src/b.rs", "src/c.rs"];
-const ONTO: [&str; 2] = ["main", "trunk"];
 
 struct Scratch {
     dir: PathBuf,
@@ -184,11 +182,6 @@ enum S1Op {
         session: usize,
         fail_receipt: bool,
     },
-    TakeTurn {
-        session: usize,
-        onto: usize,
-        fail_receipt: bool,
-    },
 }
 
 fn s1_op() -> impl Strategy<Value = S1Op> {
@@ -209,16 +202,9 @@ fn s1_op() -> impl Strategy<Value = S1Op> {
             fail_receipt,
         }),
         any::<bool>().prop_map(|fail_receipt| S1Op::Remember { fail_receipt }),
-        (s.clone(), any::<bool>()).prop_map(|(session, fail_receipt)| S1Op::SendMessage {
+        (s, any::<bool>()).prop_map(|(session, fail_receipt)| S1Op::SendMessage {
             session,
             fail_receipt,
-        }),
-        (s, 0..ONTO.len(), any::<bool>()).prop_map(|(session, onto, fail_receipt)| {
-            S1Op::TakeTurn {
-                session,
-                onto,
-                fail_receipt,
-            }
         }),
     ]
 }
@@ -276,21 +262,6 @@ fn build_s1_command(op: &S1Op, seq: usize) -> (Command, bool) {
                 to_symbol: None,
                 sender_source: None,
                 now: false,
-            },
-            fail_receipt,
-        ),
-        S1Op::TakeTurn {
-            session,
-            onto,
-            fail_receipt,
-        } => (
-            Command::TakeTurn {
-                workspace_id: "w1".into(),
-                onto: ONTO[onto].into(),
-                session_id: Some(SESSIONS[session].into()),
-                ttl_ms: 500,
-                turn_id: None,
-                queue: None,
             },
             fail_receipt,
         ),
@@ -380,14 +351,6 @@ enum HistoryStep {
         msg_idx: usize,
     },
     Remember,
-    TakeTurn {
-        session: usize,
-        onto: usize,
-        queue: bool,
-    },
-    ReleaseTurn {
-        onto: usize,
-    },
     RecordCheck,
     AdvanceClock {
         mono_ms: u64,
@@ -410,9 +373,6 @@ fn history_step() -> impl Strategy<Value = HistoryStep> {
         2 => (s.clone(), 0_usize..8)
             .prop_map(|(session, msg_idx)| HistoryStep::AckMessage { session, msg_idx }),
         2 => Just(HistoryStep::Remember),
-        3 => (s.clone(), 0..ONTO.len(), any::<bool>())
-            .prop_map(|(session, onto, queue)| HistoryStep::TakeTurn { session, onto, queue }),
-        1 => (0..ONTO.len()).prop_map(|onto| HistoryStep::ReleaseTurn { onto }),
         2 => Just(HistoryStep::RecordCheck),
         3 => (100_u64..6_000, 0_u64..=240)
             .prop_map(|(mono_ms, wall_hours)| HistoryStep::AdvanceClock { mono_ms, wall_hours }),
@@ -577,42 +537,6 @@ impl StoreHarness {
                     tags: Vec::new(),
                 });
             }
-            HistoryStep::TakeTurn {
-                session,
-                onto,
-                queue,
-            } => {
-                let ticket = format!("turn-{}", self.next_id + 1);
-                self.exec(Command::TakeTurn {
-                    workspace_id: "w1".into(),
-                    onto: ONTO[onto].into(),
-                    session_id: Some(SESSIONS[session].into()),
-                    ttl_ms: 5_000,
-                    turn_id: None,
-                    queue: queue.then_some(TurnQueueing {
-                        ticket,
-                        wait_ms: 5_000,
-                        joined: false,
-                    }),
-                });
-            }
-            HistoryStep::ReleaseTurn { onto } => {
-                if let Some(turn_id) = self
-                    .store()
-                    .state()
-                    .turns()
-                    .values()
-                    .find(|t| t.workspace_id == "w1" && t.onto == ONTO[onto])
-                    .map(|t| t.turn_id.clone())
-                {
-                    self.exec(Command::ReleaseTurn {
-                        workspace_id: "w1".into(),
-                        onto: ONTO[onto].into(),
-                        turn_id,
-                        attempts: Vec::new(),
-                    });
-                }
-            }
             HistoryStep::RecordCheck => {
                 let n = self.next_id + 1;
                 self.exec(Command::RecordCheck {
@@ -621,7 +545,6 @@ impl StoreHarness {
                     command: "cargo test".into(),
                     tree_oid: format!("{n:040x}"),
                     head_oid: None,
-                    inputs: Vec::new(),
                     result: CheckResult::Passed {},
                     duration_ms: 5,
                     report: None,
@@ -629,7 +552,6 @@ impl StoreHarness {
                     rerun: None,
                     writes_before: None,
                     command_id: None,
-                    symbol_findings: None,
                 });
             }
             HistoryStep::AdvanceClock {
@@ -756,7 +678,7 @@ impl StoreHarness {
     }
 }
 
-fn surviving_openings(path: &Path) -> BTreeSet<(&'static str, String)> {
+fn surviving_openings(path: &Path) -> BTreeSet<String> {
     let conn = Connection::open(path).expect("open sqlite");
     let mut stmt = conn
         .prepare("SELECT event_json FROM events ORDER BY seq")
@@ -768,17 +690,8 @@ fn surviving_openings(path: &Path) -> BTreeSet<(&'static str, String)> {
     for row in rows {
         let json = row.expect("json");
         let event: Event = serde_json::from_str(&json).expect("parse event");
-        match event {
-            Event::LeaseGranted { lease } => {
-                found.insert(("lease", lease.lease_id));
-            }
-            Event::TurnTaken { turn } => {
-                found.insert(("turn", turn.turn_id));
-            }
-            Event::TurnQueueJoined { waiter } => {
-                found.insert(("waiter", waiter.ticket));
-            }
-            _ => {}
+        if let Event::LeaseGranted { lease } = event {
+            found.insert(lease.lease_id);
         }
     }
     found
@@ -908,23 +821,9 @@ proptest! {
         let state = harness.store().state();
         for lease in state.leases().values().filter(|l| l.status == LeaseStatus::Active) {
             prop_assert!(
-                kept.contains(&("lease", lease.lease_id.clone())),
+                kept.contains(&lease.lease_id),
                 "compaction cut active lease {}",
                 lease.lease_id
-            );
-        }
-        for turn in state.turns().values() {
-            prop_assert!(
-                kept.contains(&("turn", turn.turn_id.clone())),
-                "compaction cut held push turn {}",
-                turn.turn_id
-            );
-        }
-        for waiter in state.turn_queues().values().flatten() {
-            prop_assert!(
-                kept.contains(&("waiter", waiter.ticket.clone())),
-                "compaction cut waiting landing {}",
-                waiter.ticket
             );
         }
 
@@ -1591,8 +1490,7 @@ fn s11_drain_event_pages(store: &mut Store, after_seq: u64) -> Vec<u64> {
 }
 
 /// Verifies S11: oversized commands (including the historical `AutoCheckEnable`
-/// counterexample of 49 args of 1,004 bytes, plus `ObserveSource` and
-/// `RecordCheck` with `symbol_findings`) are refused cleanly with `event_too_large`
+/// counterexample of 49 args of 1,004 bytes, plus `ObserveSource`) are refused cleanly with `event_too_large`
 /// before committing any event or receipt; events up to the exact `chained_events`
 /// boundary (`2 * json.len() + 256 <= 48 * 1024`, i.e., 24,448 bytes) commit
 /// and advance both `events` and `chained_events` cursors cleanly.
@@ -1653,59 +1551,14 @@ fn s11_oversized_events_are_refused_and_event_pages_always_advance() {
             },
         })
         .collect();
-    let large_findings: Vec<SymbolFinding> = (0..28)
-        .map(|i| SymbolFinding {
-            finding: SymbolFindingKind::BothChanged,
-            name: format!("sym_{i:02}"),
-            branch: format!("branch_{i:02}"),
-            path: format!("src/f_{i:02}.rs"),
-            line: 10,
-            before: "x".repeat(250),
-            after: Some("y".repeat(250)),
-            renamed_to: None,
-            other_branch: format!("other_{i:02}"),
-            other_path: format!("src/g_{i:02}.rs"),
-            other_line: 20,
-            other_after: Some("z".repeat(250)),
-            args: None,
-            takes: None,
-        })
-        .collect();
-    let other_oversized = [
-        (
-            "big-source",
-            Command::ObserveSource {
-                session_id: "alice".into(),
-                files: large_files,
-                origin: SourceOrigin::Read,
-            },
-        ),
-        (
-            "big-record-check",
-            Command::RecordCheck {
-                workspace_id: "w1".into(),
-                name: "big-combined".into(),
-                command: "cargo test".into(),
-                tree_oid: "a".repeat(40),
-                head_oid: None,
-                inputs: vec!["b".repeat(40)],
-                result: CheckResult::Passed {},
-                duration_ms: 10,
-                report: None,
-                tests: None,
-                rerun: None,
-                writes_before: None,
-                command_id: None,
-                symbol_findings: Some(Box::new(SymbolFindings {
-                    findings: large_findings,
-                    more: 0,
-                    files_indexed: 1,
-                    files_skipped: 0,
-                    note: None,
-                })),
-            },
-        ),
-    ];
+    let other_oversized = [(
+        "big-source",
+        Command::ObserveSource {
+            session_id: "alice".into(),
+            files: large_files,
+            origin: SourceOrigin::Read,
+        },
+    )];
     for (req_id, cmd) in other_oversized {
         let frame = encode(&Request::new(req_id, cmd.clone())).expect("fits wire frame");
         assert!(frame.len() <= MAX_FRAME_BYTES);
@@ -1810,7 +1663,6 @@ fn s11_oversized_events_are_refused_and_event_pages_always_advance() {
 enum S11Op {
     AutoCheck { args: usize, arg_len: usize },
     Source { count: usize, path_pad: usize },
-    RecordCheck { findings: usize, sig_len: usize },
 }
 
 fn s11_op() -> impl Strategy<Value = S11Op> {
@@ -1819,8 +1671,6 @@ fn s11_op() -> impl Strategy<Value = S11Op> {
             .prop_map(|(args, arg_len)| S11Op::AutoCheck { args, arg_len }),
         (1_usize..=64, 10_usize..=460)
             .prop_map(|(count, path_pad)| S11Op::Source { count, path_pad }),
-        (1_usize..=30, 10_usize..=250)
-            .prop_map(|(findings, sig_len)| S11Op::RecordCheck { findings, sig_len }),
     ]
 }
 
@@ -1871,45 +1721,6 @@ proptest! {
                         })
                         .collect(),
                     origin: SourceOrigin::Read,
-                },
-                S11Op::RecordCheck { findings, sig_len } => Command::RecordCheck {
-                    workspace_id: "w1".into(),
-                    name: format!("r-{step}"),
-                    command: "cargo test".into(),
-                    tree_oid: format!("{step:040x}"),
-                    head_oid: None,
-                    inputs: vec![format!("{:040x}", step + 1)],
-                    result: CheckResult::Passed {},
-                    duration_ms: 10,
-                    report: None,
-                    tests: None,
-                    rerun: None,
-                    writes_before: None,
-                    command_id: None,
-                    symbol_findings: Some(Box::new(SymbolFindings {
-                        findings: (0..findings)
-                            .map(|i| SymbolFinding {
-                                finding: SymbolFindingKind::BothChanged,
-                                name: format!("sym_{step}_{i:02}"),
-                                branch: format!("branch_{i:02}"),
-                                path: format!("src/f_{step}_{i:02}.rs"),
-                                line: 10,
-                                before: "x".repeat(sig_len),
-                                after: Some("y".repeat(sig_len)),
-                                renamed_to: None,
-                                other_branch: format!("other_{i:02}"),
-                                other_path: format!("src/g_{step}_{i:02}.rs"),
-                                other_line: 20,
-                                other_after: Some("z".repeat(sig_len)),
-                                args: None,
-                                takes: None,
-                            })
-                            .collect(),
-                        more: 0,
-                        files_indexed: 1,
-                        files_skipped: 0,
-                        note: None,
-                    })),
                 },
             };
 

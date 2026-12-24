@@ -146,7 +146,7 @@ pub(crate) fn compare(
         .checks
         .get(workspace_id)?
         .iter()
-        .filter(|r| r.name == name && r.inputs.is_empty())
+        .filter(|r| r.name == name)
         .find_map(|r| {
             kept.get(&r.check_id)
                 .filter(|t| t.writes_before <= first && t.command_id == now.command_id)

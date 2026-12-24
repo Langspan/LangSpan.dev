@@ -3714,7 +3714,7 @@ fn ci_requires_the_runners_the_real_tool_tests_need() {
 }
 
 #[test]
-fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
+fn nightly_dst_shards_every_simulation_and_checks_the_task_ledger_model() {
     let text = workflow("dst-nightly.yml");
     let on = text
         .split("\non:\n")
@@ -3732,8 +3732,8 @@ fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
         .expect("the pull request trigger is path-filtered");
     for path in [
         "crates/langspan-models/**",
-        "src/checks/landing/**",
-        "src/checks/landing.rs",
+        "crates/langspan-core/src/ledger.rs",
+        "crates/langspan-core/src/swarm.rs",
     ] {
         assert!(paths.contains(&format!("      - {path}\n")), "{paths}");
     }
@@ -3780,12 +3780,6 @@ fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
     let models = job(&text, "models");
     assert!(
         models.contains("cargo nextest run --locked -p langspan-models"),
-        "{models}"
-    );
-    assert!(
-        models.contains(
-            "LANGSPAN_MODEL_LANDERS: ${{ github.event_name == 'pull_request' && '2' || '3' }}\n"
-        ),
         "{models}"
     );
 

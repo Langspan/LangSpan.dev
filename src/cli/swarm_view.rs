@@ -262,7 +262,7 @@ pub(super) fn held(
                 })
             })
     };
-    let (mut refused, mut reread, mut landings) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut refused, mut reread) = (Vec::new(), Vec::new());
     let mut commits = Vec::new();
     let mut read_again = std::collections::BTreeSet::new();
     for item in &dashboard.collisions {
@@ -283,9 +283,6 @@ pub(super) fn held(
             }
             CollisionKind::UnreadLines => reread.push(format!(
                 "{session} must reread {paths}: it contains changed lines"
-            )),
-            CollisionKind::Landing => landings.push(format!(
-                "{session}'s landing is held: changes to {paths} could not be combined"
             )),
             CollisionKind::Commit => commits.push(format!(
                 "{session}'s commit is held: it would take another agent's changes to {paths}"
@@ -314,23 +311,7 @@ pub(super) fn held(
                 }),
         );
     }
-    for turn in &dashboard.push_turns {
-        if workspace.is_some_and(|workspace| workspace != turn.workspace_id) {
-            continue;
-        }
-        let ahead = turn.holder_session.as_deref().unwrap_or("your terminal");
-        landings.extend((turn.waiting.iter()).filter(|q| {
-            only.is_none() || q.session_id.as_deref() == only
-        }).map(|queued| {
-            format!(
-                "{} is waiting for its turn to land on {}: number {} in line, {ahead} is landing now",
-                queued.session_id.as_deref().unwrap_or("Your terminal"),
-                turn.onto,
-                queued.position
-            )
-        }));
-    }
-    [refused, reread, commits, landings]
+    [refused, reread, commits]
         .into_iter()
         .flat_map(|lines| {
             let more = lines.len().saturating_sub(KEPT);

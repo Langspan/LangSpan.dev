@@ -104,7 +104,7 @@ coordinator, the CLI or the hook it checks:
   IDs near the 128-byte limit, 240 registrations (not 450) still fill more
   than one page of `langspan events`.
 - The two `status_history` tests make the bounded view leave out
-  `landings` and `workspace_git` with one automatic check at its limits,
+  `workspace_git` with one automatic check at its limits,
   written to the store, in place of 800 sessions registered over the socket.
 - `binary_versions` reads the real copied binary once, then replaces it
   with a small file holding another version's marker.

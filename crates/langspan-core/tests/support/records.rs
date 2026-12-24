@@ -8,8 +8,7 @@ use std::collections::BTreeSet;
 use langspan_core::{
     AnchorState, Arity, CheckReport, CheckResult, Command, Event, FileKind, FileState,
     InflightSymbol, LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, Rebased, State,
-    SymbolFindings, TestResults, ToSymbol, ToolIdentity, TurnQueueing, UnitKey, WrittenLines,
-    apply, decide,
+    TestResults, ToSymbol, ToolIdentity, UnitKey, WrittenLines, apply, decide,
 };
 
 /// Decides `command`, asserts `decide` left `state` unchanged, applies its
@@ -415,24 +414,20 @@ impl Change {
 #[allow(dead_code)]
 pub struct Check {
     pub head_oid: Option<String>,
-    pub inputs: Vec<String>,
     pub duration_ms: u64,
     pub recorded_ms: u64,
     pub generation: u64,
     pub changed_since: bool,
-    pub symbol_findings: Option<Box<SymbolFindings>>,
 }
 
 impl Default for Check {
     fn default() -> Self {
         Self {
             head_oid: None,
-            inputs: Vec::new(),
             duration_ms: 0,
             recorded_ms: 0,
             generation: 1,
             changed_since: false,
-            symbol_findings: None,
         }
     }
 }
@@ -451,12 +446,10 @@ impl Check {
     ) -> langspan_core::CheckRecord {
         let Check {
             head_oid,
-            inputs,
             duration_ms,
             recorded_ms,
             generation,
             changed_since,
-            symbol_findings,
         } = self;
         langspan_core::CheckRecord {
             check_id: check_id.into(),
@@ -465,13 +458,11 @@ impl Check {
             command: command.into(),
             tree_oid: tree_oid.into(),
             head_oid,
-            inputs,
             result,
             duration_ms,
             recorded_ms,
             generation,
             changed_since,
-            symbol_findings,
         }
     }
 }
@@ -658,14 +649,12 @@ impl AdmitTool {
 #[allow(dead_code)]
 pub struct RecordCheck {
     pub head_oid: Option<String>,
-    pub inputs: Vec<String>,
     pub duration_ms: u64,
     pub report: Option<Box<CheckReport>>,
     pub tests: Option<TestResults>,
     pub rerun: Option<TestResults>,
     pub writes_before: Option<u64>,
     pub command_id: Option<String>,
-    pub symbol_findings: Option<Box<SymbolFindings>>,
 }
 
 #[allow(dead_code)]
@@ -681,14 +670,12 @@ impl RecordCheck {
     ) -> Command {
         let RecordCheck {
             head_oid,
-            inputs,
             duration_ms,
             report,
             tests,
             rerun,
             writes_before,
             command_id,
-            symbol_findings,
         } = self;
         Command::RecordCheck {
             workspace_id: workspace.into(),
@@ -696,7 +683,6 @@ impl RecordCheck {
             command: command.into(),
             tree_oid: tree_oid.into(),
             head_oid,
-            inputs,
             result,
             duration_ms,
             report,
@@ -704,7 +690,6 @@ impl RecordCheck {
             rerun,
             writes_before,
             command_id,
-            symbol_findings,
         }
     }
 }
@@ -817,35 +802,6 @@ impl SessionStop {
             session_id: session.into(),
             failure,
             prompt_id,
-        }
-    }
-}
-
-/// Optional fields of `Command::TakeTurn`.
-#[derive(Default)]
-#[allow(dead_code)]
-pub struct TakeTurn {
-    pub session_id: Option<String>,
-    pub turn_id: Option<String>,
-    pub queue: Option<TurnQueueing>,
-}
-
-#[allow(dead_code)]
-impl TakeTurn {
-    /// Builds `Command::TakeTurn` for `workspace`, `onto`, and `ttl_ms`.
-    pub fn of(self, workspace: impl Into<String>, onto: impl Into<String>, ttl_ms: u64) -> Command {
-        let TakeTurn {
-            session_id,
-            turn_id,
-            queue,
-        } = self;
-        Command::TakeTurn {
-            workspace_id: workspace.into(),
-            onto: onto.into(),
-            session_id,
-            ttl_ms,
-            turn_id,
-            queue,
         }
     }
 }

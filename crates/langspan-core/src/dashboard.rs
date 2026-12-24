@@ -1,5 +1,5 @@
 //! The answer `swarm view`, `swarm wait` and the overview read: the runs, this
-//! machine's sessions, the push turns, and what the store adds (recorded
+//! machine's sessions, and what the store adds (recorded
 //! denials and open collisions). Bounded, read-only and built from projected
 //! state; its name on the wire is `dashboard`, after the page it once filled.
 
@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Collision, LivenessStatus, QueuedLanding, State};
+use crate::{Collision, LivenessStatus, State};
 
 /// Agent rows in one view, at most.
 pub const DASHBOARD_AGENTS: usize = 50;
@@ -97,21 +97,6 @@ pub struct Denials {
     pub window: u32,
 }
 
-/// One target's push turn: who holds it and who waits for it.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct PushTurnRow {
-    pub workspace_id: String,
-    pub onto: String,
-    /// The holding landing's request ID; absent when the turn is free.
-    pub holder: Option<String>,
-    /// Its session; absent for the owner's terminal.
-    pub holder_session: Option<String>,
-    pub held_ms: Option<u64>,
-    /// Landings in line, first first, at most `DASHBOARD_PATHS`.
-    pub waiting: Vec<QueuedLanding>,
-    pub more_waiting: u32,
-}
-
 /// The whole answer. Every list is bounded.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Dashboard {
@@ -122,8 +107,6 @@ pub struct Dashboard {
     pub agents: Vec<AgentRow>,
     /// Filled by the store; absent if it was not read.
     pub denials: Option<Denials>,
-    /// Push turns held now or waited for.
-    pub push_turns: Vec<PushTurnRow>,
     /// Open collisions of every workspace, at most `COLLISIONS_OPEN`
     /// (roadmap B19). Filled by the store, from the log.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -303,62 +286,6 @@ fn agents(state: &State, now_ms: u64) -> Vec<AgentRow> {
     rows
 }
 
-fn push_turn_rows(state: &State, now_ms: u64) -> Vec<PushTurnRow> {
-    let keys: BTreeSet<&String> = state
-        .turns
-        .iter()
-        .filter(|(_, turn)| turn.expires_at_ms > now_ms)
-        .map(|(key, _)| key)
-        .chain(state.turn_queues.keys())
-        .collect();
-    section(
-        keys.into_iter().filter_map(|key| {
-            let holder = state.turns.get(key).filter(|t| t.expires_at_ms > now_ms);
-            let waiting = crate::line(&crate::waiting_for(state, key, now_ms), now_ms);
-            let (workspace_id, onto) =
-                holder.map(|t| (&t.workspace_id, &t.onto)).or_else(|| {
-                    state
-                        .turn_queues
-                        .get(key)
-                        .and_then(|q| q.first())
-                        .map(|w| (&w.workspace_id, &w.onto))
-                })?;
-            if holder.is_none() && waiting.is_empty() {
-                return None;
-            }
-            let more_waiting = count(waiting.len().saturating_sub(DASHBOARD_PATHS));
-            Some(PushTurnRow {
-                workspace_id: clip(workspace_id),
-                onto: clip(onto),
-                holder: holder.map(|t| clip(&t.turn_id)),
-                holder_session: holder.and_then(|t| clip_opt(t.session_id.as_ref())),
-                held_ms: holder.map(|t| now_ms.saturating_sub(t.taken_ms)),
-                waiting: waiting
-                    .into_iter()
-                    .take(DASHBOARD_PATHS)
-                    .map(|w| QueuedLanding {
-                        ticket: clip(&w.ticket),
-                        session_id: clip_opt(w.session_id.as_ref()),
-                        ..w
-                    })
-                    .collect(),
-                more_waiting,
-            })
-        }),
-        |row| {
-            120 + encoded_strs(&[&row.workspace_id, &row.onto])
-                + row.holder.as_deref().map_or(0, encoded)
-                + row.holder_session.as_deref().map_or(0, encoded)
-                + row
-                    .waiting
-                    .iter()
-                    .map(|w| 100 + encoded(&w.ticket) + w.session_id.as_deref().map_or(0, encoded))
-                    .sum::<usize>()
-        },
-    )
-    .0
-}
-
 pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
     let (swarms, more_swarms) = crate::swarm::views(state, now_ms);
     Dashboard {
@@ -372,7 +299,6 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
         )
         .0,
         denials: None,
-        push_turns: push_turn_rows(state, now_ms),
         collisions: Vec::new(),
     }
 }

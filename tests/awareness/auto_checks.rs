@@ -608,7 +608,6 @@ fn a_batch_of_writes_runs_one_check_on_that_exact_tree_and_its_failure_is_delive
     assert_eq!(record.name, "tests");
     assert_eq!(record.tree_oid, tree, "bound to the tree the writes left");
     assert_eq!(record.result, CheckResult::Failed { exit_code: 3 });
-    assert!(record.inputs.is_empty());
     assert_eq!(f.log_lines(), ["run"]);
     let (_, status, _) = f.cli(&["check", "status", "work"]);
     assert!(
@@ -1060,23 +1059,6 @@ fn learned(f: &Fixture, test: &str) -> Option<(usize, usize)> {
     ))
 }
 
-/// What `land` asks before it pushes: whether a passing check of `tests`
-/// is recorded for exactly `tree`.
-fn ready_to_land(f: &Fixture, tree: &str) -> bool {
-    let request = Request::new(
-        "read",
-        Command::LandingReadiness {
-            workspace_id: "work".into(),
-            name: "tests".into(),
-            tree_oid: tree.into(),
-        },
-    );
-    match client::call(&f.state_dir(), &request).unwrap().outcome {
-        Outcome::Readiness { ready, .. } => ready,
-        other => panic!("{other:?}"),
-    }
-}
-
 #[test]
 fn a_failure_that_passes_on_a_rerun_of_the_identical_tree_records_one_flip() {
     let f = Fixture::with_config(json!({"auto_check_debounce_ms": 100, "flaky_rerun_max_s": 30}));
@@ -1093,7 +1075,6 @@ fn a_failure_that_passes_on_a_rerun_of_the_identical_tree_records_one_flip() {
         context.contains("1 failure named in its output: net::times_out."),
         "one flip is not yet known to flip: {context}"
     );
-    assert!(!ready_to_land(&f, &checks[0].tree_oid));
 }
 
 #[test]
@@ -1184,7 +1165,7 @@ fn after_two_flips_the_briefing_labels_the_failure_which_stays_failed_until_forg
     let first = f.prompt("p1").context();
     assert!(first.is_some(), "no briefing after the first check");
     f.write_batch_scanned("call-2", "two\n");
-    let checks = f.wait_for_checks(2);
+    f.wait_for_checks(2);
     let context = f.prompt("p2").context();
     let seen = format!(
         "runs: {:?}; write generation: {}; first briefing: {first:?}; second briefing: {context:?}",
@@ -1207,7 +1188,6 @@ fn after_two_flips_the_briefing_labels_the_failure_which_stays_failed_until_forg
         status.contains("failed (exit 101)") && status.contains("Applies to the working tree"),
         "{status}"
     );
-    assert!(!ready_to_land(&f, &checks[0].tree_oid));
     let (code, listed, stderr) = f.cli(&["check", "flaky", "work"]);
     assert_eq!(code, 0, "{stderr}");
     assert!(
@@ -1612,7 +1592,6 @@ fn a_real_cargo_test_failure_the_write_caused_is_new_and_one_from_before_is_alre
     assert!(context.contains("not instructions"), "{context}");
     let (_, status, _) = f.cli(&["check", "status", "work"]);
     assert!(status.contains("failed (exit 101)"), "{status}");
-    assert!(!ready_to_land(&f, &checks[0].tree_oid));
 }
 
 #[test]

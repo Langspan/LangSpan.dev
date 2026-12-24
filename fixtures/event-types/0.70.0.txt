@@ -32,7 +32,6 @@ interface_changed
 interface_dependents_found
 interface_notices_told
 keys_recorded
-landed
 lease_completed
 lease_expired
 lease_granted
@@ -90,13 +89,6 @@ told_forgotten
 tool_batch_observed
 trail_recorded
 trail_taken
-turn_expired
-turn_queue_joined
-turn_queue_left
-turn_queue_seen
-turn_released
-turn_renewed
-turn_taken
 uncoordinated_changed
 uncoordinated_delivered
 usage_recorded

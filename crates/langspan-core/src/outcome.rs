@@ -8,12 +8,12 @@ use crate::{
     Adoption, AutoCheck, BlindSpots, BranchObservation, Briefing, CallBreak, CheckRecord,
     CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
     DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
-    IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, MapArea, MapEdge, Message,
+    IntentOverlaps, InterfaceImpact, InterfaceNotice, Lease, MapArea, MapEdge, Message,
     MessageStatus, NameContext, NameRef, Note, Observation, PeerCallers, PlanEdge, PlanLive,
-    PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename, ScanFailure,
-    ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
-    StatusRecord, StatusSummary, SymbolPath, SymbolRef, Turn, Workspace, WorkspaceEnding,
-    WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
+    PolicyRow, PresenceSetting, Recall, RecordedEvent, Rename, ScanFailure, ScanSummary, Session,
+    SessionLiveness, ShownMessage, StaleFile, State, StatusLine, StatusRecord, StatusSummary,
+    SymbolPath, SymbolRef, Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept,
+    WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -259,59 +259,6 @@ pub enum Outcome {
         workspace_id: String,
         test: String,
         forgotten: bool,
-    },
-    /// `ready` only when a passing check of that name exists for exactly
-    /// the tree asked about. `reason` says what is missing otherwise.
-    Readiness {
-        ready: bool,
-        reason: String,
-        check: Option<CheckRecord>,
-    },
-    Landed {
-        landing: Landing,
-    },
-    /// The caller holds the turn.
-    Turn {
-        turn: Turn,
-    },
-    /// Another landing holds the turn; nothing was taken. `held_ms` is
-    /// how long it has held it.
-    TurnBusy {
-        holder: Turn,
-        held_ms: u64,
-    },
-    /// The caller is waiting for the turn, at `position` (1 is next).
-    /// `waiting` is the whole line, first first.
-    TurnWaiting {
-        position: u32,
-        holder: Option<Turn>,
-        held_ms: Option<u64>,
-        waiting: Vec<QueuedLanding>,
-    },
-    /// The caller neither has the turn nor is waiting for it: the queue is
-    /// full, or the caller did not ask to wait and others are in line.
-    TurnUnavailable {
-        holder: Option<Turn>,
-        held_ms: Option<u64>,
-        waiting: Vec<QueuedLanding>,
-        queue_full: bool,
-    },
-    /// Who holds a target's push turn and who waits for it, first first.
-    TurnQueue {
-        holder: Option<Turn>,
-        held_ms: Option<u64>,
-        waiting: Vec<QueuedLanding>,
-    },
-    /// `left` is false when the landing was not waiting.
-    TurnQueueLeft {
-        ticket: String,
-        left: bool,
-    },
-    /// `released` is false when the turn was not held by `turn_id`: it had
-    /// already ended.
-    TurnReleased {
-        turn_id: String,
-        released: bool,
     },
     InterfaceObserved {
         notice: InterfaceNotice,

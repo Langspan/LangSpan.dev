@@ -289,7 +289,7 @@ pub(crate) fn claude_status_line(home: &UserHome, state_dir: &Path) -> Option<se
     let command = install_command(Vendor::ClaudeCode, home, state_dir);
     claude_settings(home).get("statusLine").is_none().then(|| {
         serde_json::json!({
-            "missing": "Claude Code has no status line. LangSpan's shows the swarm, held edits and landings.",
+            "missing": "Claude Code has no status line. LangSpan's shows the swarm and held edits.",
             "command": format!("{} --statusline on", program_in(&command)),
         })
     })

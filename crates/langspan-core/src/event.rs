@@ -11,12 +11,12 @@ use crate::{WakeEnded, WakeRun, WakeSetting};
 
 use crate::{
     Adoption, AnchorState, AutoCheck, BranchObservation, CheckNotice, CheckRecord, CheckoutChange,
-    CheckoutRun, ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, KeptTests,
-    Landing, LandingAttempt, Lease, LeftQueue, LimitKind, Message, Note, NoteAnchor, NoticeVia,
-    Observation, ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RefusalKind,
-    RemoteLink, RemotePeer, Reservation, ScanCoverage, ScanFailure, Session, SessionLiveness,
-    SettledOutcome, SourceOrigin, Stamp, TestResults, Trail, Turn, TurnWaiter, UncoordinatedChange,
-    UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile, is_false,
+    CheckoutRun, ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, KeptTests, Lease,
+    LimitKind, Message, Note, NoteAnchor, NoticeVia, Observation, ObservedFile, Policy, PolicyCase,
+    PresenceKind, PresenceSetting, RefusalKind, RemoteLink, RemotePeer, Reservation, ScanCoverage,
+    ScanFailure, Session, SessionLiveness, SettledOutcome, SourceOrigin, Stamp, TestResults, Trail,
+    UncoordinatedChange, UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile,
+    is_false,
 };
 
 /// A definition by its name, file and signature, as the index gave them.
@@ -550,46 +550,6 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
         test: String,
-    },
-    Landed {
-        landing: Landing,
-    },
-    TurnTaken {
-        turn: Turn,
-    },
-    /// The landing ended; `attempts` is how each try went.
-    TurnReleased {
-        workspace_id: String,
-        onto: String,
-        turn_id: String,
-        attempts: Vec<LandingAttempt>,
-    },
-    TurnRenewed {
-        workspace_id: String,
-        onto: String,
-        turn_id: String,
-        expires_at_ms: u64,
-    },
-    TurnExpired {
-        workspace_id: String,
-        onto: String,
-        turn_id: String,
-    },
-    TurnQueueJoined {
-        waiter: TurnWaiter,
-    },
-    /// A waiting landing asked again: it stays in line until `seen_until_ms`.
-    TurnQueueSeen {
-        workspace_id: String,
-        onto: String,
-        ticket: String,
-        seen_until_ms: u64,
-    },
-    TurnQueueLeft {
-        workspace_id: String,
-        onto: String,
-        ticket: String,
-        reason: LeftQueue,
     },
     InterfaceChanged {
         notice: InterfaceNotice,

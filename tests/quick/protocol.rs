@@ -918,10 +918,10 @@ fn a_checkout_report_is_the_same_request_with_and_without_its_clock_time() {
     assert!(!anchored.same_request(&report(50_001)));
 }
 
-/// What a landing, a renamed name's history and a recall tell
+/// What a renamed name's history and a recall tell
 /// beyond their first form.
 #[test]
-fn the_history_landing_and_recall_vectors_keep_their_meaning() {
+fn the_history_and_recall_vectors_keep_their_meaning() {
     use langspan_core::AnchorState;
     let Outcome::History { history } = outcome("rename-history-response-v10.json") else {
         panic!("a history");
@@ -931,11 +931,6 @@ fn the_history_landing_and_recall_vectors_keep_their_meaning() {
         history.entries[1].before_path.as_deref(),
         Some("app/old_users.py")
     );
-    let Outcome::Landed { landing } = outcome("landed-response-v10.json") else {
-        panic!("a landing");
-    };
-    assert_eq!(landing.rebased[0].from, "e".repeat(40));
-    assert_eq!(landing.adapted, ["f".repeat(40)]);
     let Outcome::Recall { recall } = outcome("recall-response-v10.json") else {
         panic!("a recall");
     };

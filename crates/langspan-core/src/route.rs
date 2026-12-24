@@ -72,8 +72,6 @@ impl Command {
             | Command::StatusLine { .. }
             | Command::CheckStatus { .. }
             | Command::FlakyTests { .. }
-            | Command::LandingReadiness { .. }
-            | Command::TurnQueue { .. }
             | Command::WorkspaceList { .. }
             | Command::Policy { .. }
             | Command::Holders { .. }
@@ -110,10 +108,6 @@ impl Command {
             | Command::SwarmAttach { .. }
             | Command::SwarmStop { .. }
             | Command::ObserveSessionWaiting { .. }
-            | Command::RecordLanding { .. }
-            | Command::TakeTurn { .. }
-            | Command::ReleaseTurn { .. }
-            | Command::LeaveTurnQueue { .. }
             | Command::ObserveInterface { .. }
             | Command::ObserveInterfaceDependents { .. }
             | Command::Remember { .. }

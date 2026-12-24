@@ -62,12 +62,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ForgetFlakyTest { .. }
         | Command::AutoCheckDisable { .. }
         | Command::CheckStatus { .. }
-        | Command::LandingReadiness { .. }
-        | Command::RecordLanding { .. }
-        | Command::TakeTurn { .. }
-        | Command::ReleaseTurn { .. }
-        | Command::LeaveTurnQueue { .. }
-        | Command::TurnQueue { .. }
         | Command::ObserveInterface { .. }
         | Command::ObserveInterfaceDependents { .. }
         | Command::Remember { .. }

@@ -5,10 +5,9 @@
 
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, CoreError, Intent,
-    InterfaceNotice, Landing, Lease, LeaseStatus, LivenessStatus, Message, Note, PresenceSetting,
+    InterfaceNotice, Lease, LeaseStatus, LivenessStatus, Message, Note, PresenceSetting,
     ScanCoverage, ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, State,
-    TestLearning, Turn, TurnWaiter, UninstalledHost, Workspace, WorkspaceGit, error, is_zero_u64,
-    state::Shared,
+    TestLearning, UninstalledHost, Workspace, WorkspaceGit, error, is_zero_u64, state::Shared,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
@@ -69,9 +68,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         remote_links: _,
         remote_peers: _,
         checks,
-        landings,
-        turns,
-        turn_queues,
         interface_notices,
         notes,
         decisions,
@@ -155,9 +151,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         workspace_git: workspace_git.clone(),
         activity: view_activity,
         checks: checks.clone(),
-        landings: landings.clone(),
-        turns: turns.clone(),
-        turn_queues: turn_queues.clone(),
         interface_notices: interface_notices.clone(),
         notes: notes.clone(),
         decisions: decisions.clone(),
@@ -255,14 +248,13 @@ macro_rules! activity {
 /// Parts of the view left out, in this order, while it does not fit: each
 /// session's briefing bookkeeping and the bulkiest histories first, current
 /// coordination last. Each name is the one `StatusSummary::omitted` gives.
-const TRIMS: [Trim; 23] = [
+const TRIMS: [Trim; 22] = [
     activity!("activity.inflight_told", inflight_told),
     activity!("activity.notices_told", notices_told),
     activity!("activity.line_digests", line_digests),
     activity!("activity.known", known),
     field!("test_learning", test_learning),
     field!("checks", checks),
-    field!("landings", landings),
     field!("interface_notices", interface_notices),
     field!("checkouts", checkouts),
     field!("checkout_runs", checkout_runs),
@@ -305,8 +297,6 @@ fn trim_unused_workspaces(state: &mut State) -> bool {
         .values()
         .map(|s| &s.workspace_id)
         .chain(state.leases.values().map(|l| &l.workspace_id))
-        .chain(state.turns.keys())
-        .chain(state.turn_queues.keys())
         .cloned()
         .collect();
     let count = |s: &State| s.workspaces.len() + s.writes.len() + s.scan_coverage.len();
@@ -345,7 +335,7 @@ pub fn restore_status(
 /// in the summary: the histories in `TRIMS`, then sessions with nothing open,
 /// least recently active first, then per-session counts, and open admissions
 /// only if they alone are larger than a frame, then the sessions that held
-/// them. Links and turns, and the workspaces they are in, are never left out.
+/// them. Links and the workspaces they are in are never left out.
 pub fn shrink_status(
     view: &mut State,
     summary: &mut StatusSummary,
@@ -513,9 +503,6 @@ status_table! {
     "workspace_git"    => WorkspaceGit { git: WorkspaceGit }:          map(workspace_git),
     "activity"         => Activity { activity: SessionActivity }:      map(activity),
     "check"            => Check { check: CheckRecord }:                list(checks),
-    "landing"          => Landing { landing: Landing }:                list(landings),
-    "turn"             => Turn { turn: Turn }:                         map(turns),
-    "turn_waiter"      => TurnWaiter { waiter: TurnWaiter }:           list(turn_queues),
     "interface_notice" => InterfaceNotice { notice: InterfaceNotice }: list(interface_notices),
     "note"             => Note { note: Note }:                         list(notes),
     "message"          => Message { message: Message }:                mail(messages),

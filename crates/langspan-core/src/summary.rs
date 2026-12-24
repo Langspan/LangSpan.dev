@@ -87,12 +87,6 @@ pub fn state_summary(
         })
         .map(|m| m.reservation.session_id.as_str())
         .collect();
-    let queued: BTreeSet<_> = state
-        .turn_queues
-        .values()
-        .flatten()
-        .filter_map(|w| w.session_id.as_deref())
-        .collect();
     let editing: BTreeSet<_> = state
         .leases
         .values()
@@ -107,7 +101,7 @@ pub fn state_summary(
                 AgentState::EarlierRun => continue,
                 AgentState::Ended | AgentState::Exited => &mut summary.settled,
                 _ if human.contains(id) => &mut summary.needs_human,
-                _ if queued.contains(id) || paused.contains(id) => &mut summary.waiting,
+                _ if paused.contains(id) => &mut summary.waiting,
                 AgentState::Editing | AgentState::Active => &mut summary.active,
                 _ => &mut summary.snoozed,
             };

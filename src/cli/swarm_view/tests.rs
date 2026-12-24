@@ -613,7 +613,6 @@ fn every_kind_of_hold_is_named_for_this_workspace_only() {
         collision("stale", "w", one),
         collision("unread_lines", "w", two),
         collision("commit", "w", one),
-        collision("landing", "w", two),
         collision("commit", "v", "codex.far"),
     ]))
     .unwrap();
@@ -626,21 +625,12 @@ fn every_kind_of_hold_is_named_for_this_workspace_only() {
         "window":10
     }))
     .unwrap();
-    dashboard.push_turns = serde_json::from_value(json!([{
-        "workspace_id":"w","onto":"main","holder_session":one,"held_ms":1,
-        "waiting":[{"ticket":"t","session_id":two,"position":1,"waited_ms":1,"wait_left_ms":1}],"more_waiting":0
-    }]))
-    .unwrap();
     let all = [
         format!("{one} refused b.rs: {two} was editing it"),
         format!("{one} must reread a.rs: it changed since its last read"),
         format!("{two} must reread a.rs: it contains changed lines"),
         format!("{two} had to reread c.rs: it had changed"),
         format!("{one}'s commit is held: it would take another agent's changes to a.rs"),
-        format!("{two}'s landing is held: changes to a.rs could not be combined"),
-        format!(
-            "{two} is waiting for its turn to land on main: number 1 in line, {one} is landing now"
-        ),
     ];
     assert_eq!(held(&dashboard, Some("w"), None), all);
     let own: Vec<_> = all

@@ -58,10 +58,8 @@ fn record(
             command: "cargo check".into(),
             tree_oid: "a".repeat(40),
             head_oid: None,
-            inputs: Vec::new(),
             result,
             duration_ms: 900,
-            symbol_findings: None,
             report: Some(Box::new(CheckReport {
                 session_ids: sessions.iter().map(|s| (*s).to_owned()).collect(),
                 tail: "error: could not compile `app`".into(),

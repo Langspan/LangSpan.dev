@@ -130,8 +130,7 @@
           "active_age_ms": null
         }
       ],
-      "denials": null,
-      "push_turns": []
+      "denials": null
     }
   }
 }

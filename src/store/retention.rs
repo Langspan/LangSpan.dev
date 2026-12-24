@@ -182,18 +182,6 @@ fn open_items(state: &State) -> BTreeMap<(&'static str, String), String> {
             );
         }
     }
-    for turn in state.turns().values() {
-        open.insert(
-            ("turn", turn.turn_id.clone()),
-            format!("the push turn {} onto {}", turn.turn_id, turn.onto),
-        );
-    }
-    for waiter in state.turn_queues().values().flatten() {
-        open.insert(
-            ("waiter", waiter.ticket.clone()),
-            format!("the landing {} waiting for {}", waiter.ticket, waiter.onto),
-        );
-    }
     open
 }
 
@@ -201,8 +189,6 @@ fn open_items(state: &State) -> BTreeMap<(&'static str, String), String> {
 fn opening(event: &Event) -> Option<(&'static str, String)> {
     match event {
         Event::LeaseGranted { lease } => Some(("lease", lease.lease_id.clone())),
-        Event::TurnTaken { turn } => Some(("turn", turn.turn_id.clone())),
-        Event::TurnQueueJoined { waiter } => Some(("waiter", waiter.ticket.clone())),
         _ => None,
     }
 }
@@ -487,8 +473,7 @@ impl Basis {
             let mut statement = connection.prepare(
                 "SELECT seq, event_json FROM events
                  WHERE seq > ?1 AND seq <= ?2
-                   AND json_extract(event_json, '$.type')
-                       IN ('lease_granted', 'turn_taken', 'turn_queue_joined')
+                   AND json_extract(event_json, '$.type') = 'lease_granted'
                  ORDER BY seq",
             )?;
             let mut rows =

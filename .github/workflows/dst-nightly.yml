@@ -1,11 +1,11 @@
 name: Nightly DST
 # The deterministic simulations at 100,000 seeds each, and the stateright
-# landing model with three landings, every night on main or when started by
+# model of a swarm's tasks, every night on main or when started by
 # hand. The simulations are the lib's `sim_tests` (src/store/sim_tests.rs,
 # src/daemon/unix/owner_sim_tests.rs, src/daemon/liveness_worker/sim_tests.rs);
 # the landing gate and the full lane run each at its default 16 to 24 seeds.
-# A pull request that changes the landing code or the model runs the model
-# with two landings, since the fast lane never builds langspan-models (the
+# A pull request that changes the task ledger or the model runs the model,
+# since the fast lane never builds langspan-models (the
 # owner's decision, 9 Dec). Not a required check.
 on:
   schedule:
@@ -19,11 +19,8 @@ on:
   pull_request:
     paths:
       - crates/langspan-models/**
-      - crates/langspan-core/src/checks.rs
-      - crates/langspan-core/src/checks/**
-      - src/checks/landing.rs
-      - src/checks/landing/**
-      - src/checks/integrate/transport.rs
+      - crates/langspan-core/src/ledger.rs
+      - crates/langspan-core/src/swarm.rs
       - .github/workflows/dst-nightly.yml
 # No token permission unless a job asks for it; only nightly-report writes,
 # and only issues.
@@ -144,12 +141,9 @@ jobs:
           path: target/nextest/dst/junit.xml
           if-no-files-found: warn
           retention-days: 14
-  # The stateright model of the landing turn (crates/langspan-models/README.md):
-  # two landings explore every reachable state in about 1 s, three in about
-  # 23 s (1.56M states, Apple M5 Max debug build). Nightly and manual runs
-  # check three; a pull request checks the default two.
+  # The stateright model of a swarm's tasks (crates/langspan-models/README.md).
   models:
-    name: Landing model
+    name: Task ledger model
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
@@ -177,9 +171,7 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
-      - name: Check the landing model
-        env:
-          LANGSPAN_MODEL_LANDERS: ${{ github.event_name == 'pull_request' && '2' || '3' }}
+      - name: Check the task ledger model
         run: cargo nextest run --locked -p langspan-models --profile ci --no-capture
   # A failed nightly run opens one issue, or comments on it while it is open.
   # Only this job can write, and only issues; it checks out nothing and runs

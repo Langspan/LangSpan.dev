@@ -33,7 +33,6 @@ invalid_graph_context
 invalid_hosts
 invalid_id
 invalid_input_digest
-invalid_landing
 invalid_left
 invalid_limit
 invalid_line_digests
@@ -50,7 +49,6 @@ invalid_policy
 invalid_presence
 invalid_process_identity
 invalid_query
-invalid_reason
 invalid_refusal
 invalid_regions
 invalid_request
@@ -68,7 +66,6 @@ invalid_test_name
 invalid_test_results
 invalid_told
 invalid_ttl
-invalid_turn
 invalid_wait
 invalid_workspace_verification
 lease_expired
@@ -76,10 +73,8 @@ lease_id_reused
 lease_not_active
 lease_not_found
 message_not_kept
-no_current_evidence
 not_checkout_top
 not_holder
-not_queued
 not_sender
 not_swarm_lead
 not_swarm_member
@@ -114,12 +109,9 @@ storage_operation
 subscriptions_full
 symbol_ambiguous
 symbol_not_found
-too_many_attempts
-too_many_inputs
 too_many_paths
 too_many_related_operations
 too_many_verified_overlaps
-turn_lost
 unknown_message
 unknown_notice
 unknown_session

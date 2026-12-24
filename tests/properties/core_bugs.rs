@@ -741,7 +741,6 @@ proptest! {
                 command: "cargo check".into(),
                 tree_oid: "a".repeat(40),
                 head_oid: None,
-                inputs: Vec::new(),
                 result: CheckResult::Failed { exit_code: 1 },
                 duration_ms: 50,
                 report: Some(Box::new(CheckReport {
@@ -757,7 +756,6 @@ proptest! {
                 rerun: None,
                 writes_before: None,
                 command_id: None,
-                symbol_findings: None,
             },
             500,
         );
