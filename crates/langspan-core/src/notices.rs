@@ -367,7 +367,6 @@ pub(crate) fn inflight_notice(state: &State, item: &InflightSymbol) -> Option<In
 /// Interface notices kept per workspace once no briefing can name them.
 const SPARE_NOTICES: usize = 32;
 pub const NOTICE_CHANGES: usize = 16;
-pub const NAMED_CALLERS: usize = 32;
 
 /// A code-context query names at most this many identifiers.
 pub const CONTEXT_NAMES: usize = 12;

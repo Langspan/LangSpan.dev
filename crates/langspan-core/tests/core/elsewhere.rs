@@ -272,7 +272,7 @@ fn a_rename_in_another_worktree_is_briefed_once_a_calling_file_is_read() {
             defer_messages: false,
             left: Vec::new(),
             inflight: Vec::new(),
-            mentioned: records::mentioned(&[("parse_config", &["src/report.rs"])]),
+            mentioned: records::BriefPrepared::mentioned(&[("parse_config", &["src/report.rs"])]),
         };
         match ok(run(state, id, command, now)) {
             Outcome::Briefing { briefing } => briefing,

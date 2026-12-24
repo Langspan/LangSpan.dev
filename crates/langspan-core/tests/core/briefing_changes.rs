@@ -35,7 +35,7 @@ fn edited(state: &mut State, session: &str, path: &str, now: u64) {
 /// What the files of these tests use of what others change.
 fn used() -> langspan_core::Mentioned {
     let api: &[&str] = &["src/api.rs"];
-    records::mentioned(&[
+    records::BriefPrepared::mentioned(&[
         ("save", api),
         ("load", api),
         ("new", api),

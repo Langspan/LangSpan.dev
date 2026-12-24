@@ -4,13 +4,13 @@
 
 use super::super::workspace_reader::Inputs;
 use super::{PROTOCOL_VERSION, Response, Store, check_calls, error, inflight_worktrees, relayed};
-use langspan_core::NAMED_CALLERS;
 use langspan_core::{Command, ErrorCode, Outcome, PeerCallers, State};
 use std::collections::BTreeSet;
 use std::time::Instant;
 
 /// Bytes of JSON one answer's callers take at most, a quarter of a frame.
 const CALLER_BYTES: usize = 16 * 1024;
+const NAMED_CALLERS: usize = 32;
 
 /// A `CheckCalls` answer: the break check of its calls (`check_calls`)
 /// with the peers' callers of its `renamed` names. With renamed names

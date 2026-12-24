@@ -1632,7 +1632,7 @@ fn brief_changes(state: &mut State, session: &str, id: &str, now: u64) -> Briefi
             max_peers: 8,
             deliver: true,
             changes_only: true,
-            mentioned: records::mentioned(&[("save", &["src/api.rs"])]),
+            mentioned: records::BriefPrepared::mentioned(&[("save", &["src/api.rs"])]),
             ..records::BriefPrepared::default()
         }
         .of(session),

@@ -17,7 +17,7 @@ pub struct PeerCallers {
     pub worktree: String,
     /// At most four, in ID order.
     pub sessions: Vec<String>,
-    /// At most `NAMED_CALLERS`, in path order.
+    /// At most 32, in path order.
     pub paths: Vec<String>,
     /// As the index had them: Git did not confirm in time that they are
     /// still uncommitted.

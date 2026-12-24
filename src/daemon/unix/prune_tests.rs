@@ -94,16 +94,17 @@ impl Harness {
             let ws_dir = directory.join(id);
             fs::create_dir_all(ws_dir.join("src")).unwrap();
             fs::write(ws_dir.join("src/lib.rs"), body).unwrap();
+            let named = id.replace('/', "-");
             let register = Command::WorkspaceRegister {
-                workspace_id: id.replace('/', "-"),
+                workspace_id: named.clone(),
                 root: ws_dir.display().to_string(),
             };
             let exec = store
                 .execute(&format!("ws-{index}"), &register, &register, 1)
                 .unwrap();
             assert!(!matches!(exec.outcome, Outcome::Error { .. }), "{id}");
-            let begins = begins(&format!("in-{id}"), id);
-            let exec = store.execute(&format!("in-{id}"), &begins, &begins, now_ms());
+            let begins = begins(&format!("in-{named}"), &named);
+            let exec = store.execute(&format!("in-{named}"), &begins, &begins, now_ms());
             assert!(!matches!(exec.unwrap().outcome, Outcome::Error { .. }));
             dirs.insert((*id).to_owned(), ws_dir);
         }

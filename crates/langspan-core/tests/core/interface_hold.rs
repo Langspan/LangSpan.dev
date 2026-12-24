@@ -274,7 +274,10 @@ fn a_notice_the_briefings_text_left_out_still_holds_a_write() {
     let brief = BriefPrepared {
         max_peers: 8,
         deliver: true,
-        mentioned: records::mentioned(&[("save", &["src/b.rs"]), ("load", &["src/c.rs"])]),
+        mentioned: records::BriefPrepared::mentioned(&[
+            ("save", &["src/b.rs"]),
+            ("load", &["src/c.rs"]),
+        ]),
         ..BriefPrepared::default()
     };
     let (outcome, events) = decided(&mut state, "b1", brief.of("s1"), 30);

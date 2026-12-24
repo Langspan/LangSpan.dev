@@ -512,15 +512,6 @@ impl Brief {
     }
 }
 
-/// What an index finds: each name of `uses` in the files beside it.
-#[allow(dead_code)]
-pub fn mentioned(uses: &[(&str, &[&str])]) -> langspan_core::Mentioned {
-    let owned = |files: &[&str]| files.iter().map(|file| (*file).into()).collect();
-    uses.iter()
-        .map(|(name, files)| ((*name).to_owned(), owned(files)))
-        .collect()
-}
-
 /// The settings of a `Command::BriefPrepared` other than the session.
 #[derive(Default)]
 #[allow(dead_code)]
@@ -539,6 +530,14 @@ pub struct BriefPrepared {
 
 #[allow(dead_code)]
 impl BriefPrepared {
+    /// What an index finds: each name of `uses` in the files beside it.
+    pub fn mentioned(uses: &[(&str, &[&str])]) -> langspan_core::Mentioned {
+        let owned = |files: &[&str]| files.iter().map(|file| (*file).into()).collect();
+        uses.iter()
+            .map(|(name, files)| ((*name).to_owned(), owned(files)))
+            .collect()
+    }
+
     /// Builds `Command::BriefPrepared` for `session`.
     pub fn of(self, session: impl Into<String>) -> Command {
         let BriefPrepared {

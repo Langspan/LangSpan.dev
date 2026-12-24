@@ -67,7 +67,7 @@ fn brief(state: &mut State, id: &str, now: u64) -> Briefing {
             max_peers: 8,
             deliver: true,
             mid_turn: true,
-            mentioned: records::mentioned(&[("save", &["src/api.rs"])]),
+            mentioned: records::BriefPrepared::mentioned(&[("save", &["src/api.rs"])]),
             ..BriefPrepared::default()
         }
         .of("alice"),
@@ -167,7 +167,7 @@ fn a_briefing_asked_for_through_mcp_records_the_notices_it_told() {
             max_peers: 8,
             deliver: true,
             mcp: true,
-            mentioned: records::mentioned(&[("save", &["src/api.rs"])]),
+            mentioned: records::BriefPrepared::mentioned(&[("save", &["src/api.rs"])]),
             ..BriefPrepared::default()
         }
         .of("alice"),
