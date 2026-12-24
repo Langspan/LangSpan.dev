@@ -24,7 +24,9 @@ pub(super) fn execute(operation: Operation, config: &Config, deadline: Instant) 
         ),
         _ => ("", false),
     };
-    let session = format!("{}.{}", operation.source, operation.host_session);
+    let host_session = &operation.host_session;
+    let started_as = crate::ids::derived_from(host_session).unwrap_or(host_session);
+    let session = format!("{}.{started_as}", operation.source);
     let reply = tool_call::execute(operation, config, deadline);
     if !heard {
         return reply;

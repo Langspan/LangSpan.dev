@@ -495,6 +495,75 @@ fn a_session_hears_once_that_the_coordinator_is_away_and_once_that_it_is_back() 
     }
 }
 
+fn user_level_hook(f: &Fixture, vendor: &str, budget_ms: &str, event: &Value) -> (String, String) {
+    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    support::no_real_host(&mut command)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("HOME", &f.base)
+        .args(["hook", vendor, "--budget-ms", budget_ms, "--state-dir"])
+        .arg(f.state_dir());
+    let output = support::hook_output(&mut command, event);
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{stderr}");
+    (String::from_utf8(output.stdout).unwrap(), stderr)
+}
+
+#[test]
+fn a_session_that_edits_in_a_second_worktree_hears_of_each_outage_and_its_end() {
+    let mut f = Fixture::new();
+    support::git(&f.root(), &["init", "-q"]);
+    support::git(&f.root(), &["add", "."]);
+    support::git(&f.root(), &["commit", "-q", "-m", "start"]);
+    support::git(
+        &f.root(),
+        &["worktree", "add", "-q", "-b", "lane", "../second"],
+    );
+    let second = fs::canonicalize(f.base.join("second")).unwrap();
+    let budget = langspan::hook::MAX_BUDGET.as_millis().to_string();
+    f.start();
+    let start = json!({"session_id": ALICE, "cwd": f.root(),
+        "hook_event_name": "SessionStart", "source": "startup"});
+    user_level_hook(&f, "claude-code", &budget, &start);
+    let away = Some("your edits are not coordinated");
+    let steps = [
+        (true, None),
+        (false, away),
+        (true, Some("LangSpan is back")),
+        (false, away),
+    ];
+    for (step, (up, heard)) in steps.into_iter().enumerate() {
+        match up {
+            true if step > 0 => f.start(),
+            false => f.stop(),
+            true => {}
+        }
+        for call in 0..2 {
+            let mut edit = f.event("PreToolUse", ALICE, &format!("edit-{step}-{call}"), "a.txt");
+            edit["cwd"] = json!(second);
+            edit["tool_input"]["file_path"] = json!(second.join("a.txt"));
+            let (stdout, stderr) = user_level_hook(&f, "claude-code", &budget, &edit);
+            let coverage = if up { "admitted" } else { "unavailable" };
+            assert!(
+                stderr.contains(&format!(r#""coverage":"{coverage}""#)),
+                "{stderr}"
+            );
+            let told = added_context(&stdout);
+            match heard.filter(|_| call == 0) {
+                Some(heard) => assert!(told.is_some_and(|t| t.contains(heard)), "{step}: {stdout}"),
+                None => assert_eq!(told, None, "{step}"),
+            }
+        }
+    }
+}
+
+fn silent_coordinator(f: &Fixture) -> std::os::unix::net::UnixListener {
+    support::private_dir(&f.state_dir());
+    let socket = f.state_dir().join("daemon.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    listener
+}
+
 #[test]
 fn every_host_tells_its_agent_of_an_outage_where_the_agent_hears_it() {
     let f = Fixture::new();
@@ -550,10 +619,7 @@ fn every_host_tells_its_agent_of_an_outage_where_the_agent_hears_it() {
 #[test]
 fn a_session_hears_that_an_overloaded_coordinator_does_not_coordinate_its_edit() {
     let f = Fixture::new();
-    support::private_dir(&f.state_dir());
-    let socket = f.state_dir().join("daemon.sock");
-    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-    fs::set_permissions(&socket, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let _listener = silent_coordinator(&f);
     let edit = f.event("PreToolUse", ALICE, "toolu_slow", "a.txt");
     let run = f.hook_at(&edit, &f.state_dir(), 300, false);
     assert_eq!(run.coverage, "timeout", "{}", run.detail);
