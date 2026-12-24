@@ -337,7 +337,7 @@ impl Owner {
                 let looked = self.looked.get(&id);
                 if (acts || looked.is_none_or(|at| now >= *at + self.scan_every))
                     && !self.urgent.contains(&id)
-                    && self.urgent.len() < 64
+                    && parts.store.state().workspaces().contains_key(&id)
                 {
                     self.urgent.push_back(id);
                 }

@@ -833,6 +833,29 @@ fn checkouts_without_a_session_are_not_looked_at_and_say_so_until_they_are_asked
 }
 
 #[test]
+fn every_checkout_asked_about_has_its_look_however_many_wait() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids: Vec<String> = (0..70).map(|n| format!("w{n:02}")).collect();
+    let registered: Vec<_> = ids.iter().map(|id| (id.as_str(), body)).collect();
+    let (mut h, _) = Harness::new("many", &registered);
+    for id in &ids {
+        let ends = Command::SessionEnd {
+            session_id: format!("in-{id}"),
+        };
+        h.request(&format!("ends-{id}"), ends);
+    }
+    looks_unasked(&mut h, 600);
+    for id in &ids {
+        h.request(&format!("asks-{id}"), asks_about(id));
+    }
+    assert_eq!(looks_unasked(&mut h, 60), ids.len());
+}
+
+#[test]
 fn what_changed_while_nobody_watched_is_laid_to_no_session() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
