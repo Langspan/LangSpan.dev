@@ -253,6 +253,37 @@ mod tests {
     }
 
     #[test]
+    fn every_skill_has_the_name_and_description_without_which_a_host_drops_it() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut skills = vec![crate::cli::skill::render(
+            crate::hosts::vendor::Vendor::ClaudeCode,
+        )];
+        let written = SKILLS.iter();
+        skills.extend(written.map(|skill| render(skill, Path::new("langspan"))));
+        for dir in [
+            root.join("packaging/claude-code-plugin/skills"),
+            root.join(".agents/skills"),
+        ] {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let file = entry.unwrap().path().join("SKILL.md");
+                skills.push(std::fs::read_to_string(file).unwrap());
+            }
+        }
+        assert!(skills.len() > 6);
+        for text in skills {
+            let head = text
+                .strip_prefix("---\n")
+                .and_then(|text| text.split_once("\n---\n"));
+            let head = head.unwrap_or_else(|| panic!("no frontmatter: {text}")).0;
+            for key in ["name: ", "description: "] {
+                let value = head.lines().find_map(|line| line.strip_prefix(key));
+                let said = value.is_some_and(|value| !value.trim_matches([' ', '"']).is_empty());
+                assert!(said, "no {key}in: {head}");
+            }
+        }
+    }
+
+    #[test]
     fn the_land_skill_says_when_to_quarantine_for_how_long_and_when_to_remove_it() {
         let land = SKILLS
             .iter()
