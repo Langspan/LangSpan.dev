@@ -19,9 +19,9 @@ use crate::protocol::{MAX_FRAME_BYTES, Request, Response};
 use crate::{ipc::client, process::bounded::wait_for_deadline_async};
 
 mod args;
+mod commits;
 mod coordination;
 mod frame;
-mod landing;
 mod messages;
 mod observe;
 mod tool_list;
@@ -203,25 +203,9 @@ impl McpAdapter {
 }
 
 impl McpAdapter {
-    /// Run a landing operation here, in the adapter process, not in the
-    /// daemon: a check can take minutes, and the daemon answers each request
-    /// within seconds. The operation asks the daemon for state as it goes.
-    async fn locally<T: serde::Serialize + Send + 'static>(
-        &self,
-        request_id: String,
-        work: impl FnOnce(PathBuf) -> Result<(T, u8), crate::Error> + Send + 'static,
-    ) -> Result<CallToolResult, ErrorData> {
-        self.locally_as(
-            request_id,
-            ("landing_failed", "landing_task_failed"),
-            ". No push was started, or the remote refused it: a push that \
-             may have changed the remote is always a result, never this error.",
-            work,
-        )
-        .await
-    }
-
-    /// As `locally`, with the error codes and the note an error carries.
+    /// Run `work` in the adapter process, not in the daemon, which answers
+    /// each request within seconds; `code` names the error, and the note is
+    /// added to it.
     async fn locally_as<T: serde::Serialize + Send + 'static>(
         &self,
         request_id: String,
@@ -264,7 +248,7 @@ impl McpAdapter {
 impl McpAdapter {
     fn tool_router() -> ToolRouter<Self> {
         Self::coordination_router()
-            + Self::landing_router()
+            + Self::commits_router()
             + Self::messages_router()
             + Self::observe_router()
     }

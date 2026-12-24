@@ -217,11 +217,11 @@ pub fn catch_up(
         let merged = if prefer.upstream {
             super::upstream_wins(root, &head, &theirs, deadline)?
         } else {
-            merge_tree(root, &head, &theirs, None, deadline)?
+            merge_tree(root, &head, &theirs, deadline)?
         };
         match merged {
             Merge::Clean(tree) => tree,
-            Merge::Conflict { paths, .. } => {
+            Merge::Conflict(paths) => {
                 return waiting(
                     paths
                         .into_iter()

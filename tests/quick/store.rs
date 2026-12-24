@@ -1709,8 +1709,7 @@ fn a_store_with_a_receipt_of_the_removed_sharing_still_opens() {
     Store::open(&database.path()).expect("a store from the previous build opens");
 }
 
-/// The state files of both coordinators at the end of a release's
-/// `scripts/demo-two-developers.sh` (`scripts/golden-stores.sh`). This build
+/// State files a release's coordinators wrote. This build
 /// must open them: removing an event variant, renaming one, or making a field
 /// required that an older event lacks fails here.
 #[test]

@@ -208,7 +208,7 @@ fn section_before_deadline(
         retain_differences(&mut pending, &git, "HEAD", &tip);
     }
     if !pending.is_empty()
-        && let Ok(policy) = crate::git::landing_policy::File::read(root, "HEAD", deadline)
+        && let Ok(policy) = crate::git::landing_policy::Policy::read(root, "HEAD", deadline)
         && let Some(integration) = integration_ref(&git, &policy, &name)
     {
         retain_differences(&mut pending, &git, &integration, &tip);
@@ -232,11 +232,11 @@ fn section_before_deadline(
 
 fn integration_ref(
     git: &impl Fn(&[&str]) -> Option<String>,
-    policy: &crate::git::landing_policy::File,
+    policy: &crate::git::landing_policy::Policy,
     target: &str,
 ) -> Option<String> {
-    let branch = format!("{}/{}", policy.remote(), policy.onto);
-    if branch == target || (policy.remote() == "origin" && policy.onto == target) {
+    let branch = format!("{}/{}", policy.remote, policy.onto);
+    if branch == target || (policy.remote == "origin" && policy.onto == target) {
         return None;
     }
     let tracking = format!("refs/remotes/{branch}");

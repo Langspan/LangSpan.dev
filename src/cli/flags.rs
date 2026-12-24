@@ -169,7 +169,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words == ["setup", "repository"],
-        switches: &["--yes", "--quarantine", "--release-branch"],
+        switches: &["--yes", "--release-branch"],
         values: &["--remote", "--onto", "--check"],
         ..Flags::NONE
     },
@@ -208,42 +208,14 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| matches!(before, ["integrate", "check", _, ..]),
-        switches: &["--rebase", "--adapt-renames", "--symbols"],
-        values: &["--name", "--onto", "--remote", "--timeout-s", "--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["land", _, ..]),
-        switches: &[
-            "--check-again",
-            "--rebase",
-            "--adapt-renames",
-            "--submit",
-            "--alone",
-            "--ready",
-        ],
-        values: &[
-            "--name",
-            "--onto",
-            "--remote",
-            "--timeout-s",
-            "--session",
-            "--wait-s",
-            "--root",
-        ],
-        apply: true,
+        form: |_, before| matches!(before, ["land", ..]),
+        values: &["--root"],
         ..Flags::NONE
     },
     Flags {
         form: |_, before| before == ["catch-up"],
         switches: &["--upstream-wins"],
         values: &["--remote", "--onto", "--root", "--timeout-s"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["land-queue" | "land-cancel", _]),
-        values: &["--onto"],
         ..Flags::NONE
     },
     Flags {
@@ -644,10 +616,6 @@ mod option_tests {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/properties/landing_cli.rs"]
-mod landing_properties;
 
 #[cfg(test)]
 #[path = "../../tests/properties/hosts_cli.rs"]

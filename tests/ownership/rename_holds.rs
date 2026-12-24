@@ -216,7 +216,7 @@ fn a_worktree_without_a_complete_scan_is_reported_as_not_checked() {
     support::wait_for("the coordinator to index the first worktree", WAIT, || {
         index
             .query_row(
-                "SELECT root FROM roots WHERE workspace_id = 'tree'",
+                "SELECT workspace_id FROM scan_summary WHERE workspace_id = 'tree'",
                 [],
                 |row| row.get::<_, String>(0),
             )
