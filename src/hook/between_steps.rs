@@ -327,6 +327,7 @@ mod tests {
             vendor: crate::hosts::vendor::Vendor::ClaudeCode,
             user_level: false,
             native_grok: false,
+            registered: false,
         };
         (dir, config)
     }

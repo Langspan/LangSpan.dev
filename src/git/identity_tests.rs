@@ -113,6 +113,46 @@ fn every_checkout_layout_is_placed_as_git_places_it() {
     let placed = agrees(&linked.join("src")).unwrap();
     assert_eq!(placed.root, linked);
     assert_eq!(placed.common_dir, main.join(".git"));
+    let detached = scratch.0.join("detached");
+    git(
+        &main,
+        &["config", "branch.main.vscode-merge-base", "origin/main"],
+    );
+    git(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            detached.to_str().unwrap(),
+        ],
+    );
+    for dir in [&main, &linked, &detached, &detached.join("src")] {
+        agrees(dir).unwrap();
+        assert_eq!(without_git(dir), cfg!(unix) && !redirected());
+    }
+    let link = scratch.0.join("by-link");
+    git(&main, &["worktree", "add", "-q", link.to_str().unwrap()]);
+    let pointer = fs::read_to_string(link.join(".git")).unwrap();
+    let own = PathBuf::from(pointer.trim_end().strip_prefix("gitdir: ").unwrap());
+    for (file, text) in [
+        (own.join("HEAD"), "nothing\n"),
+        (own.join("commondir"), "../../../../outer/.git\n"),
+        (own.join("config.worktree"), "[core]\n\tbare = true\n"),
+        (link.join(".git"), "gitdir: elsewhere\n"),
+    ] {
+        let before = fs::read(&file).ok();
+        fs::write(&file, text).unwrap();
+        agrees(&link);
+        assert!(!without_git(&link), "{}", file.display());
+        match before {
+            Some(before) => fs::write(&file, before).unwrap(),
+            None => fs::remove_file(&file).unwrap(),
+        }
+    }
+    fs::remove_dir_all(&own).unwrap();
+    assert_eq!(agrees(&link), None);
 
     let outer = scratch.repo("outer");
     git(
@@ -138,7 +178,7 @@ fn every_checkout_layout_is_placed_as_git_places_it() {
     );
     agrees(&moved);
     agrees(&elsewhere);
-    for dir in [&linked, &outer.join("sub"), &moved, &elsewhere] {
+    for dir in [&outer.join("sub"), &moved, &elsewhere] {
         assert!(!without_git(dir), "{}", dir.display());
     }
 }
