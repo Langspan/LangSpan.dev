@@ -153,22 +153,6 @@ fn every_command_variant_has_a_golden_vector_that_round_trips_byte_for_byte() {
     assert_eq!(on_disk, named, "a vector on disk that no variant names");
 }
 
-/// A message pushed at once (ADR 0048): `now` beside the per-variant vector
-/// without it, which stays the shape older clients send. Only a daemon that
-/// grants `push_messages` is sent it.
-#[test]
-fn a_message_sent_now_round_trips() {
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/send-message-now-request-v10.json");
-    let wire = std::fs::read(path).unwrap();
-    let request: Request = serde_json::from_slice(&wire).unwrap();
-    assert!(matches!(
-        request.command,
-        Command::SendMessage { now: true, .. }
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-}
-
 /// The route of each command, first read from the three routing sites before
 /// `Command::route` existed (issue #371): the core's refusal of commands
 /// answered by the daemon's stores, the store's reads that it never records,

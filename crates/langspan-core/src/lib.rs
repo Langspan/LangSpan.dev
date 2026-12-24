@@ -22,15 +22,12 @@ mod ids;
 mod inflight_budget;
 mod intent_overlaps;
 mod lines;
-mod message_symbol;
 mod messages;
 mod notices;
 mod observation;
 mod outcome;
 mod policy;
 mod protocol;
-mod push;
-pub use push::{Delivery, PushReason};
 mod rank;
 mod recall;
 mod recent;
@@ -76,7 +73,6 @@ pub use flaky::{
 pub use ids::{SessionId, WorkspaceId};
 pub use inflight_budget::inflight_cost;
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
-pub use message_symbol::ToSymbol;
 pub(crate) use messages::reach::*;
 pub use messages::*;
 pub use notices::delivery::in_flight_delivered;
@@ -233,13 +229,13 @@ fn decide_checked(
     validate_request_id(request_id)?;
     command.require_core_route()?;
     match command {
-        Command::SendMessage { .. } => push::decide_send(state, command, request_id, now_ms),
+        Command::SendMessage { .. } => messages::decide_send(state, command, request_id, now_ms),
         Command::Handoff {
             session_id,
             text,
             paths,
         } => messages::decide_handoff(state, session_id, text, paths, request_id, now_ms),
-        Command::AckMessage { .. } => push::decide_ack(state, command, now_ms),
+        Command::AckMessage { .. } => messages::decide_ack(state, command, now_ms),
         Command::Remember {
             workspace_id,
             author,

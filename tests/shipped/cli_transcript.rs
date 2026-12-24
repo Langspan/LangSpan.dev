@@ -679,7 +679,8 @@ fn transcript_of_the_remaining_outcomes() {
     t.request(
         "graph context",
         "read",
-        json!({"op": "graph_context", "workspace_id": "w", "names": ["parse"], "limit": 3}),
+        json!({"op": "graph_context", "workspace_id": "w", "names": ["parse"], "limit": 3,
+            "session_id": "s1"}),
     );
     t.request(
         "check calls",

@@ -53,4 +53,4 @@ namespace may depend on lower layers.
 | | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `antigravity`, `spool`, `wait` |
 | interface | `daemon` | the daemon |
 | | `mcp` | the MCP adapter |
-| | `cli` | the CLI, `demo`, `skill`, `task_skills` |
+| | `cli` | the CLI, `skill`, `task_skills` |

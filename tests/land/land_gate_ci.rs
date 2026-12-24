@@ -5,10 +5,6 @@ use std::{fs, process::Command, sync::OnceLock};
 #[path = "land_gate_ci/contracts.rs"]
 mod contracts;
 
-#[cfg(target_os = "macos")]
-#[path = "land_gate_ci/doc_reads.rs"]
-mod doc_reads;
-
 #[cfg(unix)]
 use crate::support;
 
@@ -45,54 +41,25 @@ fn shipped_gate(root: &std::path::Path, real: &[&str], first: &str) {
 
 #[cfg(unix)]
 #[test]
-fn tier1_rejects_a_crate_only_rename_that_breaks_a_model_reference() {
-    let root = support::scratch_dir("ls-tier1-model");
-    let source = "crates/langspan-core/src/lib.rs";
-    let model = root.join("docs/evidence/models/conflicting-edits");
-    fs::create_dir_all(&model).unwrap();
-    fs::create_dir_all(root.join("crates/langspan-core/src")).unwrap();
-    shipped_gate(&root, &["model-refs"], "");
-    fs::write(
-        root.join("Cargo.toml"),
-        "[workspace]\nmembers = ['crates/langspan-core']\nresolver = '3'\n",
-    )
-    .unwrap();
-    fs::write(
-        root.join("crates/langspan-core/Cargo.toml"),
-        "[package]\nname = 'tier1-model-fixture'\nversion = '0.1.0'\nedition = '2024'\n",
-    )
-    .unwrap();
-    fs::write(root.join(source), "pub fn grant() {}\n").unwrap();
-    fs::write(model.join("README.md"), format!("`{source}::grant`")).unwrap();
-    assert!(
-        Command::new("cargo")
-            .arg("generate-lockfile")
-            .current_dir(&root)
-            .status()
-            .unwrap()
-            .success()
-    );
+fn tier1_fails_when_one_of_its_checks_fails() {
+    let root = support::scratch_dir("ls-tier1-fails");
+    let broken = "if [ \"$1\" = gen-docs ]; then echo planted >&2; exit 1; fi\n";
+    shipped_gate(&root, &[], broken);
+    fs::write(root.join("a.md"), "a\n").unwrap();
     support::git(&root, &["init", "-q"]);
     support::git(&root, &["add", "."]);
-    support::git(&root, &["commit", "-qm", "valid model reference"]);
-    fs::write(root.join(source), "pub fn renamed() {}\n").unwrap();
-    support::git(&root, &["commit", "-qam", "rename core transition"]);
+    support::git(&root, &["commit", "-qm", "fixture"]);
     let output = Command::new("sh")
         .args(["scripts/land-gate.sh", "tier1"])
-        .env("LANGSPAN_GATE_BASE", "HEAD^")
+        .env("LANGSPAN_GATE_BASE", "HEAD")
         .current_dir(&root)
         .output()
         .unwrap();
     fs::remove_dir_all(root).unwrap();
-    assert!(
-        !output.status.success(),
-        "tier1 accepted the stale reference"
-    );
     let error = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        error.contains(&format!("{source} no longer declares grant")),
-        "{error}"
-    );
+    assert!(!output.status.success(), "{error}");
+    assert!(error.contains("planted"), "{error}");
+    assert!(error.contains("gen-docs"), "{error}");
 }
 
 fn existing_sdk_path_full_xcode_shim_accepts() -> &'static str {
@@ -220,7 +187,7 @@ fn both_lanes_print_a_utc_start_time_before_the_command() {
     shipped_gate(
         &tree,
         &[],
-        "if [ \"$1\" = skill-size ]; then echo ran-skill-size; fi\n",
+        "if [ \"$1\" = gen-docs ]; then echo ran-gen-docs; fi\n",
     );
     fs::create_dir_all(tree.join("bin")).unwrap();
     support::write_prewarmed_executable(tree.join("bin/gh"), "#!/bin/sh\necho '[]'\n");
@@ -251,12 +218,13 @@ fn both_lanes_print_a_utc_start_time_before_the_command() {
     let start = log
         .lines()
         .position(|line| {
-            line.starts_with("land-gate: ") && line.contains("gate-checks.sh skill-size (limit 2s)")
+            line.starts_with("land-gate: ")
+                && line.contains("gate-checks.sh gen-docs --check --root . (limit 2s)")
         })
         .unwrap_or_else(|| panic!("{log}"));
     let ran = log
         .lines()
-        .position(|line| line == "ran-skill-size")
+        .position(|line| line == "ran-gen-docs")
         .unwrap_or_else(|| panic!("{log}"));
     assert!(start < ran, "{log}");
     let stamp = log
@@ -361,20 +329,13 @@ fn wire_contracts_run_in_langspan_core_within_the_tier1_budget() {
 }
 
 const ACTIONLINT_PREFIX: &str = "actionlint -shellcheck= ";
-const GENERATED_DOCS: &[&str] = if cfg!(target_os = "macos") {
-    &["doc-read-set", "--generated-docs"]
-} else {
-    &["gen-docs", "--check", "--root", "."]
-};
+const GENERATED_DOCS: &[&str] = &["gen-docs", "--check", "--root", "."];
 
 fn tier1_expected_commands(checks: &str) -> Vec<String> {
     vec![
         format!("{checks} {}", GENERATED_DOCS.join(" ")),
-        format!("{checks} knowledge-check --check"),
         ACTIONLINT_PREFIX.to_owned(),
         "cargo fmt --all --check".to_owned(),
-        format!("{checks} model-refs"),
-        format!("{checks} skill-size"),
     ]
 }
 
@@ -397,12 +358,7 @@ fn tier1_lane_gaps(commands: &[String], expected: &[String]) -> Vec<String> {
     gaps
 }
 
-const DOCS_LANE_STEPS: &[&[&str]] = &[
-    GENERATED_DOCS,
-    &["knowledge-check", "--check"],
-    &["model-refs"],
-    &["skill-size"],
-];
+const DOCS_LANE_STEPS: &[&[&str]] = &[GENERATED_DOCS];
 
 fn docs_lane_gaps(checks: &[Value], prefix: &[Value]) -> Vec<String> {
     let mut gaps = Vec::new();
@@ -436,7 +392,7 @@ const TIER1_PLAN_FIX: &str = "restore it in tools/gate-checks tier1 plan or upda
 fn tier1_lane_tolerates_an_added_command() {
     let expected = tier1_expected_commands("bash scripts/gate-checks.sh");
     let mut commands = expected.clone();
-    commands[2].push_str(".github/workflows/check.yml");
+    commands[1].push_str(".github/workflows/check.yml");
     commands.insert(0, "new-check".into());
     let gaps = tier1_lane_gaps(&commands, &expected);
     assert!(gaps.is_empty(), "{gaps:?}");
@@ -446,7 +402,7 @@ fn tier1_lane_tolerates_an_added_command() {
 fn tier1_lane_reports_a_renamed_command() {
     let expected = tier1_expected_commands("bash scripts/gate-checks.sh");
     let mut commands = expected.clone();
-    commands[2].push_str(".github/workflows/check.yml");
+    commands[1].push_str(".github/workflows/check.yml");
     for (index, name) in expected.iter().enumerate() {
         let mut renamed = commands.clone();
         renamed[index] = "renamed".into();
@@ -585,15 +541,6 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
             ratchets_and_content_lanes()
         );
     }
-    let model = gate_plan(&["docs/evidence/models/fixture/README.md"]);
-    assert!(model[2][1].as_array().unwrap().is_empty());
-    assert!(
-        model[2][0]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|step| step[1] == gate_checks_step(&["model-refs"]))
-    );
     let plan = gate_plan(&["crates/langspan-core/src/lib.rs", "src/lib.rs"]);
     assert_eq!(
         plan[2][1][0][1],
@@ -675,24 +622,6 @@ fn main_runs_the_full_lane_and_land_pushes_use_the_fast_lane() {
     }
     assert!(!ci.contains("\n  trunk-red:\n"));
     assert!(!ci.contains("--label trunk-red"));
-}
-
-#[test]
-fn main_requires_linux_critical_flows_workflows_and_content_without_the_trunk_hold() {
-    let desired: serde_json::Value =
-        serde_json::from_str(include_str!("../../.github/desired-settings.json")).unwrap();
-    let ruleset = &desired["rulesets"]["main"];
-    let checks = ruleset["rules"]["required_status_checks"]["required_status_checks"]
-        .as_array()
-        .unwrap();
-    for required in ["Linux", "Critical flows", "Workflows", "Content"] {
-        assert!(checks.iter().any(|check| check["context"] == required));
-    }
-    assert_eq!(checks.len(), 4, "{checks:?}");
-    assert_eq!(ruleset["bypass_actors"], serde_json::json!([]));
-    let ci = include_str!("../../.github/workflows/check.yml");
-    assert!(!ci.contains("\n  trunk-hold:\n"));
-    assert!(!ci.contains("Trunk hold"));
 }
 
 #[test]

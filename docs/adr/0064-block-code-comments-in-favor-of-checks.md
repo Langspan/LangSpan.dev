@@ -73,9 +73,9 @@ Anything else is an ordinary comment.
 
 ### Enforcement
 
-A ratchet in `tools/gate-checks` counts comment lines for each kind of
-file and fails when a count exceeds its cap in
-`scripts/ratchets/comments.tsv`. The caps only go down, as the other
+A ratchet in `tools/gate-checks` counts comment lines in Rust and shell
+files and fails when a count exceeds its `comment` row in
+`scripts/ratchets/counters.tsv`. The caps only go down, as the other
 ratchets' do. The diagnostic names each new comment's file and line and
 tells the agent to say it in code instead: a clearer name, a type, a test
 or a check whose failure says what to do. The
@@ -83,7 +83,7 @@ or a check whose failure says what to do. The
 to lower them. It excludes the `// layer:` markers of item 5.
 
 The owner decided on 8 December 2026 that lint suppressions in test code get
-a cap too: `scripts/ratchets/suppressions.tsv` keeps a `tests` row for the
+a cap too: `scripts/ratchets/counters.tsv` keeps a `suppression` row `tests` for the
 `#[allow]` and `#[expect]` attributes in `tests/`, `benches/` and
 `#[cfg(test)]` code, and for `#[cfg_attr(test, allow(...))]` or
 `expect(...)` anywhere, apart from the per-crate production caps.
@@ -99,7 +99,7 @@ The ratchet stops growth at once. Removal proceeds one module at a time:
    test that fails when the stated assumption breaks, or add a check whose
    diagnostic says what to do.
 4. Lower the caps in the same commit with
-   `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/comments.tsv`.
+   `bash scripts/gate-checks.sh ratchets --tighten`.
 
 Each slice is one module, so it can be reviewed and reverted alone. A slice
 changes no behavior; the existing tests must pass unchanged. Where a rule

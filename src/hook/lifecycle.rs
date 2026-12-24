@@ -1088,8 +1088,7 @@ impl Session<'_> {
                     workspace_id: self.config.workspace_id.clone(),
                     names: ask.names,
                     limit: langspan_core::CONTEXT_DEFINITIONS,
-                    rank: true,
-                    session_id: Some(ids.session_id.clone()),
+                    session_id: ids.session_id.clone(),
                     qualifiers: ask.qualifiers,
                 },
             )

@@ -151,16 +151,20 @@ fn number(index: &Index, sql: &str) -> i64 {
 fn astray(index: &Index) -> i64 {
     number(
         index,
-        "SELECT (SELECT count(*) FROM contents WHERE id NOT IN (SELECT content FROM files WHERE content NOTNULL))
+        "SELECT (SELECT count(*) FROM contents WHERE id NOT IN
+                (SELECT content FROM files WHERE content NOTNULL UNION SELECT baseline FROM files WHERE baseline NOTNULL))
               + (SELECT count(*) FROM files WHERE content NOT IN (SELECT id FROM contents))
+              + (SELECT count(*) FROM files WHERE baseline NOT IN (SELECT id FROM contents))
+              + (SELECT count(*) FROM symbols WHERE content NOT IN (SELECT id FROM contents))
               + (SELECT count(*) FROM mentions WHERE content NOT IN (SELECT id FROM contents))",
     )
 }
 
-fn sizes(index: &Index) -> (i64, i64) {
+fn sizes(index: &Index) -> (i64, i64, i64) {
     (
         number(index, "SELECT count(*) FROM contents"),
         number(index, "SELECT count(*) FROM mentions"),
+        number(index, "SELECT count(*) FROM symbols"),
     )
 }
 
@@ -171,15 +175,18 @@ fn opened() -> (core_scratch::Scratch, Index) {
 }
 
 #[test]
-fn a_second_checkout_with_the_same_files_adds_no_mentions() {
+fn ten_checkouts_of_the_same_files_keep_their_definitions_and_mentions_once() {
     let (scratch, mut index) = opened();
     let files = [Some(0), Some(1), Some(2), None];
     index_checkout(&mut index, scratch.path(), "one", &files);
     let alone = sizes(&index);
     assert!(alone.0 == 3 && alone.1 > 0, "{alone:?}");
-    index_checkout(&mut index, scratch.path(), "two", &files);
+    for n in 2..=10 {
+        let id = format!("w{n}");
+        index_checkout(&mut index, scratch.path(), &id, &files);
+        assert_eq!(answers(&index, "one"), answers(&index, &id));
+    }
     assert_eq!(sizes(&index), alone);
-    assert_eq!(answers(&index, "one"), answers(&index, "two"));
 }
 
 #[test]
@@ -221,7 +228,7 @@ fn a_removed_checkout_takes_the_contents_that_only_it_had() {
     assert_eq!(answers(&index, "two"), before);
     assert_eq!((sizes(&index).0, astray(&index)), (2, 0));
     index.forget(&["two".to_owned()]).unwrap();
-    assert_eq!(sizes(&index), (0, 0));
+    assert_eq!(sizes(&index), (0, 0, 0));
 }
 
 #[test]
@@ -577,7 +584,7 @@ proptest! {
                 .collect()
         };
         let before = rows(&index);
-        prop_assert!(before.keys().any(|(table, _)| table == "symbols"));
+        prop_assert!(before.keys().any(|(table, _)| table == "files"));
         let live: BTreeSet<String> = (0..kept.len())
             .filter(|n| kept[*n])
             .map(|n| format!("w{n}"))

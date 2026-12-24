@@ -1,8 +1,0 @@
-src/cli/check.rs	1
-src/cli/demo.rs	1
-src/cli/hook.rs	1
-src/hook/lifecycle.rs	2
-src/hook/spool.rs	1
-src/mcp.rs	1
-src/ownership/journal.rs	1
-src/shell.rs	1

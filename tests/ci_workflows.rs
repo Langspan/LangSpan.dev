@@ -164,12 +164,11 @@ const HOSTED_PUBLISH: [&str; 12] = [
     "scripts/green-sha.sh",
 ];
 
-const HOSTED_GATE: [&str; 20] = [
+const HOSTED_GATE: [&str; 19] = [
     "tests/critical_flows",
     "tools/gate-checks",
     "scripts/gate-checks.sh",
     "scripts/content-blocklist.txt",
-    "scripts/ratchets/file-ceilings.tsv",
     ".github/workflows/decision-oracle.yml",
     "scripts/frozen-decision-oracle.sh",
     ".langspan/decision-approvals.json",
@@ -1383,8 +1382,7 @@ fn land_selection_covers_the_candidate_since_main_on_every_push() {
 }
 
 /// The agent instructions, the engineering knowledge and the skills are
-/// Markdown that tests read (tests/engineering_knowledge.rs,
-/// tests/readme_and_agent_docs.rs), so a change to them alone still checks.
+/// Markdown that tests read (tests/readme_and_agent_docs.rs), so a change to them alone still checks.
 #[test]
 fn a_change_to_agent_instructions_or_skills_still_checks() {
     for path in [
@@ -1568,7 +1566,7 @@ fn changed_binary_without_an_executed_test_fails_the_fast_lane() {
 #[test]
 fn changed_owner_run_test_is_reported_as_all_ignored() {
     let repo = Repo::new();
-    let path = "tests/live/claude_push.rs";
+    let path = "tests/live/claude_headless.rs";
     repo.commit("tests/live.rs");
     repo.commit(path);
     fs::copy(root().join(path), repo.0.join(path)).unwrap();
@@ -2983,11 +2981,7 @@ fn the_suite_shares_one_policy_build_of_gate_checks_on_every_platform() {
     let support = read("tests/support/exec.rs");
     assert!(support.contains("std::env::var_os(\"LANGSPAN_GATE_CHECKS_CACHE\")"));
     assert!(support.contains(".env(\"LANGSPAN_GATE_CHECKS_CACHE\", gate_checks_cache())"));
-    for path in [
-        "tests/ci_workflows.rs",
-        "tests/support/exec.rs",
-        "src/cli/task_skills/size_tests.rs",
-    ] {
+    for path in ["tests/ci_workflows.rs", "tests/support/exec.rs"] {
         let text = read(path);
         let built_apart = text
             .matches("env!(\"CARGO_TARGET_TMPDIR\")).join(\"gate-checks\")")
@@ -3856,73 +3850,6 @@ fn fuzzing_runs_nightly_only_and_files_one_bug_issue_with_the_crash_artifact() {
     }
 }
 
-/// Runs `gate-checks github-drift` against a saved observed state; returns
-/// (exit code, stdout).
-fn github_drift(observed: &Path) -> (i32, String) {
-    let out = support::gate_checks_command("github-drift")
-        .arg("--settings")
-        .arg(root().join(".github/desired-settings.json"))
-        .arg("--observed")
-        .arg(observed)
-        .output()
-        .expect("run gate-checks github-drift");
-    (
-        out.status.code().unwrap_or(-1),
-        String::from_utf8(out.stdout).unwrap(),
-    )
-}
-
-#[test]
-fn the_settings_drift_audit_names_each_changed_setting() {
-    let desired = read(".github/desired-settings.json");
-    for word in ["ghp_", "github_pat_", "ghs_", "\"token\"", "\"key\""] {
-        assert!(
-            !desired.contains(word),
-            "desired-settings.json holds {word}"
-        );
-    }
-    let dir = temp_dir("github-drift");
-    let same = dir.join("same.json");
-    fs::write(&same, &desired).unwrap();
-    let (code, stdout) = github_drift(&same);
-    assert_eq!(code, 0, "{stdout}");
-
-    let drifted = desired
-        .replacen(
-            "\"delete_branch_on_merge\": true",
-            "\"delete_branch_on_merge\": false",
-            1,
-        )
-        .replacen(
-            "\"required_approving_review_count\": 0",
-            "\"required_approving_review_count\": 1",
-            1,
-        )
-        .replacen("\"sha_pinning_required\": true,", "", 1);
-    assert!(!drifted.contains("sha_pinning_required"));
-    assert_ne!(drifted, desired);
-    let changed = dir.join("changed.json");
-    fs::write(&changed, drifted).unwrap();
-    let (code, stdout) = github_drift(&changed);
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(code, 1, "{stdout}");
-    assert!(
-        stdout.contains("repo.delete_branch_on_merge: want true, GitHub has false"),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains(
-            "rulesets.main.rules.pull_request.required_approving_review_count: want 0, GitHub has 1"
-        ),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains("actions_permissions.sha_pinning_required: missing on GitHub (want true)"),
-        "{stdout}"
-    );
-    assert_eq!(stdout.lines().count(), 3, "{stdout}");
-}
-
 const WORKSPACE_PACKAGES: [&str; 3] = ["langspan", "langspan-core", "langspan-graph"];
 
 /// The version of each workspace package that `lock` pins, from its
@@ -4116,30 +4043,6 @@ fn no_workflow_merges_pull_requests() {
         );
     }
     assert!(!workflow("release.yml").contains("  release-pr-auto-merge:"));
-}
-
-#[test]
-fn main_squashes_each_pull_request_under_its_title() {
-    let desired: serde_json::Value =
-        serde_json::from_str(&read(".github/desired-settings.json")).unwrap();
-    assert_eq!(desired["repo"]["squash_merge_commit_title"], "PR_TITLE");
-    assert_eq!(
-        desired["repo"]["squash_merge_commit_message"],
-        "COMMIT_MESSAGES"
-    );
-    let main = &desired["rulesets"]["main"]["rules"];
-    assert!(main["merge_queue"].is_null(), "main has no merge queue");
-    assert_eq!(
-        main["pull_request"]["allowed_merge_methods"],
-        serde_json::json!(["squash"])
-    );
-    let drift = read("tools/gate-checks/src/cmd/github_drift.rs");
-    for field in [
-        "\"squash_merge_commit_title\"",
-        "\"squash_merge_commit_message\"",
-    ] {
-        assert!(drift.contains(field), "github-drift does not read {field}");
-    }
 }
 
 const HARNESS: &str = "crates/langspan-core/tests/decision_golden.rs";

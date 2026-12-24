@@ -199,9 +199,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["setup", "--apply"],
     &["setup", "--json"],
     &["setup", "--skill"],
-    &["demo", "--json"],
-    &["demo", "--state-dir", "elsewhere"],
-    &["demo", "--limit", "5"],
     &["mcp", "--tools", "some"],
     &["mcp", "--tools", "hooked"],
     &["mcp", "--host", "elsewhere"],
@@ -350,7 +347,6 @@ fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
 /// One command form for each driver `main` and `run` dispatch to.
 const FAMILIES: &[&str] = &[
     "setup",
-    "demo",
     "daemon",
     "mcp",
     "workspace add w ROOT --request-id r1",

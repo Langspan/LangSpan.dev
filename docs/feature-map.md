@@ -30,7 +30,7 @@ A status says how far a feature has gone:
 
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
-| [Getting started](#getting-started) | 9 | 9 | 0 | 0 |
+| [Getting started](#getting-started) | 8 | 8 | 0 | 0 |
 | [Agent coordination](#agent-coordination) | 6 | 6 | 0 | 0 |
 | [Teams](#teams) | 1 | 1 | 0 | 0 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
@@ -119,17 +119,6 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Tests:** `tests/quick/doctor_library.rs`, `tests/coordinator/doctor_stale_copy.rs`
 - **Verify:** langspan doctor; exit 0 when every line is ok
 
-### Demo refusal
-
-`demo`: See a real refusal with no agent: two example sessions edit one file, then everything the demo made is removed.
-
-- **Status:** released
-- **Where you meet it:** `langspan demo`
-- **Code:** `src/cli/demo.rs`
-- **Docs:** [docs/quickstart.md](quickstart.md), [docs/usage/set-up-in-one-command.md#see-a-refusal-without-an-agent](usage/set-up-in-one-command.md#see-a-refusal-without-an-agent)
-- **Tests:** `tests/demo.rs`
-- **Verify:** langspan demo shows the second session's edit refused and exits 0
-
 ### Coordinator
 
 `coordinator`: The local process every hook, CLI call and MCP client of a checkout talks to; a hook starts it when it finds none, and it ends when nobody needs it.
@@ -165,7 +154,7 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Code:** `crates/langspan-core/src/admission.rs`, `crates/langspan-core/src/policy.rs`, `crates/langspan-core/src/lines.rs`, `src/hook/admit.rs`, `src/hook/deny.rs`
 - **Docs:** [docs/usage/coordination-policies.md](usage/coordination-policies.md), [docs/usage/source-versions.md](usage/source-versions.md), [docs/usage/try-the-coordination-loop-with-the-cli.md](usage/try-the-coordination-loop-with-the-cli.md)
 - **Tests:** `tests/coordinator/coordination_policy.rs`, `tests/hosts/stale_source.rs`, `tests/ownership/line_ownership.rs`
-- **Verify:** langspan demo; or two sessions: admit one path from the first, then the second's admit of it is refused
+- **Verify:** two sessions: admit one path from the first, then the second's admit of it is refused
 
 ### Interface-break alerts
 

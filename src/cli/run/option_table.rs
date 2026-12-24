@@ -14,7 +14,6 @@ use std::path::Path;
 pub(crate) const COMMANDS: &[&str] = &[
     "setup",
     "setup repository",
-    "demo",
     "daemon",
     "mcp",
     "workspace add w ROOT --request-id r1",
@@ -141,9 +140,6 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--reason", Some("text")),
     ("--to", Some("s2")),
     ("--to-path", None),
-    ("--now", None),
-    ("--accept-push", Some("on")),
-    ("--to-symbol", Some("Name")),
     ("--from", Some("s1")),
     ("--adopt", Some("s2")),
     ("--handoff", Some("s2")),

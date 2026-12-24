@@ -244,7 +244,7 @@ fn vectors() -> Vec<(String, Value)> {
 fn every_request_type_is_answered_through_the_socket_in_every_version_the_daemon_reads() {
     let daemon = Daemon::start();
     let vectors = vectors();
-    assert!(vectors.len() >= 90, "the request vectors moved");
+    assert!(vectors.len() >= 80, "the request vectors moved");
     let unread = [
         "invalid_request",
         "invalid_frame",

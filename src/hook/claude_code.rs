@@ -209,14 +209,6 @@ fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
     Ok(kind)
 }
 
-/// In-memory parser entry point. CLI stdin is bounded by `input::read_stdin_until`.
-pub(crate) fn run(input: impl Read, config: &Config) -> Reply {
-    let Some(deadline) = Instant::now().checked_add(config.budget) else {
-        return Reply::none("unknown", "invalid hook deadline");
-    };
-    run_until(input, config, deadline)
-}
-
 pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply {
     let mut reply = dispatch(input, config, deadline, Instant::now()).unwrap_or_else(|reply| reply);
     reply

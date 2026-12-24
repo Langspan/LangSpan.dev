@@ -104,7 +104,7 @@ fn the_command_reference_names_every_command() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let page = fs::read_to_string(root.join("docs/reference/cli.md")).unwrap();
     let names = command_names(COMMANDS);
-    assert!(names.len() > 40, "read only {} commands", names.len());
+    assert!(names.len() >= 38, "read only {} commands", names.len());
     let missing: Vec<&String> = names
         .iter()
         .filter(|name| !names_command(&page, name))
