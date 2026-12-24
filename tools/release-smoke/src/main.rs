@@ -110,6 +110,28 @@ fn absolute(path: &str) -> Result<PathBuf, String> {
     std::path::absolute(path).map_err(|error| format!("resolve {path}: {error}"))
 }
 
+fn emit(
+    command: &str,
+    outcome: release_smoke::packaged::Outcome,
+    report_path: Option<&str>,
+) -> Result<ExitCode, String> {
+    let lines = report::render(&outcome.steps);
+    print!("{lines}");
+    if let Some(path) = report_path {
+        std::fs::write(path, &lines).map_err(|error| format!("write {path}: {error}"))?;
+    }
+    match outcome.error {
+        None => Ok(ExitCode::SUCCESS),
+        Some(error) => {
+            eprintln!(
+                "release-smoke {command}: FAILED: {error}\nScratch directory kept for inspection: {}",
+                outcome.base.display()
+            );
+            Ok(ExitCode::from(1))
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {

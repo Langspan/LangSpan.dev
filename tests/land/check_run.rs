@@ -328,3 +328,39 @@ fn check_run_with_a_required_filter_that_is_not_installed_records_the_raw_tree()
     assert_eq!(code, 0, "{text}");
     assert_eq!(recorded_tree(&text), expected, "{text}");
 }
+
+#[test]
+fn a_secret_on_a_check_command_line_never_reaches_the_store_or_the_cli() {
+    let w = World::new();
+    let token = format!("ghp_{}", "aB3".repeat(12));
+    let password = "hunter2-plain";
+    let (code, shown) = w.cli(&[
+        "check", "run", "app", "--name", "deploy", "--json", "--", "true", "--token", password,
+        &token,
+    ]);
+    assert_eq!(code, 0, "{shown}");
+    let (_, status) = w.cli(&["check", "status", "app", "--json"]);
+    let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
+    let mut stored = Vec::new();
+    for entry in fs::read_dir(w.base.join("state")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.to_str().unwrap().contains("state.sqlite3") {
+            stored.extend(fs::read(path).unwrap());
+        }
+    }
+    let stored = String::from_utf8_lossy(&stored).into_owned();
+    for (place, text) in [("status", status), ("events", events), ("store", stored)] {
+        assert!(
+            text.contains("true --token [redacted] [redacted]"),
+            "{place}"
+        );
+        assert!(
+            !text.contains(&token) && !text.contains(password),
+            "{place}"
+        );
+    }
+    assert!(
+        !shown.contains(&token) && !shown.contains(password),
+        "{shown}"
+    );
+}
