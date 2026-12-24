@@ -592,7 +592,7 @@ pub(super) use brief::prepare_brief;
 
 /// The names of the workspace's anchored notes that one of `concerned`
 /// mentions, as the index finds them (roadmap E1). A name match, as
-/// `langspan_references`. Empty without a scan of the current
+/// `graph references`. Empty without a scan of the current
 /// registration; at most `MAX_NOTES` names are looked up.
 fn mentioned_anchors(
     graph: &crate::graph::Index,
@@ -607,10 +607,7 @@ fn mentioned_anchors(
     let (found, _) = graph.with_coverage(&of, |graph| {
         let mut found = std::collections::BTreeSet::new();
         for name in lookups.keys() {
-            if !graph
-                .mentioning(workspace_id, ("", name), &[], concerned, 1)?
-                .is_empty()
-            {
+            if !graph.mentioning(workspace_id, name, concerned)?.is_empty() {
                 found.insert(name.clone());
             }
         }

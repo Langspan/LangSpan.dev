@@ -18,7 +18,7 @@ use std::{
 };
 use write::{write_file, write_scan_blind};
 
-const SCHEMA: i64 = 9;
+const SCHEMA: i64 = 10;
 /// Files parsed in one pass. The rest wait for the next.
 pub const FILES_PER_PASS: usize = 1000;
 pub const MAX_RESULTS: u32 = 200;
@@ -263,7 +263,7 @@ impl Index {
     ) -> Result<(), Failure> {
         let transaction = self.connection.transaction()?;
         for path in removed {
-            for table in ["files", "symbols", "imports", "baselines"] {
+            for table in ["files", "symbols", "baselines"] {
                 match moved.get(path) {
                     Some(to) => transaction.execute(
                         &format!(

@@ -22,7 +22,6 @@ pub(super) const WORKSPACE_TABLES: &[&str] = &[
     "unread",
     "scan_summary",
     "symbols",
-    "imports",
     "baselines",
     "inflight_files",
     "inflight",
@@ -124,10 +123,6 @@ CREATE TABLE symbols (
     signature TEXT NOT NULL, exported INTEGER NOT NULL, body_digest TEXT NOT NULL);
 CREATE INDEX symbols_by_name ON symbols(workspace_id, name);
 CREATE INDEX symbols_by_path ON symbols(workspace_id, path);
-CREATE TABLE imports (
-    workspace_id TEXT NOT NULL, path TEXT NOT NULL, target TEXT NOT NULL,
-    line INTEGER NOT NULL);
-CREATE INDEX imports_by_path ON imports(workspace_id, path);
 CREATE TABLE baselines (
     workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
     kind TEXT NOT NULL, signature TEXT NOT NULL, block_digest TEXT,
@@ -645,12 +640,8 @@ pub(super) fn write_file(
     file: &super::parse::ParsedFile,
 ) -> Result<(), Failure> {
     let graph = &file.graph;
-    for table in ["symbols", "imports"] {
-        tx.prepare_cached(&format!(
-            "DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"
-        ))?
+    tx.prepare_cached("DELETE FROM symbols WHERE workspace_id = ?1 AND path = ?2")?
         .execute(params![workspace_id, path])?;
-    }
     let mut insert = tx.prepare_cached(
         "INSERT INTO symbols(workspace_id,path,name,kind,line,end_line,signature,exported,body_digest)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -667,12 +658,6 @@ pub(super) fn write_file(
             symbol.exported,
             body
         ])?;
-    }
-    let mut insert = tx.prepare_cached(
-        "INSERT INTO imports(workspace_id,path,target,line) VALUES (?1, ?2, ?3, ?4)",
-    )?;
-    for import in &graph.imports {
-        insert.execute(params![workspace_id, path, import.name, import.line])?;
     }
     let language = Language::for_path(path).map_or("", Language::name);
     let content = content_of(tx, &format!("{digest} {language}"), file)?;

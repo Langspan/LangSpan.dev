@@ -6,7 +6,9 @@ the product benchmark; the owner's later direction supersedes that
 ordering. No benchmark result yet shows this index improving an outcome.
 **Removed on 24 December 2026:** every query below but `graph references`, which
 now answers with the definitions first, and every index tool in MCP. What the
-index tells a session unasked stays.
+index tells a session unasked stays, but for one: a file that only imports the
+module of a name in flight, and never mentions the name, is no longer told.
+The imports are not stored any more.
 
 ## Context
 

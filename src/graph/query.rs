@@ -2,7 +2,6 @@
 
 use super::*;
 use langspan_core::{GraphCoverage, NameRef, SymbolRef};
-use langspan_graph::Language;
 use rusqlite::params;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -76,18 +75,21 @@ impl Index {
         .map(|callers| (callers, scanned))
     }
 
-    pub(crate) fn caller_candidates(
+    /// Of the files `among`, those that mention `name`, each with its digest,
+    /// in path order.
+    pub(crate) fn mentioning<'a>(
         &self,
-        of: &crate::ids::registration::Registration,
+        workspace_id: &str,
         name: &str,
-        dirty: &[&String],
+        among: impl IntoIterator<Item = &'a String>,
     ) -> Result<Vec<(String, String)>, Failure> {
+        let among = serde_json::to_string(&among.into_iter().collect::<Vec<_>>())?;
         self.query_all(
             "SELECT f.path, f.digest FROM json_each(?3) d CROSS JOIN files f
              WHERE f.workspace_id = ?1 AND f.path = d.value
              AND EXISTS (SELECT 1 FROM mentions m WHERE m.name = ?2
                          AND m.content = f.content AND m.lines != '[]') ORDER BY f.path",
-            params![of.workspace_id, name, serde_json::to_string(dirty)?],
+            params![workspace_id, name, among],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
     }
@@ -114,45 +116,6 @@ impl Index {
             self.mentioning_query(name)?,
             params![workspace_id, name, limit as i64],
             |r| r.get(0),
-        )
-    }
-
-    /// Files mentioning `name` or importing `name` or `module_name(path)`,
-    /// restricted to `among`, in path order, at most `limit`.
-    pub(crate) fn mentioning(
-        &self,
-        workspace_id: &str,
-        (path, name): (&str, &str),
-        imports: &[(String, String)],
-        among: &BTreeSet<String>,
-        limit: usize,
-    ) -> Result<Vec<String>, Failure> {
-        let module = module_name(path);
-        let mut found: BTreeSet<String> =
-            BTreeSet::from_iter(self.files_mentioning(workspace_id, name, 4096)?);
-        for (file, target) in imports {
-            if import_tail(target).is_some_and(|last| last == name || Some(last) == module) {
-                found.insert(file.clone());
-            }
-        }
-        Ok(found
-            .into_iter()
-            .filter(|file| among.contains(file))
-            .take(limit)
-            .collect())
-    }
-
-    /// Import targets of files in `among`, as `(path, target)`.
-    pub(crate) fn imports_of(
-        &self,
-        workspace_id: &str,
-        among: &BTreeSet<String>,
-    ) -> Result<Vec<(String, String)>, Failure> {
-        self.query_all(
-            "SELECT path, target FROM imports
-             WHERE workspace_id = ?1 AND path IN (SELECT value FROM json_each(?2))",
-            params![workspace_id, serde_json::to_string(among)?],
-            |r| Ok((r.get(0)?, r.get(1)?)),
         )
     }
 
@@ -447,41 +410,6 @@ fn symbol_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SymbolRef> {
         digest: r.get::<_, Option<String>>(7)?.unwrap_or_default(),
         ..SymbolRef::default()
     })
-}
-
-/// The module name a file is imported by: its stem, or its directory for Go
-/// and index/root files (`mod`, `lib`, `main`, `index`, `__init__`).
-fn module_name(path: &str) -> Option<&str> {
-    let mut parts = path.rsplit('/');
-    let file = parts.next()?;
-    let stem = file.split_once('.').map_or(file, |(s, _)| s);
-    let by_directory = matches!(stem, "mod" | "lib" | "main" | "index" | "__init__")
-        || Language::for_path(path) == Some(Language::Go);
-    if by_directory {
-        parts.next().filter(|d| !d.is_empty())
-    } else {
-        Some(stem).filter(|s| !s.is_empty())
-    }
-}
-
-/// The last part of an import target as written (stripping quotes and source
-/// extensions).
-fn import_tail(target: &str) -> Option<&str> {
-    const SOURCE: &[&str] = &[
-        "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "py", "go", "rs",
-    ];
-    let target = target.trim().trim_matches(['"', '\'', '`']);
-    let parts: Vec<&str> = target
-        .split(['/', ':', '.', '\\'])
-        .filter(|p| !p.is_empty())
-        .collect();
-    match parts.as_slice() {
-        [.., last, ext] if SOURCE.contains(ext) && target.ends_with(&format!(".{ext}")) => {
-            Some(last)
-        }
-        [.., last] => Some(last),
-        [] => None,
-    }
 }
 
 #[cfg(test)]

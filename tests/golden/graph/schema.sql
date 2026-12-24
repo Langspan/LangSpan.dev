@@ -1,13 +1,10 @@
-user_version = 9
+user_version = 10
 
 -- index baselines_by_path on baselines
 CREATE INDEX baselines_by_path ON baselines(workspace_id, path);
 
 -- index files_by_content on files
 CREATE INDEX files_by_content ON files(content, workspace_id);
-
--- index imports_by_path on imports
-CREATE INDEX imports_by_path ON imports(workspace_id, path);
 
 -- index inflight_by_path on inflight
 CREATE INDEX inflight_by_path ON inflight(workspace_id, path);
@@ -36,11 +33,6 @@ CREATE TABLE files (
     scan_digest TEXT NOT NULL, digest TEXT, partial INTEGER NOT NULL DEFAULT 0,
     baseline_digest TEXT, oversize_digest TEXT, dirty INTEGER,
     content INTEGER, PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
-
--- table imports on imports
-CREATE TABLE imports (
-    workspace_id TEXT NOT NULL, path TEXT NOT NULL, target TEXT NOT NULL,
-    line INTEGER NOT NULL);
 
 -- table inflight on inflight
 CREATE TABLE inflight (

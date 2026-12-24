@@ -263,7 +263,6 @@ fn graph_row_count(graph_path: &Path, workspace_id: &str) -> i64 {
         "unread",
         "scan_summary",
         "symbols",
-        "imports",
         "baselines",
         "inflight_files",
         "inflight",
