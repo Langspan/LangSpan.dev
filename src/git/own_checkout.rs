@@ -118,9 +118,8 @@ fn small_text(path: &Path) -> Option<String> {
 }
 
 fn is_detached(head: &str) -> bool {
-    head.strip_suffix('\n').is_some_and(|oid| {
-        oid.len() == 40 && oid.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-    })
+    head.strip_suffix('\n')
+        .is_some_and(super::oid::Oid::is_valid)
 }
 
 /// A branch checked out. An unusual `HEAD` is left to Git.

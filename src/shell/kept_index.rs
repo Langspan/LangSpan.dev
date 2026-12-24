@@ -55,7 +55,11 @@ mod unix {
         "GIT_COMMON_DIR",
         "GIT_INDEX_FILE",
     ];
-    const CACHED: [&str; 4] = [
+    const CACHED: [&str; 8] = [
+        "-c",
+        "core.trustctime=true",
+        "-c",
+        "core.checkStat=default",
         "-c",
         "core.untrackedCache=true",
         "-c",

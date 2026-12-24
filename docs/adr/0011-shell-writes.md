@@ -758,6 +758,8 @@ configuration, so `src/shell/kept_index.rs` keeps a copy of the index in
   directory changed no earlier than its index, so nothing that changed while
   the copy was made is missed. A copy Git did not write, say on a full disk,
   is not kept.
+- The settings passed also make Git compare change times, whatever the user's
+  say, so a file or directory whose earlier time was put back is looked at.
 - The start of a session records what differs from `HEAD` with the same status,
   from a copy when there is one. It makes none: it takes attributes from the
   empty tree, so that no filter program runs, and what Git notes then is not

@@ -77,6 +77,13 @@ impl Checkout {
         plain_at(&self.root())
     }
 
+    fn agrees(&self, told: &str) {
+        for _ in 0..2 {
+            assert_eq!(listed(&self.asked()), listed(&self.plain()), "{told}");
+            self.settle();
+        }
+    }
+
     /// Time passes: each directory changed since the last call gets an old
     /// time that no other has had.
     fn settle(&self) {
@@ -427,4 +434,125 @@ fn an_inherited_refusal_of_optional_locks_hides_no_change() {
         "{said}{}",
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+#[test]
+fn a_time_put_back_hides_nothing_when_the_user_ignores_change_times() {
+    let checkout = Checkout::new("trustctime");
+    checkout.git(&["config", "core.trustctime", "false"]);
+    checkout.git(&["config", "core.checkStat", "minimal"]);
+    checkout.settle();
+    checkout.asked();
+    let folder = checkout.root().join("one");
+    let then = fs::metadata(&folder).unwrap().modified().unwrap();
+    let second = || SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    let asked = second();
+    while second() == asked {
+        std::thread::yield_now();
+    }
+    fs::write(folder.join("new1"), "n").unwrap();
+    times(&folder, then);
+    let seen = String::from_utf8(checkout.asked()).unwrap();
+    assert!(seen.contains("? one/new1"), "{seen}");
+}
+
+#[test]
+fn excludes_outside_the_checkout_are_followed() {
+    let checkout = Checkout::new("excludes");
+    let (first, second) = (checkout.0.join("first"), checkout.0.join("second"));
+    fs::write(&first, "new*\n").unwrap();
+    fs::write(&second, "").unwrap();
+    fs::write(checkout.root().join("one/new"), "n").unwrap();
+    let choose = |file: &Path| {
+        checkout.git(&["config", "core.excludesFile", file.to_str().unwrap()]);
+    };
+    choose(&first);
+    checkout.agrees("ignored");
+    assert!(
+        !String::from_utf8(checkout.asked())
+            .unwrap()
+            .contains("one/new")
+    );
+    fs::write(&first, "other*\n").unwrap();
+    checkout.agrees("the file changed");
+    assert!(
+        String::from_utf8(checkout.asked())
+            .unwrap()
+            .contains("one/new")
+    );
+    fs::write(&first, "new*\n").unwrap();
+    checkout.agrees("ignored again");
+    choose(&second);
+    checkout.agrees("another file");
+    assert!(
+        String::from_utf8(checkout.asked())
+            .unwrap()
+            .contains("one/new")
+    );
+}
+
+#[test]
+fn a_sparse_checkout_is_listed_as_git_lists_it() {
+    let checkout = Checkout::new("sparse");
+    checkout.agrees("full");
+    checkout.git(&["sparse-checkout", "set", "one/two"]);
+    assert!(!checkout.root().join("three").exists());
+    checkout.agrees("sparse");
+    for path in ["one/two/a.txt", "one/two/new", "three/new"] {
+        let path = checkout.root().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "n").unwrap();
+        checkout.agrees("written");
+    }
+    checkout.git(&["sparse-checkout", "disable"]);
+    checkout.agrees("full again");
+}
+
+#[test]
+fn a_submodule_is_listed_as_git_lists_it() {
+    let (inner, outer) = (Checkout::new("inner"), Checkout::new("outer"));
+    let from = inner.root();
+    let from = from.to_str().unwrap();
+    let allow = "protocol.file.allow=always";
+    outer.git(&["-c", allow, "submodule", "--quiet", "add", from, "sub"]);
+    let sub = outer.root().join("sub");
+    assert!(sub.join("a.txt").exists());
+    outer.agrees("added");
+    outer.commit();
+    outer.agrees("committed");
+    fs::write(sub.join("new"), "n").unwrap();
+    outer.agrees("a new file inside");
+    fs::write(sub.join("a.txt"), "z\n").unwrap();
+    outer.agrees("an edit inside");
+    outer.git(&["submodule", "--quiet", "deinit", "-f", "sub"]);
+    outer.agrees("emptied");
+}
+
+#[test]
+fn a_moved_worktree_is_listed_where_it_is() {
+    let checkout = Checkout::new("moved");
+    let (first, second) = (checkout.0.join("first"), checkout.0.join("second"));
+    let git_dir = checkout.root().join(".git/worktrees/first");
+    checkout.git(&["worktree", "add", "-q", "--detach", first.to_str().unwrap()]);
+    let agrees = |root: &Path, git_dir: &Path| {
+        for _ in 0..2 {
+            let asked = checkout.asked_at(root, git_dir);
+            assert_eq!(listed(&asked), listed(&plain_at(root)));
+        }
+    };
+    fs::write(first.join("one/new"), "n").unwrap();
+    agrees(&first, &git_dir);
+    checkout.git(&[
+        "worktree",
+        "move",
+        first.to_str().unwrap(),
+        second.to_str().unwrap(),
+    ]);
+    assert!(second.join("one/new").exists());
+    fs::write(second.join("one/two/new"), "n").unwrap();
+    agrees(&second, &git_dir);
+    checkout.git(&["worktree", "add", "-q", "--detach", first.to_str().unwrap()]);
+    let pointer = fs::read_to_string(first.join(".git")).unwrap();
+    let again = PathBuf::from(pointer.trim_end().strip_prefix("gitdir: ").unwrap());
+    agrees(&first, &again);
 }
