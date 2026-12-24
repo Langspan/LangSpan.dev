@@ -654,7 +654,7 @@ jobs:
           EVENT: *check-event
           CODE: ${{ needs.linux.outputs.code }}
           BUILD: ${{ needs.linux.result }}
-          LINT: ${{ needs.linux-gate-checks.result == 'success' && needs.linux-lint.result || needs.linux-gate-checks.result }}
+          LINT: ${{ needs.linux-lint.result }} ${{ needs.linux-gate-checks.result }}
           TESTS: ${{ needs.linux-tests.result }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

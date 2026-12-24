@@ -2767,9 +2767,8 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
         let result = job(&text, id);
         let needs = match lint {
             Some(lint) => {
-                let tools = "needs.linux-gate-checks.result";
                 let line = format!(
-                    "          LINT: ${{{{ {tools} == 'success' && needs.{lint}.result || {tools} }}}}\n"
+                    "          LINT: ${{{{ needs.{lint}.result }}}} ${{{{ needs.linux-gate-checks.result }}}}\n"
                 );
                 assert!(result.contains(&line), "{id} lacks {line}");
                 format!("{build}, {lint}, linux-gate-checks, {tests}")
@@ -2980,6 +2979,7 @@ fn a_platform_check_passes_with_a_notice_only_when_a_newer_head_superseded_its_c
     for (build, lint, tests) in [
         ("cancelled", "success", "skipped"),
         ("success", "cancelled", "skipped"),
+        ("success", "success cancelled", "skipped"),
         ("cancelled", "cancelled", "cancelled"),
     ] {
         let (passed, text) = check("pull_request", build, lint, tests, &newer);
@@ -2993,6 +2993,9 @@ fn a_platform_check_passes_with_a_notice_only_when_a_newer_head_superseded_its_c
         ("pull_request", "cancelled", "success", run_head.as_str()),
         ("pull_request", "failure", "cancelled", newer.as_str()),
         ("pull_request", "cancelled", "failure", newer.as_str()),
+        ("pull_request", "success", "failure cancelled", &newer),
+        ("pull_request", "success", "cancelled failure", &newer),
+        ("pull_request", "success", "success ", &newer),
         ("pull_request", "cancelled", "success", ""),
         ("pull_request", "cancelled", "success", "not-a-commit"),
         ("promotion", "cancelled", "success", newer.as_str()),
@@ -3006,6 +3009,8 @@ fn a_platform_check_passes_with_a_notice_only_when_a_newer_head_superseded_its_c
         );
         assert!(!text.contains("superseded"), "{text}");
     }
+    let (passed, text) = check("push", "success", "success success", "success", "");
+    assert!(passed, "lint and gate-checks both passed: {text}");
     let _ = fs::remove_dir_all(&dir);
 }
 
