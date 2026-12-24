@@ -374,6 +374,53 @@ fn a_directory_that_becomes_a_repository_or_stops_being_one_is_seen() {
     assert_eq!(listed(&checkout.asked()), listed(&checkout.plain()));
 }
 
+fn files_after_a_command(checkout: &Checkout) -> Vec<String> {
+    let (state, deadline) = (
+        checkout.0.join("state"),
+        Instant::now() + Duration::from_secs(30),
+    );
+    let seen = crate::shell::snapshot::snapshot(&state, &checkout.root(), deadline).unwrap();
+    seen.files.into_keys().collect()
+}
+
+#[test]
+fn a_repository_that_comes_or_goes_between_two_looks_hides_and_invents_no_file() {
+    let checkout = Checkout::new("between-looks");
+    let root = checkout.root();
+    let looked_at = || {
+        checkout.settle();
+        next_second();
+        files_after_a_command(&checkout);
+        assert_eq!(checkout.copies().len(), 1);
+    };
+    fs::write(root.join(".gitignore"), "*.log\n").unwrap();
+    checkout.commit();
+    for folder in ["comes", "goes", "bare", "ignored"] {
+        fs::create_dir(root.join(folder)).unwrap();
+    }
+    for file in ["comes/f", "goes/f", "ignored/f.log"] {
+        fs::write(root.join(file), "f").unwrap();
+    }
+    checkout.git(&["init", "-q", "goes"]);
+    looked_at();
+    assert_eq!(files_after_a_command(&checkout), ["comes/f"]);
+
+    for folder in ["comes", "bare", "ignored"] {
+        checkout.git(&["init", "-q", folder]);
+    }
+    fs::remove_dir_all(root.join("goes/.git")).unwrap();
+    assert_eq!(files_after_a_command(&checkout), ["goes/f"]);
+
+    checkout.git(&["init", "-q", "one"]);
+    checkout.git(&["rm", "-q", "-r", "--cached", "one"]);
+    looked_at();
+    checkout.git(&["reset", "-q"]);
+    fs::write(root.join("one/a.txt"), "changed\n").unwrap();
+    fs::write(root.join("one/new"), "new\n").unwrap();
+    let found = files_after_a_command(&checkout);
+    assert_eq!(found, ["goes/f", "one/a.txt", "one/new"]);
+}
+
 #[test]
 fn hooks_that_make_a_copy_at_once_all_answer_and_leave_one_only_the_user_can_read() {
     use std::os::unix::fs::PermissionsExt;
