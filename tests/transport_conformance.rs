@@ -32,8 +32,11 @@ fn timeless(mut value: Value) -> Value {
             Value::Object(fields) => {
                 fields.retain(|name, field| name != "last_contact_wall_ms" || !field.is_u64());
                 for (name, field) in fields.iter_mut() {
-                    let time = name.ends_with("_ms") && field.is_u64();
-                    if time || name == "root" || within == "liveness" && name == "status" {
+                    let time = name.starts_with("ms_") || name.ends_with("_ms");
+                    if time && field.is_u64()
+                        || name == "root"
+                        || within == "liveness" && name == "status"
+                    {
                         *field = format!("<{name}>").into();
                     } else {
                         mask(field, name);
@@ -162,6 +165,8 @@ fn every_scenario_vector_is_answered_and_logged_exactly_over_both_transports() {
     for path in paths {
         let vector: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let name = path.file_name().unwrap().to_string_lossy();
-        BOTH.map(|transport| replay(&name, &vector, transport));
+        for transport in BOTH {
+            replay(&name, &vector, transport);
+        }
     }
 }
