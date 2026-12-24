@@ -194,7 +194,8 @@ pub(crate) fn runs_the_entry(dir: &Path, until: Instant) -> bool {
 }
 
 /// Write the hook file at `dir` where setup added the entry, a Git on this
-/// machine may not run it, and nothing is in the file's place.
+/// machine may not run it, and nothing is in the file's place. The file can go
+/// once Apple ships Git 2.54.
 pub(crate) fn complete(dir: &Path, state_dir: &Path, until: Instant) -> bool {
     let Ok(Some((path, true))) = crate::git::hook_place(dir, PRE_PUSH, until) else {
         return false;
