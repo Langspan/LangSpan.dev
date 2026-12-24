@@ -266,6 +266,7 @@ impl MockCoordinator {
             vendor: Vendor::ClaudeCode,
             user_level: false,
             native_grok: false,
+            registered: false,
         }
     }
 

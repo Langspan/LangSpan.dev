@@ -136,7 +136,7 @@ impl Session<'_> {
         };
         let mut located = write.locate(self, half);
         let calls = self.written_calls(&keys, edits, contents);
-        let attached = self.attach(ids);
+        let attached = self.attach(ids).map(drop);
         let (whole_file, started) =
             self.unread_whole_files(ids, &located.0, half, (edits, contents));
         let called = called_names(&calls);
@@ -1203,6 +1203,7 @@ mod tests {
                 vendor: Vendor::ClaudeCode,
                 user_level: false,
                 native_grok: false,
+                registered: false,
             };
             let ids = identities_for("claude-code", "bob", "tool-1");
             let op = langspan_core::ToolIdentity {

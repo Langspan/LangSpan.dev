@@ -23,14 +23,7 @@ pub(crate) fn enter_session(
     if !config.user_level || derived_from(&host_session).is_some() {
         return (host_session, parent);
     }
-    let nonce = format!(
-        "{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
+    let nonce = crate::shell::run_nonce();
     let deadline = deadline.into();
     let call = |kind: &str, command| {
         deadline.call(
@@ -38,14 +31,15 @@ pub(crate) fn enter_session(
             &Request::new(wire_id(kind, &[source, &host_session, &nonce]), command),
         )
     };
-    if call(
-        "enter-workspace",
-        Command::WorkspaceRegister {
-            workspace_id: config.workspace_id.clone(),
-            root: config.root.to_string_lossy().into_owned(),
-        },
-    )
-    .is_err()
+    if !config.registered
+        && call(
+            "enter-workspace",
+            Command::WorkspaceRegister {
+                workspace_id: config.workspace_id.clone(),
+                root: config.root.to_string_lossy().into_owned(),
+            },
+        )
+        .is_err()
     {
         return (host_session, parent);
     }

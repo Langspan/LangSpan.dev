@@ -70,6 +70,7 @@ impl Scratch {
             vendor,
             user_level: false,
             native_grok: false,
+            registered: false,
         }
     }
 }

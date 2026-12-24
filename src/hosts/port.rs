@@ -36,6 +36,7 @@ pub struct Config {
     pub user_level: bool,
     /// Grok runs this natively (`--caller grok`) and skips project Claude hooks.
     pub native_grok: bool,
+    pub registered: bool,
 }
 
 impl Config {
@@ -67,6 +68,7 @@ impl Config {
             vendor,
             user_level: false,
             native_grok: false,
+            registered: false,
         }
     }
 }

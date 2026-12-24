@@ -336,6 +336,7 @@ mod tests {
                 vendor: Vendor::Codex,
                 user_level: false,
                 native_grok: false,
+                registered: false,
             }
         }
 
