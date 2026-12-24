@@ -802,8 +802,6 @@ fn decide_checked(
         | Command::PlanWork { .. }
         | Command::GraphContext { .. }
         | Command::GraphInflight { .. }
-        | Command::GraphExport { .. }
-        | Command::GraphImport { .. }
         | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),
     }
 }

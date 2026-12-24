@@ -514,30 +514,6 @@ pub enum Outcome {
         by_files_only: bool,
         truncated: bool,
     },
-    /// The source index was written to a file (roadmap D5).
-    GraphExported {
-        workspace_id: String,
-        files: u32,
-        partial_files: u32,
-        bytes: u64,
-    },
-    /// What an index import found, by file line (roadmap D5). Only
-    /// `loaded` files were written, and only when `applied`.
-    GraphImported {
-        workspace_id: String,
-        applied: bool,
-        /// Same content here, and not yet indexed here: loaded, or would be.
-        loaded: u32,
-        /// Content here differs, or the file is missing or not in the last
-        /// scan: left to the indexer.
-        different: u32,
-        /// Already indexed here: the local rows are kept.
-        kept: u32,
-        /// Over a parse bound (symbols, references, imports, calls, line size).
-        over_limits: u32,
-        /// Not a valid file record, or a path seen earlier in the file.
-        malformed: u32,
-    },
     /// `ready` is false when the index has no complete scan of the
     /// workspace: nothing was checked.
     CallBreaks {
@@ -550,6 +526,8 @@ pub enum Outcome {
         /// was read, and `coverage` is empty.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         callers: Vec<PeerCallers>,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        unchecked: u32,
     },
     /// Where the index cannot answer for the workspace's source (roadmap
     /// D8). Each list is in path order and holds at most the request's

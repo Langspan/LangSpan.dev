@@ -14,7 +14,7 @@ pub(super) enum Inputs {
     None,
     Prepared(Box<Command>),
     Workspace(Box<WorkspaceRead>),
-    CallCheck(Standings, Option<Vec<langspan_core::PeerCallers>>),
+    CallCheck(Standings, Option<index_queries::RenameCallers>),
     Answer(Box<Response>),
 }
 
@@ -24,7 +24,7 @@ pub(super) struct WorkspaceRead {
 }
 
 impl Inputs {
-    pub(super) fn into_call_check(self) -> (Standings, Option<Vec<langspan_core::PeerCallers>>) {
+    pub(super) fn into_call_check(self) -> (Standings, Option<index_queries::RenameCallers>) {
         match self {
             Self::CallCheck(standings, callers) => (standings, callers),
             _ => Default::default(),
@@ -171,7 +171,14 @@ impl Read {
                 };
                 let callers = match graph
                     .map(|graph| {
-                        index_queries::peer_callers(state, graph, &asking.workspace_id, renamed)
+                        let until = std::time::Instant::now() + index_queries::standing_budget();
+                        index_queries::peer_callers(
+                            state,
+                            graph,
+                            &asking.workspace_id,
+                            renamed,
+                            until,
+                        )
                     })
                     .transpose()
                 {

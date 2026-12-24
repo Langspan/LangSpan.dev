@@ -1,8 +1,7 @@
 //! The daemon's contract through a real socket (issue #327): every request
 //! type in every protocol version the daemon answers, the answer to a
 //! version it does not, the frame limits `serve_connection` reads to, the
-//! checks `forward_transfer` and `prepare_move` make before they hand a
-//! request on, and the answers `fit_frame` and `fit_blind_spots` cut to one
+//! checks `prepare_move` makes before it hands a request on, and the answers `fit_frame` and `fit_blind_spots` cut to one
 //! frame. Replies that are the same on every run are pinned in
 //! `tests/golden/frames/`; to change one on purpose, see
 //! `tests/support/golden.rs`.
@@ -279,11 +278,9 @@ fn every_request_type_is_answered_through_the_socket_in_every_version_the_daemon
 fn a_version_the_daemon_does_not_answer_is_refused_in_the_current_version() {
     let daemon = Daemon::start();
     let status = json!({"request_id": "old", "command": {"op": "status"}});
-    let export = json!({"request_id": "old", "command": {"op": "graph_export", "workspace_id": "app", "path": "/x"}});
     for (name, request, version) in [
         ("unsupported-older", &status, PROTOCOL_VERSION - 1),
         ("unsupported-newer", &status, PROTOCOL_VERSION + 1),
-        ("unsupported-transfer", &export, PROTOCOL_VERSION - 1),
     ] {
         let mut request = request.clone();
         request["version"] = json!(version);
@@ -326,49 +323,6 @@ fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_sh
     let mut reply = String::new();
     silent.read_to_string(&mut reply).unwrap();
     pin("read-timeout", &reply);
-}
-
-#[test]
-fn forward_transfer_refuses_a_bad_export_or_import_before_the_indexer() {
-    let daemon = Daemon::start();
-    daemon.checkout(
-        "app",
-        "app",
-        &[("lib.rs".into(), "pub fn one() {}\n".into())],
-    );
-    let inside = daemon.base.join("export.bin").to_str().unwrap().to_owned();
-    let long = format!("/{}", "a".repeat(4096));
-    let export = |workspace: &str, path: &str| Command::GraphExport {
-        workspace_id: workspace.into(),
-        path: path.into(),
-    };
-    for (id, command, code) in [
-        ("bad id", export("app", &inside), "invalid_request_id"),
-        ("relative", export("app", "export.bin"), "invalid_path"),
-        ("too-long", export("app", &long), "invalid_path"),
-        ("nul", export("app", "/a\0b"), "invalid_path"),
-        ("unknown", export("nobody", &inside), "unknown_workspace"),
-        (
-            "import-relative",
-            Command::GraphImport {
-                workspace_id: "app".into(),
-                path: "x".into(),
-                apply: false,
-            },
-            "invalid_path",
-        ),
-    ] {
-        let outcome = daemon.call(id, command);
-        assert_eq!(error_code(&outcome), code, "{id}: {outcome:?}");
-    }
-    daemon.indexed(&symbol("one", 1), 1);
-    let outcome = daemon.call("export", export("app", &inside));
-    assert!(
-        matches!(outcome, Outcome::GraphExported { .. }),
-        "{outcome:?}"
-    );
-    let outcome = daemon.call("again", export("app", &inside));
-    assert_eq!(error_code(&outcome), "index_export_failed", "{outcome:?}");
 }
 
 #[test]

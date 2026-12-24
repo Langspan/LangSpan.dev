@@ -13,7 +13,6 @@ scripts/ci-cache-size.sh	checks	scripts/ci-cache-prune.sh
 scripts/ci-changes.sh	checks	.github/workflows/check.yml
 scripts/ci-fast-targets.sh	checks	scripts/check.sh
 scripts/ci-shard-results.sh	checks	.github/workflows/check.yml
-scripts/ci-test-times.tsv	checks	tools/gate-checks/src/hosted/ci_shards.rs
 scripts/content-blocklist.txt	checks	.github/workflows/content.yml
 scripts/demo-two-developers.sh	cli	scripts/check.sh
 scripts/frozen-decision-oracle.sh	checks	.github/workflows/decision-oracle.yml

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Decides what a CI run's change touches, and writes `code` and the
-# test selection to $GITHUB_OUTPUT. Each job runs it for itself, so the Linux and macOS
+# Decides what a CI run's change touches, and writes `code` and the changed
+# test binaries to $GITHUB_OUTPUT. Each job runs it for itself, so the Linux and macOS
 # jobs start together. check.yml reads `code`.
 #
 # A pull request that changes only Markdown builds
@@ -104,68 +104,11 @@ if [ -n "$from" ]; then
   fi
 fi
 
-select_mode=full
-select_targets=
-select_filter=
-select_reason="full: conservative fallback to full suite"
-if [ -n "$from" ]; then
-  if sel_out=$(bash "$here/gate-checks.sh" ci-shards select --event "$selection_event" --root . --format github --paths-file - <<< "$changed"); then
-    while IFS='=' read -r k v; do
-      case "$k" in
-        select_mode) select_mode=$v ;;
-        select_targets) select_targets=$v ;;
-        select_filter) select_filter=$v ;;
-        select_reason) select_reason=$v ;;
-      esac
-    done <<< "$sel_out"
-  else
-    select_mode=full
-    select_targets=
-    select_filter=
-    select_reason="full: selector exited non-zero; conservative fallback to full suite"
-  fi
-else
-  if sel_out=$(bash "$here/gate-checks.sh" ci-shards select --event "$EVENT" --root . --format github); then
-    while IFS='=' read -r k v; do
-      case "$k" in
-        select_mode) select_mode=$v ;;
-        select_targets) select_targets=$v ;;
-        select_filter) select_filter=$v ;;
-        select_reason) select_reason=$v ;;
-      esac
-    done <<< "$sel_out"
-  fi
-fi
-if [ "$select_mode" != selected ] && [ "$select_mode" != full ]; then
-  select_mode=full
-  select_targets=
-  select_filter=
-  select_reason="full: unrecognized selector mode; conservative fallback to full suite"
-fi
-if [ "$selection_event" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\n' "$changed" | grep -Eq "$SETUP_SOURCES"; then
-  fast_list=$(cd "$here/.." && sh "$here/ci-fast-targets.sh")
-  select_targets=$(printf '%s\n--test\nsetup' "$fast_list" | tr '\n' ' ')
-  raw=$(awk '
-    /^\[profile\.ci-fast\]$/ { in_profile = 1; next }
-    /^\[/ { in_profile = 0 }
-    in_profile && /default-filter *= *"""/ { grab = 1; next }
-    grab && /^"""/ { exit }
-    grab { printf "%s ", $0 }
-  ' "$here/../.config/nextest.toml")
-  select_filter=$(printf '%s' "$raw" | sed 's/)[[:space:]]*-[[:space:]]*test(/ | binary_id(langspan::setup)) - test(/')
-  case "$select_filter" in
-    *'binary_id(langspan::setup)'*) ;;
-    *)
-      echo "ci-changes.sh: could not add langspan::setup to the ci-fast filter" >&2
-      exit 1
-      ;;
-  esac
-  select_mode=selected
-  select_reason="selected ci-fast plus langspan::setup: the diff touches a setup skill source"
-fi
-
 changed_binaries=
 if [ "$selection_event" = pull_request ]; then
+  if printf '%s\n' "${changed:-}" | grep -Eq "$SETUP_SOURCES"; then
+    changed_binaries=langspan::setup
+  fi
   while IFS= read -r path; do
     case "$path" in
       tests/* | crates/*/tests/*) [ -f "$path" ] || continue ;;
@@ -194,20 +137,8 @@ fi
 
 echo "changed_binaries=$changed_binaries" >> "$GITHUB_OUTPUT"
 echo "code=$code" >> "$GITHUB_OUTPUT"
-echo "select_mode=$select_mode" >> "$GITHUB_OUTPUT"
-echo "select_targets=$select_targets" >> "$GITHUB_OUTPUT"
-echo "select_filter=$select_filter" >> "$GITHUB_OUTPUT"
-echo "select_reason=$select_reason" >> "$GITHUB_OUTPUT"
 echo "touches code: $code"
-echo "test selection: $select_mode ($select_reason)"
+echo "changed test binaries: ${changed_binaries:-none}"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  {
-    echo "### Test selection"
-    echo "- Event: \`$EVENT\`"
-    echo "- Mode: \`$select_mode\`"
-    echo "- Reason: $select_reason"
-    if [ "$select_mode" = selected ] && [ -n "$select_targets" ]; then
-      echo "- Cargo targets: \`$select_targets\`"
-    fi
-  } >> "$GITHUB_STEP_SUMMARY"
+  printf '### Test selection\n- Event: `%s`\n- Changed test binaries: `%s`\n' "$EVENT" "${changed_binaries:-none}" >> "$GITHUB_STEP_SUMMARY"
 fi

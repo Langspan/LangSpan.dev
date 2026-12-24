@@ -172,7 +172,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan graph blind-spots WORKSPACE` | Files the index can't answer for, and why. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 | `langspan graph inflight WORKSPACE` | Exported names other worktrees changed and haven't committed, that this workspace mentions. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 | `langspan graph history WORKSPACE NAME` | How a definition changed, and why. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
-| `langspan graph export WORKSPACE --out FILE` | Writes the index to a file. `langspan graph import` reads one. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 | `langspan plan WORKSPACE --units FILE.json` | Splits planned work into groups that share no file and no name. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 
 ## Reports

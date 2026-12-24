@@ -401,6 +401,7 @@ mod tests {
             worktree: path.clone(),
             sessions: vec![session.clone()],
             paths: vec![path.clone()],
+            unconfirmed: false,
         };
         let decision = langspan_core::RecordedDecision {
             decision: serde_json::from_value(json!({
@@ -445,7 +446,7 @@ mod tests {
             (deny_unread(&[written]), "Read the file, then make the edit"),
             (deny_interface(&[changed]), "Check the write against"),
             (
-                super::super::rename_hold::hold(&[&renamed], &[caller]),
+                super::super::rename_hold::hold(&[&renamed], &[caller], 0),
                 "Keep the old name for its callers",
             ),
             (
