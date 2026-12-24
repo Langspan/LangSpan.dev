@@ -402,9 +402,12 @@ impl Owner {
         let ended = self.scan_began + took;
         self.looked.insert(workspace_id.clone(), ended);
         if self.was_urgent {
+            let unmapped = |id: &String| self.unread.get(id) != Some(&0);
             let others_wait = self.urgent.iter().any(|id| *id != workspace_id);
-            let times = if others_wait || goes_on { 1 } else { 4 };
-            self.next_urgent = ended + rest_after(took, times, self.urgent_after.max(took));
+            let times = if others_wait { 1 } else { 4 };
+            let rest = rest_after(took, times, self.urgent_after.max(took));
+            let first_maps = goes_on || self.urgent.iter().any(unmapped);
+            self.next_urgent = ended + if first_maps { Duration::ZERO } else { rest };
         } else {
             let checkouts = langspan_core::live_workspaces(self.parts.store.state()).len();
             let quiet = self.scan_began.duration_since(self.stirred);

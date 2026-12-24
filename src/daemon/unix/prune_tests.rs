@@ -5,7 +5,7 @@ use crate::process::ProcessTable;
 use crate::time::clock::Clock;
 use langspan_core::{LivenessStatus, ProcessIdentity};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -598,6 +598,42 @@ impl Harness {
 }
 
 #[test]
+fn first_maps_never_rest_however_long_a_look_takes() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids = ["large", "two", "three", "four"];
+    let (mut h, dirs) = Harness::new("no-rest", &ids.map(|id| (id, body)));
+    for id in ids {
+        h.request(&format!("asks-{id}"), asks_about(id));
+        if id != "large" {
+            let ends = Command::SessionEnd {
+                session_id: format!("in-{id}"),
+            };
+            h.request(&format!("ends-{id}"), ends);
+        }
+    }
+    let (mut mapped, mut rested, mut left) = (BTreeSet::new(), 0, 3);
+    while mapped.len() < ids.len() {
+        let (rest, of) = h.next_job();
+        rested += rest;
+        let id = of.workspace_id.clone();
+        let mut snapshot = snapshot_of(&dirs[&id], body);
+        if id == "large" && left > 0 {
+            left -= 1;
+            snapshot.coverage.omitted = left;
+        }
+        if snapshot.coverage.omitted == 0 {
+            mapped.insert(id);
+        }
+        h.end(of, 4_000, Ok(snapshot));
+    }
+    assert!(rested <= 500, "first maps waited {rested} ms for nothing");
+}
+
+#[test]
 fn looks_of_many_seconds_leave_time_for_everything_else() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
@@ -623,7 +659,7 @@ fn looks_of_many_seconds_leave_time_for_everything_else() {
         share(&mut h, 600, 20, false);
         let quiet = share(&mut h, 3_000, took, false);
         assert!(
-            reading <= 75 && quiet <= 10,
+            reading >= 90 && quiet <= 10,
             "looks of {took} ms took {reading} % while a map is read and {quiet} % in quiet"
         );
     }

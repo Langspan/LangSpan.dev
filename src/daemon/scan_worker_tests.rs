@@ -91,6 +91,7 @@ fn a_checkout_that_took_longer_keeps_the_time_it_needed() {
     let (base, root) = repository("patience");
     let mut kept = Kept::new(quick(base.join("index"), None));
     kept.patience = Duration::ZERO;
+    assert!(kept.scan(&root, None).is_ok(), "a first map was cut off");
     assert!(kept.scan(&root, None).is_err());
     kept.patience = PATIENCE * 2;
     for _ in 0..3 {

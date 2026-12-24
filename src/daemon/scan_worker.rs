@@ -52,6 +52,9 @@ struct Kept {
     used: Instant,
     memo: observer::memo::Memo,
     patience: Duration,
+    /// Whether all was read once. Until then a look that runs out of time
+    /// would only begin again.
+    whole: bool,
     glance: Option<u64>,
 }
 
@@ -165,6 +168,7 @@ impl Kept {
             used: Instant::now(),
             memo,
             patience: PATIENCE,
+            whole: false,
             glance: None,
         }
     }
@@ -173,7 +177,12 @@ impl Kept {
     fn scan(&mut self, root: &Path, told: Option<BTreeSet<String>>) -> StoreResult<Arc<Snapshot>> {
         self.used = Instant::now();
         self.memo.begin(crate::store::wall_now_ms(), told.is_some());
-        let deadline = Instant::now() + self.patience;
+        let patience = if self.whole {
+            self.patience
+        } else {
+            MOST_PATIENCE
+        };
+        let deadline = Instant::now() + patience;
         let glance = self.memo.glance();
         let others = told.is_some_and(|told| !self.memo.knows(&told));
         let ask = others || glance.is_none() || glance != self.glance;
@@ -182,7 +191,9 @@ impl Kept {
         if scanned.is_err() && Instant::now() >= deadline {
             self.patience = (self.patience * 2).min(MOST_PATIENCE);
         }
-        Ok(scanned?)
+        let snapshot = scanned?;
+        self.whole |= snapshot.coverage.omitted == 0;
+        Ok(snapshot)
     }
 }
 
