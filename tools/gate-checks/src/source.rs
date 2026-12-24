@@ -1,5 +1,5 @@
 use crate::lex::{self, Keep, block_end, matching_brace, strip};
-use crate::py::{self, char_before, finds, is_space, is_word};
+use crate::py::{self, char_before, finds, is_space};
 use crate::{re, re_at};
 use std::cell::OnceCell;
 use std::collections::HashSet;
@@ -209,27 +209,6 @@ impl Source {
             .count()
     }
 
-    pub fn pub_fields(&self, name: &str) -> Option<usize> {
-        let s = &self.text;
-        let b = s.as_bytes();
-        for m in finds(
-            re!(r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?struct\s+(\w+)\b"),
-            s,
-            0,
-        ) {
-            let end = block_end(b, m.get(0).map_or(0, |x| x.end()));
-            if &m[1] == name
-                && let Some(end) = end
-                && b[end] == b'{'
-            {
-                let close = matching_brace(b, end);
-                let field = re!(r"(?m)^[ \t]*pub\s+(?:r#)?\w+\s*:");
-                return Some(finds(field, &s[..close], end).len());
-            }
-        }
-        None
-    }
-
     pub fn indexing(&self) -> (usize, usize) {
         *self.indexing.get_or_init(|| index_counts(&self.marked))
     }
@@ -261,42 +240,6 @@ impl Source {
             if let Some(c) = comma
                 && py::strip(s.get(c + 1..j).unwrap_or("")) == "String"
             {
-                count += 1;
-            }
-        }
-        count
-    }
-
-    pub fn str_ids(&self) -> usize {
-        let s = &self.text;
-        let b = s.as_bytes();
-        let fn_re = re!(
-            r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe|extern)\s+)*fn\s+(\w+)"
-        );
-        let id = re!(r"(?:workspace_id|session_id)\s*:\s*&\s*(?:'\w+\s+)?str\b");
-        let mut count = 0;
-        let whole = py::Hay::new(s);
-        for m in finds(fn_re, s, 0) {
-            let Some(start) = py::find_from(s, "(", m.get(0).map_or(0, |x| x.end())) else {
-                continue;
-            };
-            let (mut depth, mut j) = (0i64, start);
-            while j < b.len() {
-                depth += match b[j] {
-                    b'(' => 1,
-                    b')' => -1,
-                    _ => 0,
-                };
-                if depth == 0 {
-                    break;
-                }
-                j += 1;
-            }
-            let hay = &s[..j];
-            let hit = py::finds_in(id, &whole.slice(0..j), start, |c| {
-                !char_before(hay, c.get(0).map_or(0, |x| x.start())).is_some_and(is_word)
-            });
-            if !hit.is_empty() {
                 count += 1;
             }
         }
@@ -471,16 +414,4 @@ fn index_counts(s: &str) -> (usize, usize) {
         }
     }
     (index, slice)
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn str_ids_view_the_source_once() {
-        let (few, many) = crate::py::scans_grow(|n| {
-            let src = "fn f(session_id: &str, x: e\u{301}) {}\n".repeat(n);
-            super::Source::new(&src).str_ids()
-        });
-        assert_eq!(few, many);
-    }
 }

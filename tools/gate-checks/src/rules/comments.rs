@@ -77,9 +77,7 @@ fn starts_regex(src: &str, i: usize) -> bool {
         return true;
     }
     let mut start = k;
-    while let Some(c) =
-        char_before(src, start).filter(|c| py::is_alnum(*c) || *c == '_' || *c == '$')
-    {
+    while let Some(c) = char_before(src, start).filter(|c| py::is_word(*c) || *c == '$') {
         start -= c.len_utf8();
     }
     AFTER_WORD.contains(&&src[start..k])
@@ -154,7 +152,7 @@ fn py_comments(src: &str) -> Spans {
 }
 
 fn html_comments(src: &str) -> Spans {
-    let script = re!(r"(?is)<script(?:[\s/][^>]*)?>(.*?)(?:</script\s*>|\Z)");
+    let script = re!(r"(?is)<script(?:[\s/][^>]*)?>(.*?)(?:</script\s*>|\z)");
     let mut out = Vec::new();
     for m in py::finds(script, src, 0) {
         let Some(body) = m.get(1) else {

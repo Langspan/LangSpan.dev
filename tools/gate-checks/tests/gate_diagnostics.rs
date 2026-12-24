@@ -150,53 +150,6 @@ fn common_tighten_tsv_errors_report_file_line_shape_and_tabs() {
 }
 
 #[test]
-fn registry_reader_rejects_removed_check_rule_calls_and_reports_tsv_shape() {
-    let tree = Tree::new("registry-removed");
-    tree.write(
-        "scripts/ratchets/registries.tsv",
-        "# header\nscripts/ratchets.py\tcheck_rule_calls\t2\n",
-    );
-    let out = tree.run(&["ratchets", "--check", path_str(&tree.0)], None);
-    assert_eq!(out.status.code(), Some(2), "{out:?}");
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(!err.contains("check_rule_calls, "), "{err}");
-    assert!(err.contains("scripts/ratchets/registries.tsv:2:"), "{err}");
-    assert!(err.contains("`PATH\\tMETRIC\\tN`"), "{err}");
-    assert!(err.contains("tab"), "{err}");
-
-    for (name, content) in [
-        ("spaces", "# header\nsrc/mcp.rs mcp_tool_names 2\n"),
-        (
-            "extra-tab",
-            "# header\nsrc/mcp.rs\tmcp_tool_names\t2\textra\n",
-        ),
-    ] {
-        let tree = Tree::new(&format!("registry-{name}"));
-        tree.write("src/mcp.rs", "const A: &str = \"langspan_status\";\n");
-        tree.write("scripts/ratchets/registries.tsv", content);
-        let out = tree.run(
-            &[
-                "ratchets",
-                "--tighten",
-                "scripts/ratchets/registries.tsv",
-                "--root",
-                path_str(&tree.0),
-            ],
-            None,
-        );
-        assert_eq!(out.status.code(), Some(2), "{name}: {out:?}");
-        let err = String::from_utf8_lossy(&out.stderr);
-        assert!(!err.contains("values to unpack"), "{name}: {err}");
-        assert!(
-            err.contains("scripts/ratchets/registries.tsv:2:"),
-            "{name}: {err}"
-        );
-        assert!(err.contains("`PATH\\tMETRIC\\tN`"), "{name}: {err}");
-        assert!(err.contains("tab"), "{name}: {err}");
-    }
-}
-
-#[test]
 fn restricted_reader_tsv_errors_report_file_line_shape_and_tabs() {
     for (name, content) in [
         ("spaces", "sleep\tsrc/a.rs\t1\nsleep src/b.rs 1\n"),

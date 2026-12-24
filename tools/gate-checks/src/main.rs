@@ -13,25 +13,7 @@ mod tables;
 mod value;
 mod ws;
 
-const USAGE: &str = "usage: gate-checks (ratchets ARGS... | content ARGS... | comment-lines FILE... | tier1 | land-target | gen-docs ARGS... | claims | advisory-ignores ARGS... | pr-title ARGS...)";
-
-fn comment_lines(files: &[String]) -> i32 {
-    let mut out = String::new();
-    for path in files {
-        let listed = py::read_text(std::path::Path::new(path))
-            .map(|text| rules::comments::comment_lines(path, &text));
-        match listed {
-            Ok(lines) => {
-                for (line, kind) in lines {
-                    out.push_str(&format!("{path}:{line}:{kind}\n"));
-                }
-            }
-            Err(e) => out.push_str(&format!("{path}: error: {e}\n")),
-        }
-    }
-    print!("{out}");
-    0
-}
+const USAGE: &str = "usage: gate-checks (ratchets ARGS... | content ARGS... | tier1 | land-target | gen-docs ARGS... | claims | advisory-ignores ARGS... | pr-title ARGS...)";
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
@@ -39,7 +21,6 @@ fn main() {
         Some(name) if let Some(run) = hosted::find(name) => run(&argv[1..]),
         Some("ratchets") => ratchets::main(&argv),
         Some("content") => content::main(&argv),
-        Some("comment-lines") => comment_lines(&argv[1..]),
         Some(name) if let Some(run) = cmd::find(name) => run(&argv[1..]),
         _ => {
             eprintln!("{USAGE}");

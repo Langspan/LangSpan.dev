@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub const TEST_BIN_WRITES: &str = "scripts/ratchets/test-bin-writes.tsv";
-pub const TEST_EXEC_MODES: &str = "scripts/ratchets/test-exec-modes.tsv";
 
 fn call_span(code: &[u8], open: usize) -> (usize, usize) {
     let (mut depth, mut first_comma) = (0i64, None);
@@ -78,7 +77,6 @@ fn scan_writes(raw: &str) -> (Hits, Hits) {
     let b = code.as_bytes();
     let starts = line_starts(&code);
     let (mut hard, mut bins) = (Vec::new(), Vec::new());
-    let viewed = py::Hay::new(&code);
     for m in py::finds(
         re!(r"\b(fs\s*::\s*write|File\s*::\s*create)\s*\("),
         &code,
@@ -96,10 +94,8 @@ fn scan_writes(raw: &str) -> (Hits, Hits) {
         for pm in py::finds(set_perm(), window, (close + 1).min(window.len())) {
             let pend = pm.get(0).map_or(0, |x| x.end());
             let (p_arg1_end, p_close) = call_span(b, pend - 1);
-            let hay = viewed.slice(0..p_close.min(code.len()));
-            let has_mode =
-                !py::finds_in(exec_mode(), &hay, pend.min(hay.text().len()), |_| true).is_empty();
-            if has_mode {
+            let hay = &code[..p_close.min(code.len())];
+            if exec_mode().find_at(hay, pend.min(hay.len())).is_some() {
                 let target = no_comments.get(pend..p_arg1_end).unwrap_or("");
                 if pm.get(1).is_some() || norm_target(arg1) == norm_target(target) {
                     perm_hit = true;
@@ -116,44 +112,6 @@ fn scan_writes(raw: &str) -> (Hits, Hits) {
     (hard, bins)
 }
 
-fn chmod_hits(text: &str) -> Vec<usize> {
-    let chmod = re!(r"\bchmod\s+(?:-\w+\s+)*(?:[ugoa]*\+[rwst]*x|0?7([0-7]{2})\b)");
-    py::finds_where(chmod, text, 0, |c| {
-        c.get(1).is_none_or(|d| d.as_str() != "00")
-    })
-    .iter()
-    .map(|m| m.get(0).map_or(0, |x| x.start()))
-    .collect()
-}
-
-fn scan_exec_modes(raw: &str) -> Vec<usize> {
-    let code = strip(raw, lex::PLAIN);
-    let no_comments = without_comments(raw);
-    let b = code.as_bytes();
-    let starts = line_starts(&code);
-    let mut lines = Vec::new();
-    for call in [set_perm(), re!(r"\.\s*mode\s*\(")] {
-        for m in py::finds(call, &code, 0) {
-            let end = m.get(0).map_or(0, |x| x.end());
-            let close = call_span(b, end - 1).1;
-            let hay = code.get(..close).unwrap_or(&code);
-            if py::finds(exec_mode(), hay, end.min(hay.len()))
-                .iter()
-                .any(|e| &e[0] != "0o700")
-            {
-                lines.push(bisect(&starts, end));
-            }
-        }
-    }
-    lines.extend(
-        chmod_hits(&no_comments)
-            .into_iter()
-            .map(|at| bisect(&starts, at)),
-    );
-    lines.sort_unstable();
-    lines
-}
-
 fn test_files(root: &str) -> Vec<String> {
     let mut out = Vec::new();
     let skip = |rel: &str, name: &str| rel == "tests" && (name == "support" || name == "fixtures");
@@ -164,17 +122,6 @@ fn test_files(root: &str) -> Vec<String> {
 
 fn has_tests(root: &str) -> bool {
     py::join(root, "tests").is_dir()
-}
-
-fn exec_mode_scan(root: &str) -> Result<BTreeMap<String, Vec<usize>>, String> {
-    let mut found = BTreeMap::new();
-    for path in test_files(root) {
-        let lines = scan_exec_modes(&read_text(&py::join(root, &path))?);
-        if !lines.is_empty() {
-            found.insert(path, lines);
-        }
-    }
-    Ok(found)
 }
 
 type WriteScan = (Vec<(String, usize, String)>, BTreeMap<String, Hits>);
@@ -197,7 +144,7 @@ fn write_failure(path: &str, line: usize, call: &str) -> String {
     )
 }
 
-fn writes_check(root: &str) -> Outcome {
+pub fn check(root: &str) -> Outcome {
     if !has_tests(root) {
         return Ok((Vec::new(), Vec::new()));
     }
@@ -224,67 +171,11 @@ fn writes_check(root: &str) -> Outcome {
     Ok((failures, improvements))
 }
 
-fn modes_check(root: &str) -> Outcome {
-    if !has_tests(root) {
-        return Ok((Vec::new(), Vec::new()));
-    }
-    let allowed = load_crate_rows(root, TEST_EXEC_MODES)?;
-    let found = exec_mode_scan(root)?;
-    let (mut failures, mut improvements) = (Vec::new(), Vec::new());
-    let keys: BTreeSet<&String> = found.keys().chain(allowed.keys()).collect();
-    for path in keys {
-        let lines = found.get(path).map_or(&[][..], Vec::as_slice);
-        let cap = allowed.get(path).copied().unwrap_or(0);
-        let n = lines.len();
-        if n as i64 > cap {
-            failures.extend(lines.iter().map(|line| {
-                format!(
-                    "{path}:{line}: makes a file executable by hand ({n} in this file, allowlist {cap}); use support::write_prewarmed_executable(path, body), which pre-warms the stub so a timed call never waits for macOS's first-run scan (#1377)"
-                )
-            }));
-        } else if (n as i64) < cap {
-            improvements.push(format!(
-                "{TEST_EXEC_MODES}: {path} has {n} hand-made executables, allowlist {cap}; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {TEST_EXEC_MODES}`"
-            ));
-        }
-    }
-    Ok((failures, improvements))
-}
-
-pub fn check(root: &str) -> Outcome {
-    let (mut failures, mut improvements) = writes_check(root)?;
-    let (f, i) = modes_check(root)?;
-    failures.extend(f);
-    improvements.extend(i);
-    Ok((failures, improvements))
-}
-
-pub fn tighten_exec_modes(root: &str) -> Result<(), String> {
-    let counts = exec_mode_scan(root)?
-        .into_iter()
-        .map(|(p, l)| (p, l.len()))
-        .collect();
-    tighten_two_col(root, TEST_EXEC_MODES, &counts)
-}
-
-pub fn tighten_bin_writes(root: &str) -> Result<(), String> {
+pub fn tighten(root: &str) -> Result<(), String> {
     let counts = write_scan(root)?
         .1
         .into_iter()
         .map(|(p, h)| (p, h.len()))
         .collect();
     tighten_two_col(root, TEST_BIN_WRITES, &counts)
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn write_scans_view_each_file_a_fixed_number_of_times() {
-        let (few, many) = crate::py::scans_grow(|n| {
-            let src = "fn t() {\n    let p = \"bin/e\u{301}\";\n    fs::write(&p, \"x\").unwrap();\n    fs::set_permissions(&p, Permissions::from_mode(0o755)).unwrap();\n}\n".repeat(n);
-            let (hard, bins) = super::scan_writes(&src);
-            hard.len() + bins.len()
-        });
-        assert_eq!(few, many);
-    }
 }

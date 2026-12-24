@@ -18,35 +18,8 @@ Nothing lowers the ratchets on a schedule. By hand, from the top of the checkout
 
 ## Tests
 
-It replaced `scripts/ratchets.py` and `scripts/content-check.py`, which are deleted. `tests/golden.rs` replays every case the parity suite compared against them, with the outputs they gave:
-
-- each planted ratchet case, with its tree, Git state, arguments, and the tree after `--record` or `--tighten`;
-- the lexer fixtures under `tests/fixtures/` and the word-boundary neighbours;
-- the planted content trees, blocklists and environment.
-
-The messages that named the Python scripts now name this binary; that renaming is the only change to the captured outputs.
-
-### Case files
-
-Each `tests/golden/*.cases` file starts with its numbered `blob`s: file contents, arguments and expected output. The cases follow. A case names its tree, then its Git state, lists, arguments and environment, then the expected `code`, `stdout` and `stderr`, each by blob number.
-
-- `from previous DIGEST` starts from the tree of the case above, before that case ran. `DIGEST` is of the case's own whole tree. Without this line, the tree starts empty.
-- `file MODE BLOB PATH` (`x` when executable, else `-`) and `link BLOB PATH` add or replace an entry. `gone PATH` removes one. `dir PATH` is only written for an empty directory.
-- In a `copied` case the tree after the run is compared too. `after-file`, `after-link`, `after-dir` and `after-gone` say how it differs from the tree before the run. With none of them, the run must leave the tree as it was.
-
-A change to one case's tree reaches the cases below it that say `from previous`. Each of them fails until its digest is changed too, so the diff shows every case the change reaches. The failure prints the new digest. Before you copy it, check that the case still holds what it tests: a case that expects success passes on an empty tree too. A line that changes nothing is refused.
+`tests/planted.rs` and `tests/content.rs` hold the proof of each check: a clean tree that must pass, and one planted break per check that must fail and name its place and the fix.
 
 ## Known behavior
 
-**Unicode version.** The `regex` crate pinned here (regex-syntax 0.8.12) classifies characters by Unicode 16.0, so characters assigned in Unicode 14.0 or later are letters or numbers to `\w` and word boundaries.
-
 **`content` needs `--blocklist`.** `gate-checks content` exits 2 without `--blocklist FILE`, so the blocklist always comes from the checkout whose checker runs, never from the tree being checked.
-
-**Unsupported regular-expression syntax.** The tool translates each pattern, written in Python's syntax, before compiling it with the `regex` crate. It refuses syntax the translation does not model rather than guess:
-
-- flag removal `(?-i)`, and scoped flags `(?i:...)`;
-- `\p{...}` and named groups under `(?i)`;
-- `\S`, `\b` or `\B` inside a class;
-- `--`, `&&`, `~~` or an unescaped `[` inside a class.
-
-A unit test translates every pattern in the tool.

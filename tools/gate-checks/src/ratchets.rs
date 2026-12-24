@@ -31,7 +31,6 @@ struct Baseline {
     lines: Option<i64>,
     counts: BTreeMap<&'static str, i64>,
     fns: BTreeMap<String, i64>,
-    fields: BTreeMap<String, i64>,
     edges: BTreeSet<String>,
 }
 
@@ -77,7 +76,6 @@ impl Baseline {
             && self.counts.values().all(|v| *v == 0)
             && self.fns.is_empty()
             && self.edges.is_empty()
-            && self.fields.is_empty()
     }
 
     fn dump(&self) -> String {
@@ -92,7 +90,6 @@ impl Baseline {
             }
         }
         rows.extend(self.fns.iter().map(|(n, v)| format!("fn\t{n}\t{v}")));
-        rows.extend(self.fields.iter().map(|(n, v)| format!("fields\t{n}\t{v}")));
         rows.extend(self.edges.iter().map(|m| format!("edge\t{m}")));
         rows.iter().map(|r| format!("{r}\n")).collect()
     }
@@ -114,9 +111,6 @@ impl Baseline {
                 ("fn", 3) => int(row[2]).map(|v| {
                     b.fns.insert(row[1].to_string(), v);
                 }),
-                ("fields", 3) => int(row[2]).map(|v| {
-                    b.fields.insert(row[1].to_string(), v);
-                }),
                 ("edge", 2) => {
                     b.edges.insert(row[1].to_string());
                     Some(())
@@ -125,7 +119,7 @@ impl Baseline {
             };
             if ok.is_none() {
                 return Err(format!(
-                    "{place}:{}: expected `lines N`, `pub N`, `index N`, `slice N`, `fn NAME N`, `fields STRUCT N` or `edge MODULE`, tab-separated; got {}",
+                    "{place}:{}: expected `lines N`, `pub N`, `index N`, `slice N`, `fn NAME N` or `edge MODULE`, tab-separated; got {}",
                     number + 1,
                     repr(line)
                 ));
@@ -224,20 +218,6 @@ fn file_checks(
                 improvements.push(format!(
                     "{path}: fn {name} is {now} lines, baseline {base}; {tighten}"
                 ));
-            }
-        }
-        for (name, &base) in &b.fields {
-            match source.pub_fields(name).map(|c| c as i64) {
-                None => failures.push(format!(
-                    "{path}: no struct {name}, which its `fields` row counts; move the row to the baseline of the file that defines it"
-                )),
-                Some(count) if count > base => failures.push(format!(
-                    "{path}: struct {name} has {count} pub fields, baseline {base}; make the new fields pub(crate), with a read accessor where callers outside need one"
-                )),
-                Some(count) if count < base => {
-                    improvements.push(format!("{path}: struct {name} has {count} pub fields, baseline {base}; {tighten}"))
-                }
-                _ => {}
             }
         }
     }
@@ -372,13 +352,6 @@ fn tighten_baseline(
             b.fns.insert(name, v);
         }
     }
-    let names: Vec<String> = b.fields.keys().cloned().collect();
-    for name in names {
-        if let Some(count) = source.pub_fields(&name) {
-            let v = b.fields[&name].min(count as i64);
-            b.fields.insert(name, v);
-        }
-    }
     let krate = ws.crate_of(path).to_string();
     for (metric, _, _) in METRICS {
         let (actual, allowed) = totals(ws, baselines, metric)
@@ -439,20 +412,12 @@ fn record(root: &str, path: &str) -> Result<(), String> {
     };
     let lines = source.production_lines();
     let module = ws.module_of(path);
-    let kept = load_baselines(root)?
-        .remove(path)
-        .unwrap_or_default()
-        .fields;
     let mut b = Baseline {
         lines: (lines > MAX_FILE_LINES).then_some(lines),
         fns: source
             .functions()
             .into_iter()
             .filter(|f| f.1 > MAX_FN_LINES)
-            .collect(),
-        fields: kept
-            .iter()
-            .map(|(n, v)| (n.clone(), source.pub_fields(n).map_or(*v, |c| c as i64)))
             .collect(),
         ..Baseline::default()
     };

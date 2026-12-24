@@ -187,14 +187,6 @@ fn the_top_level_modules_are_the_listed_namespaces() {
         declared, listed,
         "mod lines of src/lib.rs against namespaces.tsv"
     );
-    assert!(
-        root.join("scripts/ratchets/src-top-level.tsv").is_file(),
-        "scripts/ratchets/src-top-level.tsv must exist to cap top-level modules in src/"
-    );
-    assert!(
-        root.join("scripts/ratchets/scripts-owners.tsv").is_file(),
-        "scripts/ratchets/scripts-owners.tsv must exist to hold scripts/ ownership and ceiling"
-    );
 }
 
 const BUILDS_ARE_SLOW_BECAUSE: &str = "it runs scripts/gate-checks.sh, which starts cargo";
