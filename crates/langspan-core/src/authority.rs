@@ -25,7 +25,6 @@ pub enum Authority {
 pub fn authority(command: &Command) -> Authority {
     match command {
         Command::AutoCheckEnable { .. } => Authority::OwnerGrant,
-        Command::RemoteEnable { .. } => Authority::OwnerGrant,
         Command::GraphExport { .. } | Command::GraphImport { .. } => Authority::OwnerGrant,
         Command::SetPolicy { .. } => Authority::OwnerGrant,
         Command::WorkspaceRemove { .. } | Command::Compact { .. } => Authority::OwnerGrant,
@@ -61,13 +60,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::AdmitExpected { .. }
         | Command::AdmitTool { .. }
         | Command::ObserveSource { .. }
-        | Command::RemoteDisable { .. }
-        | Command::RemoteOutbox { .. }
-        | Command::RemotePublished { .. }
-        | Command::RemoteSent { .. }
-        | Command::ObserveRemote { .. }
-        | Command::ForgetRemote { .. }
-        | Command::RemoteWithdrawn { .. }
         | Command::RecordCheck { .. }
         | Command::FlakyTests { .. }
         | Command::ForgetFlakyTest { .. }
@@ -159,7 +151,6 @@ pub fn owner_grant_effect(command: &Command) -> Option<&'static str> {
     }
     Some(match command {
         Command::AutoCheckEnable { .. } => "runs a program after a session's writes",
-        Command::RemoteEnable { .. } => "sends work metadata to a remote",
         Command::GraphExport { .. } => "writes a file at the path it names",
         Command::GraphImport { .. } => "reads a file at the path it names",
         Command::SetPolicy { .. } => "changes the policy every session's admission meets",
@@ -181,7 +172,6 @@ mod tests {
     fn owner_grants_are_the_commands_that_act_beyond_coordination_state() {
         for json in [
             r#"{"op":"auto_check_enable","workspace_id":"w","name":"t","argv":["true"],"timeout_s":1}"#,
-            r#"{"op":"remote_enable","workspace_id":"w","remote":"origin","participant":"p","name":"n","share_task":false}"#,
             r#"{"op":"graph_export","workspace_id":"w","path":"/tmp/x"}"#,
             r#"{"op":"graph_import","workspace_id":"w","path":"/tmp/x"}"#,
             r#"{"op":"set_policy","workspace_id":"w","case":"conflict","policy":"refuse"}"#,

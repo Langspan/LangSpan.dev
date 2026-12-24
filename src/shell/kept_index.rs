@@ -283,7 +283,12 @@ mod unix {
 
     #[cfg(not(target_os = "macos"))]
     fn stamps_folders(root: &Path) -> bool {
-        File::open(root).is_ok_and(|root| crate::git::ref_lock::local_filesystem(&root))
+        const EXT: u32 = 0xef53;
+        const XFS: u32 = 0x58465342;
+        const BTRFS: u32 = 0x9123683e;
+        const TMPFS: u32 = 0x01021994;
+        rustix::fs::statfs(root)
+            .is_ok_and(|stat| matches!(stat.f_type as u32, EXT | XFS | BTRFS | TMPFS))
     }
 }
 

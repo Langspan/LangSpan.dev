@@ -10,13 +10,20 @@ use langspan_core::{
 use serde_json::{Value, json};
 
 /// Read back whole, and change nothing.
-const GONE: [&str; 16] = [
+const GONE: [&str; 23] = [
     "conflict_table_loaded",
     "example_recorded",
     "example_retired",
     "example_shown",
     "git_trouble_observed",
     "keys_recorded",
+    "remote_disabled",
+    "remote_enabled",
+    "remote_forgotten",
+    "remote_message_delivered",
+    "remote_observed",
+    "remote_published",
+    "remote_withdrawn",
     "trail_recorded",
     "trail_taken",
     "usage_recorded",
@@ -40,10 +47,13 @@ const LEAVING: [&str; 5] = [
 
 /// What a removed feature kept in a snapshot: where, one value, and whether
 /// the snapshot written next still holds it.
-fn snapshot_fields() -> [(&'static str, Value, bool); 11] {
+fn snapshot_fields() -> [(&'static str, Value, bool); 16] {
     let intent = json!([{"kind": "rename", "symbol": "send", "to": "transmit"}]);
     let trail = json!({"work": [{"session_id": "alice", "workspace_id": "work", "at_ms": 5,
         "generation": 1, "summary": "a task", "read": ["src/api.rs"], "taken_by": "dana"}]});
+    let link = json!({"workspace_id": "work", "remote": "origin", "participant": "a",
+        "name": "Alice", "share_task": true, "sequence": 1, "signature": "s", "enabled": true,
+        "withdrawn": false});
     let claim = json!({"key": "adr", "number": 40, "scope": "repo", "session_id": "bob",
         "workspace_id": "work", "at_ms": 12});
     [
@@ -60,6 +70,28 @@ fn snapshot_fields() -> [(&'static str, Value, bool); 11] {
         ),
         ("/conflict_waits", json!({"work": 400}), true),
         ("/trails", trail, false),
+        ("/state/remote_links", json!({"work": link}), false),
+        (
+            "/state/remote_peers",
+            json!({"work:b": {"workspace_id": "work", "publication": {"participant": "b",
+                "name": "Bob", "sequence": 3, "work": []}, "received_ms": 5, "generation": 1}}),
+            false,
+        ),
+        (
+            "/state/remote_sent",
+            json!({"work": [{"message_id": "m-1", "text": "x", "at_ms": 5}]}),
+            false,
+        ),
+        (
+            "/state/remote_delivered",
+            json!({"work:b:m-1": ["bob"]}),
+            false,
+        ),
+        (
+            "/reported_writes",
+            json!({"work": {"src/api.rs": 5}}),
+            false,
+        ),
         (
             "/unsettled",
             json!({"bob": [{"kind": "conflict", "paths": ["src/a.rs"], "at_ms": 5}]}),
@@ -107,6 +139,7 @@ fn a_log_and_snapshot_with_what_removed_features_kept_still_load() {
             ("intent_set", "/intent/reads", json!(["db.schema"])),
             ("landed", "/landing/adapted", json!(["4".repeat(40)])),
             ("briefing_delivered", "/paths", json!(["src/api.rs"])),
+            ("message_sent", "/message/remote", json!(true)),
         ] {
             if kind == name {
                 let mut older = raw.clone();

@@ -313,18 +313,12 @@ fn lock_unless_removed(dir: &Path) -> Result<Option<std::fs::File>, Error> {
     }
 }
 
-#[cfg(unix)]
 fn is_the_file_at(file: &std::fs::File, path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     match (file.metadata(), std::fs::symlink_metadata(path)) {
         (Ok(locked), Ok(at_path)) => (locked.dev(), locked.ino()) == (at_path.dev(), at_path.ino()),
         _ => false,
     }
-}
-
-#[cfg(not(unix))]
-fn is_the_file_at(_: &std::fs::File, path: &Path) -> bool {
-    path.exists()
 }
 
 fn still_settled_at(dir: &Path, revision: u64) -> Result<Option<Receipt>, Error> {

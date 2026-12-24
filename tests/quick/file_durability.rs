@@ -7,7 +7,7 @@
 //! Scope: these tests check in-process replacement behavior and error cleanup
 //! on the host filesystem. They do not inject power-loss faults, verify
 //! hardware write-cache flushing beyond OS `File::sync_all`, or establish
-//! parent-directory durability on Windows or Unix filesystems that reject
+//! parent-directory durability on filesystems that reject
 //! directory `fsync`.
 
 use langspan::shell::{self, Record};

@@ -323,7 +323,7 @@ pub struct PresenceSetting {
 }
 
 /// Looked-at paths kept per session.
-pub const MAX_LOOKING: usize = 16;
+pub(crate) const MAX_LOOKING: usize = 16;
 /// Looked-at paths shown per peer, and named by one presence observation.
 pub const PRESENCE_PATHS: usize = 4;
 /// Presence older than this is not shown, unless the asking session chose

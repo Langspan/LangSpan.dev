@@ -406,7 +406,7 @@ pub(super) fn index_worker(
     index: Result<crate::graph::Index, OpenFailure>,
     generation: u64,
 ) {
-    super::remote_worker::panic_in_thread_for_test();
+    super::host_worker::panic_in_thread_for_test();
     let mut index = match index {
         Ok(index) => index,
         Err(error) => {
@@ -569,8 +569,6 @@ mod tests {
         }
     }
 
-    /// `/NAME`, on Windows with the current drive: a path without one is
-    /// not absolute there.
     fn absolute(name: &str) -> String {
         std::path::absolute(format!("/{name}"))
             .unwrap()

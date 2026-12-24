@@ -251,8 +251,7 @@ fn prepare(
     commit: &str,
     deadline: Instant,
 ) -> Result<(), Error> {
-    let path = git::plain(dir.as_os_str());
-    let path = path.to_str().ok_or("gate checkout path is not UTF-8")?;
+    let path = dir.to_str().ok_or("gate checkout path is not UTF-8")?;
     let create = || {
         command(
             root,

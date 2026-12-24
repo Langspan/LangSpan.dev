@@ -35,13 +35,8 @@ pub enum AgentState {
     Editing,
     /// Local, with recorded activity within the briefing horizon.
     Active,
-    /// A teammate's session in a publication heard within the horizon.
-    Published,
     /// Local and registered in this daemon run, with no recent activity.
     Idle,
-    /// A teammate's session whose publication is older than the horizon or
-    /// was received before this daemon started.
-    Unheard,
     /// The host reported the session over.
     Ended,
     /// The session's process was observed to have exited.
@@ -53,13 +48,13 @@ pub enum AgentState {
 /// One agent session of this machine.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AgentRow {
-    /// False only from an older coordinator, which lists teammates too.
+    /// Always true: 0.70.0 reads it.
     pub local: bool,
     /// `claude-code`, `codex`, or what the session ID names.
     pub host: String,
     /// The first characters of the host's session ID.
     pub session: String,
-    /// The full logical session ID; absent for a teammate's session.
+    /// The full logical session ID.
     pub session_id: Option<String>,
     pub workspace_id: String,
     pub task: Option<String>,

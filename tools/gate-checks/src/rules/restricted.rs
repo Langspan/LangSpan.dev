@@ -37,10 +37,7 @@ fn exceptions(api: &str) -> &'static [&'static str] {
             "src/graph/query.rs",
             "src/graph/write.rs",
         ],
-        _ => &[
-            "src/process/bounded.rs",
-            "crates/langspan-windows/src/pipe_client/deadline.rs",
-        ],
+        _ => &["src/process/bounded.rs"],
     }
 }
 

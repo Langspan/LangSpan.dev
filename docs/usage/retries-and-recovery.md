@@ -8,7 +8,7 @@ daemon answers, what an upgrade changes, and what a restart invalidates.
 
 ## Retry a request safely
 
-Local coordination mutations and remote enable and disable require
+Local coordination mutations require
 `--request-id`.
 
 ```mermaid

@@ -182,14 +182,10 @@ impl McpServer {
     }
 }
 
-/// An absolute path to a file named `langspan`, or on Windows `langspan.exe`.
+/// An absolute path to a file named `langspan`.
 fn is_langspan_executable(command: &str) -> bool {
     let path = Path::new(command);
-    let name = path.file_name().and_then(|n| n.to_str());
-    path.is_absolute()
-        && name.is_some_and(|n| {
-            n.strip_suffix(std::env::consts::EXE_SUFFIX).unwrap_or(n) == "langspan"
-        })
+    path.is_absolute() && path.file_name().is_some_and(|name| name == "langspan")
 }
 
 /// The server a Claude Code entry runs, if it is exactly what LangSpan writes:
@@ -801,11 +797,8 @@ pub fn plan_status_line(
 mod tests {
     use super::*;
 
-    /// `/opt/bin/langspan` as this platform installs it: on Windows with the
-    /// current drive and `.exe`.
     fn executable() -> PathBuf {
-        let name = format!("/opt/bin/langspan{}", std::env::consts::EXE_SUFFIX);
-        std::path::absolute(name).unwrap()
+        PathBuf::from("/opt/bin/langspan")
     }
 
     fn server(state: &str) -> McpServer {

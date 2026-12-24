@@ -7,14 +7,13 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::Example;
-use crate::remote::{RemoteDelivered, RemoteSent};
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor,
     Counter, Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal,
-    PresenceSetting, RecentRefusal, RemoteLink, RemotePeer, Rename, RetractedMessage, ScanCoverage,
-    ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, TestLearning, Turn,
-    TurnWaiter, UncoordinatedChange, UninstalledHost, UnsettledRefusal, Workspace, WorkspaceGit,
-    WorkspaceId, WriteRun,
+    PresenceSetting, RecentRefusal, Rename, RetractedMessage, ScanCoverage, ScanFailure, Session,
+    SessionActivity, SessionId, SessionLiveness, TestLearning, Turn, TurnWaiter,
+    UncoordinatedChange, UninstalledHost, UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId,
+    WriteRun,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -47,22 +46,15 @@ pub struct State {
     /// Sessions in a reply, with when its prompt was recorded (issue #714).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) replying: BTreeMap<String, u64>,
-    /// Workspaces the owner chose to publish, by workspace ID.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) remote_links: BTreeMap<String, RemoteLink>,
-    #[serde(skip)]
-    pub(crate) reported_writes: BTreeMap<String, Vec<crate::TouchedPath>>,
-    /// Latest publication per teammate, keyed `workspace:participant`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) remote_peers: BTreeMap<String, RemotePeer>,
-    /// Messages each workspace sent with `--remote`, newest first, while
-    /// they may still be published or counted against the send quota.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) remote_sent: BTreeMap<String, Vec<RemoteSent>>,
-    /// Per teammate, keyed `workspace:participant`, the sessions given each
-    /// of its messages, oldest first.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) remote_delivered: BTreeMap<String, Vec<RemoteDelivered>>,
+    /// Sharing with other computers, a feature that was removed: read past.
+    #[serde(default, skip_serializing)]
+    pub(crate) remote_links: Removed,
+    #[serde(default, skip_serializing)]
+    pub(crate) remote_peers: Removed,
+    #[serde(default, skip_serializing)]
+    pub(crate) remote_sent: Removed,
+    #[serde(default, skip_serializing)]
+    pub(crate) remote_delivered: Removed,
     /// Check records per workspace, newest first, at most `MAX_CHECKS`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) checks: BTreeMap<String, Vec<CheckRecord>>,
@@ -271,10 +263,6 @@ impl State {
         &self.test_learning
     }
 
-    pub fn remote_peers(&self) -> &BTreeMap<String, RemotePeer> {
-        &self.remote_peers
-    }
-
     pub fn renames(&self) -> &BTreeMap<String, Vec<Rename>> {
         &self.renames
     }
@@ -346,10 +334,6 @@ impl State {
         &self.retracted_notices
     }
 
-    pub fn remote_links(&self) -> &BTreeMap<String, RemoteLink> {
-        &self.remote_links
-    }
-
     pub fn landings(&self) -> &BTreeMap<String, Vec<Landing>> {
         &self.landings
     }
@@ -397,8 +381,8 @@ pub struct SnapshotRecord {
     state: State,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     witnessed_hosts: BTreeMap<String, crate::ProcessIdentity>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    reported_writes: BTreeMap<String, Vec<crate::TouchedPath>>,
+    #[serde(default, skip_serializing, rename = "reported_writes")]
+    _reported_writes: Removed,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     clock_anchor: Option<ClockAnchor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -443,7 +427,7 @@ impl SnapshotRecord {
         Self {
             state: state.clone(),
             witnessed_hosts: state.witnessed_hosts.clone(),
-            reported_writes: state.reported_writes.clone(),
+            _reported_writes: Removed,
             clock_anchor: state.clock_anchor,
             refusals: state.refusals.clone(),
             path_refusals: state.path_refusals.clone(),
@@ -463,7 +447,6 @@ impl SnapshotRecord {
     pub fn into_state(self) -> State {
         let mut state = self.state;
         state.witnessed_hosts = self.witnessed_hosts;
-        state.reported_writes = self.reported_writes;
         state.clock_anchor = self.clock_anchor;
         state.refusals = self.refusals;
         state.path_refusals = self.path_refusals;

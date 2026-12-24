@@ -25,18 +25,12 @@ fn volume_bytes(state: &Path) -> Result<(u64, u64), Error> {
         let (free, total) = value.split_once('/').ok_or("expected free/total bytes")?;
         return Ok((free.parse()?, total.parse()?));
     }
-    #[cfg(unix)]
-    {
-        let volume = rustix::fs::statvfs(state)?;
-        Ok((
-            volume.f_bavail.saturating_mul(volume.f_frsize),
-            volume.f_blocks.saturating_mul(volume.f_frsize),
-        ))
-    }
-    #[cfg(windows)]
-    {
-        Ok(langspan_windows::volume_bytes(state)?)
-    }
+
+    let volume = rustix::fs::statvfs(state)?;
+    Ok((
+        volume.f_bavail.saturating_mul(volume.f_frsize),
+        volume.f_blocks.saturating_mul(volume.f_frsize),
+    ))
 }
 
 #[derive(Debug)]

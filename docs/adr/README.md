@@ -33,7 +33,7 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0003](0003-native-coordination-observation.md): Native coordination and local observations
 - [ADR 0004](0004-automatic-peer-briefing.md): Automatic peer briefing
 - [ADR 0005](0005-source-versions-and-stale-writes.md): Source versions and stale writes
-- [ADR 0006](0006-remote-awareness-through-git-refs.md): Cross-machine awareness through the repository's Git remote
+- [ADR 0006](0006-remote-awareness-through-git-refs.md): Cross-machine awareness through the repository's Git remote (removed)
 - [ADR 0007](0007-check-evidence-integration-and-landing.md): Check evidence, combined checks and landing (delivery clauses superseded by ADR 0065)
 - [ADR 0008](0008-derived-source-index.md): A derived source index and interface-change notices
 - [ADR 0009](0009-agent-messages-and-handoff.md): Messages between sessions, and handoff
@@ -68,7 +68,7 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0038](0038-store-rollback.md): Rolling back a build, and the compatibility policy
 - [ADR 0039](0039-caller-authority.md): What authority each command needs
 - [ADR 0040](0040-one-command-setup.md): One command to set up, a login service and an on-demand coordinator
-- [ADR 0041](0041-cross-machine-messages.md): Messages to sessions on other machines
+- [ADR 0041](0041-cross-machine-messages.md): Messages to sessions on other machines (removed)
 - [ADR 0042](0042-semantic-layer.md): The semantic layer: deterministic awareness of how changes relate
 - [ADR 0043](0043-coordination-protocol.md): The LangSpan coordination protocol, version 1
 - [ADR 0044](0044-reserved-numbers.md): Reserved numbers

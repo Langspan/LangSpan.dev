@@ -6,8 +6,8 @@
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, CoreError, Intent,
     InterfaceNotice, Landing, Lease, LeaseStatus, LivenessStatus, Message, Note, PresenceSetting,
-    RemoteLink, RemotePeer, RetractedMessage, ScanCoverage, ScanFailure, Session, SessionActivity,
-    SessionId, SessionLiveness, State, TestLearning, Turn, TurnWaiter, UninstalledHost, Workspace,
+    RetractedMessage, ScanCoverage, ScanFailure, Session, SessionActivity, SessionId,
+    SessionLiveness, State, TestLearning, Turn, TurnWaiter, UninstalledHost, Workspace,
     WorkspaceGit, error, is_zero_u64,
 };
 use serde::{Deserialize, Serialize};
@@ -66,8 +66,8 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         witnessed_hosts: _,
         workspace_git,
         activity,
-        remote_links,
-        remote_peers,
+        remote_links: _,
+        remote_peers: _,
         checks,
         landings,
         turns,
@@ -96,7 +96,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         retracted_notices: _,
         dropped_messages: _,
         remote_sent: _,
-        reported_writes: _,
         remote_delivered: _,
         reservations: _,
         clock_anchor: _,
@@ -155,8 +154,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         session_liveness: keep_keys(session_liveness, &shown_sessions),
         workspace_git: workspace_git.clone(),
         activity: view_activity,
-        remote_links: remote_links.clone(),
-        remote_peers: remote_peers.clone(),
         checks: checks.clone(),
         landings: landings.clone(),
         turns: turns.clone(),
@@ -256,7 +253,7 @@ macro_rules! activity {
 /// Parts of the view left out, in this order, while it does not fit: each
 /// session's briefing bookkeeping and the bulkiest histories first, current
 /// coordination last. Each name is the one `StatusSummary::omitted` gives.
-const TRIMS: [Trim; 25] = [
+const TRIMS: [Trim; 24] = [
     activity!("activity.inflight_told", inflight_told),
     activity!("activity.notices_told", notices_told),
     activity!("activity.outlined", outlined),
@@ -270,7 +267,6 @@ const TRIMS: [Trim; 25] = [
     field!("checkout_runs", checkout_runs),
     field!("uncoordinated", uncoordinated),
     field!("notes", notes),
-    field!("remote_peers", remote_peers),
     activity!("activity.touched", touched),
     activity!("activity.alerted", alerted),
     activity!("activity.prompt_targets", prompt_targets),
@@ -308,7 +304,6 @@ fn trim_unused_workspaces(state: &mut State) -> bool {
         .values()
         .map(|s| &s.workspace_id)
         .chain(state.leases.values().map(|l| &l.workspace_id))
-        .chain(state.remote_links.keys())
         .chain(state.turns.keys())
         .chain(state.turn_queues.keys())
         .cloned()
@@ -511,8 +506,6 @@ status_table! {
     "session_liveness" => SessionLiveness { liveness: SessionLiveness }: map(session_liveness),
     "workspace_git"    => WorkspaceGit { git: WorkspaceGit }:          map(workspace_git),
     "activity"         => Activity { activity: SessionActivity }:      map(activity),
-    "remote_link"      => RemoteLink { link: RemoteLink }:             map(remote_links),
-    "remote_peer"      => RemotePeer { peer: RemotePeer }:             map(remote_peers),
     "check"            => Check { check: CheckRecord }:                list(checks),
     "landing"          => Landing { landing: Landing }:                list(landings),
     "turn"             => Turn { turn: Turn }:                         map(turns),

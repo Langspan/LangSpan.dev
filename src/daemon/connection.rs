@@ -1,8 +1,8 @@
-//! One client connection, on the owner-only local endpoint (a Unix socket,
-//! or a named pipe on Windows: `endpoint`; ADR 0043, "Transport"). A
-//! connection carries one request and its answer, as every hook sends. One
-//! whose request is `subscribe` is held: it carries requests, their answers
-//! and the frames pushed to its subscriptions until the client closes it.
+//! One client connection, on the owner-only Unix socket (`endpoint`; ADR 0043,
+//! "Transport"). A connection carries one request and its answer, as every
+//! hook sends. One whose request is `subscribe` is held: it carries requests,
+//! their answers and the frames pushed to its subscriptions until the client
+//! closes it.
 
 use super::endpoint::{EndpointReader, EndpointWriter, Listener};
 use super::index_worker::{TRANSFER_WAIT, is_transfer};

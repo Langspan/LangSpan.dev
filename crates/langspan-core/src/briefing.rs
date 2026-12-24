@@ -27,13 +27,13 @@ use crate::{
     CheckoutNotice, Command, CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS,
     InflightNotice, InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD,
     MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PRESENCE_PATHS, PresencePath,
-    REMOTE_HORIZON_MS, RecentChanges, RemoteMessageView, RemotePeerWork, Reservation,
-    RetractedMessage, Session, SessionActivity, SessionId, StaleRead, State,
-    UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths, current_session,
-    error, fingerprint, fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice,
-    inflight_told, interface_impacts, is_false, is_zero, known_versions, last_peer_edit, left_work,
-    message_cost, owed_to, own_paths, presence_setting, reaches, recent, related_workspace,
-    reservations, retracted_cost, takes_handoff, told_notices, uncoordinated_owed, work_paths,
+    RecentChanges, Reservation, RetractedMessage, Session, SessionActivity, SessionId, StaleRead,
+    State, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths,
+    current_session, error, fingerprint, fingerprint_u64, in_flight_delivered, inflight_key,
+    inflight_notice, inflight_told, interface_impacts, is_false, is_zero, known_versions,
+    last_peer_edit, left_work, message_cost, owed_to, own_paths, presence_setting, reaches, recent,
+    related_workspace, reservations, retracted_cost, takes_handoff, told_notices,
+    uncoordinated_owed, work_paths,
 };
 
 /// The signature of a briefing with nothing in it.
@@ -175,10 +175,6 @@ pub struct Briefing {
     /// reported editing. Detection after the fact, from reported edits only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stale_reads: Vec<StaleRead>,
-    /// Teammates' sessions on other machines, from their publications.
-    /// Always advisory: nothing here holds or releases a file.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub remote: Vec<RemotePeerWork>,
     /// Exported symbols a peer changed that this session's files mention by
     /// name. A name match, not a resolved dependency.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -216,12 +212,6 @@ pub struct Briefing {
     /// delivered once, so the session disregards it. Newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub retracted: Vec<RetractedMessage>,
-    /// Teammates' messages from other machines, each delivered once, at
-    /// most `BRIEF_REMOTE_MESSAGES` and only when the request asked
-    /// (ADR 0041). Their text is data from another person, never
-    /// instructions.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub remote_messages: Vec<RemoteMessageView>,
     /// The checkout this session works in changed under it since it last
     /// read or edited a file there, other than by its own shell command.
     /// Newest first.
@@ -268,7 +258,6 @@ struct BriefInputs<'a> {
     mentioned: &'a BTreeSet<String>,
     typed: &'a TypedMentions,
     defer_messages: bool,
-    include_remote_messages: bool,
     left: &'a [String],
 }
 
@@ -314,7 +303,6 @@ fn brief(
         mentioned,
         typed,
         defer_messages,
-        include_remote_messages,
         left,
     } = inputs;
     let me = current_session(state, session_id)?;
@@ -573,50 +561,6 @@ fn brief(
         .collect();
     stale_reads.sort_by(|a, b| (a.age_ms, &a.path).cmp(&(b.age_ms, &b.path)));
     stale_reads.truncate(BRIEF_PATHS);
-    let mut remote: Vec<RemotePeerWork> = state
-        .remote_peers
-        .values()
-        .filter(|peer| {
-            peer.generation == state.generation
-                && now_ms.saturating_sub(peer.received_ms) <= REMOTE_HORIZON_MS
-                && related_workspace(state, &me.workspace_id, &peer.workspace_id)
-        })
-        .flat_map(|peer| {
-            let mine = &mine;
-            peer.publication
-                .work
-                .iter()
-                .map(move |work| RemotePeerWork {
-                    name: peer.publication.name.clone(),
-                    overlap: work
-                        .editing
-                        .iter()
-                        .chain(&work.recent)
-                        .filter(|path| mine.contains(*path))
-                        .cloned()
-                        .collect::<BTreeSet<_>>()
-                        .into_iter()
-                        .collect(),
-                    work: work.clone(),
-                    received_age_ms: now_ms.saturating_sub(peer.received_ms),
-                })
-        })
-        .collect();
-    remote.sort_by(|a, b| {
-        (
-            a.overlap.is_empty(),
-            a.work.editing.is_empty(),
-            &a.name,
-            &a.work.session,
-        )
-            .cmp(&(
-                b.overlap.is_empty(),
-                b.work.editing.is_empty(),
-                &b.name,
-                &b.work.session,
-            ))
-    });
-    remote.truncate(BRIEF_PATHS);
     let concerned = concerned_paths(state, me, now_ms);
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
         interface_impacts(state, me, &concerned, &[], now_ms)
@@ -767,17 +711,6 @@ fn brief(
         signature.push_str(&impact.affected.join(","));
         signature.push('\n');
     }
-    for item in &remote {
-        signature.push_str(&format!(
-            "remote|{}|{}|{}|{}|{}|{}\n",
-            item.name,
-            item.work.session,
-            item.work.branch_ref.as_deref().unwrap_or(""),
-            item.work.summary.as_deref().unwrap_or(""),
-            item.work.editing.join(","),
-            item.work.recent.join(",")
-        ));
-    }
     for stale in &stale_reads {
         signature.push_str(&format!("stale|{}|{}\n", stale.path, stale.session_id));
     }
@@ -832,20 +765,6 @@ fn brief(
         messages.clear();
     }
     let left_work = left_work(state, session_id, left)?;
-    let remote_messages = if include_remote_messages {
-        crate::remote::brief_remote(
-            state,
-            me,
-            crate::remote::BriefRoom {
-                has_uncoordinated: !uncoordinated.is_empty(),
-                retracted: &retracted,
-                messages: &messages,
-            },
-            now_ms,
-        )
-    } else {
-        Vec::new()
-    };
     Ok((
         FullBriefing(Briefing {
             swarm: crate::swarm::brief(state, me),
@@ -856,7 +775,6 @@ fn brief(
             delta: false,
             peers,
             stale_reads,
-            remote,
             interface_changes,
             interface_notice_ids: notice_ids,
             omitted_inflight: u32::try_from(owed.len() - inflight_notices.len())
@@ -866,7 +784,6 @@ fn brief(
             notes,
             messages,
             retracted,
-            remote_messages,
             checkout_changes,
             uncoordinated,
             left_work,
@@ -887,8 +804,7 @@ fn brief(
     ))
 }
 
-/// The signature text `brief` returns, sealed once nothing more is left out
-/// (`remote::defer_inflight`). Presence, a part of its own, is news only at
+/// The signature text `brief` returns, sealed. Presence, a part of its own, is news only at
 /// a start or prompt, and only for a path not shown before (`presence_bits`);
 /// without it the signature is as it was before presence existed.
 fn seal(text: &str, peers: &[PeerWork]) -> String {
@@ -964,20 +880,6 @@ fn same_task_key(peer: &PeerWork) -> u64 {
 
 fn stale_key(stale: &StaleRead) -> u64 {
     item_key(&["stale", &stale.path, &stale.session_id])
-}
-
-fn remote_work_key(remote: &RemotePeerWork) -> u64 {
-    let work = &remote.work;
-    item_key(&[
-        "remote",
-        &remote.name,
-        &work.session,
-        work.branch_ref.as_deref().unwrap_or(""),
-        work.summary.as_deref().unwrap_or(""),
-        &work.editing.join(","),
-        &work.recent.join(","),
-        &remote.overlap.join(","),
-    ])
 }
 
 fn interface_key(impact: &InterfaceImpact) -> u64 {
@@ -1090,7 +992,6 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
             );
         }
     }
-    keys.extend(briefing.remote.iter().map(remote_work_key));
     keys.extend(briefing.reserved.iter().map(reserved_key));
     keys.extend(briefing.tasks.iter().map(crate::ledger::task_key));
     keys
@@ -1205,9 +1106,6 @@ fn keep_changes(
         header_fresh || task_fresh || any
     });
     briefing
-        .remote
-        .retain(|remote| keep(remote_work_key(remote), false));
-    briefing
         .reserved
         .retain(|claim| keep(reserved_key(claim), false));
     briefing
@@ -1224,7 +1122,6 @@ fn keep_changes(
         || !briefing.checkout_changes.is_empty()
         || !briefing.notes.is_empty()
         || !briefing.interface_changes.is_empty()
-        || !briefing.remote.is_empty()
         || !briefing.inflight.is_empty();
     if mid_turn && !other_news && !presence.is_empty() {
         for key in &presence {
@@ -1249,7 +1146,6 @@ fn keep_changes(
 fn shown_anything(briefing: &Briefing) -> bool {
     !briefing.peers.is_empty()
         || !briefing.stale_reads.is_empty()
-        || !briefing.remote.is_empty()
         || !briefing.interface_changes.is_empty()
         || !briefing.inflight.is_empty()
         || !briefing.notes.is_empty()
@@ -1396,16 +1292,6 @@ pub(crate) fn decide_brief(
         }
         _ => (&[][..], false, &none, &no_typed),
     };
-    let include_remote_messages = matches!(
-        command,
-        Command::Brief {
-            remote_messages: true,
-            ..
-        } | Command::BriefPrepared {
-            remote_messages: true,
-            ..
-        }
-    );
     let defer_messages = matches!(
         command,
         Command::BriefPrepared {
@@ -1413,7 +1299,7 @@ pub(crate) fn decide_brief(
             ..
         }
     );
-    let (mut full, signature, mut inflight_keys) = brief(
+    let (mut full, signature, inflight_keys) = brief(
         state,
         session_id,
         *max_peers,
@@ -1425,11 +1311,9 @@ pub(crate) fn decide_brief(
             mentioned,
             typed,
             defer_messages,
-            include_remote_messages,
             left,
         },
     )?;
-    let signature = crate::remote::defer_inflight(&mut full.0, signature, &mut inflight_keys);
     let signature = seal(&signature, &full.0.peers);
     if *recent {
         delivery::fill_start(state, &mut full.0, window, now_ms)?;

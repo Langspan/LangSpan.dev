@@ -230,22 +230,14 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
     Ok(true)
 }
 
-/// Stops process `pid`: SIGTERM on Unix. Windows has no such signal, so
-/// the process ends at once, as with SIGKILL; its lock and pipe end with it.
+/// Stops process `pid` with SIGTERM.
 fn terminate(pid: u32) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        let process = i32::try_from(pid)
-            .ok()
-            .and_then(rustix::process::Pid::from_raw)
-            .ok_or(std::io::ErrorKind::InvalidInput)?;
-        rustix::process::kill_process(process, rustix::process::Signal::TERM)?;
-        Ok(())
-    }
-    #[cfg(windows)]
-    {
-        langspan_windows::terminate_process(pid)
-    }
+    let process = i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .ok_or(std::io::ErrorKind::InvalidInput)?;
+    rustix::process::kill_process(process, rustix::process::Signal::TERM)?;
+    Ok(())
 }
 
 /// Waits until `deadline` for the coordinator, process `pid`, to free
@@ -396,15 +388,6 @@ mod tests {
         .collect()
     }
 
-    /// A host directory as the coordinator is given it: on Windows a path
-    /// without a drive is not absolute, so it gains the current one.
-    fn resolved(dir: &str) -> String {
-        std::path::absolute(dir)
-            .unwrap()
-            .to_string_lossy()
-            .into_owned()
-    }
-
     fn value<'a>(env: &'a [(OsString, OsString)], name: &str) -> Option<&'a str> {
         env.iter()
             .find(|(key, _)| key == name)
@@ -452,7 +435,7 @@ mod tests {
             ("CLAUDE_CONFIG_DIR", "/cfg/claude"),
             ("CODEX_HOME", "/cfg/codex"),
         ] {
-            assert_eq!(value(&env, name), Some(resolved(dir).as_str()), "{name}");
+            assert_eq!(value(&env, name), Some(dir), "{name}");
         }
         assert_eq!(value(&env, "XDG_STATE_HOME"), Some("/home/u/state"));
         assert_eq!(value(&env, "ANTHROPIC_API_KEY"), None);

@@ -1,6 +1,5 @@
 //! Bounded, read-only observations of physical Git workspaces.
 
-#[cfg(unix)]
 pub(crate) mod memo;
 
 use crate::git::oid::Oid;
@@ -141,15 +140,9 @@ pub fn same_root(a: &Path, b: &Path) -> bool {
     let (Ok(meta_a), Ok(meta_b)) = (std::fs::metadata(a), std::fs::metadata(b)) else {
         return false;
     };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        meta_a.is_dir() && meta_a.dev() == meta_b.dev() && meta_a.ino() == meta_b.ino()
-    }
-    #[cfg(not(unix))]
-    {
-        meta_a.is_dir() && meta_b.is_dir()
-    }
+
+    use std::os::unix::fs::MetadataExt;
+    meta_a.is_dir() && meta_a.dev() == meta_b.dev() && meta_a.ino() == meta_b.ino()
 }
 
 /// Whether the object database of the checkout at `root` holds the commit
@@ -181,13 +174,6 @@ pub fn scan_with_limits(
     deadline: Instant,
     limits: Limits,
 ) -> Result<Snapshot, String> {
-    #[cfg(not(unix))]
-    {
-        let _ = (root, limits);
-        check_deadline(deadline)?;
-        Err("Git observer requires Unix".into())
-    }
-    #[cfg(unix)]
     Ok(scan_with_memo(
         root,
         deadline,
@@ -197,14 +183,12 @@ pub fn scan_with_limits(
 }
 
 /// What Git's index, `HEAD` and untracked list name.
-#[cfg(unix)]
 struct Listed {
     index: BTreeMap<String, Indexed>,
     head_files: BTreeMap<String, Entry>,
     untracked: BTreeSet<String>,
 }
 
-#[cfg(unix)]
 impl Listed {
     fn of(listing: &Listing) -> Result<Self, crate::git::GitError> {
         Ok(Self {
@@ -286,7 +270,6 @@ impl Listed {
     }
 }
 
-#[cfg(unix)]
 fn open_root(root: &Path) -> Result<rustix::fd::OwnedFd, crate::git::GitError> {
     use rustix::fs::{Mode, OFlags};
     Ok(rustix::fs::open(
@@ -298,7 +281,6 @@ fn open_root(root: &Path) -> Result<rustix::fd::OwnedFd, crate::git::GitError> {
 }
 
 /// The checkout at `root`, with its listing when `memo` still holds it.
-#[cfg(unix)]
 fn checkout(
     root: &Path,
     deadline: Instant,
@@ -321,7 +303,6 @@ fn checkout(
 
 /// What is at `path`, from `memo` when it is the very file last read. That
 /// counts as read too, so a scan's bounds fall where they would without it.
-#[cfg(unix)]
 fn recall_or_read(
     memo: &mut memo::Memo,
     near: &mut memo::Near,
@@ -348,7 +329,6 @@ fn recall_or_read(
 
 /// `scan_with_limits`, reading only what changed since the scan that last
 /// used `memo`. Its answer is the one a scan without a memo gives.
-#[cfg(unix)]
 pub(crate) fn scan_with_memo(
     root: &Path,
     deadline: Instant,
@@ -500,7 +480,6 @@ pub(crate) fn scan_with_memo(
     Ok(snapshot)
 }
 
-#[cfg(unix)]
 pub(crate) fn regular_content(
     root: &Path,
     path: &str,
@@ -525,16 +504,6 @@ pub(crate) fn regular_content(
         }
         _ => None,
     }
-}
-
-#[cfg(not(unix))]
-pub(crate) fn regular_content(
-    _root: &Path,
-    _path: &str,
-    _max: usize,
-    _deadline: Instant,
-) -> Option<(String, Vec<u8>)> {
-    None
 }
 
 pub(crate) fn worktree_changes(
@@ -909,7 +878,6 @@ fn parse_branches(bytes: &[u8], limit: usize) -> Result<Vec<BranchRecord>, Strin
     Ok(branches)
 }
 
-#[cfg(unix)]
 struct Observed {
     version: FileVersion,
     bytes: Vec<u8>,
@@ -918,7 +886,6 @@ struct Observed {
     blob: Option<String>,
 }
 
-#[cfg(unix)]
 enum Reading {
     File(Observed),
     /// Over the per-file bound: not read.
@@ -948,7 +915,6 @@ pub(crate) fn blob_id(bytes: &[u8], object_length: usize) -> Option<String> {
     }
 }
 
-#[cfg(unix)]
 impl Observed {
     fn missing() -> Self {
         Self {
@@ -965,7 +931,6 @@ impl Observed {
     }
 }
 
-#[cfg(unix)]
 fn observe_file(
     root_fd: &rustix::fd::OwnedFd,
     path: &str,
@@ -1118,7 +1083,6 @@ fn observe_file(
 
 /// `st_dev` is `u64` on Linux and `i32` on macOS; std's `MetadataExt::dev`
 /// widens it the same way on both.
-#[cfg(unix)]
 #[allow(clippy::unnecessary_cast)]
 fn stat_device(stat: &rustix::fs::Stat) -> u64 {
     stat.st_dev as u64

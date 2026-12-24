@@ -7,7 +7,6 @@ pub(super) fn has_pending_items(briefing: &Briefing) -> bool {
         .as_ref()
         .is_some_and(|s| !s.notices.is_empty())
         || !briefing.messages.is_empty()
-        || !briefing.remote_messages.is_empty()
         || !briefing.uncoordinated.is_empty()
         || !briefing.retracted.is_empty()
         || !briefing.checks.is_empty()
@@ -29,7 +28,6 @@ pub(super) fn record_items(
         now_ms,
         generation,
     ));
-    events.extend(crate::remote::delivered(briefing));
     events.extend(
         briefing
             .retracted

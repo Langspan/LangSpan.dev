@@ -49,14 +49,6 @@ vectors! {
         AdmitExpected => "admit-expected-command-v10.json",
         AdmitTool => "admit-tool-command-v10.json",
         ObserveSource => "observe-source-command-v10.json",
-        RemoteEnable => "remote-enable-command-v10.json",
-        RemoteDisable => "remote-disable-command-v10.json",
-        RemoteOutbox => "remote-outbox-command-v10.json",
-        RemotePublished => "remote-published-command-v10.json",
-        RemoteSent => "remote-sent-command-v10.json",
-        ObserveRemote => "observe-remote-command-v10.json",
-        ForgetRemote => "forget-remote-command-v10.json",
-        RemoteWithdrawn => "remote-withdrawn-command-v10.json",
         RecordCheck => "record-check-command-v10.json",
         FlakyTests => "flaky-tests-command-v10.json",
         ForgetFlakyTest => "forget-flaky-test-command-v10.json",
@@ -191,52 +183,6 @@ fn every_command_variant_has_a_golden_vector_that_round_trips_byte_for_byte() {
     assert_eq!(on_disk, named, "a vector on disk that no variant names");
 }
 
-/// The fields messages to other machines add (ADR 0041), each beside the
-/// per-variant vector without them, which stays the shape older clients
-/// send: a `--remote` send, an enable that shares messages, a briefing
-/// that shows them, and a publication that carries them.
-#[test]
-fn the_fields_of_messages_to_other_machines_round_trip_byte_for_byte() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
-    for (file, holds) in [
-        (
-            "send-message-remote-request-v10.json",
-            (|c: &Command| matches!(c, Command::SendMessage { remote: true, .. }))
-                as fn(&Command) -> bool,
-        ),
-        ("remote-enable-share-messages-request-v10.json", |c| {
-            matches!(
-                c,
-                Command::RemoteEnable {
-                    share_messages: true,
-                    ..
-                }
-            )
-        }),
-        ("brief-remote-messages-request-v10.json", |c| {
-            matches!(
-                c,
-                Command::Brief {
-                    confirm_messages: false,
-                    confirm_inflight: false,
-                    remote_messages: true,
-                    ..
-                }
-            )
-        }),
-        ("observe-remote-messages-request-v10.json", |c| {
-            matches!(c, Command::ObserveRemote { publication, .. }
-                if publication.messages.len() == 2)
-        }),
-    ] {
-        let wire = std::fs::read(dir.join(file)).unwrap();
-        let request: Request = serde_json::from_slice(&wire)
-            .unwrap_or_else(|error| panic!("{file} does not read as a request: {error}"));
-        assert!(holds(&request.command), "{file}: {:?}", request.command);
-        assert_eq!(encode(&request).unwrap(), wire, "{file}");
-    }
-}
-
 /// A message pushed at once (ADR 0048): `now` beside the per-variant vector
 /// without it, which stays the shape older clients send. Only a daemon that
 /// grants `push_messages` is sent it.
@@ -268,14 +214,13 @@ fn recorded_route(op: &str) -> Route {
         | "history"
         | "status_records"
         | "changes"
-        | "remote_sent"
         | "compact"
         | "show_message"
         | "message_status"
         | "confirm_message_output" => Route::Store,
-        "status" | "dashboard" | "status_line" | "remote_outbox" | "check_status"
-        | "flaky_tests" | "landing_readiness" | "turn_queue" | "workspace_list" | "policy"
-        | "holders" | "recall" | "recap" | "decisions" | "task_list" | "swarm_get" => Route::Read,
+        "status" | "dashboard" | "status_line" | "check_status" | "flaky_tests"
+        | "landing_readiness" | "turn_queue" | "workspace_list" | "policy" | "holders"
+        | "recall" | "recap" | "decisions" | "task_list" | "swarm_get" => Route::Read,
         "workspace_remove" => Route::Read,
         "plan_work" => Route::Index,
         _ => Route::Decide,

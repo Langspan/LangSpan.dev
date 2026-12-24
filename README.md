@@ -108,7 +108,7 @@ LangSpan works alongside these. You can keep worktrees ([when to](docs/adr/0046-
 
 **Do I still need worktrees?** No. One shared checkout is the default. Worktrees still work if you prefer them.
 
-**Does my code leave my machine?** Not through LangSpan. Sharing a work summary with teammates through your Git remote is opt-in and never includes source. Your agent's provider has its own data handling.
+**Does my code leave my machine?** Not through LangSpan. Your commits leave when you land or ship them. Your agent's provider has its own data handling.
 
 **Is it an orchestrator?** No. Your lead agent plans and delegates. LangSpan keeps the agents from breaking each other's work.
 

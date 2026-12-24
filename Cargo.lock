@@ -501,7 +501,6 @@ version = "0.70.0"
 dependencies = [
  "langspan-core",
  "langspan-graph",
- "langspan-windows",
  "proptest",
  "release-smoke",
  "rmcp",
@@ -550,14 +549,6 @@ dependencies = [
  "langspan-core",
  "serde_json",
  "stateright",
-]
-
-[[package]]
-name = "langspan-windows"
-version = "0.70.0"
-dependencies = [
- "tokio",
- "windows-sys",
 ]
 
 [[package]]
