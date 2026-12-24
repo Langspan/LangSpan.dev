@@ -74,7 +74,8 @@ Usage: langspan --help
                                  off, and ask for your yes to its check and its push.
                                  unsigned: when your signing key would ask you. Only
                                  from your own terminal, as is off
-  line off                       Turn landing off in this repository
+  line off [everywhere]          Turn landing off in this repository, or on the whole
+                                 machine until line on everywhere
   line folder PATH [SESSION]     Make a folder that lands by itself
   line follow                    Bring this folder up to the newest state
   line back COMMIT               Have a commit that did not land in this folder again

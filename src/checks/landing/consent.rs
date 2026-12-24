@@ -5,7 +5,7 @@ use super::{
 use crate::{
     Error,
     git::landing_policy::{CONFIG_PATH, Policy},
-    ownership::own_folder::{OFF, ON, YES, own_place},
+    ownership::own_folder::{ON, YES, is_off, own_place},
     text::literal,
 };
 use serde::{Deserialize, Serialize};
@@ -373,14 +373,14 @@ pub(crate) fn known(state_dir: &Path, cwd: &Path) -> Option<Question> {
     let place = Place::seen(state_dir, cwd, |_, root| from_head(root)).ok()?;
     let main = place.mains().next()?;
     match place.agreed(&main, &[]).ok()? {
-        Err(Missing::Yes(question, _)) if !place.own.join(OFF).exists() => Some(*question),
+        Err(Missing::Yes(question, _)) if !is_off(state_dir, &place.own) => Some(*question),
         _ => None,
     }
 }
 
 pub(crate) fn standing(state_dir: &Path, cwd: &Path, again: bool) -> Result<Standing, Error> {
     let place = Place::at(state_dir, cwd)?;
-    if !again && place.own.join(OFF).exists() {
+    if !again && is_off(state_dir, &place.own) {
         return Ok(Standing::Cannot(
             "landing is off here, and only the person can switch it on: `langspan line on`, in a terminal of their own".into(),
         ));

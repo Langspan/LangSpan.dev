@@ -1,5 +1,6 @@
 use super::{FilePlan, Mode, Planned};
 use crate::install::{self as hooks, Vendor};
+use crate::ownership::own_folder::is_off_everywhere;
 use crate::text::literal;
 use std::path::{Path, PathBuf};
 
@@ -65,10 +66,18 @@ pub(super) fn show_landing(state_dir: &Path, claude: bool, on: bool) {
         );
         return;
     }
+    if is_off_everywhere(state_dir) {
+        println!(
+            "  Off on this whole machine, as you chose. `langspan line on everywhere` turns it on."
+        );
+        return;
+    }
     println!(
         "  Agents work in folders of their own. What they commit goes into one line, is checked together, and is pushed to the main branch when it passes."
     );
-    println!("  To turn it off in a repository, run `langspan line off` there.");
+    println!(
+        "  To turn it off in a repository, run `langspan line off` there; `langspan line off everywhere` turns it off on this machine."
+    );
     if claude {
         println!(
             "  So that Claude Code may write in those folders, its settings.json gets {} under permissions.additionalDirectories.",

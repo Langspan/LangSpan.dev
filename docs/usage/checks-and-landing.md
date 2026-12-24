@@ -32,9 +32,11 @@ asks you once more.
 | Command | What it does |
 | --- | --- |
 | `langspan line off` | Turns it off for this repository. It stays off after updates, restarts and another setup. |
+| `langspan line off everywhere` | Turns it off on the whole machine, in new repositories too, and stays off the same way. |
+| `langspan line on everywhere` | Ends that. A repository you turned off on its own stays off. |
 | `langspan line on` | Turns it on again, and asks for your yes to the check and the push if it is missing. |
 
-Only a person can run these two, in a terminal of their own.
+Only a person can run these, in a terminal of their own.
 
 Nothing reaches the main branch without a check. While `.langspan/land.json` is
 missing, commits wait on the line and the agent asks you once which command

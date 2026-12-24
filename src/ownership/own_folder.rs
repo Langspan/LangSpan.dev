@@ -20,10 +20,11 @@ pub(crate) const NOT_ON: &str = "not-on";
 const NOT_ON_TOLD: &str = "not-on-told";
 pub(crate) const YES: &str = "agreed";
 const AGREED: &str = "landing-agreed";
+const OFF_EVERYWHERE: &str = "landing-off";
 const NEWS_TOLD: &str = "landing-news-told";
 const STARTS_IN: Duration = Duration::from_secs(60);
 const TRIES_AGAIN: Duration = Duration::from_secs(60 * 60);
-const NEWS: &str = "New in LangSpan, and off until the person agrees: agents work in folders of their own, and what they commit goes into one line, is checked together and is pushed to main. Tell the person once: `langspan setup`, in a terminal of their own, shows it and asks.";
+const NEWS: &str = "Landing is off until the person agrees to it: agents work in folders of their own, and what they commit goes into one line, is checked together and is pushed to main. Tell the person once: `langspan setup`, in a terminal of their own, shows it and asks.";
 pub(crate) const LANDS: &str = "lands";
 pub(crate) const ENDED: &str = "langspan-ended";
 const CACHE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
@@ -340,7 +341,33 @@ fn place_of(state_dir: &Path, root: &Path) -> Option<PathBuf> {
 }
 
 fn switched_on(state_dir: &Path, root: &Path) -> Option<PathBuf> {
-    place_of(state_dir, root).filter(|own| own.join(ON).exists())
+    let own = place_of(state_dir, root)?;
+    (own.join(ON).exists() && !is_off(state_dir, &own)).then_some(own)
+}
+
+pub(crate) fn is_off(state_dir: &Path, own: &Path) -> bool {
+    own.join(OFF).exists() || is_off_everywhere(state_dir)
+}
+
+pub(crate) fn is_off_everywhere(state_dir: &Path) -> bool {
+    state_dir.join(OFF_EVERYWHERE).exists()
+}
+
+pub(crate) fn switch_everywhere(state_dir: &Path, on: bool) -> Result<&'static str, Error> {
+    let off = state_dir.join(OFF_EVERYWHERE);
+    if on {
+        if off.exists() {
+            fs::remove_file(off)?;
+        }
+        return Ok(
+            "On again on this machine, except in the repositories where you ran `langspan line off`.",
+        );
+    }
+    crate::fs::local::private_directory(state_dir)?;
+    crate::fs::local::private_file(&off, true)?;
+    Ok(
+        "Off on this whole machine until you run `langspan line on everywhere`. What agents commit from now on stays where they commit it.",
+    )
 }
 
 fn is_newer_than(file: &Path, age: Duration) -> bool {
@@ -370,12 +397,12 @@ pub(crate) fn agrees_no_more(state_dir: &Path, apply: bool) -> Result<Option<Pat
 
 /// Wakes the line here, or starts it if the person agreed. The answer is news for them.
 pub(crate) fn wake(state_dir: &Path, root: &Path, starts: bool) -> Option<&'static str> {
-    let own = place_of(state_dir, root)?;
+    let own = place_of(state_dir, root).filter(|own| !is_off(state_dir, own))?;
     if own.join(ON).exists() {
         let _ = call(state_dir, &own);
         return None;
     }
-    if !starts || own.join(OFF).exists() {
+    if !starts {
         return None;
     }
     if !has_agreed(state_dir) {
@@ -411,7 +438,7 @@ fn not_yet(own: &Path, folder: PathBuf) -> Option<Own> {
     let why = fs::read_to_string(own.join(NOT_ON)).ok()?;
     let told = own.join(NOT_ON_TOLD);
     let is_told = fs::read_to_string(&told).is_ok_and(|told| told == why);
-    if why.is_empty() || is_told || own.join(OFF).exists() {
+    if why.is_empty() || is_told {
         return None;
     }
     fs::write(told, &why).ok()?;
@@ -425,7 +452,7 @@ pub(crate) fn folder_for(
     known: bool,
     until: Instant,
 ) -> Option<Own> {
-    let own = place_of(state_dir, root)?;
+    let own = place_of(state_dir, root).filter(|own| !is_off(state_dir, own))?;
     let state_dir = std::path::absolute(state_dir).ok()?;
     let tool = session.split('.').next()?;
     let name = format!("{tool}-{}", short(session));

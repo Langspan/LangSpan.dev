@@ -13,8 +13,9 @@ use crate::{
         line_writer::{Answer, LineWriter},
     },
     ownership::own_folder::{
-        CALLED, LANDS, NOT_ON, OFF, ON, STARTING, folders_of, has_agreed, made_for, own_place,
-        retention_days, sender_of, unfinished,
+        CALLED, LANDS, NOT_ON, OFF, ON, STARTING, folders_of, has_agreed, is_off,
+        is_off_everywhere, made_for, own_place, retention_days, sender_of, switch_everywhere,
+        unfinished,
     },
     ownership::worktree::push_hook,
     process::{
@@ -236,7 +237,9 @@ impl Place {
     pub(super) fn is_off(&self) -> bool {
         let target = saved(&self.own);
         let here = (self.remote.clone(), self.onto.clone());
-        !self.own.join(ON).exists() || target.is_some_and(|target| target != here)
+        !self.own.join(ON).exists()
+            || is_off_everywhere(&self.state_dir)
+            || target.is_some_and(|target| target != here)
     }
 
     pub(super) fn fetch(&self) -> Result<String, Error> {
@@ -465,6 +468,9 @@ pub(crate) fn line(
         return Err("Only the owner can switch the line on or off. An agent started this. Use your own terminal.".into());
     }
     match form {
+        [switch @ ("on" | "off"), "everywhere"] => {
+            say(switch_everywhere(state_dir, *switch == "on")?.into());
+        }
         ["on"] => say(on_again(state_dir, cwd, false)?),
         ["on", "unsigned"] => say(on_again(state_dir, cwd, true)?),
         ["start"] => start(state_dir, cwd)?,
@@ -483,7 +489,7 @@ pub(crate) fn line(
         ["land", "watch"] => land(&Place::at(state_dir, cwd)?, Until::Stopped, say)?,
         _ => {
             return Err(
-                "usage: langspan line on [unsigned] | off | folder PATH | follow | back COMMIT | land [watch]"
+                "usage: langspan line on [unsigned | everywhere] | off [everywhere] | folder PATH | follow | back COMMIT | land [watch]"
                     .into(),
             );
         }
@@ -495,7 +501,7 @@ pub(crate) fn line(
 fn start(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
     let found = git::identity(cwd, soon())?;
     let own = own_place(&std::path::absolute(state_dir)?, &found.common_dir);
-    let is_wanted = || has_agreed(state_dir) && !own.join(OFF).exists();
+    let is_wanted = || has_agreed(state_dir) && !is_off(state_dir, &own);
     if !is_wanted() {
         return Err("landing is not agreed to, or it is off here".into());
     }
@@ -520,6 +526,11 @@ fn start(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
 fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
     if !has_agreed(state_dir) {
         return Err("landing is not set up on this machine: run `langspan setup` first".into());
+    }
+    if is_off_everywhere(state_dir) {
+        return Err(
+            "landing is off on this whole machine: run `langspan line on everywhere` first".into(),
+        );
     }
     let place = Place::with(state_dir, cwd, |_, root| from_head(root))?;
     if !place.root.join(".git").is_dir() {
