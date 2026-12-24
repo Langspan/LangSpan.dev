@@ -107,6 +107,7 @@ fn a_message_sent_now_reaches_an_idle_claude_code_session_through_its_channel() 
     let session = std::thread::spawn(move || {
         claude_pty::drive(claude, &dir, "ENDOFRUN", None, Some(&signal))
     });
+    // INVARIANT: nextest gives this live test 480 s
     wait_until("the session to be ready", Duration::from_secs(330), || {
         ready.exists()
     });

@@ -55,7 +55,7 @@ pub(crate) fn change(event: &str, detail: Option<&str>) -> Option<Option<WaitKin
         ("Notification", Some("idle_prompt")) => Some(WaitKind::Idle),
         ("PreToolUse" | "PermissionRequest", Some("AskUserQuestion")) => Some(WaitKind::Question),
         ("PermissionRequest", Some(_)) => Some(WaitKind::Permission),
-        ("Stop" | "StopFailure", _) => Some(WaitKind::Idle),
+        ("Stop" | "StopFailure" | "Interrupt", _) => Some(WaitKind::Idle),
         ("UserPromptSubmit" | "PostToolBatch", _) => None,
         _ => return None,
     })

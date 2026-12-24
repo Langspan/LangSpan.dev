@@ -31,9 +31,10 @@ A status says how far a feature has gone:
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 9 | 9 | 0 | 0 |
-| [Agent coordination](#agent-coordination) | 14 | 11 | 0 | 3 |
+| [Agent coordination](#agent-coordination) | 9 | 9 | 0 | 0 |
+| [Swarms](#swarms) | 3 | 2 | 0 | 1 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
-| [Verified delivery](#verified-delivery) | 7 | 6 | 1 | 0 |
+| [Verified delivery](#verified-delivery) | 7 | 7 | 0 | 0 |
 | [Product value](#product-value) | 1 | 0 | 0 | 1 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
@@ -243,9 +244,13 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Tests:** `tests/awareness/graph.rs`, `tests/awareness/graph_golden.rs`, `tests/awareness/graph_arrival.rs`
 - **Verify:** langspan graph symbol WORKSPACE NAME names its file and line, with index coverage
 
+## Swarms
+
+Start agents together on one task, track their tasks and keep work moving while you decide.
+
 ### Start a swarm
 
-`start-a-swarm`: Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.
+`start-a-swarm`: Start a lead and up to three other agents in tmux panes. Choose the tool for each role, watch the swarm and stop it.
 
 - **Status:** released ([#1146](https://github.com/Langspan/LangSpan.dev/issues/1146))
 - **Where you meet it:** `langspan swarm start --lead claude-code [--with ...] [--goal TEXT]`, `langspan swarm start --headless --lead SESSION`, `langspan swarm join --session SESSION --request-id ID`, `langspan swarm attach [SWARM]` (goes to the waiting agent), Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm end [SWARM]`, `langspan swarm view [SWARM] [--follow]`
@@ -264,20 +269,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/reference/cli.md#swarms-and-their-tasks](reference/cli.md#swarms-and-their-tasks)
 - **Tests:** `tests/swarm/swarm_control.rs`, `tests/swarm/swarm_hook.rs`
 - **Verify:** inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S
-
-### Add agents, leave and reattach
-
-`swarm-lifecycle`: Let the lead add agents, let you leave and reattach to a swarm, and end a run.
-
-- **Status:** proposed ([#1151](https://github.com/Langspan/LangSpan.dev/issues/1151))
-- **Docs:** [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
-
-### Codex and Antigravity as swarm agents
-
-`swarm-harnesses`: Offer Codex and agy as swarm agents beside Claude Code.
-
-- **Status:** proposed ([#1152](https://github.com/Langspan/LangSpan.dev/issues/1152))
-- **Docs:** [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
 
 ### Run modes, limits and the run report
 
@@ -331,7 +322,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 `check-mine`: Run a command against HEAD plus only this session's uncommitted lines, in a temporary tree, and leave the shared checkout untouched.
 
-- **Status:** on trunk
+- **Status:** released
 - **Where you meet it:** `langspan check --mine [--session ID] [--root DIR] -- COMMAND...`
 - **Code:** `src/ownership/check_mine.rs`
 - **Docs:** [docs/usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines](usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines), [docs/reference/cli.md](reference/cli.md)
@@ -438,6 +429,6 @@ For tool builders and audits: the MCP server, the protocol and the event log eve
 - **Code:** `src/protocol.rs`, `src/protocol`, `src/cli/request.rs`
 - **Docs:** [docs/protocol/README.md](protocol/README.md)
 - **Tests:** `tests/quick/protocol.rs`, `tests/protocol_conformance.rs`, `docs/protocol/vectors`
-- **Verify:** cargo nextest run --test protocol_conformance
+- **Verify:** cargo nextest run --locked --test protocol_conformance
 
 <!-- end generated -->

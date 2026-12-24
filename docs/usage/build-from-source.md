@@ -2,8 +2,7 @@
 
 **For:** developers who build `langspan` from this repository instead of
 installing a release.
-**Covers:** the release build, the development checks and what the validation
-record shows.
+**Covers:** the release build and the development checks.
 **Before you start:** Rust's installed toolchain manager and a C compiler for
 bundled SQLite and Tree-sitter grammars. The repository pins Rust 1.100.0 and
 commits the dependency lockfile.
@@ -12,7 +11,7 @@ commits the dependency lockfile.
 
 ```sh
 cargo build --workspace --release --locked
-./target/release/langspan --help
+langspan --help
 ```
 
 ## Run the development checks
@@ -47,16 +46,12 @@ and checks dependencies.*
 | --- | --- |
 | Permission | The integration suite needs permission to bind a Unix socket. |
 | Platforms | Build and test passes are recorded on Linux and macOS arm64. |
-| Process probing | Linux only. |
-| Windows | The transport is not implemented. |
 
-The [validation record](../IMPLEMENTATION_STATUS.md) distinguishes observed
-passes, blocked runs and host acceptance. Exact commands live in
-[engineering practice](../engineering.md).
+More commands are in [engineering practice](../engineering.md).
 
 ## Check that it worked
 
-`./target/release/langspan --help` prints the command list, and
+`langspan --help` prints the command list, and
 `sh scripts/check.sh` ends without a failure.
 
 ## Next steps

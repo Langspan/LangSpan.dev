@@ -314,6 +314,9 @@ fn doctor_in_a_renamed_checkout_says_how_to_move_its_workspace() {
     let plain = old.with_file_name("plain");
     fs::create_dir(&plain).unwrap();
     let (code, text) = f.doctor_in(&plain);
+    assert_eq!(code, Some(0), "no checkout, no renamed project: {text}");
+    support::git(&plain, &["init", "--quiet"]);
+    let (code, text) = f.doctor_in(&plain);
     assert_eq!(code, Some(1), "{text}");
     let command = format!(
         "langspan workspace move ID '{}' --request-id ",

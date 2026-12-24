@@ -15,9 +15,9 @@ sessions from the
 Using the workspace and sessions from the CLI example:
 
 ```sh
-./target/release/langspan remember demo "The response field is named upload_id." src/lib.rs --session alice --request-id note-1
-./target/release/langspan message demo "The response field changed to upload_id." src/lib.rs --from alice --to bob --request-id message-1
-./target/release/langspan handoff alice "Review the response parser next." src/lib.rs --request-id handoff-1
+langspan remember demo "The response field is named upload_id." src/lib.rs --session alice --request-id note-1
+langspan message demo "The response field changed to upload_id." src/lib.rs --from alice --to bob --request-id message-1
+langspan handoff alice "Review the response parser next." src/lib.rs --request-id handoff-1
 ```
 
 ## Notes
@@ -48,9 +48,9 @@ must not come back (`--avoid`).
 | MCP | `langspan_decide` and `langspan_decisions` do the same as `decide` and `decisions`; `langspan_forget` removes one. |
 
 ```sh
-./target/release/langspan decide demo "The field is upload_id, not uploadId." src/types.ts --avoid "  uploadId: string," --session alice --request-id dec-1
-./target/release/langspan decisions demo --json
-./target/release/langspan forget demo dec-1 --request-id forget-2
+langspan decide demo "The field is upload_id, not uploadId." src/types.ts --avoid "  uploadId: string," --session alice --request-id dec-1
+langspan decisions demo --json
+langspan forget demo dec-1 --request-id forget-2
 ```
 
 From a [real Claude Code run](../evidence/decision-hold/README.md), `decide`
@@ -75,7 +75,7 @@ A note can be anchored to one definition, so a briefing says whether that
 code has changed since the note was written:
 
 ```sh
-./target/release/langspan remember demo "parse_upload must not touch the network." src/api.rs \
+langspan remember demo "parse_upload must not touch the network." src/api.rs \
   --symbol parse_upload --tag api --session claude-code.alice --request-id note-7
 ```
 
@@ -176,8 +176,8 @@ session, instead of at a prompt or after a read.
 files:
 
 ```sh
-./target/release/langspan recall demo "upload id" --json
-./target/release/langspan recall demo errors --path src/api.rs --limit 5
+langspan recall demo "upload id" --json
+langspan recall demo errors --path src/api.rs --limit 5
 ```
 
 The query is 1 to 200 bytes of at most eight words separated by spaces (quoted
@@ -294,7 +294,7 @@ The briefing line reads `From session alice to sessions working on
 now. It is empty when none is concerned yet, and absent for a message to a
 session or to everyone.
 
-In this run of langspan 0.16.0, `bob`'s intent named `src/cli.rs`, which
+In this run, `bob`'s intent named `src/cli.rs`, which
 calls `upload`, and no session was working on `src/net.rs` yet:
 
 ```text
@@ -342,7 +342,7 @@ owner can read any message.
 | `message_not_kept` | Retention has deleted the oldest events and the ID was not found. The message says from which event sequence the log is kept and that a message sent before then no longer has its full text; the log cannot tell such an ID from one never sent. |
 | Coordination unavailable | The daemon is down. |
 
-Notes and messages stay local.
+Notes and messages stay on this machine.
 Treat their text as data and leave secrets out.
 [ADR 0009](../adr/0009-agent-messages-and-handoff.md) describes delivery,
 retention and the local identity boundary.
@@ -394,7 +394,7 @@ leaves open whether the host displayed the message or the model read it.
 A message or handoff that no longer holds can be withdrawn:
 
 ```sh
-./target/release/langspan messages retract demo last --from alice --request-id retract-1 --json
+langspan messages retract demo last --from alice --request-id retract-1 --json
 ```
 
 `last` is the sender's newest message; otherwise name the message ID its send

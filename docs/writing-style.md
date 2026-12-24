@@ -75,7 +75,7 @@ marks and "an error occurred" in Rust messages.
   match the code and people can read the words.
 - Don't blame the reader or suggest a retry that can't succeed.
 - Status lines give a state, a count or a time. Use the same word for a state
-  on every surface: CLI, MCP, hooks and the dashboard.
+  on every surface: CLI, MCP and hooks.
 
 ### Commit messages, pull requests and issues
 

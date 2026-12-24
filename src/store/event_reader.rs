@@ -37,10 +37,12 @@ impl EventReader {
         Ok(Self { connection })
     }
 
-    /// Oldest kept and newest committed sequence numbers (`(0, 0)` when empty).
+    /// First sequence with every later event kept, and the newest (`(0, 0)` when empty).
     pub(crate) fn kept(&self) -> StoreResult<(u64, u64)> {
         let (first, head): (i64, i64) = self.connection.query_row(
-            "SELECT coalesce(min(seq), 0), coalesce(max(seq), 0) FROM events",
+            "SELECT max(coalesce(min(seq), 0),
+                        coalesce((SELECT max(seq) + 1 FROM snapshots WHERE cutoff_ms > 0), 0)),
+                    coalesce(max(seq), 0) FROM events",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;

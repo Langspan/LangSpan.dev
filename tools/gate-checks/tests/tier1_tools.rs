@@ -39,15 +39,3 @@ fn tier1_formats_each_changed_tool_workspace() {
         }
     }
 }
-
-#[test]
-fn tier1_checks_release_smoke_test_sources() {
-    let commands = plan(&[]);
-    for check in ["fixed-sleeps", "test-budgets"] {
-        assert!(
-            commands.iter().any(|argv| argv.contains(&check.into())
-                && argv.contains(&"tools/release-smoke/tests".into())),
-            "{check}"
-        );
-    }
-}

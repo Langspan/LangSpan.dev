@@ -5,17 +5,12 @@ take now that they run in two lanes with a build cache, how far that is from
 the targets, and a dry run showing that a broken release binary stops the
 release before `publish`.
 
-The per-step times before and after the change to concurrency, the build
-cache, the release build and the macOS checks are in
-[pipeline.md](pipeline.md). The full lane's times before and after it
-built the tests once per platform and ran them in shards are in
-[shards.md](shards.md), and how evenly the shards finish once assigned by
-measured test time in [balance.md](balance.md). Each lane's median against
-its target after the shards, the lanes' time limits and what runs only at
-night are in [lanes.md](lanes.md). A dry run of the advisory gate and the
-nightly report is in [advisories.md](advisories.md). One green main push's
-check and release critical paths (why “about 40 minutes” is cumulative,
-not one job) are in [critical-path-40m.md](critical-path-40m.md).
+The full lane's times before and after it built the tests once per platform and
+ran them in shards are in [shards.md](shards.md), and how evenly the shards
+finish once assigned by measured test time in [balance.md](balance.md). Each
+lane's median against its target after the shards, the lanes' time limits and
+what runs only at night are in [lanes.md](lanes.md). A dry run of the advisory
+gate and the nightly report is in [advisories.md](advisories.md).
 
 ## Workflow completion, the merge-queue gate and job times
 

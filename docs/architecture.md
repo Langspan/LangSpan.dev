@@ -28,7 +28,7 @@ what each interface promises across builds.
 [`scripts/ratchets/namespaces.tsv`](../scripts/ratchets/namespaces.tsv) gives
 each module its layer and the allowed same-layer edges; the layout ratchet
 holds this table to it ([`tools/gate-checks`](../tools/gate-checks/README.md)). A
-namespace may depend on lower layers. [Module decisions and handoffs](plans/1297-module-map.md#decisions-of-6-december-2026)
+namespace may depend on lower layers.
 
 | Layer | Namespace | Holds |
 | --- | --- | --- |

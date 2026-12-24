@@ -198,7 +198,7 @@ a more privileged trusted writer over a per-job channel.
 | Denial of service | A looping worker or concurrent branch churn could trigger unbounded retries or duplicate commits across timeouts and restarts. Controls: serialized publish attempts, strict retry bounds on `HEAD` races, durable idempotent request IDs that return the recorded SHA without duplicate commits, existing ADR 0026 diff and file bounds, and immediate owner revocation that stops already-running workers from committing further. |
 | Elevation of privilege | A sandboxed worker could try to use the trusted writer as a confused deputy to gain Git metadata write access, run arbitrary commands or repository hooks with the owner's rights, update other refs, push to remotes, turn on broad `owner_grants`, or bypass a sandbox refusal. Controls: one typed commit operation for one bound local branch; owner opt-in set outside the worker and kept separate from `owner_grants` and approval-prompt automation; zero direct Git metadata write access, command runner, arbitrary ref updates, push, or remote credentials; sandbox denials never trigger a privileged retry; launch is blocked if enrollment or channel confinement cannot be enforced; repository-controlled hooks, filters, and tools never run with the trusted writer's rights. |
 
-The [threat model](../security/threat-model.md#removed-dispatch-and-worker-commits)
+The threat model
 records this boundary in the same commit.
 
 ## Release evidence and rollout gates
@@ -225,7 +225,8 @@ candidate, linked checkout and revoked-grant run. Record the shipped version and
 the owner's enrollment separately. Verify revocation at publication and replay at
 the typed writer. Revisit if a restarted or revoked worker can publish an
 additional commit.
-[Worker-commit evidence](../evidence/worker-commit-authority/README.md)
+That evidence left the tree on 23 December 2026 with `langspan dispatch`; it is in
+the Git history of `docs/evidence/worker-commit-authority/`.
 
 ## Alternatives considered
 

@@ -91,8 +91,12 @@ mod ipc {
 
     const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 
+    pub(crate) fn call_timeout() -> Duration {
+        crate::text::test_setting::at_most("LANGSPAN_TEST_CALL_MS", CALL_TIMEOUT)
+    }
+
     pub fn call(state_dir: &Path, request: &Request) -> Result<Response, ClientError> {
-        call_until(state_dir, request, Instant::now() + CALL_TIMEOUT)
+        call_until(state_dir, request, Instant::now() + call_timeout())
     }
 
     /// `TimedOut` for an I/O error of that kind, otherwise `Unavailable`.
@@ -168,24 +172,27 @@ mod ipc {
         bytes: &[u8],
         deadline: Instant,
     ) -> Result<Vec<u8>, ClientError> {
-        let next = |down| match super::running(state_dir) {
+        let next = |before: &str, after: &str| match super::running(state_dir) {
             Ok(true) => {
                 "the coordinator is starting or busy: wait a few seconds, then repeat the same call"
+                    .to_owned()
             }
-            _ => down,
+            _ => format!(
+                "{before} `langspan daemon --state-dir {}`{after}",
+                crate::hosts::vendor::quote(&state_dir.to_string_lossy())
+            ),
         };
-        let start = "start `langspan daemon --state-dir <dir>`";
         crate::fs::local::check_endpoint(state_dir).map_err(|error| {
             ClientError::Unavailable(format!(
                 "coordination unavailable: {error}; {}",
-                next(start)
+                next("start", "")
             ))
         })?;
         let (endpoint, stream) = connect_endpoint(state_dir, deadline);
         let stream = stream.map_err(|error| {
             let message = format!(
                 "coordination unavailable at {endpoint}: {error}; {}",
-                next(start)
+                next("start", "")
             );
             lost(&error, message)
         })?;
@@ -197,7 +204,7 @@ mod ipc {
             .map_err(|error| {
                 let message = format!(
                     "coordination unavailable at {endpoint}: {error}; {}",
-                    next("once `langspan daemon --state-dir <dir>` is running, retry with the same request_id")
+                    next("once", " is running, retry with the same request_id")
                 );
                 lost(&error, message)
             })
@@ -347,6 +354,11 @@ mod ipc {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn a_call_waits_five_seconds_for_the_coordinator() {
+            assert_eq!(CALL_TIMEOUT, Duration::from_secs(5));
+        }
 
         #[test]
         fn read_progress_does_not_restart_the_total_deadline() {
@@ -628,6 +640,7 @@ mod ipc {
     }
 }
 
+pub(crate) use ipc::call_timeout;
 pub use ipc::{accepts, call, call_until};
 
 /// Pages `full_state` reads before it gives up: far more than any real

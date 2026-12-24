@@ -31,6 +31,10 @@ const GIT_LIMIT: usize = 64 * 1024;
 /// How long Git waits for the answer to a push at most.
 const LIMIT: Duration = Duration::from_secs(5);
 
+fn limit() -> Duration {
+    crate::text::test_setting::at_most("LANGSPAN_TEST_PUSH_CHECK_MS", LIMIT)
+}
+
 /// A plain branch or remote name, safe to show in a shell command: letters,
 /// digits and `-_./`, not starting with `-`, `.` or `/`, at most 255 bytes.
 fn plain(name: &str) -> bool {
@@ -109,7 +113,8 @@ pub fn pre_push(
             return;
         };
         known.store(agent, Ordering::Relaxed);
-        let twice = || from != setup::ENTRY && setup::runs_the_entry(&root, Instant::now() + LIMIT);
+        let twice =
+            || from != setup::ENTRY && setup::runs_the_entry(&root, Instant::now() + limit());
         let judged = (agent && !twice()).then(|| match refs() {
             Ok(refs) if refs.is_empty() && from.is_empty() => Some(list_lost(&state_dir, &root)),
             Ok(refs) => judge(&state_dir, &root, (&remote, &url), &refs),
@@ -119,7 +124,7 @@ pub fn pre_push(
         });
         let _ = answer.send(judged.flatten().map(for_a_person_too));
     });
-    match answered.recv_timeout(LIMIT) {
+    match answered.recv_timeout(limit()) {
         Ok(judged) => Ok(judged),
         Err(_) if by_agent.load(Ordering::Relaxed) => Ok(Some(refused(
             "the check of this push took longer than 5 seconds; push again, and fewer branches at a time",
@@ -130,7 +135,7 @@ pub fn pre_push(
 
 /// A hook of the person's own calls the check after it read Git's list.
 fn list_lost(state_dir: &Path, root: &Path) -> String {
-    let place = crate::git::hook_place(root, "pre-push", Instant::now() + LIMIT);
+    let place = crate::git::hook_place(root, "pre-push", Instant::now() + limit());
     let place = place.ok().flatten().map(|(path, _)| path);
     let program = std::env::current_exe().unwrap_or_else(|_| "langspan".into());
     format!(
@@ -152,7 +157,7 @@ fn for_a_person_too(reason: String) -> String {
 }
 
 fn judge(state_dir: &Path, root: &Path, (remote, url): (&str, &str), refs: &str) -> Option<String> {
-    let until = Instant::now() + LIMIT;
+    let until = Instant::now() + limit();
     let pushed_to = root.join(url.strip_prefix("file://").unwrap_or(url));
     if kept_in_temporary_files(root, until) && kept_in_temporary_files(&pushed_to, until) {
         return None;
@@ -531,6 +536,11 @@ fn denied(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_waits_five_seconds_for_an_answer_at_most() {
+        assert_eq!(LIMIT, Duration::from_secs(5));
+    }
 
     #[test]
     fn a_line_is_read_from_its_end_as_the_local_name_may_hold_spaces() {

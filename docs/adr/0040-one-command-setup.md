@@ -2,7 +2,7 @@
 
 **Number:** This ADR was 0035, a number two others shared, until 28 November
 2026 (issue #633). Earlier text that cites "ADR 0035" for setup, the login
-service or the on-demand start means this one; the old path redirects here.
+service or the on-demand start means this one.
 
 **Status:** Implementation decision, 26 November 2026. Issue
 [#159](https://github.com/Langspan/LangSpan.dev/issues/159), part 1:

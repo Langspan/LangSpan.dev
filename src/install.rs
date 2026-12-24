@@ -124,6 +124,7 @@ impl Vendor {
                 "SessionEnd",
                 "Stop",
                 "StopFailure",
+                "Interrupt",
                 "SubagentStop",
                 "PostToolBatch",
             ],
@@ -1387,7 +1388,13 @@ mod tests {
     #[test]
     fn every_end_of_reply_and_batch_event_is_registered_for_its_host() {
         let claude = plan(None, Some(&registration("/r"))).unwrap();
-        for event in ["Stop", "StopFailure", "SubagentStop", "PostToolBatch"] {
+        for event in [
+            "Stop",
+            "StopFailure",
+            "Interrupt",
+            "SubagentStop",
+            "PostToolBatch",
+        ] {
             let group = &claude["hooks"][event][0];
             assert!(is_managed(&group["hooks"][0]), "{event}");
             assert!(group.get("matcher").is_none(), "{event} takes no matcher");
@@ -1436,7 +1443,13 @@ mod tests {
         }});
         assert_eq!(
             missing_events(Vendor::ClaudeCode, &old, is_managed),
-            ["Stop", "StopFailure", "SubagentStop", "PostToolBatch"]
+            [
+                "Stop",
+                "StopFailure",
+                "Interrupt",
+                "SubagentStop",
+                "PostToolBatch"
+            ]
         );
         let upgraded = plan(Some(old.clone()), Some(&registration("/r"))).unwrap();
         assert!(missing_events(Vendor::ClaudeCode, &upgraded, is_managed).is_empty());

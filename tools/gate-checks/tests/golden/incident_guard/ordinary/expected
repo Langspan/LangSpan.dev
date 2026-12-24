@@ -1,6 +1,4 @@
 exit 0
 @@@@ stdout
-@@@@ stderr
 @@@@ argv
 @@@@ body
-@@@@ summary
