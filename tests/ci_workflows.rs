@@ -1459,7 +1459,7 @@ case "$*" in
   "api repos/o/r/commits/tags/v1.2.3 --jq .sha") echo "$RELEASED"; exit ;;
   "workflow run "*) exit ;;
   *"$RELEASED"*) if [ "$(wc -l < "$STUB_DIR/waits")" -lt "$GREEN_AFTER" ]; then
-    echo '{"total_count":0,"artifacts":[],"workflow_runs":[]}' | jq -r "$filter"; exit
+    echo '{"total_count":0,"artifacts":[],"workflow_runs":['"$RUN"']}' | jq -r "$filter"; exit
   fi ;;
 esac
 exec gh-green "$@"
@@ -1479,7 +1479,7 @@ fn a_release_waits_for_a_green_run_of_the_tagged_commit_and_fails_at_the_limit()
         support::write_prewarmed_executable(main.bin.join(name), script);
     }
     let header = "      - name: Require the release candidate green on every platform\n";
-    let run = |tag: &str, green_after: &str| {
+    let run = |tag: &str, green_after: &str, latest: &str| {
         fs::write(main.bin.join("calls"), "").unwrap();
         fs::write(main.bin.join("waits"), "").unwrap();
         let out = Command::new("bash")
@@ -1492,18 +1492,19 @@ fn a_release_waits_for_a_green_run_of_the_tagged_commit_and_fails_at_the_limit()
             .env("TAG", tag)
             .env("RELEASED", main.head())
             .env("GREEN_AFTER", green_after)
+            .env("RUN", latest)
             .output()
             .unwrap();
         let read = |name: &str| fs::read_to_string(main.bin.join(name)).unwrap();
         (out, read("waits").lines().count(), read("calls"))
     };
 
-    let (out, waits, calls) = run("v1.2.3", "2");
+    let (out, waits, calls) = run("v1.2.3", "2", "");
     assert!(out.status.success(), "{out:?}");
     assert_eq!(waits, 2, "publish waits for the released commit's own runs");
     assert!(!calls.contains(&parent), "{calls}");
 
-    let (out, waits, calls) = run("v1.2.3", "9");
+    let (out, waits, calls) = run("v1.2.3", "9", "");
     assert_eq!((out.status.code(), waits), (Some(1), 3), "{out:?}");
     let dispatch = format!(
         "workflow run macos-postmerge.yml --ref main -f sha={}",
@@ -1511,7 +1512,25 @@ fn a_release_waits_for_a_green_run_of_the_tagged_commit_and_fails_at_the_limit()
     );
     assert!(calls.contains(&dispatch), "{calls}");
 
-    let (out, _, _) = run("v9.9.9", "0");
+    let failed = |at: &str| {
+        format!(
+            r#"{{"status":"completed","conclusion":"failure","updated_at":"{at}T00:00:00Z","html_url":"https://runs/5"}}"#
+        )
+    };
+    let (out, waits, _) = run("v1.2.3", "2", &failed("2026-01-01"));
+    assert_eq!((out.status.code(), waits), (Some(1), 0), "{out:?}");
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.contains("check.yml failed on") && stderr.contains("https://runs/5"),
+        "{stderr}"
+    );
+    let (out, waits, _) = run("v1.2.3", "2", &failed("2999-01-01"));
+    assert!(
+        out.status.success() && waits == 2,
+        "a fresh failure may still be rerun: {out:?}"
+    );
+
+    let (out, _, _) = run("v9.9.9", "0", "");
     assert!(
         !out.status.success(),
         "a tag without a commit proves nothing: {out:?}"
@@ -6758,7 +6777,10 @@ case "$1 $2" in "issue list") for filter; do :; done; echo "$ISSUES" | jq -r "$f
         assert!(out.status.success(), "{out:?}");
         let calls = fs::read_to_string(&calls).unwrap();
         assert!(calls.lines().last().unwrap().starts_with(wanted), "{calls}");
-        assert!(calls.starts_with("issue list --state open "), "{calls}");
+        assert!(
+            calls.starts_with("issue list --app github-actions --state open "),
+            "{calls}"
+        );
     }
     let _ = fs::remove_dir_all(&dir);
 }
