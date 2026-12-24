@@ -11,8 +11,18 @@ use std::{
 const CHILD_CWD: &str = "LS_IDENTITY_TEST_CWD";
 const HARMLESS: &str = "LANGSPAN_TEST_HARMLESS_GIT_VARIABLE";
 
+fn clean(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut command = Command::new(program);
+    for (name, _) in std::env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"GIT_") {
+            command.env_remove(name);
+        }
+    }
+    command
+}
+
 fn git(dir: &Path, args: &[&str]) {
-    let out = Command::new("git")
+    let out = clean("git")
         .arg("-C")
         .arg(dir)
         .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
@@ -230,6 +240,7 @@ fn a_repository_git_cannot_read_gets_no_answer() {
     ];
     for (name, damage) in broken {
         let root = scratch.repo(name);
+        assert_eq!(without_git(&root), cfg!(unix), "unset GIT_ variables");
         damage(&root);
         agrees(&root);
         assert!(!without_git(&root), "{name}");
@@ -244,6 +255,7 @@ fn a_path_through_a_link_or_with_a_newline_is_placed_as_git_places_it() {
     let link = scratch.0.join("link");
     std::os::unix::fs::symlink(&main, &link).unwrap();
     assert_eq!(agrees(&link.join("src")).unwrap().root, main);
+    assert!(without_git(&link.join("src")), "unset GIT_ variables");
 
     let inner = main.join("inner");
     std::os::unix::fs::symlink(scratch.repo("target").join("src"), &inner).unwrap();
@@ -256,6 +268,7 @@ fn a_path_through_a_link_or_with_a_newline_is_placed_as_git_places_it() {
 
     let odd = scratch.repo("two\nlines");
     assert_eq!(agrees(&odd.join("src")).unwrap().root, odd);
+    assert!(without_git(&odd.join("src")), "unset GIT_ variables");
 }
 
 /// Run by `git_variables_in_the_environment_are_followed` in a process of
@@ -278,7 +291,7 @@ fn git_variables_in_the_environment_are_followed() {
     let main_git = main.join(".git");
     let main_git = main_git.to_str().unwrap();
     let tree = main.to_str().unwrap();
-    let cases: [(&Path, &[(&str, &str)]); 8] = [
+    let cases: [(&Path, &[(&str, &str)]); 9] = [
         (&other, &[("GIT_DIR", main_git)]),
         (&other, &[("GIT_DIR", main_git), ("GIT_WORK_TREE", tree)]),
         (&other, &[("GIT_WORK_TREE", tree)]),
@@ -287,9 +300,13 @@ fn git_variables_in_the_environment_are_followed() {
         (&main, &[(HARMLESS, "1"), ("GIT_EDITOR", "true")]),
         (&main, &[(HARMLESS, "1"), ("GIT_PAGER", "cat")]),
         (&main, &[(HARMLESS, "1"), ("GIT_TERMINAL_PROMPT", "0")]),
+        (
+            &main,
+            &[(HARMLESS, "1"), ("GIT_ASKPASS", "/vscode/askpass.sh")],
+        ),
     ];
     for (cwd, variables) in cases {
-        let out = Command::new(std::env::current_exe().unwrap())
+        let out = clean(std::env::current_exe().unwrap())
             .args([
                 "--exact",
                 "git::identity_tests::answers_as_git_does_in_this_environment",

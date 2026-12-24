@@ -305,19 +305,21 @@ mod tests {
             ("sha1", "", false),
             ("sha1", "sub dir", false),
             ("sha1", "sub dir", true),
+            ("sha1", "cafe\u{301}", false),
             ("sha256", "", false),
             ("sha256", "sub dir", true),
         ] {
+            let folder = if below.is_empty() { "sub dir" } else { below };
             let (dir, state) = (scratch("kinds"), scratch("kinds-state"));
             let main = std::fs::canonicalize(&dir).unwrap().join("main");
-            std::fs::create_dir_all(main.join("sub dir")).unwrap();
+            std::fs::create_dir_all(main.join(folder)).unwrap();
             let git = |root: &Path, args: &[&str]| {
                 crate::git::output(root, args, deadline, 1 << 16).unwrap()
             };
             git(&main, &["init", "--quiet", "--object-format", format]);
             std::fs::write(main.join(".gitignore"), "ignored\n").unwrap();
             for name in ["same", "edited", "staged", "gone"] {
-                std::fs::write(main.join("sub dir").join(name), "x\n").unwrap();
+                std::fs::write(main.join(folder).join(name), "x\n").unwrap();
             }
             committed(&main, deadline);
             let top = if linked {
@@ -326,13 +328,13 @@ mod tests {
             } else {
                 main.clone()
             };
-            let sub = top.join("sub dir");
+            let sub = top.join(folder);
             for name in ["edited", "staged", "new", "ignored"] {
                 std::fs::write(sub.join(name), "y\n").unwrap();
             }
             std::fs::write(top.join("above"), "y\n").unwrap();
             std::fs::remove_file(sub.join("gone")).unwrap();
-            git(&top, &["add", "sub dir/staged"]);
+            git(&sub, &["add", "staged"]);
             let root = if below.is_empty() {
                 top
             } else {

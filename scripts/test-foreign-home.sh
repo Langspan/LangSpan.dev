@@ -23,6 +23,10 @@ if [ "$#" -eq 1 ]; then
   esac
 fi
 
+for name in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
+  unset "$name"
+done
+
 policy_scripts=${LANGSPAN_GATE_POLICY:-.}/scripts
 : "${CARGO_HOME:=${HOME}/.cargo}"
 : "${RUSTUP_HOME:=${HOME}/.rustup}"
