@@ -187,8 +187,8 @@ fn user_install_of(
     files: &user_install::HostFiles,
     state_dir: &Path,
 ) -> Result<UserInstall, crate::Error> {
-    let (hooks, missing) = match install::read(&files.hooks)? {
-        None => (Vec::new(), Vec::new()),
+    let (hooks, complete) = match install::read(&files.hooks)? {
+        None => (Vec::new(), false),
         Some(settings) => {
             let ours = |hook: &serde_json::Value| install::is_user_managed_for(vendor, hook);
             (
@@ -196,7 +196,8 @@ fn user_install_of(
                     .iter()
                     .filter_map(|hook| install::parse_user_hook(vendor, hook))
                     .collect(),
-                install::missing_events(vendor, &settings, ours),
+                install::missing_events(vendor, &settings, ours).is_empty()
+                    && install::unwritten_option(&settings, ours).is_none(),
             )
         }
     };
@@ -233,7 +234,7 @@ fn user_install_of(
         .as_ref()
         .is_some_and(|server| server.executable.is_file());
     Ok(
-        if missing.is_empty()
+        if complete
             && first.executable.is_file()
             && server_current
             && !names_default_state_dir(vendor, files)

@@ -89,7 +89,7 @@ fn another_swarms_reserved_id_never_resolves() {
     assert_eq!(refusal["code"], "recipient_not_found");
     assert_eq!(
         refusal["message"],
-        "The recipient is not a session of this workspace; `langspan recap WORKSPACE` lists them"
+        "The recipient is not a session of this workspace; `langspan status` lists them"
     );
 }
 

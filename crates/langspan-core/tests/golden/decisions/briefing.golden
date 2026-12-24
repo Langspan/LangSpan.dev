@@ -138,10 +138,7 @@
         8317026664975851887,
         3551154489461026735
       ],
-      "told_at_ms": 2000,
-      "paths": [
-        "src/api.rs"
-      ]
+      "told_at_ms": 2000
     }
   ],
   "outcome": {
@@ -267,24 +264,6 @@
     "message": "Session is not registered; attach it to a workspace first"
   }
 }
-## trails-app
-{
-  "events": [],
-  "outcome": {
-    "type": "trails",
-    "workspace_id": "app",
-    "trails": []
-  }
-}
-## trails-unknown-workspace
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "workspace_not_found",
-    "message": "Workspace is not registered; register it first"
-  }
-}
 ## session-carol
 {
   "events": [
@@ -313,10 +292,7 @@
       "type": "briefing_delivered",
       "session_id": "codex.carol",
       "signature": "4c6e8a3de1be8b2c",
-      "told_at_ms": 5000,
-      "paths": [
-        "src/api.rs"
-      ]
+      "told_at_ms": 5000
     }
   ],
   "outcome": {

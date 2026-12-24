@@ -1,6 +1,5 @@
 pub mod contents;
 pub mod report;
-pub mod summary;
 
 #[cfg(unix)]
 pub mod packaged;

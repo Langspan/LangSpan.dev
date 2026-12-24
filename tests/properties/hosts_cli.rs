@@ -20,11 +20,10 @@ fn config() -> ProptestConfig {
     }
 }
 
-/// Options the hook cannot run with: unknown, or with a value or partner it
-/// does not take.
+/// Options the hook cannot run with: with a value or partner it does not
+/// take.
 fn unusable() -> impl Strategy<Value = Vec<String>> {
     prop_oneof![
-        "[a-z]{3,8}".prop_map(|name| vec![format!("--no-such-{name}"), "x".into()]),
         "[a-z]{1,6}".prop_map(|text| vec!["--ttl-ms".into(), text]),
         "[a-z]{1,6}".prop_map(|text| vec!["--budget-ms".into(), text]),
         "[a-z]{1,6}".prop_map(|text| vec!["--event".into(), text]),

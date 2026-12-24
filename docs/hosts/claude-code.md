@@ -66,7 +66,7 @@ Claude Code runs `langspan hook claude-code` at these events:
 | `PostToolBatch` | | Tells what changed around the session, interface notices included; runs the automatic check after a batch of writes, when it is on. |
 | `Stop`, `StopFailure` | | Ends the holds the reply still has open. |
 | `SubagentStop` | | Ends the subagent's holds and its session. |
-| `SessionEnd` | | Ends the session and leaves its trail. |
+| `SessionEnd` | | Ends the session. |
 
 The MCP server gives the agent the `langspan_*` tools
 ([MCP tools](../usage/mcp.md)). The skill tells the agent what each notice

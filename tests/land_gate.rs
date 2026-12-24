@@ -728,15 +728,16 @@ fn a_landing_is_refused_only_for_a_failure_the_base_does_not_have() {
 }
 
 fn quarantine_of_issue_7(test: &str, expires_in_days: i64) -> String {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let expires: String = rusqlite::Connection::open_in_memory()
         .unwrap()
-        .as_secs();
-    let (year, month, day) = langspan::person::today::civil_from_days(
-        i64::try_from(now / 86_400).unwrap() + expires_in_days,
-    );
+        .query_row(
+            "SELECT date('now', ?1)",
+            [format!("{expires_in_days} days")],
+            |row| row.get(0),
+        )
+        .unwrap();
     format!(
-        r#"{{"version": 1, "tests": [{{"test": "{test}", "issue": 7, "expires": "{year:04}-{month:02}-{day:02}"}}]}}"#
+        r#"{{"version": 1, "tests": [{{"test": "{test}", "issue": 7, "expires": "{expires}"}}]}}"#
     )
 }
 

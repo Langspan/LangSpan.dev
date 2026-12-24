@@ -317,7 +317,7 @@ pub struct InterfaceChange {
     /// A definition that is not exported, for `file_moved` only: what the
     /// notice of a file with no exports lists, so that the file's notes and
     /// history follow it (roadmap D7). History only, like `added`: never
-    /// held for briefings, recaps, break alerts or the dashboard.
+    /// held for briefings, break alerts or the dashboard.
     #[serde(default, skip_serializing_if = "is_false")]
     pub private: bool,
     /// Parameter counts of `before` and `after`, when each is exactly one
@@ -481,14 +481,6 @@ pub enum NoticeVia {
 #[serde(deny_unknown_fields)]
 pub struct ToldNotice {
     pub notice_id: String,
-    pub via: NoticeVia,
-}
-
-/// A session an interface notice was told to, and how (issue #489).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct NoticeRecipient {
-    pub notice_id: String,
-    pub session_id: String,
     pub via: NoticeVia,
 }
 
@@ -725,7 +717,7 @@ fn follow_renames(state: &mut State, notice: &InterfaceNotice) {
 }
 
 /// What links a rename's two names (roadmap D7).
-pub const RENAME_EVIDENCE: [&str; 3] = ["same_body", "same_signature", FILE_MOVED];
+const RENAME_EVIDENCE: [&str; 3] = ["same_body", "same_signature", FILE_MOVED];
 /// The evidence of a definition that moved with its whole file.
 pub const FILE_MOVED: &str = "file_moved";
 

@@ -477,35 +477,11 @@ next `install --apply` takes it out.
 | Topic | Behavior |
 | --- | --- |
 | Recording | The coordinator records the notices a session was told as `interface_notices_told`, with `via` `briefing` or `admission` (a refused write). A hook reports the ones its rendered text showed (`interface_shown`), since the briefing's byte cap can leave some out, and `langspan_brief` records all it returns. |
-| Recap | `langspan recap` lists, under each interface change, the sessions it was told to and how (`recap.notice_recipients`, capability `notice_recipients`). The coordinator keeps the last 64 notices told per session, so an old delivery drops out of the list; `langspan events` keeps each one with its time. |
 
 [Native-host evidence](../evidence/m4-briefing/README.md) demonstrates Claude
 Code receiving a SessionStart briefing before its first model turn. Codex
 native briefing delivery, prompt delivery on the host, the mixed-host/worktree
 pair, and an observed change in an agent's approach remain acceptance tasks.
-
-## Which briefed files sessions used
-
-`langspan briefing stats WORKSPACE [--json]` (MCP `langspan_briefing_stats`)
-reads the event log. For each path a delivered briefing named, it counts how
-ended sessions then treated it:
-
-| Count | Meaning |
-| --- | --- |
-| `written_after_read` | Written after it was read. |
-| `written_unread` | Written without being read. |
-| `read_only` | Read, not written. |
-| `unopened` | Neither read nor written. |
-| `unbriefed_writes` | Files sessions wrote that no briefing named. |
-
-It lists at most 200 paths. It returns paths and counts, never prompt text or
-file content, and it changes nothing. A peek (`langspan brief` in a terminal)
-records no delivery, so it settles nothing.
-
-The counts show what sessions did after a briefing, not what it caused, and
-they are not a time or token saving. Nothing adapts to them yet; whether any
-rule should is decided from these figures
-([ADR 0017](../adr/0017-large-coordination-features-wait-for-measurement.md)).
 
 ## Check that it worked
 
@@ -515,6 +491,6 @@ session's next prompt, its briefing names that session and the file, and
 
 ## Next steps
 
-- [Recap, notes and messages](recap-notes-and-messages.md)
+- [Notes and messages](notes-and-messages.md)
 - [Source versions](source-versions.md)
 - [Look up symbols and affected files](look-up-symbols-and-affected-files.md)

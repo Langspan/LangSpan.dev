@@ -38,9 +38,8 @@ gen-docs`).
 
 | Capability | Fields it adds |
 | --- | --- |
-| `anchored_notes` | a note's `anchor`, `anchor_state` and `tags`; `remember`'s `symbol` and `tags`; `recap`'s `tag` (roadmap E1) |
+| `anchored_notes` | a note's `anchor`, `anchor_state` and `tags`; `remember`'s `symbol` and `tags` (roadmap E1) |
 | `briefing_memory` | a session activity's `told`, `told_at_ms` and `context`; a briefing's `unchanged`; a delivery's `told` and `told_at_ms`; the `context_added` and `told_forgotten` events; `brief`'s `changes_only` (issue #222) |
-| `briefing_outcomes` | a delivery's `paths` in an event page (issue #43) |
 | `build_errors` | a check notice's `errors`, and the `errors` of `record_check`'s report (issue #703) |
 | `chained_events` | an event page's `digest`, `prev_digest` and `stored` on each event (ADR 0043, "The audit log"; issue #631) |
 | `checkout_clock` | the optional `finished_clock_ms` on a local checkout run report, which preserves the finish time across a delayed request (issue #1112) |
@@ -49,7 +48,6 @@ gen-docs`).
 | `confirmed_briefings` | `brief`'s `confirm`; the `confirm_told` command and its `told_confirmed` outcome (issue #531) |
 | `delta_briefings` | a briefing's `delta`: the session was told something earlier, so the fixed explanations are left off (issue #871) |
 | `exclusive_files` | the optional `exclusive_files` field on `admit_tool`, leases and conflict holders, which reserves each file for the duration of a tool write |
-| `git_trouble` | the `record_git_trouble` command, its `git_trouble_recorded` outcome and the `git_trouble_observed` event: a conflict, rejected push or revert a hook read from a Git command's result in an agent's shell (issue #83) |
 | `inflight_output` | hook briefings with `confirm_inflight`, offered signature keys and their acknowledgement after the hook writes its reply (issue #1015) |
 | `inflight_partial` | a briefing's `inflight_partial` (issue #262) |
 | `intent_contracts` | an intent's `changes` and `reads` contracts and its typed `parts` (a rename, signature change, removal or move of a symbol), the `intent_plan` command, the `contract` overlaps of an intent outcome (ADR 0047, issue #716), and a briefing peer's `predicted` and `prediction_unavailable` (ADR 0017, issue #33) |
@@ -63,15 +61,12 @@ gen-docs`).
 | `landing_rewrites` | a landing's `rebased` and `adapted`, in the landing and in `record_landing` (roadmap F5) |
 | `lead_writes` | `admit_tool`'s `git_ignored` and the `lead_write` outcome: a hook in a swarm pane names the paths Git ignores, and a swarm lead's tool write of any other path is refused with the workers to hand it to (issue #1207) |
 | `message_paths` | the `paths` message recipient, and `send_message`'s `to_paths` and `to_symbol` (issue #63) |
-| `notice_recipients` | which sessions were told each interface notice in a recap's `notice_recipients` (issue #489) |
-| `observed_unadmitted` | `edits_observed_unadmitted` in report counts and session activity (issue #1294) |
+| `observed_unadmitted` | `edits_observed_unadmitted` in session activity (issue #1294) |
 | `opaque_events` | an event page keeps every event: one the client cannot read arrives as an opaque event with its type name and sequence, and none is withheld (issue #413) |
 | `outline_reads` | a session activity's `outlined` and the `read_outlined` event (roadmap A11) |
 | `output_receipts` | hook briefings with `confirm_messages`, the `handoff_offered` event and the `confirm_message_output` command (issue #1005) |
 | `place_told` | a briefing peer's `place_told` (issue #624) |
 | `push_messages` | `send_message`'s `now`, a sent message's `pushed` and `reason`, `ack_message`'s `pushed`, the `push` delivery of a `message_acknowledged` event, and a held connection that listens for pushed messages ([ADR 0048](0048-push-a-message-into-an-open-session.md), issue #21) |
-| `recap_since` | a recap's `since`, and `recap`'s `since` (roadmap C10) |
-| `refusal_outcomes` | a report's `refusal_outcomes` (roadmap H9) |
 | `refused_roots` | the dashboard's `refused_roots` (issue #714) |
 | `remote_messages` | `send_message`'s `remote`, `brief`'s `remote_messages`, a briefing's `remote_messages`, and the `remote_message_delivered` event (issue #65) |
 | `rename_held` | the `rename_held` kind of a `write_refused` event and of `record_refusal`, with its `renamed` names: a write held once because it renames or removes a name other worktrees' uncommitted files still use (issue #810) |
@@ -95,9 +90,7 @@ gen-docs`).
 | `symbol_findings` | a check record's `symbol_findings`, and `record_check`'s (issue #265) |
 | `task_ledger` | the `task_add`, `task_update` and `task_list` commands, the `task_ledger` outcome and the `task_added` and `task_changed` events ([ADR 0063](0063-start-a-crew-from-langspan.md)) |
 | `tolerant_responses` | none: says the client ignores fields it does not know in a response's objects that are not stored ([ADR 0015](0015-version-tolerance.md), issue #332) |
-| `trails` | a briefing's `trail` and a recap's `trails` (roadmap C9) |
 | `unreadable_waits` | the `refused_unreadable` result of a `write_waited` event and of `record_wait`: a wait refused because a file could no longer be read after its holder let go (issue #244) |
-| `usage` | the `record_usage` command, its `usage_recorded` outcome and the `usage_recorded` event: the token counts a hook read from its host's transcript; the read-only `usage` command and its `usage` outcome (issue #92) |
 | `withheld_events` | an event page's `withheld`, the count of events left out (issue #331) |
 
 <!-- end generated -->
@@ -147,6 +140,13 @@ and response vector must encode to its own bytes.
 - Every request is larger by the list of names, about 200 bytes. The
   64 KiB frame bound is unchanged.
 - Withdrawing a capability needs no version bump: a client that asks for it is
-  granted the rest and goes on. `wake` was withdrawn on 23 December 2026.
+  granted the rest. A request it withdraws is another matter: a client that
+  outlives the update may rest a guard on the answer, so
+  `REFUSED_OF_0_70_0` in `tests/protocol.rs` names each request of the last
+  release that is refused on purpose, and `recap` is still answered with the
+  live sessions for one release, as the state summary still carries three
+  counts of removed features, always 0, which 0.70.0 needs to read it. `briefing_outcomes`, `git_trouble`,
+  `notice_recipients`, `recap_since`, `refusal_outcomes`, `trails`, `usage` and
+  `wake` were withdrawn on 23 December 2026.
 - A client from before 0.5.0 is refused with one line that says to restart
   after upgrading.

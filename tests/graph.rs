@@ -2019,8 +2019,10 @@ fn a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted() {
         added["entries"][0]["after"],
         "pub fn upload_all(paths: &[&str]) -> usize"
     );
-    let (_, text) = w.cli(&["recap", "app", "--json"]);
-    assert!(!text.contains("upload_all"), "{text}");
+    let (_, text) = w.cli(&["status", "--json"]);
+    let status: Value = serde_json::from_str(&text).unwrap();
+    let notices = status["outcome"]["state"]["interface_notices"].to_string();
+    assert!(!notices.contains("upload_all"), "{notices}");
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -3776,9 +3778,9 @@ fn a_git_mv_of_a_file_without_definitions_keeps_its_notes_under_the_new_path() {
     git(&w.work(), &["mv", "src/prelude.rs", "src/common.rs"]);
     let deadline = Instant::now() + WAIT;
     loop {
-        let (_, text) = w.cli(&["recap", "app", "--json"]);
-        let recap: Value = serde_json::from_str(&text).unwrap();
-        let notes = recap["outcome"]["recap"]["notes"].clone();
+        let (_, text) = w.cli(&["status", "--json"]);
+        let status: Value = serde_json::from_str(&text).unwrap();
+        let notes = status["outcome"]["state"]["notes"]["app"].clone();
         let paths: Vec<Value> = notes
             .as_array()
             .into_iter()
@@ -3791,7 +3793,7 @@ fn a_git_mv_of_a_file_without_definitions_keeps_its_notes_under_the_new_path() {
         }
         assert!(
             Instant::now() < deadline,
-            "the note never moved to src/common.rs: {recap:#}"
+            "the note never moved to src/common.rs: {notes:#}"
         );
         std::thread::sleep(Duration::from_millis(100));
     }

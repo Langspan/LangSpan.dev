@@ -23,7 +23,6 @@
 //! not: ages shown to people, the activity, teammate and briefing horizons,
 //! and lease expiry all count a night with the lid closed.
 
-use langspan_core::ClockAnchor;
 use std::ops::Sub;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -62,10 +61,6 @@ impl UnixMs {
         time.duration_since(UNIX_EPOCH)
             .map(|elapsed| Self(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)))
             .unwrap_or_default()
-    }
-
-    pub(crate) fn from_anchor(anchor: ClockAnchor, boot: BootMs) -> Self {
-        Self(anchor.wall(boot.0))
     }
 }
 
@@ -139,21 +134,6 @@ impl Clock for HostClock {
     }
 }
 
-/// `+HHMM` or `-HHMM` as minutes east of UTC.
-pub(crate) fn parse_offset(text: &str) -> Option<i32> {
-    let (sign, digits) = match text.as_bytes().first()? {
-        b'+' => (1, &text[1..]),
-        b'-' => (-1, &text[1..]),
-        _ => return None,
-    };
-    if digits.len() != 4 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    let hours: i32 = digits[..2].parse().ok()?;
-    let minutes: i32 = digits[2..].parse().ok()?;
-    (hours <= 23 && minutes <= 59).then_some(sign * (hours * 60 + minutes))
-}
-
 /// Days since 1970-01-01 of a civil date (Howard Hinnant's algorithm).
 pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
@@ -167,7 +147,7 @@ pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 
 /// The civil date of days since 1970-01-01, the inverse of
 /// `days_from_civil`.
-pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
+pub(crate) fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let day_of_era = z.rem_euclid(146_097);
@@ -185,7 +165,7 @@ pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
 }
 
 /// Unix milliseconds as an ISO 8601 UTC time, for people.
-pub fn utc(ms: u64) -> String {
+pub(crate) fn utc(ms: u64) -> String {
     let seconds = ms / 1000;
     let (days, rest) = (seconds / 86_400, seconds % 86_400);
     let (year, month, day) = civil_from_days(i64::try_from(days).unwrap_or(i64::MAX));
@@ -266,26 +246,20 @@ mod tests {
         assert_eq!(UnixMs::from_system_time(before_epoch).as_millis(), 0);
         let later = UNIX_EPOCH + Duration::from_millis(1_234_567);
         assert_eq!(UnixMs::from_system_time(later).as_millis(), 1_234_567);
-        let anchor = ClockAnchor {
-            generation: 1,
-            clock_ms: 10_000,
-            wall_ms: 50_000,
-        };
-        for boot in [0, 9_000, 10_000, 12_345] {
-            assert_eq!(
-                UnixMs::from_anchor(anchor, BootMs(boot)).as_millis(),
-                anchor.wall(boot)
-            );
-        }
     }
 
     #[test]
-    fn offsets_parse() {
-        assert_eq!(parse_offset("+0100"), Some(60));
-        assert_eq!(parse_offset("-0530"), Some(-330));
-        assert_eq!(parse_offset("+0000"), Some(0));
-        for bad in ["", "0100", "+01", "+01000", "+2460", "+0160", "+01a0"] {
-            assert_eq!(parse_offset(bad), None, "{bad:?}");
+    fn unix_milliseconds_are_shown_as_utc() {
+        assert_eq!(utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(utc(951_782_400_000), "2000-02-29T00:00:00Z");
+        assert_eq!(utc(1_795_521_906_123), "2026-11-24T12:05:06Z");
+    }
+
+    #[test]
+    fn civil_dates_round_trip_over_four_centuries() {
+        for days in (-200_000..200_000).step_by(37) {
+            let (year, month, day) = civil_from_days(days);
+            assert_eq!(days_from_civil(year, month, day), days);
         }
     }
 }

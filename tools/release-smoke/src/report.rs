@@ -17,15 +17,6 @@ impl Status {
             Status::Skip => "skip",
         }
     }
-
-    fn parse(word: &str) -> Option<Self> {
-        match word {
-            "pass" => Some(Status::Pass),
-            "fail" => Some(Status::Fail),
-            "skip" => Some(Status::Skip),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,34 +50,4 @@ pub fn render(steps: &[Step]) -> String {
         );
     }
     out
-}
-
-pub fn parse(text: &str) -> Result<Vec<Step>, String> {
-    let mut steps = Vec::new();
-    for (index, line) in text.lines().enumerate() {
-        if line.is_empty() {
-            continue;
-        }
-        let number = index + 1;
-        let fields: Vec<&str> = line.splitn(5, '\t').collect();
-        let [suite, step, status, millis, detail] = fields[..] else {
-            return Err(format!(
-                "line {number} has {} tab-separated fields; a smoke report line has 5: suite, step, pass|fail|skip, milliseconds, detail",
-                fields.len()
-            ));
-        };
-        let status = Status::parse(status)
-            .ok_or_else(|| format!("line {number}: status {status:?} is not pass, fail or skip"))?;
-        let millis = millis.parse().map_err(|_| {
-            format!("line {number}: duration {millis:?} is not a whole number of milliseconds")
-        })?;
-        steps.push(Step {
-            suite: suite.to_owned(),
-            step: step.to_owned(),
-            status,
-            millis,
-            detail: detail.to_owned(),
-        });
-    }
-    Ok(steps)
 }

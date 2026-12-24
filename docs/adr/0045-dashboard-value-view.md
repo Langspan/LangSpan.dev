@@ -80,7 +80,7 @@ earlier pass (issue #730):
    (`refused_roots`), which the coordinator keeps in memory only.
 6. How these are measured, collapsed: the rules and the confounders.
 
-Token use stays in `/api/value` and `langspan tokens`; the page no longer
+Token use stays in `/api/value`; the page no longer
 draws it. Stat labels, section titles and source tags carry no icon (a
 DORA band carries one beside its word), and every chart is drawn at the
 width it is shown at.

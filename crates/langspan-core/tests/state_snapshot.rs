@@ -62,6 +62,6 @@ fn a_snapshot_without_derived_fields_reads_them_as_empty() {
     let bare = json!({ "state": state });
     let record: SnapshotRecord = serde_json::from_value(bare).expect("a record");
     let restored = record.into_state();
-    assert!(restored.clock_anchor().is_none() && restored.trails().is_empty());
+    assert!(restored.clock_anchor().is_none());
     assert_eq!(SnapshotRecord::of(&restored).into_state(), restored);
 }

@@ -12,7 +12,6 @@ pub(super) fn has_pending_items(briefing: &Briefing) -> bool {
         || !briefing.retracted.is_empty()
         || !briefing.checks.is_empty()
         || !briefing.left_work.is_empty()
-        || briefing.trail.is_some()
 }
 
 pub(super) fn record_items(
@@ -40,11 +39,6 @@ pub(super) fn record_items(
                 message_id: retracted.message_id.clone(),
             }),
     );
-    events.extend(briefing.trail.iter().map(|view| Event::TrailTaken {
-        workspace_id: view.trail.workspace_id.clone(),
-        from: view.trail.session_id.clone(),
-        session_id: session_id.clone(),
-    }));
     events.extend(briefing.checks.iter().map(|notice| Event::CheckDelivered {
         session_id: session_id.clone(),
         check_id: notice.check_id.clone(),
@@ -69,7 +63,7 @@ pub(crate) fn apply_briefing_delivered(state: &mut State, event: &Event) -> Resu
         signature,
         told,
         told_at_ms,
-        paths,
+        ..
     } = event
     else {
         return Ok(());
@@ -79,12 +73,6 @@ pub(crate) fn apply_briefing_delivered(state: &mut State, event: &Event) -> Resu
         return Err(error(
             "invalid_event",
             "A briefing signature is at most 64 bytes, and a delivery names at most 256 item keys",
-        ));
-    }
-    if paths.len() > crate::briefing_stats::MAX_BRIEFED_PATHS {
-        return Err(error(
-            "invalid_event",
-            "A delivery names at most 64 briefed paths",
         ));
     }
     let activity = activity_mut(state, session_id);

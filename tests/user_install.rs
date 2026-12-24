@@ -931,6 +931,43 @@ fn a_user_level_hook_adopts_the_id_a_project_install_already_registered() {
     );
 }
 
+/// A setup of another version wrote an option this version does not know.
+#[test]
+fn an_unknown_option_neither_ends_the_hook_nor_hides_the_entry_from_setup() {
+    let mut home = Home::new();
+    home.claude_and_codex();
+    home.ok(&["install", "--apply"]);
+    home.start();
+    let path = home.home().join(".claude/settings.json");
+    let installed = fs::read_to_string(&path).unwrap();
+    let other = installed.replace(" # langspan", " --from-another-version on # langspan");
+    assert_ne!(other, installed);
+    fs::write(&path, &other).unwrap();
+
+    let repo = home.repo("project");
+    let (_, coverage) = home.run_hook(
+        &home.installed_command(".claude/settings.json", "PreToolUse"),
+        &repo,
+        &edit(&repo.join("src"), &repo.join("src/a.rs"), "toolu_o1"),
+    );
+    assert_eq!(coverage, "admitted");
+    let doctor = String::from_utf8(home.langspan(&["doctor"]).stdout).unwrap();
+    assert!(
+        doctor.contains("have --from-another-version, which this version does not write"),
+        "{doctor}"
+    );
+
+    home.ok(&["install", "--apply"]);
+    assert_eq!(fs::read_to_string(&path).unwrap(), installed);
+    fs::write(&path, &other).unwrap();
+    home.ok(&["uninstall", "--apply"]);
+    let after: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        after,
+        serde_json::from_str::<Value>(CLAUDE_SETTINGS).unwrap()
+    );
+}
+
 #[test]
 fn a_user_install_registers_the_end_of_reply_events_and_doctor_names_any_left_out() {
     let home = Home::new();

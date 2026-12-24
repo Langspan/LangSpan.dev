@@ -251,7 +251,6 @@ fn stale_exited_and_ended_work_is_excluded() {
         "end",
         Command::SessionEnd {
             session_id: "carol".into(),
-            trail: None,
         },
         late + 2,
     ));
@@ -460,246 +459,6 @@ fn the_largest_briefing_is_still_an_event_the_core_accepts_and_fits_one_frame() 
     assert!(state.activity()["alice"].briefed.as_ref().unwrap().len() <= 64);
 }
 
-/// Sixteen peers filling the briefing's peer budget, as in the test above.
-fn full_of_peers(state: &mut State) {
-    let long = |n: usize| format!("{}/{n:03}", "d".repeat(500));
-    for index in 0..16 {
-        let session = format!("big{index:02}");
-        ok(run(
-            state,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.clone(),
-                workspace_id: "main".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        ));
-        for file in 0..16 {
-            edited(state, &session, &long(file), 100 + file as u64);
-        }
-    }
-}
-
-/// A path of 512 bytes, each a control character or a quote: the most a
-/// valid path takes once JSON escapes it.
-fn escaped_path(kind: char, n: usize) -> String {
-    format!("{}{n:03}", kind.to_string().repeat(509))
-}
-
-/// The trail of the review finding: `erin` reads, edits, leaves uncommitted
-/// and holds eight quote-heavy 512-byte paths each, with the longest intent
-/// and task line.
-fn erin_leaves_the_largest_trail(state: &mut State) {
-    ok(run(
-        state,
-        "s-erin",
-        Command::SessionRegister {
-            session_id: "erin".into(),
-            workspace_id: "main".into(),
-            parent: None,
-            headless: false,
-        },
-        0,
-    ));
-    let path = |n: usize| escaped_path('"', n);
-    ok(run(
-        state,
-        "p-erin",
-        Command::SessionPrompt {
-            session_id: "erin".into(),
-            summary: "\"".repeat(512),
-            line_digests: Vec::new(),
-        },
-        10,
-    ));
-    for n in 0..8 {
-        ok(run(
-            state,
-            &format!("r-erin-{n}"),
-            Command::ObserveSource {
-                session_id: "erin".into(),
-                files: vec![langspan_core::ObservedFile {
-                    path: path(n),
-                    state: langspan_core::FileState::Present {
-                        digest: "1".repeat(64),
-                        kind: Default::default(),
-                    },
-                }],
-                origin: langspan_core::SourceOrigin::Read,
-            },
-            20 + n as u64,
-        ));
-        edited(state, "erin", &path(100 + n), 40 + n as u64);
-    }
-    ok(run(
-        state,
-        "lease-erin",
-        Command::Admit {
-            session_id: "erin".into(),
-            paths: (200..208).map(path).collect(),
-            ttl_ms: 60_000,
-        },
-        60,
-    ));
-    ok(run(
-        state,
-        "i-erin",
-        Command::IntentSet {
-            ttl_ms: None,
-            session_id: "erin".into(),
-            paths: vec![path(300)],
-            summary: "\"".repeat(2048),
-        },
-        70,
-    ));
-    let range = langspan_core::LineRange {
-        start_line: 1_000_000,
-        end_line: 2_000_000,
-    };
-    ok(run(
-        state,
-        "end-erin",
-        Command::SessionEnd {
-            session_id: "erin".into(),
-            trail: Some(langspan_core::TrailFacts {
-                edited: (100..108)
-                    .map(|n| langspan_core::TrailFile {
-                        path: path(n),
-                        lines: vec![range; 4],
-                        more_lines: true,
-                    })
-                    .collect(),
-                uncommitted: (400..408).map(path).collect(),
-                no_task: false,
-                partial: false,
-            }),
-        },
-        80,
-    ));
-}
-
-fn encoded_len(value: &impl serde::Serialize) -> usize {
-    serde_json::to_vec(value).unwrap().len()
-}
-
-/// Review finding on #236: an owed trail of long escaped paths beside a
-/// full peer budget made the briefing too large for its frame, after the
-/// trail was already marked taken, so the next session lost it.
-#[test]
-fn an_owed_trail_of_escaped_paths_beside_full_peers_still_fits_one_frame() {
-    let mut state = ready();
-    full_of_peers(&mut state);
-    erin_leaves_the_largest_trail(&mut state);
-    let stored = &state.trails()["main"][0];
-    assert!(
-        encoded_len(stored) <= langspan_core::TRAIL_JSON_BYTES,
-        "the stored trail is bounded: {} bytes",
-        encoded_len(stored)
-    );
-    assert!(
-        stored.more_read + stored.more_edited + stored.more_uncommitted > 0,
-        "what the bound left out is counted: {stored:?}"
-    );
-    let outcome = ok(run(
-        &mut state,
-        "big",
-        Brief {
-            max_peers: 16,
-            deliver: true,
-            ..Brief::default()
-        }
-        .of("alice"),
-        300,
-    ));
-    let bytes = encoded_len(&outcome);
-    assert!(bytes < 60 * 1024, "{bytes}");
-    let Outcome::Briefing { briefing } = outcome else {
-        unreachable!()
-    };
-    let view = briefing
-        .trail
-        .as_ref()
-        .expect("the trail is told, not lost");
-    assert_eq!(view.trail.session_id, "erin");
-    assert!(encoded_len(view) <= langspan_core::TRAIL_JSON_BYTES);
-    assert!(!briefing.peers.is_empty(), "peers share the frame");
-    let shared = encoded_len(&briefing.peers) + encoded_len(view);
-    assert!(shared <= 40 * 1024, "{shared}");
-    assert_eq!(state.trails()["main"][0].taken_by.as_deref(), Some("alice"));
-}
-
-/// A trail recorded before the bound, as an older daemon of this branch
-/// could store it, is bounded when it is shown: in a briefing and in a
-/// listing.
-#[test]
-fn an_unbounded_stored_trail_is_bounded_when_shown() {
-    let mut state = ready();
-    full_of_peers(&mut state);
-    ok(run(
-        &mut state,
-        "end-bob",
-        Command::SessionEnd {
-            session_id: "bob".into(),
-            trail: None,
-        },
-        90,
-    ));
-    let path = |n: usize| escaped_path('\u{2}', n);
-    let paths = |from: usize| (from..from + 8).map(path).collect::<Vec<_>>();
-    let trail = langspan_core::Trail {
-        session_id: "bob".into(),
-        workspace_id: "main".into(),
-        summary: Some("\u{2}".repeat(512)),
-        intent: Some("\u{2}".repeat(2048)),
-        read: paths(0),
-        more_read: 0,
-        edited: paths(10)
-            .into_iter()
-            .map(|path| langspan_core::TrailFile {
-                path,
-                lines: Vec::new(),
-                more_lines: false,
-            })
-            .collect(),
-        more_edited: 0,
-        checks: Vec::new(),
-        uncommitted: paths(20),
-        more_uncommitted: 0,
-        held: paths(30),
-        waiting_on: Vec::new(),
-        partial: false,
-        headless: false,
-        at_ms: 90,
-        generation: 1,
-        taken_by: None,
-    };
-    assert!(encoded_len(&trail) > 64 * 1024, "{}", encoded_len(&trail));
-    apply(&mut state, &Event::TrailRecorded { trail }).unwrap();
-    let listed = ok(run(
-        &mut state,
-        "list",
-        Command::Trails {
-            workspace_id: "main".into(),
-            limit: None,
-        },
-        95,
-    ));
-    let Outcome::Trails { trails, .. } = listed else {
-        unreachable!()
-    };
-    assert!(encoded_len(&trails[0]) <= langspan_core::TRAIL_JSON_BYTES + 64);
-    let briefing = brief(&mut state, "alice", "b-old", 100);
-    let view = briefing.trail.as_ref().expect("the trail is told");
-    assert!(encoded_len(view) <= langspan_core::TRAIL_JSON_BYTES + 64);
-    assert!(
-        encoded_len(&briefing) < 60 * 1024,
-        "{}",
-        encoded_len(&briefing)
-    );
-}
-
 #[test]
 fn a_look_from_outside_is_not_a_delivery_and_not_activity() {
     let mut state = ready();
@@ -734,7 +493,6 @@ fn ending_a_session_always_labels_it_and_drops_its_task_line() {
         "end",
         Command::SessionEnd {
             session_id: "bob".into(),
-            trail: None,
         },
         30,
     ));
@@ -746,7 +504,6 @@ fn ending_a_session_always_labels_it_and_drops_its_task_line() {
         "end2",
         Command::SessionEnd {
             session_id: "carol".into(),
-            trail: None,
         },
         50,
     ));
@@ -1167,7 +924,6 @@ fn old_targets_and_an_ended_sessions_targets_cause_no_notice() {
         "end",
         Command::SessionEnd {
             session_id: "carol".into(),
-            trail: None,
         },
         late + 1,
     ));
@@ -1596,7 +1352,6 @@ fn presence_belongs_to_one_generation_and_an_ended_session_has_none() {
         "end",
         Command::SessionEnd {
             session_id: "alice".into(),
-            trail: None,
         },
         1_500,
     ));
@@ -1672,7 +1427,6 @@ fn a_prompt_is_told_how_many_leading_lines_a_live_peer_in_its_repository_shares(
                 &format!("end-{session}"),
                 Command::SessionEnd {
                     session_id: session.into(),
-                    trail: None,
                 },
                 60,
             ));
@@ -2155,7 +1909,6 @@ fn end(state: &mut State, session: &str, now: u64) {
         &format!("end-{session}-{now}"),
         Command::SessionEnd {
             session_id: session.into(),
-            trail: None,
         },
         now,
     ));
@@ -2774,277 +2527,4 @@ fn an_interface_change_to_a_name_a_file_written_long_ago_uses_is_told() {
     let briefing = brief_changes(&mut state, "alice", "a1", later + 2);
     assert_eq!(briefing.interface_changes.len(), 1, "{briefing:?}");
     assert_eq!(briefing.interface_changes[0].affected, ["src/api.rs"]);
-}
-
-use langspan_core::{FileState, ObservedFile, RecordedEvent, SourceOrigin, briefing_stats};
-
-/// Run `command` and keep its events, as the daemon's log would.
-fn logged(
-    state: &mut State,
-    log: &mut Vec<RecordedEvent>,
-    id: &str,
-    command: Command,
-    now: u64,
-) -> Outcome {
-    let decision = decide(state, &command, id, now);
-    for event in decision.events {
-        apply(state, &event).unwrap();
-        log.push(RecordedEvent {
-            seq: log.len() as u64 + 1,
-            event,
-        });
-    }
-    ok(decision.outcome)
-}
-
-fn source(
-    state: &mut State,
-    log: &mut Vec<RecordedEvent>,
-    session: &str,
-    path: &str,
-    origin: SourceOrigin,
-) {
-    let id = format!("src-{}", log.len());
-    logged(
-        state,
-        log,
-        &id,
-        Command::ObserveSource {
-            session_id: session.into(),
-            files: vec![ObservedFile {
-                path: path.into(),
-                state: FileState::Present {
-                    digest: format!("{:064x}", log.len()),
-                    kind: Default::default(),
-                },
-            }],
-            origin,
-        },
-        50_000,
-    );
-}
-
-fn end_logged(state: &mut State, log: &mut Vec<RecordedEvent>, session: &str) {
-    logged(
-        state,
-        log,
-        &format!("end-{session}"),
-        Command::SessionEnd {
-            session_id: session.into(),
-            trail: None,
-        },
-        60_000,
-    );
-}
-
-/// The log of a workspace whose sessions are all registered: `ready`'s
-/// registrations are replayed into `log` from a fresh state.
-fn logged_ready() -> (State, Vec<RecordedEvent>) {
-    let mut state = State::default();
-    let mut log = Vec::new();
-    let event = Event::Booted { generation: 1 };
-    apply(&mut state, &event).unwrap();
-    log.push(RecordedEvent { seq: 1, event });
-    logged(
-        &mut state,
-        &mut log,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "main".into(),
-            root: "/repos/app".into(),
-        },
-        0,
-    );
-    for session in ["alice", "bob"] {
-        logged(
-            &mut state,
-            &mut log,
-            &format!("s-{session}"),
-            Command::SessionRegister {
-                session_id: session.into(),
-                workspace_id: "main".into(),
-                parent: None,
-                headless: false,
-            },
-            0,
-        );
-    }
-    (state, log)
-}
-
-fn deliver(state: &mut State, log: &mut Vec<RecordedEvent>, session: &str, id: &str) {
-    logged(
-        state,
-        log,
-        id,
-        Brief {
-            max_peers: 8,
-            deliver: true,
-            ..Brief::default()
-        }
-        .of(session),
-        2_000,
-    );
-}
-
-/// Bob works on three files; alice is briefed on them, reads and writes one,
-/// only reads another, never opens the third, and writes a fourth no
-/// briefing named. This is the pure core over a recorded log, so it needs
-/// no daemon, Git repository or socket.
-#[test]
-fn each_briefed_path_settles_once_when_the_session_ends() {
-    let (mut state, mut log) = logged_ready();
-    for path in ["src/a.rs", "src/b.rs", "src/c.rs"] {
-        logged(
-            &mut state,
-            &mut log,
-            &format!("bob-{}", path.replace(['/', '.'], "-")),
-            Command::Observe {
-                session_id: "bob".into(),
-                operation_id: format!("op-{}", path.replace(['/', '.'], "-")),
-                source: "test".into(),
-                tool: "Edit".into(),
-                paths: vec![path.into()],
-                result: ToolResult::Succeeded,
-                lease_id: None,
-            },
-            1_500,
-        );
-    }
-    deliver(&mut state, &mut log, "alice", "b1");
-    deliver(&mut state, &mut log, "alice", "b2");
-    source(
-        &mut state,
-        &mut log,
-        "alice",
-        "src/a.rs",
-        SourceOrigin::Read,
-    );
-    source(
-        &mut state,
-        &mut log,
-        "alice",
-        "src/a.rs",
-        SourceOrigin::Write,
-    );
-    source(
-        &mut state,
-        &mut log,
-        "alice",
-        "src/b.rs",
-        SourceOrigin::Read,
-    );
-    source(
-        &mut state,
-        &mut log,
-        "alice",
-        "src/z.rs",
-        SourceOrigin::Write,
-    );
-    let unsettled = briefing_stats(&"main".into(), &log);
-    assert_eq!(
-        unsettled.briefed, 0,
-        "nothing settles before the session ends"
-    );
-    end_logged(&mut state, &mut log, "alice");
-    let stats = briefing_stats(&"main".into(), &log);
-    assert_eq!(stats.sessions, 1);
-    assert_eq!((stats.briefed, stats.used), (3, 2));
-    let row = |path: &str| stats.paths.iter().find(|row| row.path == path).unwrap();
-    assert_eq!(row("src/a.rs").written_after_read, 1);
-    assert_eq!(row("src/b.rs").read_only, 1);
-    assert_eq!(row("src/c.rs").unopened, 1);
-    let total =
-        |pick: fn(&langspan_core::PathOutcomes) -> u32| stats.paths.iter().map(pick).sum::<u32>();
-    assert_eq!(total(|row| row.written_unread), 0);
-    assert_eq!(stats.unbriefed_writes.len(), 1);
-    assert_eq!(stats.unbriefed_writes[0].path, "src/z.rs");
-    assert_eq!(
-        briefing_stats(&"other".into(), &log).briefed,
-        0,
-        "one workspace only"
-    );
-}
-
-#[test]
-fn a_write_without_a_read_and_a_peek_settle_as_documented() {
-    let (mut state, mut log) = logged_ready();
-    logged(
-        &mut state,
-        &mut log,
-        "bob-a",
-        Command::Observe {
-            session_id: "bob".into(),
-            operation_id: "op-a".into(),
-            source: "test".into(),
-            tool: "Edit".into(),
-            paths: vec!["src/a.rs".into()],
-            result: ToolResult::Succeeded,
-            lease_id: None,
-        },
-        1_500,
-    );
-    logged(
-        &mut state,
-        &mut log,
-        "peek",
-        Brief {
-            max_peers: 8,
-            deliver: false,
-            ..Brief::default()
-        }
-        .of("alice"),
-        2_000,
-    );
-    source(
-        &mut state,
-        &mut log,
-        "alice",
-        "src/a.rs",
-        SourceOrigin::Write,
-    );
-    end_logged(&mut state, &mut log, "alice");
-    let peeked = briefing_stats(&"main".into(), &log);
-    assert_eq!((peeked.sessions, peeked.briefed), (0, 0));
-    assert!(
-        peeked.unbriefed_writes.is_empty(),
-        "an unbriefed session is not measured"
-    );
-}
-
-#[test]
-fn a_delivered_briefing_records_its_paths_and_a_write_without_a_read_is_unread() {
-    let (mut state, mut log) = logged_ready();
-    logged(
-        &mut state,
-        &mut log,
-        "bob-a",
-        Command::Observe {
-            session_id: "bob".into(),
-            operation_id: "op-a".into(),
-            source: "test".into(),
-            tool: "Edit".into(),
-            paths: vec!["src/a.rs".into()],
-            result: ToolResult::Succeeded,
-            lease_id: None,
-        },
-        1_500,
-    );
-    deliver(&mut state, &mut log, "alice", "b1");
-    let recorded = log.iter().any(|recorded| {
-        matches!(&recorded.event, Event::BriefingDelivered { paths, .. } if paths == &["src/a.rs"])
-    });
-    assert!(recorded, "a delivery records the paths it showed");
-    source(
-        &mut state,
-        &mut log,
-        "alice",
-        "src/a.rs",
-        SourceOrigin::Write,
-    );
-    end_logged(&mut state, &mut log, "alice");
-    let stats = briefing_stats(&"main".into(), &log);
-    assert_eq!(stats.paths.len(), 1);
-    assert_eq!(stats.paths[0].written_unread, 1);
-    assert!(stats.unbriefed_writes.is_empty());
 }

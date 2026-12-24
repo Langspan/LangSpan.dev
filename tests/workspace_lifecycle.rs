@@ -370,10 +370,10 @@ fn a_moved_checkout_keeps_its_notes_and_checks_and_its_hooks_find_it_again() {
     assert_eq!(code, 0, "{again}");
     assert!(again.contains("Original result replayed"), "{again}");
 
-    let recap = &home.json(&["recap", &id])["outcome"]["recap"];
-    assert_eq!(recap["root"], text(&new));
-    assert_eq!(recap["notes"][0]["text"], NOTE);
-    assert_eq!(recap["checks"].as_array().unwrap().len(), 1);
+    let state = home.status();
+    assert_eq!(state["workspaces"][&id]["root"], text(&new));
+    assert_eq!(state["notes"][&id][0]["text"], NOTE);
+    assert_eq!(state["checks"][&id].as_array().unwrap().len(), 1);
     let listed = home.workspaces();
     assert_eq!(listed[0]["root"], text(&new));
     assert_eq!(listed[0]["root_exists"], true);
@@ -802,8 +802,6 @@ fn removal_is_a_dry_run_until_applied_and_waits_for_admissions_and_sharing() {
     );
     let briefed = home.json(&["brief", "s1", "--request-id", "b1"]);
     assert_eq!(briefed["outcome"]["code"], "session_not_found");
-    let recap = home.json(&["recap", "gone"]);
-    assert_eq!(recap["outcome"]["type"], "error", "{recap}");
     let events = home.json(&["events", "--limit", "1000"]);
     let types: Vec<&str> = events["outcome"]["events"]
         .as_array()
@@ -819,8 +817,6 @@ fn removal_is_a_dry_run_until_applied_and_waits_for_admissions_and_sharing() {
     for kind in ["workspace_registered", "remembered", "workspace_removed"] {
         assert!(types.contains(&kind), "{kind} in {types:?}");
     }
-    let today = home.json(&["today"]);
-    assert_eq!(today["outcome"]["type"], "today", "{today}");
     home.daemon.take().map(|mut child| {
         child.kill().unwrap();
         child.wait().unwrap()

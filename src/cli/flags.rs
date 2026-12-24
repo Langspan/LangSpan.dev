@@ -66,7 +66,6 @@ const INSTALL_VALUES: &[&str] = &[
     "--presence",
     "--presence-minutes",
     "--outline-reads",
-    "--usage",
     "--statusline",
     "--mcp-tools",
     "--accept-push",
@@ -169,7 +168,6 @@ const COMMANDS: &[Flags] = &[
             "--presence",
             "--presence-minutes",
             "--outline-reads",
-            "--usage",
         ],
         ..Flags::NONE
     },
@@ -202,7 +200,6 @@ const COMMANDS: &[Flags] = &[
             "--presence",
             "--presence-minutes",
             "--outline-reads",
-            "--usage",
         ],
         apply: true,
         ..Flags::NONE
@@ -218,7 +215,6 @@ const COMMANDS: &[Flags] = &[
             "--presence",
             "--presence-minutes",
             "--outline-reads",
-            "--usage",
             "--statusline",
             "--mcp-tools",
             "--accept-push",
@@ -317,19 +313,8 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| before == ["watch"],
-        switches: &["--ndjson"],
-        values: &["--root", "--max-lines"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |_, before| before == ["statusline"],
         values: &["--root", "--deadline-ms", "--width"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["count"],
-        values: &["--month"],
         ..Flags::NONE
     },
     Flags {
@@ -345,16 +330,6 @@ const COMMANDS: &[Flags] = &[
             )
         },
         values: &["--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["git-trouble", _]),
-        values: &["--weeks"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["tokens"],
-        values: &["--onto", "--days", "--root"],
         ..Flags::NONE
     },
     Flags {
@@ -531,13 +506,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| words.first() == Some(&"recap"),
-        switches: &["--since-away"],
-        values: &["--since-seq"],
-        tag: Repeat::Once("recap filters by one tag: give --tag once"),
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| words.first() == Some(&"decide"),
         values: &["--keep", "--avoid", "--session"],
         ..Flags::NONE
@@ -551,32 +519,8 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| {
-            matches!(
-                words.first(),
-                Some(&"trail" | &"events" | &"changes" | &"recall")
-            )
-        },
+        form: |words, _| matches!(words.first(), Some(&"events" | &"changes" | &"recall")),
         values: &["--after", "--limit", "--path"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["report", "ledger"],
-        values: &[
-            "--since", "--until", "--rev", "--runs", "--junit", "--issues", "--out", "--root",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["report", "touches"],
-        values: &[
-            "--repo", "--from", "--person", "--since", "--limit", "--save",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words.first(), Some(&"today" | &"report" | &"usage")),
-        values: &["--since"],
         ..Flags::NONE
     },
     Flags {
@@ -634,6 +578,20 @@ pub(crate) fn takes_value(name: &str) -> Option<bool> {
     }
 }
 
+/// A hook's words without each option `hook` does not take and the word
+/// after it: a setup of another version may have written it, and an error
+/// here would end every event unprotected. `doctor` names it.
+pub(crate) fn without_unknown(mut input: Vec<String>) -> Vec<String> {
+    let hook = flags_of(&["hook"], &[]).values;
+    let takes = |name: &str| EVERY_COMMAND.contains(&name) || hook.contains(&name);
+    let mut keep = true;
+    input.retain(|word| {
+        keep = takes(word) || keep && !word.starts_with("--");
+        keep
+    });
+    input
+}
+
 pub(crate) struct ParsedOptions {
     pub(crate) args: Vec<String>,
     /// Everything after a literal `--`: a check's command line.
@@ -642,7 +600,7 @@ pub(crate) struct ParsedOptions {
     /// Each `--symbol NAME`, in order: one of the two options that may
     /// repeat.
     pub(crate) symbols: Vec<String>,
-    /// Each `--tag TAG`, in order (`remember`; `recap` takes one).
+    /// Each `--tag TAG`, in order (`remember`).
     pub(crate) tags: Vec<String>,
     pub(crate) json: bool,
     pub(crate) apply: bool,
@@ -688,7 +646,7 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
                 if let Some(earlier) = options.get_mut(&arg) {
                     let separator = match arg.as_str() {
                         "--message" => "\n\n",
-                        "--keep" | "--avoid" | "--person" => "\n",
+                        "--keep" | "--avoid" => "\n",
                         _ => return Err(format!("duplicate option {arg}").into()),
                     };
                     earlier.push_str(separator);
@@ -917,8 +875,6 @@ mod option_tests {
             "b",
             "--keep-days",
             "7",
-            "--month",
-            "2026-11",
             "--format",
             "cursor",
             "--file",
@@ -933,7 +889,6 @@ mod option_tests {
             ("--event", "e"),
             ("--before", "b"),
             ("--keep-days", "7"),
-            ("--month", "2026-11"),
             ("--format", "cursor"),
             ("--file", "AGENTS.md"),
             ("--wait-ms", "300"),

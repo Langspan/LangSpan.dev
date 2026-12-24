@@ -10,31 +10,19 @@ fn observe_edit(f: &Fixture, state: &Path, coverage: &str) {
     }
 }
 
-fn check_report(f: &Fixture, admitted: usize, unadmitted: usize) {
+fn check_counts(f: &Fixture, admitted: usize, unadmitted: usize) {
     let events = f.events();
     assert_eq!(granted(&events), admitted);
-    assert_eq!(
-        events
-            .iter()
-            .filter(|e| matches!(e, Event::OperationObserved { .. }))
-            .count(),
-        1
-    );
-    let (code, out, err) = support::cli(&f.state_dir(), &["report", "demo", "--json"]);
+    let observed = |event: &&Event| matches!(event, Event::OperationObserved { .. });
+    assert_eq!(events.iter().filter(observed).count(), 1);
+    let (code, out, err) = support::cli(&f.state_dir(), &["status"]);
     assert_eq!(code, 0, "{err}");
-    let json: Value = serde_json::from_str(&out).unwrap();
-    let report = &json["outcome"]["report"];
-    for rows in ["sessions", "hosts"] {
-        let [row] = report[rows].as_array().unwrap().as_slice() else {
-            panic!("expected a single {rows} row: {report}");
-        };
-        assert_eq!(row["counts"]["edits_admitted"], admitted);
-        assert_eq!(row["counts"]["edits_observed_unadmitted"], unadmitted);
-    }
+    let line = format!("Edits observed without admission this generation: {unadmitted}\n");
+    assert!(out.contains(&line), "{out}");
 }
 
 #[test]
-fn report_excludes_the_edit_admitted_when_reader_capacity_returns() {
+fn status_excludes_the_edit_admitted_when_reader_capacity_returns() {
     let mut f = Fixture::new();
     start_with_reader_gate(&mut f);
     let proxy = f.base.join("proxy");
@@ -64,11 +52,11 @@ fn report_excludes_the_edit_admitted_when_reader_capacity_returns() {
         );
     });
     assert!(saw_busy);
-    check_report(&f, 1, 0);
+    check_counts(&f, 1, 0);
 }
 
 #[test]
-fn report_counts_the_edit_once_after_the_busy_reader_deadline() {
+fn status_counts_the_edit_once_after_the_busy_reader_deadline() {
     let mut f = Fixture::new();
     start_with_reader_gate(&mut f);
     let pre = f.event("PreToolUse", ALICE, "edit", "a.txt");
@@ -89,5 +77,19 @@ fn report_counts_the_edit_once_after_the_busy_reader_deadline() {
         );
     });
     observe_edit(&f, &f.state_dir(), "observed_unadmitted");
-    check_report(&f, 0, 1);
+    check_counts(&f, 0, 1);
+    let every_record = Command::StatusRecords {
+        after: None,
+        page_bytes: None,
+    };
+    let records = serde_json::to_string(&f.call("read", every_record).outcome).unwrap();
+    assert!(
+        records.contains(r#""edits_observed_unadmitted":1"#),
+        "{records}"
+    );
+
+    f.stop();
+    start_with_reader_gate(&mut f);
+    let (_, out, _) = support::cli(&f.state_dir(), &["status"]);
+    assert!(!out.contains("this generation: 1"), "{out}");
 }

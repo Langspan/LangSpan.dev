@@ -321,7 +321,6 @@ mod journal_lookup {
             presence: false,
             presence_window_ms: 0,
             outline_reads: false,
-            usage: false,
         };
         let written = |path: &str, age_ms: u64| WrittenLines {
             path: path.into(),

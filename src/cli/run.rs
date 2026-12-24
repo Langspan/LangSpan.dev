@@ -5,8 +5,8 @@ use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
 use crate::help::HELP;
 use crate::land::{integrate, landing_queue, ship};
 use crate::local::{
-    adopt, briefing_stats, conformance, demo, events_verify, git, notify, refusal_count, replay,
-    status_line, status_mine, tokens, websocket,
+    adopt, conformance, demo, events_verify, git, notify, replay, status_line, status_mine,
+    websocket,
 };
 use crate::request::request;
 use crate::serve::{daemon, mcp};
@@ -46,8 +46,6 @@ mod option_matrix;
 #[cfg(test)]
 #[path = "run/option_table.rs"]
 mod option_table;
-#[path = "run/watch.rs"]
-mod watch;
 
 fn setup_command(
     options: &mut std::collections::BTreeMap<String, String>,
@@ -239,24 +237,12 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
                 json,
             );
         }
-        ["watch"] => return watch::run(&state_dir, &mut options),
         ["statusline"] => return status_line(&state_dir, &mut options, json),
-        ["count"] => return refusal_count(&state_dir, &mut options, json),
-        ["git-trouble", workspace] if command.is_empty() => {
-            return crate::local::git_trouble(&state_dir, workspace, &mut options, json);
-        }
-        ["briefing", "stats", workspace] if command.is_empty() => {
-            return briefing_stats(&state_dir, workspace, &options, json);
-        }
         ["events", "verify"] if command.is_empty() => {
             return events_verify(&state_dir, &options, json);
         }
         ["replay"] if command.is_empty() => return replay(&state_dir, &mut options, json),
         ["conformance", form @ ..] => return conformance(form, &command, &options, json),
-        ["tokens"] => return tokens(&mut options, json),
-        ["report", kind @ ("ledger" | "touches")] if command.is_empty() => {
-            return crate::report::report(kind, &mut options, json);
-        }
         ["notify", action] if command.is_empty() => {
             return notify(&state_dir, action, &mut options, json);
         }

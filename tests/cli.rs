@@ -205,19 +205,14 @@ fn apply_symbol_and_tag_are_valid_only_for_the_command_forms_that_read_them() {
             "--in FILE is required",
         ),
         (&["status", "--symbol", "a"], symbol),
+        (&["status", "--tag", "a"], tag),
         (&["check-write", "--symbol", "a", "--symbol", "b"], UNKNOWN),
         (
             &["remember", "--symbol", "a", "--symbol", "b"],
             "a note is anchored to one definition: give --symbol once",
         ),
         (&["--symbol", "a", "--", "remember"], UNKNOWN),
-        (&["today", "--tag", "a"], tag),
         (&["remember", "--tag", "a", "--tag", "b"], UNKNOWN),
-        (
-            &["recap", "--tag", "a", "--tag", "b"],
-            "recap filters by one tag: give --tag once",
-        ),
-        (&["recap", "--tag", "a"], UNKNOWN),
     ];
     for (args, expected) in cases {
         let stderr = refusal(args);

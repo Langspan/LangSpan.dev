@@ -273,7 +273,6 @@ fn missing(
             share_prompt: true,
             presence: Default::default(),
             outline_reads: false,
-            usage: false,
         };
         let existing = Some(settings).filter(|settings| !settings.is_null());
         settings = install::plan_user_for(vendor, existing, Some(&registration))?;

@@ -11,7 +11,6 @@ mod plan_query;
 mod prepare;
 mod refusals;
 mod remote_worker;
-mod report_worker;
 mod repository;
 mod request_id;
 mod request_validation;
@@ -44,7 +43,6 @@ mod unix {
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
     use super::remote_worker::{LinkEpochs, host_worker, remote_worker};
-    use super::report_worker::{forward_report, is_report, start_report_reader};
     use super::scan_worker::{self, ScanResult};
     use super::subscriptions::Hub;
     use super::workspace_reader::{Completed, Inputs, Reader};
@@ -551,7 +549,6 @@ mod unix {
         std::thread::Builder::new()
             .name("langspan-git-reader".into())
             .spawn(move || scan_worker::run(scan_receiver, scan_result_sender))?;
-        let report_sender = start_report_reader(&directory, &store)?;
         let hub = Hub::start(&directory, &store)?;
         let (index_sender, index_receiver) = mpsc::sync_channel::<IndexWork>(1);
         let (transfer_sender, transfer_receiver) = mpsc::sync_channel::<Transfer>(1);
@@ -629,7 +626,6 @@ mod unix {
             graph_path,
             directory: owner_directory,
             transfer_sender,
-            report_sender,
             liveness_worker,
             workspace_reader,
             check_sender,

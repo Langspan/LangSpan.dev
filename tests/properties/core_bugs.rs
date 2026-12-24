@@ -80,7 +80,6 @@ impl CoreHarness {
         self.ok(
             Command::SessionEnd {
                 session_id: session_id.into(),
-                trail: None,
             },
             now_ms,
         );

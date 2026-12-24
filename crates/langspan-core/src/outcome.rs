@@ -4,25 +4,22 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::UsageTotals;
 use crate::{
     Adoption, AutoCheck, BlindSpots, BranchObservation, Briefing, CallBreak, CheckRecord,
     CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
     DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
     IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, MapArea, MapEdge, Message,
     MessageStatus, NameContext, NameRef, Note, Observation, OutlineEntry, PeerCallers, PlanEdge,
-    PlanLive, PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall, Recap, RecordedEvent,
-    RefusalCount, RemoteLink, Rename, Report, Reservation, ScanFailure, ScanSummary,
-    SentPublication, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
-    StatusRecord, StatusSummary, SymbolPath, SymbolRef, Today, TrailView, Turn, Workspace,
-    WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck, WrittenLines,
-    is_false, is_zero, is_zero_u64,
+    PlanLive, PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall, RecordedEvent,
+    RemoteLink, Rename, Reservation, ScanFailure, ScanSummary, SentPublication, Session,
+    SessionLiveness, ShownMessage, StaleFile, State, StatusLine, StatusRecord, StatusSummary,
+    SymbolPath, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept,
+    WorkspaceSummary, WriteCheck, WrittenLines, is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
 use crate::Collision;
 use crate::CollisionList;
-use crate::LiveTrouble;
 use crate::PushReason;
 use crate::RecordedDecision;
 
@@ -119,9 +116,6 @@ pub enum Outcome {
     },
     BranchObserved {
         observation: BranchObservation,
-    },
-    GitTroubleRecorded {
-        session_id: String,
     },
     /// `state` is the bounded view of what matters now; `summary` says what
     /// it counts instead of listing and what it left out to fit one frame.
@@ -437,18 +431,11 @@ pub enum Outcome {
         sessions: Vec<String>,
         paths: Vec<String>,
     },
-    Recap {
-        recap: Recap,
-    },
-    Trails {
-        workspace_id: String,
-        trails: Vec<TrailView>,
-        /// Trails left out so that the answer fits one frame.
-        #[serde(default, skip_serializing_if = "is_zero")]
-        omitted: u32,
-    },
     Recall {
         recall: Recall,
+    },
+    Recap {
+        recap: crate::Recap,
     },
     History {
         history: History,
@@ -457,12 +444,6 @@ pub enum Outcome {
         summary: crate::StateSummary,
         #[serde(default, skip_serializing_if = "is_zero_u64")]
         head_seq: u64,
-    },
-    Today {
-        today: Today,
-    },
-    GitTrouble {
-        live: LiveTrouble,
     },
     /// The workspace's collisions, open ones first (roadmap B19).
     Collisions {
@@ -473,15 +454,6 @@ pub enum Outcome {
     /// was recorded then).
     CollisionResolved {
         collision: Collision,
-    },
-    Report {
-        report: Report,
-    },
-    Count {
-        count: RefusalCount,
-    },
-    Usage {
-        usage: UsageTotals,
     },
     StatusLine {
         line: StatusLine,
@@ -497,9 +469,6 @@ pub enum Outcome {
         holders: Vec<Conflict>,
     },
     WaitRecorded {
-        session_id: String,
-    },
-    UsageRecorded {
         session_id: String,
     },
     Dashboard {

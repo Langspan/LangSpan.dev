@@ -57,14 +57,9 @@ impl Command {
             | Command::CheckWrite { .. }
             | Command::CheckCalls { .. } => Route::Index,
             Command::Events { .. }
-            | Command::Today { .. }
-            | Command::GitTrouble { .. }
             | Command::StateSummary { .. }
             | Command::Collisions { .. }
             | Command::CollisionResolve { .. }
-            | Command::Report { .. }
-            | Command::Count { .. }
-            | Command::Usage { .. }
             | Command::History { .. }
             | Command::StatusRecords { .. }
             | Command::Changes { .. }
@@ -86,12 +81,11 @@ impl Command {
             | Command::LandingReadiness { .. }
             | Command::TurnQueue { .. }
             | Command::WorkspaceList { .. }
-            | Command::Recap { .. }
-            | Command::Trails { .. }
             | Command::Policy { .. }
             | Command::Holders { .. }
             | Command::Decisions { .. }
-            | Command::Recall { .. } => Route::Read,
+            | Command::Recall { .. }
+            | Command::Recap { .. } => Route::Read,
             Command::WorkspaceRegister { .. }
             | Command::WorkspaceRegisterVerified { .. }
             | Command::WorkspaceMove { .. }
@@ -153,7 +147,6 @@ impl Command {
             | Command::RecordRefusal { .. }
             | Command::SetPolicy { .. }
             | Command::RecordWait { .. }
-            | Command::RecordUsage { .. }
             | Command::AcknowledgeInterface { .. }
             | Command::InterfaceShown { .. }
             | Command::OutlineRead { .. }
@@ -163,7 +156,6 @@ impl Command {
             | Command::ObserveDisk { .. }
             | Command::ObserveBranch { .. }
             | Command::ObserveWorkspaceGit { .. }
-            | Command::RecordGitTrouble { .. }
             | Command::SessionPrompt { .. }
             | Command::SetPromptTargets { .. }
             | Command::ObservePresence { .. }

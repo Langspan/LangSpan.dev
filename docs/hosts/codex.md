@@ -70,7 +70,7 @@ Codex runs `langspan hook codex` at these events:
 | `PostToolUse` | `apply_patch`, `Bash` | Records the edit and a shell command's changes. |
 | `PermissionRequest` | | Reports a swarm member's permission request. The owner answers it in Codex. |
 | `Stop` | | Ends the holds the reply still has open, and runs the automatic check when it is on. |
-| `SessionEnd` | | Ends the session and leaves its trail. |
+| `SessionEnd` | | Ends the session. |
 
 A refused edit reaches the agent as Codex's own hook message. From a real
 Codex session on 25 November 2026

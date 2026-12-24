@@ -8,9 +8,8 @@ run-name: macOS post-merge${{ inputs.sha && format(' {0}', inputs.sha) || '' }}
 # run. On schedule, tests main HEAD and skips when main HEAD already has a
 # completed run. On workflow_dispatch with a `sha` input, validates that `sha`
 # is a 40-character ancestor of origin/main and runs the full macOS suite on
-# that commit. No separate soak job exists; this post-merge macOS full suite is
-# the soak. @next and @latest publish only a commit with a green run here
-# (scripts/green-sha.sh), and job main-red opens, updates or closes the
+# that commit. A release publishes only when the commit it tags has a green run
+# here (scripts/green-sha.sh), and job main-red opens, updates or closes the
 # macOS main-red issue (`gate-checks ci-main-red`), which stops landings
 # while it carries the main-red label.
 on:

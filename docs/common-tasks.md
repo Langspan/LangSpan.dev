@@ -105,11 +105,9 @@ minutes. To see who received it, run
 | --- | --- |
 | Every workspace, session and open hold | `langspan status` |
 | What a session would be told now | `langspan brief SESSION --request-id ID` |
-| What happened since your last session | `langspan recap WORKSPACE` |
-| What happens, as it happens | `langspan watch` |
 | Read a status snapshot in a script | `langspan status --json` |
 
-`brief` and `recap` are peeks: they deliver no message.
+`brief` is a peek: it delivers no message.
 
 ## Find where a name is defined and what uses it
 

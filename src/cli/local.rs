@@ -1,5 +1,5 @@
 //! The commands answered on this machine without a daemon request:
-//! `commit --mine`, `status --mine`, `adopt`, `statusline`, `count`,
+//! `commit --mine`, `status --mine`, `adopt`, `statusline`,
 //! `events verify`, `replay`, `conformance`, `notify` and `demo`.
 
 use crate::check::unique;
@@ -331,73 +331,6 @@ pub(crate) fn status_line(
     Ok(0)
 }
 
-/// `count`: refusals in one local month, read from the event log (H5).
-/// The coordinator being down is an error (exit 1); no earlier figure is
-/// shown instead.
-pub(crate) fn refusal_count(
-    state_dir: &Path,
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    use langspan::person::count;
-    let month = count::month(
-        options.remove("--month").as_deref(),
-        langspan::store::wall_now_ms(),
-    )?;
-    no_unused_options(options)?;
-    let answer = count::ask(state_dir, month, count::day_starts(month)?)?;
-    print_output(&answer, json, |a| a.text(&month.label()))?;
-    Ok(0)
-}
-
-/// `git-trouble WORKSPACE [--weeks N]`: the weekly Git counts of the
-/// workspace's checkout and the trouble agents' shells met (issue #83). The
-/// coordinator being down is an error.
-pub(crate) fn git_trouble(
-    state_dir: &Path,
-    workspace: &str,
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    use langspan::person::git_trouble as trouble;
-    let weeks = number(options, "--weeks", u64::from(trouble::DEFAULT_WEEKS))?;
-    let weeks = u32::try_from(weeks)
-        .ok()
-        .filter(|w| (1..=trouble::MAX_WEEKS).contains(w))
-        .ok_or_else(|| format!("--weeks is 1 to {}; got {weeks}", trouble::MAX_WEEKS))?;
-    no_unused_options(options)?;
-    let live = trouble::ask_live(state_dir, workspace)?;
-    let root = langspan::checks::landing::workspace_root(state_dir, workspace)?;
-    let now_s = i64::try_from(langspan::store::wall_now_ms() / 1000)?;
-    let (weeks, coverage) =
-        trouble::history(&root, weeks, now_s, Instant::now() + trouble::LOG_TIMEOUT)?;
-    let baseline = trouble::Baseline {
-        weeks,
-        live,
-        coverage,
-    };
-    if json {
-        println!("{}", serde_json::to_string(&baseline)?);
-    } else {
-        print!("{}", trouble::text(&baseline));
-    }
-    Ok(0)
-}
-
-/// `briefing stats WORKSPACE`: which briefed files ended sessions used, read
-/// from the event log (issue #43). The coordinator being down is an error.
-pub(crate) fn briefing_stats(
-    state_dir: &Path,
-    workspace: &str,
-    options: &BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    no_unused_options(options)?;
-    let stats = langspan::person::briefing_stats::ask(state_dir, workspace)?;
-    print_output(&stats, json, langspan::person::briefing_stats::text)?;
-    Ok(0)
-}
-
 /// `events verify`: recompute the event log's hash chain, read-only, without
 /// the coordinator (J9). Exits 1 when the chain is broken.
 pub(crate) fn events_verify(
@@ -466,38 +399,6 @@ pub(crate) fn conformance(
     let verdicts = conformance::run(Path::new(vectors), adapter, ANSWER_TIMEOUT)?;
     print_output(&verdicts, json, |v| conformance::text(v))?;
     Ok(u8::from(verdicts.iter().any(|v| v.failure.is_some())))
-}
-
-/// `tokens --onto BRANCH [--days N] [--root DIR]`: Claude Code tokens per
-/// merged change by local day, from the transcripts in the Claude Code
-/// folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`) and the branch's history
-/// (#493). Reads only; no daemon.
-pub(crate) fn tokens(
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    use langspan::person::tokens;
-    let onto = options
-        .remove("--onto")
-        .ok_or("`tokens` needs --onto BRANCH, the branch changes merge onto")?;
-    let days = number(options, "--days", tokens::DEFAULT_DAYS as u64)?;
-    if !(1..=tokens::MAX_DAYS as u64).contains(&days) {
-        return Err(format!("--days must be 1 to {}", tokens::MAX_DAYS).into());
-    }
-    let root = root_dir(options)?;
-    no_unused_options(options)?;
-    let claude = langspan::install::user_install::detect::UserHome::new(None)?
-        .files(langspan::install::Vendor::ClaudeCode)
-        .config_dir;
-    let trend = tokens::measure(
-        &claude,
-        &root,
-        &onto,
-        days as i64,
-        langspan::store::wall_now_ms(),
-    )?;
-    print_output(&trend, json, |t| t.text())?;
-    Ok(0)
 }
 
 /// `notify on|off|status [--sound on|off]`: desktop notices (H3). Writes

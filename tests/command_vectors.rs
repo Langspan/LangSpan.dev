@@ -100,25 +100,18 @@ vectors! {
         ObserveCheckoutRun => "observe-checkout-run-command-v10.json",
         ObserveUncoordinated => "observe-uncoordinated-command-v10.json",
         ObserveHosts => "observe-hosts-command-v10.json",
-        Recap => "recap-command-v10.json",
-        Trails => "trails-command-v10.json",
         Recall => "recall-command-v10.json",
+        Recap => "recap-command-v10.json",
         History => "history-command-v10.json",
-        Today => "today-command-v10.json",
-        GitTrouble => "git-trouble-command-v10.json",
         StateSummary => "state-summary-command-v10.json",
         Collisions => "collisions-command-v10.json",
         CollisionResolve => "collision-resolve-command-v10.json",
-        Report => "report-command-v10.json",
-        Count => "count-command-v10.json",
-        Usage => "usage-command-v10.json",
         StatusLine => "status-line-command-v10.json",
         RecordRefusal => "record-refusal-command-v10.json",
         Policy => "policy-command-v10.json",
         SetPolicy => "set-policy-command-v10.json",
         Holders => "holders-command-v10.json",
         RecordWait => "record-wait-command-v10.json",
-        RecordUsage => "record-usage-command-v10.json",
         GraphSymbol => "graph-symbol-command-v10.json",
         GraphReferences => "graph-references-command-v10.json",
         GraphImpact => "graph-impact-command-v10.json",
@@ -141,7 +134,6 @@ vectors! {
         ObserveDisk => "observe-disk-command-v10.json",
         ObserveBranch => "observe-branch-command-v10.json",
         ObserveWorkspaceGit => "observe-workspace-git-command-v10.json",
-        RecordGitTrouble => "record-git-trouble-command-v10.json",
         SessionPrompt => "session-prompt-command-v10.json",
         SetPromptTargets => "set-prompt-targets-command-v10.json",
         ObservePresence => "observe-presence-command-v10.json",
@@ -270,12 +262,9 @@ fn recorded_route(op: &str) -> Route {
         "version" => Route::Internal,
         "check_write" | "check_calls" => Route::Index,
         op if op.starts_with("graph_") => Route::Index,
-        "git_trouble" | "state_summary" => Route::Store,
+        "state_summary" => Route::Store,
         "collisions" | "collision_resolve" => Route::Store,
         "events"
-        | "today"
-        | "report"
-        | "count"
         | "history"
         | "status_records"
         | "changes"
@@ -283,13 +272,10 @@ fn recorded_route(op: &str) -> Route {
         | "compact"
         | "show_message"
         | "message_status"
-        | "usage"
         | "confirm_message_output" => Route::Store,
         "status" | "dashboard" | "status_line" | "remote_outbox" | "check_status"
-        | "flaky_tests" | "landing_readiness" | "turn_queue" | "workspace_list" | "recap"
-        | "trails" | "policy" | "holders" | "recall" | "decisions" | "task_list" | "swarm_get" => {
-            Route::Read
-        }
+        | "flaky_tests" | "landing_readiness" | "turn_queue" | "workspace_list" | "policy"
+        | "holders" | "recall" | "recap" | "decisions" | "task_list" | "swarm_get" => Route::Read,
         "workspace_remove" => Route::Read,
         "plan_work" => Route::Index,
         _ => Route::Decide,
