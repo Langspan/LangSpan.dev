@@ -58,7 +58,7 @@ static GOLDEN: LazyLock<Regex> = LazyLock::new(|| rx(r"(^|/)tests/golden/"));
 static SELECTION: LazyLock<Regex> = LazyLock::new(|| {
     rx(concat!(
         r"^(\.github/workflows/|\.config/nextest\.toml$|scripts/check\.sh$",
-        r"|scripts/ci-test-times\.tsv$|scripts/ci-changes\.sh$|(.+/)?\.gitattributes$)"
+        r"|scripts/ci-changes\.sh$|(.+/)?\.gitattributes$)"
     ))
 });
 static CRATE_DIR: LazyLock<Regex> =

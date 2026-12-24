@@ -748,9 +748,9 @@ could switch that off:
   decisions and the approvals that may change them;
 - `.claude/settings.json` and `.claude/hooks`: the agents' denied commands
   and the hook that refuses to close an issue before `main` is green;
-- `scripts/check.sh`, `scripts/test-foreign-home.sh`, `gate-checks ci-shards`
-  and `.config/nextest.toml`: the list of checks, the test run, the filter
-  that gives each shard its tests, and the profile that could filter, retry
+- `scripts/check.sh`, `scripts/test-foreign-home.sh`
+  and `.config/nextest.toml`: the list of checks, the test run, the
+  partition that gives each shard its tests, and the profile that could filter, retry
   or wrap them. A change to any of these can make every required job pass
   without running a test, in the hosted run and in the local full
   verification alike;
@@ -783,14 +783,12 @@ one check its row names:
 
 | Not listed | Why a change cannot pass a gate or alter a published artifact unseen |
 | --- | --- |
-| `scripts/ci-test-times.tsv` | Weights only. `gate-checks ci-shards` gives every test nextest lists to one shard whatever the times say. |
 | `scripts/ci-cache-prune.sh` | It runs after the checks and trims the build cache; it cannot change a result. |
 | `tools/gate-checks/src/rules/test_waits.rs`, `scripts/ratchets/test-deadlines.tsv` | A count of short waits in tests. Raising it permits a slower or flakier test, not a skipped check. |
 | `content.yml` | `check.sh` and the landing gate run the same content check on the tree and the commit messages. Only the pull request's title and body are checked here alone. |
 
 `gate-checks test-integrity` separately reports a change to any workflow,
-`.config/nextest.toml`, `scripts/check.sh`, `scripts/ci-test-times.tsv` or
-`scripts/ci-changes.sh` as the finding `changed_ci_or_selection`, listed or
+`.config/nextest.toml`, `scripts/check.sh` or `scripts/ci-changes.sh` as the finding `changed_ci_or_selection`, listed or
 not.
 
 Remaining boundary: `packaging/npm/package.json`

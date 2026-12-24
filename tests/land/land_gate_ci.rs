@@ -642,7 +642,7 @@ fn main_runs_the_full_lane_and_land_pushes_use_the_fast_lane() {
         "needs.linux.outputs.code == 'true' && needs.linux.outputs.fast != 'true'",
         "shard: [1, 2, 3, 4, 5, 6]",
         "LANGSPAN_CHECK_LANE: shard",
-        "LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}",
+        "LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/${{ strategy.job-total }}",
         "run: sh scripts/check.sh",
     ] {
         assert!(linux_tests.contains(required), "{required}");
