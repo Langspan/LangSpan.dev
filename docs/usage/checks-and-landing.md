@@ -789,7 +789,7 @@ names it, with its open issue and its last day (UTC):
 
 ```json
 {"version": 1, "tests": [
-  {"test": "langspan::graph a_flaky_test", "issue": 1134, "expires": "2026-12-18"}
+  {"test": "langspan::awareness graph::a_flaky_test", "issue": 1134, "expires": "2026-12-18"}
 ]}
 ```
 

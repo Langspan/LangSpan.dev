@@ -17,7 +17,7 @@ From a checkout containing the properties, run the graph, stored-count, briefing
 
 ```sh
 PROPTEST_RNG_SEED=118 cargo nextest run --locked \
-  -p langspan --test properties --test graph --test break_alerts \
+  -p langspan --test properties --test awareness \
   -p langspan-core --test core -p langspan-graph --test languages \
   -E 'test(interfaces::) | test(same_named) | test(/^interface_counts::/)' --retries 0
 ```

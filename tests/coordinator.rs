@@ -77,6 +77,7 @@ mod wcp_jsonrpc;
 #[path = "coordinator/workspace_lifecycle.rs"]
 mod workspace_lifecycle;
 
+#[cfg(unix)]
 #[test]
 #[ignore = "leads the real binary's terminal session"]
 fn stand_in() {

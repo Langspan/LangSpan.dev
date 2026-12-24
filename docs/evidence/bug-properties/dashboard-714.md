@@ -42,5 +42,5 @@ For a current-generation local row with an activity timestamp, no exited or ende
 A real coordinator, a Git checkout and a real prompt hook reproduce the deployment condition independently. Move the disposable checkout while the registered workspace still points to its old location. Its next prompt reports `workspace_conflict` and the dashboard counts zero active sessions. Run `langspan workspace move` with the new directory and deliver the prompt again. The hook reaches the coordinator and the dashboard counts one active session. Two independent launches passed. This exercises the native hook process and coordinator protocol. It uses a synthetic event in place of the original host session.
 
 ```sh
-cargo test --locked --test workspace_lifecycle -- --exact a_moved_checkouts_prompt_reaches_the_dashboard_after_the_binding_moves
+cargo test --locked --test coordinator -- --exact workspace_lifecycle::a_moved_checkouts_prompt_reaches_the_dashboard_after_the_binding_moves
 ```
