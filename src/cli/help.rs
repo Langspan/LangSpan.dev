@@ -345,7 +345,7 @@ Usage: langspan --help
   install [--home DIR] [--hosts claude-code,codex,antigravity]
           [--grok yes|no]
           [--prompt-summary off] [--presence off] [--presence-minutes N]
-          [--statusline off] [--apply]
+          [--statusline on|off] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`
                                  as the MCP server `langspan`. Hosts default to agents

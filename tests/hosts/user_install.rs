@@ -169,6 +169,28 @@ impl Home {
         })
         .collect()
     }
+    fn read(&self, file: &str) -> String {
+        fs::read_to_string(self.home().join(file)).unwrap_or_default()
+    }
+    /// An install names `file` as `said`, keeps it and does the rest.
+    fn stops_only(&self, file: &str, said: &str) {
+        let before = self.read(file);
+        let output = self.langspan(&["install", "--apply"]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(said), "{stderr}");
+        assert_eq!(self.read(file), before);
+        for (other, ours) in [
+            (".claude/settings.json", "langspan-managed:"),
+            (".claude.json", "\"mcp\""),
+            (".codex/hooks.json", "langspan-managed:"),
+            (".codex/config.toml", "langspan-managed:"),
+            (".claude/skills/langspan-land/SKILL.md", "langspan-managed:"),
+            (".gitconfig", "langspan"),
+        ] {
+            assert!(other == file || self.read(other).contains(ours), "{other}");
+        }
+    }
     fn langspan(&self, args: &[&str]) -> Output {
         self.command(args).output().unwrap()
     }
@@ -480,7 +502,7 @@ fn dry_run_writes_nothing_and_apply_then_uninstall_round_trips_every_file() {
 }
 
 #[test]
-fn default_hosts_are_those_present_and_refusals_write_nothing() {
+fn default_hosts_are_those_present_and_a_refused_file_stops_no_other() {
     let home = Home::new();
     home.write(".codex/config.toml", CODEX_CONFIG);
     home.ok(&["install", "--apply"]);
@@ -499,14 +521,7 @@ fn default_hosts_are_those_present_and_refusals_write_nothing() {
         ".claude.json",
         r#"{"mcpServers":{"langspan":{"command":"/somewhere/else","args":[]}}}"#,
     );
-    let before = foreign.files();
-    let output = foreign.langspan(&["install", "--apply"]);
-    assert!(!output.status.success());
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("not written by LangSpan"),
-        "{output:?}"
-    );
-    assert_eq!(foreign.files(), before);
+    foreign.stops_only(".claude.json", "Claude Code is without LangSpan's tools");
 
     let table = Home::new();
     table.claude_and_codex();
@@ -514,11 +529,7 @@ fn default_hosts_are_those_present_and_refusals_write_nothing() {
         ".codex/config.toml",
         "[mcp_servers.langspan]\ncommand = \"/mine\"\n",
     );
-    let before = table.files();
-    let output = table.langspan(&["install", "--apply"]);
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("did not write"));
-    assert_eq!(table.files(), before);
+    table.stops_only(".codex/config.toml", "Codex is without LangSpan's tools");
 
     let linked = Home::new();
     linked.claude_and_codex();
@@ -526,13 +537,23 @@ fn default_hosts_are_those_present_and_refusals_write_nothing() {
     fs::write(&target, CLAUDE_SETTINGS).unwrap();
     fs::remove_file(linked.home().join(".claude/settings.json")).unwrap();
     std::os::unix::fs::symlink(&target, linked.home().join(".claude/settings.json")).unwrap();
-    let output = linked.langspan(&["install", "--apply"]);
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("symlink"));
+    linked.stops_only(
+        ".claude/settings.json",
+        "Claude Code is without LangSpan's hooks",
+    );
     assert_eq!(fs::read_to_string(&target).unwrap(), CLAUDE_SETTINGS);
-    assert_eq!(
-        fs::read_to_string(linked.home().join(".claude.json")).unwrap(),
-        CLAUDE_JSON
+    let purge = linked.langspan(&["uninstall", "--purge", "--apply"]);
+    assert_eq!(purge.status.code(), Some(1), "{purge:?}");
+    let said = String::from_utf8_lossy(&purge.stderr);
+    assert!(
+        said.contains("Claude Code still has LangSpan's hooks"),
+        "{said}"
+    );
+    assert!(said.contains("a tool still calls it"), "{said}");
+    assert!(
+        !linked
+            .read(".codex/hooks.json")
+            .contains("langspan-managed")
     );
 }
 
@@ -932,6 +953,11 @@ fn an_install_with_outline_reads_lets_every_read_go_and_loses_the_option() {
 fn an_mcp_entry_with_an_option_of_an_earlier_version_is_replaced() {
     let home = Home::new();
     home.claude_and_codex();
+    let other = format!(
+        "[mcp_servers.other]\ncommand = \"x\"\nargs = [\"mcp\", \"--state-dir\", {:?}]\n",
+        home.state_dir()
+    );
+    home.write(".codex/config.toml", &other);
     home.ok(&["install", "--apply"]);
     let installed = home.files();
     let (json, toml) = (
@@ -960,11 +986,8 @@ fn an_mcp_entry_with_an_option_of_an_earlier_version_is_replaced() {
             fs::write(&json, serde_json::to_string_pretty(&claude).unwrap()).unwrap();
             let state = format!("{:?}", home.state_dir());
             let extended = format!("{state}, {}]", format!("{old:?}").trim_matches(['[', ']']));
-            let text = codex.replace(
-                &format!("args = [\"mcp\", \"--state-dir\", {state}]"),
-                &format!("args = [\"mcp\", \"--state-dir\", {extended}"),
-            );
-            assert_ne!(text, codex);
+            let (before, after) = codex.rsplit_once(&format!("{state}]")).unwrap();
+            let text = format!("{before}{extended}{after}");
             fs::write(&toml, text).unwrap();
         };
         write();
@@ -1501,16 +1524,88 @@ fn a_skill_file_langspan_did_not_write_is_kept_and_the_rest_is_installed() {
         "{text}"
     );
     fs::remove_file(&codex).unwrap();
-    home.ok(&["uninstall", "--apply"]);
+    let text = home.doctor_lines();
+    let none = "ok codex: the LangSpan skill is not installed";
+    assert!(text.contains(none), "{text}");
+    fs::write(&codex, "<!-- langspan-managed:skill:v1 end -->\n").unwrap();
+    let removed = home.ok(&["uninstall", "--apply"]);
+    let stays = format!("{} holds a damaged LangSpan section", codex.display());
+    assert!(removed.contains(&stays), "{removed}");
+    assert!(removed.contains("LangSpan's part in it stays"), "{removed}");
+    fs::remove_file(&codex).unwrap();
     assert_eq!(
         fs::read_to_string(&mine).unwrap(),
         "---\nname: langspan\n---\nMine.\n"
     );
-    assert!(!home.home().join(".codex/AGENTS.md").exists());
+    for file in [
+        ".claude/skills/langspan/SKILL.md",
+        ".claude/skills/langspan-land/SKILL.md",
+    ] {
+        let path = home.home().join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"\xff\xfe").unwrap();
+        home.ok(&["install", "--apply"]);
+        home.ok(&["uninstall", "--apply"]);
+        assert_eq!(fs::read(&path).unwrap(), b"\xff\xfe");
+    }
+}
+
+#[test]
+fn a_skills_folder_that_cannot_be_written_stops_nothing_else() {
+    let home = Home::new();
+    home.claude_and_codex();
+    let skills = home.home().join(".claude/skills");
+    std::os::unix::fs::symlink(home.base.join("gone"), &skills).unwrap();
+    let shown = home.ok(&["install", "--apply"]);
+    let line = shown
+        .lines()
+        .find(|line| line.starts_with("LangSpan's instructions for the agent are missing in"))
+        .expect(&shown);
+    for name in ["langspan", "langspan-land", "langspan-start"] {
+        let path = skills.join(name).join("SKILL.md");
+        assert!(line.contains(path.to_str().unwrap()), "{line}");
+    }
+    for file in [
+        ".claude/settings.json",
+        ".codex/AGENTS.md",
+        ".agents/skills/langspan-start/SKILL.md",
+    ] {
+        assert!(home.read(file).contains("langspan-managed:"), "{file}");
+    }
+    assert!(home.read(".gitconfig").contains("langspan"));
+}
+
+#[test]
+fn what_a_person_set_for_our_codex_server_survives_a_reinstall() {
+    let home = Home::new();
+    home.claude_and_codex();
+    let install = ["install", "--hosts", "codex", "--apply"];
+    home.ok(&install);
+    let installed = home.read(".codex/config.toml");
+    let end = "# langspan-managed:mcp:v1 end\n";
+    let more = "enabled = false\nstartup_timeout_sec = 40\n\n[mcp_servers.langspan.tools.langspan_land]\napproval_mode = \"approve\"\n";
+    let changed = installed.replace(end, &format!("{more}{end}"));
+    let old = changed
+        .lines()
+        .map(|line| match line.strip_prefix("args = [\"mcp\"") {
+            Some(rest) => format!(
+                "args = [\"mcp\"{}, \"--accept-push\", \"on\"]\n",
+                rest.trim_end_matches(']')
+            ),
+            None => format!("{line}\n"),
+        })
+        .collect::<String>();
+    assert_ne!(old, changed);
+    home.write(".codex/config.toml", &old);
+    home.ok(&install);
+    assert_eq!(home.read(".codex/config.toml"), changed);
+    home.ok(&["uninstall", "--hosts", "codex", "--apply"]);
+    assert_eq!(home.read(".codex/config.toml"), CODEX_CONFIG);
 }
 
 #[test]
 fn guidance_files_that_are_symlinks_stop_neither_install_nor_uninstall_and_are_left_alone() {
+    use langspan::{cli::skill, install::Vendor};
     let home = Home::new();
     home.claude_and_codex();
     let dotfiles = home.base.join("dotfiles");
@@ -1531,6 +1626,13 @@ fn guidance_files_that_are_symlinks_stop_neither_install_nor_uninstall_and_are_l
     );
     assert!(!text.contains("FIX codex: "), "{text}");
 
+    let section = skill::render(Vendor::Codex);
+    fs::write(&target, &section).unwrap();
+    let removed = home.ok(&["uninstall", "--hosts", SKILL_HOSTS, "--apply"]);
+    let stays = format!("{note}; LangSpan's part in it stays until you remove it");
+    assert!(removed.contains(&stays), "{removed}");
+    assert_eq!(fs::read_to_string(&target).unwrap(), section);
+    fs::write(&target, OWNER_AGENTS).unwrap();
     let removed = home.ok(&["uninstall", "--hosts", SKILL_HOSTS, "--apply"]);
     assert!(!removed.contains("AGENTS.md"), "{removed}");
     assert!(

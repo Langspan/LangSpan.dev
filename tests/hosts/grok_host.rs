@@ -409,10 +409,8 @@ fn a_grok_config_that_is_a_symlink_stops_neither_install_nor_uninstall() {
     std::os::unix::fs::symlink(&target, &link).unwrap();
     for action in ["install", "uninstall"] {
         let shown = h.cli(&[action, "--apply"]);
-        assert!(
-            shown.contains("is a symlink, so it was left as it is"),
-            "{shown}"
-        );
+        let named = shown.contains("is a symlink, so it was left as it is");
+        assert_eq!(named, action == "install", "{shown}");
         assert_eq!(h.home.join(NATIVE).exists(), action == "install");
         assert!(link.is_symlink());
         assert_eq!(
@@ -702,10 +700,38 @@ fn statusline_on_creates_grok_config_and_off_removes_the_file_it_made() {
         "{shown}"
     );
     assert!(!path.exists());
-    h.cli(&["install", "--statusline", "on", "--apply"]);
-    assert_eq!(fs::read_to_string(&path).unwrap(), written);
+    for again in [
+        &["install", "--statusline", "on", "--apply"][..],
+        &["install", "--apply"],
+    ] {
+        h.cli(again);
+        assert_eq!(fs::read_to_string(&path).unwrap(), written);
+    }
     h.cli(&["uninstall", "--apply"]);
     assert!(!path.exists());
+}
+
+#[test]
+fn grok_gets_its_status_line_before_its_hooks_and_a_linked_config_is_named_on_uninstall() {
+    let h = Home::with_grok();
+    let path = h.home.join(CONFIG);
+    let shown = h.cli(&["install", "--apply"]);
+    let wrote = |file: &str| shown.find(&format!("Wrote {}", file)).expect(&shown);
+    let hooks = h.home.join(NATIVE);
+    assert!(
+        wrote(path.to_str().unwrap()) < wrote(hooks.to_str().unwrap()),
+        "{shown}"
+    );
+    let target = h.home.join("grok-config.toml");
+    fs::rename(&path, &target).unwrap();
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    let shown = h.cli(&["uninstall", "--apply"]);
+    let line = format!(
+        "{} is a symlink, so it was left as it is; LangSpan's part in it stays",
+        path.display()
+    );
+    assert!(shown.contains(&line), "{shown}");
+    assert!(!hooks.exists());
 }
 
 #[test]

@@ -497,8 +497,36 @@ pub fn parse_codex(text: &str) -> Result<Option<McpServer>, String> {
     }
 }
 
+fn codex_args_line(text: &str) -> Option<&str> {
+    let lines: Vec<&str> = text.lines().collect();
+    let block = scan_toml(&lines).ok()??;
+    let end = first_appended_line(&lines, &block).ok()?;
+    let mut ours = lines.get(block.begin..end)?.iter();
+    ours.find(|line| line.starts_with("args = [")).copied()
+}
+
+fn with_server(own: &[&str], server: &McpServer) -> String {
+    let command = toml_string(&server.executable.to_string_lossy());
+    let command = format!("command = {command}\n");
+    let named = super::names_state_dir(&server.state_dir);
+    let args = format!("{}\n", server.toml_args(named));
+    let name = format!("mcp_servers.{SERVER_NAME}");
+    let mut table = String::new();
+    let mut out = String::new();
+    for &line in own {
+        table = toml_header(line.trim()).unwrap_or(table);
+        out.push_str(match line {
+            _ if table != name => line,
+            _ if line.starts_with("command = ") => &command,
+            _ if line.starts_with("args = [") => &args,
+            _ => line,
+        });
+    }
+    out
+}
+
 /// Return Codex's `config.toml` text with LangSpan's block set (install) or
-/// removed. Every other line is kept byte for byte.
+/// removed. Every other line and key is kept byte for byte.
 pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<String, String> {
     let text = existing.unwrap_or("");
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
@@ -507,19 +535,20 @@ pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<
         .map(|l| l.trim_end_matches(['\n', '\r']))
         .collect();
     let block = scan_toml(&trimmed)?;
-    let foreign = match &block {
+    let (own, foreign) = match &block {
         Some(block) => {
             parse_codex(text)?;
             let start = first_appended_line(&trimmed, block)?;
-            lines.iter().take(block.end).skip(start).copied().collect()
+            let part = |range| lines.get(range).unwrap_or_default();
+            (part(block.begin..start), part(start..block.end).concat())
         }
-        None => String::new(),
+        None => Default::default(),
     };
     match (block, server) {
         (Some(block), Some(server)) => Ok(format!(
-            "{}{}{foreign}{}",
+            "{}{}{TOML_END}\n{foreign}{}",
             lines[..block.begin].concat(),
-            server.toml_block(),
+            with_server(own, server),
             lines[block.end + 1..].concat()
         )),
         (Some(block), None) => {
@@ -730,10 +759,11 @@ pub(crate) fn mcp_has_removed_option(vendor: Vendor, mcp: &Path) -> bool {
             }),
         Vendor::Codex => super::read_text(mcp).ok().flatten().is_some_and(|text| {
             parse_codex(&text).ok().flatten().is_some_and(|server| {
+                let ours = codex_args_line(&text).unwrap_or_default();
                 ![true, false]
                     .map(|named| server.toml_args(named))
                     .iter()
-                    .any(|args| text.contains(args))
+                    .any(|args| ours.starts_with(args))
             })
         }),
     }
@@ -749,7 +779,9 @@ pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
             .is_some_and(|(server, named)| server.names_default(named)),
         Vendor::Codex => super::read_text(mcp).ok().flatten().is_some_and(|text| {
             parse_codex(&text).ok().flatten().is_some_and(|server| {
-                server.names_default(true) && text.contains(&server.toml_args(true))
+                server.names_default(true)
+                    && codex_args_line(&text)
+                        .is_some_and(|line| line.starts_with(&server.toml_args(true)))
             })
         }),
     }
@@ -782,11 +814,17 @@ pub(crate) fn not_ours(path: &Path) -> &'static str {
     }
 }
 
-pub(crate) fn left_alone(path: &Path, why: &str) -> String {
-    format!(
-        "{} {why}, so it was left as it is, without LangSpan's part.",
-        path.display()
-    )
+pub(crate) fn left_alone(path: &Path, why: &str, install: bool) -> Option<String> {
+    let readable = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= 1 << 20);
+    let bytes = readable.then(|| std::fs::read(path).ok()).flatten();
+    let holds = bytes.is_some_and(|b| String::from_utf8_lossy(&b).contains("langspan-managed:"));
+    let part = match (holds, install) {
+        (true, _) => "; LangSpan's part in it stays until you remove it",
+        (false, true) => ", without LangSpan's part",
+        (false, false) => return None,
+    };
+    let path = path.display();
+    Some(format!("{path} {why}, so it was left as it is{part}."))
 }
 
 pub(crate) fn stays_off(host: &str) -> String {
@@ -830,12 +868,14 @@ fn plan_status_line(
     let current = settings.get("statusLine");
     let ours = current.is_some_and(is_langspan_status_line);
     let note = match choice {
-        StatusLineChoice::Off => {
-            if ours {
-                settings.remove("statusLine");
-            }
-            None
+        StatusLineChoice::Off if ours => {
+            let more = current
+                .and_then(Value::as_object)
+                .is_some_and(|line| line.len() > 2);
+            settings.shift_remove("statusLine");
+            more.then(|| format!("{host}'s status line from LangSpan is gone, with the options you added to it: {host} rejects a `statusLine` without a command."))
         }
+        StatusLineChoice::Off => None,
         StatusLineChoice::On { .. } if current.is_some() && !ours => Some(format!(
             "{host} already has a status line (`statusLine` in its settings); it was left as it is. To add LangSpan's counts to it, call `langspan statusline` from that command."
         )),
@@ -847,13 +887,14 @@ fn plan_status_line(
             state_dir,
             ..
         } => {
-            settings.insert(
-                "statusLine".into(),
-                json!({
-                    "type": "command",
-                    "command": status_line_command(executable, state_dir),
-                }),
-            );
+            let line = settings.entry("statusLine").or_insert_with(|| json!({}));
+            if let Some(line) = line.as_object_mut() {
+                line.insert("type".into(), "command".into());
+                line.insert(
+                    "command".into(),
+                    status_line_command(executable, state_dir).into(),
+                );
+            }
             None
         }
     };

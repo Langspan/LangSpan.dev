@@ -275,8 +275,8 @@ fn unmanaged(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|metadata| !metadata.is_file())
 }
 
-/// Plan the skill's file for `vendor` at `path`: `None`, and with `install`
-/// a note that says why, where the file is not LangSpan's to change.
+/// Plan the skill's file for `vendor` at `path`: `None`, and a note
+/// that says why, where the file is not LangSpan's to change.
 pub(crate) fn plan_file(
     vendor: Vendor,
     path: &Path,
@@ -286,11 +286,11 @@ pub(crate) fn plan_file(
     use install::user_install::{left_alone, not_ours};
     let why = match file_state(vendor, path) {
         Ok(State::Unmanaged) => Some(not_ours(path)),
-        Err(_) if install => Some("holds a damaged LangSpan section or cannot be read"),
+        Err(_) => Some("holds a damaged LangSpan section or cannot be read"),
         _ => None,
     };
     if let Some(why) = why {
-        notes.extend(install.then(|| left_alone(path, why)));
+        notes.extend(left_alone(path, why, install));
         return Ok(None);
     }
     let original = crate::fs::settings_file::read_bytes(path)?;

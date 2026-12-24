@@ -102,7 +102,8 @@ form must stay within 500 lines and 8 KiB, inside each documented limit above.
 
 **Installed only when asked.** (Amended 24 December 2026: `install` and
 `hooks install antigravity` always write the skill, and `--skill` is gone. A file
-that is not LangSpan's no longer stops the install; it is left as it is.) `langspan install --skill` writes the skill for
+that is not LangSpan's, or whose section is damaged, no longer stops the
+install; it is left as it is.) `langspan install --skill` writes the skill for
 Claude Code and Codex (and, before its removal, Gemini CLI), among the chosen hosts, beside the hooks
 and MCP entry; without `--skill` it is neither shown nor written. Cursor's
 rule is written by `langspan hooks install cursor --workspace ID --root DIR

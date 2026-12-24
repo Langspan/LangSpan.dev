@@ -524,6 +524,40 @@ fn install_adds_the_status_line_and_uninstall_removes_only_it() {
 }
 
 #[test]
+fn the_options_a_person_added_to_our_status_line_stay() {
+    let home = Home::new();
+    let before = r#"{"model":"m","statusLine":null,"theme":"dark","verbose":true}"#;
+    fs::write(home.settings(), before.replace(r#""statusLine":null,"#, "")).unwrap();
+    home.langspan(&["install", "--apply"]);
+    let mut settings = home.read();
+    let ours = settings["statusLine"]["command"].clone();
+    settings["statusLine"]["padding"] = json!(2);
+    settings["statusLine"]["refreshInterval"] = json!(5);
+    fs::write(home.settings(), settings.to_string()).unwrap();
+    home.langspan(&["install", "--apply"]);
+    assert_eq!(home.read(), settings);
+    let shown = home.langspan(&["uninstall", "--apply"]);
+    assert!(
+        shown.contains("with the options you added to it"),
+        "{shown}"
+    );
+    assert!(home.read().get("statusLine").is_none());
+
+    let first = before.replace(
+        "null",
+        &json!({"type": "command", "command": ours}).to_string(),
+    );
+    fs::write(home.settings(), first).unwrap();
+    home.langspan(&["uninstall", "--apply"]);
+    let left = fs::read_to_string(home.settings()).unwrap();
+    let at = |key: &str| left.find(key).unwrap();
+    assert!(
+        at("model") < at("theme") && at("theme") < at("verbose"),
+        "{left}"
+    );
+}
+
+#[test]
 fn statusline_honors_width_before_columns_and_ignores_color_settings() {
     let fixture = Fixture::new();
     fixture.prompt(ALICE);

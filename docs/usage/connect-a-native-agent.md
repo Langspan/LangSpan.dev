@@ -64,7 +64,8 @@ to check the connection. [Codex permissions](https://learn.chatgpt.com/docs/perm
 | Moved folders | `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are honored. |
 | State directory | The generated hooks and MCP entries carry the same explicit state directory. |
 | Other settings | Other settings and hooks are preserved. |
-| Unknown MCP entry | An existing `langspan` MCP entry the installer does not recognize stops installation before any file is written. |
+| A file that can't be changed | Left as it is, and never stops the others: a `langspan` MCP entry the installer does not recognize, a symlinked settings file or a folder without write access. If a tool's hooks or MCP entry are missing, the command names the tool and exits 1; if only a skill or the status line is, it says so and exits 0. |
+| What you added to our entry | In Codex's `config.toml`, keys such as `enabled`, `startup_timeout_sec` or `approval_mode` stay when you install again; so do `padding` and `refreshInterval` in Claude Code's `statusLine`. |
 | Codex trust | Codex runs new or changed hooks only after you approve them: `langspan setup` shows them and asks, or review them in Codex with `/hooks`. |
 | Missing `~/.claude.json` | LangSpan creates it with only its own entry; Claude Code adds its own settings when you first start it. |
 
@@ -90,6 +91,7 @@ coordinator, and only a genuinely different directory is reported.
 | State directory | Leaves the coordination state directory in place, then prints the `rm` commands for the binary and the state directory. |
 | `--purge` | Removes the state directory as well, and the program when it is the install script's `~/.local/bin/langspan`; it refuses a directory that holds no `daemon.lock` and isn't empty, and it isn't valid with `--hosts`, since the other hosts' hooks still use that directory. |
 | Emptied files | A hooks or MCP file left holding nothing else (`{}`, or empty text) is removed rather than left behind. Running it again after an upgrade also removes such a file an earlier version left behind. |
+| A file that can't be changed | Named, and the rest is removed. While a tool still calls LangSpan, the state directory and the program stay, also with `--purge`, and the command exits 1. |
 | Your settings | A file with any of your own settings in it keeps them byte for byte. |
 | `~/.claude.json` | Removed only when nothing but LangSpan's entry was in it. |
 
@@ -160,7 +162,8 @@ input stay visible.
 
 The setting is written only where no `statusLine` is set: a status line of your
 own is never replaced, and the dry run says so. `install --statusline off` and
-`uninstall --apply` remove LangSpan's line and nothing else. A later `install`
+`uninstall --apply` remove LangSpan's line, with options you added to it, since
+Claude Code rejects a `statusLine` without a command, and nothing else. A later `install`
 leaves a line you turned off or removed off, until `--statusline on`. Grok Build gets the
 same line when its home exists. Codex and Antigravity have no status-line
 command; a shell prompt or terminal multiplexer can show the
@@ -442,7 +445,7 @@ command and tool they name is checked against the help and the MCP tool list.
 | Lines outside LangSpan's section in `AGENTS.md` | Left as they are; a file that held only the section is removed with it. |
 | An existing `SKILL.md` that LangSpan did not write, or a section whose markers are broken | Left as it is. The install names the file and does the rest. |
 | Reinstalling | Replaces LangSpan's own copy, edits to it included. |
-| A symlink | LangSpan never writes through one: `install`, `uninstall` and `doctor` leave a symlinked `AGENTS.md`, `SKILL.md` or Grok Build `config.toml` as it is and say so, and do the rest. |
+| A symlink | LangSpan never writes through one: `install`, `uninstall` and `doctor` leave a symlinked `AGENTS.md`, `SKILL.md` or Grok Build `config.toml` as it is and do the rest. `install` says so; `uninstall` does when LangSpan's part is still in it. |
 
 `langspan doctor` reports, for each host, whether the skill is not installed,
 installed and up to date, or different from this version's (then run the

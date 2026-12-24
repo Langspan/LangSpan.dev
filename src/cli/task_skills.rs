@@ -4,10 +4,8 @@
 //! #87 part 2).
 //!
 //! Each is a whole file, `skills/NAME/SKILL.md` under Claude Code's
-//! configuration directory, that LangSpan writes and marks. A file of the
-//! same name without the mark is someone else's: an install stops before it
-//! writes anything, and an uninstall leaves it alone. They are written with
-//! `install`, beside the general skill, and removed with `uninstall`.
+//! configuration directory, that `install` writes and marks and `uninstall`
+//! removes. A file of the same name without the mark is left alone.
 
 use crate::install;
 use std::{
@@ -149,11 +147,7 @@ fn refuse_foreign(path: &Path, existing: Option<&str>) -> Result<(), crate::Erro
 /// Every task skill's plan in `dir`, or in `SHARED` only the start skill's:
 /// written to call `program`, or removed without one. A file that is not
 /// LangSpan's is left alone; an install says so in `notes`.
-pub(crate) fn plan_all(
-    dir: &Path,
-    program: Option<&Path>,
-    notes: &mut Vec<String>,
-) -> Result<Vec<Plan>, crate::Error> {
+pub(crate) fn plan_all(dir: &Path, program: Option<&Path>, notes: &mut Vec<String>) -> Vec<Plan> {
     use install::user_install::{left_alone, not_ours};
     let mut plans = Vec::new();
     for skill in &SKILLS {
@@ -162,22 +156,25 @@ pub(crate) fn plan_all(
         }
         let path = dir.join("skills").join(skill.name).join("SKILL.md");
         let link = fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file());
-        let original = match link {
-            true => None,
-            false => crate::fs::settings_file::read_bytes(&path)?,
+        let read = || -> Result<_, crate::Error> {
+            let original = crate::fs::settings_file::read_bytes(&path)?;
+            refuse_foreign(
+                &path,
+                install::parse_text(&path, original.as_deref())?.as_deref(),
+            )?;
+            Ok(original)
         };
-        let existing = install::parse_text(&path, original.as_deref())?;
-        if link || refuse_foreign(&path, existing.as_deref()).is_err() {
-            notes.extend(program.map(|_| left_alone(&path, not_ours(&path))));
+        let Some(original) = (!link).then(read).and_then(Result::ok) else {
+            notes.extend(left_alone(&path, not_ours(&path), program.is_some()));
             continue;
-        }
+        };
         plans.push(Plan {
             path,
             original,
             planned: program.map(|program| render(skill, program)),
         });
     }
-    Ok(plans)
+    plans
 }
 
 fn spans() -> impl Iterator<Item = &'static str> {

@@ -3,7 +3,7 @@
 **For:** developers who connect an MCP client to LangSpan, and agents that call
 its tools.
 **Covers:** launching `langspan mcp`, the tool table, what mutation tools
-require, example calls and the shorter tool list on hooked hosts.
+require and example calls.
 **Before you start:** a built or installed `langspan` and a coordinator on the
 same state directory ([start the coordinator](start-the-coordinator.md)).
 
