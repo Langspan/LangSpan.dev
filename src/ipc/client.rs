@@ -37,19 +37,16 @@ fn corrupt(error: impl std::fmt::Display) -> ClientError {
     ClientError::Corrupt(error.to_string())
 }
 
-/// Calls to the coordinator's local endpoint: its Unix socket, or on
-/// Windows its named pipe (ADR 0055).
+/// Calls to the coordinator's Unix socket.
 mod ipc {
     use super::{ClientError, corrupt};
     use crate::protocol::{PROTOCOL_VERSION, Request, Response, encode, read_frame};
     use langspan_core::{ErrorCode, Outcome};
-    #[cfg(unix)]
     use rustix::{
         event::{PollFd, PollFlags, Timespec, poll},
         io::Errno,
         net::{self, AddressFamily, SocketAddrUnix, SocketType},
     };
-    #[cfg(unix)]
     use std::{io::Read, os::unix::net::UnixStream};
     use std::{
         io::{self, Write},
@@ -175,7 +172,6 @@ mod ipc {
             .ok_or_else(timed_out)
     }
 
-    #[cfg(unix)]
     fn wait_ready(stream: &UnixStream, flags: PollFlags, deadline: Instant) -> io::Result<()> {
         loop {
             let timeout = Timespec::try_from(remaining(deadline)?).map_err(|_| {
@@ -201,7 +197,7 @@ mod ipc {
 
     /// Whether the daemon accepts a connection before `deadline`: the same
     /// owner-only endpoint checks and bounded connect as a call, so a full
-    /// listen backlog, busy pipe or stalled daemon answers "no" in time.
+    /// listen backlog or stalled daemon answers "no" in time.
     pub fn accepts(state_dir: &Path, deadline: Instant) -> bool {
         crate::fs::local::check_endpoint(state_dir).is_ok()
             && connect_endpoint(state_dir, deadline).1.is_ok()
@@ -209,51 +205,17 @@ mod ipc {
 
     /// Where the coordinator of `state_dir` listens, as messages name it,
     /// and a connection to it made before `deadline`.
-    #[cfg(unix)]
     fn connect_endpoint(state_dir: &Path, deadline: Instant) -> (String, io::Result<UnixStream>) {
         let socket = state_dir.join("daemon.sock");
         let stream = connect(&socket, deadline);
         (socket.display().to_string(), stream)
     }
 
-    /// Where the coordinator of `state_dir` listens, as messages name it,
-    /// and a connection to it made before `deadline`. The pipe refuses a
-    /// server of another user (`connect_pipe`).
-    #[cfg(windows)]
-    fn connect_endpoint(
-        state_dir: &Path,
-        deadline: Instant,
-    ) -> (String, io::Result<langspan_windows::PipeStream>) {
-        match crate::fs::local::pipe_name(state_dir) {
-            Ok(name) => {
-                let stream = langspan_windows::connect_pipe(&name, deadline);
-                (name, stream)
-            }
-            Err(error) => (
-                state_dir.display().to_string(),
-                Err(io::Error::other(error.to_string())),
-            ),
-        }
-    }
-
     /// `stream`, with each read and write stopping at `deadline`.
-    #[cfg(unix)]
     fn with_deadline(stream: UnixStream, deadline: Instant) -> io::Result<DeadlineStream> {
         DeadlineStream::new(stream, deadline)
     }
 
-    /// `stream`, whose reads and writes already stop at the deadline it was
-    /// connected with.
-    #[cfg(windows)]
-    fn with_deadline(
-        stream: langspan_windows::PipeStream,
-        deadline: Instant,
-    ) -> io::Result<langspan_windows::PipeStream> {
-        remaining(deadline)?;
-        Ok(stream)
-    }
-
-    #[cfg(unix)]
     fn connect(path: &Path, deadline: Instant) -> io::Result<UnixStream> {
         remaining(deadline)?;
         let address = SocketAddrUnix::new(path)?;
@@ -290,13 +252,11 @@ mod ipc {
         Ok(stream)
     }
 
-    #[cfg(unix)]
     struct DeadlineStream {
         stream: UnixStream,
         deadline: Instant,
     }
 
-    #[cfg(unix)]
     impl DeadlineStream {
         fn new(stream: UnixStream, deadline: Instant) -> io::Result<Self> {
             remaining(deadline)?;
@@ -322,14 +282,12 @@ mod ipc {
         }
     }
 
-    #[cfg(unix)]
     impl Read for DeadlineStream {
         fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
             self.perform(PollFlags::IN, |stream| stream.read(buffer))
         }
     }
 
-    #[cfg(unix)]
     impl Write for DeadlineStream {
         fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
             self.perform(PollFlags::OUT, |stream| stream.write(buffer))
@@ -341,7 +299,7 @@ mod ipc {
     }
 
     /// These stand in for the coordinator with a Unix socket of their own.
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     mod tests {
         use super::*;
 

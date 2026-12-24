@@ -1,7 +1,6 @@
 //! `langspan doctor`: what would explain why nothing is being coordinated.
 
 use super::{ask, render::coverage_text};
-#[cfg(unix)]
 use crate::ipc::client;
 use crate::person::diagnostics::findings_json;
 use crate::swarm::requirements::codex as codex_trust;
@@ -88,7 +87,6 @@ pub(crate) fn findings(
 ) -> Result<Vec<(bool, String)>, crate::Error> {
     let mut findings: Vec<(bool, String)> = Vec::new();
     let mut note = |ok: bool, text: String| findings.push((ok, text));
-    #[cfg(unix)]
     note(
         true,
         match crate::tmux::Tmux::detect(state_dir) {
@@ -866,14 +864,9 @@ fn main_install_problem(
 const STALE_MATCHER: &str = "the matcher does not name the tools this version handles";
 
 /// Whether `state_dir`'s socket accepts a connection within a second.
-#[cfg(unix)]
 fn accepts_connections(state_dir: &std::path::Path) -> bool {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
     client::accepts(state_dir, deadline)
-}
-#[cfg(not(unix))]
-fn accepts_connections(_: &std::path::Path) -> bool {
-    false
 }
 
 /// How to restart the coordinator for `state_dir`: through the login

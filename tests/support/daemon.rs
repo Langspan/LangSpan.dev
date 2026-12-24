@@ -16,8 +16,6 @@ pub fn owner_grants(state_dir: &std::path::Path, on: bool) {
     config["owner_grants"] = serde_json::Value::Bool(on);
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
-    // On Windows the file inherits the state directory's owner-only access list.
-    #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     options
         .open(&path)

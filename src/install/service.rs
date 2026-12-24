@@ -390,10 +390,7 @@ fn run_with_limit(program: &str, args: &[&str], limit: usize) -> Result<Ran, cra
 /// launchd's domain for this user's login session, `gui/UID`. Only macOS
 /// has launchd: no other platform chooses [`Manager::Launchd`].
 pub(crate) fn launchd_domain() -> String {
-    #[cfg(unix)]
     let uid = rustix::process::getuid().as_raw().to_string();
-    #[cfg(not(unix))]
-    let uid = String::from("unknown");
     format!("gui/{uid}")
 }
 
@@ -524,7 +521,6 @@ pub(crate) fn systemd_running() -> bool {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn the_service_outlives_its_manager_and_a_failed_manager_reports_its_output() {
         use rustix::process::{Pid, Signal, kill_process};
@@ -543,12 +539,10 @@ mod tests {
         assert_eq!(failed.said, "outerr");
     }
 
-    #[cfg(unix)]
     fn no_env(_: &str) -> Option<String> {
         None
     }
 
-    #[cfg(unix)]
     #[test]
     fn write_refuses_a_service_file_that_changed_after_the_plan() {
         let base = std::env::temp_dir().join(format!("ls-service-write-{}", std::process::id()));
@@ -573,7 +567,6 @@ mod tests {
         std::fs::remove_dir_all(&base).unwrap();
     }
 
-    #[cfg(unix)]
     #[test]
     fn launch_agent_runs_the_daemon_at_login_and_after_a_failure() {
         let text = Manager::Launchd
@@ -620,7 +613,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn launch_agent_escapes_markup_in_paths() {
         let text = Manager::Launchd
@@ -634,7 +626,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn systemd_unit_names_the_binary_state_directory_and_log() {
         let text = Manager::Systemd
@@ -657,7 +648,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn systemd_unit_refuses_paths_systemd_would_change() {
         for dir in ["/a b", "/a%h", "/a$HOME", "/a\"b", "/a\\b", "/a\nb"] {
@@ -677,7 +667,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn both_services_keep_the_tool_search_path_setup_ran_with() {
         let search = "/home/u/.cargo/bin:relative/bin:/opt/a b/bin:/x/%h:/y/$HOME:/usr/bin";
@@ -716,7 +705,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn both_services_keep_the_host_directories_setup_installed_into() {
         let env = |name: &str| match name {

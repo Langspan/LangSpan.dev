@@ -146,22 +146,21 @@ FAILED: src/cli/setup/brand.rs:1: sleep count 1 exceeds baseline 0. Wait on an o
 FAILED: src/cli/setup/pace.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
 ratchets: 2 failed, 0 can be tightened
 
-blob 39 raw 36
-[package]
-name = "langspan-windows"
+blob 39 raw 13
+mod process;
 
-blob 40 raw 17
-mod pipe_client;
+blob 40 raw 23
+mod bounded;
+mod wait;
 
-blob 41 raw 68
-mod deadline;
-async fn retry() { tokio::time::sleep(delay).await; }
+blob 41 raw 53
+async fn wait() { tokio::time::sleep(delay).await; }
 
 blob 42 raw 54
 async fn retry() { tokio::time::sleep(delay).await; }
 
-blob 43 raw 245
-FAILED: crates/langspan-windows/src/pipe_client.rs:2: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
+blob 43 raw 222
+FAILED: src/process/wait.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
 ratchets: 1 failed, 0 can be tightened
 
 blob 44 raw 42
@@ -420,11 +419,10 @@ case ratchets tree
 file - 0 Cargo.toml
 file - 1 crates/core/Cargo.toml
 file - 9 crates/core/src/lib.rs
-file - 39 crates/langspan-windows/Cargo.toml
-file - 40 crates/langspan-windows/src/lib.rs
-file - 41 crates/langspan-windows/src/pipe_client.rs
-file - 42 crates/langspan-windows/src/pipe_client/deadline.rs
-file - 5 src/lib.rs
+file - 39 src/lib.rs
+file - 40 src/process.rs
+file - 42 src/process/bounded.rs
+file - 41 src/process/wait.rs
 arg 6
 arg 7
 code 1

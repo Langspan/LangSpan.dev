@@ -40,10 +40,7 @@ fn exceptions(api: &str) -> &'static [&'static str] {
             "src/graph/write.rs",
             "src/hook/hermes/state.rs",
         ],
-        _ => &[
-            "src/process/bounded.rs",
-            "crates/langspan-windows/src/pipe_client/deadline.rs",
-        ],
+        _ => &["src/process/bounded.rs"],
     }
 }
 
@@ -280,6 +277,5 @@ mod tests {
         let paths = exceptions("sleep");
         assert!(!paths.contains(&"src/cli/setup/pace.rs"));
         assert!(paths.contains(&"src/process/bounded.rs"));
-        assert!(paths.contains(&"crates/langspan-windows/src/pipe_client/deadline.rs"));
     }
 }

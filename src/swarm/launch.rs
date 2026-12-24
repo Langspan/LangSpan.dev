@@ -49,7 +49,6 @@ fn members(hosts: &[(String, u8)]) -> Result<(String, Vec<String>), crate::Error
     Ok((lead, members.collect()))
 }
 
-#[cfg(unix)]
 pub(crate) fn check(
     state_dir: &Path,
     cwd: &Path,
@@ -123,14 +122,8 @@ pub(crate) fn start(launch: &Launch) -> Result<Launched, crate::Error> {
         with: &with,
         size: launch.size,
     };
-    #[cfg(unix)]
-    {
-        super::start_with_goal(&request, &super::Env::current(), launch.goal)
-    }
-    #[cfg(not(unix))]
-    {
-        super::start(&request)
-    }
+
+    super::start_with_goal(&request, &super::Env::current(), launch.goal)
 }
 
 pub(crate) struct ClaudeSettings {

@@ -739,11 +739,11 @@ mod tests {
         assert_eq!(
             heavy_build_text(
                 &Err(Unavailable(
-                    "LangSpan does not list processes on windows".into()
+                    "LangSpan does not list processes on freebsd".into()
                 )),
                 8
             ),
-            "Heavy builds on this machine: unavailable, LangSpan does not list processes on windows; the budget is about one per three cores, 2 for 8 cores."
+            "Heavy builds on this machine: unavailable, LangSpan does not list processes on freebsd; the budget is about one per three cores, 2 for 8 cores."
         );
     }
 

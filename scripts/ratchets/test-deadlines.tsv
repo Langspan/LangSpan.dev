@@ -55,5 +55,4 @@ tests/swarm/tmux.rs	5
 tests/coordinator/typed_intents.rs	2
 tests/hosts/user_install.rs	4
 tests/awareness/wider_checks.rs	3
-tests/windows_coordinator.rs	2
 tests/coordinator/workspace_lifecycle.rs	3

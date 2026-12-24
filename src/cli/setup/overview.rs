@@ -10,13 +10,10 @@ pub fn overview(home_option: Option<&String>) -> Result<u8, crate::Error> {
     let home = UserHome::new(home_option.map(PathBuf::from))?;
     let state = std::path::absolute(home.state_dir(None))?;
     let (connected, missing) = tools(&home, &state);
-    #[cfg(unix)]
     let activity = activity(&state, |state| {
         Some(crate::cli::swarm_workspace(state).ok()?.workspace_id)
     })
     .unwrap_or_default();
-    #[cfg(not(unix))]
-    let activity: Vec<String> = Vec::new();
     if connected.is_empty() && activity.is_empty() {
         return plan(&home, &missing);
     }
@@ -122,7 +119,6 @@ fn grok_connected(dir: &Path, state_dir: &Path) -> bool {
     grok::complete(&settings, ours)
 }
 
-#[cfg(unix)]
 fn activity(
     state: &Path,
     workspace: impl FnOnce(&Path) -> Option<String> + Send + 'static,
@@ -152,7 +148,6 @@ fn activity(
     })
 }
 
-#[cfg(unix)]
 fn within<T: Send + 'static>(
     state: &Path,
     lookup: impl FnOnce(&Path) -> Option<T> + Send + 'static,
@@ -171,7 +166,7 @@ fn within<T: Send + 'static>(
         .flatten()
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use std::io::{BufRead, BufReader, Error, ErrorKind, Write};
     use std::os::unix::fs::PermissionsExt;

@@ -147,7 +147,7 @@ fn a_worktree_joins_its_repository_as_it_registers() {
         "--quiet",
         "-b",
         "feature",
-        crate::git::plain(tree.as_os_str()).to_str().unwrap(),
+        tree.to_str().unwrap(),
     ]);
     let mut store = Store::open(&directory.join("store.sqlite")).unwrap();
     let mut step = 0;

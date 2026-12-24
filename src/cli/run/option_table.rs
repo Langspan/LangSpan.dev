@@ -305,17 +305,12 @@ pub(crate) fn prepare(form: &str, dir: &Path) {
     if form == "daemon" || form == "setup" {
         std::fs::write(dir.join("state"), "").unwrap();
     } else {
-        #[cfg(unix)]
-        {
-            std::fs::create_dir(dir.join("state")).unwrap();
-            std::fs::set_permissions(
-                dir.join("state"),
-                std::os::unix::fs::PermissionsExt::from_mode(0o700),
-            )
-            .unwrap();
-        }
-        #[cfg(windows)]
-        langspan_windows::create_private_directory(&dir.join("state")).unwrap();
+        std::fs::create_dir(dir.join("state")).unwrap();
+        std::fs::set_permissions(
+            dir.join("state"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o700),
+        )
+        .unwrap();
     }
 }
 

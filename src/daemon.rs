@@ -19,7 +19,6 @@ mod seen;
 mod subscriptions;
 mod symbol_message;
 mod typed_mentions;
-#[cfg(unix)]
 mod upkeep;
 mod wcp;
 mod websocket;
@@ -27,8 +26,7 @@ mod workspace_reader;
 pub use wcp::serve_stdio as serve_wcp_stdio;
 pub use websocket::tokens::{issue_token, revoke_token};
 
-/// The state owner and its workers. (Named before the coordinator ran on
-/// Windows too, where its endpoint is a named pipe: `endpoint`.)
+/// The state owner and its workers.
 mod unix {
     use super::Registration;
     use super::connection::{Context, MAX_HELD, accept_socket};
@@ -384,7 +382,6 @@ mod unix {
     /// Replaces an inherited ignored disposition too. Called before the
     /// socket exists, so no client learns this process's id while a signal
     /// would still end it at once.
-    #[cfg(unix)]
     fn stop_on_signal() -> Result<AskedToStop, crate::Error> {
         use tokio::signal::unix::{SignalKind, signal};
         let asked = AskedToStop::default();
@@ -402,29 +399,6 @@ mod unix {
                 }
             });
         }
-        Ok(asked)
-    }
-
-    /// On Windows, catches Ctrl+C and Ctrl+Break, and the console closing,
-    /// the counterparts of SIGINT and SIGHUP, so the state owner stops
-    /// through [`stop`] and ends any running automatic check's job.
-    #[cfg(windows)]
-    fn stop_on_signal() -> Result<AskedToStop, crate::Error> {
-        use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close};
-        let listen = |name: &str, e: io::Error| format!("listen for {name} to stop cleanly: {e}");
-        let mut c = ctrl_c().map_err(|e| listen("Ctrl+C", e))?;
-        let mut stop_break = ctrl_break().map_err(|e| listen("Ctrl+Break", e))?;
-        let mut close = ctrl_close().map_err(|e| listen("the console closing", e))?;
-        let asked = AskedToStop::default();
-        let set = asked.clone();
-        tokio::spawn(async move {
-            let name = tokio::select! {
-                _ = c.recv() => "CTRL_C",
-                _ = stop_break.recv() => "CTRL_BREAK",
-                _ = close.recv() => "CTRL_CLOSE",
-            };
-            let _ = set.set(name);
-        });
         Ok(asked)
     }
 
@@ -1261,25 +1235,25 @@ mod unix {
 
     #[cfg(test)]
     mod capability_tests;
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     #[path = "../../../tests/properties/core_scan.rs"]
     mod core_properties;
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     mod doctor_work_tests;
     #[cfg(test)]
     mod frame_tests;
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     mod liveness_tests;
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     mod owner_sim_tests;
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     mod prune_tests;
     #[cfg(test)]
     mod registration_tests;
     #[cfg(test)]
     mod retire_tests;
 
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     #[path = "../../../tests/properties/terminal/state_anchor.rs"]
     mod properties;
 
@@ -1302,7 +1276,7 @@ pub use connection::with_owner_confirmation;
 pub use request_id::{coordinator_wire_id, internal_request_id};
 pub use unix::run;
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod config_tests {
     #[test]
     fn a_config_with_keys_of_removed_features_loads_with_its_other_keys() {

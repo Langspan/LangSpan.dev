@@ -1384,7 +1384,7 @@ fn a_release_build_reads_no_test_setting() {
         ),
         (
             "src/time/clock.rs",
-            "#[cfg(all(unix, debug_assertions))]\nfn test_ahead_ms(",
+            "#[cfg(debug_assertions)]\nfn test_ahead_ms(",
             &["CLOCK_AHEAD"],
         ),
         (
@@ -1424,7 +1424,7 @@ const JOINED: [&str; 9] = [
     "swarm",
 ];
 
-const ALONE: [&str; 15] = [
+const ALONE: [&str; 14] = [
     "adr_numbers",
     "ci_workflows",
     "claims",
@@ -1439,7 +1439,6 @@ const ALONE: [&str; 15] = [
     "swarm_launch",
     "tool_count_in_docs",
     "versions_in_docs",
-    "windows_coordinator",
 ];
 
 #[test]

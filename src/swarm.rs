@@ -102,25 +102,6 @@ pub(crate) fn prepare_added_session(
     Ok(format!("{host}.{}", session_uuid(&digest, 0x80)))
 }
 
-#[cfg(not(unix))]
-fn check_add_control(_state: &Path, _workspace: &str, _swarm_id: &str) -> Result<(), crate::Error> {
-    Err(NOT_ON_WINDOWS.into())
-}
-
-/// Native Windows has no tmux (ADR 0055): sessions are started by hand there.
-#[cfg(not(unix))]
-const NOT_ON_WINDOWS: &str = "Swarms run on macOS, Linux and WSL. On native Windows, start each agent by hand; tmux is not native there (ADR 0055).";
-
-#[cfg(not(unix))]
-pub fn start(_request: &StartRequest) -> Result<Launched, crate::Error> {
-    Err(NOT_ON_WINDOWS.into())
-}
-
-#[cfg(not(unix))]
-pub(crate) fn review_runs(_state: &Path, _workspace: &str) -> Result<Vec<String>, crate::Error> {
-    Err(NOT_ON_WINDOWS.into())
-}
-
 pub fn stop(state: &Path, workspace: &str) -> Result<Stopped, crate::Error> {
     stop_selected(state, workspace, None)
 }
@@ -130,73 +111,24 @@ pub(crate) fn stop_selected(
     workspace: &str,
     id: Option<&str>,
 ) -> Result<Stopped, crate::Error> {
-    #[cfg(unix)]
-    {
-        unix::stop_run(state, workspace, id, &Env::current())
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (state, workspace, id);
-        Err(NOT_ON_WINDOWS.into())
-    }
+    unix::stop_run(state, workspace, id, &Env::current())
 }
 
 pub mod launch;
 
-#[cfg(unix)]
 pub(crate) mod inferred;
-#[cfg(unix)]
 mod stop;
 
-#[cfg(not(unix))]
-pub(crate) fn return_to_swarm(
-    _state: &Path,
-    _workspace: &str,
-    _id: Option<&str>,
-    _owner: Result<(), crate::Error>,
-) -> Result<Option<String>, crate::Error> {
-    Err(NOT_ON_WINDOWS.into())
-}
-
-/// What the control pane does to its own swarm's tmux.
-#[cfg(not(unix))]
-pub(crate) struct Control;
-
-#[cfg(not(unix))]
-pub(crate) fn control(_state_dir: &Path, _swarm_id: &str) -> Result<Control, crate::Error> {
-    Err(NOT_ON_WINDOWS.into())
-}
-
-#[cfg(not(unix))]
-impl Control {
-    pub(crate) fn focus(&self, _pane_id: &str) -> Result<bool, crate::Error> {
-        Err(NOT_ON_WINDOWS.into())
-    }
-
-    pub(crate) fn flag(&self, _name: &str, _title: &str) -> Result<(), crate::Error> {
-        Err(NOT_ON_WINDOWS.into())
-    }
-}
-
-#[cfg(unix)]
 mod codex_sandbox;
-#[cfg(unix)]
 mod hosts;
 pub(crate) mod requirements;
-#[cfg(unix)]
+
 pub(crate) fn supports_host(id: &str) -> bool {
     hosts::get(id).is_ok()
 }
 
-#[cfg(not(unix))]
-pub(crate) fn supports_host(id: &str) -> bool {
-    langspan_core::SWARM_HOSTS.contains(&id) || id == crate::hosts::vendor::GROK_BUILD
-}
-
-#[cfg(unix)]
 pub use unix::*;
 
-#[cfg(unix)]
 mod unix {
     use super::{
         requirements::{Fix, Requirement, Unmet},
@@ -1362,29 +1294,11 @@ mod unix {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn a_uuid_has_version_4_and_the_rfc_variant() {
         let id = session_uuid(&[0xff; 16], 0x40);
         assert_eq!(id, "ffffffff-ffff-4fff-bfff-ffffffffffff");
         let id = session_uuid(&[0; 16], 0x40);
         assert_eq!(id, "00000000-0000-4000-8000-000000000000");
-    }
-
-    #[cfg(not(unix))]
-    #[test]
-    fn native_windows_refuses_a_swarm() {
-        let request = StartRequest {
-            state_dir: Path::new("state"),
-            workspace_id: "w",
-            root: Path::new("."),
-            exe: Path::new("langspan"),
-            lead: "claude-code",
-            with: &[],
-            size: (80, 24),
-        };
-        let error = start(&request).unwrap_err().to_string();
-        assert!(error.contains("ADR 0055"), "{error}");
-        assert!(stop(Path::new("state"), "w").is_err());
     }
 }

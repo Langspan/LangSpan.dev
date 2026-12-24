@@ -15,8 +15,6 @@ been written down since this index was added.
 | Boundary | Section | Last verified |
 | --- | --- | --- |
 | CLI/MCP JSON → daemon, and the socket peer | [Data and boundaries](#data-and-boundaries), [Caller authority](#caller-authority) | 2026-11-27: protocol versions, against `src/protocol.rs`; `tests/versions_in_docs.rs` holds them. |
-| Windows state files and directories | [Windows state files and directories](#windows-state-files-and-directories) | 2026-11-29: the ACL checks and `create_private_file`, by `crates/langspan-windows/src/owner_only.rs` on `windows-2025`; `src/fs/local.rs`'s Windows arm by a cross-target `cargo check` only (issue #757). |
-| A Windows client → the coordinator's named pipe | [The Windows named pipe](#the-windows-named-pipe) | 2026-11-29: the owner-only DACL, the first-instance rule, the refused SYSTEM server and the deadline, by `crates/langspan-windows/src/pipe.rs` on `windows-2025` (run 46264923719). No run with a second user account. |
 | An embedding host | [The embedding API](#the-embedding-api) | Not recorded. |
 | Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/coordinator/subscriptions.rs` and `tests/quick/websocket.rs` (issues #628, #653). No browser run is retained. |
 | The conformance suite → an adapter it starts | [The conformance suite and its adapter](#the-conformance-suite-and-its-adapter) | 2026-11-29: the line and vector bounds, the deadline and the kill, against real adapter processes, by `tests/coordinator/conformance_suite.rs` (issue #631). |
@@ -121,69 +119,6 @@ two-hour duration cap, generation, branch and HEAD checks still govern
 attribution. A same-user client can misreport its timing, just as it can
 misreport the relative age. A checkout attribution is advisory and grants
 no write permission.
-
-## The Windows named pipe
-
-[ADR 0055](../adr/0055-windows.md) slice (c): on Windows, the coordinator
-listens on `\\.\pipe\langspan-SID-DIGEST` instead of `daemon.sock` (issue
-#759). The pipe and both of its ends are built in `langspan-windows`
-(`pipe.rs`, `pipe_client.rs`). In the `langspan` crate, `local::pipe_name`
-(`src/fs/local.rs`) names the pipe from the canonical state directory, so the
-coordinator and every client of one directory find the same name. The
-coordinator binds and accepts it in `src/daemon/endpoint.rs`
-(`Listener::bind`, `Listener::accept`), which `accept_socket` in
-`src/daemon/connection.rs` serves. Clients connect in `src/ipc/client.rs`
-(`connect_endpoint`), which `call`, `call_until` and `accepts` use, after
-`local::check_endpoint` has found the state directory owner-only. A client
-another user runs is refused at accept and logged as `peer_refused`. A
-connection that fails before it is connected is logged as `accept_failed`, and
-the coordinator carries on.
-
-| Threat | Treatment |
-| --- | --- |
-| Spoofing (a squatted name) | Pipe names are visible to every local user, so another user can create the name first. The coordinator creates the first instance with `FILE_FLAG_FIRST_PIPE_INSTANCE` and refuses to start when the name is taken. The client reads the server's process ID and refuses a server whose token user it can't confirm as its own, which also covers a protected process it can't read. A test refuses `\\.\pipe\lsass`, served by SYSTEM. |
-| Spoofing (another user's client) | Every instance has a protected DACL that grants only the current user and SYSTEM. The coordinator also reads each client's process ID and refuses one whose token user isn't its own, as `peer_is_owner` does on Unix. No run with a second user account is retained; that is slice (e). |
-| Tampering | Remote clients are refused (`PIPE_REJECT_REMOTE_CLIENTS`). The frames, their 64 KiB bound and the protocol version are the socket's. |
-| Information disclosure | The name shows other local users the owner's SID and 16 hex digits of a digest of the state-directory path; neither is a credential. The client opens the pipe at the identification impersonation level, so the coordinator can learn who it is but can't act as it. A taken name's holder isn't contacted to name it, since that would send a request to an untrusted process. |
-| Denial of service | Another user who takes the name first stops the coordinator from starting; it reports the name as taken. The client's connect, reads and writes all stop at the request's deadline: the connect retries a busy pipe only until then, and an overlapped read or write still running then is canceled. |
-| Elevation of privilege | Each Win32 call is one documented `unsafe` block in `langspan-windows`; no handle or raw pointer leaves the crate. The process ID check opens the peer with `PROCESS_QUERY_LIMITED_INFORMATION` only. |
-
-A same-user process can stand in for the coordinator, as on Unix. A process
-ID read at connect time could be reused if the peer exits and another process
-of a different user receives the same ID before the check. The peer's handle
-keeps the pipe connected, but not its process alive: a handle passed to
-another process before exit leaves the ID free. That race is not closed.
-
-## Windows state files and directories
-
-On Windows the state directory and its files have no mode, so the rule for
-`0700` and `0600` is an ACL (issue #757). `src/fs/local.rs` creates each state
-directory and file with `langspan-windows`: owned by the current user, with a
-protected DACL that grants full control to that user and SYSTEM only. A path
-is owner-only only while it still looks like that. Each time a state path is
-opened, it is refused when another account owns it, its DACL is missing or not
-protected, it has an inherited entry, or it grants any account other than this
-user and SYSTEM. Paths are opened without following a final symbolic link or
-junction, and a directory or file of the wrong type is refused. These checks
-make the same decisions as the Unix ownership and mode checks.
-
-| Threat | Treatment |
-| --- | --- |
-| Spoofing | A state directory or file another account created or owns is refused, as a wrong `uid` is on Unix. |
-| Tampering | Another local user gets no access through the DACL. A file created by an ordinary `std::fs` call inside a state directory inherits its entries marked inherited, so it is refused, not trusted. A link or junction at a state path is opened itself and fails the type check. |
-| Information disclosure | SYSTEM keeps full control, as root does on Unix; administrators can take ownership. Neither is a boundary LangSpan can enforce. |
-| Elevation of privilege | Each Win32 call is one documented `unsafe` block in `langspan-windows`; the `langspan` crate stays `unsafe`-free. |
-
-`daemon.log` has no owner-only append mode on Windows, so it is opened
-owner-only and positioned at its end; the coordinator is its only writer. The
-coordinator's endpoint is the named pipe above, so a state directory has no
-path-length limit there. The coordinator's check that its state directory is
-still the one it started with compares a volume serial number and file index
-in place of a device and inode (`src/fs/identity.rs`, `langspan-windows`
-`file_id.rs`). Admission's refusal of a hard-linked file reads the link count
-the same way. The `langspan` crate builds for Windows (issue #759), but its
-tests don't yet run there, so no Windows run has exercised these checks in
-`src/fs/local.rs`. The helpers they call are tested on `windows-2025`.
 
 ## STRIDE assessment
 
@@ -995,8 +930,7 @@ and the [swarm launch guide](../usage/start-a-swarm.md).
 Starting a swarm opens up to 4 interactive Claude Code or Codex agents in `tmux` panes
 from `langspan swarm start`, registers and briefs
 each session before its first turn, and tracks work in a task ledger. Supported
-on macOS, Linux and WSL; native Windows refuses to start a swarm
-([ADR 0055](../adr/0055-windows.md)). The new boundary is the owner's
+on macOS, Linux and WSL. The new boundary is the owner's
 `langspan` process starting `tmux` and interactive harness panes, and stopping
 those panes on `langspan swarm stop`.
 
@@ -1119,7 +1053,7 @@ inside the daemon, and names and signatures from it reach a model's context.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Tampering (memory safety) | Tree-sitter and the grammars are C. A crafted source file that triggers a parser bug could corrupt or crash the daemon, which holds coordination state. Inputs are bounded to 1 MiB, the tree is walked with an explicit stack, and extraction is bounded to 2,000 symbols and 20,000 references per file. LangSpan's own code remains `unsafe`-free, except the Windows-only `langspan-windows` crate ([ADR 0055](../adr/0055-windows.md)), where each block is one documented Win32 call and no raw pointer or handle leaves the crate. Running the indexer in a separate, unprivileged process would contain this and is not done. Each added grammar widens this surface by its own generated C parser: Java (`tree-sitter-java`, roadmap D6) now parses every `.java` file the scan reads, C# (`tree-sitter-c-sharp`, roadmap D6) every `.cs` file, and C (`tree-sitter-c`, roadmap D6) every `.c` and `.h` file, a C++ header included, Ruby (`tree-sitter-ruby`, roadmap D6) every `.rb` file, PHP (`tree-sitter-php`, roadmap D6) every `.php` file, C++ (`tree-sitter-cpp`, roadmap D6) every `.cpp`, `.cc`, `.cxx`, `.c++`, `.hpp`, `.hh`, `.hxx` and `.h++` file, Kotlin (`tree-sitter-kotlin-ng`, roadmap D6) every `.kt` and `.kts` file, and Swift (`tree-sitter-swift`, roadmap D6) every `.swift` file, in the daemon and in the hook, under the same bounds. The C# parser is the largest grammar compiled in, so it is the largest part of this surface. No grammar is downloaded or loaded at run time; each is compiled in and pinned in `Cargo.lock`. |
+| Tampering (memory safety) | Tree-sitter and the grammars are C. A crafted source file that triggers a parser bug could corrupt or crash the daemon, which holds coordination state. Inputs are bounded to 1 MiB, the tree is walked with an explicit stack, and extraction is bounded to 2,000 symbols and 20,000 references per file. LangSpan's own code remains `unsafe`-free. Running the indexer in a separate, unprivileged process would contain this and is not done. Each added grammar widens this surface by its own generated C parser: Java (`tree-sitter-java`, roadmap D6) now parses every `.java` file the scan reads, C# (`tree-sitter-c-sharp`, roadmap D6) every `.cs` file, and C (`tree-sitter-c`, roadmap D6) every `.c` and `.h` file, a C++ header included, Ruby (`tree-sitter-ruby`, roadmap D6) every `.rb` file, PHP (`tree-sitter-php`, roadmap D6) every `.php` file, C++ (`tree-sitter-cpp`, roadmap D6) every `.cpp`, `.cc`, `.cxx`, `.c++`, `.hpp`, `.hh`, `.hxx` and `.h++` file, Kotlin (`tree-sitter-kotlin-ng`, roadmap D6) every `.kt` and `.kts` file, and Swift (`tree-sitter-swift`, roadmap D6) every `.swift` file, in the daemon and in the hook, under the same bounds. The C# parser is the largest grammar compiled in, so it is the largest part of this surface. No grammar is downloaded or loaded at run time; each is compiled in and pinned in `Cargo.lock`. |
 | Tampering (prompt injection) | Symbol names and signatures are repository text. In a briefing they pass through the same cleaning, quoting and caps as peer text; a signature is at most 240 bytes. In query results they are returned as data fields, and the tool descriptions say they are not instructions. |
 | Information disclosure | The index holds names, signatures, line numbers and content digests, not file bodies. It is an owner-only file beside the event store. |
 | Denial of service | 200 files and 2 s per indexing pass, one pass at a time, on its own thread. Queries are bounded to 200 rows. A repository over the observer's 4,096-file bound is indexed for the files its partial scan versioned; the rest keep what was last indexed. A file between 1 and 4 MiB is marked too large for its digest and not retried, so such files cannot fill every pass. The index keeps at most 4,096 paths the last scan did not read, rewritten only when they change. |

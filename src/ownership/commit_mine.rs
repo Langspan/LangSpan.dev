@@ -583,7 +583,7 @@ pub(super) fn stage(
                 "--cached",
                 "--unidiff-zero",
                 "--whitespace=nowarn",
-                &crate::git::plain(patch_file.as_os_str()).to_string_lossy(),
+                &patch_file.to_string_lossy(),
             ],
             index,
             deadline,
@@ -701,14 +701,13 @@ impl Hooks {
         gated: bool,
         timeout: Duration,
     ) -> Result<bool, String> {
-        let index = crate::git::plain(index.as_os_str());
         let gate: &std::ffi::OsStr = if gated {
             "declared".as_ref()
         } else {
             "".as_ref()
         };
         let env = [
-            ("GIT_INDEX_FILE", index.as_ref()),
+            ("GIT_INDEX_FILE", index.as_os_str()),
             ("GIT_EDITOR", ":".as_ref()),
             ("LANGSPAN_COMMIT_GATE", gate),
         ];

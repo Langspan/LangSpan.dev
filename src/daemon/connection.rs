@@ -1,5 +1,4 @@
-//! One client connection, on the owner-only local endpoint (a Unix socket,
-//! or a named pipe on Windows: `endpoint`) or the WebSocket (ADR 0043,
+//! One client connection, on the owner-only Unix socket (`endpoint`) or the WebSocket (ADR 0043,
 //! "Transport"). A socket connection carries one request and its
 //! answer, as every hook sends. One whose request is `subscribe`, and
 //! every WebSocket connection, is held: it carries requests, their

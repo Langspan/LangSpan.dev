@@ -451,36 +451,6 @@ marketplace has run.
 - Comparative evidence of reduced rework or manual relay is still open. The studies of
   November 2026 tested an earlier version and were removed; they are in the Git
   history. LangSpan costs tokens, because agents read what their peers did.
-- Windows support is partly built. Of [ADR 0055](adr/0055-windows.md)'s
-  slices, (a) to (c) are built in `langspan-windows`: the clock, the
-  owner-only file helpers, job objects that end a check's processes
-  together, a process probe that knows a process by its ID and creation
-  time, and the owner-only named pipe, whose server and client each refuse
-  the other end's process unless it belongs to the same user. The ACL
-  parsing is tested on every platform; the Win32 tests run only in
-  `windows.yml`. All of them passed there on 29 November 2026 (run
-  46264923719, `windows-2025`, 23 tests, the pipe's 6 among them). Slice
-  (d)'s first half adds `langspan-core`'s and `langspan-graph`'s tests to
-  that workflow, and `cargo deny` now checks the Windows target. The
-  `langspan` crate's owner-only state files and directories use the
-  helpers (issue #757). Its process control uses the job objects and the
-  probe (issue #758): every check, notifier and helper it starts runs in a
-  process group on Unix or a job on Windows, through `src/process/group.rs`,
-  and the on-demand coordinator starts with no console. The coordinator
-  serves its named pipe and clients connect to it there (issue #759), and
-  file identity reads a volume serial number and file index. The whole
-  workspace builds on `windows-2025`, where `tests/windows_coordinator.rs`
-  starts a real coordinator, is answered through the pipe, finds a second
-  coordinator refused and a stopped one unavailable (run 46325362925, 29
-  November 2026: 2 of 2, with the `langspan-windows` crate's 29). Every
-  test target builds there too. The line journal, the observation spool
-  and wait marks keep their files on Windows (7a7a57da): in run
-  46348292745 on 29 November 2026 their tests pass, and 2,720 of the
-  workspace's tests pass while 111 still fail. Most of those failures are
-  in the Git observer (issue #867), and in hook installation, time zones
-  and path forms (issue #868). No run with a second user account is
-  retained, and pushing a message into a session (`mcp --accept-push`)
-  isn't built for Windows.
 
 For the current implementation and limits, start with the
 [README](../README.md), [usage guide](usage.md), ADRs and their linked evidence.

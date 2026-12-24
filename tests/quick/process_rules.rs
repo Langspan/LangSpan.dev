@@ -80,12 +80,7 @@ fn unlisted_dependencies(manifest: &str, list: &str, local: &[&str]) -> Vec<Stri
 #[test]
 fn every_direct_dependency_has_a_row_in_the_dependency_list() {
     let list = read("docs/dependencies.md");
-    let local = [
-        "langspan",
-        "langspan-core",
-        "langspan-graph",
-        "langspan-windows",
-    ];
+    let local = ["langspan", "langspan-core", "langspan-graph"];
     let mut missing = Vec::new();
     for manifest in manifests() {
         for name in unlisted_dependencies(&read(&manifest), &list, &local) {

@@ -538,7 +538,7 @@ mod tests {
                 "add",
                 "--quiet",
                 "--detach",
-                crate::git::plain(path.as_os_str()).to_str().unwrap(),
+                path.to_str().unwrap(),
             ]);
         };
         add_worktree(&linked);

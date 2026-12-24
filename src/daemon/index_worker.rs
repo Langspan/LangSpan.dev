@@ -569,8 +569,6 @@ mod tests {
         }
     }
 
-    /// `/NAME`, on Windows with the current drive: a path without one is
-    /// not absolute there.
     fn absolute(name: &str) -> String {
         std::path::absolute(format!("/{name}"))
             .unwrap()

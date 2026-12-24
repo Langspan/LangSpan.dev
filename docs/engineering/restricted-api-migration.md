@@ -35,7 +35,6 @@ Keep a deadline when it sets a retry budget, caps polling, throttles a failing l
 | `src/ownership/commit_mine.rs` | 1 keep | Process runner observes the fallback hook's exit within the hook deadline. |
 | `src/checks/integrate.rs` | 1 keep | Process runner waits for the check group leader to exit within the gate budget. |
 | `src/checks/integrate/catch_up.rs` | 1 keep | Catch-up retries the pending index update after a lock conflict, with an attempt limit and git deadline. |
-| `crates/langspan-windows/src/pipe_client.rs` | 1 keep | Windows transport retries a busy named pipe within the remaining connect budget. |
 | `src/ipc/autostart.rs` | 4 keep | Daemon startup and shutdown observe endpoint readiness or lock release before signalling, release after signalling, the startup lock, and readiness after spawn. Each has a deadline. |
 | `src/cli/setup.rs` | 1 keep | Coordinator setup probes the endpoint within its readiness budget after installing the service. |
 | `src/cli/demo.rs` | 1 keep | Demo startup checks that the endpoint accepts connections and that its daemon is still running. |
