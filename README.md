@@ -65,8 +65,6 @@ LangSpan has no screen of its own: your agents' status lines show it. In a termi
 | LangSpan inside Claude Code, in its status bar | Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`. A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`. |
 | Status for scripts and CI | `langspan status --json` adds `summary` counts. |
 
-`langspan session list`, `langspan claim`, `langspan release` and `langspan gate status` script sessions, leases and check receipts.
-
 ## Start a swarm
 
 A swarm is a lead agent plus up to three others on one task. The lead plans and hands out the work.
@@ -110,7 +108,7 @@ LangSpan works alongside these. You can keep worktrees ([when to](docs/adr/0046-
 
 **Do I still need worktrees?** No. One shared checkout is the default. Worktrees still work if you prefer them.
 
-**Does my code leave my machine?** Not through LangSpan. Sharing a work summary with teammates through your Git remote is opt-in and never includes source. Your agent's provider has its own data handling.
+**Does my code leave my machine?** Not through LangSpan. Your commits leave when you land or ship them. Your agent's provider has its own data handling.
 
 **Is it an orchestrator?** No. Your lead agent plans and delegates. LangSpan keeps the agents from breaking each other's work.
 
@@ -120,7 +118,7 @@ LangSpan is pre-1.0 and changes quickly. Releases follow the [changelog](CHANGEL
 
 ## Documentation
 
-[Quickstart](docs/quickstart.md) · [How it works](docs/concepts/how-langspan-works.md) · [Commands](docs/reference/cli.md) · [MCP tools](docs/usage/mcp.md) · [WCP protocol](docs/wcp.md) · [Troubleshooting](docs/troubleshooting.md) · [Security](docs/security/threat-model.md)
+[Quickstart](docs/quickstart.md) · [How it works](docs/concepts/how-langspan-works.md) · [Commands](docs/reference/cli.md) · [MCP tools](docs/usage/mcp.md) · [Troubleshooting](docs/troubleshooting.md) · [Security](docs/security/threat-model.md)
 
 ## Contributing
 

@@ -54,7 +54,7 @@ fn a_moved_checkouts_prompt_reaches_the_dashboard_after_the_binding_moves() {
         let langspan_core::Outcome::Dashboard { dashboard } = response.outcome else {
             panic!("unexpected dashboard response")
         };
-        dashboard.active_agents
+        dashboard.agents.len()
     };
     let refused = prompt();
     assert!(
@@ -756,32 +756,6 @@ fn removal_is_a_dry_run_until_applied_and_waits_for_admissions_and_sharing() {
     assert!(dry.contains("1 sessions (s1), 1 intents, 1 notes"), "{dry}");
     assert_eq!(home.status()["workspaces"], status_before["workspaces"]);
     assert_eq!(home.status()["sessions"], status_before["sessions"]);
-
-    home.ok(&[
-        "remote",
-        "enable",
-        "shared",
-        "--name",
-        "Alice",
-        "--request-id",
-        "re",
-    ]);
-    let refused = home.json(&[
-        "workspace",
-        "remove",
-        "shared",
-        "--apply",
-        "--request-id",
-        "r2",
-    ]);
-    assert_eq!(refused["outcome"]["code"], "remote_sharing_on");
-    assert!(
-        refused["outcome"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("langspan remote disable shared"),
-        "{refused}"
-    );
 
     let removed = home.ok(&[
         "workspace",

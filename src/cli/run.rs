@@ -4,10 +4,7 @@ use crate::check::{auto_check, evidence, flaky_tests};
 use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
 use crate::help::HELP;
 use crate::land::{integrate, landing_queue, ship};
-use crate::local::{
-    adopt, conformance, demo, events_verify, git, notify, replay, status_line, status_mine,
-    websocket,
-};
+use crate::local::{adopt, demo, events_verify, git, replay, status_line, status_mine};
 use crate::request::request;
 use crate::serve::{daemon, mcp};
 use langspan::cli::doctor::{doctor, restore as doctor_restore};
@@ -16,9 +13,6 @@ use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup};
 use langspan::install::user_install::detect::UserHome;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-
-#[path = "wcp.rs"]
-mod wcp;
 
 fn run_doctor(
     state_dir: &std::path::Path,
@@ -29,14 +23,15 @@ fn run_doctor(
     json: bool,
 ) -> Result<u8, langspan::Error> {
     let root = options.remove("--root").map(PathBuf::from);
+    let every = options.remove("--all").is_some();
     no_unused_options(options)?;
     match rest {
         [] => {
             let home = UserHome::new(home_option)?;
-            doctor(state_dir, root.as_deref(), &home, json)
+            doctor(state_dir, root.as_deref(), &home, every, json)
         }
         ["restore", paths @ ..] => doctor_restore(state_dir, root.as_deref(), paths, apply, json),
-        _ => Err("usage: langspan doctor [--root DIR] [--home DIR] or doctor restore [--root DIR] [--apply] [PATH...]".into()),
+        _ => Err("usage: langspan doctor [--root DIR] [--home DIR] [--all] or doctor restore [--root DIR] [--apply] [PATH...]".into()),
     }
 }
 
@@ -58,6 +53,31 @@ fn setup_command(
         );
     }
     setup(options, json)
+}
+
+fn help_asked(input: &[String]) -> Option<String> {
+    let mut words: Vec<&str> = input.iter().map(String::as_str).collect();
+    words.truncate(
+        words
+            .iter()
+            .position(|word| *word == "--")
+            .unwrap_or(words.len()),
+    );
+    let asked = words.len();
+    words.retain(|word| !matches!(*word, "--help" | "-h"));
+    let by_option = words.len() < asked;
+    if words.first() == Some(&"--state-dir") {
+        words.drain(..words.len().min(2));
+    }
+    let by_word = words.first() == Some(&"help");
+    if by_word {
+        words.remove(0);
+    }
+    if words.is_empty() && (by_word || by_option || input.is_empty()) {
+        return Some(HELP.to_owned());
+    }
+    let command = (by_word || by_option).then(|| crate::help::of_command(&words))?;
+    command.or_else(|| by_option.then(|| HELP.to_owned()))
 }
 
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
@@ -84,13 +104,8 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         }
         return langspan::cli::setup::overview(input.get(1)).map(Some);
     }
-    if input.is_empty()
-        || input
-            .iter()
-            .take_while(|word| word.as_str() != "--")
-            .any(|word| word == "--help" || word == "-h")
-    {
-        if let Err(error) = std::io::stdout().lock().write_all(HELP.as_bytes())
+    if let Some(text) = help_asked(input) {
+        if let Err(error) = std::io::stdout().lock().write_all(text.as_bytes())
             && error.kind() != ErrorKind::BrokenPipe
         {
             return Err(error.into());
@@ -237,18 +252,15 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
                 json,
             );
         }
+        #[cfg(unix)]
+        ["line", form @ ..] if command.is_empty() => {
+            return crate::land::line(&state_dir, form, &options);
+        }
         ["statusline"] => return status_line(&state_dir, &mut options, json),
         ["events", "verify"] if command.is_empty() => {
             return events_verify(&state_dir, &options, json);
         }
         ["replay"] if command.is_empty() => return replay(&state_dir, &mut options, json),
-        ["conformance", form @ ..] => return conformance(form, &command, &options, json),
-        ["notify", action] if command.is_empty() => {
-            return notify(&state_dir, action, &mut options, json);
-        }
-        ["websocket", action @ ("token" | "revoke"), name] if command.is_empty() => {
-            return websocket(&state_dir, action, name, &options, json);
-        }
         ["commit" | "git-hook", ..] => return git(&state_dir, &words, apply, &mut options, json),
         ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),
         ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
@@ -287,15 +299,8 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         );
     }
     match words.as_slice() {
-        words
-            if let Some(code) =
-                wcp::run(&state_dir, words, command.is_empty(), &mut options, json)? =>
-        {
-            Ok(code)
-        }
         ["swarm", rest @ ..] => langspan::cli::swarm(&state_dir, rest, &mut options, json),
         ["daemon"] => daemon(state_dir, &options).await,
-        ["wcp"] => crate::serve::wcp(state_dir, &options).await,
         ["mcp"] => mcp(state_dir, options).await,
         _ => request(state_dir, words, options, symbols, tags, apply, json),
     }

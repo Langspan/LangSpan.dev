@@ -306,7 +306,7 @@ fn a_repository_over_the_scan_bounds_is_scanned_partially_and_says_so() {
     );
     assert!(scan.file_count <= 4096, "{seen}");
 
-    let (_, doctor) = w.cli(&["doctor"]);
+    let (_, doctor) = w.cli(&["doctor", "--all"]);
     assert!(doctor.contains("The last scan was partial"), "{doctor}");
     assert!(doctor.contains("\"big.bin\""), "{doctor}");
 

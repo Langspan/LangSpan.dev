@@ -41,8 +41,6 @@ tests/coordinator/operations.rs	2
 tests/hosts/outline_reads.rs	1
 tests/coordinator/refused_roots.rs	1
 tests/ownership/regions.rs	1
-tests/land/remote.rs	4
-tests/land/remote_backoff.rs	4
 tests/ownership/repository_shapes.rs	2
 tests/coordinator/retention.rs	2
 tests/coordinator/sender.rs	1
@@ -57,5 +55,4 @@ tests/swarm/tmux.rs	3
 tests/coordinator/typed_intents.rs	2
 tests/hosts/user_install.rs	4
 tests/awareness/wider_checks.rs	3
-tests/windows_coordinator.rs	2
 tests/coordinator/workspace_lifecycle.rs	3

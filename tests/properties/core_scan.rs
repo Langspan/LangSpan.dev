@@ -91,7 +91,6 @@ proptest! {
                 assert!(!matches!(done.outcome, Outcome::Error { .. }), "{id}");
             }
         }
-        store.tap(notify::relevant);
         let clock = ManualClock { base: Instant::now(), ms: Cell::new(0) };
         let (owner_tx, _owner_rx) = mpsc::sync_channel::<Job>(64);
         let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
@@ -99,7 +98,6 @@ proptest! {
         let (transfer_sender, _transfers) = mpsc::sync_channel(1);
         let (check_sender, _checks) = mpsc::sync_channel(256);
         let (index_sender, _indexes) = mpsc::sync_channel(1);
-        let (notice_sender, _notices) = mpsc::sync_channel(notify::QUEUE);
         let check_runs = auto_check::Runs::default();
         let parts = Parts {
             hub: Hub::start(&directory, &store).unwrap(),
@@ -114,7 +112,6 @@ proptest! {
             scan_sender,
             scan_results,
             index_sender,
-            notice_sender,
             asked_to_stop: AskedToStop::default(),
             anchor: StateAnchor::of(&anchor).unwrap(),
             idle_limit: None,
@@ -125,8 +122,6 @@ proptest! {
             check_runs,
             write_counts: auto_check::WriteCounts::default(),
             retention_days: None,
-            handoff_after: Duration::from_secs(60),
-            link_epochs: Default::default(),
         };
         let mut owner = Owner::start(parts, &clock);
 

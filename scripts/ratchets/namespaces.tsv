@@ -51,8 +51,6 @@ allow	git::github	process
 allow	git::github	fs
 allow	git::observer	git
 allow	git::observer	git::sha1
-allow	git::remote	git
-allow	git::remote	fs
 allow	ipc::client	fs
 allow	ipc::autostart	ipc::client
 allow	ipc::autostart	fs
@@ -99,7 +97,6 @@ namespace	person	application
 role	person::collisions	module
 role	person::diagnostics	module
 role	person::status_line	module
-role	person::notify	module
 namespace	hook	application
 namespace	hook_workspace	application
 role	hook::claude_code	adapter

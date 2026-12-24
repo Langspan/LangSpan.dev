@@ -12,7 +12,7 @@ pub(crate) mod breaks;
 pub(crate) mod line_diff;
 pub(crate) mod line_keys;
 pub(crate) mod patch;
-pub use patch::{patch_edits, patch_paths};
+pub use patch::{PatchSection, patch_paths, unique_sections};
 
 use crate::ids::sha256;
 use langspan_core::{MAX_KEY_DEPTH, MAX_REGIONS, PathRegions, Region};

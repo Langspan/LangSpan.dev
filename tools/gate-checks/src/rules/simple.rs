@@ -466,27 +466,15 @@ pub fn tighten_stdout(root: &str) -> Result<(), String> {
 }
 
 pub fn network(ws: &Workspace) -> Outcome {
-    let outbound =
-        re!(r"\bTcpStream\s*::\s*connect(?:_timeout)?\s*\(|\bUdpSocket\b|\bToSocketAddrs\b");
-    let server = re!(r"\b(?:TcpListener|TcpStream)\b");
-    let first = PatternRule {
+    let sockets = re!(r"\b(?:TcpListener|TcpStream|UdpSocket|ToSocketAddrs)\b");
+    let rule = PatternRule {
         owners: &[],
         table: None,
-        label: "outbound network socket API",
-        fix: "Remove outbound network or datagram socket calls; LangSpan makes no telemetry or undocumented network calls",
-    };
-    let second = PatternRule {
-        owners: &["src/dashboard.rs", "src/daemon/websocket.rs"],
-        table: None,
         label: "network socket API",
-        fix: "Keep TCP listeners inside the documented loopback servers (src/dashboard.rs, src/daemon/websocket.rs)",
+        fix: "LangSpan opens no network socket: serve the owner-only endpoint (src/daemon/endpoint.rs) and make no network call",
     };
-    let mut failures = Vec::new();
-    for (re, rule) in [(outbound, first), (server, second)] {
-        let uses = pattern_uses(ws.iter(), &regex_starts(re), rule.owners);
-        failures.extend(pattern_check(&ws.root, &uses, &rule)?.0);
-    }
-    Ok((failures, Vec::new()))
+    let uses = pattern_uses(ws.iter(), &regex_starts(sockets), rule.owners);
+    pattern_check(&ws.root, &uses, &rule)
 }
 
 type Method = fn(&Source) -> usize;

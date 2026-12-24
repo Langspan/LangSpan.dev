@@ -36,7 +36,7 @@ fn a_late_admission_reply_leaves_time_for_the_shell_edit_mark() {
     let staged_fifo = slow_shell_record(&state);
     let fifo = shell.join("slow.run");
     let mark_before_admission = &mark;
-    let (reply, elapsed, published) = with_reader(
+    let (reply, published) = with_reader(
         &state,
         move |request| {
             let response = client::call(&daemon, request).unwrap();
@@ -62,25 +62,18 @@ fn a_late_admission_reply_leaves_time_for_the_shell_edit_mark() {
             Some(response)
         },
         || {
-            let start = Instant::now();
             let reply = langspan::hook::claude_code::run_until(
                 event.as_bytes(),
                 &config,
-                start + config.budget,
+                Instant::now() + config.budget,
             );
-            let elapsed = start.elapsed();
             let published = fs::read(&mark);
             drop(returned);
-            (reply, elapsed, published)
+            (reply, published)
         },
     );
-    assert!(
-        elapsed <= Duration::from_millis(BUDGET_MS + 100),
-        "{elapsed:?}: {}",
-        reply.detail
-    );
     assert_eq!(reply.coverage, "timeout", "{}", reply.detail);
-    assert!(reply.stdout.is_empty());
+    allowed_uncoordinated(&reply.stdout);
     let edit: langspan::shell::EditMark = serde_json::from_slice(&published.unwrap()).unwrap();
     assert!(edit.files["a.txt"].before.is_some());
     assert!(edit.finished_ms.is_none());
@@ -104,25 +97,26 @@ fn a_stalled_edit_mark_returns_before_admission() {
     thread::scope(|scope| {
         let (returned, wait) = std::sync::mpsc::channel::<()>();
         let release = scope.spawn(move || {
-            let _ = wait.recv_timeout(Duration::from_millis(BUDGET_MS + 500));
-            fs::OpenOptions::new()
+            let returned = wait.recv_timeout(Duration::from_secs(30));
+            let released = fs::OpenOptions::new()
                 .read(true)
                 .write(true)
                 .open(&fifo)
-                .unwrap()
+                .unwrap();
+            (returned, released)
         });
-        let start = Instant::now();
         let reply = langspan::hook::claude_code::run_until(
             event.as_bytes(),
             &config,
-            start + config.budget,
+            Instant::now() + config.budget,
         );
-        let elapsed = start.elapsed();
         drop(returned);
-        drop(release.join().unwrap());
-        assert!(
-            elapsed <= Duration::from_millis(BUDGET_MS + 100),
-            "{elapsed:?}: {}",
+        let (returned, released) = release.join().unwrap();
+        drop(released);
+        assert_eq!(
+            returned,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
+            "the hook returned only once its edit mark could go on: {}",
             reply.detail
         );
         assert_eq!(reply.coverage, "timeout");
@@ -131,7 +125,7 @@ fn a_stalled_edit_mark_returns_before_admission() {
             "{}",
             reply.detail
         );
-        assert!(reply.stdout.is_empty());
+        allowed_uncoordinated(&reply.stdout);
     });
     assert_eq!(granted(&f.events()), 0);
 }

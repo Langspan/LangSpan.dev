@@ -4,24 +4,10 @@ use crate::flags::{ParsedOptions, number, parse_options, state_dir, without_unkn
 use langspan::cli::options::{outline_reads, presence, switch};
 use langspan::cli::setup::start_coordinator;
 use langspan::hook::{antigravity, claude_code, codex};
-use langspan::install::{
-    Vendor,
-    user_install::detect::{UserHome, claude_hooks_installed},
-};
+use langspan::install::Vendor;
 use std::{path::PathBuf, process::ExitCode};
 
 const GROK_RUNNER_INJECTED_HOOK_EVENT_ENV: &str = "GROK_HOOK_EVENT";
-
-pub(crate) fn event(input: Vec<String>) -> ExitCode {
-    if std::env::var_os("LANGSPAN_PLUGIN").is_some()
-        && UserHome::new(None).is_ok_and(|home| claude_hooks_installed(&home))
-    {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
-        let _ = langspan::hook::read_stdin_until(deadline);
-        return ExitCode::SUCCESS;
-    }
-    hook(input)
-}
 
 pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     let host = input.get(1).and_then(|name| Vendor::from_name(name));
@@ -248,10 +234,7 @@ fn write_output(bytes: &[u8]) -> std::io::Result<()> {
     if bytes.is_empty() {
         return Ok(());
     }
-    #[cfg(unix)]
     let output = std::os::fd::AsFd::as_fd(&stdout).try_clone_to_owned()?;
-    #[cfg(windows)]
-    let output = std::os::windows::io::AsHandle::as_handle(&stdout).try_clone_to_owned()?;
     std::fs::File::from(output).write_all(bytes)
 }
 
@@ -274,7 +257,6 @@ fn capture(bytes: &[u8], event: &str) {
         );
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
-        #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let _ = options
             .open(dir.join(name))

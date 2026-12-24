@@ -66,7 +66,7 @@ proptest! {
         let named = !follows_state_dir_variable(vendor) || names_state_dir_in(env, &chosen);
         prop_assert_eq!(named, !set_up_for_the_default);
         if !named {
-            let resolved = default_state_dir_from(env, false).unwrap();
+            let resolved = default_state_dir_from(env).unwrap();
             let same = chosen.components().eq(resolved.components());
             prop_assert!(same, "resolves to {:?}", resolved);
         }

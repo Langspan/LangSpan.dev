@@ -15,7 +15,7 @@ pub(crate) use notices::{confirm_notices, wait_notice};
 pub(crate) use rebind::{check_replaced, message_recipient};
 
 pub const MAX_SWARM: usize = 4;
-pub const SWARM_HOSTS: &[&str] = &[CLAUDE_CODE_HOST, CODEX_HOST, ANTIGRAVITY_HOST];
+pub const SWARM_HOSTS: &[&str] = &[CLAUDE_CODE_HOST, CODEX_HOST, ANTIGRAVITY_HOST, GROK_HOST];
 const JOIN_WAIT_MS: u64 = 20_000;
 /// Every pane of a start is opened by then.
 const OPEN_WAIT_MS: u64 = 60_000;
@@ -289,7 +289,7 @@ fn validate_reservation(state: &State, r: &SwarmReservation) -> Result<(), CoreE
     if !SWARM_HOSTS.contains(&r.host.as_str()) {
         return Err(error(
             "host_not_offered",
-            "Choose Claude Code, Codex or Antigravity for this swarm.",
+            "Choose Claude Code, Codex, Antigravity or Grok Build for this swarm.",
         ));
     }
     validate_id(&r.name, "member name")?;
@@ -1063,7 +1063,7 @@ impl SwarmMember {
             || !matches!(
                 (self.reservation.host.as_str(), host_event),
                 (
-                    CLAUDE_CODE_HOST | CODEX_HOST | ANTIGRAVITY_HOST,
+                    CLAUDE_CODE_HOST | CODEX_HOST | ANTIGRAVITY_HOST | GROK_HOST,
                     "SessionStart"
                 ) | (ANTIGRAVITY_HOST, "PreInvocation")
             )

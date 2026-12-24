@@ -137,13 +137,12 @@ impl Random {
 
 /// Generates coordination history: sessions admitting and completing
 /// files, intents, notes, messages and their acknowledgements, and
-/// publications, with the wall clock advancing between them.
+/// branch changes, with the wall clock advancing between them.
 struct History {
     random: Random,
     step: u64,
     leases: Vec<String>,
     messages: Vec<(String, String)>,
-    published: u64,
 }
 
 const SESSIONS: [&str; 3] = ["alice", "bob", "carol"];
@@ -155,7 +154,6 @@ impl History {
             step: 0,
             leases: Vec::new(),
             messages: Vec::new(),
-            published: 0,
         }
     }
 
@@ -182,24 +180,10 @@ impl History {
                 0,
             );
         }
-        run(
-            store,
-            "remote-enable",
-            Command::RemoteEnable {
-                workspace_id: "w".into(),
-                remote: "origin".into(),
-                participant: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
-                name: "Alice".into(),
-                share_task: false,
-                publish_as_branch: false,
-                share_messages: false,
-            },
-            0,
-        );
     }
 
     /// One more operation, at monotonic time `step` seconds.
-    fn step(&mut self, store: &mut Store, wall: &Wall) {
+    fn step(&mut self, store: &mut Store) {
         self.step += 1;
         let now = self.step * 1000;
         let id = format!("op-{}", self.step);
@@ -278,7 +262,6 @@ impl History {
                             paths: Vec::new(),
                             to_paths: Vec::new(),
                             to_symbol: None,
-                            remote: false,
                             sender_source: None,
                             now: false,
                         },
@@ -303,17 +286,13 @@ impl History {
                 );
             }
             _ => {
-                self.published += 1;
                 run(
                     store,
                     &id,
-                    Command::RemotePublished {
+                    Command::ObserveWorkspaceGit {
                         workspace_id: "w".into(),
-                        sequence: self.published,
-                        signature: format!("signature-{}", self.published),
-                        payload: format!("{{\"n\":{}}}", self.published),
-                        published_at_ms: wall.now(),
-                        as_branch: None,
+                        repository_id: "repo".into(),
+                        branch_ref: Some(format!("refs/heads/topic-{}", self.step)),
                     },
                     now,
                 );
@@ -326,7 +305,7 @@ impl History {
     fn days(&mut self, store: &mut Store, wall: &Wall, days: u64, per_day: u64) {
         for _ in 0..days {
             for _ in 0..per_day {
-                self.step(store, wall);
+                self.step(store);
                 wall.set(wall.now() + DAY_MS / per_day);
             }
         }
@@ -409,8 +388,8 @@ fn state_after_restart_equals_the_state_before_compaction_field_by_field() {
     twin.step = history.step;
     other.step = history.step;
     for _ in 0..200 {
-        twin.step(&mut compacted, &wall);
-        other.step(&mut full, &wall);
+        twin.step(&mut compacted);
+        other.step(&mut full);
         wall.set(wall.now() + DAY_MS / 4);
     }
     assert!(report(compacted.compact(7, true).unwrap()).events > 0);
@@ -477,8 +456,8 @@ fn snapshot_plus_tail_replay_equals_full_replay_for_random_histories() {
         for round in 0..6 {
             let steps = 20 + random.below(60);
             for _ in 0..steps {
-                left.step(&mut compacted, &wall);
-                right.step(&mut uncompacted, &wall);
+                left.step(&mut compacted);
+                right.step(&mut uncompacted);
                 wall.set(wall.now() + random.below(2 * DAY_MS));
             }
             let keep = 7 + random.below(30) as u32;
@@ -531,7 +510,7 @@ fn an_admission_open_at_compaction_is_never_cut_and_stays_valid_within_its_ttl()
         .unwrap();
     wall.set(wall.now() + 120 * DAY_MS);
     for _ in 0..20 {
-        history.step(&mut store, &wall);
+        history.step(&mut store);
     }
     assert!(
         store.state().leases()[&lease.lease_id].status == langspan_core::LeaseStatus::Active,
@@ -711,65 +690,6 @@ fn a_retry_within_the_window_is_answered_and_one_after_it_is_a_new_request() {
         "{:?} after {:?}",
         renewed.outcome,
         free.outcome
-    );
-}
-
-#[test]
-fn remote_sent_lists_every_publication_within_the_window_and_says_from_when() {
-    let directory = Directory::new();
-    let path = directory.file("state.sqlite3");
-    let wall = Wall::at(START_MS);
-    let mut store = wall.open(&path);
-    History::setup(&mut store);
-    for sequence in 1..=40u64 {
-        run(
-            &mut store,
-            &format!("publish-{sequence}"),
-            Command::RemotePublished {
-                workspace_id: "w".into(),
-                sequence,
-                signature: format!("signature-{sequence}"),
-                payload: format!("{{\"n\":{sequence}}}"),
-                published_at_ms: wall.now(),
-                as_branch: None,
-            },
-            sequence * 1000,
-        );
-        wall.set(wall.now() + DAY_MS);
-    }
-    let sent = |store: &mut Store| match run(
-        store,
-        "read",
-        Command::RemoteSent {
-            workspace_id: "w".into(),
-            limit: 100,
-        },
-        100_000,
-    )
-    .outcome
-    {
-        Outcome::RemoteSent { sent, since_ms, .. } => (sent, since_ms),
-        other => panic!("{other:?}"),
-    };
-    let (all, since) = sent(&mut store);
-    assert_eq!((all.len(), since), (40, None), "nothing removed yet");
-
-    let compaction = report(store.compact(14, true).unwrap());
-    drop(store);
-    let mut store = wall.open(&path);
-    let (kept, since) = sent(&mut store);
-    assert_eq!(since, Some(compaction.cutoff_ms));
-    let expected: Vec<u64> = all
-        .iter()
-        .filter(|record| record.published_at_ms.unwrap() >= compaction.cutoff_ms)
-        .map(|record| record.sequence)
-        .collect();
-    assert_eq!(expected.len(), 14);
-    assert_eq!(
-        kept.iter()
-            .map(|record| record.sequence)
-            .collect::<Vec<_>>(),
-        expected
     );
 }
 

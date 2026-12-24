@@ -115,76 +115,48 @@
   "outcome": {
     "type": "dashboard",
     "dashboard": {
-      "generation": 1,
-      "uptime_ms": null,
-      "active_agents": 1,
-      "teammates_heard": 0,
-      "teammates_known": 0,
       "agents": [
         {
-          "id": "local:claude-code.alice",
-          "group": "workspace:app",
           "local": true,
-          "machine": null,
           "host": "claude-code",
           "session": "alice",
           "session_id": "claude-code.alice",
           "workspace_id": "app",
-          "branch_ref": null,
           "task": null,
           "intent": null,
           "editing": [
             "src/api.rs"
           ],
-          "recent": [],
-          "more_files": 0,
           "state": "editing",
-          "liveness": null,
           "active_age_ms": null,
-          "heard_age_ms": null
+          "recent": [],
+          "more_files": 0
         }
       ],
+      "denials": null,
+      "push_turns": [],
+      "generation": 0,
+      "active_agents": 0,
+      "teammates_heard": 0,
+      "teammates_known": 0,
       "more_agents": 0,
-      "editing": [
-        {
-          "workspace_id": "app",
-          "path": "src/api.rs",
-          "session_id": "claude-code.alice",
-          "expires_in_ms": 59100,
-          "base_unknown": false
-        }
-      ],
+      "editing": [],
       "more_editing": 0,
       "overlaps": [],
       "more_overlaps": 0,
       "interface_changes": [],
       "more_interface_changes": 0,
-      "denials": null,
       "checks": [],
       "more_checks": 0,
       "landings": [],
       "more_landings": 0,
-      "push_turns": [],
       "more_push_turns": 0,
       "messages": [],
       "more_messages": 0,
       "notes": [],
       "more_notes": 0,
-      "workspaces": [
-        {
-          "workspace_id": "app",
-          "group": "workspace:app",
-          "root": "/work/app",
-          "branch_ref": null,
-          "sessions": 1,
-          "scan_failure": null,
-          "publishing": null,
-          "teammates": 0,
-          "coverage": null
-        }
-      ],
-      "more_workspaces": 0,
-      "uninstalled_hosts": []
+      "workspaces": [],
+      "more_workspaces": 0
     }
   }
 }

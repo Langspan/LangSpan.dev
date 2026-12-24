@@ -4,9 +4,9 @@
 //!
 //! It asks the running coordinator within its deadline and prints the
 //! answer. It never starts the coordinator, never touches the network, and
-//! writes nothing: when the coordinator is not running or does not answer in
-//! time it prints the unavailable line and exits 0. Nothing it prints reaches
-//! the model, and it shows counts, never paths.
+//! writes nothing: when the coordinator is not running, or runs but does not
+//! answer in time, it prints a line that says which and exits 0. Nothing it
+//! prints reaches the model, and it shows counts, never paths.
 
 use crate::protocol::{Request, Response};
 use langspan_core::{Command, Outcome, StateSummary, StatusLine};
@@ -25,10 +25,13 @@ const MAX_INPUT_BYTES: usize = 64 * 1024;
 /// What is printed when the coordinator cannot answer.
 const UNAVAILABLE: &str = "◆ langspan  paused · run langspan to restart";
 
+const BUSY: &str = "◆ langspan  starting or busy · wait a moment";
+
 /// The answer: the line, or that the coordinator could not give one.
 pub enum Answer {
     Summary(StateSummary, Option<StatusLine>),
     NoCounts(&'static str),
+    Busy,
     Unavailable,
 }
 
@@ -61,6 +64,7 @@ impl Answer {
         match self {
             Self::Summary(summary, _) => summary_text(summary, width),
             Self::NoCounts(message) => (*message).into(),
+            Self::Busy => BUSY.into(),
             Self::Unavailable => UNAVAILABLE.into(),
         }
     }
@@ -68,13 +72,17 @@ impl Answer {
     pub fn json(&self) -> Value {
         let (line, summary) = match self {
             Self::Summary(summary, line) => (line.as_ref(), Some(summary)),
-            Self::NoCounts(_) | Self::Unavailable => (None, None),
+            Self::NoCounts(_) | Self::Busy | Self::Unavailable => (None, None),
         };
         json!({
             "workspace_id": line.and_then(|l|l.workspace_id.as_ref()),
             "sessions_here": line.map(|l|l.sessions_here),
             "refusals_today": line.map(|l|l.refusals_today),
-            "coordinator": if matches!(self,Self::Unavailable) {"unavailable"} else {"running"},
+            "coordinator": match self {
+                Self::Unavailable => "unavailable",
+                Self::Busy => "busy",
+                _ => "running",
+            },
             "summary": summary,
         })
     }
@@ -143,6 +151,9 @@ pub(crate) fn ask_for_output(
         Ok(other) => return without_counts(other),
         Err(crate::ipc::client::ClientError::Refused(_)) => {
             return Answer::NoCounts("langspan · status unavailable");
+        }
+        Err(_) if matches!(crate::ipc::client::running(state_dir), Ok(true)) => {
+            return Answer::Busy;
         }
         Err(_) => return Answer::Unavailable,
     };

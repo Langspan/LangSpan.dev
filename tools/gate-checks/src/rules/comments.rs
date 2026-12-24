@@ -9,22 +9,7 @@ use std::collections::BTreeMap;
 pub const COMMENTS: &str = "scripts/ratchets/comments.tsv";
 pub const KEYS: [&str; 8] = ["rs", "rs-doc", "js", "mjs", "ts", "py", "sh", "html"];
 const UNCOUNTED: [&str; 4] = ["fixtures", "corpus", "vendor", "node_modules"];
-const FIX: &str = "LangSpan blocks comments (ADR 0064): say it in code instead: a clearer name, a type that makes the wrong state unrepresentable, a test that pins the behavior, or a check whose failure says what to do. Allowed: // SAFETY:, // layer: markers, license headers, tool directives with a reason, and the dashboard page's /*langspan:NAME*/ splice markers.";
-const SPLICE: [&str; 13] = [
-    "demo-scenes",
-    "live-model",
-    "live-view",
-    "live-view-css",
-    "moments-model",
-    "moments-view",
-    "moments-view-css",
-    "replay-model",
-    "replay-view",
-    "replay-view-css",
-    "value-model",
-    "value-view",
-    "value-view-css",
-];
+const FIX: &str = "LangSpan blocks comments (ADR 0064): say it in code instead: a clearer name, a type that makes the wrong state unrepresentable, a test that pins the behavior, or a check whose failure says what to do. Allowed: // SAFETY:, // layer: markers, license headers and tool directives with a reason.";
 const AFTER_MARK: &str = "(,=:[!&|?{};+-*%<>~^";
 const AFTER_WORD: [&str; 11] = [
     "return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "yield", "await",
@@ -259,12 +244,6 @@ pub fn comment_lines(path: &str, src: &str) -> Result<Vec<(usize, &'static str)>
             && rust_kind(text) == "rs";
         safety = (re_at!(r"(?://|/\*)\s*SAFETY:").is_match(text) || continues).then_some(first);
         if safety.is_some() || (start == 0 && text.starts_with("#!")) || allowed.is_match(text) {
-            continue;
-        }
-        if kind == "html"
-            && let Some(m) = re!(r"^/\*langspan:([a-z0-9][a-z0-9-]*)\*/$").captures(text)
-            && SPLICE.contains(&&m[1])
-        {
             continue;
         }
         let what = if kind == "rs" { rust_kind(text) } else { kind };

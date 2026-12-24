@@ -235,7 +235,9 @@ fn handle(input: impl Read, config: &Config, event_name: &str, deadline: Instant
         Some((swarm, session))
     });
     let reply = match parsed {
-        Ok((operation, resolved)) => hook::execute(operation, &resolved, deadline),
+        Ok((operation, resolved)) => {
+            super::coordinator_notice::execute(operation, &resolved, deadline)
+        }
         Err(reply) => reply,
     };
     #[cfg(unix)]
@@ -351,7 +353,12 @@ fn lifecycle(
         replies.push(reply);
         workspaces.push(resolved.workspace_id);
     }
-    joined(replies)
+    let reply = joined(replies);
+    if event_name != "PreInvocation" {
+        return reply;
+    }
+    let session = format!("{SOURCE}.{conversation}");
+    super::coordinator_notice::once_per_outage(reply, event_name, &session, &config.state_dir)
 }
 
 fn tool_call(

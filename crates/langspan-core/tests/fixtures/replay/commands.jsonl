@@ -75,13 +75,13 @@
 {"id":"note-2","at_ms":111,"command":{"op":"remember","workspace_id":"work","author":"bob","text":"temporary note","paths":[]}}
 {"id":"forget-2","at_ms":112,"command":{"op":"forget","workspace_id":"work","note_id":"note-2"}}
 #
-# Publication to and from teammates.
-{"id":"remote-on","at_ms":120,"command":{"op":"remote_enable","workspace_id":"work","remote":"origin","participant":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Alice","share_task":true}}
-{"id":"published","at_ms":121,"command":{"op":"remote_published","workspace_id":"work","sequence":1,"signature":"sig-1","payload":"{}","published_at_ms":1795000000121}}
-{"id":"peer","at_ms":122,"command":{"op":"observe_remote","workspace_id":"work","publication":{"participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Bob","sequence":3,"work":[]}}}
-{"id":"peer-gone","at_ms":123,"command":{"op":"forget_remote","workspace_id":"work","participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
-{"id":"remote-off","at_ms":124,"command":{"op":"remote_disable","workspace_id":"work"}}
-{"id":"withdrawn","at_ms":125,"command":{"op":"remote_withdrawn","workspace_id":"work"}}
+# What earlier builds logged of sharing with other computers.
+{"event":{"type":"remote_enabled","link":{"workspace_id":"work","remote":"origin","participant":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Alice","share_task":true,"sequence":0,"signature":"","enabled":true,"withdrawn":false}}}
+{"event":{"type":"remote_published","workspace_id":"work","sequence":1,"signature":"sig-1","payload":"{}","published_at_ms":1795000000121}}
+{"event":{"type":"remote_observed","peer":{"workspace_id":"work","publication":{"participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Bob","sequence":3,"work":[]},"received_ms":122,"generation":1}}}
+{"event":{"type":"remote_forgotten","workspace_id":"work","participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
+{"event":{"type":"remote_disabled","workspace_id":"work"}}
+{"event":{"type":"remote_withdrawn","workspace_id":"work"}}
 #
 # Checks, automatic checks and flaky tests.
 {"id":"check-1","at_ms":130,"command":{"op":"record_check","workspace_id":"work","name":"tests","command":"cargo test","tree_oid":"1111111111111111111111111111111111111111","head_oid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","inputs":[],"result":{"type":"passed"},"duration_ms":900,"tests":{"passed":["api::uploads","net::times_out"],"all_passed":true},"writes_before":3,"command_id":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}}
@@ -132,11 +132,12 @@
 {"id":"reserve-bob","at_ms":12,"command":{"op":"reserve","session_id":"bob","key":"adr","after":39}}
 {"event":{"type":"keys_recorded","workspace_id":"work","session_id":"bob","keys":[{"key":{"type":"symbol","path":"src/api.rs","symbol":["parse"]},"hash":"1111111111111111111111111111111111111111111111111111111111111111","version":1,"kind":"body_edit"}]}}
 #
-# Messages to other machines (ADR 0041): one sent, one received and told.
-{"id":"remote-messages-on","at_ms":13,"command":{"op":"remote_enable","workspace_id":"work","remote":"origin","participant":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Alice","share_task":false,"share_messages":true}}
-{"id":"m-remote","at_ms":13,"command":{"op":"send_message","workspace_id":"work","from":null,"to":null,"text":"Changing the upload API.","paths":[],"remote":true}}
-{"id":"peer-message","at_ms":14,"command":{"op":"observe_remote","workspace_id":"work","publication":{"participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Bob","sequence":4,"work":[],"messages":[{"message_id":"m-bob","text":"Hold off on the upload API."}]}}}
-{"id":"brief-bob-remote","at_ms":16,"command":{"op":"brief","session_id":"bob","max_peers":4,"deliver":true,"remote_messages":true}}
+# What they logged of messages to other machines (ADR 0041).
+{"event":{"type":"remote_enabled","link":{"workspace_id":"work","remote":"origin","participant":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Alice","share_task":false,"sequence":1,"signature":"","enabled":true,"withdrawn":false,"share_messages":true}}}
+{"event":{"type":"message_sent","message":{"message_id":"m-remote","workspace_id":"work","from":null,"to":{"kind":"everyone"},"text":"Changing the upload API.","paths":[],"remote":true},"at_ms":13,"generation":2}}
+{"event":{"type":"remote_observed","peer":{"workspace_id":"work","publication":{"participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","name":"Bob","sequence":4,"work":[],"messages":[{"message_id":"m-bob","text":"Hold off on the upload API."}]},"received_ms":14,"generation":2}}}
+{"id":"brief-bob-remote","at_ms":16,"command":{"op":"brief","session_id":"bob","max_peers":4,"deliver":true}}
+{"event":{"type":"remote_message_delivered","workspace_id":"work","participant":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","message_id":"m-bob","session_id":"bob","text":"Hold off on the upload API."}}
 #
 # What earlier builds logged for removed features: at the end, so the lines
 # above keep their numbers.

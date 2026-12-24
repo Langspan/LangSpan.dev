@@ -375,15 +375,14 @@ pub enum Event {
         refused: bool,
         keys: Vec<crate::RecordedKey>,
     },
+    /// What sharing with other computers, a removed feature, logged: these
+    /// seven change nothing.
     RemoteEnabled {
         link: RemoteLink,
     },
     RemoteDisabled {
         workspace_id: String,
     },
-    /// The outbound record: what left this machine for a workspace. The
-    /// payload and time are absent from records written before they were
-    /// kept.
     RemotePublished {
         workspace_id: String,
         sequence: u64,
@@ -401,9 +400,6 @@ pub enum Event {
     RemoteWithdrawn {
         workspace_id: String,
     },
-    /// A teammate's message from another machine was placed in a session's
-    /// context (ADR 0041). `text` is what was delivered, at most
-    /// `MESSAGE_BYTES`, so the owner can read what entered the context.
     RemoteMessageDelivered {
         workspace_id: String,
         participant: String,

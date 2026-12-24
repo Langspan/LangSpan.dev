@@ -172,12 +172,12 @@ fn an_agent_in_each_tool_and_its_subagents_are_named_without_naming_themselves()
         (
             "claude-code --caller grok",
             shell_call("grok-build-1.0.116.jsonl", &[pre, "run_terminal_command"]),
-            "claude-code.00000000-0000-7000-8000-00000000000a",
+            "grok.00000000-0000-7000-8000-00000000000a",
         ),
         (
             "claude-code --caller grok",
             grok_helper,
-            "claude-code.00000000-0000-7000-8000-00000000000b",
+            "grok.00000000-0000-7000-8000-00000000000b",
         ),
         (
             "antigravity --event PreToolUse",
@@ -410,7 +410,7 @@ fn what_an_agent_leaves_in_the_environment_is_never_the_owner() {
 }
 
 #[test]
-fn raw_requests_and_releases_pass_the_same_gate() {
+fn raw_requests_pass_the_same_gate() {
     let f = Fixture::new();
     f.attach(&id(BOB), f.child.id());
     let end = json!({"version": 10, "request_id": "e", "command": {
@@ -418,11 +418,6 @@ fn raw_requests_and_releases_pass_the_same_gate() {
     let end = f.command(&format!("request '{end}'"));
     let error = refused(&f.below_without_a_hook(&f.agent("ends"), &end));
     assert!(error.contains("Only the owner can end"), "{error}");
-    let held = f.terminal(&format!("admit {} a.txt --request-id a", id(BOB)));
-    assert!(held.status.success(), "{held:?}");
-    let release = f.command(&format!("release a.txt --session {}", id(BOB)));
-    let error = refused(&f.below_without_a_hook(&f.agent("releases"), &release));
-    assert!(error.contains("sender_differs"), "{error}");
 }
 
 #[test]

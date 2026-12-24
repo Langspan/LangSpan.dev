@@ -15,8 +15,7 @@ hand stay coordinated as before.
 
 ## Requirements
 
-- **Platform:** macOS, Linux or WSL. Native Windows refuses to start a swarm
-  ([ADR 0055](../adr/0055-windows.md)).
+- **Platform:** macOS, Linux or WSL.
 - **`tmux`:** version 3.2 or later. Setup and `langspan doctor` check for
   `tmux` and print the install command for your platform if it is missing.
 - **Agents:** Install each host you choose and its LangSpan hooks for the
@@ -42,8 +41,8 @@ terminal it offers to put right what is missing, one question for each tool,
 or to start without that tool. For Codex hooks that wait for your approval it
 shows each hook first. Without a terminal it lists what is missing with the
 command for each, and starts nothing. `langspan swarm check` prints the same
-list as JSON. In Claude Code, `/langspan:start GOAL` reads it and does all of
-this for you ([the plugin](../install.md#use-the-claude-code-plugin)).
+list as JSON. Setup writes the skill `langspan-start` for every tool: say
+"start a swarm on" and your goal where you are, and it does all of this for you.
 
 ## Start from your checkout
 
@@ -62,10 +61,8 @@ langspan swarm start --lead claude-code --with grok
 
 ### Grok Build members
 
-LangSpan records
-Grok sessions as Claude Code ([ADR 0066](../adr/0066-grok-build-native-hooks.md),
-issue #1201), so the roster and control pane show a Grok member as a Claude
-Code session named `grok-N`. Each Grok pane starts `grok` with no arguments
+The roster and control pane show a Grok member as a `grok` session named
+`grok-N` ([ADR 0066](../adr/0066-grok-build-native-hooks.md)). Each Grok pane starts `grok` with no arguments
 at the checkout, with `GROK_HOME` set to the Grok home the launcher checked.
 Grok picks its own session ID, so its first session-start hook joins the
 member named in its pane in the same way as a rejoin. The native Grok hook
@@ -78,8 +75,7 @@ coordinator, with the tool matcher this version writes). A test runs the real na
 project Claude hook and a recorded pane, and the member joins and gets its
 brief. Known gap: messages sent to a Grok member's reserved session ID are
 not routed, and the lead gets no "joined as" notice when the member binds its
-own session ID. Reserved-ID routing covers Antigravity sessions only, and Grok
-sessions are recorded as Claude Code. Address a Grok member by the session ID
+own session ID. Reserved-ID routing covers Antigravity sessions only. Address a Grok member by the session ID
 the roster shows once it joins. Not yet verified: a live Grok swarm run, that
 Grok passes the pane's `LANGSPAN_SWARM`, `LANGSPAN_SWARM_MEMBER` and
 `TMUX_PANE` variables to its hooks, and the brief reaching Grok's first turn.
@@ -173,8 +169,8 @@ a reply, so an Antigravity agent counts as idle after two minutes without a
 sign of it, unless a tool call is open. Ten silent minutes of an open call, or
 of any other agent, are told as such: it may have stopped, or run one long
 command. The
-Claude Code plugin runs `--wait` in the background and tells you in the
-conversation. `langspan swarm attach` focuses that agent's pane;
+start skill runs `--wait` in the background where the tool can, and tells you
+in the conversation. `langspan swarm attach` focuses that agent's pane;
 answer it there. To go to
 another member, add `--member NAME`. In the private server, Ctrl-b and an arrow
 key move between panes. To write to a member, run

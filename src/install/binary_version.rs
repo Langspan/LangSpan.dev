@@ -51,8 +51,6 @@ fn prefix() -> &'static [u8] {
 pub(crate) fn of_file(path: &Path) -> io::Result<Option<String>> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
-    // Windows has no FIFO in the file system, so there is nothing to wait on.
-    #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(
         &mut options,
         rustix::fs::OFlags::NONBLOCK.bits() as i32,

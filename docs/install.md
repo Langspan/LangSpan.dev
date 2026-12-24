@@ -30,6 +30,14 @@ The script does the following:
 5. Copies `langspan` to `~/.local/bin`. It doesn't use root or change your shell startup files.
 6. Prints the installed path and shows how to put it first on `PATH` if needed. In a foreground terminal it opens the new binary's TUI. Review the plan and choose which agent files to change. Press `q` at the first prompt to finish with just the binary installed.
 
+To install and set up in one step, without a question, paste this into Claude Code, Codex, Grok Build, Antigravity or a terminal, from the first release after 0.70.0:
+
+```text
+! curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- --yes
+```
+
+It first says what it does: it installs the program, connects every supported tool it finds, and adds a login service and, where there is none, a status line. It doesn't approve Codex's hooks; Codex asks you itself. If setup would refuse, for example because there is no supported tool, it says why and installs nothing. The last line says what to type next. The same line updates LangSpan, and replaces a coordinator that runs an earlier version. To undo all of it, run `~/.local/bin/langspan uninstall --purge --apply`.
+
 For an install without onboarding, pipe the script into `LANGSPAN_NO_SETUP=1 sh`. In CI, a background job or redirected output, the installer prints the command to start onboarding later.
 
 A failed download, a checksum that doesn't match or an unknown platform stops it with a message that says what failed and what to do; nothing is installed. Each release attaches the script as `install.sh`, and `SHA256SUMS` lists it.
@@ -86,20 +94,16 @@ Each release is published to npm with provenance, after the release workflow has
 
 ## Use the Claude Code plugin
 
-With the `langspan` plugin you set up everything and start a swarm without leaving Claude Code:
+The `langspan` plugin is another way to the start of a swarm, for people who look in a marketplace:
 
 ```text
 /plugin install langspan --marketplace Langspan/LangSpan.dev
 /langspan:start Fix the failing parser test
 ```
 
-`/langspan:start` checks what is missing, asks you one question, does what you agreed to and starts the agents. If the `langspan` program is missing, it runs the install script above after you approve it. For Codex it shows LangSpan's hooks in full first. For what only you can do, it opens the right place, waits and carries on. Every command that changes something goes through Claude Code's own permission prompt.
+It holds one skill and nothing that runs by itself. If LangSpan isn't set up, `/langspan:start` offers to run the install script above with `--yes`. Then it follows the `langspan-start` skill that setup writes for every tool: it checks what is missing, asks you one question, does what you agreed to and starts the agents. For Codex it shows LangSpan's hooks in full first. For what only you can do, it opens the right place, waits and carries on. Every command that changes something goes through Claude Code's own permission prompt.
 
-The plugin also gives Claude Code LangSpan's hooks and MCP server, for use without setup. Its hooks do nothing until `langspan` is on your `PATH`; `/mcp` lists the server as failed until then, and connects it in the next session or when you reconnect it there.
-
-The plugin registers the same ten hook events as a user-level `langspan setup` and serves `langspan mcp`; `/mcp` lists it as `plugin:langspan:langspan`. Its commands run the `langspan` on your `PATH` and name no state directory, so they use the default every other command uses: `LANGSPAN_STATE_DIR`, then `XDG_STATE_HOME/langspan`, then `~/.local/state/langspan`. Start the coordinator with that same default (`langspan setup --hosts codex`, for example, sets up another host and the login service without touching Claude Code).
-
-A swarm needs setup's hooks, which name the program by its full path: `/langspan:start` adds them. Beside them the plugin's own hooks leave each event to setup's, and its MCP server lists no tools, so nothing runs or shows twice. The source is [`packaging/claude-code-plugin`](../packaging/claude-code-plugin); this repository's [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json) lists it.
+The source is [`packaging/claude-code-plugin`](../packaging/claude-code-plugin); this repository's [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json) lists it.
 
 <a id="install-and-connect"></a>
 
@@ -179,21 +183,20 @@ Upgrade the same way you installed:
 | npm | `npm install -g langspan@latest` |
 | A source build | `git pull`, then the [build](#build-from-source) again |
 
-The Claude Code plugin runs the `langspan` on your `PATH`, so it uses the upgraded binary.
-
-Then run `langspan doctor`. It names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)).
+The script with `--yes`, and `langspan setup`, replace a coordinator still running an earlier build. Otherwise run `langspan doctor`. It names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)).
 
 A coordinator store last written by a release before 0.70.0 is refused when it opens, and `doctor` reports it. Start 0.70.0 once on the store, then the new version: nothing is lost. To start with an empty store instead, stop the coordinator and move aside only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present, in the state directory. Don't move the whole state directory: it also holds `config.json`, the source index and the landing queue. This discards the coordination history.
 
 ## Remove LangSpan
 
-The first line shows what would change. The second removes the hooks, MCP entries, skill and login service, stops the coordinator and deletes its state directory. The third deletes the binary.
+The first line shows what would change. The second removes the hooks, MCP entries, skill and login service, stops the coordinator and deletes its state directory and the program in `~/.local/bin`, where the install script puts it.
 
 ```sh
 langspan uninstall --purge
 langspan uninstall --purge --apply
-rm "$(command -v langspan)"
 ```
+
+A program that Homebrew, npm or you put elsewhere stays, and uninstall names it: remove it the way you installed it.
 
 Without `--purge`, the state directory stays, and uninstall prints the `rm` command for it and for the binary.
 

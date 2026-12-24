@@ -72,8 +72,7 @@ the [commit guard and `commit --mine`](adr/0026-commit-guard-and-commit-mine.md)
 counts, renames and removals; not same-count changes); [automatic checks after write batches](adr/0030-automatic-checks-after-write-batches.md)
 (off by default, not classified; a failure's build errors tell the session
 that edited their file to fix it and the others to wait, issue #703, not yet
-observed on a host); remote awareness through Git refs (with
-`--publish-as-branch`); checks and landing with the landing queue, conflict
+observed on a host); checks and landing with the landing queue, conflict
 hunks and followed file renames ([ADR 0007](adr/0007-check-evidence-integration-and-landing.md));
 the source index; notes, messages and handoffs; user-level installation;
 partial [shell-write coverage](adr/0011-shell-writes.md);
@@ -83,28 +82,21 @@ homepage hero's renderer drawing `/api/events`, geometry-tested under
 `node --test` and served by a real coordinator in `tests/dashboard.rs`; no
 browser capture retained yet, [evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/dashboard-live/README.md));
 the [observation spool](adr/0014-observation-spool.md);
-the [protocol conformance suite](protocol/README.md#conformance-suite)
-(issue #631: `langspan conformance run` replays the scenario vectors, with
-their times, against a coordinator behind an adapter; tested against the
-reference coordinator as a process of its own and against a second
-coordinator written in Python from the specification, which has registration
-and liveness only; no outside implementation has run it);
 [version tolerance](adr/0015-version-tolerance.md); the
 [release pipeline](adr/0031-releases.md); the
 [LangSpan skill](adr/0034-langspan-skill.md) (`install --skill`, off by
 default; tested with a temporary home; a real Codex read its `AGENTS.md` section and
 quoted its stale-source rule, `docs/evidence/codex-real-host/`);
-[protocol subscriptions](protocol/README.md#subscriptions) over the socket and
-an opt-in loopback WebSocket ([ADR 0043](adr/0043-coordination-protocol.md#transport),
-issues #628 and #653: a subscribed session is pushed a peer's change, tested
-with two sessions on a real coordinator over both transports; no hook or host
-subscribes yet, and no browser run is retained);
+[protocol subscriptions](protocol/README.md#subscriptions)
+([ADR 0043](adr/0043-coordination-protocol.md#transport), issue #628: a
+subscribed session is pushed a peer's change, tested with two sessions on a
+real coordinator);
 [protocol 1 versioning](adr/0043-coordination-protocol.md#versioning)
 (issue #639: wire version 10 plus four named capabilities; the coordinator
 grants all four).
 `chained_events` (issue #631) gives each event on a page and in a subscription
 frame its `digest`, `prev_digest` and stored JSON; tests against a real
-coordinator over its socket and the WebSocket recompute each link, and follow
+coordinator over its socket recompute each link, and follow
 the chain across a page from one subscription frame to the next.
 LangSpan's own clients do not name it, so their pages stay full. The MCP server's tools are listed once, in `TOOL_NAMES` (`src/mcp.rs`,
 asserted in `tests/hosts/mcp.rs`). The repository has an Apache-2.0 `LICENSE`.
@@ -350,7 +342,7 @@ Fixed on `main` since the validation:
   #898, at `0b00e723`), an unread whole-file `write_file` from a stale copy
   over a peer's committed line was refused as `stale_base` at `PreToolUse`,
   and the peer's committed line survived unchanged.
-- Two machines, run 3 ([evidence](evidence/two-machine/README.md), PR #45), at
+- Two machines, run 3, of sharing through a Git remote, since removed ([evidence](evidence/two-machine/README.md), PR #45), at
   `592e284`: a Mac and a Claude Code cloud machine published through GitHub
   (the cloud in the branch namespace, the Mac under `refs/langspan/`). Real
   sessions were briefed in both directions: Codex on the Mac quoted a running
@@ -367,8 +359,6 @@ Fixed on `main` since the validation:
   shell writes, two regions of one file admitted together, user-level
   install loaded by a host, the source-graph tools, messages, and any MCP
   tool called by an agent.
-- Across machines: a change of approach caused by another machine's facts,
-  simultaneous edits with both sides told, landing, and network failure.
 
 **Releases.** [CHANGELOG.md](../CHANGELOG.md) lists every release from
 v0.1.0 (25 November 2026) to v0.10.0 (28 November 2026), cut by the
@@ -393,9 +383,7 @@ installed from its packed tarball, it fetched and checked the real archive, and
 `npx langspan` passed arguments, output and exit status through
 ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/release-install/README.md)); no registry install has run. The Claude
 Code plugin ([install guide](install.md#use-the-claude-code-plugin), issue
-#85) was loaded with `--plugin-dir` in a real Claude Code 2.1.332 session: its
-MCP server connected and its hooks admitted and completed a `Write`
-([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/claude-code-plugin/README.md)); no install from the
+#85) holds only a skill since 23 December 2026; no install from the
 marketplace has run.
 
 **Known open issues.**
@@ -454,36 +442,6 @@ marketplace has run.
 - Comparative evidence of reduced rework or manual relay is still open. The studies of
   November 2026 tested an earlier version and were removed; they are in the Git
   history. LangSpan costs tokens, because agents read what their peers did.
-- Windows support is partly built. Of [ADR 0055](adr/0055-windows.md)'s
-  slices, (a) to (c) are built in `langspan-windows`: the clock, the
-  owner-only file helpers, job objects that end a check's processes
-  together, a process probe that knows a process by its ID and creation
-  time, and the owner-only named pipe, whose server and client each refuse
-  the other end's process unless it belongs to the same user. The ACL
-  parsing is tested on every platform; the Win32 tests run only in
-  `windows.yml`. All of them passed there on 29 November 2026 (run
-  46264923719, `windows-2025`, 23 tests, the pipe's 6 among them). Slice
-  (d)'s first half adds `langspan-core`'s and `langspan-graph`'s tests to
-  that workflow, and `cargo deny` now checks the Windows target. The
-  `langspan` crate's owner-only state files and directories use the
-  helpers (issue #757). Its process control uses the job objects and the
-  probe (issue #758): every check, notifier and helper it starts runs in a
-  process group on Unix or a job on Windows, through `src/process/group.rs`,
-  and the on-demand coordinator starts with no console. The coordinator
-  serves its named pipe and clients connect to it there (issue #759), and
-  file identity reads a volume serial number and file index. The whole
-  workspace builds on `windows-2025`, where `tests/windows_coordinator.rs`
-  starts a real coordinator, is answered through the pipe, finds a second
-  coordinator refused and a stopped one unavailable (run 46325362925, 29
-  November 2026: 2 of 2, with the `langspan-windows` crate's 29). Every
-  test target builds there too. The line journal, the observation spool
-  and wait marks keep their files on Windows (7a7a57da): in run
-  46348292745 on 29 November 2026 their tests pass, and 2,720 of the
-  workspace's tests pass while 111 still fail. Most of those failures are
-  in the Git observer (issue #867), and in hook installation, time zones
-  and path forms (issue #868). No run with a second user account is
-  retained, and pushing a message into a session (`mcp --accept-push`)
-  isn't built for Windows.
 
 For the current implementation and limits, start with the
 [README](../README.md), [usage guide](usage.md), ADRs and their linked evidence.
@@ -548,25 +506,6 @@ recorded reads and refused the stale write with its own check before
 LangSpan's hook ran; LangSpan's briefing named the session that had changed
 the file ([evidence](evidence/m6-stale-source/README.md)). LangSpan's own
 denial has not been produced by a real host.
-
-### Cross-machine awareness (branch `feat/remote-awareness`)
-
-[ADR 0006](adr/0006-remote-awareness-through-git-refs.md). Off until the owner
-enables it per workspace.
-
-| Area | Implemented | Remaining boundary |
-| --- | --- | --- |
-| Transport | One LangSpan-owned ref per participant on the repository's Git remote; `git push` and `git fetch` on a separate thread with a 20 s deadline | Hosted remotes' handling of refs outside heads and tags is untested. |
-| Payload | Name, participant ID, sequence; per session host kind, ID prefix, branch, paths editing and recently edited; task line only with `--share-task on`; at most 16 KiB | Source graph, semantic notices and check evidence are not in it yet. |
-| Ordering and staleness | Per-sender rising sequence; age from local receipt; dropped after 10 minutes unheard; 2-minute heartbeat while work is listed | No cross-machine clock is used or needed. |
-| Failure | Unreachable remote is logged once and retried each pass; local coordination is unaffected; a restart re-receives everything | A push rejected for non-fast-forward is retried on what the remote holds. |
-| Control | `remote enable`, `remote disable` (deletes the ref), `remote outbox` (exact payload), `remote_published` events with the exact payload pushed, listed by `remote sent`; no MCP tool | Retention of the published commit chain. |
-| Messages ([ADR 0041](adr/0041-cross-machine-messages.md), issue #65) | `remote enable --share-messages on`, restated by each enable; `message ... --remote on` (MCP `remote: true`) checked whole before anything is recorded; at most 8 per publication in 6 KiB, 8 sends per 30 minutes; each leaves the publication after 30 minutes or when retracted, and is never published where the remote refuses forced updates; told once per receiving session, at most 2 per briefing, labeled as from another machine, recorded as `remote_message_delivered` | `--to-participant`, held reasons in `remote outbox` and `messages status` for a remote message are not built; no two-machine or hosted-remote run. |
-
-Tests: six pure-core cases and two integration cases with two daemons, two
-clones and one shared remote; for messages, ten pure-core cases and two such
-integration cases. **Both daemons ran on one machine.** No
-two-machine, hosted-remote or two-developer run exists.
 
 ### Check evidence, combined checks and landing (branch `feat/checks-and-landing`)
 
@@ -653,7 +592,7 @@ shows it improving an outcome.
 | Notes | `remember` / `forget` and MCP tools; one line of at most 400 bytes about the workspace or up to 8 files; told to sessions working there; kept across restarts; 64 per workspace | Local only. Any local session can read and forget any note. |
 | Scan outcome | A failed scan is state (`scan_failed`), recorded once per distinct reason and cleared by a complete scan | The reason is the observer's own bounded message. |
 | Reserved numbers | `reserve SESSION KEY [AFTER]` (capability `reservations`, [ADR 0044](adr/0044-reserved-numbers.md), issue #299) takes the next number of a counter per repository; other running sessions' claims appear in briefings. Two sessions in two worktrees getting different numbers and seeing each other's claim is tested in-process (`crates/langspan-core/tests/core/reservations.rs`); the CLI reply and briefing line in `tests/golden/transcript/coordination.txt` | No MCP tool. Numbers are not read from files or branches. No host run. |
-| Doctor | `doctor [--root DIR]` checks the coordinator, workspaces, scans, index coverage, publication and installed hooks; exit 1 if anything needs attention; `--json` | It cannot see whether Codex has approved its hooks. |
+| Doctor | `doctor [--root DIR]` checks the coordinator, workspaces, scans, index coverage and installed hooks; exit 1 if anything needs attention; `--json` | It cannot see whether Codex has approved its hooks. |
 
 Sixteen MCP tools. Tests: four pure-core cases and two end-to-end cases,
 including a directory that is not a Git repository becoming one.
@@ -926,8 +865,7 @@ cross-platform acceptance, coverage accounting and retention remain open.
 2. Run M5's product benchmark with failures kept, including stale replacement,
    permission waits, worktrees, unrelated work and observation coverage.
 3. Implement bounded context delivery plus coverage and paginated current views
-   for the proposed M4 product proof. Obtain the owner's concrete remote
-   publication and participant choices before that data flow.
+   for the proposed M4 product proof.
 4. Add M6 versioned change/check evidence, with exact input identities and stale
    applicability; keep genuine source-base validation explicitly separate from
    semantic tool-input hashing.

@@ -72,8 +72,7 @@ pub(crate) enum Written {
 }
 
 /// Replaces `path` with `bytes` by renaming an owner-only temporary file
-/// over it. On Unix the file keeps its mode (0600 when new); on Windows it
-/// ends owner-only, since nothing carries the old file's ACL over.
+/// over it. The file keeps its mode (0600 when new).
 pub(crate) fn write_bytes(
     path: &Path,
     from: Option<&[u8]>,
@@ -115,7 +114,6 @@ pub(crate) fn write_bytes(
     #[cfg(unix)]
     file.set_permissions(fs::Permissions::from_mode(mode))?;
     file.sync_all()?;
-    // Closed before the rename: Windows can refuse to rename an open file.
     drop(file);
     before_rename();
     let now = read_bytes(path)?;
