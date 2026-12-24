@@ -1,6 +1,3 @@
-//! Signs the commits of the line with the person's own Git settings. Nobody is there to
-//! answer, so every program is told not to ask, and one that asks anyway is out of time.
-
 use super::{Answer, Git, LineWriter, Seen};
 use std::{ffi::OsString, fs, io, os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
@@ -9,7 +6,8 @@ const LIMIT: Duration = Duration::from_secs(20);
 #[derive(Default)]
 pub(super) struct Signing {
     pub(super) wanted: bool,
-    programs: [Option<String>; 2],
+    openpgp: Option<String>,
+    x509: Option<String>,
 }
 
 impl Signing {
@@ -19,19 +17,21 @@ impl Signing {
                 let off = ["false", "no", "off", "0", ""];
                 self.wanted = value.is_none_or(|value| !off.contains(&&*value.to_lowercase()));
             }
-            "gpg.program" | "gpg.openpgp.program" => self.programs[0] = value.map(str::to_owned),
-            "gpg.x509.program" => self.programs[1] = value.map(str::to_owned),
+            "gpg.program" | "gpg.openpgp.program" => self.openpgp = value.map(str::to_owned),
+            "gpg.x509.program" => self.x509 = value.map(str::to_owned),
             _ => {}
         }
     }
 
-    /// Git takes the name of a program and no arguments, so these go into a script.
-    pub(super) fn settings(&self, own: &Path) -> io::Result<Vec<(&'static str, String)>> {
+    pub(super) fn scripts_that_never_ask(
+        &self,
+        own: &Path,
+    ) -> io::Result<Vec<(&'static str, String)>> {
         let mut settings = Vec::new();
         for (name, program, usual) in [
-            ("gpg.program", &self.programs[0], "gpg"),
-            ("gpg.openpgp.program", &self.programs[0], "gpg"),
-            ("gpg.x509.program", &self.programs[1], "gpgsm"),
+            ("gpg.program", &self.openpgp, "gpg"),
+            ("gpg.openpgp.program", &self.openpgp, "gpg"),
+            ("gpg.x509.program", &self.x509, "gpgsm"),
         ] {
             let program = program.as_deref().unwrap_or(usual).replace('\'', r"'\''");
             let program = match program.strip_prefix("~/") {
@@ -109,13 +109,12 @@ impl Git<'_> {
 
 impl LineWriter {
     #[must_use]
-    pub fn unsigned(mut self, unsigned: bool) -> Self {
+    pub(crate) fn unsigned(mut self, unsigned: bool) -> Self {
         self.unsigned = unsigned;
         self
     }
 
-    /// `None` if the settings ask for no signatures, else whether one could be made.
-    pub fn try_to_sign(&self) -> Option<Result<(), String>> {
+    pub(crate) fn try_to_sign(&self) -> Option<Result<(), String>> {
         let mut turn = super::lock(&self.turn);
         let tried = Git::new(self, &mut turn).and_then(|mut git| {
             let (line, _) = git.line()?;

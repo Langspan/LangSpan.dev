@@ -412,7 +412,7 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
     place.fetch()?;
     place.leaves_nothing_behind()?;
     let signs = place.signs(unsigned)?;
-    set_hook(state_dir, &place.root)?;
+    set_hook(state_dir, &place.root, &place.own)?;
     let root = place.root.to_str().ok_or("the path is not UTF-8")?;
     let folders = folders_of(&place.state_dir, &place.root, &place.own);
     local::private_directory(&folders)?;

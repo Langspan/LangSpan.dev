@@ -212,3 +212,124 @@ fn an_agent_hears_that_nothing_lands_now() {
     let said = agent.commits(&folder, "c.txt");
     assert!(!said.contains("nothing lands now"), "{said}");
 }
+
+const NO_TWO: &str = "#!/bin/sh\ngit diff --cached | grep -q '^+two' && { echo 'project check: no two' >&2; exit 1; }\nexit 0\n";
+
+impl World {
+    fn script(&self, file: &str, text: &str) -> PathBuf {
+        let file = self.base.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        support::write_executable(file.clone(), text);
+        file
+    }
+
+    fn first_on_path(&mut self) {
+        let mut path = std::ffi::OsString::from(self.base.join("bin"));
+        path.push(":");
+        path.push(&self.path);
+        self.path = path;
+    }
+
+    fn git_that_runs_no_hook_of_the_settings(&mut self) {
+        let text =
+            "#!/bin/sh\nPATH=${PATH#*:} exec git -c hook.langspan-line.enabled=false \"$@\"\n";
+        self.script("bin/git", text);
+        self.first_on_path();
+    }
+}
+
+#[test]
+fn a_hook_of_the_persons_own_stays_and_runs_beside_ours() {
+    for old in [false, true] {
+        let mut world = World::new();
+        if old {
+            world.git_that_runs_no_hook_of_the_settings();
+        }
+        let theirs = "#!/bin/sh\nbasename \"$PWD\" >> \"$HOME/ran\"\n";
+        let hook = world.script("person/.git/hooks/post-commit", theirs);
+        let before = fs::read(&hook).unwrap();
+        world.on();
+        let _daemon = world.coordinator();
+        let agent = world.agent(ONE);
+        let (folder, said) = piece(&agent, "a.txt");
+        assert_eq!(said.matches("is on the line.").count(), 1, "{old}: {said}");
+        fs::write(folder.join("b.txt"), "b\n").unwrap();
+        let said = agent.commits(&folder, "b.txt");
+        assert_eq!(said.matches("is on the line.").count(), 1, "{old}: {said}");
+        world.lands("both pieces to land", "b.txt");
+        assert_eq!(world.on_main(), ["b.txt", "a.txt", "base"]);
+        assert_eq!(fs::read(&hook).unwrap(), before);
+        let ran = fs::read_to_string(world.base.join("ran")).unwrap();
+        assert_eq!(ran.lines().count(), 2, "{ran}");
+    }
+}
+
+#[test]
+fn commit_checks_in_a_tracked_hooks_path_run_and_reach_the_agent() {
+    let mut world = World::new();
+    world.git_that_runs_no_hook_of_the_settings();
+    world.script("person/.githooks/pre-commit", NO_TWO);
+    world.project(&[]);
+    world.set(&[("core.hooksPath", ".githooks")]);
+    world.on();
+    let _daemon = world.coordinator();
+    let agent = world.agent(ONE);
+    let (folder, told) = piece(&agent, "a.txt");
+    assert!(told.contains("is on the line."), "{told}");
+    fs::write(folder.join("b.txt"), "two\n").unwrap();
+    git(&folder, &["add", "b.txt"]);
+    let mut commit = world.command("git", &folder);
+    let (made, text) = said(commit.args(["commit", "-m", "b.txt"]));
+    assert!(!made && text.contains("project check: no two"), "{text}");
+}
+
+const STAND_IN_FOR_LFS: &str = r#"#!/bin/sh
+store=$(git rev-parse --path-format=absolute --git-common-dir)/lfs/objects
+mkdir -p "$store" "$HOME/lfs-hub"
+case $1 in
+clean) cat > "$store/new.$$"; id=$(git hash-object --no-filters "$store/new.$$"); mv "$store/new.$$" "$store/$id"; echo "oid $id";;
+smudge) read -r _ id; [ -f "$store/$id" ] || cp "$HOME/lfs-hub/$id" "$store/$id" || exit 2; cat "$store/$id";;
+pre-push) cat > /dev/null; cp "$store"/* "$HOME/lfs-hub/";;
+esac
+"#;
+
+#[test]
+fn large_files_go_with_their_pieces() {
+    let mut world = World::new();
+    world.script("bin/git-lfs", STAND_IN_FOR_LFS);
+    world.first_on_path();
+    for hook in ["post-checkout", "post-commit", "post-merge", "pre-push"] {
+        let text = format!("#!/bin/sh\ngit lfs {hook} \"$@\"\n");
+        world.script(&format!("person/.git/hooks/{hook}"), &text);
+    }
+    world.set(&[
+        ("filter.lfs.clean", "git-lfs clean -- %f"),
+        ("filter.lfs.smudge", "git-lfs smudge -- %f"),
+        ("filter.lfs.required", "true"),
+    ]);
+    world.put(&[
+        (".gitattributes", "*.bin filter=lfs -text\n"),
+        ("big.bin", "big\n"),
+    ]);
+    let person = world.person();
+    for words in [
+        vec!["add", "."],
+        vec!["commit", "-qm", "project"],
+        vec!["push", "-q", "origin", "main"],
+    ] {
+        let (done, text) = said(world.command("git", &person).args(words));
+        assert!(done, "{text}");
+    }
+    let check = "[ \"$(cat big.bin)\" = big ] || { echo 'error: only the pointer'; exit 1; }\n";
+    world.during(check);
+    world.on();
+    let _daemon = world.coordinator();
+    let (folder, said) = piece(&world.agent(ONE), "new.bin");
+    assert!(said.contains("is on the line."), "{said}");
+    assert_eq!(fs::read_to_string(folder.join("big.bin")).unwrap(), "big\n");
+    world.lands("the piece to land", "new.bin");
+    let pointer = git(&world.base.join("hub"), &["show", "main:new.bin"]);
+    let id = pointer.trim().strip_prefix("oid ").expect("a pointer");
+    let sent = fs::read_to_string(world.base.join("lfs-hub").join(id));
+    assert_eq!(sent.unwrap(), "x\n");
+}

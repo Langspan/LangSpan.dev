@@ -7,7 +7,10 @@ use crate::{
         self, MERGE_SETTINGS,
         line_writer::{Answer, LineWriter, Piece},
     },
-    ownership::own_folder::{ENDED, GIVEN, SENT, SESSION, outside_git, retention_days},
+    ownership::own_folder::{
+        ENDED, FOLLOWED, GIVEN, NO_HOOK_IN_OLD_GIT, SENT, SESSION, head_log, outside_git,
+        retention_days,
+    },
 };
 use std::{
     collections::BTreeSet,
@@ -30,7 +33,7 @@ const BUSY: [&str; 5] = [
     "REVERT_HEAD",
 ];
 
-pub(super) fn set_hook(state_dir: &Path, root: &Path) -> Result<(), Error> {
+pub(super) fn set_hook(state_dir: &Path, root: &Path, own: &Path) -> Result<(), Error> {
     use crate::ownership::commit::git_hook::{follow_file, runs_configured_hooks};
     let quoted = |path: &Path| format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"));
     let program = quoted(&crate::install::installed_executable(
@@ -42,15 +45,15 @@ pub(super) fn set_hook(state_dir: &Path, root: &Path) -> Result<(), Error> {
          [ -x {program} ] || {{ echo 'langspan is not installed there: this commit is not on the line' >&2; exit 0; }}; \
          {program} --state-dir {state} line follow || :"
     );
-    let Some(theirs) = follow_file(root, state_dir, &command, soon())? else {
+    let old_git = own.join(NO_HOOK_IN_OLD_GIT);
+    if follow_file(root, state_dir, &command, soon())?.is_none() {
+        let _ = fs::remove_file(old_git);
         return Ok(());
-    };
-    if !git::only_one() || !runs_configured_hooks() {
-        return Err(format!(
-            "{} is a hook of your own. Put this at its end, then try again:\n{command}",
-            theirs.display()
-        )
-        .into());
+    }
+    if git::only_one() && runs_configured_hooks() {
+        let _ = fs::remove_file(old_git);
+    } else {
+        fs::write(old_git, "")?;
     }
     let command_before_event = [("command", &*command), ("event", "post-commit")];
     for (key, value) in command_before_event {
@@ -77,7 +80,7 @@ pub(super) fn make(
     if session.is_some() && Folder::at(state_dir, path).is_ok_and(|made| made.is_ready()) {
         return Ok(format!("{} is ready.", path.display()));
     }
-    set_hook(state_dir, &place.root)?;
+    set_hook(state_dir, &place.root, &place.own)?;
     let path = std::path::absolute(path)?;
     let name = path.to_str().ok_or("the folder's path is not UTF-8")?;
     let tip = place.tip()?;
@@ -107,6 +110,10 @@ pub(super) fn follow(state_dir: &Path, cwd: &Path) -> Result<(bool, String), Err
         return Ok((false, said.into()));
     }
     let turn = folder.place.turn()?;
+    fs::write(
+        folder.git.join(FOLLOWED),
+        head_log(&folder.git).len().to_string(),
+    )?;
     folder.recover()?;
     let mut said = Vec::new();
     let given = folder.give(&turn.writer, &mut said)?;

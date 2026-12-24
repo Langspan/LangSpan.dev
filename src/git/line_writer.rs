@@ -481,7 +481,7 @@ impl<'a> Git<'a> {
         }
         git.signing.wanted &= !writer.unsigned;
         if !writer.unsigned {
-            for (name, value) in git.signing.settings(&writer.own)? {
+            for (name, value) in git.signing.scripts_that_never_ask(&writer.own)? {
                 let at = format!("LANGSPAN_SETTING_{}", git.environment.len());
                 git.settings.push(format!("--config-env={name}={at}"));
                 git.environment.push((at, value.into()));
