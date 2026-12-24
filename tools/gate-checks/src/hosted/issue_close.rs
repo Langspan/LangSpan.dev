@@ -18,7 +18,7 @@ fn concerns_us(text: &str) -> bool {
     let text = text.replace("\\\n", "");
     crate::re!(r"(?i)\bgh\b").is_match(&text)
         && crate::re!(
-            r"(?i)close|\bapi\b|\bcomment\b|\breview\b|\bcreate\b|\bedit\b|body-file|--body"
+            r"(?i)close|\bapi\b|\bcomment\b|\breview\b|\bcreate\b|\bedit\b|\bnew\b|\bmerge\b|body-file|--body"
         )
         .is_match(&text)
 }
@@ -46,6 +46,13 @@ fn flag(verb: &str, name: &str) -> Option<&'static str> {
         ("close", "-c" | "--comment") => "comment",
         ("close", "-r" | "--reason") => "reason",
         ("close", "--duplicate-of") => "",
+        ("release", "-n" | "--notes") => "body",
+        ("release", "--notes-file") => "file",
+        ("gist", "-a" | "--add") => "file",
+        ("gist", "-d" | "--desc" | "-f" | "--filename") => "title",
+        ("gist", "-r" | "--remove") => "",
+        ("gist", _) => return None,
+        ("merge", "--subject") => "title",
         (_, "-b" | "--body") => "body",
         (_, "-F" | "--body-file") => "file",
         (_, "-t" | "--title") => "title",
@@ -73,7 +80,7 @@ fn parse<'a>(verb: &str, args: &'a [Word]) -> Parsed<'a> {
             && let Some(name) = flag(verb, short)
         {
             flags.push((name, kept(value.strip_prefix('=').unwrap_or(value))));
-        } else if !text.starts_with('-') {
+        } else if text == "-" || !text.starts_with('-') {
             words.push(arg);
         }
     }
@@ -91,6 +98,7 @@ impl<'a> Call<'a> {
         let verb = match (words.first()?.text.as_str(), words.get(1)) {
             ("api", _) => "api",
             ("issue" | "pr", Some(verb)) => verb.text.as_str(),
+            (noun @ ("release" | "gist"), Some(_)) => noun,
             _ => return None,
         };
         let (words, flags) = parse(verb, given);
@@ -213,9 +221,12 @@ impl Found {
         let label = match call.word(1) {
             "review" => "review",
             "comment" | "close" => "comment",
-            "create" | "edit" => "body",
+            "create" | "new" | "edit" | "merge" => "body",
             _ => return,
         };
+        if call.word(0) == "gist" {
+            self.gist_files(call, cwd);
+        }
         for (name, word) in &call.flags {
             let known = (!word.unread).then(|| word.text.clone());
             match *name {
@@ -234,6 +245,23 @@ impl Found {
         self.unread |= body.is_none() && editor;
         if call.word(0) == "issue" && call.word(1) == "close" {
             self.closes.push(issue_close(call));
+        }
+    }
+
+    fn gist_files(&mut self, call: &Call, cwd: &Path) {
+        let edits = call.word(1) == "edit";
+        let files = call.words.iter().skip(if edits { 3 } else { 2 });
+        let files: Vec<_> = files
+            .map(|word| (word.text.as_str(), word.unread))
+            .collect();
+        let piped = [("-", false)];
+        let files = match files.is_empty() && !edits {
+            true => &piped[..],
+            false => &files,
+        };
+        for (name, unread) in files {
+            let text = call.file(cwd, name).ok();
+            self.publish("body", text.filter(|_| !unread));
         }
     }
 
@@ -716,6 +744,95 @@ mod tests {
     }
 
     #[test]
+    fn the_text_of_a_merge_commit_is_checked() {
+        let link = session_link();
+        for body in [
+            format!("--body 'ok\n{link}'"),
+            format!("-b 'ok\n{link}'"),
+            format!("-F - <<'EOF'\nok\n{link}\nEOF"),
+        ] {
+            assert_refused(
+                &format!("gh pr merge 5 --squash {body}"),
+                "body:2: agent session link",
+            );
+        }
+        for flag in ["-t", "--subject"] {
+            assert_refused(
+                &format!("gh pr merge 5 --squash {flag} '{link}'"),
+                "title:1: agent session link",
+            );
+        }
+        assert_allowed("gh pr merge 5 --squash --subject 'fix: a' --body 'It is fixed.'");
+        assert_allowed("gh pr merge 5 --auto --squash");
+    }
+
+    #[test]
+    fn release_notes_are_checked() {
+        let link = session_link();
+        for verb in ["create", "new", "edit"] {
+            for notes in [
+                format!("--notes 'ok\n{link}'"),
+                format!("-n 'ok\n{link}'"),
+                format!("--notes-file - <<'EOF'\nok\n{link}\nEOF"),
+                format!("-F - <<'EOF'\nok\n{link}\nEOF"),
+            ] {
+                assert_refused(
+                    &format!("gh release {verb} v1.2.3 {notes}"),
+                    "body:2: agent session link",
+                );
+            }
+        }
+        assert_refused(
+            &format!("gh release create v1.2.3 -t '{link}' -n ok"),
+            "title:1: agent session link",
+        );
+        assert_refused(
+            "gh release create v1.2.3 --notes \"$(cat notes.md)\"",
+            "can't read a body",
+        );
+        assert_allowed("gh release create v1.2.3 app.tar.gz -t v1.2.3 --notes 'Bug fixes.'");
+        assert_allowed("gh release create v1.2.3 --generate-notes");
+        assert_allowed("gh release view v1.2.3");
+    }
+
+    #[test]
+    fn a_gist_is_checked_file_by_file() {
+        let link = session_link();
+        let dir = std::env::temp_dir().join(format!("gh-write-gist-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("clean"), "ok\n").unwrap();
+        std::fs::write(dir.join("dirty"), format!("ok\n{link}\n")).unwrap();
+        let cwd = dir.to_str().unwrap();
+        for command in [
+            "gh gist create dirty".to_string(),
+            "gh gist new clean dirty -d notes".to_string(),
+            "gh gist edit 0123 dirty".to_string(),
+            "gh gist edit 0123 -a dirty".to_string(),
+            format!("gh gist create - <<'EOF'\nok\n{link}\nEOF"),
+            format!("gh gist create <<'EOF'\nok\n{link}\nEOF"),
+        ] {
+            let reason = decide(&command, cwd).expect_err(&command);
+            assert!(reason.contains("body:2: agent session link"), "{reason}");
+        }
+        let described = format!("gh gist create clean -d '{link}'");
+        let reason = decide(&described, cwd).expect_err("description");
+        assert!(reason.contains("title:1: agent session link"), "{reason}");
+        for command in ["git log | gh gist create", "gh gist create *.md"] {
+            let reason = decide(command, cwd).expect_err(command);
+            assert!(reason.contains("can't read a body"), "{reason}");
+        }
+        for command in [
+            "gh gist create --public clean -d notes",
+            "gh gist edit 0123 --desc notes",
+            "gh gist view 0123",
+        ] {
+            decide(command, cwd).unwrap_or_else(|reason| panic!("{command}: {reason}"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn words_and_scripts_beside_a_clean_write_do_not_refuse_it() {
         for command in [
             "git commit -m \"$(cat <<'EOF'\nfix: source files\nEOF\n)\" && gh pr create --title t --body-file - <<'EOF'\nIt's done\nEOF",
@@ -986,11 +1103,14 @@ mod tests {
             "gh issue edit 1 --body ok",
             "gh issue close 1",
             "gh api repos/a/b/issues/1/comments -f body=ok",
+            "gh pr merge 1 -b ok",
+            "gh release new v1 -n ok",
+            "gh gist new notes.md",
         ] {
             assert_eq!(run(command), "probe", "{command}");
         }
         let handed = std::fs::read_to_string(&log).unwrap();
-        assert_eq!(handed.lines().count(), 6, "{handed}");
+        assert_eq!(handed.lines().count(), 9, "{handed}");
         assert!(handed.lines().all(|line| line == "issue-close"), "{handed}");
         let _ = std::fs::remove_dir_all(&dir);
     }
