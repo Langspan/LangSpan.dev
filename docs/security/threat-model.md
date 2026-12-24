@@ -1890,7 +1890,7 @@ The Rust checks (`check.yml`) restore three build caches, each in its own `actio
 
 The full lane's test shards run code another job built: the build job
 uploads its nextest archive and the cargo-nextest that made it as an
-artifact of the same run (`tests-linux`, `tests-macos`, kept one day), and
+artifact of the same run (`tests-linux`, `tests-macos`, `gate-checks-macos`, kept one day), and
 each shard runs them. That artifact is no wider a boundary than the build
 itself. Only jobs of the same run can write it, every one of them runs the
 commit under test with `contents: read`, and shards never run on a pull

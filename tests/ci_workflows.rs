@@ -4515,7 +4515,7 @@ fn the_build_cache_holds_dependencies_and_is_keyed_by_platform_toolchain_and_loc
     let lockfile = "${{ hashFiles('Cargo.lock') }}";
     for (name, keys) in [
         ("check.yml", 4),
-        ("macos-postmerge.yml", 1),
+        ("macos-postmerge.yml", 2),
         ("typescript-client.yml", 1),
         ("dst-nightly.yml", 2),
     ] {
@@ -6630,11 +6630,19 @@ fn macos_postmerge_runs_on_main_every_30_minutes_skips_tested_head_and_reports_m
     let macos = job(&text, "macos");
     assert!(macos.contains("ref: ${{ needs.resolve.outputs.sha }}"));
     assert!(macos.contains("actions/cache/restore@"));
+    assert!(macos.contains("LANGSPAN_CHECK_LINT: \"false\"\n"));
+    let lint = job(&text, "macos-lint");
+    assert!(lint.contains("ref: ${{ needs.resolve.outputs.sha }}"));
+    assert!(lint.contains("LANGSPAN_CHECK_LANE: lint\n"));
+    assert!(lint.contains("name: gate-checks-macos\n"));
     let shards = job(&text, "macos-tests");
+    assert!(shards.contains("needs: [resolve, macos, macos-lint]\n"));
+    assert!(shards.contains("pattern: \"*-macos\"\n"));
     assert!(shards.contains("shard: [1, 2, 3, 4, 5, 6]"));
     assert!(shards.contains("ref: ${{ needs.resolve.outputs.sha }}"));
     let result = job(&text, "macos-result");
     assert!(result.contains("bash scripts/ci-shard-results.sh \"$RUNNER_TEMP/junit\""));
+    assert!(result.contains("LINT: ${{ needs.macos-lint.result }}\n"));
     let marker = steps(&result)
         .into_iter()
         .find(|step| step.starts_with("- name: Keep the completed main marker\n"))
