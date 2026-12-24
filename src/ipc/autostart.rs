@@ -222,12 +222,15 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
     let Some(lock) = open_lock(state_dir)? else {
         return Ok(false);
     };
-    loop {
+    let asked = crate::protocol::Request::new("uninstall", langspan_core::Command::Version);
+    let answer = loop {
         if !held(&lock)? {
             return Ok(false);
         }
-        if crate::ipc::client::accepts(state_dir, probe_deadline(deadline)) {
-            break;
+        if crate::ipc::client::accepts(state_dir, probe_deadline(deadline))
+            && let Ok(answer) = crate::ipc::client::call_until(state_dir, &asked, deadline)
+        {
+            break answer;
         }
         if Instant::now() >= deadline {
             return Err(format!(
@@ -237,9 +240,8 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
             .into());
         }
         wait_for_deadline(Instant::now() + Duration::from_millis(20));
-    }
-    let asked = crate::protocol::Request::new("uninstall", langspan_core::Command::Version);
-    let pid = match crate::ipc::client::call_until(state_dir, &asked, deadline)?.outcome {
+    };
+    let pid = match answer.outcome {
         langspan_core::Outcome::Version { pid, .. } => pid,
         other => return Err(format!("the coordinator answered {other:?} when asked for its process id; stop it yourself and run this again").into()),
     };

@@ -66,7 +66,7 @@ to check the connection. [Codex permissions](https://learn.chatgpt.com/docs/perm
 | Other settings | Other settings and hooks are preserved. |
 | Unknown MCP entry | An existing `langspan` MCP entry the installer does not recognize stops installation before any file is written. |
 | Codex trust | Codex runs new or changed hooks only after you approve them: `langspan setup` shows them and asks, or review them in Codex with `/hooks`. |
-| Missing `~/.claude.json` | LangSpan does not create it. Installation writes the Claude hooks but skips MCP registration; start Claude Code once, close it, then preview and apply the install again. |
+| Missing `~/.claude.json` | LangSpan creates it with only its own entry; Claude Code adds its own settings when you first start it. |
 
 User-level hooks find the Git repository from the agent's working directory and
 do nothing outside a repository. An existing LangSpan project install takes
@@ -89,10 +89,10 @@ coordinator, and only a genuinely different directory is reported.
 | Coordinator | Stops it however it was started; one that holds `daemon.lock` but doesn't answer within 5 seconds fails the uninstall with nothing removed. |
 | Skill | Removes the `~/.claude/skills` folder when the skill was all it held. |
 | State directory | Leaves the coordination state directory in place, then prints the `rm` commands for the binary and the state directory. |
-| `--purge` | Removes the state directory as well; it refuses a directory that holds no `daemon.lock` and isn't empty, and it isn't valid with `--hosts`, since the other hosts' hooks still use that directory. |
+| `--purge` | Removes the state directory as well, and the program when it is the install script's `~/.local/bin/langspan`; it refuses a directory that holds no `daemon.lock` and isn't empty, and it isn't valid with `--hosts`, since the other hosts' hooks still use that directory. |
 | Emptied files | A hooks or MCP file left holding nothing else (`{}`, or empty text) is removed rather than left behind. Running it again after an upgrade also removes such a file an earlier version left behind. |
 | Your settings | A file with any of your own settings in it keeps them byte for byte. |
-| `~/.claude.json` | Never removed. |
+| `~/.claude.json` | Removed only when nothing but LangSpan's entry was in it. |
 
 ### An agent tool installed later
 
@@ -455,7 +455,11 @@ Each fits in 4 KiB.
 | `langspan-land` | Check, land, read the queue when the push turn is busy, cancel a waiting landing. |
 | `langspan-recover` | After a coordinator restart: reattach the session, refresh the intent, read what peers did. |
 | `langspan-shared-commit` | When a commit is held, commit only your own lines. |
+| `langspan-start` | Start a swarm: check what is missing, ask once, do it, watch. |
 | `langspan-wcp` | Register, read workspace activity, coordinate file edits and leave a handoff through MCP. |
+
+For Codex, Grok Build and Antigravity, `langspan-start` alone goes to
+`~/.agents/skills`, which all three read.
 
 The dry run lists each file and its size. They are whole files marked as
 LangSpan's: a `SKILL.md` of the same name that LangSpan did not write stops the

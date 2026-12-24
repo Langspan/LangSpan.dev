@@ -166,10 +166,9 @@ draws the exchange.
 
 The first command shows what would change. The second removes the hooks, MCP
 entries, skill and login service, stops the coordinator, and deletes its state
-directory. The third deletes the binary.
+directory and the program in `~/.local/bin`, where the install script puts it.
 
 ```sh
 langspan uninstall --purge
 langspan uninstall --purge --apply
-rm "$(command -v langspan)"
 ```

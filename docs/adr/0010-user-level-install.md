@@ -88,11 +88,12 @@ yet through its nearest existing ancestor. A path through a symbolic link
 (`/tmp` and `/private/tmp` on macOS) is therefore the same coordinator; only a
 genuinely different directory is reported as one (issue #130).
 
-**Claude Code's `~/.claude.json` is never created.** Claude Code writes it for
-itself and keeps account and per-project state in it. When it is missing,
-`install` still installs the hooks and says to start Claude Code once and run
-again. Uninstall removes the `mcpServers` key only when removing LangSpan's
-entry left it empty.
+**Claude Code's `~/.claude.json` is created when it is missing**, with only
+LangSpan's entry. Claude Code 2.1.357, started for the first time beside such a
+file, lists the server, adds its own keys and keeps the entry (24 December
+2026). Before, `install` wrote the hooks alone and asked the person to start
+Claude Code and run it again. Uninstall removes the `mcpServers` key only when
+removing LangSpan's entry left it empty.
 
 **Workspace from the event.** `langspan hook claude-code|codex` without
 `--workspace` and `--root` is the user-level form. The root is the Git
@@ -166,7 +167,7 @@ or the reverse, or a `langspan` server LangSpan did not write, need attention.
   rule is the content: a file left holding nothing changes nothing for its
   host, whoever made it. A file with anything else in it, including a key the
   owner or the host added after the install, is kept with only LangSpan's
-  entries taken out. `~/.claude.json` is never removed. The removal has the
+  entries taken out. The removal has the
   same guard as a write: the file is removed only while it still holds the
   bytes the plan was made from, planned once more after a change, and kept
   with an error after a second change. Directories install created are left

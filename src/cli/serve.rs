@@ -2,7 +2,6 @@
 
 use langspan::cli::options::no_unused_options;
 use langspan::cli::setup::start_coordinator;
-use langspan::install::user_install::detect::{UserHome, claude_server_installed};
 use std::{collections::BTreeMap, path::PathBuf};
 
 /// `daemon`: the local coordinator, in the foreground.
@@ -35,13 +34,6 @@ pub(crate) async fn mcp(
         options.remove("--tools").as_deref(),
         options.remove("--host").as_deref(),
     )?;
-    let twice = std::env::var_os("LANGSPAN_PLUGIN").is_some()
-        && UserHome::new(None).is_ok_and(|home| claude_server_installed(&home));
-    let list = if twice {
-        langspan::mcp::ToolList::Nothing
-    } else {
-        list
-    };
     let accept_push = match options.remove("--accept-push").as_deref() {
         None | Some("off") => false,
         Some("on") => true,

@@ -31,6 +31,11 @@ and is in the Git history.
 ([ADR 0032](0032-cursor-adapter.md)), and with it the project rule
 `.cursor/rules/langspan.mdc`; `langspan hooks remove cursor` still takes one out.
 
+**Amended 23 December 2026.** The task skill `langspan-start` starts a swarm.
+It is one text for all four tools: Claude Code reads it in its own skills
+folder, and Codex, Grok Build and Antigravity in `~/.agents/skills`, by their
+documentation. No tool has been seen loading it yet.
+
 ## Context
 
 An agent that meets LangSpan for the first time sees its briefings, refusals
