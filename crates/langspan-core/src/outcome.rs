@@ -405,9 +405,6 @@ pub enum Outcome {
     Recall {
         recall: Recall,
     },
-    Recap {
-        recap: crate::Recap,
-    },
     History {
         history: History,
     },

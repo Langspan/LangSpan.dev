@@ -320,7 +320,7 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
     // which this build lacks (ADR 0037).
     let mut named: Option<Vec<String>> = None;
     let mut reply = match read {
-        Ok(bytes) => match protocol::read_request(&bytes) {
+        Ok(bytes) => match serde_json::from_slice::<Request>(&bytes) {
             Ok(mut request) => 'reply: {
                 named.clone_from(&request.capabilities);
                 let id = request.request_id.clone();

@@ -187,7 +187,7 @@ Upgrade the same way you installed:
 
 The script with `--yes`, and `langspan setup`, replace a coordinator still running an earlier build. Otherwise run `langspan doctor`. It names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)).
 
-A coordinator store last written by a release before 0.70.0 is refused when it opens, and `doctor` reports it. Start 0.70.0 once on the store, then the new version: nothing is lost. To start with an empty store instead, stop the coordinator and move aside only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present, in the state directory. Don't move the whole state directory: it also holds `config.json`, the source index and the landing queue. This discards the coordination history.
+A coordinator store last written by a release before 0.70.0 is refused when it opens, and `doctor` reports it. Stop the coordinator and move aside only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present, in the state directory. Don't move the whole state directory: it also holds `config.json`, the source index and the landing queue. The next start makes an empty store; the coordination history is gone.
 
 ## Remove LangSpan
 

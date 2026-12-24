@@ -195,7 +195,6 @@ long-running process started from a host's hook.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Tampering**: removing an earlier version's login item takes another program's away | Only a file at LangSpan's own path with its marker line, naming the same state directory, is removed. No service manager is asked. | A hand-written file with the marker is treated as LangSpan's, as with hook entries. |
 | **Tampering**: the first caller chooses the search path, or hands on its sandbox, for every agent's coordinator | `PATH` and the host directories are the ones setup ran with, kept `0600` in the state directory. A caller that Codex or Claude Code marks as sandboxed starts none. | Without a setup, and for a sandbox that sets no known mark, they are the first caller's. |
 | **Tampering**: two hooks start two coordinators for one state directory | The daemon's own `daemon.lock` stops a second one before it touches the socket. A caller starts a process only under `autostart.lock`, after checking again, and not within 30 seconds of one that never became ready. Tested with two concurrent real hooks (`tests/setup.rs`). | None known. |
 | **Repudiation**: a coordinator runs and nobody knows who started it | The caller logs `coordinator_started` with the process ID to its stderr, and a line naming itself to `daemon.log`. | `daemon.log` is plain text in the owner-only state directory, not tamper-evident. |

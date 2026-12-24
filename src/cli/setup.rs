@@ -810,7 +810,7 @@ pub fn user_install(
         changed += push_hook(&home, program, install, &output)?;
     }
     if !install {
-        changed += remove_login_item(&home, apply)? + stop_coordinator(&state_dir, apply)?;
+        changed += stop_coordinator(&state_dir, apply)?;
     }
     if let Some(leftover) = &leftover {
         let (removed, lines) = leftover.finish(&executable, apply)?;
@@ -935,7 +935,7 @@ fn show_grok_import(home: &UserHome) {
 /// Whether a coordinator accepts connections, started here if none did.
 pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant) -> bool {
     let _ = crate::hook_workspace::START.set(start_coordinator);
-    let outcome = start_for(UserHome::new(None).ok().as_ref(), state_dir, until);
+    let outcome = start_for(None, state_dir, until);
     if let Some(line) = outcome.log_line(state_dir) {
         crate::text::log_line::log_json(&line);
     }
@@ -944,7 +944,7 @@ pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant)
 
 pub fn start_for_a_command(state_dir: &std::path::Path) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    start_for(UserHome::new(None).ok().as_ref(), state_dir, until);
+    start_for(None, state_dir, until);
 }
 
 fn start_for(
@@ -952,18 +952,7 @@ fn start_for(
     state_dir: &std::path::Path,
     until: std::time::Instant,
 ) -> crate::ipc::autostart::Outcome {
-    use crate::install::login_item;
-    use crate::ipc::autostart::{Outcome, disabled, ensure};
-    let probe = std::time::Instant::now() + std::time::Duration::from_millis(100);
-    if crate::ipc::client::accepts(state_dir, until.min(probe)) {
-        return Outcome::Running;
-    }
-    if disabled() {
-        return Outcome::Skipped("disabled");
-    }
-    if let Some(item) = home.and_then(|home| login_item::that_starts(home, state_dir)) {
-        let _ = login_item::remove(&item);
-    }
+    use crate::ipc::autostart::{Outcome, ensure};
     let explicit = home
         .filter(|home| home.explicit())
         .map(|home| home.home.as_path());
@@ -1056,21 +1045,14 @@ fn plan_and_apply(
     }
     let earlier = earlier_coordinator(&state_dir);
     println!("Coordinator:\n  {}", plan::started_by(&state_dir));
-    let login_item = crate::install::login_item::that_starts(&home, &state_dir);
-    if let Some(path) = &login_item {
-        let path = brand::literal(path.display());
-        println!("  The login item {path} of an earlier version is removed.");
-    }
     if let Some(version) = &earlier {
         println!(
             "  The coordinator that runs now is version {version}; it is replaced by this one, version {VERSION}."
         );
     }
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let set_up = files == 0
-        && login_item.is_none()
-        && earlier.is_none()
-        && start_for(Some(&home), &state_dir, until).is_ready();
+    let set_up =
+        files == 0 && earlier.is_none() && start_for(Some(&home), &state_dir, until).is_ready();
     let codex = super::ready::Codex::check(&home, &state_dir, &executable, codex_hooks);
     codex.show();
     if let Some(digest) = &digest
@@ -1121,9 +1103,6 @@ fn plan_and_apply(
     let approved = codex.settle(digest.as_deref())?;
     if earlier.is_some() {
         stop_coordinator(&state_dir, true)?;
-    }
-    if let Some(path) = &login_item {
-        crate::install::login_item::remove(path)?;
     }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let started = crate::ipc::autostart::ensure(&state_dir, &executable, named, deadline);
@@ -1257,28 +1236,6 @@ fn push_hook(
         });
     }
     Ok(changes.len())
-}
-
-fn remove_login_item(home: &UserHome, apply: bool) -> Result<usize, crate::Error> {
-    use crate::install::login_item::{Item, find, remove};
-    let path = match find(home) {
-        None => return Ok(0),
-        Some(Item::AnotherPrograms(path)) => {
-            println!(
-                "{} was not written by LangSpan; it was left in place.",
-                path.display()
-            );
-            return Ok(0);
-        }
-        Some(Item::Ours { path, .. }) => path,
-    };
-    if apply {
-        remove(&path)?;
-        println!("Removed the login item {}.", path.display());
-    } else {
-        println!("The login item {} would be removed.", path.display());
-    }
-    Ok(1)
 }
 
 /// On uninstall, stops the coordinator for `state_dir`, however it was

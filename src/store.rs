@@ -89,9 +89,6 @@ const SCHEMA_VERSION: i64 = 4;
 const MIN_COMPATIBLE_STORE: [u64; 3] = [0, 70, 0];
 const MIN_COMPATIBLE_STORE_TEXT: &str = "0.70.0";
 
-/// The oldest release whose stores 0.70.0 opens, and so carries to this build.
-const OLDEST_CARRIED_STORE: [u64; 3] = [0, 53, 0];
-
 /// The newest build that has opened the store (ADR 0038): one row, raised by
 /// a later build and never lowered, so that an earlier build that cannot read
 /// the store names the build that can.
@@ -158,21 +155,10 @@ fn store_file_name(path: &Path) -> &str {
         .unwrap_or("state.sqlite3")
 }
 
-fn refuse_older_store(
-    written: &str,
-    carried: bool,
-    path: &Path,
-) -> Box<dyn std::error::Error + Send + Sync> {
+fn refuse_older_store(written: &str, path: &Path) -> Box<dyn std::error::Error + Send + Sync> {
     let name = store_file_name(path);
-    let first = if carried {
-        format!(
-            "start LangSpan {MIN_COMPATIBLE_STORE_TEXT} once, then this version, and nothing is lost; to begin with an empty store instead, "
-        )
-    } else {
-        String::new()
-    };
     format!(
-        "this store was last written by {written}; this version opens stores last written by LangSpan {MIN_COMPATIBLE_STORE_TEXT} or later; stop the daemon, {first}move {} (and {name}-wal, {name}-shm if present) aside, and restart",
+        "this store was last written by {written}; this version opens stores last written by LangSpan {MIN_COMPATIBLE_STORE_TEXT} or later; stop the daemon, move {} (and {name}-wal, {name}-shm if present) aside, and restart",
         path.display()
     )
     .into()
@@ -194,20 +180,16 @@ fn check_upgrade_floor(connection: &Connection, path: &Path) -> StoreResult<Stri
     } else {
         None
     };
-    let mut carried = false;
     let written = match recorded {
         Some(Value::Text(text)) => match release(&text) {
             Some(written) if written >= MIN_COMPATIBLE_STORE => return Ok(text),
-            Some(written) => {
-                carried = written >= OLDEST_CARRIED_STORE;
-                format!("LangSpan {text}")
-            }
+            Some(_) => format!("LangSpan {text}"),
             None => format!("an unrecognized LangSpan version ({text:?})"),
         },
         Some(other) => format!("an unrecognized LangSpan version ({})", value_label(other)),
         None => "an unknown LangSpan version (none recorded)".into(),
     };
-    Err(refuse_older_store(&written, carried, path))
+    Err(refuse_older_store(&written, path))
 }
 
 fn readable_schema(connection: &Connection) -> StoreResult<i64> {

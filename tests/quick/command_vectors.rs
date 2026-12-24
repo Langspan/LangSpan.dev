@@ -93,7 +93,6 @@ vectors! {
         ObserveUncoordinated => "observe-uncoordinated-command-v10.json",
         ObserveHosts => "observe-hosts-command-v10.json",
         Recall => "recall-command-v10.json",
-        Recap => "recap-command-v10.json",
         History => "history-command-v10.json",
         StateSummary => "state-summary-command-v10.json",
         Collisions => "collisions-command-v10.json",
@@ -220,7 +219,7 @@ fn recorded_route(op: &str) -> Route {
         | "confirm_message_output" => Route::Store,
         "status" | "dashboard" | "status_line" | "check_status" | "flaky_tests"
         | "landing_readiness" | "turn_queue" | "workspace_list" | "policy" | "holders"
-        | "recall" | "recap" | "decisions" | "task_list" | "swarm_get" => Route::Read,
+        | "recall" | "decisions" | "task_list" | "swarm_get" => Route::Read,
         "workspace_remove" => Route::Read,
         "plan_work" => Route::Index,
         _ => Route::Decide,

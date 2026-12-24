@@ -586,36 +586,3 @@
     "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
   }
 }
-## recap-lists-the-live-sessions
-{
-  "events": [],
-  "outcome": {
-    "type": "recap",
-    "recap": {
-      "workspace_id": "app",
-      "root": "/work/app",
-      "sessions": [
-        {
-          "session_id": "claude-code.alice",
-          "current": true,
-          "ended": false,
-          "editing": [],
-          "recent": []
-        },
-        {
-          "session_id": "codex.bob",
-          "current": true,
-          "ended": false,
-          "editing": [],
-          "recent": []
-        }
-      ],
-      "omitted_sessions": 0,
-      "interface_changes": [],
-      "checks": [],
-      "landings": [],
-      "notes": [],
-      "teammates": []
-    }
-  }
-}

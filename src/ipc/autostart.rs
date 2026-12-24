@@ -220,14 +220,14 @@ pub fn ensure(
     home: Option<&Path>,
     deadline: Instant,
 ) -> Outcome {
-    if Instant::now() >= deadline {
-        return Outcome::Skipped("no_time_left");
-    }
     if crate::ipc::client::accepts(state_dir, probe_deadline(deadline)) {
         return Outcome::Running;
     }
     if disabled() {
         return Outcome::Skipped("disabled");
+    }
+    if Instant::now() >= deadline {
+        return Outcome::Skipped("no_time_left");
     }
     if SET_BY_HOSTS_IN_THEIR_SANDBOX
         .iter()

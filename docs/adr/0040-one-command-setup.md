@@ -32,7 +32,7 @@ people who wanted to try LangSpan.
 
 1. The state directory, then the dry run of `langspan install --skill` for
    the hosts found (or `--hosts`), without its "run with --apply" hint.
-2. The coordinator: who starts it, and an earlier login item to be removed.
+2. The coordinator: who starts it.
 3. `Set this up? [Y/n]` on stderr. `--yes` skips the question. With standard
    input not a terminal and no `--yes`, setup prints the plan, says nothing
    was changed, and exits 0.
@@ -43,16 +43,6 @@ When no file would change and a coordinator of this version accepts
 connections or can be started, setup prints `Already set up; nothing to
 change.` and changes nothing. `--apply` and `--json` are refused; `--skill` is
 refused because it is always on.
-
-**An earlier login item.** Setup, and a hook that finds no coordinator, remove
-the LaunchAgent (`~/Library/LaunchAgents/dev.langspan.coordinator.plist`) or
-systemd unit (`langspan.service` under `$XDG_CONFIG_HOME/systemd/user`, with
-its `default.target.wants` link) an earlier version wrote for the same state
-directory. `uninstall` removes one for any state directory. The file is
-recognized by its marker line; any other file there stays. `launchctl` and
-`systemctl` are not called: both restarted the coordinator only after a
-failure, and one that is asked to stop exits with success. The manager forgets
-the job at the next login.
 
 **The on-demand start.** A hook or `langspan mcp` that finds no coordinator
 accepting connections starts `langspan daemon --state-dir DIR` itself:

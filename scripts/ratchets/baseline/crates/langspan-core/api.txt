@@ -314,7 +314,6 @@ RankReason
 Rebased
 Recall
 RecalledNote
-Recap
 RecentChanges
 RecentInterfaceChange
 RecentPath

@@ -94,10 +94,8 @@ aside, or start the later build again.
 
 A store last written by a release before `0.70.0`, or that names no release, is
 refused at startup with one line naming the version that last wrote it and the
-store file path; `state.sqlite3` and `state.sqlite3-wal` stay untouched. Start
-`0.70.0` once on it, then this build: nothing is lost. `0.70.0` opens stores of
-`0.53.0` or later. To begin again instead, stop the daemon,
-move only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if
+store file path; `state.sqlite3` and `state.sqlite3-wal` stay untouched. To
+begin again, stop the daemon, move only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if
 present, out of the state directory, keeping `config.json`, `graph.sqlite3`,
 and landing state intact, and restart.
 
