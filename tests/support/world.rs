@@ -1,4 +1,5 @@
 mod agent;
+mod mcp;
 
 use std::{
     borrow::Borrow,
@@ -13,6 +14,7 @@ use langspan::protocol::Request;
 use langspan_core::{Command, Event, Outcome, State};
 
 pub use agent::*;
+pub use mcp::*;
 
 use super::{coordinator_with, git, hook_command, hook_output, process::Owned, wait_for};
 
@@ -128,6 +130,9 @@ impl World {
     /// A tool call ID no other call in this world has.
     pub fn call_id(&self) -> String {
         format!("call-{}", self.calls.fetch_add(1, Ordering::Relaxed))
+    }
+    pub fn mcp(&self) -> Mcp {
+        Mcp::of(&self.state_dir())
     }
     /// `langspan --state-dir STATE ARGS`: exit code, stdout and stderr.
     pub fn cli(&self, args: &[&str]) -> (i32, String, String) {

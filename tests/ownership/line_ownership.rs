@@ -798,31 +798,18 @@ fn collision_resolve_marks_an_open_item_resolved_once_and_refuses_an_unknown_id(
 /// `langspan_collisions` over the real MCP stdio adapter and daemon: the
 /// open item a hook refusal made is the one the CLI lists. Needs the
 /// adapter process, the daemon and the store, not just the core.
-#[tokio::test]
-async fn the_mcp_collisions_tool_lists_the_open_item_a_refusal_made() {
-    use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
+#[test]
+fn the_mcp_collisions_tool_lists_the_open_item_a_refusal_made() {
     let f = Fixture::new();
     assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
     assert_eq!(
         f.edit(CAROL, "alice 3", "carol 3").coverage,
         "denied_unread"
     );
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-    command
-        .env("LANGSPAN_AUTOSTART", "off")
-        .arg("mcp")
-        .arg("--state-dir")
-        .arg(f.base.join("state"));
-    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
-    let ask = |open_only: bool| {
-        let arguments = json!({"workspace_id": "work", "open_only": open_only});
-        let request = CallToolRequestParams::new("langspan_collisions")
-            .with_arguments(arguments.as_object().unwrap().clone());
-        client.call_tool(request)
-    };
-    let answer = ask(true).await.unwrap();
-    assert_eq!(answer.is_error, Some(false), "{answer:?}");
-    let list = &answer.structured_content.unwrap()["outcome"]["list"];
+    let mcp = support::Mcp::of(&f.base.join("state"));
+    let open = json!({"workspace_id": "work", "open_only": true});
+    let answer = mcp.answer("langspan_collisions", open.clone());
+    let list = &answer["outcome"]["list"];
     assert_eq!(list["items"].as_array().unwrap().len(), 1, "{list}");
     assert_eq!(list["items"][0]["kind"], "unread_lines");
     assert_eq!(list["items"][0]["state"], "open");
@@ -837,15 +824,11 @@ async fn the_mcp_collisions_tool_lists_the_open_item_a_refusal_made() {
     let id = list["items"][0]["id"].clone();
     let arguments = json!({"request_id": "mcp-resolve-1", "workspace_id": "work",
         "collision_id": id, "session_id": "claude-code.resolver"});
-    let request = CallToolRequestParams::new("langspan_collision_resolve")
-        .with_arguments(arguments.as_object().unwrap().clone());
-    let resolved = client.call_tool(request).await.unwrap();
-    assert_eq!(resolved.is_error, Some(false), "{resolved:?}");
-    let collision = &resolved.structured_content.unwrap()["outcome"]["collision"];
+    let resolved = mcp.answer("langspan_collision_resolve", arguments);
+    let collision = &resolved["outcome"]["collision"];
     assert_eq!(collision["state"], "resolved", "{collision}");
     assert_eq!(collision["resolved_by"], "claude-code.resolver");
-    let answer = ask(true).await.unwrap();
-    let list = &answer.structured_content.unwrap()["outcome"]["list"];
+    let answer = mcp.answer("langspan_collisions", open);
+    let list = &answer["outcome"]["list"];
     assert_eq!(list["items"], json!([]), "{list}");
-    client.cancel().await.unwrap();
 }

@@ -98,6 +98,29 @@ impl Fixture {
         events
     }
 
+    /// An edit of `shared.txt` by the session's edit tool.
+    fn shared(&self, session: &str, old: &str, new: &str) {
+        self.claude_edits(session, &self.call_id(), "shared.txt", old, new);
+    }
+
+    /// As `shared`, after the session has read the file again.
+    fn rereads(&self, session: &str, old: &str, new: &str) {
+        self.reread_and_edit(session, &self.call_id(), "shared.txt", old, new);
+    }
+
+    /// The session's `commit --mine`, which must succeed.
+    fn commits(&self, session: &str, call: &str, message: &str) -> Output {
+        let command = self.commit_mine_command(message);
+        let ran = self.bash_call(session, call, &command).1.unwrap();
+        assert!(ran.status.success(), "{}", said(&ran));
+        ran
+    }
+
+    /// `file` as the newest commit holds it.
+    fn head(&self, file: &str) -> String {
+        git(&self.work(), &["show", &format!("HEAD:{file}")])
+    }
+
     fn head_files(&self) -> String {
         git(
             &self.work(),
@@ -248,51 +271,73 @@ fn commit_mine_commits_only_this_sessions_file_and_leaves_the_others_edit_unstag
     assert_eq!(f.read("a.txt"), "alpha, by Alice\n");
 }
 
-fn assert_commit_message(first: &str, more: &[&str], expected: &str) {
-    let f = Fixture::new();
-    f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "Alice");
-    f.claude_edits(BOB, "bob-1", "b.txt", "beta", "Bob");
-    let output = f.commit_command(ALICE, first).args(more).output().unwrap();
-    assert!(output.status.success(), "{}", said(&output));
-    assert_eq!(
-        git(&f.work(), &["log", "-1", "--format=format:%B"]),
-        expected
-    );
-    assert_eq!(git(&f.work(), &["show", "HEAD:b.txt"]), "beta\n");
-    assert_eq!(f.status(), " M b.txt\n");
-}
-
 #[test]
-fn commit_mine_repeated_messages_form_ordered_paragraphs() {
-    assert_commit_message("A", &["-m", "B", "-m", "C"], "A\n\nB\n\nC\n");
-}
+fn commit_mine_joins_its_messages_into_paragraphs_in_their_order() {
+    for (first, more, expected) in [
+        (
+            "A",
+            &["-m", "B", "-m", "C"][..],
+            "A
 
-#[test]
-fn commit_mine_mixed_message_flags_keep_their_order() {
-    assert_commit_message("A", &["--message", "B"], "A\n\nB\n");
-}
+B
 
-#[test]
-fn commit_mine_skips_empty_and_whitespace_only_paragraphs() {
-    assert_commit_message("A", &["-m", "", "--message", " \t ", "-m", "B"], "A\n\nB\n");
-}
+C
+",
+        ),
+        (
+            "A",
+            &["--message", "B"],
+            "A
 
-#[test]
-fn commit_mine_single_multiline_message_keeps_its_bytes() {
-    assert_commit_message("A\nline two\n\nB", &[], "A\nline two\n\nB\n");
+B
+",
+        ),
+        (
+            "A",
+            &["-m", "", "--message", " 	 ", "-m", "B"],
+            "A
+
+B
+",
+        ),
+        (
+            "A
+line two
+
+B",
+            &[],
+            "A
+line two
+
+B
+",
+        ),
+    ] {
+        let f = Fixture::new();
+        f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "Alice");
+        f.claude_edits(BOB, "bob-1", "b.txt", "beta", "Bob");
+        let output = f.commit_command(ALICE, first).args(more).output().unwrap();
+        assert!(output.status.success(), "{}", said(&output));
+        let message = git(&f.work(), &["log", "-1", "--format=format:%B"]);
+        assert_eq!(message, expected);
+        assert_eq!(
+            f.head("b.txt"),
+            "beta
+"
+        );
+        assert_eq!(
+            f.status(),
+            " M b.txt
+"
+        );
+    }
 }
 
 #[test]
 fn of_two_sessions_hunks_in_one_file_only_this_sessions_are_committed() {
     let f = Fixture::new();
-    f.claude_edits(
-        ALICE,
-        "alice-1",
-        "shared.txt",
-        "line 2\n",
-        "line 2, by Alice\n",
-    );
-    f.claude_edits(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
+    f.shared(ALICE, "line 2\n", "line 2, by Alice\n");
+    f.shared(BOB, "line 18\n", "line 18, by Bob\n");
     let both = f.read("shared.txt");
 
     let (held, _) = f.bash_call(ALICE, "alice-2", "git commit -am 'Alice'");
@@ -301,15 +346,8 @@ fn of_two_sessions_hunks_in_one_file_only_this_sessions_are_committed() {
     assert!(reason.contains("shared.txt"), "{reason}");
     assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
 
-    let (_, ran) = f.bash_call(ALICE, "alice-3", &f.commit_mine_command("Alice: line 2"));
-    let ran = ran.unwrap();
-    assert!(
-        ran.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&ran.stdout),
-        String::from_utf8_lossy(&ran.stderr)
-    );
-    let committed = git(&f.work(), &["show", "HEAD:shared.txt"]);
+    f.commits(ALICE, "alice-3", "Alice: line 2");
+    let committed = f.head("shared.txt");
     assert_eq!(
         committed,
         numbered().replace("line 2\n", "line 2, by Alice\n")
@@ -320,89 +358,52 @@ fn of_two_sessions_hunks_in_one_file_only_this_sessions_are_committed() {
     assert!(left.contains("+line 18, by Bob"), "{left}");
     assert!(!left.contains("Alice"), "{left}");
 
-    let (_, ran) = f.bash_call(BOB, "bob-2", &f.commit_mine_command("Bob: line 18"));
-    assert!(ran.unwrap().status.success());
-    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), both);
+    f.commits(BOB, "bob-2", "Bob: line 18");
+    assert_eq!(f.head("shared.txt"), both);
     assert_eq!(f.status(), "");
 }
 
 #[test]
 fn its_later_hunks_are_committed_past_another_sessions_earlier_insertions_and_deletions() {
     let f = Fixture::new();
-    f.claude_edits(
-        BOB,
-        "bob-1",
-        "shared.txt",
-        "line 2\n",
-        "line 2\nBob a\nBob b\n",
-    );
-    f.claude_edits(BOB, "bob-2", "shared.txt", "line 5\n", "");
-    f.claude_edits(
-        ALICE,
-        "alice-1",
-        "shared.txt",
-        "line 18\n",
-        "line 18, by Alice\n",
-    );
-    f.claude_edits(
-        ALICE,
-        "alice-2",
-        "shared.txt",
-        "line 20\n",
-        "line 20\nline 21, no newline",
-    );
+    f.shared(BOB, "line 2\n", "line 2\nBob a\nBob b\n");
+    f.shared(BOB, "line 5\n", "");
+    f.shared(ALICE, "line 18\n", "line 18, by Alice\n");
+    f.shared(ALICE, "line 20\n", "line 20\nline 21, no newline");
     let all = f.read("shared.txt");
 
-    let (_, ran) = f.bash_call(ALICE, "alice-3", &f.commit_mine_command("Alice"));
-    let ran = ran.unwrap();
-    assert!(
-        ran.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&ran.stdout),
-        String::from_utf8_lossy(&ran.stderr)
-    );
+    f.commits(ALICE, "alice-3", "Alice");
     let alice = numbered()
         .replace("line 18\n", "line 18, by Alice\n")
         .replace("line 20\n", "line 20\nline 21, no newline");
-    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), alice);
+    assert_eq!(f.head("shared.txt"), alice);
     assert_eq!(f.read("shared.txt"), all);
     assert_eq!(git(&f.work(), &["diff", "--cached"]), "");
-    let (_, ran) = f.bash_call(BOB, "bob-3", &f.commit_mine_command("Bob"));
-    assert!(ran.unwrap().status.success());
-    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), all);
+    f.commits(BOB, "bob-3", "Bob");
+    assert_eq!(f.head("shared.txt"), all);
     assert_eq!(f.status(), "");
 }
 
 #[test]
 fn a_hunk_that_mixes_another_live_sessions_lines_with_its_own_is_held_and_split_by_commit_mine() {
     let f = Fixture::new();
-    f.claude_edits(BOB, "bob-1", "shared.txt", "line 10\n", "line 10, by Bob\n");
-    f.claude_edits(
-        ALICE,
-        "alice-1",
-        "shared.txt",
-        "line 11\n",
-        "line 11, by Alice\n",
-    );
+    f.shared(BOB, "line 10\n", "line 10, by Bob\n");
+    f.shared(ALICE, "line 11\n", "line 11, by Alice\n");
     let both = f.read("shared.txt");
     let run = f.claude_bash(ALICE, "PreToolUse", "alice-2", "git commit -am 'Alice'");
     assert_eq!(run.coverage, "denied_commit", "{run:?}");
     let reason = run.reason();
     assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
     assert!(reason.contains("line 10"), "{reason}");
-    let (_, ran) = f.bash_call(ALICE, "alice-3", &f.commit_mine_command("Alice"));
-    let ran = ran.unwrap();
-    assert!(ran.status.success(), "{}", said(&ran));
+    f.commits(ALICE, "alice-3", "Alice");
     assert_eq!(
-        git(&f.work(), &["show", "HEAD:shared.txt"]),
+        f.head("shared.txt"),
         numbered().replace("line 11\n", "line 11, by Alice\n")
     );
     assert_eq!(f.read("shared.txt"), both);
     assert_eq!(git(&f.work(), &["diff", "--cached"]), "");
-    let (_, ran) = f.bash_call(BOB, "bob-2", &f.commit_mine_command("Bob"));
-    let ran = ran.unwrap();
-    assert!(ran.status.success(), "{}", said(&ran));
-    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), both);
+    f.commits(BOB, "bob-2", "Bob");
+    assert_eq!(f.head("shared.txt"), both);
     assert_eq!(f.status(), "");
 }
 
@@ -414,34 +415,18 @@ fn a_hunk_that_mixes_another_live_sessions_lines_with_its_own_is_held_and_split_
 #[test]
 fn lines_both_sessions_wrote_go_with_the_hunk_around_them() {
     let f = Fixture::new();
-    f.claude_edits(
-        ALICE,
-        "alice-1",
-        "shared.txt",
-        "line 2\n",
-        "line 2\n\nalice {\n  one\n}\n",
-    );
-    f.claude_edits(
-        BOB,
-        "bob-1",
-        "shared.txt",
-        "line 18\n",
-        "line 18\n\nbob {\n  two\n}\n",
-    );
+    f.shared(ALICE, "line 2\n", "line 2\n\nalice {\n  one\n}\n");
+    f.shared(BOB, "line 18\n", "line 18\n\nbob {\n  two\n}\n");
     let both = f.read("shared.txt");
 
-    let (_, ran) = f.bash_call(ALICE, "alice-2", &f.commit_mine_command("Alice"));
-    let ran = ran.unwrap();
-    assert!(ran.status.success(), "{}", said(&ran));
+    f.commits(ALICE, "alice-2", "Alice");
     assert_eq!(
-        git(&f.work(), &["show", "HEAD:shared.txt"]),
+        f.head("shared.txt"),
         numbered().replace("line 2\n", "line 2\n\nalice {\n  one\n}\n")
     );
     assert_eq!(f.read("shared.txt"), both);
-    let (_, ran) = f.bash_call(BOB, "bob-2", &f.commit_mine_command("Bob"));
-    let ran = ran.unwrap();
-    assert!(ran.status.success(), "{}", said(&ran));
-    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), both);
+    f.commits(BOB, "bob-2", "Bob");
+    assert_eq!(f.head("shared.txt"), both);
     assert_eq!(f.status(), "");
 }
 
@@ -452,16 +437,10 @@ fn lines_both_sessions_wrote_go_with_the_hunk_around_them() {
 #[test]
 fn a_line_both_wrote_stays_this_sessions_when_its_only_copy_is_by_the_others() {
     let f = Fixture::new();
-    f.claude_edits(
-        BOB,
-        "bob-1",
-        "shared.txt",
-        "line 18\n",
-        "line 18\nbob {\n  two\n",
-    );
-    f.reread_and_edit(ALICE, "alice-1", "shared.txt", "  two\n", "  two\n}\n");
-    f.reread_and_edit(BOB, "bob-2", "shared.txt", "line 2\n", "line 2\n}\n");
-    f.reread_and_edit(BOB, "bob-3", "shared.txt", "line 2\n}\n", "line 2\n");
+    f.shared(BOB, "line 18\n", "line 18\nbob {\n  two\n");
+    f.rereads(ALICE, "  two\n", "  two\n}\n");
+    f.rereads(BOB, "line 2\n", "line 2\n}\n");
+    f.rereads(BOB, "line 2\n}\n", "line 2\n");
 
     let (_, ran) = f.bash_call(ALICE, "alice-2", &f.commit_mine_command("Alice"));
     let ran = ran.unwrap();
@@ -548,9 +527,9 @@ fn a_commit_made_on_the_branch_while_commit_mine_runs_survives_under_it() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(f.subjects(), "Alice\nother\nstart\n");
-    assert_eq!(git(&f.work(), &["show", "HEAD:other.txt"]), "other\n");
-    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), "alpha, by Alice\n");
-    assert_eq!(git(&f.work(), &["show", "HEAD:b.txt"]), "beta\n");
+    assert_eq!(f.head("other.txt"), "other\n");
+    assert_eq!(f.head("a.txt"), "alpha, by Alice\n");
+    assert_eq!(f.head("b.txt"), "beta\n");
     assert!(git(&f.work(), &["symbolic-ref", "HEAD"]).starts_with("refs/heads/"));
     let message = git(&f.work(), &["log", "-1", "--format=%B"]);
     assert!(message.contains("Hooked: commit-msg"), "{message}");
@@ -573,7 +552,7 @@ fn commit_mine_refuses_and_changes_nothing_when_its_hunks_no_longer_apply_on_a_m
     assert!(said.contains("nothing was committed"), "{said}");
     assert!(said.contains("HEAD moved"), "{said}");
     assert_eq!(f.subjects(), "other\nstart\n");
-    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), "conflict\n");
+    assert_eq!(f.head("a.txt"), "conflict\n");
     assert_eq!(f.read("a.txt"), "alpha, by Alice\n");
 }
 
@@ -639,20 +618,14 @@ fn a_failed_git_read_in_the_commit_guard_says_what_git_said() {
 fn a_mode_change_no_session_made_is_not_committed_with_the_sessions_hunks() {
     let f = Fixture::new();
     f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.claude_edits(
-        ALICE,
-        "alice-2",
-        "shared.txt",
-        "line 2\n",
-        "line 2, by Alice\n",
-    );
+    f.shared(ALICE, "line 2\n", "line 2, by Alice\n");
     for file in ["a.txt", "shared.txt"] {
         fs::set_permissions(f.work().join(file), fs::Permissions::from_mode(0o755)).unwrap();
     }
     let output = f.commit_mine(ALICE, "Alice");
     let said = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(output.status.success(), "{said}");
-    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), "alpha, by Alice\n");
+    assert_eq!(f.head("a.txt"), "alpha, by Alice\n");
     let modes = git(&f.work(), &["ls-tree", "HEAD", "a.txt", "shared.txt"]);
     assert!(!modes.contains("100755"), "{modes}");
     assert!(said.contains("a.txt (no session's)"), "{said}");
@@ -664,8 +637,7 @@ fn a_session_whose_changes_are_all_its_own_commits_normally() {
     f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     f.claude_writes(ALICE, "alice-2", "c.txt", "Alice's\n");
     f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
-    let (_, ran) = f.bash_call(BOB, "bob-2", &f.commit_mine_command("Bob"));
-    assert!(ran.unwrap().status.success());
+    f.commits(BOB, "bob-2", "Bob");
     fs::write(f.work().join("owner.txt"), "the owner's\n").unwrap();
 
     let (run, ran) = f.bash_call(ALICE, "alice-3", "git add -A && git commit -m 'Alice'");
@@ -749,13 +721,7 @@ fn an_ended_sessions_uncommitted_changes_do_not_hold_a_commit() {
 #[test]
 fn commit_mine_refuses_a_hunk_whose_lines_it_cannot_attribute_and_changes_nothing() {
     let f = Fixture::new();
-    f.claude_edits(
-        ALICE,
-        "alice-1",
-        "shared.txt",
-        "line 2\n",
-        "line 2, by Alice\n",
-    );
+    f.shared(ALICE, "line 2\n", "line 2, by Alice\n");
     let content = f
         .read("shared.txt")
         .replace("line 3\n", "line 3, by hand\n");
@@ -780,13 +746,7 @@ fn commit_mine_refuses_a_hunk_whose_lines_it_cannot_attribute_and_changes_nothin
 fn commit_mine_commits_the_sessions_other_hunks_and_reports_the_one_it_cannot_attribute() {
     let f = Fixture::new();
     f.claude_edits(ALICE, "alice-a", "a.txt", "alpha", "alpha, by Alice");
-    f.claude_edits(
-        ALICE,
-        "alice-18",
-        "shared.txt",
-        "line 18\n",
-        "line 18, by Alice\n",
-    );
+    f.shared(ALICE, "line 18\n", "line 18, by Alice\n");
     replace_alices_line(&f);
     f.claude_edits(BOB, "bob-b", "b.txt", "beta", "beta, by Bob");
     let content = f.read("shared.txt");
@@ -808,9 +768,9 @@ fn commit_mine_commits_the_sessions_other_hunks_and_reports_the_one_it_cannot_at
     );
     assert!(report.get("index").is_none(), "{report}");
 
-    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), "alpha, by Alice\n");
+    assert_eq!(f.head("a.txt"), "alpha, by Alice\n");
     let only_18 = numbered().replace("line 18\n", "line 18, by Alice\n");
-    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), only_18);
+    assert_eq!(f.head("shared.txt"), only_18);
     assert_eq!(f.read("shared.txt"), content);
     assert_eq!(f.status(), " M b.txt\n M shared.txt\n");
     assert_eq!(git(&f.work(), &["diff", "--cached"]), "");
@@ -834,14 +794,8 @@ fn commit_mine_commits_the_sessions_other_hunks_and_reports_the_one_it_cannot_at
 #[test]
 fn a_line_a_partial_commit_took_does_not_make_another_sessions_copy_this_sessions() {
     let f = Fixture::new();
-    f.claude_edits(ALICE, "alice-x", "shared.txt", "line 10\n", "line 10\nX\n");
-    f.claude_edits(
-        ALICE,
-        "alice-2",
-        "shared.txt",
-        "line 2\n",
-        "line 2, Alice\n",
-    );
+    f.shared(ALICE, "line 10\n", "line 10\nX\n");
+    f.shared(ALICE, "line 2\n", "line 2, Alice\n");
     let by_hand = f
         .read("shared.txt")
         .replace("line 3\n", "line 3, by hand\n");
@@ -850,13 +804,13 @@ fn a_line_a_partial_commit_took_does_not_make_another_sessions_copy_this_session
     let ran = ran.unwrap();
     let report: Value = serde_json::from_str(&stdout_of(&ran)).unwrap();
     assert_eq!(report["result"], "partial", "{report}");
-    assert!(git(&f.work(), &["show", "HEAD:shared.txt"]).contains("line 10\nX\n"));
+    assert!(f.head("shared.txt").contains("line 10\nX\n"));
 
-    f.reread_and_edit(ALICE, "alice-w", "shared.txt", "line 14\n", "line 14\nW\n");
-    f.reread_and_edit(BOB, "bob-xz", "shared.txt", "W\n", "W\nX\nZ\n");
+    f.rereads(ALICE, "line 14\n", "line 14\nW\n");
+    f.rereads(BOB, "W\n", "W\nX\nZ\n");
     let (_, again) = f.bash_call(ALICE, "alice-again", &f.commit_mine_json("again"));
     let again = again.unwrap();
-    let committed = git(&f.work(), &["show", "HEAD:shared.txt"]);
+    let committed = f.head("shared.txt");
     assert_eq!(
         committed.matches("X\n").count(),
         1,
@@ -872,13 +826,7 @@ fn a_line_a_partial_commit_took_does_not_make_another_sessions_copy_this_session
 fn a_partial_commit_mine_says_what_it_committed_and_what_it_left_out() {
     let f = Fixture::new();
     f.claude_edits(ALICE, "alice-a", "a.txt", "alpha", "alpha, by Alice");
-    f.claude_edits(
-        ALICE,
-        "alice-2",
-        "shared.txt",
-        "line 2\n",
-        "line 2, by Alice\n",
-    );
+    f.shared(ALICE, "line 2\n", "line 2, by Alice\n");
     let content = f
         .read("shared.txt")
         .replace("line 3\n", "line 3, by hand\n");
@@ -898,8 +846,8 @@ fn a_partial_commit_mine_says_what_it_committed_and_what_it_left_out() {
         "{text}"
     );
     assert!(text.contains("langspan status --mine"), "{text}");
-    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), "alpha, by Alice\n");
-    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), numbered());
+    assert_eq!(f.head("a.txt"), "alpha, by Alice\n");
+    assert_eq!(f.head("shared.txt"), numbered());
     assert_eq!(f.status(), " M shared.txt\n");
 }
 
@@ -933,39 +881,21 @@ fn commit_mine_with_an_explicit_session_needs_no_hook_and_says_when_nothing_is_i
     assert_eq!(f.status(), " M b.txt\n");
 }
 
-#[tokio::test]
-async fn the_mcp_tool_commits_only_the_sessions_own_changes() {
-    use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
+#[test]
+fn the_mcp_tool_commits_only_the_sessions_own_changes() {
     let f = Fixture::new();
     f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-    command.env("LANGSPAN_AUTOSTART", "off");
-    command
-        .arg("mcp")
-        .arg("--state-dir")
-        .arg(f.state_dir())
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null");
-    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
-    let request = CallToolRequestParams::new("langspan_commit_mine").with_arguments(
+    let mcp = f.mcp();
+    let value = mcp.answer(
+        "langspan_commit_mine",
         json!({
             "request_id": "alice-commit-1", "workspace_id": "work",
             "session_id": format!("claude-code.{ALICE}"), "message": "Alice via MCP",
-        })
-        .as_object()
-        .unwrap()
-        .clone(),
+        }),
     );
-    let result = tokio::time::timeout(Duration::from_secs(60), client.call_tool(request))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(result.is_error, Some(false), "{result:?}");
-    let value = result.structured_content.unwrap();
     assert_eq!(value["result"], "committed", "{value}");
     assert_eq!(value["paths"], json!(["a.txt"]), "{value}");
-    client.cancel().await.unwrap();
     let head = f.head_files();
     assert!(
         head.contains("Alice via MCP") && head.contains("a.txt"),
@@ -977,41 +907,23 @@ async fn the_mcp_tool_commits_only_the_sessions_own_changes() {
 /// Issue #685, through MCP's process boundary: `paths` commits only the
 /// named file, and a file no session wrote (here written outside any hook)
 /// is taken and listed in `claimed`.
-#[tokio::test]
-async fn the_mcp_tool_commits_only_named_paths_and_claims_a_file_no_session_wrote() {
-    use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
+#[test]
+fn the_mcp_tool_commits_only_named_paths_and_claims_a_file_no_session_wrote() {
     let f = Fixture::new();
     f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     fs::write(f.work().join("gen.txt"), "generated\n").unwrap();
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-    command.env("LANGSPAN_AUTOSTART", "off");
-    command
-        .arg("mcp")
-        .arg("--state-dir")
-        .arg(f.state_dir())
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null");
-    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
-    let request = CallToolRequestParams::new("langspan_commit_mine").with_arguments(
+    let mcp = f.mcp();
+    let value = mcp.answer(
+        "langspan_commit_mine",
         json!({
             "request_id": "alice-commit-1", "workspace_id": "work",
             "session_id": format!("claude-code.{ALICE}"), "message": "generated",
             "paths": ["gen.txt"],
-        })
-        .as_object()
-        .unwrap()
-        .clone(),
+        }),
     );
-    let result = tokio::time::timeout(Duration::from_secs(60), client.call_tool(request))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(result.is_error, Some(false), "{result:?}");
-    let value = result.structured_content.unwrap();
     assert_eq!(value["result"], "committed", "{value}");
     assert_eq!(value["paths"], json!(["gen.txt"]), "{value}");
     assert_eq!(value["claimed"], json!(["gen.txt"]), "{value}");
-    client.cancel().await.unwrap();
     assert_eq!(f.status(), " M a.txt\n");
 }
 
@@ -1249,79 +1161,31 @@ fn long_file(f: &Fixture) -> String {
     content
 }
 
+/// A host may change a file's line endings, or a formatter the edit itself:
+/// what is committed is what stood on disk after the edit.
 #[test]
-fn solo_edit_with_normalized_line_endings_commits_the_hosts_bytes() {
-    let f = Fixture::new();
-    let path = f.work().join("a.txt");
-    fs::write(&path, "first\r\nsecond\r\n").unwrap();
-    git(&f.work(), &["commit", "-qam", "CRLF fixture"]);
-    let hook = |phase| {
-        f.hook("claude-code", json!({
-            "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
-            "tool_name": "Edit", "tool_use_id": "a",
-            "tool_input": {"file_path": path, "old_string": "first\nsecond", "new_string": "updated"},
-        }))
-    };
-    assert_eq!(hook("PreToolUse").coverage, "admitted");
-    let after = "updated\r\n";
-    fs::write(&path, after).unwrap();
-    assert_eq!(hook("PostToolUse").coverage, "observed");
-    let output = f.commit_mine(ALICE, "normalized replacement");
-    assert!(output.status.success(), "{}", said(&output));
-    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), after);
-    assert_eq!(f.status(), "");
-}
-
-#[test]
-fn solo_multiline_insertion_preserves_crlf_in_the_committed_blob() {
-    let f = Fixture::new();
-    let path = f.work().join("a.txt");
-    fs::write(&path, "first\r\nsecond\r\n").unwrap();
-    git(&f.work(), &["commit", "-qam", "CRLF fixture"]);
-    let hook = |phase| {
-        f.hook(
-            "claude-code",
-            json!({
-                "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
-                "tool_name": "Edit", "tool_use_id": "a",
-                "tool_input": {"file_path": path, "old_string": "first", "new_string": "a\nb"},
-            }),
-        )
-    };
-    assert_eq!(hook("PreToolUse").coverage, "admitted");
-    let after = "a\r\nb\r\nsecond\r\n";
-    fs::write(&path, after).unwrap();
-    assert_eq!(hook("PostToolUse").coverage, "observed");
-    let output = f.commit_mine(ALICE, "multiline insertion");
-    assert!(output.status.success(), "{}", said(&output));
-    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), after);
-    assert_eq!(f.status(), "");
-}
-
-#[test]
-fn solo_edit_commits_the_formatted_bytes_observed_by_the_post_hook() {
-    let f = Fixture::new();
-    let path = f.work().join("a.txt");
-    fs::write(&path, "x=1\n").unwrap();
-    git(&f.work(), &["commit", "-qam", "formatter fixture"]);
-    let hook = |phase| {
-        f.hook(
-            "claude-code",
-            json!({
-                "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
-                "tool_name": "Edit", "tool_use_id": "a",
-                "tool_input": {"file_path": path, "old_string": "x=1", "new_string": "x=2"},
-            }),
-        )
-    };
-    assert_eq!(hook("PreToolUse").coverage, "admitted");
-    fs::write(&path, "x=2\n").unwrap();
-    fs::write(&path, "x = 2\n").unwrap();
-    assert_eq!(hook("PostToolUse").coverage, "observed");
-    let output = f.commit_mine(ALICE, "formatted replacement");
-    assert!(output.status.success(), "{}", said(&output));
-    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), "x = 2\n");
-    assert_eq!(f.status(), "");
+fn a_solo_edit_commits_the_bytes_its_post_hook_found_on_disk() {
+    let crlf = "first\r\nsecond\r\n";
+    for (before, old, new, after) in [
+        (crlf, "first\nsecond", "updated", "updated\r\n"),
+        (crlf, "first", "a\nb", "a\r\nb\r\nsecond\r\n"),
+        ("x=1\n", "x=1", "x=2", "x = 2\n"),
+    ] {
+        let f = Fixture::new();
+        let path = f.work().join("a.txt");
+        fs::write(&path, before).unwrap();
+        git(&f.work(), &["commit", "-qam", "before"]);
+        let input = json!({"file_path": path, "old_string": old, "new_string": new});
+        let mut event = f.tool_event(ALICE, "PreToolUse", "a", "Edit", input);
+        assert_eq!(f.hook("claude-code", &event).coverage, "admitted");
+        fs::write(&path, after).unwrap();
+        event["hook_event_name"] = json!("PostToolUse");
+        assert_eq!(f.hook("claude-code", event).coverage, "observed");
+        let output = f.commit_mine(ALICE, "replacement");
+        assert!(output.status.success(), "{}", said(&output));
+        assert_eq!(f.head("a.txt"), after);
+        assert_eq!(f.status(), "");
+    }
 }
 
 #[test]
@@ -1386,7 +1250,7 @@ fn a_disjoint_edit_waits_then_commits_only_its_replacement() {
     for (session, expected) in [(ALICE, alice), (BOB, both)] {
         let output = f.commit_mine(session, session);
         assert!(output.status.success(), "{}", said(&output));
-        assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), expected);
+        assert_eq!(f.head("shared.txt"), expected);
     }
     assert_eq!(f.status(), "");
 }
@@ -1416,12 +1280,12 @@ fn sessions_editing_one_file_in_turn_each_commit_their_own_hunks_past_shifted_li
         .replace("line 30\n", "line 30, by Alice\n")
         .replace("line 2\n", "line 2\nAlice 1\nAlice 2\n")
         .replace("line 36\n", "line 36, by Alice\n");
-    assert_eq!(git(&f.work(), &["show", "HEAD:long.txt"]), alice);
+    assert_eq!(f.head("long.txt"), alice);
     assert_eq!(f.read("long.txt"), all);
 
     let output = f.commit_mine(BOB, "Bob");
     assert!(output.status.success(), "{}", said(&output));
-    assert_eq!(git(&f.work(), &["show", "HEAD:long.txt"]), all);
+    assert_eq!(f.head("long.txt"), all);
     assert_eq!(f.status(), "");
 }
 
@@ -1441,7 +1305,7 @@ fn a_file_is_not_left_as_another_sessions_when_some_hunks_are_this_sessions() {
     let alice = start
         .replace("line 30\n", "line 30, by Alice\n")
         .replace("line 2\n", "line 2\nAlice 1\n");
-    assert_eq!(git(&f.work(), &["show", "HEAD:long.txt"]), alice);
+    assert_eq!(f.head("long.txt"), alice);
     assert_eq!(f.read("long.txt"), all);
     let left = git(&f.work(), &["diff", "-U0"]);
     assert!(!left.contains("Alice"), "{left}");
@@ -1459,17 +1323,14 @@ fn whole_file_attribution_excludes_the_foreign_version_in_head() {
     f.edit_unseen(ALICE, "alice", "a.txt", "alpha", "by Alice");
     let output = f.commit_mine(ALICE, "Alice");
     assert!(output.status.success(), "{}", said(&output));
-    assert_eq!(
-        git(&f.work(), &["show", "HEAD:a.txt"]),
-        "by Alice\nby Bob\n"
-    );
+    assert_eq!(f.head("a.txt"), "by Alice\nby Bob\n");
     assert_eq!(f.status(), "");
 }
 
 #[test]
 fn whole_file_attribution_excludes_committed_lines_after_head_advances() {
     let f = Fixture::new();
-    f.claude_edits(BOB, "bob", "shared.txt", "line 2\n", "by Bob\n");
+    f.shared(BOB, "line 2\n", "by Bob\n");
     git(&f.work(), &["commit", "-qm", "Bob", "--", "shared.txt"]);
     let updated = f.read("shared.txt").replace("line 9\n", "another commit\n");
     fs::write(f.work().join("shared.txt"), updated).unwrap();
@@ -1477,10 +1338,7 @@ fn whole_file_attribution_excludes_committed_lines_after_head_advances() {
     f.edit_unseen(ALICE, "alice", "shared.txt", "line 19\n", "by Alice\n");
     let output = f.commit_mine(ALICE, "Alice");
     assert!(output.status.success(), "{}", said(&output));
-    assert_eq!(
-        git(&f.work(), &["show", "HEAD:shared.txt"]),
-        f.read("shared.txt")
-    );
+    assert_eq!(f.head("shared.txt"), f.read("shared.txt"));
     assert_eq!(f.status(), "");
 }
 
@@ -1493,10 +1351,7 @@ fn a_commit_all_is_not_held_for_a_live_peers_work_already_at_head() {
     let (run, ran) = f.bash_call(ALICE, "alice-commit", "git commit -qam Alice");
     assert!(!run.coverage.starts_with("denied"), "{run:?}");
     assert!(ran.unwrap().status.success());
-    assert_eq!(
-        git(&f.work(), &["show", "HEAD:a.txt"]),
-        "by Alice\nby Bob\n"
-    );
+    assert_eq!(f.head("a.txt"), "by Alice\nby Bob\n");
     assert_eq!(f.status(), "");
 }
 
@@ -1596,7 +1451,7 @@ fn after_a_commit_through_git_this_sessions_new_hunks_are_still_its_own() {
     let alice = start
         .replace("line 30\n", "line 30\nAlice 1\n")
         .replace("line 10\n", "line 10, by Alice\n");
-    assert_eq!(git(&f.work(), &["show", "HEAD:long.txt"]), alice);
+    assert_eq!(f.head("long.txt"), alice);
     let left = git(&f.work(), &["diff", "-U0", "HEAD"]);
     assert!(
         left.contains("+line 5, by Bob") && !left.contains("Alice"),
@@ -1653,14 +1508,8 @@ fn status_mine_lists_this_sessions_files_and_hunks_and_changes_nothing() {
     let alice = format!("claude-code.{ALICE}");
     let bob = format!("claude-code.{BOB}");
     f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
-    f.claude_edits(
-        ALICE,
-        "alice-2",
-        "shared.txt",
-        "line 2\n",
-        "line 2, by Alice\n",
-    );
-    f.claude_edits(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
+    f.shared(ALICE, "line 2\n", "line 2, by Alice\n");
+    f.shared(BOB, "line 18\n", "line 18, by Bob\n");
     f.claude_edits(BOB, "bob-2", "b.txt", "beta", "beta, by Bob");
     f.claude_writes(ALICE, "alice-3", "alice-new.txt", "one\ntwo\nthree\n");
     let shared = f
@@ -1741,9 +1590,7 @@ fn status_mine_lists_this_sessions_files_and_hunks_and_changes_nothing() {
         .collect();
     assert_eq!(paths, ["b.txt", "shared.txt"], "{value}");
 
-    let (_, ran) = f.bash_call(ALICE, "alice-6", &f.commit_mine_command("Alice"));
-    let ran = ran.unwrap();
-    assert!(ran.status.success(), "{}", said(&ran));
+    f.commits(ALICE, "alice-6", "Alice");
     let value = f.status_mine(ALICE, "alice-7");
     assert_eq!(value["files"], json!([]), "{value}");
     assert_eq!(value["others"], 2, "{value}");
@@ -1769,27 +1616,15 @@ fn status_mine_marks_a_file_unknown_where_commit_mine_would_refuse() {
 
 /// Alice changes line 2 and adds a line below it; Bob replaces her line 2.
 fn replace_alices_line(f: &Fixture) {
-    f.claude_edits(
-        ALICE,
-        "alice-1",
-        "shared.txt",
-        "line 2\n",
-        "line 2, Alice\nAlice\n",
-    );
-    f.reread_and_edit(
-        BOB,
-        "bob-1",
-        "shared.txt",
-        "line 2, Alice\n",
-        "line 2, Bob\n",
-    );
+    f.shared(ALICE, "line 2\n", "line 2, Alice\nAlice\n");
+    f.rereads(BOB, "line 2, Alice\n", "line 2, Bob\n");
 }
 
 #[test]
 fn each_writer_can_commit_its_own_lines_of_a_named_shared_file() {
     let f = Fixture::new();
-    f.claude_edits(ALICE, "alice-1", "shared.txt", "line 2\n", "authored\n");
-    f.reread_and_edit(BOB, "bob-1", "shared.txt", "line 3\n", "reviewed\n");
+    f.shared(ALICE, "line 2\n", "authored\n");
+    f.rereads(BOB, "line 3\n", "reviewed\n");
     let both = numbered().replace("line 2\nline 3\n", "authored\nreviewed\n");
     for (session, expected) in [
         (BOB, numbered().replace("line 3\n", "reviewed\n")),
@@ -1799,7 +1634,7 @@ fn each_writer_can_commit_its_own_lines_of_a_named_shared_file() {
         let (_, ran) = f.bash_call(session, "commit", &command);
         let output = ran.unwrap();
         assert!(output.status.success(), "{}", said(&output));
-        assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), expected);
+        assert_eq!(f.head("shared.txt"), expected);
         assert_eq!(git(&f.work(), &["diff", "--cached"]), "");
         assert_eq!(f.read("shared.txt"), both);
     }
@@ -1846,7 +1681,7 @@ fn a_refused_review_fix_reaches_the_other_writer_at_its_next_prompt() {
     let committed = f.commit_mine(ALICE, "finish review fix");
     assert!(committed.status.success(), "{}", said(&committed));
     let expected = numbered().replace("line 2\n", "line 2, Bob\nAlice\n");
-    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), expected);
+    assert_eq!(f.head("shared.txt"), expected);
     assert_eq!(f.status(), "");
 }
 
@@ -1926,42 +1761,24 @@ fn status_mine_without_a_running_call_names_the_state_directory() {
     assert_eq!(value["files"][0]["path"], "a.txt", "{value}");
 }
 
-#[tokio::test]
-async fn the_mcp_tool_lists_the_sessions_own_changes() {
-    use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
+#[test]
+fn the_mcp_tool_lists_the_sessions_own_changes() {
     let f = Fixture::new();
     f.claude_edits(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     f.claude_edits(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
     let before = f.snapshot();
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-    command.env("LANGSPAN_AUTOSTART", "off");
-    command
-        .arg("mcp")
-        .arg("--state-dir")
-        .arg(f.state_dir())
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null");
-    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
-    let request = CallToolRequestParams::new("langspan_my_changes").with_arguments(
+    let mcp = f.mcp();
+    let value = mcp.answer(
+        "langspan_my_changes",
         json!({
             "request_id": "alice-mine-1", "workspace_id": "work",
             "session_id": format!("claude-code.{ALICE}"),
-        })
-        .as_object()
-        .unwrap()
-        .clone(),
+        }),
     );
-    let result = tokio::time::timeout(Duration::from_secs(60), client.call_tool(request))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(result.is_error, Some(false), "{result:?}");
-    let value = result.structured_content.unwrap();
     assert_eq!(value["files"][0]["path"], "a.txt", "{value}");
     assert_eq!(value["files"][0]["owner"], "mine", "{value}");
     assert_eq!(value["files"].as_array().unwrap().len(), 1, "{value}");
     assert_eq!(value["others"], 1, "{value}");
-    client.cancel().await.unwrap();
     assert_eq!(f.snapshot(), before);
 }
 
@@ -2020,11 +1837,7 @@ fn two_sessions_adding_adjacent_lines_to_one_list_each_commit_only_their_own_in_
             text.contains(&format!("list.md (claude-code.{BOB})")),
             "{text}"
         );
-        assert_eq!(
-            git(&f.work(), &["show", "HEAD:list.md"]),
-            list_with(&[ALICE]),
-            "{order:?}"
-        );
+        assert_eq!(f.head("list.md"), list_with(&[ALICE]), "{order:?}");
         assert_eq!(f.read("list.md"), all);
         assert_eq!(git(&f.work(), &["diff", "--cached"]), "");
         let left = git(&f.work(), &["diff", "-U0"]);
@@ -2033,7 +1846,7 @@ fn two_sessions_adding_adjacent_lines_to_one_list_each_commit_only_their_own_in_
 
         let output = f.commit_mine(BOB, "Bob");
         assert!(output.status.success(), "{order:?}: {}", said(&output));
-        assert_eq!(git(&f.work(), &["show", "HEAD:list.md"]), all);
+        assert_eq!(f.head("list.md"), all);
         assert_eq!(f.status(), "");
     }
 }
@@ -2055,7 +1868,7 @@ fn this_sessions_lines_on_both_sides_of_anothers_are_committed_together() {
     let output = f.commit_mine(ALICE, "Alice");
     assert!(output.status.success(), "{}", said(&output));
     assert_eq!(
-        git(&f.work(), &["show", "HEAD:list.md"]),
+        f.head("list.md"),
         LIST.replace("- two\n", "- two\n- Alice's entry\n- Alice's second\n")
     );
     assert_eq!(f.read("list.md"), all);
@@ -2068,7 +1881,7 @@ fn this_sessions_lines_on_both_sides_of_anothers_are_committed_together() {
 
     let output = f.commit_mine(BOB, "Bob");
     assert!(output.status.success(), "{}", said(&output));
-    assert_eq!(git(&f.work(), &["show", "HEAD:list.md"]), all);
+    assert_eq!(f.head("list.md"), all);
     assert_eq!(f.status(), "");
 }
 
@@ -2099,17 +1912,9 @@ fn status_mine_lists_each_sessions_part_of_a_hunk_as_its_own() {
 fn a_line_that_replaced_another_sessions_line_next_to_its_own_is_refused_saying_so() {
     for (first, second) in [(BOB, ALICE), (ALICE, BOB)] {
         let f = Fixture::new();
-        f.claude_edits(
-            first,
-            "first-1",
-            "shared.txt",
-            "line 10\n",
-            "line 10, first\n",
-        );
-        f.reread_and_edit(
+        f.shared(first, "line 10\n", "line 10, first\n");
+        f.rereads(
             second,
-            "second-1",
-            "shared.txt",
             "line 10, first\nline 11\n",
             "line 10, second\nline 11, second\n",
         );
@@ -2175,7 +1980,7 @@ fn a_replaced_line_that_could_pair_with_either_of_two_removed_runs_is_refused_no
                 assert!(text.contains("more than one order"), "{case}: {text}");
             }
             assert_eq!(git(&f.work(), &["rev-parse", "HEAD"]), head);
-            assert_eq!(git(&f.work(), &["show", "HEAD:abc.txt"]), start);
+            assert_eq!(f.head("abc.txt"), start);
             assert_eq!(fs::read(f.work().join(".git/index")).unwrap(), index);
             assert_eq!(f.read("abc.txt"), content);
         }
@@ -2199,7 +2004,7 @@ fn a_replaced_line_with_one_removed_run_of_its_session_is_still_split_in_place()
             let output = f.commit_mine(first, "first");
             assert!(output.status.success(), "{case}: {}", said(&output));
             assert_eq!(
-                git(&f.work(), &["show", "HEAD:abc.txt"]),
+                f.head("abc.txt"),
                 format!("{before}A\nB\nX\n{after}"),
                 "{case}"
             );
@@ -2311,13 +2116,7 @@ fn stdout_of(output: &Output) -> String {
 #[test]
 fn a_codex_shell_commit_mine_commits_only_its_hunk_of_a_file_both_changed() {
     let f = Fixture::new();
-    f.claude_edits(
-        ALICE,
-        "alice-1",
-        "shared.txt",
-        "line 2\n",
-        "line 2, by Alice\n",
-    );
+    f.shared(ALICE, "line 2\n", "line 2, by Alice\n");
     f.codex_patch("codex-1", "line 18", "line 18, by Codex");
     let (only_codex, both) = line_2_and_18("Alice", "Codex");
     assert_eq!(f.read("shared.txt"), both);
@@ -2336,7 +2135,7 @@ fn a_codex_shell_commit_mine_commits_only_its_hunk_of_a_file_both_changed() {
     assert_eq!(report["refused"], json!([]), "{report}");
     assert_eq!(report["moved"], false, "{report}");
 
-    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), only_codex);
+    assert_eq!(f.head("shared.txt"), only_codex);
     assert_eq!(git(&f.work(), &["log", "-1", "--format=%s"]), "x\n");
     assert_eq!(f.read("shared.txt"), both);
     assert_eq!(f.status(), " M shared.txt\n");
@@ -2397,13 +2196,7 @@ fn a_session_resumed_in_a_second_process_keeps_its_lines_from_anothers_commit() 
 #[test]
 fn commit_mine_text_lists_what_was_left_and_points_to_status_mine() {
     let f = Fixture::new();
-    f.claude_edits(
-        ALICE,
-        "alice-1",
-        "shared.txt",
-        "line 2\n",
-        "line 2, by Alice\n",
-    );
+    f.shared(ALICE, "line 2\n", "line 2, by Alice\n");
     f.codex_patch("codex-1", "line 18", "line 18, by Codex");
     let ran = f.codex_shell("codex-2", &f.commit_mine_command("x"));
     let stdout = stdout_of(&ran);
@@ -2420,17 +2213,10 @@ fn commit_mine_text_lists_what_was_left_and_points_to_status_mine() {
 /// Acceptance: a Codex MCP call to `langspan_commit_mine` returns the same
 /// result fields as the CLI `--json`, here the CLI from a Codex shell
 /// call that names no session.
-#[tokio::test]
-async fn a_codex_mcp_commit_mine_returns_the_cli_json_fields() {
-    use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
+#[test]
+fn a_codex_mcp_commit_mine_returns_the_cli_json_fields() {
     let f = Fixture::new();
-    f.claude_edits(
-        ALICE,
-        "alice-1",
-        "shared.txt",
-        "line 2\n",
-        "line 2, by Alice\n",
-    );
+    f.shared(ALICE, "line 2\n", "line 2, by Alice\n");
     let (only_codex, both) = line_2_and_18("Alice", "Codex");
     f.codex_patch("codex-1", "line 18", "line 18, by Codex");
     assert_eq!(f.read("shared.txt"), both);
@@ -2442,34 +2228,16 @@ async fn a_codex_mcp_commit_mine_returns_the_cli_json_fields() {
     assert_eq!(cli["result"], "committed", "{cli}");
     assert_eq!(cli["session_id"], format!("codex.{CODEX}"), "{cli}");
     assert_eq!(cli["paths"], json!(["shared.txt", "codex-1.txt"]), "{cli}");
-    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), only_codex);
+    assert_eq!(f.head("shared.txt"), only_codex);
 
     f.codex_shell("codex-4", "echo second > codex-2.txt");
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-    command
-        .env("LANGSPAN_AUTOSTART", "off")
-        .arg("mcp")
-        .arg("--state-dir")
-        .arg(f.state_dir())
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null");
-    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
-    let request = CallToolRequestParams::new("langspan_commit_mine").with_arguments(
+    let mcp = f.mcp().answer(
+        "langspan_commit_mine",
         json!({
             "request_id": "codex-commit-1", "workspace_id": "work",
             "session_id": format!("codex.{CODEX}"), "message": "Codex: second",
-        })
-        .as_object()
-        .unwrap()
-        .clone(),
+        }),
     );
-    let result = tokio::time::timeout(Duration::from_secs(60), client.call_tool(request))
-        .await
-        .unwrap()
-        .unwrap();
-    client.cancel().await.unwrap();
-    assert_eq!(result.is_error, Some(false), "{result:?}");
-    let mcp = result.structured_content.unwrap();
     assert_eq!(mcp["result"], "committed", "{mcp}");
     assert_eq!(mcp["paths"], json!(["codex-2.txt"]), "{mcp}");
 
@@ -2499,13 +2267,7 @@ fn each_failing_commit_hook_is_named_and_nothing_is_committed() {
     for hook in ["pre-commit", "prepare-commit-msg", "commit-msg"] {
         let f = Fixture::new();
         f.hooks(&[(hook, "echo 'hook said no' >&2; exit 1")]);
-        f.claude_edits(
-            ALICE,
-            "alice-1",
-            "shared.txt",
-            "line 2\n",
-            "line 2, by Alice\n",
-        );
+        f.shared(ALICE, "line 2\n", "line 2, by Alice\n");
         f.codex_patch("codex-1", "line 18", "line 18, by Codex");
         let index = fs::read(f.work().join(".git/index")).unwrap();
         let ran = f.codex_shell("codex-2", &f.commit_mine_command("x"));
@@ -2617,14 +2379,8 @@ fn without_git_hook_run_the_owners_hooks_run_from_the_hooks_directory() {
         } else {
             f.git_dir_hooks(&hooks);
         }
-        f.claude_edits(
-            ALICE,
-            "alice-1",
-            "shared.txt",
-            "line 2\n",
-            "line 2, by Alice\n",
-        );
-        f.claude_edits(BOB, "bob-1", "shared.txt", "line 18\n", "line 18, by Bob\n");
+        f.shared(ALICE, "line 2\n", "line 2, by Alice\n");
+        f.shared(BOB, "line 18\n", "line 18, by Bob\n");
 
         let output = f.commit_mine_with_path(ALICE, "Alice", &f.old_git());
         let case = format!("core.hooksPath set: {configured}");
@@ -2641,7 +2397,7 @@ fn without_git_hook_run_the_owners_hooks_run_from_the_hooks_directory() {
             "{case}"
         );
         assert_eq!(
-            git(&f.work(), &["show", "HEAD:shared.txt"]),
+            f.head("shared.txt"),
             numbered().replace("line 2\n", "line 2, by Alice\n"),
             "{case}"
         );
@@ -2670,14 +2426,8 @@ fn without_git_hook_run_the_owners_hooks_run_from_the_hooks_directory() {
 #[test]
 fn a_formatter_reflowing_both_sessions_lines_in_one_file_commits_only_the_runners() {
     let f = Fixture::new();
-    f.claude_edits(
-        ALICE,
-        "alice-1",
-        "shared.txt",
-        "line 2\n",
-        "fn alice(a,b) {}\n",
-    );
-    f.claude_edits(BOB, "bob-1", "shared.txt", "line 18\n", "fn bob(c,d) {}\n");
+    f.shared(ALICE, "line 2\n", "fn alice(a,b) {}\n");
+    f.shared(BOB, "line 18\n", "fn bob(c,d) {}\n");
     let scratch = f.base.join("formatted");
     let command = format!(
         "sed 's/,\\([^ ]\\)/, \\1/g' shared.txt > '{0}' && cat '{0}' > shared.txt",
@@ -2698,7 +2448,7 @@ fn a_formatter_reflowing_both_sessions_lines_in_one_file_commits_only_the_runner
     let output = f.commit_mine(ALICE, "Alice: formatted");
     assert!(output.status.success(), "{}", said(&output));
     assert_eq!(
-        git(&f.work(), &["show", "HEAD:shared.txt"]),
+        f.head("shared.txt"),
         numbered().replace("line 2\n", "fn alice(a, b) {}\n")
     );
     assert_eq!(f.read("shared.txt"), formatted);
@@ -2714,7 +2464,7 @@ fn a_formatter_reflowing_both_sessions_lines_in_one_file_commits_only_the_runner
         "{}",
         said(&output)
     );
-    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), formatted);
+    assert_eq!(f.head("shared.txt"), formatted);
     assert_eq!(f.status(), "");
 }
 
@@ -2726,8 +2476,8 @@ fn a_formatter_reflowing_both_sessions_lines_in_one_file_commits_only_the_runner
 #[test]
 fn a_formatter_joining_two_sessions_lines_into_one_keeps_the_line_with_both() {
     let f = Fixture::new();
-    f.claude_edits(ALICE, "alice-1", "shared.txt", "line 10\n", "alice(a,\n");
-    f.claude_edits(BOB, "bob-1", "shared.txt", "line 11\n", "b) // Bob\n");
+    f.shared(ALICE, "line 10\n", "alice(a,\n");
+    f.shared(BOB, "line 11\n", "b) // Bob\n");
     let command = "sed -e ':a' -e '/,$/N; s/,\\n/, /; ta' shared.txt > joined.tmp && cat joined.tmp > shared.txt && rm joined.tmp";
     let (_, ran) = f.bash_call(ALICE, "alice-2", command);
     assert!(ran.unwrap().status.success());
@@ -2739,7 +2489,7 @@ fn a_formatter_joining_two_sessions_lines_into_one_keeps_the_line_with_both() {
 
     let output = f.commit_mine(ALICE, "Alice");
     assert!(output.status.success(), "{}", said(&output));
-    let committed = git(&f.work(), &["show", "HEAD:shared.txt"]);
+    let committed = f.head("shared.txt");
     assert_eq!(
         committed,
         numbered().replace("line 10\n", "alice(a, b) // Bob\n"),
@@ -2757,7 +2507,7 @@ fn a_formatter_joining_two_sessions_lines_into_one_keeps_the_line_with_both() {
 
     let output = f.commit_mine(BOB, "Bob");
     assert!(output.status.success(), "{}", said(&output));
-    assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), joined);
+    assert_eq!(f.head("shared.txt"), joined);
     assert_eq!(f.subjects(), "Bob\nAlice\nstart\n");
     assert_eq!(f.status(), "");
 }
@@ -3276,20 +3026,15 @@ fn appends_at_the_end_of_a_file_are_each_their_writers_and_a_line_both_changed_w
     let ran = ran.unwrap();
     assert_eq!(ran.status.code(), Some(3), "{}", said(&ran));
     assert!(said(&ran).contains("line 8"), "{}", said(&ran));
-    assert_eq!(
-        git(&f.work(), &["show", "HEAD:manifest.json"]),
-        manifest_with(&["alice"])
-    );
+    assert_eq!(f.head("manifest.json"), manifest_with(&["alice"]));
     assert_eq!(f.read("manifest.json"), both);
 
     assert_eq!(
         f.manifest_hunks(BOB, "bob-status-2"),
         json!([{"start_line": 8, "line_count": 3, "owner": "mine"}])
     );
-    let (_, ran) = f.bash_call(BOB, "bob-commit", &f.commit_mine_command("Bob"));
-    let ran = ran.unwrap();
-    assert!(ran.status.success(), "{}", said(&ran));
-    assert_eq!(git(&f.work(), &["show", "HEAD:manifest.json"]), both);
+    f.commits(BOB, "bob-commit", "Bob");
+    assert_eq!(f.head("manifest.json"), both);
     assert_eq!(f.status(), "");
 }
 
@@ -3326,18 +3071,9 @@ fn appends_made_in_one_edit_each_split_the_same_way_for_both_writers() {
             {"start_line": 8, "line_count": 3, "owner": "mine"},
         ])
     );
-    let (_, ran) = f.bash_call(ALICE, "alice-commit", &f.commit_mine_command("Alice"));
-    let ran = ran.unwrap();
-    assert!(ran.status.success(), "{}", said(&ran));
-    assert_eq!(
-        git(&f.work(), &["show", "HEAD:manifest.json"]),
-        manifest_with(&["alice"])
-    );
-    let (_, ran) = f.bash_call(BOB, "bob-commit", &f.commit_mine_command("Bob"));
-    assert!(ran.unwrap().status.success());
-    assert_eq!(
-        git(&f.work(), &["show", "HEAD:manifest.json"]),
-        manifest_with(&["alice", "bob"])
-    );
+    f.commits(ALICE, "alice-commit", "Alice");
+    assert_eq!(f.head("manifest.json"), manifest_with(&["alice"]));
+    f.commits(BOB, "bob-commit", "Bob");
+    assert_eq!(f.head("manifest.json"), manifest_with(&["alice", "bob"]));
     assert_eq!(f.status(), "");
 }

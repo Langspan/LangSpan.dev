@@ -356,33 +356,14 @@ impl Drop for Daemon {
 }
 
 #[cfg(unix)]
-async fn call_tool(
-    client: &rmcp::service::RunningService<rmcp::RoleClient, ()>,
-    tool: &'static str,
-    arguments: serde_json::Value,
-) -> serde_json::Value {
-    let request = rmcp::model::CallToolRequestParams::new(tool)
-        .with_arguments(arguments.as_object().unwrap().clone());
-    let result = tokio::time::timeout(
-        std::time::Duration::from_secs(60),
-        client.call_tool(request),
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    assert_eq!(result.is_error, Some(false), "{tool}: {result:?}");
-    result.structured_content.unwrap()
-}
-
 /// A session without hooks that follows the block exactly (register, admit,
 /// edit, complete) leaves nothing in the write journal, which only hooks
 /// fill: `langspan_commit_mine` then answers `nothing_to_commit`. So the
 /// block must not tell such a session to commit with it, and must give it a
 /// commit that does take its work.
 #[cfg(unix)]
-#[tokio::test]
-async fn the_blocks_commit_advice_for_a_session_without_hooks_is_what_works_for_it() {
-    use rmcp::{ServiceExt, transport::TokioChildProcess};
+#[test]
+fn the_blocks_commit_advice_for_a_session_without_hooks_is_what_works_for_it() {
     use serde_json::json;
     use std::{
         process::Stdio,
@@ -418,48 +399,27 @@ async fn the_blocks_commit_advice_for_a_session_without_hooks_is_what_works_for_
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-    command
-        .arg("mcp")
-        .arg("--state-dir")
-        .arg(&state)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null");
-    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
-    call_tool(
-        &client,
+    let mcp = support::Mcp::of(&state);
+    mcp.answer(
         "langspan_workspace_register",
         json!({"request_id": "ws", "workspace_id": "work", "root": work}),
-    )
-    .await;
-    call_tool(
-        &client,
+    );
+    mcp.answer(
         "langspan_session_register",
         json!({"request_id": "session", "session_id": "agent-a", "workspace_id": "work"}),
-    )
-    .await;
-    let admitted = call_tool(
-        &client,
-        "langspan_admit",
-        json!({"request_id": "admit-a", "session_id": "agent-a", "paths": ["a.txt"], "ttl_ms": 60000}),
-    )
-    .await;
+    );
+    let admitted = mcp.answer("langspan_admit", json!({"request_id": "admit-a", "session_id": "agent-a", "paths": ["a.txt"], "ttl_ms": 60000}));
     assert!(admitted.to_string().contains("admit-a"), "{admitted}");
     std::fs::write(work.join("a.txt"), "alpha, by a session without hooks\n").unwrap();
-    call_tool(
-        &client,
+    mcp.answer(
         "langspan_complete",
         json!({"request_id": "complete-a", "session_id": "agent-a", "lease_id": "admit-a"}),
-    )
-    .await;
-    let answer = call_tool(
-        &client,
+    );
+    let answer = mcp.answer(
         "langspan_commit_mine",
         json!({"request_id": "commit-a", "workspace_id": "work",
                "session_id": "agent-a", "message": "Mine"}),
-    )
-    .await;
-    client.cancel().await.unwrap();
+    );
     assert_eq!(answer["result"], "nothing_to_commit", "{answer}");
     assert_eq!(git_in(&work, &["log", "--format=%s"]), "start\n");
 
@@ -497,9 +457,8 @@ fn claude_hook(state: &Path, work: &Path, event: &serde_json::Value) -> Option<S
 /// The block leaves admission to the hook. A manual lease still protects
 /// the edit from another session.
 #[cfg(unix)]
-#[tokio::test]
-async fn the_blocks_admission_advice_is_only_for_sessions_without_hooks() {
-    use rmcp::{ServiceExt, transport::TokioChildProcess};
+#[test]
+fn the_blocks_admission_advice_is_only_for_sessions_without_hooks() {
     use serde_json::json;
     use std::{
         os::unix::fs::PermissionsExt,
@@ -539,17 +498,12 @@ async fn the_blocks_admission_advice_is_only_for_sessions_without_hooks() {
     });
     claude_hook(&state, &work, &read);
 
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-    command.arg("mcp").arg("--state-dir").arg(&state);
-    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
-    call_tool(
-        &client,
+    let mcp = support::Mcp::of(&state);
+    mcp.answer(
         "langspan_admit",
         json!({"request_id": "manual", "session_id": format!("claude-code.{host}"),
                "paths": ["a.txt"], "ttl_ms": 60000}),
-    )
-    .await;
-    client.cancel().await.unwrap();
+    );
 
     let mut edit = json!({
         "session_id": "00000000-0000-4000-8000-0000000000b8", "cwd": work, "hook_event_name": "PreToolUse",
