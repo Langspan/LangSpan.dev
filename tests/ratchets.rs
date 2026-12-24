@@ -556,6 +556,17 @@ fn gate_checks_killed_build_step_group_leaves_no_cargo() {
 
 #[cfg(unix)]
 #[test]
+fn a_lock_folder_left_by_a_killed_run_holds_no_build_up() {
+    let builder = Builder::new();
+    let lock = held_lock(&builder, "left");
+    drop(lock);
+    let key = entries(&builder.cache());
+    fs::create_dir(builder.cache().join(&key[0]).join("build.lock")).unwrap();
+    assert!(builder.built(20, true).is_file());
+}
+
+#[cfg(unix)]
+#[test]
 fn gate_checks_build_waits_for_its_key_lock_within_its_deadline() {
     let builder = Builder::new();
     let lock = held_lock(&builder, "shared");
