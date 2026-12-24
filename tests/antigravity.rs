@@ -1345,6 +1345,24 @@ fn captured_subagents_editing_one_function_keep_both_changes_below_their_parent(
     assert!(parents.iter().all(|parent| parent.starts_with(root)));
 }
 
+/// A session with a parent takes no handoff left for the person's next one.
+#[test]
+fn a_captured_subagent_is_below_its_parent_from_its_first_event() {
+    let f = Fixture::new();
+    let events = include_str!("../fixtures/antigravity-1.5.25-subagents.jsonl")
+        .replace("/work/repo", f.root().to_str().unwrap());
+    for line in events.lines().take(2) {
+        f.captured("SessionStart", &serde_json::from_str(line).unwrap());
+    }
+    let state = langspan::ipc::client::full_state(&f.base.join("state")).unwrap();
+    let below = |id: &str| {
+        let mut sessions = state.sessions().values();
+        let session = sessions.find(|session| session.session_id.contains(id));
+        session.unwrap().parent.is_some()
+    };
+    assert_eq!((below("00a1"), below("00b1")), (false, true));
+}
+
 #[test]
 fn a_captured_harmless_run_command_is_allowed() {
     let f = Fixture::new();

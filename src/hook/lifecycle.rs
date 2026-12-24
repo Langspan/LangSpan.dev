@@ -115,7 +115,7 @@ pub(crate) fn lifecycle_event(
         .filter(|_| kind == LifecycleKind::Start);
     let mut reply = lifecycle(
         source,
-        &host_session,
+        (&host_session, derived_parent(source, &host_session)),
         kind,
         (&event.hook_event_name, event_id.as_deref(), start_source),
         &config,
@@ -220,8 +220,8 @@ fn record_prompt(
 
 /// A lifecycle event an adapter has already parsed, for a host whose
 /// envelope differs from the one `lifecycle_event` reads, in a workspace it
-/// has already resolved (`resolve_workspace`). `event_id` makes a
-/// redelivered prompt the same request. The reply's context is in the shape
+/// has already resolved (`resolve_workspace`), and with the session's parent
+/// if it is a subagent. The reply's context is in the shape
 /// `lifecycle_event` writes; the adapter translates it.
 /// `room` is what is left of the briefing limit for this workspace's
 /// context when one reply joins several (at most `BRIEFING_LIMIT`). With
@@ -230,9 +230,9 @@ fn record_prompt(
 /// delivered, and its messages and check results wait for the next event.
 pub fn lifecycle_resolved(
     source: &str,
-    host_session: &str,
+    (host_session, parent): (&str, Option<String>),
     kind: LifecycleKind,
-    (event_name, event_id): (&str, Option<&str>),
+    event_name: &str,
     config: &Config,
     deadline: Instant,
     room: usize,
@@ -240,13 +240,11 @@ pub fn lifecycle_resolved(
     if !valid_host_id(host_session) {
         return no_session_identity();
     }
-    let event_id =
-        prompt_event_id(event_id).filter(|_| matches!(kind, LifecycleKind::Prompt { .. }));
     lifecycle(
         source,
-        host_session,
+        (host_session, parent),
         kind,
-        (event_name, event_id, Some("startup")),
+        (event_name, None, Some("startup")),
         config,
         deadline,
         room.min(BRIEFING_LIMIT),
@@ -274,7 +272,7 @@ fn left_apart(
 
 fn lifecycle(
     source: &str,
-    host_session: &str,
+    (host_session, parent): (&str, Option<String>),
     kind: LifecycleKind,
     (event_name, event_id, start_source): (&str, Option<&str>, Option<&str>),
     config: &Config,
@@ -305,8 +303,7 @@ fn lifecycle(
     } else {
         String::new()
     };
-    let derived_parent = derived_parent(source, host_session);
-    let session = Session::new(config, deadline, source, derived_parent.as_deref(), false);
+    let session = Session::new(config, deadline, source, parent.as_deref(), false);
     let failed = |failure| {
         let mut reply = failure_reply(failure);
         reply.detail.push_str(&closed);

@@ -338,9 +338,12 @@ fn lifecycle(
         let separator = if used == 0 { 0 } else { 2 };
         let reply = hook::lifecycle_resolved(
             SOURCE,
-            &scoped_session(conversation, &resolved.workspace_id),
+            (
+                &scoped_session(conversation, &resolved.workspace_id),
+                event.parent(&resolved.workspace_id),
+            ),
             kind.clone(),
-            (event_name, None),
+            event_name,
             &resolved,
             deadline,
             BRIEFING_LIMIT.saturating_sub(used + separator),
