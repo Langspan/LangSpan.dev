@@ -473,16 +473,10 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
-      # tools/gate-checks, the landing gate's ratchet and content checks, is
-      # a workspace of its own (Cargo.toml excludes it), so the workspace's
-      # format, lint and tests never reach it. check.sh audits its lockfile
-      # in the lint job. Its target directory is its own, outside the
-      # checkout and the cache. Its tests run under cargo-nextest, every
-      # binary at once: `cargo test` ran its 15 test binaries one after
-      # another, 264 s of the lint job's 416 in merge group run 49187505588.
-      # No retry and nextest's
-      # default profile: the workflow's NEXTEST_ variables name the main
-      # suite's profiles, which this workspace doesn't have.
+      # A workspace of its own, which the workspace's format, lint and tests
+      # never reach, with its own target directory outside the checkout and
+      # the cache. No retry and nextest's default profile: the workflow's
+      # NEXTEST_ variables name the main suite's, which it doesn't have.
       - name: Check tools/gate-checks
         if: steps.changes.outputs.code == 'true'
         env:

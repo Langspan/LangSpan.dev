@@ -4324,6 +4324,8 @@ fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outsi
             "the gate-checks step lacks {line}:\n{step}"
         );
     }
+    let tool = read("tools/gate-checks/Cargo.toml");
+    assert!(tool.contains("\n[profile.dev.package.\"*\"]\nopt-level = 1\n"));
     assert!(
         !step.contains("cargo test --manifest-path tools/gate-checks"),
         "cargo test runs the gate-checks test binaries one after another:\n{step}"
