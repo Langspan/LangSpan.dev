@@ -292,6 +292,40 @@ fn claude_conflict_denies_the_whole_codex_patch_and_unrelated_work_proceeds() {
     );
 }
 
+/// An admission names at most 64 regions. A patch with more is not let
+/// through without one: the files past the limit are held whole.
+#[test]
+fn a_patch_of_65_regions_is_refused_for_a_file_another_session_holds() {
+    let mut f = Fixture::new();
+    let numbered = |count: usize| -> String { (0..count * 20).map(|n| format!("{n}\n")).collect() };
+    let update = |path: &str, count: usize| -> String {
+        let hunks = (0..count).map(|hunk| {
+            let line = hunk * 20 + 10;
+            format!("@@\n-{line}\n+{line} new\n")
+        });
+        format!("*** Update File: {path}\n{}", hunks.collect::<String>())
+    };
+    for (path, count) in [("many.txt", 60), ("other.txt", 5)] {
+        fs::write(f.root().join(path), numbered(count)).unwrap();
+    }
+    f.start();
+    let mut holder = f.claude("holder", "other.txt");
+    holder["tool_input"]["old_string"] = json!("\n50\n");
+    holder["tool_input"]["new_string"] = json!("\n50 theirs\n");
+    assert_eq!(f.hook("claude-code", &holder).0["coverage"], "admitted");
+
+    let (many, other) = (update("many.txt", 60), update("other.txt", 5));
+    let body = format!("*** Begin Patch\n{many}{other}*** End Patch");
+    let (result, stdout) = f.hook("codex", &f.codex("PreToolUse", "patch", &body));
+    assert_eq!(result["coverage"], "denied", "{result}");
+    assert!(stdout.contains(CLAUDE_SESSION), "{stdout}");
+    assert!(stdout.contains("other.txt"), "{stdout}");
+
+    let body = format!("*** Begin Patch\n{many}*** End Patch");
+    let (result, _) = f.hook("codex", &f.codex("PreToolUse", "alone", &body));
+    assert_eq!(result["coverage"], "admitted", "{result}");
+}
+
 #[test]
 fn changed_patch_content_under_the_same_identity_is_rejected() {
     let mut f = Fixture::new();

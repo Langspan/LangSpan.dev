@@ -156,7 +156,8 @@ pub(crate) type Located = (
 /// recently ([ADR 0028](../docs/adr/0028-line-ownership.md)), from the line
 /// journal's entries for these files only (ADR 0026). Each file
 /// is read once, so all three describe the same bytes. For a file that
-/// cannot be placed there are no regions (it is held whole) and the edit may
+/// cannot be placed, or whose regions would take the admission past
+/// `MAX_REGIONS`, there are no regions (it is held whole) and the edit may
 /// change any line. From `locate_until` on there are no regions and no
 /// written lines: with too little time left the lines go unchecked, and a
 /// check that cannot finish never refuses.
@@ -176,6 +177,7 @@ pub(crate) fn located_files(
     });
     let mut base = Vec::new();
     let mut regions = Vec::new();
+    let mut placed = 0;
     let mut originals = std::collections::BTreeMap::new();
     let mut overwrites: Vec<langspan_core::WrittenLines> = Vec::new();
     let now_ms = crate::shell::now_ms();
@@ -195,7 +197,9 @@ pub(crate) fn located_files(
             .filter(|_| in_time);
         if let (Some(bytes), Some(edit)) = (&content, edit)
             && let Some(located) = crate::regions::locate(key, bytes, edit)
+            && placed + located.regions.len() <= langspan_core::MAX_REGIONS
         {
+            placed += located.regions.len();
             regions.push(located);
         }
         if let (Some(bytes), Some((entries, session_id)), true) = (&content, &journal, in_time) {
