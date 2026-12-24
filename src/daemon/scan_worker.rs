@@ -85,10 +85,12 @@ impl Asked {
         due.min().map(|(due, root)| (due, root.clone()))
     }
 
-    fn ask(&self, root: &Path) {
+    fn ask(&self, root: &Path) -> Duration {
         let began = Instant::now();
         let told = observer::untracked(root, began + MOST_PATIENCE).ok();
-        self.take(root, told, began.elapsed());
+        let took = began.elapsed();
+        self.take(root, told, took);
+        took
     }
 
     fn take(&self, root: &Path, told: Option<BTreeSet<String>>, took: Duration) {
@@ -100,19 +102,20 @@ impl Asked {
         }
     }
 
+    fn pause(&self, took: Duration) -> Duration {
+        let checkouts = self.all().len().max(1) as u32;
+        let least = (ASK_EVERY / checkouts).max(took * 200).min(ASK_EVERY);
+        let due = self.next().map(|(due, _)| due);
+        let wait = due.map(|due| due.saturating_duration_since(Instant::now()));
+        wait.unwrap_or(ASK_EVERY).clamp(least, ASK_EVERY)
+    }
+
     fn keep_asking(&self, stop: &mpsc::Receiver<()>) {
         let mut pause = ASK_EVERY;
         while stop.recv_timeout(pause) == Err(mpsc::RecvTimeoutError::Timeout) {
-            let checkouts = self.all().len().max(1) as u32;
-            let mut next = self.next();
-            if let Some((_, root)) = next.take_if(|(due, _)| *due <= Instant::now()) {
-                self.ask(&root);
-                next = self.next();
-            }
-            let wait = next.map(|(due, _)| due.saturating_duration_since(Instant::now()));
-            pause = wait
-                .unwrap_or(ASK_EVERY)
-                .clamp(ASK_EVERY / checkouts, ASK_EVERY);
+            let next = self.next().filter(|(due, _)| *due <= Instant::now());
+            let took = next.map(|(_, root)| self.ask(&root));
+            pause = self.pause(took.unwrap_or_default());
         }
     }
 }
