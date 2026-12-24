@@ -429,10 +429,8 @@ fn hooked_host(f: &Fixture, name: &str, vendor: &str, extra: &[&str], event: &Va
         .env("LANGSPAN_STAND_IN_EVENT", &file)
         .args(["--ignored", "--exact"])
         .arg(fixture_name::exact(module_path!(), "stand_in_host"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap()
+        .stdin(Stdio::piped());
+    support::spawn_started(&mut host)
 }
 
 #[test]
@@ -444,6 +442,7 @@ fn stand_in_host() {
     ) else {
         return;
     };
+    support::say_started();
     let argv: Vec<String> = serde_json::from_str(&argv).unwrap();
     let ran = Process::new(&argv[0])
         .args(&argv[1..])
@@ -502,9 +501,13 @@ fn a_headless_session_ends_with_its_host(
                 && liveness.status == LivenessStatus::Alive
                 && state.sessions().contains_key(*id)
         });
-        bound
-            .map(|(id, _)| id.clone())
-            .ok_or_else(|| format!("{name}: no live binding: {:?}", state.session_liveness()))
+        bound.map(|(id, _)| id.clone()).ok_or_else(|| {
+            let hook = fs::read_to_string(f.base.join(format!("{name}.json.err")));
+            let live = state.session_liveness();
+            format!(
+                "{name} started, but its hook bound no session: {live:?}; the hook said {hook:?}"
+            )
+        })
     });
     let admit = |id: &str, owner: &str| {
         let paths = vec!["a.txt".into()];
