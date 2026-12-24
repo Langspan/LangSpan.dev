@@ -345,7 +345,6 @@ mod tests {
             .collect()
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_coordinator_that_cannot_start_or_exits_leaves_nothing_behind() {
         let mut out = Vec::new();

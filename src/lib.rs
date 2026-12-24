@@ -33,7 +33,6 @@ pub mod graph;
 
 pub mod shell;
 
-#[cfg(unix)]
 pub mod tmux;
 
 pub mod install;

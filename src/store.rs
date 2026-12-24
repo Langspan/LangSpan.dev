@@ -57,10 +57,8 @@ mod collisions;
 mod event_reader;
 pub(crate) mod faults;
 mod fit;
-#[cfg(unix)]
 pub(crate) mod fixture_gate;
 use fit::fits;
-#[cfg(unix)]
 use fixture_gate::configured as configured_gate;
 mod local_day;
 mod messages;
@@ -353,7 +351,6 @@ pub struct Store {
     /// that retention can tell their age. Not the daemon's monotonic clock,
     /// which starts again at every boot.
     wall_ms: Box<dyn Fn() -> u64 + Send>,
-    #[cfg(unix)]
     compaction_gate: Option<std::path::PathBuf>,
     /// When each workspace was last found as its stored scan has it: its scan
     /// summary, newer than the stored one only in its time.
@@ -488,7 +485,6 @@ impl Store {
             snapshot_every: retention::SNAPSHOT_EVERY,
             replayed_at_open,
             wall_ms,
-            #[cfg(unix)]
             compaction_gate: configured_gate(path, "LANGSPAN_TEST_COMPACT_GATE", "compacting"),
             rescans: Default::default(),
             deleting: None,

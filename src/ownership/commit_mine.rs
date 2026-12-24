@@ -1404,7 +1404,6 @@ mod tests {
 
     /// Named paths resolve against where the command runs, through `.`,
     /// `..` and a symlinked directory, and stay within the checkout.
-    #[cfg(unix)]
     #[test]
     fn named_paths_are_relative_to_the_command_and_inside_the_checkout() {
         let base = std::env::temp_dir().join(format!("ls-named-{}", private_name()));
@@ -1460,7 +1459,6 @@ mod tests {
 
     /// `..` after a symlinked directory leaves the directory the link points
     /// to (review of #692). Filesystem behavior is what is verified.
-    #[cfg(unix)]
     #[test]
     fn parent_after_a_symlinked_directory_follows_the_link_target() {
         let base = std::env::temp_dir().join(format!("ls-named-{}", private_name()));

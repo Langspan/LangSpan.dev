@@ -248,7 +248,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
                 json,
             );
         }
-        #[cfg(unix)]
         ["line", form @ ..] if command.is_empty() => {
             return crate::land::line(&state_dir, form, &options);
         }

@@ -1,4 +1,3 @@
-#![cfg(unix)]
 //! tmux pane adapter for swarm runs (ADR 0063).
 //!
 //! Unix only: native Windows does not provide tmux (ADR 0055). Every tmux

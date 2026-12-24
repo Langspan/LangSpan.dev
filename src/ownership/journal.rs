@@ -1320,7 +1320,6 @@ mod tests {
                 !name.contains(".tmp-"),
                 "leftover temp file in journal directory: {name}"
             );
-            #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 assert_eq!(
@@ -1343,7 +1342,6 @@ mod tests {
         assert_eq!(blob(&dirs.state, &digest).as_deref(), Some(&content[..]));
     }
 
-    #[cfg(unix)]
     #[test]
     fn keep_blob_refuses_symlinks_and_widened_modes() {
         use std::os::unix::fs::{PermissionsExt, symlink};

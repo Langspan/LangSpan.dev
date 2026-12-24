@@ -11,10 +11,8 @@ use langspan_core::WaitKind;
 mod lead_write;
 pub(super) use lead_write::{LeadWrite, deny_lead, git_ignored};
 
-#[cfg(unix)]
 pub(super) use crate::fs::swarm_call::Step;
 
-#[cfg(unix)]
 pub(super) fn record(state: &Path, swarm: &str, session: &str, event: Step, deadline: Instant) {
     let _ = crate::process::bounded::poll_until(deadline, Duration::from_millis(2), || {
         let result = crate::fs::swarm_call::record(state, swarm, session, event);

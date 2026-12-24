@@ -270,7 +270,6 @@ pub(super) struct IndexSchemaReady(());
 pub(super) fn open_index(
     path: &Path,
 ) -> (Result<crate::graph::Index, OpenFailure>, IndexSchemaReady) {
-    #[cfg(unix)]
     if let Some(gate) =
         crate::store::fixture_gate::configured(path, "LANGSPAN_TEST_INDEX_OPEN_GATE", "index-open")
         && let Err(error) = crate::store::fixture_gate::wait(&gate, Duration::from_secs(10))

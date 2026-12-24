@@ -117,5 +117,4 @@ fn reaches(parents: &HashMap<&str, Vec<&str>>, old: &str, new: &str) -> Option<b
 }
 
 #[cfg(test)]
-#[cfg(unix)]
 mod tests;

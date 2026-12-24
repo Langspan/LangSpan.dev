@@ -618,7 +618,6 @@ impl Store {
             "DELETE FROM receipts WHERE recorded_at_ms < ?1",
             [plan.cutoff],
         )?;
-        #[cfg(unix)]
         if let Some(gate) = self.compaction_gate.take() {
             super::fixture_gate::wait(&gate, Duration::from_secs(10))?;
         }

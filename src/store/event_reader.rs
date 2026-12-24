@@ -154,7 +154,6 @@ mod tests {
                 "EventReader must enforce SQLITE_OPEN_READ_ONLY for {sql}: {err}"
             );
         }
-        #[cfg(unix)]
         {
             let link = dir.join("link.sqlite3");
             std::os::unix::fs::symlink(&path, &link).unwrap();

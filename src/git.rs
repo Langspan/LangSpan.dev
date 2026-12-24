@@ -3,7 +3,6 @@ pub(crate) mod github;
 #[cfg(test)]
 mod identity_tests;
 pub(crate) mod landing_policy;
-#[cfg(unix)]
 pub mod line_writer;
 pub mod observer;
 pub(crate) mod oid;

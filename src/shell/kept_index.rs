@@ -18,14 +18,12 @@ pub(crate) fn status(
     deadline: Instant,
     limit: usize,
 ) -> Result<Vec<u8>, GitError> {
-    #[cfg(unix)]
     if let Some(printed) = unix::status(copy, (state_dir, root, git_dir), args, deadline, limit) {
         return Ok(printed);
     }
     crate::git::output(root, args, deadline, limit)
 }
 
-#[cfg(unix)]
 mod unix {
     use super::Copy;
     use crate::{
