@@ -4,12 +4,6 @@ pub use crate::install::install_at;
 use crate::hook_workspace::{resolve_user_workspace, resolve_workspace};
 
 /// Returns the base host session if `host_session` is derived (`<base>.w<8 hex>`).
-fn derived_from(host_session: &str) -> Option<&str> {
-    let (base, tail) = host_session.rsplit_once(".w")?;
-    (tail.len() == 8 && tail.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
-        .then_some(base)
-}
-
 /// Resolves the session identity for a user-level install in `config`'s workspace.
 /// The host session keeps its plain LangSpan session where it began; in another workspace
 /// it derives `<host>.w<8 hex>` with the plain session as its parent (roadmap A14).

@@ -872,6 +872,21 @@ fn a_codex_subagent_is_told_its_own_id_and_commits_only_its_own_file() {
     assert_eq!(told, [format!("{CODEX_A}.one"), format!("{CODEX_A}.two")]);
 
     let root = work.to_str().unwrap();
+    let parent = [
+        "commit",
+        "--mine",
+        "--session",
+        CODEX_A,
+        "-m",
+        "p",
+        "--root",
+        root,
+    ];
+    let (code, out, error) = f.cli(&parent);
+    assert_eq!(code, 0, "{out}{error}");
+    for (own, file) in told.iter().zip(["one.py", "two.py"]) {
+        assert!(out.contains(&format!("{file} is left out: {own}")), "{out}");
+    }
     let (code, out, error) = f.cli(&[
         "commit",
         "--mine",
@@ -885,6 +900,12 @@ fn a_codex_subagent_is_told_its_own_id_and_commits_only_its_own_file() {
     assert_eq!(code, 0, "{out}{error}");
     let left = support::git(&work, &["status", "--porcelain"]);
     assert_eq!(left.trim(), "?? two.py", "{out}");
+
+    let stop = f.hook("codex", event("two", "SubagentStop"));
+    assert_eq!(stop.coverage, "subagent_ended", "{stop:?}");
+    let (code, out, error) = f.cli(&parent);
+    assert_eq!(code, 0, "{out}{error}");
+    assert_eq!(support::git(&work, &["status", "--porcelain"]), "", "{out}");
 }
 
 #[test]

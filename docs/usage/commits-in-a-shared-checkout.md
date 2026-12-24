@@ -132,6 +132,14 @@ installed under `--state-dir`, pass the same `--state-dir`. When it finds no
 running session, the error names the directory it looked in and, if a
 LangSpan hook installed in the checkout names another one, that one.
 
+### Files a running subagent changed
+
+A file that one of the session's subagents changed is left out whole while
+that subagent runs, and the result names the subagent. Commit it with the
+subagent's own session ID, or wait until it ends. To take the file anyway, name
+it: `langspan commit --mine -m "..." PATH`. The result then says whose lines
+went along.
+
 ### Files no session wrote
 
 A file a command generated while another session's command ran (a script
