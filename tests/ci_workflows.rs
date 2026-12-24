@@ -1377,8 +1377,10 @@ fn land_selection_covers_the_candidate_since_main_on_every_push() {
     for previous in ["0000000000000000000000000000000000000000", &before] {
         assert_eq!(repo.decide("land", previous, &head), "true");
         let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
-        assert_eq!(changes_value(&output, "select_mode"), "selected");
-        assert!(changes_value(&output, "select_filter").contains("binary_id(langspan::setup)"));
+        assert_eq!(
+            changes_value(&output, "changed_binaries"),
+            "langspan::setup"
+        );
     }
 }
 
@@ -1422,56 +1424,25 @@ fn a_pull_request_still_decides_from_head_parent() {
 
 #[test]
 fn a_diff_touching_task_skills_selects_the_setup_binary() {
-    for path in [
-        "src/cli/task_skills.rs",
-        "src/cli/task_skills/land.md",
-        "src/skill.md",
-        "src/cli/skill.rs",
-        "src/cli/setup/plan.rs",
+    for (path, binaries) in [
+        ("src/cli/task_skills.rs", "langspan::setup"),
+        ("src/cli/task_skills/land.md", "langspan::setup"),
+        ("src/skill.md", "langspan::setup"),
+        ("src/cli/skill.rs", "langspan::setup"),
+        ("src/cli/setup/plan.rs", "langspan::setup"),
+        ("src/mcp.rs", ""),
     ] {
         let repo = Repo::new();
         repo.commit("README.md");
         repo.commit(path);
         let written = pull_request_output(&repo);
-        let filter = changes_value(&written, "select_filter");
-        let targets = changes_value(&written, "select_targets");
         assert_eq!(changes_value(&written, "code"), "true", "{path}: {written}");
         assert_eq!(
-            changes_value(&written, "select_mode"),
-            "selected",
-            "{path}: {written}"
+            changes_value(&written, "changed_binaries"),
+            binaries,
+            "{path}"
         );
-        assert!(
-            filter.contains("binary_id(langspan::setup)"),
-            "{path}: {filter}"
-        );
-        assert!(filter.contains("kind(lib)"), "{path}: {filter}");
-        assert!(filter.contains("slow_"), "{path}: {filter}");
-        assert!(targets.contains("--test setup"), "{path}: {targets}");
     }
-    let repo = Repo::new();
-    repo.commit("README.md");
-    fs::create_dir_all(repo.0.join("src")).unwrap();
-    fs::write(repo.0.join("src/mcp.rs"), "fn mcp() {}\n").unwrap();
-    repo.commit("src/cli/task_skills.rs");
-    let written = pull_request_output(&repo);
-    let filter = changes_value(&written, "select_filter");
-    assert_eq!(
-        changes_value(&written, "select_mode"),
-        "selected",
-        "{written}"
-    );
-    assert!(filter.contains("binary_id(langspan::setup)"), "{filter}");
-    assert!(filter.contains("kind(lib)"), "{filter}");
-    let repo = Repo::new();
-    repo.commit("README.md");
-    repo.commit("src/mcp.rs");
-    let written = pull_request_output(&repo);
-    assert_eq!(changes_value(&written, "select_mode"), "full", "{written}");
-    assert!(
-        !changes_value(&written, "select_filter").contains("langspan::setup"),
-        "{written}"
-    );
 }
 
 fn ci_fast_default_filter() -> String {
@@ -1514,6 +1485,7 @@ mkdir -p "$report"
 cat > "$report/junit.xml" <<XML
 <testsuites>
   <testsuite name="langspan::swarm_control"><testcase name="navigation">${{TERMINAL_SKIP:-}}</testcase></testsuite>
+  <testsuite name="langspan::setup"><testcase name="sets_up"/></testsuite>
   <testsuite name="langspan-core::report"><testcase name="reports"/></testsuite>
   <testsuite name="langspan::ignored"><testcase name="ignored"><skipped/></testcase></testsuite>
 </testsuites>
@@ -1572,9 +1544,6 @@ exit "${result:-0}"
         .env_remove("GITHUB_EVENT_NAME")
         .env_remove("EVENT")
         .env_remove("NEXTEST_PROFILE")
-        .env_remove("LANGSPAN_SELECT_MODE")
-        .env_remove("LANGSPAN_SELECT_TARGETS")
-        .env_remove("LANGSPAN_SELECT_FILTER")
         .env_remove("LANGSPAN_CHANGED_BINARIES")
         .envs(env.iter().copied())
         .output()
@@ -1614,9 +1583,6 @@ fn changed_owner_run_test_is_reported_as_all_ignored() {
         "changed-owner-run",
         &[
             ("LANGSPAN_CHANGED_BINARIES", &value("changed_binaries")),
-            ("LANGSPAN_SELECT_MODE", &value("select_mode")),
-            ("LANGSPAN_SELECT_TARGETS", &value("select_targets")),
-            ("LANGSPAN_SELECT_FILTER", &value("select_filter")),
             ("GITHUB_STEP_SUMMARY", summary.to_str().unwrap()),
         ],
     );
@@ -1706,12 +1672,7 @@ fn a_changed_test_runs_even_outside_the_fast_profile() {
     let value = |key| changes_value(&output, key);
     let args = check_sh_fast_args(
         "check-fast-changed-test",
-        &[
-            ("LANGSPAN_SELECT_MODE", &value("select_mode")),
-            ("LANGSPAN_SELECT_TARGETS", &value("select_targets")),
-            ("LANGSPAN_SELECT_FILTER", &value("select_filter")),
-            ("LANGSPAN_CHANGED_BINARIES", &value("changed_binaries")),
-        ],
+        &[("LANGSPAN_CHANGED_BINARIES", &value("changed_binaries"))],
     );
     assert!(
         args.windows(2)
@@ -1723,11 +1684,7 @@ fn a_changed_test_runs_even_outside_the_fast_profile() {
         .filter(|p| p[0] == "-E")
         .map(|p| p[1].as_str())
         .collect();
-    assert!(
-        filters
-            .iter()
-            .any(|f| f.contains("default()") && f.contains("ratchets"))
-    );
+    assert!(filters.contains(&"default()"));
     assert!(filters.contains(&"binary_id(=langspan::swarm_control) - test(/(^|::)slow_/)"));
     assert!(
         workflow("check.yml")
@@ -1745,7 +1702,6 @@ fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
     let head = repo.commit("src/lib.rs");
     repo.decide("land", &base, &head);
     let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
-    assert_eq!(changes_value(&output, "select_mode"), "full");
     let ids = changes_value(&output, "changed_binaries");
     assert_eq!(ids, "langspan-core::report langspan::swarm_control");
     let args = check_sh_fast_args("check-fast-mixed", &[("LANGSPAN_CHANGED_BINARIES", &ids)]);
@@ -1783,92 +1739,42 @@ fn changed_binary_filter_keeps_slow_tests_for_the_full_lane() {
 }
 
 #[test]
-fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
-    let default_filter = ci_fast_default_filter();
-    assert!(
-        !default_filter.contains("binary_id(langspan::setup)"),
-        "{default_filter}"
-    );
+fn a_task_skills_diff_runs_the_fast_lane_and_setup() {
+    assert!(!ci_fast_default_filter().contains("binary_id(langspan::setup)"));
     assert!(
         read("tests/setup.rs").contains("fn setup_verbose_shows_each_file_once_in_full("),
         "tests/setup.rs no longer defines setup_verbose_shows_each_file_once_in_full"
     );
-
     let repo = Repo::new();
     repo.commit("README.md");
     repo.commit("src/cli/task_skills.rs");
+    let binaries = changes_value(&pull_request_output(&repo), "changed_binaries");
     let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
-    let fast_targets = fast_targets_for(&pull_request, &repo);
-    assert!(!fast_targets.iter().any(|arg| arg == "setup"));
-    let written = pull_request_output(&repo);
-    let mode = changes_value(&written, "select_mode");
-    let targets = changes_value(&written, "select_targets");
-    let filter = changes_value(&written, "select_filter");
-    assert_eq!(mode, "selected", "{written}");
-
-    let expected_targets: Vec<String> = fast_targets
-        .iter()
-        .cloned()
-        .chain(["--test".to_owned(), "setup".to_owned()])
-        .collect();
-    let actual_targets: Vec<String> = targets.split_whitespace().map(str::to_owned).collect();
-    assert_eq!(actual_targets, expected_targets);
-
-    let expected_filter =
-        default_filter.replacen(") - test(", " | binary_id(langspan::setup)) - test(", 1);
-    let normalized_filter = filter.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert_eq!(normalized_filter, expected_filter);
-    assert!(normalized_filter.contains("- test(/(^|::)slow_/)"));
-
-    let widened = check_sh_fast_args(
-        "check-fast-setup",
-        &[
-            ("LANGSPAN_SELECT_MODE", &mode),
-            ("LANGSPAN_SELECT_TARGETS", &targets),
-            ("LANGSPAN_SELECT_FILTER", &filter),
-        ],
-    );
-    let mut expected_widened = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
-    expected_widened.extend(expected_targets);
-    expected_widened.extend([
-        "--ignore-default-filter".to_owned(),
-        "-E".to_owned(),
-        filter.clone(),
-    ]);
-    assert_eq!(widened, expected_widened);
-
-    let narrow = check_sh_fast_args(
-        "check-fast-narrow",
-        &[
-            ("LANGSPAN_SELECT_MODE", "selected"),
-            ("LANGSPAN_SELECT_TARGETS", "--test claims"),
-            ("LANGSPAN_SELECT_FILTER", "binary_id(langspan::claims)"),
-        ],
-    );
-    assert_eq!(
-        narrow,
-        vec![
-            "NEXTEST_PROFILE=ci-fast",
-            "--test",
-            "claims",
-            "-E",
-            "binary_id(langspan::claims)",
-        ]
-    );
-
+    let mut expected = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
+    expected.extend(fast_targets_for(&pull_request, &repo));
+    assert!(!expected.iter().any(|arg| arg == "setup"));
     let git_dir = repo.0.join(".git");
-    let full = check_sh_fast_args(
-        "check-fast-full",
-        &[
-            ("LANGSPAN_SELECT_MODE", "full"),
-            ("GITHUB_EVENT_NAME", "pull_request"),
-            ("EVENT", ""),
-            ("GIT_DIR", git_dir.to_str().unwrap()),
-        ],
+    let fast = [
+        ("GITHUB_EVENT_NAME", "pull_request"),
+        ("EVENT", ""),
+        ("GIT_DIR", git_dir.to_str().unwrap()),
+    ];
+    assert_eq!(check_sh_fast_args("check-fast", &fast), expected);
+    let with_setup = [("LANGSPAN_CHANGED_BINARIES", binaries.as_str())];
+    let added = [
+        "--ignore-default-filter",
+        "-E",
+        "default()",
+        "--test",
+        "setup",
+        "-E",
+        "binary_id(=langspan::setup) - test(/(^|::)slow_/)",
+    ];
+    expected.extend(added.map(String::from));
+    assert_eq!(
+        check_sh_fast_args("check-fast-setup", &with_setup),
+        expected
     );
-    let mut expected_full = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
-    expected_full.extend(fast_targets_for(&pull_request, &repo));
-    assert_eq!(full, expected_full);
 }
 
 fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
@@ -3199,12 +3105,6 @@ fn check_yml_wires_test_selection_into_the_pull_request_lane_only() {
     assert!(
         !job(&text, "linux-tests").contains("LANGSPAN_SELECT"),
         "the full lane's shards must never narrow"
-    );
-    let check = read("scripts/check.sh");
-    assert!(
-        check.contains(
-            "if [ \"$lane\" = fast ] && [ \"${LANGSPAN_SELECT_MODE:-full}\" = selected ]"
-        )
     );
     assert!(!read("scripts/test-foreign-home.sh").contains("LANGSPAN_SELECT"));
 }

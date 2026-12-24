@@ -204,18 +204,7 @@ fi
 # ends with 86 when nothing else failed.
 tests=0
 set --
-if [ "$lane" = fast ] && [ "${LANGSPAN_SELECT_MODE:-full}" = selected ] && [ -n "${LANGSPAN_SELECT_TARGETS:-}" ] && [ -n "${LANGSPAN_SELECT_FILTER:-}" ]; then
-  ignore=
-  case "$LANGSPAN_SELECT_FILTER" in
-    *'kind(lib)'*'binary_id(langspan::setup)'*) ignore=--ignore-default-filter ;;
-    *) if [ -n "${LANGSPAN_CHANGED_BINARIES:-}" ]; then
-         ignore=--ignore-default-filter
-         LANGSPAN_SELECT_FILTER="default() & ($LANGSPAN_SELECT_FILTER)"
-       fi ;;
-  esac
-  # shellcheck disable=SC2086 # space-separated cargo target flags from gate-checks ci-shards select
-  set -- $LANGSPAN_SELECT_TARGETS $ignore -E "$LANGSPAN_SELECT_FILTER"
-elif [ "$lane" = fast ]; then
+if [ "$lane" = fast ]; then
   # An assignment, so the script's failure stops the check.
   targets=$(sh "$policy_scripts/ci-fast-targets.sh")
   # shellcheck disable=SC2086 # one argument per line, none with a space
