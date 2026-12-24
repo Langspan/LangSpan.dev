@@ -44,7 +44,6 @@ pub(crate) fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, crate::Error> {
     }
     let mut options = fs::OpenOptions::new();
     options.read(true);
-    #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
@@ -79,10 +78,8 @@ pub(crate) fn write_bytes(
     bytes: &[u8],
     before_rename: &mut dyn FnMut(),
 ) -> Result<Written, crate::Error> {
-    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let parent = path.parent().ok_or("settings path has no parent")?;
-    #[cfg(unix)]
     let mode = settings_metadata(path)?
         .map(|metadata| metadata.permissions().mode() & 0o777)
         .unwrap_or(0o600);
@@ -111,7 +108,6 @@ pub(crate) fn write_bytes(
     let mut file = crate::fs::local::new_private_file(&temporary)?;
     let mut guard = TempFileGuard(Some(temporary.clone()));
     file.write_all(bytes)?;
-    #[cfg(unix)]
     file.set_permissions(fs::Permissions::from_mode(mode))?;
     file.sync_all()?;
     drop(file);

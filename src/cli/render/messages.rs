@@ -13,6 +13,10 @@ pub(super) fn print_message_sent(outcome: &Outcome) {
     else {
         return;
     };
+    let until = match &message.from {
+        Some(from) => format!("until {from} ends"),
+        None => "within 30 minutes".into(),
+    };
     println!(
         "{} {}. {}",
         match message.to {
@@ -25,7 +29,7 @@ pub(super) fn print_message_sent(outcome: &Outcome) {
                 "Session {session_id} is told at its next prompt, or after its next tool call on a host that accepts context mid-turn."
             ),
             langspan_core::Recipient::Everyone {} => format!(
-                "Every other session of {} is told once, at its next prompt or start.",
+                "Every other session at work in the repository of {} is told once, at its next prompt.",
                 message.workspace_id
             ),
             langspan_core::Recipient::NextSession { .. } => format!(
@@ -37,11 +41,11 @@ pub(super) fn print_message_sent(outcome: &Outcome) {
                 paths,
                 ..
             } => format!(
-                "Each other session working on {name} ({} files) is told once, at its next briefing within 30 minutes.",
+                "Each other session working on {name} ({} files) is told once, at its next briefing {until}.",
                 paths.len()
             ),
             langspan_core::Recipient::Paths { paths, .. } => format!(
-                "Each other session concerned with {paths:?} is told once, at its next briefing within 30 minutes."
+                "Each other session concerned with {paths:?} is told once, at its next briefing {until}."
             ),
         }
     );

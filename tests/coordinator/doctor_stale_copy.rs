@@ -1,5 +1,5 @@
 #![cfg(unix)]
-//! End-to-end tests for `langspan doctor` and `langspan doctor restore` on
+//! End-to-end tests for `langspan doctor` on
 //! working copies that lack lines `HEAD` gained, with no live session owning
 //! the edit (issue #899).
 
@@ -17,7 +17,7 @@ struct Harness {
     home: PathBuf,
     state: PathBuf,
     repo: PathBuf,
-    _daemon: support::Owned,
+    daemon: Option<support::Owned>,
 }
 
 impl Harness {
@@ -53,7 +53,7 @@ impl Harness {
             home,
             state,
             repo,
-            _daemon: daemon,
+            daemon: Some(daemon),
         };
         let added = harness.cli(&[
             "workspace",
@@ -150,6 +150,30 @@ impl Harness {
         let out = self.cli(&["doctor", "--all", "--json"]);
         serde_json::from_slice(&out.stdout).expect("doctor json")
     }
+
+    /// What `doctor --root ROOT` says of working copies that lack lines.
+    fn stale(&self, root: &std::path::Path) -> Vec<String> {
+        let out = self.cli(&["doctor", "--root", root.to_str().unwrap(), "--json"]);
+        let report: Value = serde_json::from_slice(&out.stdout).expect("doctor json");
+        let findings = report["findings"].as_array().unwrap().iter();
+        findings
+            .filter_map(|finding| finding["detail"].as_str())
+            .filter(|detail| detail.contains("lacks"))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Commit a line more in each file, then leave each without it.
+    fn head_gains_a_line_the_copies_lack(&self, paths: &[&str]) {
+        for path in paths {
+            fs::write(self.repo.join(path), "fn old() {}\nfn gained() {}\n").unwrap();
+        }
+        support::git(&self.repo, &["add", "."]);
+        support::git(&self.repo, &["commit", "-m", "gain a line"]);
+        for path in paths {
+            fs::write(self.repo.join(path), "fn old() {}\nfn left() {}\n").unwrap();
+        }
+    }
 }
 
 impl Drop for Harness {
@@ -159,7 +183,7 @@ impl Drop for Harness {
 }
 
 #[test]
-fn doctor_flags_ended_session_stale_copy_and_restore_saves_leftover_first() {
+fn doctor_flags_an_ended_sessions_stale_copy_and_its_command_saves_the_leftover_first() {
     let h = Harness::new("ended");
     let leftover = "fn base_a() {}\nfn keep_a() {}\nfn leftover_from_ended() {}\n";
     h.session_edit("s-ended", "edit-a-1", "a.rs", leftover);
@@ -193,49 +217,17 @@ fn doctor_flags_ended_session_stale_copy_and_restore_saves_leftover_first() {
     assert!(detail.contains("a.rs"), "{detail}");
     assert!(detail.contains("claude-code.s-ended"), "{detail}");
     assert!(detail.contains("ended"), "{detail}");
-    assert!(detail.contains("doctor restore"), "{detail}");
-
-    let dry = h.cli(&[
-        "doctor",
-        "restore",
-        "--root",
-        h.repo.to_str().unwrap(),
-        "--json",
-    ]);
-    assert!(dry.status.success(), "{dry:?}");
-    let dry_json: Value = serde_json::from_slice(&dry.stdout).unwrap();
-    assert_eq!(dry_json["applied"], json!(false));
-    assert_eq!(dry_json["files"][0]["path"], json!("a.rs"));
-    assert_eq!(dry_json["files"][0]["action"], json!("would_restore"));
-    assert_eq!(dry_json["files"][0]["writer_status"], json!("ended"));
-    assert_eq!(fs::read_to_string(h.repo.join("a.rs")).unwrap(), leftover);
-    assert!(!h.state.join("backups").exists());
-
-    let applied = h.cli(&[
-        "doctor",
-        "restore",
-        "--root",
-        h.repo.to_str().unwrap(),
-        "--apply",
-        "--json",
-    ]);
-    assert!(applied.status.success(), "{applied:?}");
-    let applied_json: Value = serde_json::from_slice(&applied.stdout).unwrap();
-    assert_eq!(applied_json["applied"], json!(true));
-    assert_eq!(applied_json["files"][0]["action"], json!("restored"));
-    let saved_to = PathBuf::from(applied_json["files"][0]["saved_to"].as_str().unwrap());
-    let patch_path = PathBuf::from(applied_json["patch"].as_str().unwrap());
-    assert_eq!(fs::read_to_string(&saved_to).unwrap(), leftover);
-    let patch = fs::read_to_string(&patch_path).unwrap();
-    assert!(patch.contains("leftover_from_ended"), "{patch}");
-    assert!(patch.contains("gained_by_head_one"), "{patch}");
+    run_named(detail, 0);
     assert_eq!(fs::read_to_string(h.repo.join("a.rs")).unwrap(), head_a);
-
-    assert_eq!(
-        support::git(&h.repo, &["show", ":a.rs"]),
-        staged,
-        "restore changed the index"
-    );
+    let saved = support::git(&h.repo, &["show", "stash@{0}:a.rs"]);
+    assert_eq!(saved, leftover, "the leftover edit is kept");
+    let index = support::git(&h.repo, &["show", "stash@{0}^2:a.rs"]);
+    assert_eq!(index, staged, "and so is what was staged");
+    run_named(detail, 1);
+    assert_eq!(fs::read_to_string(h.repo.join("a.rs")).unwrap(), leftover);
+    support::git(&h.repo, &["checkout", "HEAD", "--", "a.rs"]);
+    let benign = fs::read_to_string(h.repo.join("b.rs")).unwrap();
+    assert!(benign.contains("benign_addition"), "b.rs was not named");
 
     let after = h.doctor_json();
     let remaining: Vec<&Value> = after["findings"]
@@ -247,92 +239,6 @@ fn doctor_flags_ended_session_stale_copy_and_restore_saves_leftover_first() {
     assert!(
         remaining.is_empty(),
         "a.rs should be clean now: {remaining:?}"
-    );
-}
-
-#[test]
-fn restore_preserves_the_edit_when_it_cannot_check_the_coordinator() {
-    let mut h = Harness::new("offline");
-    let file = h.repo.join("a.rs");
-    let leftover = fs::read(&file).unwrap();
-    fs::write(&file, "fn base_a() {}\nfn keep_a() {}\nfn gained() {}\n").unwrap();
-    support::git(&h.repo, &["commit", "-am", "gain line"]);
-    fs::write(&file, &leftover).unwrap();
-    h._daemon.stop();
-
-    let out = h.cli(&[
-        "doctor",
-        "restore",
-        "--root",
-        h.repo.to_str().unwrap(),
-        "--apply",
-        "a.rs",
-    ]);
-    assert!(
-        !out.status.success(),
-        "restore accepted an unavailable coordinator"
-    );
-    assert_eq!(fs::read(file).unwrap(), leftover);
-}
-
-#[test]
-fn restore_leaves_a_held_file_alone_however_many_files_are_held() {
-    let h = Harness::new("crowded");
-    let file = h.repo.join("a.rs");
-    let leftover = fs::read(&file).unwrap();
-    fs::write(&file, "fn base_a() {}\nfn keep_a() {}\nfn gained() {}\n").unwrap();
-    support::git(&h.repo, &["commit", "-am", "gain line"]);
-    fs::write(&file, &leftover).unwrap();
-    let ask = |id: &str, command: langspan_core::Command| {
-        let request = langspan::protocol::Request::new(id, command);
-        langspan::ipc::client::call(&h.state, &request)
-            .unwrap()
-            .outcome
-    };
-    let register = langspan_core::Command::SessionRegister {
-        session_id: "holder".into(),
-        workspace_id: "w1".into(),
-        parent: None,
-        headless: false,
-    };
-    ask("register", register);
-    let admit = |id: &str, paths: Vec<String>| {
-        let outcome = ask(
-            id,
-            langspan_core::Command::Admit {
-                session_id: "holder".into(),
-                paths,
-                ttl_ms: 60_000,
-            },
-        );
-        assert!(
-            matches!(outcome, langspan_core::Outcome::Admitted { .. }),
-            "{outcome:?}"
-        );
-    };
-    for n in 0..8 {
-        let long = "d".repeat(200);
-        admit(
-            &format!("a-{n}"),
-            (0..64).map(|i| format!("{long}/{n}/{i}")).collect(),
-        );
-    }
-    admit("z", vec!["a.rs".into()]);
-    match ask("view", langspan_core::Command::Status) {
-        langspan_core::Outcome::Status { state, summary } => {
-            assert!(!state.leases().contains_key("z"), "the view has room");
-            assert!(summary.unwrap().omitted_open > 0);
-        }
-        other => panic!("{other:?}"),
-    }
-
-    let root = h.repo.to_str().unwrap();
-    let out = h.cli(&["doctor", "restore", "--root", root, "--apply", "a.rs"]);
-    assert_eq!(fs::read(&file).unwrap(), leftover, "{out:?}");
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
-    assert!(
-        String::from_utf8_lossy(&out.stdout).contains("session holder holds an active admission"),
-        "{out:?}"
     );
 }
 
@@ -385,78 +291,74 @@ fn doctor_respects_live_owner_and_flags_live_writer_when_sync_moves_head() {
     assert!(stale[0].contains("c.rs"), "{}", stale[0]);
     assert!(stale[0].contains("claude-code.s-live-c"), "{}", stale[0]);
     assert!(stale[0].contains("still live"), "{}", stale[0]);
-
-    let bulk = h.cli(&[
-        "doctor",
-        "restore",
-        "--root",
-        h.repo.to_str().unwrap(),
-        "--apply",
-        "--json",
-    ]);
-    assert!(bulk.status.success(), "{bulk:?}");
-    let bulk_json: Value = serde_json::from_slice(&bulk.stdout).unwrap();
-    assert_eq!(bulk_json["applied"], json!(false));
-    assert_eq!(bulk_json["files"][0]["path"], json!("c.rs"));
-    assert_eq!(bulk_json["files"][0]["action"], json!("skipped"));
-    assert_eq!(fs::read_to_string(h.repo.join("c.rs")).unwrap(), stale_c);
-
-    let admit = h.cli(&[
-        "admit",
-        "claude-code.s-live-c",
-        "c.rs",
-        "--ttl-ms",
-        "30000",
-        "--request-id",
-        "admit-c-1",
-        "--json",
-    ]);
-    assert!(admit.status.success(), "{admit:?}");
-    let blocked = h.cli(&[
-        "doctor",
-        "restore",
-        "--root",
-        h.repo.to_str().unwrap(),
-        "--apply",
-        "--json",
-        "c.rs",
-    ]);
-    assert_eq!(blocked.status.code(), Some(1), "{blocked:?}");
-    let blocked_json: Value = serde_json::from_slice(&blocked.stdout).unwrap();
-    assert_eq!(blocked_json["files"][0]["action"], json!("skipped"));
     assert!(
-        blocked_json["files"][0]["reason"]
-            .as_str()
-            .unwrap()
-            .contains("active admission lease")
+        stale[0].contains("Ask session claude-code.s-live-c first"),
+        "{}",
+        stale[0]
     );
-    assert_eq!(fs::read_to_string(h.repo.join("c.rs")).unwrap(), stale_c);
+}
 
-    let admit_json: Value = serde_json::from_slice(&admit.stdout).unwrap();
-    let lease_id = admit_json["outcome"]["lease"]["lease_id"].as_str().unwrap();
-    let completed = h.cli(&[
-        "complete",
-        "claude-code.s-live-c",
-        lease_id,
-        "--request-id",
-        "complete-c-1",
-    ]);
-    assert!(completed.status.success(), "{completed:?}");
+/// Run the Git command `detail` names at `index`, as a person would paste it.
+fn run_named(detail: &str, index: usize) {
+    let command = detail.split('`').nth(2 * index + 1).expect("a command");
+    let ran = Command::new("sh").args(["-c", command]).output().unwrap();
+    assert!(ran.status.success(), "{command}: {ran:?}");
+}
 
-    let explicit = h.cli(&[
-        "doctor",
-        "restore",
-        "--root",
-        h.repo.to_str().unwrap(),
-        "--apply",
-        "--json",
-        "c.rs",
-    ]);
-    assert!(explicit.status.success(), "{explicit:?}");
-    let explicit_json: Value = serde_json::from_slice(&explicit.stdout).unwrap();
-    assert_eq!(explicit_json["applied"], json!(true));
-    assert_eq!(explicit_json["files"][0]["action"], json!("restored"));
-    let saved_to = PathBuf::from(explicit_json["files"][0]["saved_to"].as_str().unwrap());
-    assert_eq!(fs::read_to_string(&saved_to).unwrap(), stale_c);
-    assert_eq!(fs::read_to_string(h.repo.join("c.rs")).unwrap(), head_c);
+#[test]
+fn the_named_command_takes_only_the_named_file() {
+    let h = Harness::new("names");
+    fs::create_dir(h.repo.join("sub")).unwrap();
+    let paths = ["a.rs", "[ab].rs", "sub/a.rs"];
+    for path in paths {
+        fs::write(h.repo.join(path), "fn old() {}\n").unwrap();
+    }
+    support::git(&h.repo, &["add", "."]);
+    support::git(&h.repo, &["commit", "-m", "three files"]);
+    h.head_gains_a_line_the_copies_lack(&paths);
+    let changed = || support::git(&h.repo, &["diff", "--name-only", "HEAD"]);
+
+    let of = |details: Vec<String>, path: &str| {
+        let named = format!("working copy of {path} lacks");
+        let found = details.into_iter().find(|detail| detail.contains(&named));
+        found.unwrap_or_else(|| panic!("{path} was not named"))
+    };
+    run_named(&of(h.stale(&h.repo), "[ab].rs"), 0);
+    assert_eq!(changed(), "a.rs\nsub/a.rs\n");
+    run_named(&of(h.stale(&h.repo.join("sub")), "a.rs"), 0);
+    assert_eq!(changed(), "sub/a.rs\n");
+}
+
+#[test]
+fn doctor_says_to_ask_every_live_session_with_work_in_the_file() {
+    let h = Harness::new("ask");
+    h.session_edit("s-live", "live-1", "a.rs", "fn old() {}\nfn live() {}\n");
+    h.session_edit("s-late", "late-1", "a.rs", "fn old() {}\nfn late() {}\n");
+    h.session_edit("s-holds", "holds-1", "c.rs", "fn keep_c() {}\n");
+    h.end_session("s-late");
+    h.head_gains_a_line_the_copies_lack(&["a.rs", "b.rs"]);
+    let holds = ["admit", "claude-code.s-holds", "b.rs", "--ttl-ms", "60000"];
+    let held = h.cli(&[&holds[..], &["--request-id", "hold-b"]].concat());
+    assert!(held.status.success(), "{held:?}");
+
+    let stale = h.stale(&h.repo);
+    let ask = |path: &str, session: &str| {
+        let said = format!("Ask session claude-code.{session} first, then run");
+        let named = format!("working copy of {path} lacks");
+        let told = (stale.iter()).any(|d| d.contains(&named) && d.contains(&said));
+        assert!(told, "{path}: {stale:?}");
+    };
+    ask("a.rs", "s-live");
+    ask("b.rs", "s-holds");
+}
+
+#[test]
+fn doctor_says_to_ask_first_while_it_cannot_tell_who_is_live() {
+    let mut h = Harness::new("unreachable");
+    h.head_gains_a_line_the_copies_lack(&["a.rs"]);
+    h.daemon = None;
+    let stale = h.stale(&h.repo);
+    assert_eq!(stale.len(), 1, "{stale:?}");
+    let said = "Ask any agent working here first, then run";
+    assert!(stale[0].contains(said), "{}", stale[0]);
 }

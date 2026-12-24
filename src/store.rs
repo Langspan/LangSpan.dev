@@ -60,11 +60,10 @@ mod collisions;
 mod event_reader;
 pub(crate) mod faults;
 mod fit;
-#[cfg(unix)]
 pub(crate) mod fixture_gate;
 use fit::fits;
-#[cfg(unix)]
 use fixture_gate::configured as configured_gate;
+mod local_day;
 mod messages;
 mod paging;
 mod reads;
@@ -79,13 +78,14 @@ pub(crate) mod work;
 
 pub(crate) use baseline::{Previous, VerifiedBaseline};
 pub(crate) use event_reader::{Committed, EventReader};
+pub(crate) use local_day::midnight_now_ms;
 pub use paging::event_fits_page;
 use paging::workspace_page;
 pub(crate) use scan::bound_scan_coverage;
 use sql::{FORGOTTEN_INDEX, GENERATION_MARKER_INDEX, HISTORY_INDEX, MOVES_INDEX, RETRACTED_INDEX};
 
 /// The SQLite schema marker this build writes.
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 /// The oldest release whose stores this build opens.
 const MIN_COMPATIBLE_STORE: [u64; 3] = [0, 70, 0];
@@ -216,7 +216,8 @@ fn readable_schema(connection: &Connection) -> StoreResult<i64> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if !(0..=SCHEMA_VERSION).contains(&version) {
         return Err(format!(
-            "unsupported SQLite schema version {version}; expected at most {SCHEMA_VERSION}"
+            "unsupported SQLite schema version {version}; expected at most {SCHEMA_VERSION}: a newer LangSpan wrote {}. Start that newer LangSpan, or stop it and put back a copy of the store made before it ran",
+            connection.path().unwrap_or_default()
         )
         .into());
     }
@@ -290,7 +291,7 @@ fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> Stor
     transaction.execute_batch(FORGOTTEN_INDEX)?;
     transaction.execute_batch(RETRACTED_INDEX)?;
     transaction.execute_batch(MOVES_INDEX)?;
-    transaction.execute_batch("PRAGMA user_version = 4;")?;
+    transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     transaction.commit()?;
     Ok(())
 }
@@ -354,7 +355,6 @@ pub struct Store {
     /// that retention can tell their age. Not the daemon's monotonic clock,
     /// which starts again at every boot.
     wall_ms: Box<dyn Fn() -> u64 + Send>,
-    #[cfg(unix)]
     compaction_gate: Option<std::path::PathBuf>,
     /// When each workspace was last found as its stored scan has it: its scan
     /// summary, newer than the stored one only in its time.
@@ -483,6 +483,9 @@ impl Store {
 
         let (state, replayed_at_open) =
             Self::recover_as_newest_writer(&connection, path, build_version, faults)?;
+        if (1..SCHEMA_VERSION).contains(&version) {
+            retention::update(&mut connection, SCHEMA_VERSION)?;
+        }
         let compacted_seq = retention::compacted_seq(&connection)?;
         connection.execute_batch(sql::DROP_INDEXES_OF_REMOVED)?;
         replay::add_settlement_columns(&connection)?;
@@ -499,7 +502,6 @@ impl Store {
             snapshot_every: retention::SNAPSHOT_EVERY,
             replayed_at_open,
             wall_ms,
-            #[cfg(unix)]
             compaction_gate: configured_gate(path, "LANGSPAN_TEST_COMPACT_GATE", "compacting"),
             rescans: Default::default(),
             scans: Default::default(),
@@ -648,7 +650,8 @@ impl Store {
             }
             Route::Store => self.stored(original, prepared, request_id, now_ms)?,
             Route::Decide | Route::Index | Route::Internal => {
-                let decision = langspan_core::decide(&self.state, prepared, request_id, now_ms);
+                let mut decision = langspan_core::decide(&self.state, prepared, request_id, now_ms);
+                self.name_handoff(&mut decision)?;
                 if !keeps_no_receipt(original, &decision)
                     && let Err(error) = self.commit_receipted(
                         &decision.events,
@@ -722,6 +725,14 @@ impl Store {
             } => self.show_message(workspace_id, message_id)?,
             Command::ConfirmMessageOutput { .. } => {
                 let decision = self.message_output_decision(command, now_ms)?;
+                self.commit(
+                    &decision.events,
+                    Some((request_id, command, &decision.outcome)),
+                )?;
+                decision.outcome
+            }
+            Command::RetractMessage { .. } => {
+                let decision = self.retract_decision(command, request_id, now_ms)?;
                 self.commit(
                     &decision.events,
                     Some((request_id, command, &decision.outcome)),
@@ -814,6 +825,11 @@ impl Store {
             }
         }
         if let Some((request_id, command, outcome)) = receipt {
+            if let Command::ConfirmMessageOutput { brief_id, .. } = command
+                && matches!(outcome, Outcome::MessageOutputConfirmed { .. })
+            {
+                transaction.execute("DELETE FROM receipts WHERE request_id = ?1", [brief_id])?;
+            }
             let command_json = serde_json::to_string(command)?;
             let [prepared, before_seq, decided_at_ms, event_count] = replay::settlement_values(
                 settlement.as_ref().zip(before_seq),
@@ -1022,10 +1038,15 @@ mod tests {
                 .unwrap()
         };
         let sent = plan(SENT_MESSAGE, &[&"work", &"m-1"]);
+        let newest = plan(SENT_WHERE, &[&"work", &"$.message.from", &"alice"]);
         let retracted = plan(RETRACTED_AFTER, &[&1i64, &"work", &"m-1"]);
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
-        for (steps, index) in [(&sent, "events_history"), (&retracted, "events_retracted")] {
+        for (steps, index) in [
+            (&sent, "events_history"),
+            (&newest, "events_history"),
+            (&retracted, "events_retracted"),
+        ] {
             assert!(steps.iter().any(|step| step.contains(index)), "{steps:?}");
         }
     }

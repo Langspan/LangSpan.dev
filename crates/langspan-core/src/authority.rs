@@ -52,9 +52,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ForgetTold { .. }
         | Command::ConfirmTold { .. }
         | Command::IntentSet { .. }
-        | Command::IntentPlan { .. }
         | Command::IntentEnd { .. }
-        | Command::Reserve { .. }
         | Command::Admit { .. }
         | Command::AdmitExpected { .. }
         | Command::AdmitTool { .. }
@@ -109,11 +107,9 @@ pub fn authority(command: &Command) -> Authority {
         | Command::PlanWork { .. }
         | Command::GraphContext { .. }
         | Command::GraphInflight { .. }
-        | Command::CheckWrite { .. }
         | Command::CheckCalls { .. }
         | Command::AcknowledgeInterface { .. }
         | Command::InterfaceShown { .. }
-        | Command::OutlineRead { .. }
         | Command::Complete { .. }
         | Command::Observe { .. }
         | Command::ObserveTool { .. }

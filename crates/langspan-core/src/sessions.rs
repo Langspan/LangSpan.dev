@@ -19,14 +19,14 @@ use serde::{Deserialize, Serialize};
 use crate::state::Removed;
 use crate::{
     CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, CoreError, Decision, Event, KnownVersion, Outcome,
-    Recipient, State, ToldNotice, activity_mut, current_session, error, is_false, is_zero_u64,
-    kept_prompt, known_session, look, normalized_workspace_links, presence_paths, presence_setting,
+    State, ToldNotice, activity_mut, current_session, error, is_false, is_zero_u64, kept_prompt,
+    known_session, look, normalized_workspace_links, presence_paths, presence_setting,
     prompt_target_paths, validate_canonical_paths, validate_failure, validate_id,
     validate_presence_setting, validate_prompt_summary, validate_request_id,
     validate_session_registration, validate_summary, validate_workspace,
     validate_workspace_link_targets, workspaces, wrote_since_boundary,
 };
-use crate::{IntentPart, SessionId, TouchedPath, WorkspaceId};
+use crate::{SessionId, TouchedPath};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -98,16 +98,13 @@ pub struct Intent {
     pub generation: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at_ms: Option<u64>,
-    /// Contracts the work changes and reads (ADR 0047, issue #716); older
-    /// stored intents have neither.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub changes: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reads: Vec<String>,
-    /// Typed parts of the work: a rename, signature change, removal or move
-    /// of a named symbol (issue #33); older stored intents have none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub parts: Vec<IntentPart>,
+    /// Of removed features, like `reads` and `parts`.
+    #[serde(default, skip_serializing)]
+    pub changes: Removed,
+    #[serde(default, skip_serializing)]
+    pub reads: Removed,
+    #[serde(default, skip_serializing)]
+    pub parts: Removed,
 }
 
 impl Intent {
@@ -216,11 +213,9 @@ pub struct SessionActivity {
     /// started from one template apart (issue #114). Never the words.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub line_digests: Vec<String>,
-    /// File versions whose whole read this session was given an outline
-    /// for instead (roadmap A11), newest first, one per path, at most
-    /// `MAX_OUTLINED`. Its next whole read of the same version goes through.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub outlined: Vec<OutlinedRead>,
+    /// Of a removed feature.
+    #[serde(default, skip_serializing)]
+    pub outlined: Removed,
     /// The last reply ended on a usage or rate limit (issue #93); the
     /// session's next prompt clears it. Its intent stays set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -229,30 +224,6 @@ pub struct SessionActivity {
     /// reply and the next prompt clear it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
-}
-
-/// A file version a session was given an outline of (roadmap A11).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct OutlinedRead {
-    pub path: String,
-    pub digest: String,
-}
-
-/// How many outlined file versions a session keeps. One past it is
-/// forgotten, and its next whole read is outlined again.
-pub const MAX_OUTLINED: usize = 64;
-
-/// One definition in a file's outline (roadmap A11): what the source index
-/// holds, without its signature or any other text of the file.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct OutlineEntry {
-    pub name: String,
-    pub kind: String,
-    /// One-based, inclusive.
-    pub line: u32,
-    pub end_line: u32,
-    pub exported: bool,
 }
 
 /// Which limit stopped a session (issue #93).
@@ -407,7 +378,6 @@ pub fn acting_session(command: &Command) -> Option<&str> {
         | Command::ObserveSessionLiveness { session_id, .. }
         | Command::SessionResume { session_id, .. }
         | Command::IntentSet { session_id, .. }
-        | Command::IntentPlan { session_id, .. }
         | Command::IntentEnd { session_id }
         | Command::Admit { session_id, .. }
         | Command::AdmitExpected { session_id, .. }
@@ -522,7 +492,7 @@ pub struct LeftWork {
 }
 
 /// Ended sessions one briefing names as having left work, at most.
-pub const BRIEF_LEFT_WORK: usize = 4;
+const BRIEF_LEFT_WORK: usize = 4;
 
 fn validate_line_digests(digests: &[String]) -> Result<(), CoreError> {
     if digests.len() > MAX_PROMPT_LINES
@@ -726,12 +696,8 @@ pub(crate) fn adopt(state: &State, command: &Command, now_ms: u64) -> Result<Dec
         from: from.to_owned(),
         session_id: session_id.to_owned(),
         workspace_id: me.workspace_id.clone(),
-        reason: adopt_reason(
-            state,
-            &WorkspaceId::from(me.workspace_id.as_str()),
-            &SessionId::from(session_id),
-            from,
-        ),
+        reason: adoptable::same_task_line(state, session_id, from)
+            .then_some(AdoptReason::SameTask {}),
         at_ms: now_ms,
         generation: state.generation,
     };
@@ -748,39 +714,6 @@ pub(crate) fn adopt(state: &State, command: &Command, now_ms: u64) -> Result<Dec
             kept,
         },
     })
-}
-
-/// Why `session_id` may be continuing `from`'s task, newest evidence
-/// first: a message `from` sent it (addressed to it, or a handoff it took),
-/// then the same task line.
-fn adopt_reason(
-    state: &State,
-    workspace_id: &WorkspaceId,
-    session_id: &SessionId,
-    from: &str,
-) -> Option<AdoptReason> {
-    let (workspace_id, session_id) = (workspace_id.as_str(), session_id.as_str());
-    let mut messages = [&state.messages, &state.message_history]
-        .into_iter()
-        .filter_map(|records| records.get(workspace_id))
-        .flatten();
-    let handoff = messages.find(|message| {
-        message.from.as_deref() == Some(from)
-            && !message.retracted
-            && match &message.to {
-                Recipient::Session { session_id: to } => to == session_id,
-                Recipient::NextSession { .. } => {
-                    message.acknowledged.iter().any(|taker| taker == session_id)
-                }
-                Recipient::Everyone {} | Recipient::Paths { .. } => false,
-            }
-    });
-    if let Some(message) = handoff {
-        return Some(AdoptReason::Handoff {
-            message_id: message.message_id.clone(),
-        });
-    }
-    adoptable::same_task_line(state, session_id, from).then_some(AdoptReason::SameTask {})
 }
 
 /// Of `left`, the sessions a briefing names as having left uncommitted
@@ -1473,6 +1406,7 @@ pub(crate) fn apply_session_ended(
     }
     known_session(state, session_id)?;
     activity_mut(state, session_id).ended = true;
+    crate::messages::mail::leave(state, session_id);
     state.intents.remove(session_id);
     Ok(())
 }

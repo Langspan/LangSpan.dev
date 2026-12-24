@@ -65,7 +65,6 @@ const INSTALL_VALUES: &[&str] = &[
     "--prompt-summary",
     "--presence",
     "--presence-minutes",
-    "--outline-reads",
     "--statusline",
     "--mcp-tools",
     "--accept-push",
@@ -167,7 +166,6 @@ const COMMANDS: &[Flags] = &[
             "--code-briefing",
             "--presence",
             "--presence-minutes",
-            "--outline-reads",
         ],
         ..Flags::NONE
     },
@@ -199,7 +197,6 @@ const COMMANDS: &[Flags] = &[
             "--code-briefing",
             "--presence",
             "--presence-minutes",
-            "--outline-reads",
         ],
         apply: true,
         ..Flags::NONE
@@ -214,7 +211,6 @@ const COMMANDS: &[Flags] = &[
             "--prompt-summary",
             "--presence",
             "--presence-minutes",
-            "--outline-reads",
             "--statusline",
             "--mcp-tools",
             "--accept-push",
@@ -239,12 +235,6 @@ const COMMANDS: &[Flags] = &[
         form: |_, before| before == ["doctor"],
         switches: &["--all"],
         values: &["--root", "--home"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before.first() == Some(&"doctor") && before.get(1) == Some(&"restore"),
-        values: &["--root"],
-        apply: true,
         ..Flags::NONE
     },
     Flags {
@@ -391,15 +381,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.starts_with(&["intent", "set"]),
-        values: &[
-            "--summary",
-            "--changes",
-            "--reads",
-            "--kind",
-            "--to",
-            "--ttl-ms",
-        ],
-        symbol: Repeat::Once("an intent's typed part names one symbol: give --symbol once"),
+        values: &["--summary", "--ttl-ms"],
         ..Flags::NONE
     },
     Flags {
@@ -450,11 +432,6 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| words.starts_with(&["graph", "history"]),
         values: &["--path", "--limit", "--before"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.first() == Some(&"check-write"),
-        symbol: Repeat::Any,
         ..Flags::NONE
     },
     Flags {

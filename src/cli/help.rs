@@ -112,11 +112,8 @@ Usage: langspan --help
   session end ID [--session CALLER] --request-id ID
                                  End an idle session with no live process or lease
   session attach-pid SESSION PID  Observe an owned process incarnation (Linux, macOS)
-  intent set SESSION PATH...     Declare work; optional --ttl-ms N, --summary TEXT, --changes/--reads KEYS,
-                                 --kind rename|change_signature|remove|move --symbol NAME [--to NAME]
+  intent set SESSION PATH...     Declare work; optional --ttl-ms N, --summary TEXT
   intent end SESSION             End a work intention
-  reserve SESSION KEY [AFTER]    Take the next number of KEY (adr, migration) for this
-                                 repository: above AFTER and every number given out
   admit SESSION PATH...          Request a whole file set; --ttl-ms defaults to 5000
   complete SESSION LEASE         Complete a current admission
   brief SESSION                  --wait waits for a swarm lead's assignment.
@@ -263,14 +260,6 @@ Usage: langspan --help
   graph inflight WORKSPACE       Exported names other worktrees of the repository
                                  added or changed and not committed, that this
                                  workspace's files mention or import
-  check-write SESSION PATH... [--symbol NAME]...
-                                 Before a write, for a host without hooks: per PATH
-                                 (1 to 8) who holds it, lines other sessions wrote in
-                                 the last 30 minutes and whether it changed since
-                                 SESSION read it; per NAME (up to 16, or without any,
-                                 the definitions in PATH) a peer's recent signature
-                                 change, removal or body lines, matched by name.
-                                 Records nothing
   graph history WORKSPACE NAME [--path PATH] [--limit N] [--before SEQ]
                                  The recorded interface changes of definitions named
                                  NAME, newest first (--limit 1 to 50, default 10):
@@ -378,7 +367,8 @@ Usage: langspan --help
                                  cannot run)
   message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--now]
                                  Send one line to a session, or without --to to every
-                                 other session of the workspace. Without --from it is
+                                 other session at work in the repository. Without
+                                 --from it is
                                  from the owner, in a terminal of their own, or from
                                  an unknown sender. Each recipient is told once, at its
                                  next prompt or start (Claude Code: also mid-turn).
@@ -387,7 +377,8 @@ Usage: langspan --help
                                  whether it was pushed.
                                  --to-symbol NAME tells the sessions working on a
                                  file that mentions NAME. --to-path tells each session concerned
-                                 with a PATH, decided at each briefing for 30 minutes
+                                 with a PATH, decided at each briefing until the
+                                 sender ends (for the owner's: for 30 minutes)
   handoff SESSION TEXT [PATH...] Leave one line for the next other session that starts
                                  or is prompted in SESSION's workspace
   ack SESSION MESSAGE            Mark a message seen so it is not delivered again
@@ -419,17 +410,6 @@ Usage: langspan --help
                                  each with whether the LangSpan skill is installed
                                  and current, and whether the coordinator's version
                                  matches the binary each hook names (read, never run).
-                                 For DIR's repository: each checkout's age, changes
-                                 and whether it landed, the build caches and their
-                                 sizes, and the heavy builds running now on this
-                                 machine
-  doctor restore [--root DIR] [--apply] [PATH...]
-                                 Dry run: show flagged working copies that lack lines
-                                 HEAD gained. With --apply, save each leftover copy
-                                 and its diff against HEAD under STATE/backups/
-                                 before restoring HEAD. Skips files held by an active
-                                 lease, and skips files whose last writer is still
-                                 live unless PATH is named explicitly
   hosts [--home DIR]             Show each host's detection and user-level install
                                  status (none, current, outdated, other_state_dir,
                                  unknown) and its install command. Reads only
@@ -514,14 +494,10 @@ Usage: langspan --help
                                  looking (never a pattern or command text);
                                  --presence off stops that, --presence-minutes N
                                  (1-30, default 10) is how old a peer's is shown.
-                                 --outline-reads on (off by default; Claude Code)
-                                 refuses a session's first whole read
-                                 of a large indexed file once, with the file's
-                                 definitions and their lines as the reason.
   hooks install claude-code|codex|antigravity --workspace ID --root DIR
                                  [--settings FILE] [--prompt-summary off]
                                  [--code-briefing off] [--presence off]
-                                 [--presence-minutes N] [--outline-reads on]
+                                 [--presence-minutes N]
                                  [--skill] [--apply]
   hooks remove claude-code|codex|antigravity --root DIR
                [--settings FILE] [--apply]
@@ -534,7 +510,7 @@ Usage: langspan --help
   install [--home DIR] [--hosts claude-code,codex,antigravity]
           [--grok yes|no]
           [--prompt-summary off] [--presence off] [--presence-minutes N]
-          [--outline-reads on] [--skill] [--statusline on|off]
+          [--skill] [--statusline on|off]
           [--mcp-tools all|hooked] [--accept-push on] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`

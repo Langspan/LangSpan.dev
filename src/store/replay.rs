@@ -79,7 +79,11 @@ impl Store {
     ) -> StoreResult<Option<Execution>> {
         self.refresh(now_ms)?;
         match original.route() {
-            Route::Store if matches!(original, Command::ConfirmMessageOutput { .. }) => {}
+            Route::Store
+                if matches!(
+                    original,
+                    Command::ConfirmMessageOutput { .. } | Command::RetractMessage { .. }
+                ) => {}
             Route::Read | Route::Store | Route::Internal => return Ok(None),
             Route::Decide | Route::Index => {}
         }

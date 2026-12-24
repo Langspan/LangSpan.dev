@@ -1213,7 +1213,6 @@ fn realign(root: &std::path::Path, landing: &langspan_core::Landing) -> Option<S
     }
 }
 
-#[cfg(unix)]
 pub(crate) fn line(
     state_dir: &std::path::Path,
     form: &[&str],

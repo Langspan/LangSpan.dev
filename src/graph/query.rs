@@ -339,21 +339,6 @@ impl Index {
         )
     }
 
-    /// Definitions of `name` in `path`, in line order, at most `limit`.
-    pub(crate) fn symbols_at(
-        &self,
-        workspace_id: &str,
-        path: &str,
-        name: &str,
-        limit: u32,
-    ) -> Result<Vec<SymbolRef>, Failure> {
-        self.query_all(
-            &format!("{SYMBOL_SELECT} WHERE s.workspace_id = ?1 AND s.path = ?2 AND s.name = ?3 ORDER BY s.line LIMIT ?4"),
-            params![workspace_id, path, name, limit],
-            symbol_row,
-        )
-    }
-
     /// Definitions named `name` with body digests, in `path` or across the
     /// workspace, at most `limit + 1` (roadmap E1). Path is filtered before
     /// the limit so other files never crowd out `path` (review comment 4713922965).
@@ -502,42 +487,6 @@ impl Index {
         limit: u32,
     ) -> Result<Vec<SymbolRef>, Failure> {
         self.symbols_where("s.name = ?2", workspace_id, name, limit + 1)
-    }
-
-    /// Outline of `path` at `digest` (roadmap A11): total definitions and the
-    /// `limit` largest by line span, returned in line order. `None` when not
-    /// cleanly indexed at `digest`.
-    pub fn outline(
-        &self,
-        workspace_id: &str,
-        path: &str,
-        digest: &str,
-        limit: u32,
-    ) -> Result<Option<(u32, Vec<SymbolRef>)>, Failure> {
-        let whole: bool = self.query_one(
-            "SELECT count(*) > 0 FROM files WHERE workspace_id = ?1 AND path = ?2
-             AND digest = ?3 AND partial = 0",
-            params![workspace_id, path, digest],
-            |r| r.get(0),
-        )?;
-        if !whole {
-            return Ok(None);
-        }
-        let total: u32 = self.query_one(
-            "SELECT count(*) FROM symbols WHERE workspace_id = ?1 AND path = ?2",
-            params![workspace_id, path],
-            |r| r.get(0),
-        )?;
-        let mut symbols: Vec<SymbolRef> = self.query_all(
-            &format!(
-                "{SYMBOL_SELECT} WHERE s.workspace_id = ?1 AND s.path = ?2
-                 ORDER BY s.end_line - s.line DESC, s.line, s.end_line LIMIT ?3"
-            ),
-            params![workspace_id, path, limit],
-            symbol_row,
-        )?;
-        symbols.sort_by_key(|s| (s.line, s.end_line));
-        Ok(Some((total, symbols)))
     }
 
     /// Definitions in `path`, in line order, at most `limit`.

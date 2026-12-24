@@ -144,9 +144,9 @@ pub fn sign(
         }
         acting => {
             let session = match acting {
-                Command::TaskAdd { session_id, .. }
-                | Command::TaskUpdate { session_id, .. }
-                | Command::Reserve { session_id, .. } => Some(session_id.as_str()),
+                Command::TaskAdd { session_id, .. } | Command::TaskUpdate { session_id, .. } => {
+                    Some(session_id.as_str())
+                }
                 other => langspan_core::acting_session(other),
             };
             return match (session.map(str::to_owned), root) {

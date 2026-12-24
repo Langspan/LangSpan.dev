@@ -8,13 +8,10 @@
 // `&Vec<_>`), so that each body moved out of the match unchanged.
 #![allow(clippy::ptr_arg)]
 
-mod contracts;
 mod delivery;
 mod same_task;
-mod typed;
 
 pub(crate) use delivery::apply_briefing_delivered;
-pub use typed::{PredictedConflict, TypedMentions};
 
 use std::borrow::Borrow;
 use std::collections::BTreeSet;
@@ -27,13 +24,12 @@ use crate::{
     CheckoutNotice, Command, CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS,
     InflightNotice, InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD,
     MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PRESENCE_PATHS, PresencePath,
-    RecentChanges, Reservation, RetractedMessage, Session, SessionActivity, SessionId, StaleRead,
-    State, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths,
-    current_session, error, fingerprint, fingerprint_u64, in_flight_delivered, inflight_key,
-    inflight_notice, inflight_told, interface_impacts, is_false, is_zero, known_versions,
-    last_peer_edit, left_work, message_cost, owed_to, own_paths, presence_setting, reaches, recent,
-    related_workspace, reservations, retracted_cost, takes_handoff, told_notices,
-    uncoordinated_owed, work_paths,
+    RecentChanges, Recipient, Session, SessionActivity, SessionId, StaleRead, State,
+    UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths, current_session,
+    error, fingerprint, fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice,
+    inflight_told, interface_impacts, is_false, is_zero, known_versions, last_peer_edit, left_work,
+    message_cost, own_paths, presence_setting, reaches, recent, related_workspace, takes_handoff,
+    told_notices, uncoordinated_owed, work_paths,
 };
 
 /// The signature of a briefing with nothing in it.
@@ -85,22 +81,6 @@ pub struct PeerWork {
     /// its parent. Advisory: it never holds a write.
     #[serde(default, skip_serializing_if = "is_false")]
     pub same_task: bool,
-    /// Contracts this peer's intent changes that the asking session's intent
-    /// changes or reads (issue #716). Each is told once. Advisory.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub contract_changes: Vec<String>,
-    /// Contracts this peer's intent only reads that the asking session's
-    /// intent changes (issue #716). Each is told once. Advisory.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub contract_reads: Vec<String>,
-    /// Where a typed part of either intent meets the other session's plan or
-    /// files (issue #33). Each is told once. Advisory.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub predicted: Vec<PredictedConflict>,
-    /// True when a typed part could not be checked against the peer's files
-    /// or yours because the index has not finished a scan (issue #33).
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub prediction_unavailable: bool,
     /// How this peer is related to the asking session through a host
     /// subagent; absent for an unrelated session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -204,14 +184,13 @@ pub struct Briefing {
     /// works on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<Note>,
-    /// Messages addressed to this session or to everyone, and a pending
-    /// handoff, that it has not yet acknowledged. Newest first.
+    /// Messages addressed to this session, a pending handoff, and messages
+    /// to everyone, that it has not yet acknowledged. Oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub messages: Vec<Message>,
-    /// Messages this session received that were since withdrawn: each is
-    /// delivered once, so the session disregards it. Newest first.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub retracted: Vec<RetractedMessage>,
+    /// Messages owed to this session beyond those in `messages`.
+    #[serde(default, skip_serializing_if = "crate::is_zero_u64")]
+    pub more_messages: u64,
     /// The checkout this session works in changed under it since it last
     /// read or edited a file there, other than by its own shell command.
     /// Newest first.
@@ -235,10 +214,6 @@ pub struct Briefing {
     /// for at session start (roadmap C3). Never part of the signature.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recent: Option<RecentChanges>,
-    /// Numbers other running sessions of this repository reserved (ADR
-    /// 0044), newest first, at most `BRIEF_RESERVATIONS`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reserved: Vec<Reservation>,
     /// Tasks in this member's running swarm: owned unfinished tasks, plus open
     /// tasks when starting or rejoining (ADR 0063 item 9).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -256,7 +231,6 @@ struct BriefInputs<'a> {
     inflight: &'a [InflightSymbol],
     inflight_partial: bool,
     mentioned: &'a BTreeSet<String>,
-    typed: &'a TypedMentions,
     defer_messages: bool,
     left: &'a [String],
 }
@@ -301,7 +275,6 @@ fn brief(
         inflight,
         inflight_partial,
         mentioned,
-        typed,
         defer_messages,
         left,
     } = inputs;
@@ -428,17 +401,6 @@ fn brief(
         let last_ms = activity.map(SessionActivity::last_seen_ms).unwrap_or(0);
         let relation = relation(me, peer);
         let task_known = relation == Some(PeerRelation::Subagent);
-        let mine = state
-            .intents
-            .get(&me.session_id)
-            .filter(|i| i.generation == state.generation && i.unexpired(now_ms));
-        let (contract_changes, contract_reads) =
-            contracts::meetings(mine, intent.filter(|_| !task_known));
-        let (predicted, prediction_unavailable) = if task_known {
-            (Vec::new(), false)
-        } else {
-            typed::predict(state, me, (mine, intent), peer, typed, now_ms)
-        };
         if task_known && editing.is_empty() && recent.is_empty() {
             continue;
         }
@@ -483,10 +445,6 @@ fn brief(
                 same_task: one_task
                     && !task_known
                     && !activity.is_some_and(|activity| activity.ended),
-                contract_changes,
-                contract_reads,
-                predicted,
-                prediction_unavailable,
                 relation,
                 looking,
                 place_told: false,
@@ -580,39 +538,22 @@ fn brief(
         MESSAGE_BRIEF_BYTES - (UNCOORDINATED_LINE_LIMIT + 4)
     };
     let mut bytes = 0;
-    let retracted: Vec<RetractedMessage> = state
-        .retracted_notices
-        .get(session_id)
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
-        .iter()
-        .take(BRIEF_MESSAGES)
-        .take_while(|retracted| {
-            bytes += retracted_cost(retracted);
-            bytes <= message_bytes
-        })
-        .cloned()
+    let owed: Vec<&Message> = (state.messages.owed(me))
+        .filter(|message| handoffs || !matches!(message.to, Recipient::NextSession { .. }))
+        .filter(|message| takes_handoff(state, me, message))
+        .filter(|message| reaches(state, &concerned, message, now_ms))
         .collect();
-    let messages: Vec<Message> = (state.messages.get(&me.workspace_id).map(Vec::as_slice))
-        .unwrap_or(&[])
-        .iter()
-        .filter(|message| {
-            owed_to(
-                message,
-                session_id,
-                handoffs && takes_handoff(state, me, message),
-            ) && reaches(state, me, message, now_ms)
-        })
-        .take(BRIEF_MESSAGES)
+    let messages: Vec<Message> = (owed.iter().take(BRIEF_MESSAGES))
         .take_while(|message| {
             bytes += message_cost(message);
             bytes <= message_bytes
         })
         .map(|message| Message {
             acknowledged: Vec::new(),
-            ..message.clone()
+            ..(*message).clone()
         })
         .collect();
+    let more_messages = (owed.len() - messages.len()) as u64;
     let mut checkout_ids = Vec::new();
     let changes = state
         .checkouts
@@ -664,7 +605,6 @@ fn brief(
         })
         .collect();
     let quiet = messages.is_empty()
-        && retracted.is_empty()
         && uncoordinated.is_empty()
         && !state.check_notices.contains_key(session_id);
     let owed: Vec<(String, InflightNotice)> = inflight
@@ -714,17 +654,6 @@ fn brief(
     for stale in &stale_reads {
         signature.push_str(&format!("stale|{}|{}\n", stale.path, stale.session_id));
     }
-    let reserved = reservations::peer_claims(
-        state,
-        &crate::SessionId::from(session_id),
-        &crate::WorkspaceId::from(me.workspace_id.as_str()),
-    );
-    for claim in &reserved {
-        signature.push_str(&format!(
-            "reserved|{}|{}|{}\n",
-            claim.key, claim.number, claim.session_id
-        ));
-    }
     let (tasks, omitted_tasks) = crate::ledger::brief_tasks_signed(state, me, &mut signature);
     for peer in peers.iter().filter(|peer| !presence_only(peer)) {
         signature.push_str(&peer.session_id);
@@ -752,9 +681,6 @@ fn brief(
         if peer.same_task {
             signature.push_str("|same_task");
         }
-        // Likewise only when present (issue #716).
-        signature.push_str(&contracts::signature(peer));
-        signature.push_str(&typed::signature(peer));
         if let Some(limited) = &peer.limited {
             signature.push_str(&format!("|limited:{:?}:{}", limited.kind, limited.at_ms));
         }
@@ -783,7 +709,7 @@ fn brief(
             inflight_partial,
             notes,
             messages,
-            retracted,
+            more_messages,
             checkout_changes,
             uncoordinated,
             left_work,
@@ -795,7 +721,6 @@ fn brief(
                 .into_iter()
                 .collect(),
             recent: None,
-            reserved,
             tasks,
             omitted_tasks,
         }),
@@ -920,15 +845,6 @@ fn note_key(note: &Note) -> u64 {
     ])
 }
 
-fn reserved_key(claim: &Reservation) -> u64 {
-    item_key(&[
-        "reserved",
-        &claim.key,
-        &claim.number.to_string(),
-        &claim.session_id,
-    ])
-}
-
 fn checkout_key(change: &CheckoutNotice) -> u64 {
     item_key(&[
         "checkout",
@@ -982,8 +898,6 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
         if peer.same_task {
             keys.push(same_task_key(peer));
         }
-        keys.extend(contracts::keys(peer));
-        keys.extend(typed::keys(peer));
         for kind in PEER_LISTS {
             keys.extend(
                 peer_paths(peer, kind)
@@ -992,7 +906,6 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
             );
         }
     }
-    keys.extend(briefing.reserved.iter().map(reserved_key));
     keys.extend(briefing.tasks.iter().map(crate::ledger::task_key));
     keys
 }
@@ -1074,10 +987,7 @@ fn keep_changes(
         }
         peer.same_task = peer.same_task && keep(same_task_key(peer), false);
         work_news |= peer.same_task;
-        let contract_news = contracts::keep_news(peer, |key| keep(key, false));
-        let contract_news = typed::keep_news(peer, |key| keep(key, false)) || contract_news;
-        work_news |= contract_news;
-        let mut any = peer.same_task || contract_news;
+        let mut any = peer.same_task;
         let id = peer.session_id.clone();
         let mut list = |kind: &str, path: &str| {
             let key = item_key(&["peer", &id, kind, path]);
@@ -1099,15 +1009,12 @@ fn keep_changes(
         peer.editing.retain(|path| list("editing", path));
         peer.recent.retain(|recent| list("recent", &recent.path));
         peer.looking.retain(|looked| list("looking", &looked.path));
-        if !task_fresh && !peer.same_task && !contract_news {
+        if !task_fresh && !peer.same_task {
             peer.summary = None;
             peer.intent = None;
         }
         header_fresh || task_fresh || any
     });
-    briefing
-        .reserved
-        .retain(|claim| keep(reserved_key(claim), false));
     briefing
         .tasks
         .retain(|task| keep(crate::ledger::task_key(task), false));
@@ -1115,7 +1022,6 @@ fn keep_changes(
         briefing.omitted_tasks = 0;
     }
     let other_news = work_news
-        || !briefing.reserved.is_empty()
         || !briefing.tasks.is_empty()
         || once
         || !briefing.stale_reads.is_empty()
@@ -1150,7 +1056,6 @@ fn shown_anything(briefing: &Briefing) -> bool {
         || !briefing.inflight.is_empty()
         || !briefing.notes.is_empty()
         || !briefing.checkout_changes.is_empty()
-        || !briefing.reserved.is_empty()
         || !briefing.tasks.is_empty()
 }
 
@@ -1221,8 +1126,6 @@ fn presence_only(peer: &PeerWork) -> bool {
         && peer.overlap.is_empty()
         && peer.target_overlap.is_empty()
         && !peer.same_task
-        && contracts::is_empty(peer)
-        && typed::is_empty(peer)
         && peer.summary.is_none()
         && peer.intent.is_none()
 }
@@ -1273,13 +1176,11 @@ pub(crate) fn decide_brief(
     }
     let window = recent::window(*recent_window_ms)?;
     let none = BTreeSet::new();
-    let no_typed = TypedMentions::default();
-    let (inflight, inflight_partial, mentioned, typed) = match command {
+    let (inflight, inflight_partial, mentioned) = match command {
         Command::BriefPrepared {
             inflight,
             inflight_partial,
             mentioned,
-            typed,
             ..
         } => {
             if inflight.len() > INFLIGHT_CANDIDATES {
@@ -1288,9 +1189,9 @@ pub(crate) fn decide_brief(
                     "A briefing is offered at most 32 in-flight symbols",
                 ));
             }
-            (inflight.as_slice(), *inflight_partial, mentioned, typed)
+            (inflight.as_slice(), *inflight_partial, mentioned)
         }
-        _ => (&[][..], false, &none, &no_typed),
+        _ => (&[][..], false, &none),
     };
     let defer_messages = matches!(
         command,
@@ -1309,7 +1210,6 @@ pub(crate) fn decide_brief(
             inflight,
             inflight_partial,
             mentioned,
-            typed,
             defer_messages,
             left,
         },

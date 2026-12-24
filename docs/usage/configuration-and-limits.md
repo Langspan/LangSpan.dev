@@ -15,7 +15,7 @@ Optional `config.json` in the state directory must be owner-only (`0600`):
 ```json
 {"io_timeout_ms":2000,"request_timeout_ms":4000,"max_clients":32,"auto_check_debounce_ms":2000,
  "flaky_rerun_max_s":30,"host_check_ms":3600000,
- "recent_window_ms":14400000,"outline_min_lines":1500,"outline_min_bytes":65536}
+ "recent_window_ms":14400000}
 ```
 
 ```mermaid
@@ -37,8 +37,6 @@ read again at use. A value out of range stops the start.*
 | `flaky_rerun_max_s` | 0–3600 | `0`: a failing automatic check is never run again. |
 | `host_check_ms` | 100–86400000 | How often the coordinator looks for agent hosts with no LangSpan install. |
 | `recent_window_ms` | 60000–86400000 | How far back a starting session's "Recently in this repository" section looks; read when the coordinator starts. |
-| `outline_min_lines` | 1–1000000 | With `outline_min_bytes`, the size from which a whole read is [outlined first](source-versions.md#outline-first-for-whole-reads-of-large-files); read when the coordinator starts. |
-| `outline_min_bytes` | 1–1048576 | See `outline_min_lines`. |
 | `retention_days` | 7–3650, default 7 | Described under [Retention](#retention). |
 
 A build refuses to start with a `config.json` that has keys it does not know.
@@ -187,18 +185,17 @@ built into a snapshot, answers, and then deletes the events and receipts
 recorded before the window in small steps between requests. The daemon does the same when it starts
 and then once a day, logging a `compacted` line. It keeps 7 days; to keep more,
 set `retention_days` in `config.json`, for example `{"retention_days": 90}`,
-and restart the daemon. The receipts of registrations, briefings and scans go
-after 1 day.
+and restart the daemon. The receipts of registrations, briefings, their
+confirmations and scans go after 1 day.
 
 The daemon also writes a snapshot every 50,000 events, which deletes nothing,
-so a start replays at most about that many events, however old the store. The
-first start after upgrading replays the whole log once. Each start loads the
-newest snapshot and replays only the events after it.
+so a start replays at most about that many events, however old the store. Each
+start loads the newest snapshot and replays only the events after it.
 
 | Rule | Detail |
 | --- | --- |
 | Snapshot check | Read back, with the later events applied, it must give the state the daemon holds, or the compaction stops with `snapshot_mismatch` and deletes nothing. |
-| Stops before | Anything still open: an admission, a push turn, a waiting landing or an unacknowledged message. The report says which (`held_by`). |
+| Stops before | Anything still open: an admission, a push turn or a waiting landing. The report says which (`held_by`). For the first week after an update from 0.70.0 or earlier, also the snapshot the store had then: the report names the time from which older events go. |
 | Retries | A retry whose receipt was removed is answered as a new request. |
 | Ages | Wall-clock times recorded with each event and receipt. |
 | Disk | The file gets smaller after the deletions, down to a fifth of free space. A file made by 0.70.0 or earlier keeps its size and reuses the freed space. |
@@ -239,7 +236,7 @@ hooks.
 | New events | Events written meanwhile wait after the old ones. |
 | `verify` meanwhile | Reports the events that check, then `N newer events are not chained yet` (`unchained` in `--json`), and exits 0. |
 | Compaction | The daily compaction waits until the chain has caught up. |
-| Schema | Fresh stores create the `digest` column and `chain_gaps` table directly at schema version 4 ([ADR 0038](../adr/0038-store-rollback.md)). |
+| Schema | Fresh stores create the `digest` column and `chain_gaps` table directly at schema version 5 ([ADR 0038](../adr/0038-store-rollback.md)). |
 
 `langspan doctor` shows the same head (`Event log: N events chained, head
 …`), the events still being chained, or where the chain breaks, as a problem to

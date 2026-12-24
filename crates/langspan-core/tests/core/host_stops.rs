@@ -356,7 +356,6 @@ fn brief(state: &mut State, id: &str, now: u64) -> langspan_core::Briefing {
             inflight: Vec::new(),
             inflight_partial: false,
             mentioned: Default::default(),
-            typed: Default::default(),
         },
         now,
     );

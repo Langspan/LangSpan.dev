@@ -1,6 +1,5 @@
 use std::process::Command;
 
-#[cfg(unix)]
 pub(crate) fn replace(
     program: impl AsRef<std::ffi::OsStr>,
     configure: impl FnOnce(&mut Command),
@@ -12,7 +11,6 @@ pub(crate) fn replace(
 }
 
 /// Runs a program the person works in on this terminal, until it ends.
-#[cfg(unix)]
 pub(crate) fn hand_over(
     program: impl AsRef<std::ffi::OsStr>,
     configure: impl FnOnce(&mut Command),

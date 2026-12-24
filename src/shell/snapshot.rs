@@ -64,7 +64,6 @@ const STATUS: [&str; 8] = [
 /// The Git directory of the working tree whose top level is `root`.
 fn git_dir_of_top(root: &Path, deadline: Instant) -> Result<PathBuf, crate::Error> {
     const NOT_THE_TOP: &str = "the workspace root is not the top level of its Git working tree";
-    #[cfg(unix)]
     if let Some(checkout) = crate::git::own_checkout::checkout(root, deadline) {
         return (checkout.root == root)
             .then_some(checkout.git_dir)
@@ -168,7 +167,6 @@ const EMPTY_TREES: [&str; 2] = [
 ];
 
 fn placed(root: &Path, deadline: Instant) -> Option<(PathBuf, String)> {
-    #[cfg(unix)]
     if let Some(checkout) = crate::git::own_checkout::checkout(root, deadline) {
         let below = root.strip_prefix(&checkout.root).ok()?.to_str()?;
         let git_may_compose_it = !below.is_ascii();

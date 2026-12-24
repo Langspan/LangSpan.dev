@@ -1,6 +1,5 @@
 //! Retention.
 
-use crate::hook::grouped;
 use crate::time::clock::utc;
 
 /// `bytes` in the largest binary unit that keeps a whole number.
@@ -30,14 +29,30 @@ pub(super) fn print_compaction(report: &langspan_core::CompactionReport) {
     );
     match report.snapshot_seq {
         Some(seq) => println!("snapshot at seq {seq}; about {} freed", sized(report.bytes)),
-        None => println!("no snapshot: no event is older than the window"),
+        None if report.held_by.is_none() => {
+            println!("no snapshot: no event is older than the window");
+        }
+        None => {}
     }
     if let Some(held) = &report.held_by {
-        println!("kept from there on: {held}");
+        println!("events are kept from there on: {held}");
     }
     if !report.applied {
         println!("dry run: add --apply to compact");
     }
+}
+
+/// `n` with a comma between each group of three digits.
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut text = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
 }
 
 #[cfg(test)]

@@ -12,8 +12,6 @@ namespace	text	utility
 namespace	ids	utility
 namespace	time	utility
 role	time::clock	feature
-role	time::local_day	feature
-role	time::zone	feature
 namespace	protocol	utility
 namespace	regions	utility
 role	regions::breaks	module

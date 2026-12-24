@@ -10,13 +10,14 @@ use langspan_core::{
 use serde_json::{Value, json};
 
 /// Read back whole, and change nothing.
-const GONE: [&str; 23] = [
+const GONE: [&str; 25] = [
     "conflict_table_loaded",
     "example_recorded",
     "example_retired",
     "example_shown",
     "git_trouble_observed",
     "keys_recorded",
+    "read_outlined",
     "remote_disabled",
     "remote_enabled",
     "remote_forgotten",
@@ -24,6 +25,7 @@ const GONE: [&str; 23] = [
     "remote_observed",
     "remote_published",
     "remote_withdrawn",
+    "reserved",
     "trail_recorded",
     "trail_taken",
     "usage_recorded",
@@ -37,13 +39,7 @@ const GONE: [&str; 23] = [
 ];
 
 /// Of features to be removed: read back whole, and still applied.
-const LEAVING: [&str; 5] = [
-    "collision_resolved",
-    "policy_set",
-    "read_outlined",
-    "refusal_settled",
-    "reserved",
-];
+const LEAVING: [&str; 3] = ["collision_resolved", "policy_set", "refusal_settled"];
 
 /// What a removed feature kept in a snapshot: where, one value, and whether
 /// the snapshot written next still holds it.
@@ -100,16 +96,16 @@ fn snapshot_fields() -> [(&'static str, Value, bool); 16] {
         (
             "/state/reservations",
             json!({"repo": {"adr": {"claims": [claim], "highest": 40}}}),
-            true,
+            false,
         ),
         (
             "/state/activity/alice/outlined",
             json!([{"path": "src/big.rs", "digest": "3".repeat(64)}]),
-            true,
+            false,
         ),
-        ("/state/intents/typed/parts", intent, true),
-        ("/state/intents/typed/changes", json!(["http.api"]), true),
-        ("/state/intents/typed/reads", json!(["db.schema"]), true),
+        ("/state/intents/typed/parts", intent, false),
+        ("/state/intents/typed/changes", json!(["http.api"]), false),
+        ("/state/intents/typed/reads", json!(["db.schema"]), false),
     ]
 }
 
