@@ -38,7 +38,7 @@ pub struct Index {
 }
 
 type Indexed = BTreeMap<String, (Option<String>, Option<String>)>;
-type Scanned = HashMap<String, (String, Option<bool>)>;
+type Scanned = HashMap<String, (String, bool)>;
 
 struct Settled {
     root: PathBuf,
@@ -138,17 +138,8 @@ impl Index {
             .collect();
         let moved = self.moves(workspace_id, &indexed, &removed, files)?;
         let mut notices = Vec::new();
-        let mut by_head: BTreeSet<String> = BTreeSet::new();
-        if scan.vs_head {
-            for path in files.keys().chain(removed.iter()) {
-                if scanned
-                    .get(path)
-                    .is_some_and(|(_, dirty)| *dirty == Some(false))
-                {
-                    by_head.insert(path.clone());
-                }
-            }
-        }
+        let as_head = |path: &&String| scanned.get(*path).is_some_and(|(_, dirty)| !dirty);
+        let by_head: BTreeSet<&String> = files.keys().chain(&removed).filter(as_head).collect();
         for path in &removed {
             let Some(baseline) = self.baseline(workspace_id, path)? else {
                 continue;
@@ -286,7 +277,7 @@ impl Index {
             }
         }
         for (path, digest) in &scan.files {
-            let dirty = scan.vs_head.then(|| scan.dirty.contains_key(path));
+            let dirty = scan.dirty.contains_key(path);
             if scanned
                 .get(path)
                 .is_some_and(|(version, was)| version == digest && *was == dirty)
@@ -369,6 +360,7 @@ mod review_regressions {
             );
         }
         let scan = ScanView {
+            dirty: digests.keys().map(|path| (path.clone(), None)).collect(),
             files: digests,
             ..ScanView::default()
         };

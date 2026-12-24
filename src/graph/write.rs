@@ -177,7 +177,7 @@ pub(super) fn add_file_and_say_if_known(
     workspace_id: &str,
     path: &str,
     digest: &str,
-    dirty: Option<bool>,
+    dirty: bool,
 ) -> Result<bool, Failure> {
     let known = known_content(tx, &content_key(path, digest))?;
     let (content, partial) = known.unzip();
@@ -764,8 +764,6 @@ pub struct ScanView {
     pub blind: ScanBlind,
     /// Indexable files differing from `HEAD`, each with its `HEAD` blob if any.
     pub dirty: BTreeMap<String, Option<String>>,
-    /// Whether `dirty` came from Git; synthetic scans leave it false.
-    pub vs_head: bool,
     /// Paths gone from the worktree but still in `HEAD` or the Git index.
     pub missing: BTreeSet<String>,
 }
@@ -801,7 +799,6 @@ impl ScanView {
             unobserved: snapshot.unobserved.clone(),
             blind,
             dirty,
-            vs_head: true,
             missing,
         }
     }

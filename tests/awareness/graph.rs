@@ -3329,6 +3329,10 @@ mod library {
         }
         let paths: Vec<&str> = files.iter().map(|(path, _)| *path).collect();
         let scan = ScanView {
+            dirty: paths
+                .iter()
+                .map(|path| ((*path).into(), Some("1".repeat(40))))
+                .collect(),
             files: paths
                 .iter()
                 .map(|path| (*path).to_owned())
