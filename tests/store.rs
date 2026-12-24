@@ -963,6 +963,24 @@ fn open_fails_without_appending(path: &Path) {
 }
 
 #[test]
+fn opening_a_store_drops_the_indexes_of_removed_features() {
+    let database = Database::new();
+    drop(Store::open(&database.path()).unwrap());
+    let connection = Connection::open(database.path()).unwrap();
+    let removed = "events_report_state events_write_refused events_grant_session events_usage events_git_trouble receipts_conflict_seq";
+    for name in removed.split(' ') {
+        let create = format!("CREATE INDEX {name} ON receipts(request_id)");
+        connection.execute_batch(&create).unwrap();
+    }
+    drop(Store::open(&database.path()).unwrap());
+    let left = "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND instr(?1, name)";
+    let left: i64 = connection
+        .query_row(left, [removed], |row| row.get(0))
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[test]
 fn malformed_events_fail_closed_instead_of_resetting_history() {
     let database = Database::new();
     {

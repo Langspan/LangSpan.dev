@@ -478,6 +478,7 @@ impl Store {
         let (state, replayed_at_open) =
             Self::recover_as_newest_writer(&connection, path, build_version, faults)?;
         let compacted_seq = retention::compacted_seq(&connection)?;
+        connection.execute_batch(sql::DROP_UNUSED)?;
         replay::add_settlement_columns(&connection)?;
         let head = chain::start(&connection)?;
         let generation = state

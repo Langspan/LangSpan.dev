@@ -111,3 +111,16 @@ fn a_commit_check_that_outlives_the_update_learns_every_live_session() {
         assert!(!sessions[0][field].is_null(), "0.70.0 needs {field}");
     }
 }
+
+#[test]
+fn a_status_line_that_outlives_the_update_still_reads_the_summary() {
+    let f = running();
+    let answer = ask_as_0_70_0(&f, "read", json!({"op": "state_summary", "from_ms": 0}));
+    for count in [
+        "collisions_avoided_today",
+        "shipped_today",
+        "broken_builds_today",
+    ] {
+        assert_eq!(answer["outcome"]["summary"][count], 0, "{answer}");
+    }
+}
