@@ -10,8 +10,8 @@ use langspan::{
     store::Store,
 };
 use langspan_core::{
-    Command, Event, FileKind, FileState, Lease, LeaseStatus, ObservedFile, Outcome,
-    SourceOrigin, State, StatusRecord,
+    Command, Event, FileKind, FileState, Lease, LeaseStatus, ObservedFile, Outcome, SourceOrigin,
+    State, StatusRecord,
 };
 use rusqlite::{Connection, params};
 use std::{
