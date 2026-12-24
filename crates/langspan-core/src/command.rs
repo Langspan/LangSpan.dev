@@ -633,9 +633,6 @@ pub enum Command {
         path: Option<String>,
         limit: u32,
     },
-    Recap {
-        workspace_id: crate::WorkspaceId,
-    },
     /// Read-only, answered from the event log: the recorded interface
     /// changes of definitions named `name`, newest first, in `path` or in
     /// any file, older than `before_seq` when given (roadmap D4). Never

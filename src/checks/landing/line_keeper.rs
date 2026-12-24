@@ -62,18 +62,24 @@ impl Keeper {
         }
     }
 
-    pub(crate) fn look(&mut self) {
+    pub(crate) fn look(&mut self) -> bool {
+        let mut is_landing = false;
         for (own, root) in lines(&self.state_dir) {
             let again = match self.landers.get_mut(&own) {
                 Some(Lander::Runs(child)) => match child.try_wait() {
-                    Ok(None) => continue,
+                    Ok(None) => {
+                        is_landing = true;
+                        continue;
+                    }
                     Ok(Some(ended)) if ended.success() => Instant::now(),
                     _ => Instant::now() + AFTER_AN_ERROR,
                 },
                 Some(Lander::NotBefore(again)) => *again,
                 None => Instant::now(),
             };
-            let lander = match Instant::now() >= again && own.join(CALLED).exists() {
+            let waits = own.join(CALLED).exists();
+            is_landing |= waits;
+            let lander = match Instant::now() >= again && waits {
                 true => self.start(&own, &root).map(Lander::Runs),
                 false => Ok(Lander::NotBefore(again)),
             };
@@ -83,6 +89,7 @@ impl Keeper {
             });
             self.landers.insert(own, lander);
         }
+        is_landing
     }
 
     pub(crate) fn clear(&mut self, state: impl FnOnce() -> Option<State>) {
@@ -155,5 +162,40 @@ impl Keeper {
                 .stderr(errors);
         });
         Ok(lander.spawn_detached()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ownership::own_folder::ON;
+
+    #[test]
+    fn a_waiting_piece_and_a_working_lander_each_count_as_landing() {
+        let base = std::env::temp_dir().join(format!("ls-keeper-{}", std::process::id()));
+        let own = base.join("line/one");
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join(ON), base.to_str().unwrap()).unwrap();
+        let mut keeper = Keeper::new(base.clone());
+        let not_before = Lander::NotBefore(Instant::now() + Duration::from_secs(600));
+        keeper.landers.insert(own.clone(), not_before);
+        assert!(keeper.look(), "a piece waits");
+        fs::remove_file(own.join(CALLED)).unwrap();
+        assert!(!keeper.look(), "nothing is left to land");
+
+        let lander = GroupCommand::configured(Path::new("cat"), |command| {
+            command.stdin(Stdio::piped()).stdout(Stdio::null());
+        });
+        let mut lander = lander.spawn_detached().unwrap();
+        let ends = lander.stdin.take();
+        keeper.landers.insert(own.clone(), Lander::Runs(lander));
+        assert!(keeper.look(), "a lander works");
+        drop(ends);
+        let Some(Lander::Runs(lander)) = keeper.landers.get_mut(&own) else {
+            panic!("the lander was dropped");
+        };
+        lander.wait().unwrap();
+        assert!(!keeper.look(), "the lander has ended");
+        fs::remove_dir_all(&base).unwrap();
     }
 }

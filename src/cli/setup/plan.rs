@@ -1,6 +1,6 @@
 //! Presentation of the changes planned by `setup`.
 use super::brand::literal;
-use super::{FilePlan, Mode, Planned, ServicePlan};
+use super::{FilePlan, Mode, Planned};
 use crate::install::{self as hooks, Vendor};
 use std::path::{Path, PathBuf};
 
@@ -238,49 +238,15 @@ impl FileOutput {
     }
 }
 
-pub(super) fn show_service(service: &ServicePlan, verbose: bool) {
-    println!("Coordinator:\n  {}", service_line(service));
-    if verbose && let ServicePlan::Install { text, existing, .. } = service {
-        let changes = existing.as_deref() != Some(text.as_str());
-        for line in text.lines().filter(|_| changes) {
-            println!("    {line}");
-        }
+pub(super) fn started_by(state_dir: &Path) -> String {
+    if crate::ipc::autostart::disabled() {
+        return format!(
+            "LANGSPAN_AUTOSTART is off: start `langspan daemon --state-dir {}` yourself.",
+            crate::hosts::vendor::quote(&state_dir.to_string_lossy())
+        );
     }
-}
-
-pub(super) fn service_line(service: &ServicePlan) -> String {
-    let (path, action) = match service {
-        ServicePlan::None(reason) => {
-            return format!(
-                "No login service: {reason}. Hooks and `langspan mcp` start the coordinator when they find none, and setup starts one now."
-            );
-        }
-        ServicePlan::Unchanged(path) => {
-            return format!(
-                "Login service {} is installed and running; nothing to change.",
-                path.display()
-            );
-        }
-        ServicePlan::Install {
-            path,
-            text,
-            existing,
-            ..
-        } => match existing {
-            Some(existing) if existing == text => {
-                return format!(
-                    "Start login service {}, which is installed but not running.",
-                    path.display()
-                );
-            }
-            Some(_) => (path, "Replace"),
-            None => (path, "Write"),
-        },
-    };
-    format!(
-        "{action} {} and start it, so the coordinator runs at every login.",
-        path.display()
-    )
+    "A hook or `langspan mcp` starts it when it finds none, and it ends when no agent needs it."
+        .into()
 }
 
 pub(super) fn show_start(outcome: crate::ipc::autostart::Outcome, state_dir: &Path) {
@@ -296,6 +262,9 @@ pub(super) fn show_start(outcome: crate::ipc::autostart::Outcome, state_dir: &Pa
             "Started a coordinator (process {pid}), but it did not accept connections within 5 seconds; read {} for why.",
             crate::ipc::client::log_path(state_dir).display()
         ),
+        crate::ipc::autostart::Outcome::Skipped("disabled") => {
+            println!("No coordinator was started. {}", started_by(state_dir))
+        }
         crate::ipc::autostart::Outcome::Skipped(reason) => {
             println!("No coordinator was started ({reason}).")
         }

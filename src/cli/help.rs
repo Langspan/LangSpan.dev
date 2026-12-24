@@ -9,9 +9,8 @@ Usage: langspan --help
         [--trust-codex-hooks SET]
                                  From nothing to coordinated sessions: shows one plan
                                  (the hosts found, the files `install --skill` changes,
-                                 the coordinator's login service and the state
-                                 directory), asks once, applies it, starts the
-                                 coordinator and runs `doctor`. --yes applies without
+                                 the state directory), asks once, applies it, starts
+                                 the coordinator and runs `doctor`. --yes applies without
                                  asking; without a terminal and without --yes it only
                                  prints the plan. The plan lists each file; --verbose
                                  shows each file's full text. A second run changes nothing.
@@ -513,14 +512,13 @@ Usage: langspan --help
                                  development channel for server:langspan enabled.
   uninstall [--home DIR] [--hosts ...] [--purge] [--apply]
                                  Remove only what install and setup wrote, the skill
-                                 and the coordinator's login service included, and
-                                 stop the coordinator. The state directory stays
+                                 included, and stop the coordinator. The state directory stays
                                  unless --purge, which also removes the program in
                                  ~/.local/bin
 
-A hook or `mcp` that finds no coordinator, where no login service is installed for
-its state directory, starts `langspan daemon` in the background and logs it to
-daemon.log in the state directory. LANGSPAN_AUTOSTART=off turns that off.
+A hook, `mcp` or a command that finds no coordinator starts `langspan daemon` in the
+background and logs it to daemon.log in the state directory. It ends five minutes
+after nobody needs it. LANGSPAN_AUTOSTART=off turns both off.
 
 Every mutation requires --request-id ID, except swarm start, attach, message and stop, which
 supply their own. Retry the identical ID and command after an unknown outcome;

@@ -9,29 +9,26 @@ or [build from source](build-from-source.md)).
 
 ## How it starts
 
-`langspan setup` installs the coordinator as a login service. Without it, a
-hook or `langspan mcp` that finds no coordinator for its state directory
-starts `langspan daemon` in the background, so even a source build needs no
-terminal kept open.
+A hook, `langspan mcp` or a command that finds no coordinator for its state
+directory starts `langspan daemon` in the background. Nothing runs at login,
+and no terminal has to stay open.
 
 ```mermaid
 flowchart LR
     Hook["Hook or langspan mcp"] -->|"asks"| Found{"Coordinator for<br/>this state directory?"}
     Found -->|"yes"| Use["Uses it"]
-    Found -->|"no, login service names it"| Svc["Login service starts it"]
-    Found -->|"no, no service"| Auto["langspan daemon<br/>started in the background"]
+    Found -->|"no"| Auto["langspan daemon<br/>started in the background"]
     Auto -->|"logs the start"| Log["hook stderr and daemon.log"]
 ```
 
-*Figure 1. A hook or `langspan mcp` uses the coordinator it finds. It starts
-one itself only when neither a coordinator nor a login service exists for its
-state directory.*
+*Figure 1. A hook or `langspan mcp` uses the coordinator it finds, and starts
+one when it finds none.*
 
 The automatic start follows these rules:
 
 | Rule | Detail |
 | --- | --- |
-| When | Only when no login service of LangSpan's names that state directory. |
+| When | No coordinator accepts connections, and the caller is not inside the sandbox of Codex or Claude Code. |
 | How many | Never a second coordinator for the same state directory. |
 | Time | At most half of the hook's remaining budget. |
 | Log | The start goes to the hook's stderr and to `daemon.log` in the state directory. |
@@ -57,10 +54,9 @@ host's API keys:
 A relative host configuration directory is made absolute against the caller's
 working directory, since the coordinator runs in `/`.
 
-The login service sets `PATH` to the one setup ran with, so automatic checks
-find the same tools. It keeps `CLAUDE_CONFIG_DIR` and `CODEX_HOME` if they
-were set then, so its host checks read the directories
-setup installed into. [ADR 0040](../adr/0040-one-command-setup.md) records the
+`PATH`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are the ones setup ran with, so
+automatic checks find the same tools whichever agent comes first. Run setup
+again after you change them. [ADR 0040](../adr/0040-one-command-setup.md) records the
 details.
 
 ## Run it in the foreground
@@ -119,13 +115,11 @@ its command's process group first, waiting up to two seconds for it. A check
 still running then is logged as `auto_check_not_stopped`. SIGKILL can't be
 caught, so a running check outlives a daemon killed that way.
 
-### Idle exit in a debug build
+### It ends when nobody needs it
 
-A debug build of the daemon also exits after five minutes with no client and
-no automatic check running (reason `idle`), so a coordinator left by a test
-that was killed ends by itself. The test-only variable
-`LANGSPAN_TEST_IDLE_EXIT_MS` changes that limit (`0` turns it off). A release
-build has no idle exit and ignores the variable.
+The daemon exits (reason `idle`) five minutes after the last agent has ended,
+no client is connected, no check runs and nothing waits to land. The next
+hook starts it again. A daemon started with `LANGSPAN_AUTOSTART=off` stays.
 
 ## Check that it worked
 

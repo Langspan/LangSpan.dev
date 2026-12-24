@@ -70,17 +70,6 @@ pub fn launch_path(bin: &std::path::Path) -> std::ffi::OsString {
     .unwrap()
 }
 
-#[cfg(unix)]
-pub fn fake_services(bin: &std::path::Path) {
-    std::fs::create_dir_all(bin).unwrap();
-    for tool in ["launchctl", "systemctl"] {
-        write_executable(
-            bin.join(tool),
-            "#!/bin/sh\ncase \"$1 $2\" in 'print '*|'--user is-active') exit 1;; esac\nexit 0\n",
-        );
-    }
-}
-
 #[track_caller]
 pub fn cli(state_dir: &std::path::Path, args: &[&str]) -> (i32, String, String) {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))

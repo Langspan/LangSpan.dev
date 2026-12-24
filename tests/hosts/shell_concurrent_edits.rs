@@ -982,7 +982,10 @@ fn a_shell_write_during_an_edits_post_hook_is_not_taken_for_the_edits() {
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
     let work = f.work();
     let holder = std::thread::spawn(move || {
-        let (connection, _) = listener.accept().unwrap();
+        let mut incoming = listener.incoming().map(Result::unwrap);
+        let connection = incoming
+            .find(|caller| langspan::protocol::read_frame(caller).is_ok())
+            .unwrap();
         fs::write(work.join("a.txt"), "Bob's line\nshell\n").unwrap();
         drop(connection);
     });

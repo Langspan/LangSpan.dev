@@ -46,7 +46,9 @@ pub(super) fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreE
             lease.status = LeaseStatus::Invalidated;
         }
     }
-    for liveness in state.session_liveness.values_mut() {
+    let mut not_seen_to_end = Vec::from_iter(state.session_liveness.values_mut());
+    not_seen_to_end.retain(|liveness| liveness.status != LivenessStatus::Exited);
+    for liveness in not_seen_to_end {
         if liveness.status == LivenessStatus::Alive {
             state
                 .witnessed_hosts

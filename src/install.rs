@@ -10,7 +10,6 @@ pub(crate) mod binary_version;
 pub(crate) mod grok;
 pub mod guidance;
 mod plan;
-pub(crate) mod service;
 mod settings;
 pub(crate) mod setup_connection;
 pub mod user_install;
