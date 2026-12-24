@@ -150,6 +150,10 @@ fn for_a_person_too(reason: String) -> String {
 
 fn judge(state_dir: &Path, root: &Path, (remote, url): (&str, &str), refs: &str) -> Option<String> {
     let until = Instant::now() + LIMIT;
+    let pushed_to = root.join(url.strip_prefix("file://").unwrap_or(url));
+    if kept_in_temporary_files(root, until) && kept_in_temporary_files(&pushed_to, until) {
+        return None;
+    }
     let settings = settings(root, remote, until);
     if settings.as_ref().is_ok_and(|settings| settings.passes) {
         return None;
@@ -185,6 +189,20 @@ fn judge(state_dir: &Path, root: &Path, (remote, url): (&str, &str), refs: &str)
         )),
         Err(why) => refused(&format!("LangSpan could not check where it goes: {why}")),
     })
+}
+
+fn kept_in_temporary_files(repository: &Path, until: Instant) -> bool {
+    let temporary = |path: &Path| {
+        path.canonicalize().is_ok_and(|path| {
+            [std::env::temp_dir(), "/tmp".into()]
+                .iter()
+                .any(|dir| dir.canonicalize().is_ok_and(|dir| path.starts_with(dir)))
+        })
+    };
+    let common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    temporary(repository)
+        && git(repository, &common, until)
+            .is_ok_and(|dir| dir.is_some_and(|dir| temporary(Path::new(&dir))))
 }
 
 /// The first reason in `updates`; one for the default branch comes first.

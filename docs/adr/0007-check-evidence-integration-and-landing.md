@@ -455,6 +455,11 @@ the default branch, and the safety rules are the landing's own:
 
 *Not covered:*
 
+- A push from a repository in a temporary folder to a remote in one. Git's hook
+  also runs for the pushes a project's own tests make between repositories they
+  throw away, and refusing those broke the tests when an agent ran them. Both
+  ends count, and so does the place of their Git data: a temporary copy or
+  worktree of a project that is kept is judged.
 - `gh pr merge` and other merges made on the server: only the server's branch
   rules hold them. A push on another machine (`ssh`) is that machine's.
 - A script, or another language's code in a file or a heredoc, that itself uses

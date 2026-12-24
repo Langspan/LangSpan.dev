@@ -40,7 +40,14 @@ impl Fixture {
     /// `work` on `feat`, a commit ahead of `origin/feat`; `old` is a commit
     /// behind both, and `origin/HEAD` names `main`.
     fn without_hook() -> Self {
-        let base = support::scratch_dir("ls-pushhook");
+        // Not the temporary folder: pushes there are not judged.
+        Self::at(support::scratch_dir_in(
+            Path::new("/var/tmp"),
+            "ls-pushhook",
+        ))
+    }
+
+    fn at(base: PathBuf) -> Self {
         let fixture = Self { base };
         let work = fixture.work();
         fs::write(fixture.settings(), "[user]\n\tname = t\n").unwrap();
@@ -62,7 +69,11 @@ impl Fixture {
     }
 
     fn new() -> Self {
-        let fixture = Self::without_hook();
+        Self::without_hook().hooked()
+    }
+
+    fn hooked(self) -> Self {
+        let fixture = self;
         let output = fixture.langspan(&["git-hook", "install", "pre-push", "--apply"]);
         assert!(output.status.success(), "{}", said(&output));
         fixture
@@ -263,6 +274,49 @@ fn an_agents_push_is_judged_by_the_refs_git_would_update_and_a_persons_never() {
         let output = f.push(By::Agent, &[&["-n"], arguments].concat());
         assert!(output.status.success(), "{arguments:?}: {}", said(&output));
     }
+}
+
+#[test]
+fn a_push_a_projects_own_tests_make_between_throwaway_repositories_is_not_judged() {
+    let f = Fixture::at(support::scratch_dir_in(
+        &std::env::temp_dir(),
+        "ls-pushhook",
+    ))
+    .hooked();
+    let url = format!("file://{}", f.base.join("origin.git").display());
+    for remote in ["origin", "../origin.git", &url] {
+        let output = f.push(By::Agent, &["-n", remote, "feat:main"]);
+        assert!(output.status.success(), "{remote}: {}", said(&output));
+    }
+    let kept = Fixture::new();
+    let project = kept.base.join("origin.git");
+    let from_a_copy = f.push(
+        By::Agent,
+        &["-n", "-f", project.to_str().unwrap(), "feat:main"],
+    );
+    assert!(
+        said(&from_a_copy).contains(ROUTED),
+        "a throwaway copy of a project that is kept: {}",
+        said(&from_a_copy)
+    );
+    let to_a_copy = f.base.join("origin.git");
+    let to_a_copy = kept.push(
+        By::Agent,
+        &["-n", "-f", to_a_copy.to_str().unwrap(), "feat:main"],
+    );
+    assert!(said(&to_a_copy).contains(ROUTED), "{}", said(&to_a_copy));
+    let worktree = f.base.join("worktree");
+    let worktree = worktree.to_str().unwrap();
+    git(
+        &kept.work(),
+        &["worktree", "add", "-q", "--detach", worktree],
+    );
+    let into_kept = f.push(By::Agent, &["-n", worktree, ":feat"]);
+    assert!(
+        said(&into_kept).contains(REFUSED),
+        "a throwaway worktree of a repository that is kept: {}",
+        said(&into_kept)
+    );
 }
 
 #[test]
