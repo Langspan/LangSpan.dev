@@ -5215,7 +5215,7 @@ fn ci_installs_the_runners_the_real_tool_tests_need_and_requires_them() {
         text.contains("\n  LANGSPAN_REQUIRE_TOOLS: \"1\"\n"),
         "check.yml lets tests/awareness/auto_checks.rs skip a missing runner"
     );
-    for id in ["linux-tests", "macos-tests"] {
+    for id in ["linux", "linux-tests", "macos-tests"] {
         let job = job(&text, id);
         for line in [
             "uses: actions/setup-go@",
@@ -5228,10 +5228,14 @@ fn ci_installs_the_runners_the_real_tool_tests_need_and_requires_them() {
             assert!(job.contains(line), "the {id} job lacks {line}");
         }
     }
-    assert!(
-        job(&text, "linux-tests").contains("apt-get install -y --no-install-recommends tmux"),
-        "linux-tests does not install tmux"
-    );
+    for id in ["linux", "linux-tests"] {
+        assert!(
+            job(&text, id).contains("apt-get install -y --no-install-recommends tmux"),
+            "{id} does not install tmux"
+        );
+    }
+    let when = "        if: steps.changes.outputs.changed_binaries != ''\n";
+    assert_eq!(job(&text, "linux").matches(when).count(), 3);
     assert!(
         job(&text, "macos-tests").contains("brew install tmux"),
         "macos-tests does not install tmux"
