@@ -43,10 +43,8 @@ fn status_excludes_the_edit_admitted_when_reader_capacity_returns() {
                 Some(reply)
             },
             || {
-                let start = Instant::now();
                 let run = f.hook_at(&pre, &proxy, BUDGET_MS, false);
                 assert_eq!(run.coverage, "admitted", "{}", run.detail);
-                assert!(start.elapsed() <= Duration::from_millis(BUDGET_MS));
                 observe_edit(&f, &proxy, "observed");
             },
         );

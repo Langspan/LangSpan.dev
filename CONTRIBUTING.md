@@ -99,6 +99,9 @@ To sign, comment this line, on its own, on your pull request:
 
     I have read and agree to the LangSpan Individual Contributor License Agreement.
 
+Then push a commit, or close and reopen the pull request: a comment alone
+starts no check.
+
 The `CLA` check reads the pull request's author and the author of each
 commit, records your GitHub account and the comment on the repository's
 `cla-signatures` branch, and passes once each of them has signed. A commit
