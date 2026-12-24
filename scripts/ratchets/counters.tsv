@@ -15,7 +15,7 @@ fn	src/cli/doctor.rs findings	293
 fn	src/cli/doctor.rs user_level_findings	193
 fn	src/cli/render.rs print_human	477
 fn	src/cli/request.rs request	277
-fn	src/cli/setup.rs user_install	310
+fn	src/cli/setup.rs user_install	308
 fn	src/daemon.rs run	162
 fn	src/hook/admit.rs pre	182
 fn	src/hook/lifecycle.rs lifecycle	240
@@ -26,14 +26,14 @@ index	langspan-core	5
 index	langspan-graph	2
 lines	crates/langspan-core/src/checks.rs	1783
 process	langspan	1
-pub	langspan	519
+pub	langspan	518
 pub	langspan-core	499
 pub	langspan-graph	28
 sleep	langspan	2
 slice	langspan	77
 slice	langspan-core	1
 slice	langspan-graph	6
-string-error	langspan	90
+string-error	langspan	89
 string-error	langspan-graph	3
 suppression	langspan	13
 suppression	langspan-core	31
