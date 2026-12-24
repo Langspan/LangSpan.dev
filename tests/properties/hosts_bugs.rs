@@ -404,7 +404,6 @@ proptest! {
                         text: "hello".into(),
                         paths: Vec::new(),
                         to_paths: Vec::new(),
-                        to_symbol: None,
                         sender_source: None,
                     });
                     for reader in to.map_or(0..3, |n| n..n + 1) {

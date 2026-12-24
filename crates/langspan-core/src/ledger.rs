@@ -458,26 +458,6 @@ pub(crate) fn brief_tasks(
     (selected, u32::try_from(omitted).unwrap_or(u32::MAX))
 }
 
-pub(crate) fn brief_tasks_signed(
-    state: &State,
-    session: &Session,
-    signature: &mut String,
-) -> (Vec<LedgerTask>, u32) {
-    let (tasks, omitted) = brief_tasks(state, session, false);
-    for task in &tasks {
-        signature.push_str(&format!(
-            "task|{}|{}|{}|{}|{}|{}\n",
-            task.task_id,
-            task.state.as_str(),
-            task.owner.as_deref().unwrap_or(""),
-            task.title,
-            task.reason.as_deref().unwrap_or(""),
-            task.evidence.as_deref().unwrap_or(""),
-        ));
-    }
-    (tasks, omitted)
-}
-
 pub(crate) fn task_key(task: &LedgerTask) -> u64 {
     crate::briefing::item_key(&[
         "task",

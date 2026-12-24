@@ -1,14 +1,11 @@
 //! Briefing: what a session is told and what it has already been told.
-//! Its record types and rules, `brief` (moved whole), and the
-//! `decide_checked` and `apply` arms of its commands and events, which
-//! call these functions. Ranking, recent changes are in `rank.rs`
-//! and `recent.rs`.
 
 // The arm functions take what the arm's pattern bound, as bound (`&String`,
 // `&Vec<_>`), so that each body moved out of the match unchanged.
 #![allow(clippy::ptr_arg)]
 
 mod delivery;
+mod peers;
 mod same_task;
 
 pub(crate) use delivery::apply_briefing_delivered;
@@ -23,23 +20,21 @@ use crate::{
     AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckNotice, CheckoutChange,
     CheckoutNotice, Command, CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS,
     InflightNotice, InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD,
-    MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PRESENCE_PATHS, PresencePath,
-    RecentChanges, Recipient, Session, SessionActivity, SessionId, StaleRead, State,
-    UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths, current_session,
-    error, fingerprint, fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice,
-    inflight_told, interface_impacts, is_false, is_zero, known_versions, last_peer_edit, left_work,
-    message_cost, own_paths, presence_setting, reaches, recent, related_workspace, takes_handoff,
-    told_notices, uncoordinated_owed, work_paths,
+    MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PresencePath, RecentChanges, Recipient,
+    Session, SessionId, StaleRead, State, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors,
+    concerned_paths, current_session, error, fingerprint_u64, in_flight_delivered, inflight_key,
+    inflight_notice, inflight_told, interface_impacts, is_false, is_zero, known_versions,
+    last_peer_edit, left_work, message_cost, reaches, recent, related_workspace, takes_handoff,
+    told_notices, uncoordinated_owed,
 };
 
-/// The signature of a briefing with nothing in it.
-const EMPTY_SIGNATURE: &str = "cbf29ce484222325";
 /// A briefing outcome stays well inside one 64 KiB transport frame.
 const BRIEF_BYTES: usize = 40 * 1024;
 
-pub const MAX_TOUCHED: usize = 32;
 pub const MAX_KNOWN: usize = 128;
 const MAX_BRIEF_PEERS: u32 = 16;
+/// Moves of the checkout one briefing tells.
+const BRIEF_CHECKOUTS: usize = 2;
 pub const BRIEF_PATHS: usize = 8;
 /// Activity older than this, within one generation, is left out of briefings.
 pub const BRIEF_HORIZON_MS: u64 = 30 * 60 * 1000;
@@ -75,6 +70,10 @@ pub struct PeerWork {
     /// already in `overlap`. Advisory: it never holds a write (roadmap C8).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_overlap: Vec<String>,
+    /// Shared paths this delivery has no room for: untold, so the next one
+    /// lists them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more_shared: u32,
     /// This peer's last prompt points at a file the asking session's prompt
     /// points at or holds, or the other way round: the same task, by those
     /// records alone (issue #537). Told once; never for a subagent's line to
@@ -170,10 +169,9 @@ pub struct Briefing {
     /// within `INFLIGHT_BYTES`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inflight: Vec<InflightNotice>,
-    /// In-flight symbols owed to this session but left for a later
-    /// briefing.
+    /// Changes owed to this session that a later briefing tells.
     #[serde(default, skip_serializing_if = "is_zero")]
-    pub omitted_inflight: u32,
+    pub omitted_changes: u32,
     /// The source index has not finished a first scan of this session's
     /// workspace or of another worktree of its repository, so `inflight`
     /// may leave out work in flight there (issue #262). Not part of the
@@ -249,28 +247,26 @@ impl FullBriefing {
         stale_again: &dyn Fn(&StaleRead) -> bool,
         mid_turn: bool,
         once: bool,
-    ) -> (Briefing, BTreeSet<u64>) {
-        let shown = keep_changes(&mut self.0, told, acted, stale_again, mid_turn, once);
-        (self.0, shown)
+    ) -> Briefing {
+        keep_changes(&mut self.0, told, acted, stale_again, mid_turn, once);
+        self.0
     }
 }
 
 /// Select the other sessions whose current work is relevant to `session_id`:
 /// same physical workspace or a worktree of the same repository, registered in
 /// this generation, not known to have exited, and active within the horizon.
-/// Returns the briefing and the text of a signature that ignores ages, so an
-/// unchanged situation is not delivered twice (`seal` makes it one).
-/// The signature leaves out messages: a delivered message is acknowledged,
-/// so its absence afterwards is not a change. Also returns the keys of the
-/// in-flight signatures it carries, to be remembered once delivered.
+/// Returns the briefing, not yet cut to one delivery (`fit`), and the keys
+/// of the in-flight signatures it carries, to be remembered once delivered.
 fn brief(
     state: &State,
     session_id: &str,
     max_peers: u32,
+    changes_only: bool,
     handoffs: bool,
     now_ms: u64,
     inputs: BriefInputs<'_>,
-) -> Result<(FullBriefing, String, Vec<String>), CoreError> {
+) -> Result<(FullBriefing, Vec<String>), CoreError> {
     let BriefInputs {
         inflight,
         inflight_partial,
@@ -279,227 +275,10 @@ fn brief(
         left,
     } = inputs;
     let me = current_session(state, session_id)?;
-    let repository = state
-        .workspace_git
-        .get(&me.workspace_id)
-        .map(|git| git.repository_id.as_str());
-    let work_paths = |id: &str| work_paths(state, id, now_ms);
-    let prompt_targets = |id: &str| -> BTreeSet<String> {
-        state
-            .activity
-            .get(id)
-            .filter(|activity| activity.generation == state.generation && !activity.ended)
-            .and_then(|activity| activity.prompt_targets.as_ref())
-            .filter(|targets| now_ms.saturating_sub(targets.at_ms) <= BRIEF_HORIZON_MS)
-            .map(|targets| targets.paths.iter().cloned().collect())
-            .unwrap_or_default()
-    };
-    let window_ms = presence_setting(state, session_id).window_ms;
-    let looking = |id: &str, edited: &BTreeSet<String>| -> Vec<PresencePath> {
-        if !presence_setting(state, id).shown {
-            return Vec::new();
-        }
-        state
-            .activity
-            .get(id)
-            .filter(|activity| activity.generation == state.generation && !activity.ended)
-            .map(|activity| {
-                activity
-                    .looking
-                    .iter()
-                    .filter(|looked| {
-                        now_ms.saturating_sub(looked.at_ms) <= window_ms
-                            && !edited.contains(&looked.path)
-                    })
-                    .take(PRESENCE_PATHS)
-                    .map(|looked| PresencePath {
-                        path: looked.path.clone(),
-                        kind: looked.kind,
-                        age_s: now_ms.saturating_sub(looked.at_ms) / 1000,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let my_claims: BTreeSet<String> = work_paths(session_id).0.into_iter().collect();
-    let mine = own_paths(state, me, now_ms);
-    let my_targets = prompt_targets(session_id);
-    let mut mine_or_targeted = mine.clone();
-    mine_or_targeted.extend(my_targets.iter().cloned());
-    let mut peers = Vec::new();
-    for peer in state.sessions.values() {
-        if peer.session_id == session_id || peer.generation != state.generation {
-            continue;
-        }
-        if me.parent.as_deref() == Some(peer.session_id.as_str()) {
-            continue;
-        }
-        let same_workspace = peer.workspace_id == me.workspace_id;
-        let peer_git = state.workspace_git.get(&peer.workspace_id);
-        if !same_workspace
-            && !(repository.is_some()
-                && peer_git.map(|git| git.repository_id.as_str()) == repository)
-        {
-            continue;
-        }
-        let liveness = state
-            .session_liveness
-            .get(&peer.session_id)
-            .map(|liveness| liveness.status);
-        if liveness == Some(LivenessStatus::Exited) {
-            continue;
-        }
-        let (mut editing, mut recent, all) = work_paths(&peer.session_id);
-        let activity = state
-            .activity
-            .get(&peer.session_id)
-            .filter(|activity| activity.generation == state.generation);
-        let fresh = activity.is_some_and(|activity| {
-            (activity.summary.is_some() || !activity.touched.is_empty())
-                && now_ms.saturating_sub(activity.last_seen_ms()) <= BRIEF_HORIZON_MS
-        });
-        let intent = state
-            .intents
-            .get(&peer.session_id)
-            .filter(|intent| intent.generation == state.generation && intent.unexpired(now_ms));
-        let targets = prompt_targets(&peer.session_id);
-        let mut edited: BTreeSet<String> = editing.iter().cloned().collect();
-        edited.extend(activity.into_iter().flat_map(|activity| {
-            activity
-                .touched
-                .iter()
-                .filter(|touch| now_ms.saturating_sub(touch.at_ms) <= BRIEF_HORIZON_MS)
-                .map(|touch| touch.path.clone())
-        }));
-        let looking = looking(&peer.session_id, &edited);
-        if editing.is_empty()
-            && intent.is_none()
-            && !fresh
-            && targets.is_empty()
-            && looking.is_empty()
-        {
-            continue;
-        }
-        if activity.is_some_and(|activity| activity.ended)
-            && editing.is_empty()
-            && recent.is_empty()
-        {
-            continue;
-        }
-        let Some(workspace) = state.workspaces.get(&peer.workspace_id) else {
-            continue;
-        };
-        let overlap: Vec<String> = all
-            .intersection(&mine_or_targeted)
-            .take(BRIEF_PATHS)
-            .cloned()
-            .collect();
-        let claims = editing.iter().cloned().collect();
-        let one_task = same_task::same_task((&my_targets, &my_claims), (&targets, &claims));
-        editing.truncate(BRIEF_PATHS);
-        recent.truncate(BRIEF_PATHS);
-        let last_ms = activity.map(SessionActivity::last_seen_ms).unwrap_or(0);
-        let relation = relation(me, peer);
-        let task_known = relation == Some(PeerRelation::Subagent);
-        if task_known && editing.is_empty() && recent.is_empty() {
-            continue;
-        }
-        let target_overlap: Vec<String> = if task_known {
-            Vec::new()
-        } else {
-            targets
-                .intersection(&mine_or_targeted)
-                .filter(|path| !overlap.contains(*path))
-                .take(BRIEF_PATHS)
-                .cloned()
-                .collect()
-        };
-        let no_work =
-            editing.is_empty() && recent.is_empty() && intent.is_none() && targets.is_empty();
-        peers.push((
-            (
-                overlap.is_empty() && target_overlap.is_empty(),
-                editing.is_empty(),
-                no_work,
-                u64::MAX - last_ms,
-            ),
-            PeerWork {
-                session_id: peer.session_id.clone(),
-                workspace_id: peer.workspace_id.clone(),
-                workspace_root: workspace.root.clone(),
-                same_workspace,
-                branch_ref: peer_git.and_then(|git| git.branch_ref.clone()),
-                liveness,
-                ended: activity.is_some_and(|activity| activity.ended),
-                summary: activity
-                    .filter(|activity| fresh && !activity.ended && !task_known)
-                    .filter(|_| intent.is_none_or(|intent| intent.summary.is_empty()))
-                    .and_then(|activity| activity.summary.clone()),
-                intent: intent
-                    .filter(|_| !task_known)
-                    .map(|intent| intent.summary.clone()),
-                editing,
-                recent,
-                overlap,
-                target_overlap,
-                same_task: one_task
-                    && !task_known
-                    && !activity.is_some_and(|activity| activity.ended),
-                relation,
-                looking,
-                place_told: false,
-                limited: activity.and_then(|activity| activity.limited.clone()),
-            },
-        ));
-    }
-    let rank = |(key, peer): &((bool, bool, bool, u64), PeerWork)| {
-        (key.0, key.1, key.2, presence_only(peer), key.3)
-    };
-    peers.sort_by(|a, b| (rank(a), &a.1.session_id).cmp(&(rank(b), &b.1.session_id)));
-    let total = peers.len();
-    let mut bytes = 0;
-    let mut peers: Vec<PeerWork> = peers
-        .into_iter()
-        .map(|(_, peer)| peer)
-        .take(max_peers as usize)
-        .take_while(|peer| {
-            let cost = 256
-                + recent::json_len(&peer.workspace_root)
-                + [&peer.summary, &peer.intent, &peer.branch_ref]
-                    .into_iter()
-                    .flatten()
-                    .map(|text| recent::json_len(text))
-                    .sum::<usize>()
-                + peer
-                    .editing
-                    .iter()
-                    .chain(&peer.overlap)
-                    .chain(&peer.target_overlap)
-                    .chain(peer.recent.iter().map(|recent| &recent.path))
-                    .map(|path| recent::json_len(path) + 32)
-                    .sum::<usize>();
-            bytes += cost;
-            if bytes > BRIEF_BYTES {
-                bytes -= cost;
-                return false;
-            }
-            true
-        })
-        .collect();
-    peers.retain_mut(|peer| {
-        let presence: usize = peer
-            .looking
-            .iter()
-            .map(|looked| recent::json_len(&looked.path) + 32)
-            .sum();
-        if bytes + presence <= BRIEF_BYTES {
-            bytes += presence;
-            return true;
-        }
-        let only = presence_only(peer);
-        peer.looking.clear();
-        !only
-    });
+    let peers::Peers {
+        named: peers,
+        omitted,
+    } = peers::peers(state, me, max_peers, changes_only, now_ms);
     let mut stale_reads: Vec<StaleRead> = known_versions(state, session_id)
         .iter()
         .filter_map(|version| {
@@ -518,7 +297,6 @@ fn brief(
         })
         .collect();
     stale_reads.sort_by(|a, b| (a.age_ms, &a.path).cmp(&(b.age_ms, &b.path)));
-    stale_reads.truncate(BRIEF_PATHS);
     let concerned = concerned_paths(state, me, now_ms);
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
         interface_impacts(state, me, &concerned, &[], now_ms)
@@ -526,7 +304,6 @@ fn brief(
                 !told_notices(state, session_id)
                     .any(|told| told.notice_id == *id && told.via != NoticeVia::Briefing)
             })
-            .take(BRIEF_INTERFACE_NOTICES)
             .unzip();
     let notes = anchors::notes_for(state, me, &concerned, mentioned, now_ms);
     let uncoordinated: Vec<UncoordinatedNotice> = uncoordinated_owed(state, session_id, now_ms)
@@ -588,7 +365,6 @@ fn brief(
                                 .any(|touch| touch.at_ms <= change.at_ms)
                     })
         })
-        .take(2)
         .map(|change| {
             checkout_ids.push(change.change_id.clone());
             let run = explained_by(change);
@@ -604,9 +380,6 @@ fn brief(
             }
         })
         .collect();
-    let quiet = messages.is_empty()
-        && uncoordinated.is_empty()
-        && !state.check_notices.contains_key(session_id);
     let owed: Vec<(String, InflightNotice)> = inflight
         .iter()
         .filter(|item| {
@@ -622,70 +395,8 @@ fn brief(
             (!notice.mentioned_in.is_empty()).then_some((key, notice))
         })
         .collect();
-    let (inflight_keys, inflight_notices) = select_inflight(&owed, quiet);
-    let mut signature = String::new();
-    for key in &inflight_keys {
-        signature.push_str(&format!("inflight|{key}\n"));
-    }
-    for id in &checkout_ids {
-        signature.push_str(&format!("checkout|{id}\n"));
-    }
-    for note in &notes {
-        match note.anchor_state {
-            Some(held) => {
-                signature.push_str(&format!("note|{}|{}\n", note.note_id, held.as_str()));
-            }
-            None => signature.push_str(&format!("note|{}\n", note.note_id)),
-        }
-    }
-    for impact in &interface_changes {
-        signature.push_str(&format!("interface|{}|", impact.path));
-        for change in &impact.changes {
-            signature.push_str(&format!(
-                "{}:{}:{}|",
-                change.name,
-                change.change,
-                change.after.as_deref().unwrap_or("")
-            ));
-        }
-        signature.push_str(&impact.affected.join(","));
-        signature.push('\n');
-    }
-    for stale in &stale_reads {
-        signature.push_str(&format!("stale|{}|{}\n", stale.path, stale.session_id));
-    }
-    let (tasks, omitted_tasks) = crate::ledger::brief_tasks_signed(state, me, &mut signature);
-    for peer in peers.iter().filter(|peer| !presence_only(peer)) {
-        signature.push_str(&peer.session_id);
-        for part in [&peer.editing, &peer.overlap] {
-            signature.push('|');
-            signature.push_str(&part.join(","));
-        }
-        signature.push('|');
-        for recent in &peer.recent {
-            signature.push_str(&recent.path);
-            signature.push(',');
-        }
-        let branch = (!peer.same_workspace).then_some(&peer.branch_ref);
-        for text in [Some(&peer.summary), Some(&peer.intent), branch] {
-            signature.push('|');
-            signature.push_str(text.and_then(Option::as_deref).unwrap_or(""));
-        }
-        // Only when present, so a briefing without one keeps the signature
-        // it had before prompt targets existed and is not delivered again.
-        if !peer.target_overlap.is_empty() {
-            signature.push_str("|targets:");
-            signature.push_str(&peer.target_overlap.join(","));
-        }
-        // Likewise only when present (issue #537).
-        if peer.same_task {
-            signature.push_str("|same_task");
-        }
-        if let Some(limited) = &peer.limited {
-            signature.push_str(&format!("|limited:{:?}:{}", limited.kind, limited.at_ms));
-        }
-        signature.push_str(if peer.ended { "|ended\n" } else { "\n" });
-    }
+    let (inflight_keys, inflight_notices) = select_inflight(&owed);
+    let (tasks, omitted_tasks) = crate::ledger::brief_tasks(state, me, false);
     let mut messages = messages;
     if defer_messages {
         messages.clear();
@@ -696,15 +407,14 @@ fn brief(
             swarm: crate::swarm::brief(state, me),
             session_id: session_id.into(),
             changed: false,
-            omitted_peers: u32::try_from(total - peers.len()).unwrap_or(u32::MAX),
+            omitted_peers: omitted,
             unchanged: 0,
             delta: false,
             peers,
             stale_reads,
             interface_changes,
             interface_notice_ids: notice_ids,
-            omitted_inflight: u32::try_from(owed.len() - inflight_notices.len())
-                .unwrap_or(u32::MAX),
+            omitted_changes: u32::try_from(owed.len() - inflight_notices.len()).unwrap_or(u32::MAX),
             inflight: inflight_notices,
             inflight_partial,
             notes,
@@ -724,23 +434,8 @@ fn brief(
             tasks,
             omitted_tasks,
         }),
-        signature,
         inflight_keys,
     ))
-}
-
-/// The signature text `brief` returns, sealed. Presence, a part of its own, is news only at
-/// a start or prompt, and only for a path not shown before (`presence_bits`);
-/// without it the signature is as it was before presence existed.
-fn seal(text: &str, peers: &[PeerWork]) -> String {
-    let mut signature = fingerprint(text);
-    if let Some(bits) = presence_bits(peers) {
-        signature.push('+');
-        for byte in bits {
-            signature.push_str(&format!("{byte:02x}"));
-        }
-    }
-    signature
 }
 
 /// The key of one briefing item: what it says, without ages, so that the
@@ -787,7 +482,8 @@ fn peer_key(peer: &PeerWork) -> u64 {
 
 /// Where a peer works (issue #624): told with any line of it; not an item.
 fn place_key(peer: &PeerWork) -> u64 {
-    let branch = peer.branch_ref.as_deref().unwrap_or("");
+    let branch = (peer.branch_ref.as_deref()).filter(|_| !peer.same_workspace);
+    let branch = branch.unwrap_or("");
     item_key(&["place", &peer.session_id, &peer.workspace_root, branch])
 }
 
@@ -910,8 +606,7 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
     keys
 }
 
-/// Leave in `briefing` only what `told` does not hold, count the rest in
-/// `unchanged`, and return the keys left in. A safety item stays in when
+/// Keep in `briefing` what `told` does not hold; count the rest. A safety item stays in when
 /// `acted` says the session read or edited one of its files since it was
 /// last told: a peer's hold on a file this session works on, an interface
 /// change to names its files use, a file it read that a peer has since
@@ -925,7 +620,7 @@ fn keep_changes(
     stale_again: &dyn Fn(&StaleRead) -> bool,
     mid_turn: bool,
     once: bool,
-) -> BTreeSet<u64> {
+) {
     let mut shown = BTreeSet::new();
     let mut unchanged = 0_usize;
     let mut keep = |key: u64, safety: bool| {
@@ -1042,10 +737,65 @@ fn keep_changes(
                     && peer.recent.is_empty())
         });
     }
-    shown.extend(briefing.peers.iter().map(place_key));
     briefing.unchanged = u32::try_from(unchanged).unwrap_or(u32::MAX);
     briefing.delta = !told.is_empty();
-    shown
+}
+
+fn peer_bytes(peer: &PeerWork) -> usize {
+    let texts = [&peer.summary, &peer.intent, &peer.branch_ref];
+    let texts = texts.into_iter().flatten().chain([&peer.workspace_root]);
+    let paths = (PEER_LISTS.iter()).flat_map(|kind| peer_paths(peer, kind));
+    256 + texts.map(|text| recent::json_len(text)).sum::<usize>()
+        + paths.map(|path| recent::json_len(path) + 32).sum::<usize>()
+}
+
+fn cut<T>(list: &mut Vec<T>, limit: usize) -> u32 {
+    let more = list.len().saturating_sub(limit);
+    list.truncate(limit);
+    more as u32
+}
+
+/// Cut `briefing` to one delivery: `BRIEF_PATHS` shared files of each peer,
+/// and peers up to `BRIEF_BYTES`. Peers with something `told` does not hold
+/// come first, so that a repeated warning keeps none of them waiting. What
+/// is cut is counted, was not told, and so comes with the next delivery.
+fn fit(briefing: &mut Briefing, told: &BTreeSet<u64>) {
+    briefing.peers.sort_by_key(|peer| {
+        let new = |kind: &str, paths: &[String]| {
+            (paths.iter()).any(|path| !told.contains(&peer_path_key(peer, kind, path)))
+        };
+        !new("overlap", &peer.overlap) && !new("target", &peer.target_overlap)
+    });
+    let owed = [
+        cut(&mut briefing.stale_reads, BRIEF_PATHS),
+        cut(&mut briefing.interface_changes, BRIEF_INTERFACE_NOTICES),
+        cut(&mut briefing.checkout_changes, BRIEF_CHECKOUTS),
+    ];
+    briefing.omitted_changes += owed.iter().sum::<u32>();
+    cut(&mut briefing.interface_notice_ids, BRIEF_INTERFACE_NOTICES);
+    let found = briefing.peers.len();
+    if briefing.peers.iter().map(peer_bytes).sum::<usize>() > BRIEF_BYTES {
+        briefing.peers.retain_mut(|peer| {
+            let only = presence_only(peer);
+            peer.looking.clear();
+            !only
+        });
+    }
+    let mut bytes = 0;
+    let mut room = 0;
+    for peer in &mut briefing.peers {
+        let kept = peer.overlap.len().min(BRIEF_PATHS);
+        let cut = peer.overlap.split_off(kept);
+        let targets = peer.target_overlap.len();
+        peer.target_overlap.truncate(BRIEF_PATHS - kept);
+        peer.editing.retain(|path| !cut.contains(path));
+        peer.recent.retain(|recent| !cut.contains(&recent.path));
+        peer.more_shared = (cut.len() + targets - peer.target_overlap.len()) as u32;
+        bytes += peer_bytes(peer);
+        room += usize::from(bytes <= BRIEF_BYTES);
+    }
+    briefing.omitted_peers += (found - room) as u32;
+    briefing.peers.truncate(room);
 }
 
 /// Whether a `changes_only` briefing still has an item to place in context.
@@ -1057,65 +807,6 @@ fn shown_anything(briefing: &Briefing) -> bool {
         || !briefing.notes.is_empty()
         || !briefing.checkout_changes.is_empty()
         || !briefing.tasks.is_empty()
-}
-
-/// Bytes in the presence part of a briefing signature: with the work
-/// fingerprint and its `+`, the signature stays within the 64 bytes an
-/// event holds.
-const PRESENCE_SIGNATURE_BYTES: usize = 23;
-
-/// The presence part of a briefing signature: for each peer and path it
-/// shows as presence, two bits set from that pair's fingerprint. None when
-/// it shows none. A path whose bits another pair already set is not news on
-/// its own; it is shown with the next briefing that is.
-fn presence_bits(peers: &[PeerWork]) -> Option<[u8; PRESENCE_SIGNATURE_BYTES]> {
-    const BITS: u64 = (PRESENCE_SIGNATURE_BYTES * 8) as u64;
-    let mut bits = [0u8; PRESENCE_SIGNATURE_BYTES];
-    let mut any = false;
-    for peer in peers {
-        for looked in &peer.looking {
-            let hash = fingerprint_u64(&format!("{}|{}", peer.session_id, looked.path));
-            for bit in [hash % BITS, (hash >> 32) % BITS] {
-                bits[(bit / 8) as usize] |= 1 << (bit % 8);
-            }
-            any = true;
-        }
-    }
-    any.then_some(bits)
-}
-
-/// Whether a briefing signature shows presence that `previous` did not:
-/// a bit set in its presence part that is clear in the previous one. A
-/// previous signature without a presence part, or from before this form,
-/// has shown none.
-fn new_presence(signature: &str, previous: &str) -> bool {
-    let bits = |signature: &str| -> Option<Vec<u8>> {
-        let (_, hex) = signature.split_once('+')?;
-        if hex.len() != PRESENCE_SIGNATURE_BYTES * 2 {
-            return None;
-        }
-        (0..hex.len())
-            .step_by(2)
-            .map(|at| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok())
-            .collect()
-    };
-    let Some(now) = bits(signature) else {
-        return false;
-    };
-    match bits(previous) {
-        Some(before) => now
-            .iter()
-            .zip(&before)
-            .any(|(now, before)| now & !before != 0),
-        None => true,
-    }
-}
-
-/// A briefing signature without its presence part.
-fn without_presence(signature: &str) -> &str {
-    signature
-        .split_once('+')
-        .map_or(signature, |(work, _)| work)
 }
 
 /// A peer in a briefing only for where it looked.
@@ -1200,10 +891,11 @@ pub(crate) fn decide_brief(
             ..
         }
     );
-    let (mut full, signature, inflight_keys) = brief(
+    let (mut full, inflight_keys) = brief(
         state,
         session_id,
         *max_peers,
+        *changes_only,
         !*mid_turn,
         now_ms,
         BriefInputs {
@@ -1214,17 +906,9 @@ pub(crate) fn decide_brief(
             left,
         },
     )?;
-    let signature = seal(&signature, &full.0.peers);
     if *recent {
         delivery::fill_start(state, &mut full.0, window, now_ms)?;
     }
-    let previous = state
-        .activity
-        .get(session_id)
-        .and_then(|activity| activity.briefed.as_deref())
-        .unwrap_or(EMPTY_SIGNATURE);
-    let differs = without_presence(&signature) != without_presence(previous)
-        || (!*mid_turn && new_presence(&signature, previous));
     let once = delivery::has_pending_items(&full.0);
     let activity = state
         .activity
@@ -1233,8 +917,12 @@ pub(crate) fn decide_brief(
     let told: BTreeSet<u64> = activity
         .map(|activity| activity.told.iter().copied().collect())
         .unwrap_or_default();
-    let keys = same_task::keep_told(state, now_ms, session_id, &told, briefing_keys(&full.0));
-    let (mut briefing, told_next, shown) = if *changes_only {
+    let keys: BTreeSet<u64> =
+        same_task::keep_told(state, now_ms, session_id, &told, briefing_keys(&full.0))
+            .into_iter()
+            .collect();
+    let news;
+    let mut briefing = if *changes_only {
         let since = activity.map_or(0, |activity| activity.told_at_ms);
         // The session read or edited `path` after it was last told:
         // a safety item about the file is news again. A read in the
@@ -1265,46 +953,46 @@ pub(crate) fn decide_brief(
                         .any(|known| known.path == stale.path && known.at_ms >= since)
                 })
         };
-        let (mut briefing, shown_keys) =
-            full.into_delta(&told, &acted, &stale_again, *mid_turn, once);
-        briefing.changed = once || shown_anything(&briefing);
-        let next: Vec<u64> = keys
-            .iter()
-            .copied()
-            .filter(|key| told.contains(key) || shown_keys.contains(key))
-            .take(MAX_TOLD)
-            .collect();
-        let changed = briefing.changed;
-        (briefing, next, changed)
+        let mut briefing = full.into_delta(&told, &acted, &stale_again, *mid_turn, once);
+        fit(&mut briefing, &told);
+        news = once || shown_anything(&briefing);
+        briefing.changed = news;
+        briefing
     } else {
         let mut briefing = full.into_full();
-        briefing.changed = differs || once || (*recent && !briefing.tasks.is_empty());
-        (briefing, keys.into_iter().take(MAX_TOLD).collect(), true)
+        fit(&mut briefing, &BTreeSet::new());
+        news = !briefing.inflight.is_empty()
+            || briefing_keys(&briefing)
+                .iter()
+                .any(|key| !told.contains(key));
+        briefing.changed = news || once || (*recent && !briefing.tasks.is_empty());
+        briefing
     };
-    let told_next = match command {
-        Command::Brief { confirm: true, .. } | Command::BriefPrepared { confirm: true, .. } => {
-            told_next
-                .into_iter()
-                .filter(|key| told.contains(key))
-                .collect()
-        }
-        _ => told_next,
-    };
-    let told_before: &[u64] = activity.map_or(&[], |activity| activity.told.as_slice());
     let mut events = Vec::new();
     if *deliver {
-        let records = if *changes_only {
-            shown || told_next != told_before
-        } else {
-            (signature != previous && briefing.changed)
-                || (told_next != told_before && (briefing.changed || !*mid_turn))
-        };
-        if records {
+        let gone: Vec<u64> = (told.iter().copied())
+            .filter(|key| !keys.contains(key))
+            .take(MAX_TOLD)
+            .collect();
+        if !gone.is_empty() {
+            events.push(Event::ToldForgotten {
+                session_id: session_id.clone(),
+                keys: gone,
+            });
+        }
+        let confirm = matches!(
+            command,
+            Command::Brief { confirm: true, .. } | Command::BriefPrepared { confirm: true, .. }
+        );
+        if news {
+            let new = (briefing_keys(&briefing).into_iter())
+                .filter(|key| !confirm && !told.contains(key))
+                .take(MAX_TOLD);
             events.push(Event::BriefingDelivered {
                 session_id: session_id.clone(),
-                signature,
-                told: told_next,
-                told_at_ms: shown.then_some(now_ms),
+                signature: None,
+                told: new.collect(),
+                told_at_ms: Some(now_ms),
                 paths: Vec::new(),
             });
         }

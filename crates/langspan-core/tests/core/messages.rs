@@ -296,7 +296,6 @@ fn recipients_and_senders_must_be_sessions_of_that_workspace() {
             text: "hi".into(),
             paths: Vec::new(),
             to_paths: Vec::new(),
-            to_symbol: None,
             sender_source: None,
         }),
         "workspace_not_found"
@@ -1079,7 +1078,6 @@ fn a_messages_sender_source_is_kept_for_a_session_and_checked() {
             text,
             paths,
             to_paths,
-            to_symbol,
             ..
         } => Command::SendMessage {
             workspace_id,
@@ -1088,7 +1086,6 @@ fn a_messages_sender_source_is_kept_for_a_session_and_checked() {
             text,
             paths,
             to_paths,
-            to_symbol,
             sender_source: source.map(str::to_owned),
         },
         _ => unreachable!(),

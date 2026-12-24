@@ -21,7 +21,7 @@ pub(crate) fn messages_of(briefing: &langspan_core::Briefing) -> langspan_core::
         messages: briefing.messages.clone(),
         interface_notice_ids: Vec::new(),
         omitted_peers: 0,
-        omitted_inflight: 0,
+        omitted_changes: 0,
         unchanged: 0,
         ..none_placed(briefing)
     }

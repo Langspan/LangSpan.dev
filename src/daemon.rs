@@ -16,7 +16,6 @@ mod request_validation;
 mod scan_worker;
 mod seen;
 mod subscriptions;
-mod symbol_message;
 mod upkeep;
 mod workspace_reader;
 
@@ -979,8 +978,11 @@ mod unix {
             }
         } else if let Command::Brief { .. } = &command {
             prepare_brief(state_dir, store.state(), graph, &command)
-        } else if super::symbol_message::wants_index(&command) {
-            match super::symbol_message::prepare(store.state(), graph, &command) {
+        } else if matches!(
+            &command,
+            Command::Remember { .. } | Command::ObserveNoteAnchors { .. }
+        ) {
+            match super::index_queries::prepare_anchors(store.state(), graph, &command) {
                 Ok(command) => command,
                 Err((code, message)) => {
                     return error(request_id, store.state().generation(), code, message);

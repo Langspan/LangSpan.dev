@@ -215,8 +215,7 @@ Usage: langspan --help
                                  from the owner, in a terminal of their own, or from
                                  an unknown sender. Each recipient is told once, at its
                                  next prompt or start, or after its next tool call.
-                                 --to-symbol NAME tells the sessions working on a
-                                 file that mentions NAME. --to-path tells each session concerned
+                                 --to-path tells each session concerned
                                  with a PATH, decided at each briefing until the
                                  sender ends (for the owner's: for 30 minutes)
   handoff SESSION TEXT [PATH...] Leave one line for the next other session that starts

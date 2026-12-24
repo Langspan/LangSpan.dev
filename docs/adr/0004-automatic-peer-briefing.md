@@ -74,7 +74,7 @@ stops adding peers once the result would pass 40 KiB, so a briefing always fits
 one 64 KiB frame.
 
 S's own work is what it holds, its declared intent, and every file it wrote in
-this daemon generation (the newest 32), however long ago (added 28 November
+this daemon generation, however long ago (added 28 November
 2026, issue #686). In a shared checkout those writes stay uncommitted in S's
 tree, so a peer's later edit of one, or an interface change to a name one of
 them uses, reaches S at its next tool call. A peer's side is unchanged: S
@@ -514,3 +514,15 @@ Claim a cache saving only after comparing provider cache reads on equivalent run
 Revisit when the host changes its end events or a comparison measures the cache
 effect. [ADR 0027](0027-turn-and-batch-events.md)
 [Prompt-cache measurement](../feature-map.md#prompt-cache-effect-of-briefings)
+
+**Amended 24 December 2026.** What touches a session's files is always told,
+first; everything else is a number and `langspan brief`. The core takes out what
+was told before it chooses, so there is no longer a most-of-six that hides a
+seventh session sharing a file. 2,400 bytes stay the size of one delivery; what
+does not fit was not told and comes with the next. Sessions that share nothing
+are named at a start, and later only while there are at most six. The record of
+what was told is a set of item keys, added to and pruned; the fingerprint of the
+last text is gone. Interface changes, moves of the checkout and unreported
+changes stay on record as long as a briefing may name them (30 minutes), not for
+a number of entries, and a session's own files for the whole generation. An
+in-flight line no longer waits until no message is owed.

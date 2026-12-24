@@ -690,9 +690,6 @@ pub(crate) fn message_line(message: &langspan_core::Message) -> String {
         langspan_core::Recipient::Everyone {} => line.push_str(" to every session"),
         langspan_core::Recipient::NextSession { .. } => line.push_str(" (handoff)"),
         langspan_core::Recipient::Session { .. } => {}
-        langspan_core::Recipient::Paths {
-            symbol: Some(name), ..
-        } => line.push_str(&format!(" to sessions working on {}", quoted(name))),
         langspan_core::Recipient::Paths { paths, .. } => {
             let paths: Vec<String> = paths.iter().map(|p| quoted(p)).collect();
             line.push_str(&format!(
@@ -710,6 +707,19 @@ pub(crate) fn message_line(message: &langspan_core::Message) -> String {
         line.push_str(&format!(" (about {})", paths.join(", ")));
     }
     cut_message_line(line, message)
+}
+
+/// The one line for all that a briefing leaves out, or nothing.
+fn rest_line(sessions: usize, changes: usize) -> String {
+    let rest: Vec<String> = [(sessions, "session(s)"), (changes, "change(s)")]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, kind)| format!("{count} other {kind}"))
+        .collect();
+    if rest.is_empty() {
+        return String::new();
+    }
+    format!("({}: `langspan brief`)\n", rest.join(", "))
 }
 
 /// The peer briefing's text within `limit`, and the briefing cut to the
@@ -774,7 +784,7 @@ pub(crate) fn render_peers_placed(
         inflight_bytes += line.len();
         text.push_str(&line);
     }
-    skipped += briefing.omitted_inflight as usize;
+    skipped += briefing.omitted_changes as usize;
     if briefing.inflight_partial {
         if text.len() + INFLIGHT_PARTIAL.len() + 1 + footer.len() + 96 > limit {
             skipped += 1;
@@ -965,6 +975,9 @@ pub(crate) fn render_peers_placed(
             "task points at your files",
             quote_all(&peer.target_overlap),
         );
+        if peer.more_shared > 0 {
+            line.push_str(&format!(" {} more shared next time;", peer.more_shared));
+        }
         placing.ends[2] = push_list(&mut line, "editing now", quote_all(&peer.editing));
         placing.ends[3] = push_list(
             &mut line,
@@ -1067,12 +1080,7 @@ pub(crate) fn render_peers_placed(
     if unshown > 0 {
         text.push_str(&format!("({unshown} more message(s) waiting.)\n"));
     }
-    if skipped > 0 {
-        text.push_str(&format!("({skipped} more notice(s) not shown.)\n"));
-    }
-    if omitted > 0 {
-        text.push_str(&format!("({omitted} more session(s) not shown.)\n"));
-    }
+    text.push_str(&rest_line(omitted, skipped));
     text.push_str(footer);
     if text.len() + command.len() <= whole_limit {
         text.push_str(&command);
@@ -1172,9 +1180,7 @@ fn code_quoted(text: &str) -> String {
 /// One name's line, at most `CODE_LINE_LIMIT` bytes, built from whole
 /// parts: a definition or a file that does not fit is counted, never cut.
 /// A ranked answer (roadmap C2) puts the top definition first with why, and
-/// the files that use its name. `None` for an unranked answer, which no
-/// daemon since 0.3.0 gives the hook, or when not even the first
-/// definition fits.
+/// the files that use its name. `None` when not even the first definition fits.
 pub(crate) fn name_line(context: &langspan_core::NameContext) -> Option<String> {
     let budget = CODE_LINE_LIMIT - CODE_COUNTS;
     let mut definitions = context.definitions.iter();
@@ -1219,10 +1225,7 @@ pub(crate) fn name_line(context: &langspan_core::NameContext) -> Option<String> 
         line.push_str(&piece);
         shown += 1;
     }
-    let total = context
-        .definition_count
-        .unwrap_or(context.definitions.len() as u32);
-    let hidden = total.saturating_sub(shown);
+    let hidden = context.definition_count.saturating_sub(shown);
     if hidden > 0 {
         line.push_str(&format!("; {hidden} more definition(s) not shown"));
     }

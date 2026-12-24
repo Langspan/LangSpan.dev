@@ -74,8 +74,8 @@ reads or edits one of their files:
 
 Refusals are never left out: admission refuses each attempt and says why. An
 item the hook's text had no room for is not told, and the next briefing names
-it. That covers items counted as "more session(s) not shown" or "more
-notice(s) not shown", a path past a line's cut, and where a peer looks.
+it. That covers items counted as "other change(s)", a path past a line's cut,
+and where a peer looks.
 [ADR 0004](../adr/0004-automatic-peer-briefing.md) lists what each item is and
 what repeats.
 
@@ -89,7 +89,7 @@ other's work.
 
 | Limit | Value |
 | --- | --- |
-| Peers per hook briefing | At most six. |
+| Peers per hook briefing | Every one that shares a file with the session's work, in as many briefings as that takes. Others up to six at a start and in a team of up to six; otherwise their number. |
 | Bytes per hook briefing | At most 2,400. |
 | Peers included | Current and relevant only; stale-generation, exited and aged-out work is excluded. |
 

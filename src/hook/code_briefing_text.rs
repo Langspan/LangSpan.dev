@@ -91,7 +91,7 @@ fn upload() -> NameContext {
         definitions: vec![definition],
         mentioned_in: vec!["src/main.rs".into()],
         truncated: false,
-        definition_count: None,
+        definition_count: 1,
     }
 }
 
@@ -207,7 +207,7 @@ fn a_partial_index_is_called_partial_next_to_a_name() {
 #[test]
 fn a_ranked_line_counts_the_files_and_definitions_it_leaves_out() {
     let mut ranked = upload();
-    ranked.definition_count = Some(9);
+    ranked.definition_count = 9;
     let first = &mut ranked.definitions[0];
     first.rank_reasons = Some(vec![langspan_core::RankReason::OwnFile { edited: false }]);
     first.dependents = Some(vec![langspan_core::Dependent {
@@ -332,7 +332,7 @@ fn a_code_section_that_does_not_fit_counts_what_it_left_out() {
                     .map(|f| format!("src/{}{f}.rs", "m".repeat(150)))
                     .collect(),
                 truncated: true,
-                definition_count: None,
+                definition_count: 1,
             }
         })
         .collect();
@@ -684,7 +684,7 @@ fn a_check_result_is_shown_first_labelled_bounded_and_never_dropped_for_code() {
         assert!(!text.contains('\u{2028}'), "{text}");
         assert!(
             text.contains("codex session peer0")
-                || text.contains("more session(s) not shown")
+                || text.contains("other session(s)")
                 || text.contains(PEERS_NOT_SHOWN),
             "{text}"
         );

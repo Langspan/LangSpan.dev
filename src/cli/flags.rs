@@ -330,7 +330,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"message"),
-        values: &["--from", "--to", "--to-symbol"],
+        values: &["--from", "--to"],
         switches: &["--to-path"],
         ..Flags::NONE
     },

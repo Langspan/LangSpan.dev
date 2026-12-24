@@ -19,6 +19,8 @@ mod auto_checks;
 mod briefing;
 #[path = "core/briefing_changes.rs"]
 mod briefing_changes;
+#[path = "core/briefing_reach.rs"]
+mod briefing_reach;
 #[path = "core/build_errors.rs"]
 mod build_errors;
 #[path = "core/call_breaks.rs"]

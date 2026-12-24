@@ -3,7 +3,7 @@
 //! the sender ends. Pure core tests: no daemon, no process.
 use crate::records;
 
-use langspan_core::{BRIEF_HORIZON_MS, Command, Outcome, Recipient, State, ToSymbol};
+use langspan_core::{BRIEF_HORIZON_MS, Command, Outcome, Recipient, State};
 use records::{Brief, SendMessage};
 
 const MINUTE: u64 = 60_000;
@@ -180,84 +180,13 @@ fn a_path_message_cannot_also_name_a_session() {
     ));
 }
 
-fn send_to_symbol(files: &[&str]) -> Command {
-    let Command::SendMessage {
-        workspace_id,
-        from,
-        text,
-        paths,
-        ..
-    } = send_to_paths("alice", "UploadResponse.id is now upload_id", &[])
-    else {
-        unreachable!()
-    };
-    Command::SendMessage {
-        workspace_id,
-        from,
-        to: None,
-        text,
-        paths,
-        to_paths: Vec::new(),
-        to_symbol: Some(ToSymbol {
-            name: "UploadResponse".into(),
-            files: files.iter().map(|file| (*file).into()).collect(),
-        }),
-        sender_source: None,
-    }
-}
-
+/// The name an earlier build addressed a message to, beside its files.
 #[test]
-fn a_message_to_a_name_reaches_a_session_on_a_file_the_index_found_it_in() {
-    let mut state = ready();
-    work_on(&mut state, "bob", "web/client.ts", 20);
-    work_on(&mut state, "carol", "src/db.rs", 20);
-    let sent = run_at(
-        &mut state,
-        "m1",
-        30,
-        send_to_symbol(&["src/upload.rs", "web/client.ts"]),
-    );
-    let Outcome::MessageSent { message, .. } = sent else {
-        panic!("{sent:?}");
-    };
-    assert!(
-        matches!(&message.to, Recipient::Paths { symbol: Some(name), .. } if name == "UploadResponse")
-    );
-    assert_eq!(
-        told(&mut state, "bob", "b1", 40),
-        ["UploadResponse.id is now upload_id"]
-    );
-    assert!(told(&mut state, "carol", "b2", 40).is_empty());
-    assert!(told(&mut state, "bob", "b3", 50).is_empty(), "once");
-}
-
-#[test]
-fn a_message_to_a_name_is_refused_with_a_session_files_or_a_bad_name() {
-    let mut state = ready();
-    let mut with_session = send_to_symbol(&["src/upload.rs"]);
-    if let Command::SendMessage { to, .. } = &mut with_session {
-        *to = Some("bob".into());
-    }
-    let mut with_files = send_to_symbol(&["src/upload.rs"]);
-    if let Command::SendMessage { to_paths, .. } = &mut with_files {
-        *to_paths = vec!["src/api.rs".into()];
-    }
-    let mut spaced = send_to_symbol(&["src/upload.rs"]);
-    if let Command::SendMessage { to_symbol, .. } = &mut spaced {
-        to_symbol.as_mut().unwrap().name = "two words".into();
-    }
-    let many: Vec<String> = (0..33).map(|i| format!("src/f{i}.rs")).collect();
-    let many: Vec<&str> = many.iter().map(String::as_str).collect();
-    for (i, command) in [with_session, with_files, spaced, send_to_symbol(&many)]
-        .into_iter()
-        .enumerate()
-    {
-        assert!(
-            matches!(
-                run_at(&mut state, &format!("r{i}"), 30, command),
-                Outcome::Error { .. }
-            ),
-            "case {i}"
-        );
-    }
+fn a_stored_name_beside_the_files_is_read_past_and_not_kept() {
+    let kept = r#"{"kind":"paths","paths":["a.rs"],"at_ms":1,"generation":1}"#;
+    let stored = kept.replace("}", r#","symbol":"send"}"#);
+    let read: Recipient = serde_json::from_str(&stored).unwrap();
+    assert_eq!(serde_json::to_string(&read).unwrap(), kept);
+    let unknown = kept.replace("}", r#","other":"send"}"#);
+    assert!(serde_json::from_str::<Recipient>(&unknown).is_err());
 }
