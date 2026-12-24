@@ -1,11 +1,9 @@
 //! What the last scan of one checkout read, so the next reads only what moved.
 //!
-//! `git status` names the files that differ from the index. A file it does not
-//! name still has the content that was read, if that was the content in the
-//! index. Every other file is looked at itself, and read again unless its
-//! file-system stamp is the one it was read with. As in Git's own index, a
-//! stamp is trusted only once it is older than the scan by `SETTLE`: a write
-//! in the same clock tick as the read would otherwise leave no trace.
+//! A file is looked at on every scan, and read again unless its file-system
+//! stamp is the one it was read with. As in Git's own index, a stamp is trusted
+//! only once it is older than the scan by `SETTLE`: a write in the same clock
+//! tick as the read would otherwise leave no trace.
 
 use super::{
     Candidates, Content, Limits, Listing, Snapshot, Unread, branches, check_deadline, head_tree,
@@ -115,8 +113,7 @@ pub(crate) struct Memo {
     listing: Option<Listing>,
     candidates: Option<Candidates>,
     files: HashMap<String, KeptFile>,
-    /// The files that `git status` alone does not vouch for: not read yet, not
-    /// as in the index, or read too soon after their last change.
+    /// The files not read yet, or read too soon after their last change.
     unsure: BTreeSet<String>,
     published: Option<Arc<Snapshot>>,
     relisted: bool,
@@ -272,22 +269,12 @@ impl Memo {
 
     fn list(&mut self, old: Option<Listing>, listing: Listing) {
         let same = old.as_ref().is_some_and(|old| old.lists(&listing));
-        if !same || self.candidates.is_none() {
-            let candidates = listing.candidates();
-            let there: HashSet<&String> = candidates
-                .paths
-                .iter()
-                .filter(|path| listing.has(path))
-                .collect();
-            self.files.retain(|path, _| there.contains(path));
-            self.unsure.retain(|path| there.contains(path));
-            let new = there.iter().filter(|path| !self.files.contains_key(**path));
-            self.unsure.extend(new.map(|path| (*path).clone()));
-            self.candidates = Some(candidates);
-        }
-        self.unsure.extend(self.files.keys().cloned());
-        self.unsure.extend(listing.status.reported.keys().cloned());
-        self.unsure.retain(|path| listing.has(path));
+        let kept = self.candidates.take().filter(|_| same);
+        let candidates = kept.unwrap_or_else(|| listing.candidates());
+        let there = candidates.paths.iter().filter(|path| listing.has(path));
+        self.unsure = there.cloned().collect();
+        self.files.retain(|path, _| self.unsure.contains(path));
+        self.candidates = Some(candidates);
         self.relisted |= !same || !old.is_some_and(|old| old.refs() == listing.refs());
         self.listing = Some(listing);
     }
@@ -313,9 +300,6 @@ impl Memo {
         let Some(listing) = &self.listing else {
             return Vec::new();
         };
-        if self.files.values().any(|kept| kept.audit != self.audit) {
-            self.unsure.extend(self.files.keys().cloned());
-        }
         let mut waiting = Vec::new();
         for path in std::mem::take(&mut self.unsure) {
             let stamp = stamp_below(folder, &path);
@@ -478,10 +462,8 @@ impl Memo {
 
     /// The last answer, if nothing is left to read or to look at again.
     pub(crate) fn settled(&self) -> Option<Arc<Snapshot>> {
-        let trusted = |path| self.files.get(path).is_some_and(|kept| kept.seen.trusted);
-        let settled = !self.auditing && self.unsure.iter().all(trusted);
         let last = self.published.clone();
-        last.filter(|last| settled && last.coverage.omitted == 0)
+        last.filter(|_| !self.relisted && self.unsure.is_empty())
     }
 
     /// Read more of what Git listed last.
