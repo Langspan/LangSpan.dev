@@ -13,7 +13,7 @@ use super::{
 use crate::git::GitError;
 use rustix::fd::OwnedFd;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
     sync::Arc,
@@ -186,8 +186,8 @@ impl Memo {
     }
 
     /// Start a scan at `now_ms` on the wall clock. When it may `audit` and the
-    /// last audit is too long ago the listing is asked afresh, and every file is read again as
-    /// time allows; until then it counts as its stamp shows it.
+    /// last audit is too long ago the listing is asked afresh, and every file
+    /// is read again as time allows; until then it counts as its stamp shows it.
     pub(crate) fn begin(&mut self, now_ms: u64, audit: bool) {
         if audit && self.since.elapsed() >= AUDIT_EVERY && !self.auditing {
             self.audit = self.audit.wrapping_add(1);
@@ -473,6 +473,11 @@ impl Memo {
         }
         stamps(&self.refs()).hash(&mut seen);
         Some(seen.finish())
+    }
+
+    pub(crate) fn knows(&self, untracked: &BTreeSet<String>) -> bool {
+        let listing = self.listing.as_ref();
+        listing.is_some_and(|listing| listing.status.untracked == *untracked)
     }
 
     pub(super) fn publish(&mut self, snapshot: Option<Snapshot>) -> Arc<Snapshot> {

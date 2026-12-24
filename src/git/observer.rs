@@ -374,6 +374,16 @@ pub(crate) fn scan_with_memo(
     }
 }
 
+/// The files in `root` that Git neither tracks nor ignores.
+#[cfg(unix)]
+pub(crate) fn untracked(
+    root: &Path,
+    deadline: Instant,
+) -> Result<BTreeSet<String>, crate::git::GitError> {
+    let place = status::Place::of(root, (deadline, Limits::default()))?;
+    Ok(status::ask(&place, &place.index, deadline)?.untracked)
+}
+
 #[cfg(unix)]
 pub(crate) fn regular_content(
     root: &Path,
