@@ -1,12 +1,9 @@
 //! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs.
 
-mod brand;
 mod grok_flag;
 mod overview;
 mod own_folders;
-mod repository;
 pub use overview::overview;
-pub use repository::setup_repository;
 mod plan;
 
 use super::doctor::doctor;
@@ -808,7 +805,7 @@ fn user_install(
     }
     notes.extend((install && mode == Mode::Apply).then(|| ONE_CHECKOUT.to_owned()));
     for note in &notes {
-        println!("{}", brand::literal(note));
+        println!("{}", crate::text::literal(note));
     }
     if install && matches!(mode, Mode::DryRun | Mode::Apply) {
         show_grok_import(&home);
@@ -1013,8 +1010,14 @@ fn plan_and_apply(
     }
     crate::ipc::autostart::check_state_dir(&state_dir)?;
     let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
-    println!("LangSpan setup for {}", brand::literal(home.home.display()));
-    println!("State directory: {}", brand::literal(state_dir.display()));
+    println!(
+        "LangSpan setup for {}",
+        crate::text::literal(home.home.display())
+    );
+    println!(
+        "State directory: {}",
+        crate::text::literal(state_dir.display())
+    );
     println!("Hook and MCP files:");
     let mode = if verbose { Mode::Plan } else { Mode::Brief };
     let mut plan_options = options.clone();
@@ -1193,7 +1196,7 @@ fn push_hook(
         removed
     };
     for change in &changes {
-        let path = brand::literal(change.path.display());
+        let path = crate::text::literal(change.path.display());
         let line = match (install, apply) {
             (true, true) => format!("Added {path}."),
             (true, false) => format!(

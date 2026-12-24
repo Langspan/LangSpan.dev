@@ -81,6 +81,18 @@ pub(crate) fn clean(text: &str, limit: usize) -> String {
     format!("{}…", &text[..end])
 }
 
+/// External text on one line, with control and invisible characters shown.
+pub(crate) fn literal(value: impl std::fmt::Display) -> String {
+    let mut shown = String::new();
+    for ch in value.to_string().chars() {
+        match ch {
+            '\\' | '\'' | '"' => shown.push(ch),
+            _ => shown.extend(ch.escape_debug()),
+        }
+    }
+    shown
+}
+
 /// `session_id` as a reason names it: `claude-code session <id>`.
 pub(crate) fn session_label(session_id: &str) -> String {
     match session_id.split_once('.') {

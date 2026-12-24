@@ -13,7 +13,6 @@ use std::path::Path;
 /// run.
 pub(crate) const COMMANDS: &[&str] = &[
     "setup",
-    "setup repository",
     "task add title --session s1 --request-id r1",
     "task claim t1 --session s1 --request-id r1",
     "task block t1 --session s1 --reason text --request-id r1",

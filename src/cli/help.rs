@@ -18,11 +18,6 @@ Usage: langspan --help
                                  about them on their own: --yes does not cover them.
                                  --trust-codex-hooks approves exactly the set shown
                                  under that name; if the hooks differ, none
-  setup repository [--onto BRANCH] [--check COMMAND] [--remote NAME]
-        [--yes]
-                                 Show this checkout's landing policy, or the one it
-                                 would write. Asks once; without a terminal it needs
-                                 --yes, which also registers the workspace
   daemon                         Run the local coordinator in the foreground
   mcp [--tools all|hooked] [--host claude-code|codex]
                                  Serve MCP over stdin/stdout using the coordinator.

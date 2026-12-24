@@ -152,16 +152,6 @@ fn before_state_dir(
             langspan::cli::setup::install(action == "install", options, mode)?
         }
         [action] if action == "setup" => setup_command(options, apply, json)?,
-        [action, what] if action == "setup" && what == "repository" => {
-            if json || apply {
-                return Err(
-                    "`setup repository` takes neither --json nor --apply; --yes writes its plan"
-                        .into(),
-                );
-            }
-            let state_dir = state_dir(options)?;
-            langspan::cli::setup::setup_repository(&state_dir, options)?
-        }
         [action, rest @ ..] if action == "guidance" && command_empty => {
             guidance(rest, options, json, apply)?
         }

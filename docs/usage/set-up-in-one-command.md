@@ -48,22 +48,10 @@ If setup cannot detect a supported host, it explains how to select one with
 `--hosts`. For example, use `langspan setup --hosts antigravity` for a
 custom Antigravity installation.
 
-To set up landing separately, run `langspan setup repository` in your Git
-checkout. It shows the remote, the release branch your Git host uses and any
-landing policy. If the project has none, it prints the policy it would write
-from what it found and the options you give, and asks once. Without a
-terminal, as when an agent runs it, it changes nothing until you add `--yes`:
-
-```sh
-langspan setup repository --onto develop --check "make check"
-langspan setup repository --onto develop --check "make check" --yes
-```
-
-`--yes` also registers the checkout as a workspace. `--remote` names another
-remote. When landings would go to
-the release branch, the plan says so. Commit
-`.langspan/land.json` on the integration branch to use it. Landing needs a
-remote and at least one commit; everything else works without them.
+Landing needs a remote, at least one commit and a check. If the project names no
+check yet, the agent asks you which command it is and
+[writes it down](checks-and-landing.md#landing-by-itself). Everything else works
+without them.
 
 ## What setup installs
 
