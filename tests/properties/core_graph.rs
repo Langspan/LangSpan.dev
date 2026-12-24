@@ -175,15 +175,18 @@ fn opened() -> (core_scratch::Scratch, Index) {
 }
 
 #[test]
-fn a_second_checkout_with_the_same_files_adds_no_definitions_or_mentions() {
+fn ten_checkouts_of_the_same_files_keep_their_definitions_and_mentions_once() {
     let (scratch, mut index) = opened();
     let files = [Some(0), Some(1), Some(2), None];
     index_checkout(&mut index, scratch.path(), "one", &files);
     let alone = sizes(&index);
     assert!(alone.0 == 3 && alone.1 > 0, "{alone:?}");
-    index_checkout(&mut index, scratch.path(), "two", &files);
+    for n in 2..=10 {
+        let id = format!("w{n}");
+        index_checkout(&mut index, scratch.path(), &id, &files);
+        assert_eq!(answers(&index, "one"), answers(&index, &id));
+    }
     assert_eq!(sizes(&index), alone);
-    assert_eq!(answers(&index, "one"), answers(&index, "two"));
 }
 
 #[test]
