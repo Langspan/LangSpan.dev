@@ -171,8 +171,11 @@ fn placed(root: &Path, deadline: Instant) -> Option<(PathBuf, String)> {
     #[cfg(unix)]
     if let Some(checkout) = crate::git::own_checkout::checkout(root, deadline) {
         let below = root.strip_prefix(&checkout.root).ok()?.to_str()?;
-        let end = if below.is_empty() { "" } else { "/" };
-        return Some((checkout.git_dir, format!("{below}{end}")));
+        let git_may_compose_it = !below.is_ascii();
+        if !git_may_compose_it {
+            let end = if below.is_empty() { "" } else { "/" };
+            return Some((checkout.git_dir, format!("{below}{end}")));
+        }
     }
     let args = [
         "rev-parse",
