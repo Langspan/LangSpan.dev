@@ -186,7 +186,6 @@ export type StatusRecord = Fields;
 export type SymbolPath = Fields;
 export type SymbolRef = Fields;
 export type Today = Fields;
-export type TrailView = Fields;
 export type Turn = Fields;
 export interface Swarm {
   readonly [field: string]: unknown;

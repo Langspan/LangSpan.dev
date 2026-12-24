@@ -137,7 +137,6 @@ fn an_ended_editor_is_named_but_not_told() {
         "end",
         Command::SessionEnd {
             session_id: "alice".into(),
-            trail: None,
         },
     );
     record(&mut state, &["bob"], failed(), vec![error_at("src/run.rs")]);

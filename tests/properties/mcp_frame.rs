@@ -336,7 +336,6 @@ fn build_case_response(case: &Case, request_id: String) -> Response {
                 &Command::Recap {
                     workspace_id: "app".into(),
                     tag: None,
-                    since: None,
                 },
                 "rc",
                 50_000,

@@ -478,7 +478,6 @@ fn dst_seeded_semantic_hold_wait_resume_and_crash_invariants() {
                         h.exec(
                             Command::SessionEnd {
                                 session_id: "holder".into(),
-                                trail: None,
                             },
                             now,
                             &[],
@@ -648,7 +647,6 @@ fn another_sessions_handoff_resume_or_end_keeps_a_live_holders_claim() {
     h.exec(
         Command::SessionEnd {
             session_id: "bystander".into(),
-            trail: None,
         },
         9,
         &[],

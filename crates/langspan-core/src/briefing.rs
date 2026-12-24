@@ -1,8 +1,8 @@
 //! Briefing: what a session is told and what it has already been told.
 //! Its record types and rules, `brief` (moved whole), and the
 //! `decide_checked` and `apply` arms of its commands and events, which
-//! call these functions. Ranking, recent changes and trails are in
-//! `rank.rs`, `recent.rs` and `trail.rs`.
+//! call these functions. Ranking, recent changes are in `rank.rs`
+//! and `recent.rs`.
 
 // The arm functions take what the arm's pattern bound, as bound (`&String`,
 // `&Vec<_>`), so that each body moved out of the match unchanged.
@@ -26,15 +26,15 @@ use crate::{
     AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckNotice, CheckoutChange,
     CheckoutNotice, Command, CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS,
     InflightNotice, InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD,
-    MAX_TRAILS, MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PRESENCE_PATHS,
-    PresencePath, REMOTE_HORIZON_MS, RecentChanges, Recipient, RemoteMessageView, RemotePeerWork,
-    Reservation, RetractedMessage, Session, SessionActivity, SessionId, StaleRead, State,
-    TRAIL_BYTES, Trail, TrailView, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors,
-    concerned_paths, current_session, error, fingerprint, fingerprint_u64, in_flight_delivered,
-    inflight_key, inflight_notice, inflight_told, interface_impacts, is_false, is_zero,
-    known_session, known_versions, last_peer_edit, left_work, message_cost, owed_to, own_paths,
-    presence_setting, reaches, recent, related_workspace, reservations, retracted_cost,
-    takes_handoff, told_notices, trail, uncoordinated_owed, validate_known_workspace, work_paths,
+    MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PRESENCE_PATHS, PresencePath,
+    REMOTE_HORIZON_MS, RecentChanges, Recipient, RemoteMessageView, RemotePeerWork, Reservation,
+    RetractedMessage, Session, SessionActivity, SessionId, StaleRead, State,
+    UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths, current_session,
+    error, fingerprint, fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice,
+    inflight_told, interface_impacts, is_false, is_zero, known_session, known_versions,
+    last_peer_edit, left_work, message_cost, owed_to, own_paths, presence_setting, reaches, recent,
+    related_workspace, reservations, retracted_cost, takes_handoff, told_notices,
+    uncoordinated_owed, validate_known_workspace, work_paths,
 };
 
 /// The signature of a briefing with nothing in it.
@@ -242,11 +242,6 @@ pub struct Briefing {
     /// `BRIEF_LEFT_WORK`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_work: Vec<LeftWork>,
-    /// The trail an ended session of this checkout left, at a start or a
-    /// prompt, taken once (roadmap C9). Shown first, after that session's
-    /// own handoff.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trail: Option<TrailView>,
     /// What changed recently in the repository, only in a briefing asked
     /// for at session start (roadmap C3). Never part of the signature.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -517,10 +512,6 @@ fn brief(
     };
     peers.sort_by(|a, b| (rank(a), &a.1.session_id).cmp(&(rank(b), &b.1.session_id)));
     let total = peers.len();
-    let peer_bytes = BRIEF_BYTES
-        - trail::owed(state, me, handoffs).map_or(0, |trail| {
-            trail::json_cost(trail).min(trail::TRAIL_JSON_BYTES)
-        });
     let mut bytes = 0;
     let mut peers: Vec<PeerWork> = peers
         .into_iter()
@@ -543,7 +534,7 @@ fn brief(
                     .map(|path| recent::json_len(path) + 32)
                     .sum::<usize>();
             bytes += cost;
-            if bytes > peer_bytes {
+            if bytes > BRIEF_BYTES {
                 bytes -= cost;
                 return false;
             }
@@ -556,7 +547,7 @@ fn brief(
             .iter()
             .map(|looked| recent::json_len(&looked.path) + 32)
             .sum();
-        if bytes + presence <= peer_bytes {
+        if bytes + presence <= BRIEF_BYTES {
             bytes += presence;
             return true;
         }
@@ -679,29 +670,6 @@ fn brief(
             ..message.clone()
         })
         .collect();
-    let used = retracted.iter().map(retracted_cost).sum::<usize>()
-        + messages.iter().map(message_cost).sum::<usize>();
-    let trail = trail::owed(state, me, handoffs)
-        .filter(|_| used + TRAIL_BYTES < message_bytes)
-        .filter(|trail| {
-            state
-                .messages
-                .get(&me.workspace_id)
-                .map(Vec::as_slice)
-                .unwrap_or(&[])
-                .iter()
-                .filter(|message| {
-                    message.from.as_deref() == Some(trail.session_id.as_str())
-                        && matches!(message.to, Recipient::NextSession { .. })
-                        && owed_to(message, session_id, takes_handoff(state, me, message))
-                })
-                .all(|handoff| {
-                    messages
-                        .iter()
-                        .any(|shown| shown.message_id == handoff.message_id)
-                })
-        })
-        .map(|trail| trail::view(state, trail, now_ms));
     let mut checkout_ids = Vec::new();
     let changes = state
         .checkouts
@@ -753,7 +721,6 @@ fn brief(
         })
         .collect();
     let quiet = messages.is_empty()
-        && trail.is_none()
         && retracted.is_empty()
         && uncoordinated.is_empty()
         && !state.check_notices.contains_key(session_id);
@@ -874,7 +841,6 @@ fn brief(
                 has_uncoordinated: !uncoordinated.is_empty(),
                 retracted: &retracted,
                 messages: &messages,
-                has_trail: trail.is_some(),
             },
             now_ms,
         )
@@ -905,7 +871,6 @@ fn brief(
             checkout_changes,
             uncoordinated,
             left_work,
-            trail,
             checks: state
                 .check_notices
                 .get(session_id)
@@ -1603,55 +1568,4 @@ pub(crate) fn decide_brief(
         events,
         outcome: Outcome::Briefing { briefing },
     })
-}
-
-pub(crate) fn decide_trails(
-    state: &State,
-    workspace_id: &String,
-    limit: &Option<u32>,
-    now_ms: u64,
-) -> Result<Decision, CoreError> {
-    validate_known_workspace(state, workspace_id)?;
-    let limit = limit.unwrap_or(4);
-    if !(1..=MAX_TRAILS as u32).contains(&limit) {
-        return Err(error(
-            "invalid_limit",
-            "A trail listing names between 1 and 16 trails",
-        ));
-    }
-    Ok(Decision {
-        events: Vec::new(),
-        outcome: Outcome::Trails {
-            workspace_id: workspace_id.clone(),
-            trails: trail::listed(state, workspace_id, limit as usize, now_ms),
-            omitted: 0,
-        },
-    })
-}
-
-pub(crate) fn apply_trail_recorded(state: &mut State, trail: &Trail) -> Result<(), CoreError> {
-    trail::validate_trail(state, trail)?;
-    let trails = state.trails.entry(trail.workspace_id.clone()).or_default();
-    trails.retain(|kept| kept.session_id != trail.session_id);
-    trails.insert(0, trail.clone());
-    trails.truncate(MAX_TRAILS);
-    Ok(())
-}
-
-pub(crate) fn apply_trail_taken(
-    state: &mut State,
-    workspace_id: &String,
-    from: &String,
-    session_id: &String,
-) -> Result<(), CoreError> {
-    known_session(state, session_id)?;
-    if let Some(trail) = state
-        .trails
-        .get_mut(workspace_id)
-        .and_then(|trails| trails.iter_mut().find(|trail| &trail.session_id == from))
-        && trail.taken_by.is_none()
-    {
-        trail.taken_by = Some(session_id.clone());
-    }
-    Ok(())
 }

@@ -83,7 +83,6 @@ impl Command {
             | Command::TurnQueue { .. }
             | Command::WorkspaceList { .. }
             | Command::Recap { .. }
-            | Command::Trails { .. }
             | Command::Policy { .. }
             | Command::Holders { .. }
             | Command::Decisions { .. }

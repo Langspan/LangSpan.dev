@@ -1,4 +1,4 @@
-//! Recaps, trails and reports.
+//! Recaps, notes and interface history.
 
 use super::{ago, coverage_text};
 use langspan_core::{History, Recall, Recap};
@@ -174,8 +174,7 @@ pub(super) fn print_recap(recap: &Recap) -> Result<(), crate::Error> {
             serde_json::to_string(&note.text)?,
         );
     }
-    let collisions = crate::person::collisions::recap_lines(&recap.collisions);
-    for line in (recap.since.iter().flat_map(crate::briefing::since::lines)).chain(collisions) {
+    for line in crate::person::collisions::recap_lines(&recap.collisions) {
         println!("{line}");
     }
     Ok(())

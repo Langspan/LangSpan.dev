@@ -656,7 +656,6 @@ pub(crate) fn render_briefing_placed(
         && briefing.retracted.is_empty()
         && briefing.remote_messages.is_empty()
         && briefing.uncoordinated.is_empty()
-        && briefing.trail.is_none()
         && room < PEERS_MINIMUM
     {
         return (
@@ -1591,7 +1590,6 @@ pub(crate) fn has_peer_content(briefing: &langspan_core::Briefing) -> bool {
         || !briefing.uncoordinated.is_empty()
         || !briefing.left_work.is_empty()
         || !briefing.tasks.is_empty()
-        || briefing.trail.is_some()
 }
 
 #[derive(Debug, PartialEq, Eq)]

@@ -110,7 +110,6 @@ fn local_commands_work_with_networking_blocked() {
         vec!["brief", "s"],
         vec!["recap", "w"],
         vec!["today", "w"],
-        vec!["trail", "w"],
         vec!["policy", "w"],
         vec!["remember", "w", "a note", "a.txt"],
         vec!["recall", "w", "note"],

@@ -12,7 +12,6 @@ pub(super) fn live_in(
         Command::Recap {
             workspace_id: workspace_id.into(),
             tag: None,
-            since: None,
         },
     );
     let response = crate::ipc::client::call_until(state_dir, &request, deadline)

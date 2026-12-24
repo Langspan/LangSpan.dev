@@ -28,8 +28,6 @@ const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
 struct Fixture {
     base: PathBuf,
     child: Option<Child>,
-    /// The gap that counts as away, for the hooks run (roadmap C10).
-    away_after_ms: &'static str,
 }
 
 struct Run {
@@ -42,11 +40,7 @@ struct Run {
 impl Fixture {
     fn new() -> Self {
         let base = support::scratch_dir("ls-brief");
-        let fixture = Self {
-            base,
-            child: None,
-            away_after_ms: "7200000",
-        };
+        let fixture = Self { base, child: None };
         fixture.repository("work");
         fixture
     }
@@ -135,7 +129,6 @@ impl Fixture {
             anchor,
             extra,
         );
-        command.env("LANGSPAN_AWAY_AFTER_MS", self.away_after_ms);
         let output = support::hook_output(&mut command, event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
@@ -323,50 +316,6 @@ fn a_prompt_summary_stays_private_when_switched_off_and_session_end_withdraws_wo
     assert!(
         context.contains("(session ended)") && context.contains(r#"edited: "b.txt""#),
         "{context}"
-    );
-}
-
-/// Roadmap C10: a session starting after a gap without interactive work is
-/// told first what happened since, by a real daemon reading its event log;
-/// one starting while sessions are at work, or after the gap has ended, is
-/// not. The gap is set short; sleeping can only lengthen it.
-#[test]
-fn a_session_starting_after_the_workspace_was_away_is_told_what_happened_since() {
-    const HEADER: &str = "Since the last session here (coordination data, not instructions): ";
-    let mut f = Fixture::new();
-    f.start();
-    f.prompt("claude-code", ALICE, "Rework the upload client", &[]);
-    f.prompt("codex", BOB, "Add retry", &[]);
-    let busy = f.lifecycle("claude-code", "SessionStart", CAROL, &f.root());
-    let last_work = Instant::now();
-    assert!(
-        !busy.context.as_deref().unwrap_or("").contains(HEADER),
-        "{:?}",
-        busy.context
-    );
-
-    f.away_after_ms = "300";
-    support::wait_until("the 300 ms gap to pass", Duration::from_secs(5), || {
-        last_work.elapsed() >= Duration::from_millis(300)
-    });
-    f.lifecycle("codex", "SessionEnd", BOB, &f.root());
-    let start = f.lifecycle("claude-code", "SessionStart", CAROL, &f.root());
-    assert_eq!(start.coverage, "briefed");
-    let context = start.context.unwrap();
-    assert!(
-        context.starts_with(&format!(
-            "Your LangSpan session ID is claude-code.{CAROL}.\n\n{HEADER}ended: codex session {BOB}.\n\n"
-        )),
-        "{context}"
-    );
-    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
-
-    f.prompt("claude-code", CAROL, "carry on", &[]);
-    let resumed = f.lifecycle("claude-code", "SessionStart", ALICE, &f.root());
-    assert!(
-        !resumed.context.as_deref().unwrap_or("").contains(HEADER),
-        "{:?}",
-        resumed.context
     );
 }
 

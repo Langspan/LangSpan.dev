@@ -586,25 +586,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             paths.join(", ")
         ),
         Outcome::Recap { recap } => print_recap(recap)?,
-        Outcome::Trails {
-            workspace_id,
-            trails,
-            omitted,
-        } => {
-            if trails.is_empty() {
-                println!("No trails recorded in workspace {workspace_id}.");
-            }
-            if *omitted > 0 {
-                println!("({omitted} older trail(s) left out: they did not fit in one reply.)");
-            }
-            for view in trails {
-                println!("{}", crate::briefing::trail::text(view));
-                match &view.trail.taken_by {
-                    Some(session) => println!("  Told to session {session}."),
-                    None => println!("  Not told to any session yet."),
-                }
-            }
-        }
         Outcome::Recall { recall } => print_recall(recall)?,
         Outcome::History { history } => print_history(history)?,
         Outcome::Today { today } => {

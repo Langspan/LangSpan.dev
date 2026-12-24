@@ -13,9 +13,9 @@ use crate::{
     PlanEdge, PlanLive, PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall, Recap,
     RecordedEvent, RemoteLink, Rename, Reservation, ScanFailure, ScanSummary, SemanticEdge,
     SentPublication, Session, SessionLiveness, ShownMessage, StaleFile, StaleKey, State,
-    StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Today, TrailView, Turn,
-    Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck,
-    WrittenLines, is_false, is_zero, is_zero_u64,
+    StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Today, Turn, Workspace,
+    WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck, WrittenLines,
+    is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -458,13 +458,6 @@ pub enum Outcome {
     },
     Recap {
         recap: Recap,
-    },
-    Trails {
-        workspace_id: String,
-        trails: Vec<TrailView>,
-        /// Trails left out so that the answer fits one frame.
-        #[serde(default, skip_serializing_if = "is_zero")]
-        omitted: u32,
     },
     Recall {
         recall: Recall,

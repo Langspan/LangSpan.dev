@@ -17,7 +17,6 @@ import type {
   StateSummary,
   StatusLine,
   Today,
-  TrailView,
 } from "../records.ts";
 
 export interface InterfaceObservedOutcome {
@@ -112,13 +111,6 @@ export interface MessageRetractedOutcome {
 export interface RecapOutcome {
   type: "recap";
   recap: Recap;
-}
-
-export interface TrailsOutcome {
-  type: "trails";
-  workspace_id: string;
-  trails: TrailView[];
-  omitted?: number;
 }
 
 export interface RecallOutcome {

@@ -267,24 +267,6 @@
     "message": "Session is not registered; attach it to a workspace first"
   }
 }
-## trails-app
-{
-  "events": [],
-  "outcome": {
-    "type": "trails",
-    "workspace_id": "app",
-    "trails": []
-  }
-}
-## trails-unknown-workspace
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "workspace_not_found",
-    "message": "Workspace is not registered; register it first"
-  }
-}
 ## session-carol
 {
   "events": [

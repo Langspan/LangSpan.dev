@@ -1,19 +1,8 @@
-
-import type { SinceFrom } from "../values.ts";
-
 /** Read-only: a bounded account of one workspace. */
 export interface RecapCommand {
   op: "recap";
   workspace_id: string;
   tag?: string;
-  since?: SinceFrom;
-}
-
-/** Read-only: the newest trails ended sessions left. */
-export interface TrailsCommand {
-  op: "trails";
-  workspace_id: string;
-  limit?: number;
 }
 
 /** Read-only: the notes that hold every word of `query`. */

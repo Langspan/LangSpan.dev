@@ -100,7 +100,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveUncoordinated { .. }
         | Command::ObserveHosts { .. }
         | Command::Recap { .. }
-        | Command::Trails { .. }
         | Command::Recall { .. }
         | Command::History { .. }
         | Command::Today { .. }

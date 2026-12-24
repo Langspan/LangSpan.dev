@@ -212,7 +212,6 @@ fn ended_sessions_and_expired_admissions_are_not_listed() {
         "end",
         Command::SessionEnd {
             session_id: "alice".into(),
-            trail: None,
         },
         2,
     );

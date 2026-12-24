@@ -405,9 +405,6 @@ export interface ScanCoverage {
   skip_worktree?: number;
 }
 
-/** Where a recap's "since" starts (`since.rs`). */
-export type SinceFrom = { kind: "seq"; seq: number } | { kind: "away"; after_ms: number };
-
 export type RefusalKind =
   | "conflict"
   | "stale_base"
@@ -439,20 +436,6 @@ export type WaitResult =
   | "refused_stale"
   | "refused_unread"
   | "refused_unreadable";
-
-/** A file an ended session edited, for its trail (`trail.rs`). */
-export interface TrailFile {
-  path: string;
-  lines?: LineRange[];
-  more_lines?: boolean;
-}
-
-export interface TrailFacts {
-  edited?: TrailFile[];
-  uncommitted?: string[];
-  no_task?: boolean;
-  partial?: boolean;
-}
 
 /** A message's target name; `files` is what the coordinator's index found it in. */
 export interface ToSymbol {

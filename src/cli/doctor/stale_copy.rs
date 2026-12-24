@@ -433,7 +433,6 @@ fn live_sessions(state_dir: &Path, workspace_id: &str) -> Option<BTreeSet<String
         Command::Recap {
             workspace_id: workspace_id.into(),
             tag: None,
-            since: None,
         },
     ) {
         Ok(Outcome::Recap { recap }) => Some(

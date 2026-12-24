@@ -88,7 +88,6 @@ import type {
   MessageStatusOutcome,
   MessageRetractedOutcome,
   RecapOutcome,
-  TrailsOutcome,
   RecallOutcome,
   HistoryOutcome,
   TodayOutcome,
@@ -225,7 +224,6 @@ export const OUTCOME_TYPES = [
   "told_confirmed",
   "told_forgotten",
   "tool_batch_observed",
-  "trails",
   "turn",
   "turn_busy",
   "turn_queue",
@@ -329,7 +327,6 @@ export type Outcome =
   | MessageStatusOutcome
   | MessageRetractedOutcome
   | RecapOutcome
-  | TrailsOutcome
   | RecallOutcome
   | HistoryOutcome
   | TodayOutcome

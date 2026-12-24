@@ -29,7 +29,6 @@ tests/hook_replies.rs	2
 tests/landing.rs	5
 tests/live/antigravity_whole_file_write.rs	1
 tests/live/claude_interface_calls.rs	1
-tests/live/claude_since.rs	2
 tests/mcp.rs	13
 tests/mcp_doctor.rs	1
 tests/mcp_frame.rs	1

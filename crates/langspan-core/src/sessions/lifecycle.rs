@@ -20,9 +20,7 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
             headless,
             now_ms,
         ),
-        Command::SessionEnd { session_id, trail } => {
-            super::decide_session_end(state, session_id, trail, now_ms)
-        }
+        Command::SessionEnd { session_id } => super::decide_session_end(state, session_id, now_ms),
         Command::EndDeadSession {
             session_id,
             ended_by,

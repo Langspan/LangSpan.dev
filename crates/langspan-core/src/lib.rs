@@ -52,7 +52,6 @@ mod reservations;
 mod route;
 mod sessions;
 mod shared;
-mod since;
 mod state;
 mod status;
 mod status_line;
@@ -63,7 +62,6 @@ pub use summary::{
 mod subscription;
 mod swarm;
 mod today;
-mod trail;
 mod typed_parts;
 mod validate;
 pub mod wcp;
@@ -161,10 +159,6 @@ pub(crate) use sessions::activity::*;
 pub use sessions::*;
 pub use shared::live_lease;
 pub(crate) use shared::*;
-pub use since::{
-    AWAY_AFTER_MS, MAX_AWAY_AFTER_MS, SINCE_EVENTS, SINCE_ITEMS, Since, SinceChecks, SinceFailure,
-    SinceFrom, SinceInterface, SinceLanding, SinceMessage, SinceQuery, since,
-};
 pub use state::{SnapshotRecord, State};
 pub use status::{
     STATUS_RECENT_MS, StatusPosition, StatusRecord, StatusResume, StatusSummary, restore_status,
@@ -180,10 +174,6 @@ pub use today::{
     OpenAdmission, OpenCheck, OpenIntent, OpenLimited, OpenMessage, TODAY_EVENTS, TODAY_FILES,
     TODAY_OPEN, TODAY_SESSIONS, Today, TodayChecks, TodayLandings, TodayOpen, TodayQuery,
     TodaySession, TodayWindow, today,
-};
-pub use trail::{
-    MAX_TRAIL_FACTS, MAX_TRAILS, TRAIL_BYTES, TRAIL_CHECKS, TRAIL_FILES, TRAIL_JSON_BYTES,
-    TRAIL_RANGES, TRAIL_WAITING, Trail, TrailCheck, TrailFacts, TrailFile, TrailView,
 };
 pub use typed_parts::{IntentPart, MAX_INTENT_PARTS, PartKind};
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
@@ -377,11 +367,9 @@ fn decide_checked(
             now_ms,
         ),
         Command::Decisions { workspace_id } => decisions::decide_decisions(state, workspace_id),
-        Command::Recap {
-            workspace_id,
-            tag,
-            since,
-        } => messages::decide_recap(state, workspace_id, tag, since, now_ms),
+        Command::Recap { workspace_id, tag } => {
+            messages::decide_recap(state, workspace_id, tag, now_ms)
+        }
         Command::Recall {
             workspace_id,
             query,
@@ -871,10 +859,6 @@ fn decide_checked(
         Command::Brief { .. } | Command::BriefPrepared { .. } => {
             briefing::decide_brief(state, command, now_ms)
         }
-        Command::Trails {
-            workspace_id,
-            limit,
-        } => briefing::decide_trails(state, workspace_id, limit, now_ms),
         Command::Dashboard => Ok(Decision {
             events: Vec::new(),
             outcome: Outcome::Dashboard {
@@ -1043,6 +1027,8 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::WakeAnswered { .. }
         | Event::WakeFinished { .. }
         | Event::WakeFailed { .. }
+        | Event::TrailRecorded { .. }
+        | Event::TrailTaken { .. }
         | Event::UsageRecorded { .. }
         | Event::GitTroubleObserved { .. } => {}
         Event::CheckReported {
@@ -1333,12 +1319,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
             admission::apply_lease_ended(state, event, lease_id)?
         }
-        Event::TrailRecorded { trail } => briefing::apply_trail_recorded(state, trail)?,
-        Event::TrailTaken {
-            workspace_id,
-            from,
-            session_id,
-        } => briefing::apply_trail_taken(state, workspace_id, from, session_id)?,
         Event::BriefingDelivered { .. } => briefing::apply_briefing_delivered(state, event)?,
         Event::ConflictTableLoaded { sha256 } => conflict::apply_loaded(sha256)?,
         Event::Booted { generation } => boot::apply_boot(state, *generation)?,

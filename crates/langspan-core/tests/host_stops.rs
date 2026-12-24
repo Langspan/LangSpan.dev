@@ -410,7 +410,6 @@ fn recap_and_today_list_the_limited_session_until_it_prompts_again() {
         Command::Recap {
             workspace_id: "work".into(),
             tag: None,
-            since: None,
         },
         100,
     )

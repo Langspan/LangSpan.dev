@@ -115,7 +115,6 @@ fn a_number_above_every_claim_wins_and_none_is_handed_out_twice() {
         "end",
         Command::SessionEnd {
             session_id: "bob".into(),
-            trail: None,
         },
         11,
     );

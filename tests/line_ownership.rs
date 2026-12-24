@@ -68,7 +68,6 @@ impl Fixture {
         let recap = ask(Command::Recap {
             workspace_id: "work".into(),
             tag: None,
-            since: None,
         });
         let Outcome::Recap { recap } = recap.outcome else {
             panic!("not a recap: {recap:?}")

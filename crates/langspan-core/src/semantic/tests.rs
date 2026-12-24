@@ -273,7 +273,6 @@ fn model_release_and_handoff_clear_the_hold_at_the_next_decision() {
             },
             Command::SessionEnd {
                 session_id: "holder".into(),
-                trail: None,
             },
         ] {
             for retries in 0..=3 {

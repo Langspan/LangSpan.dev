@@ -316,13 +316,6 @@ Usage: langspan --help
                                  edits, interface changes, checks, landings, notes and
                                  messages not yet acknowledged, then withdrawn ones.
                                  --tag lists only the notes carrying TAG.
-                                 --since-away (or --since-seq SEQ) adds what happened
-                                 since the last interactive session before a gap of
-                                 2 hours (LANGSPAN_AWAY_AFTER_MS), or since event SEQ
-  trail WORKSPACE [--limit N]    Trails ended sessions left, newest first (--limit 1
-                                 to 16, default 4): task line, files read and edited
-                                 with line ranges, checks after the last write, files
-                                 left uncommitted, and who was told. Reads only
   today [WORKSPACE] [--since RFC3339]
                                  What each session did since local midnight (or the
                                  time given), refusals by kind, checks, landings, and

@@ -61,11 +61,7 @@ agents share, with where you meet it and a check that shows it working.
 
 ## [Recap, notes and messages](usage/recap-notes-and-messages.md)
 
-### [What happened since the last session](usage/recap-notes-and-messages.md#what-happened-since-the-last-session)
-
 ### [Notes about a definition](usage/recap-notes-and-messages.md#notes-about-a-definition)
-
-### [The trail a session leaves when it ends](usage/recap-notes-and-messages.md#the-trail-a-session-leaves-when-it-ends)
 
 ## [The day so far](usage/the-day-so-far.md)
 

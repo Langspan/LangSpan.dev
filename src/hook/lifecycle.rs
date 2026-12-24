@@ -305,20 +305,10 @@ fn lifecycle(
     let (in_swarm, swarm_room) = super::swarm::attach(&step, join_event, source, &ids.session_id);
     let (ask, prompt_recorded) = match kind {
         LifecycleKind::End => {
-            let now = Instant::now();
-            let until = now + deadline.saturating_duration_since(now) / 2;
-            let trail = context::trail_facts(
-                &config.state_dir,
-                &config.root,
-                &ids.session_id,
-                config.share_prompt,
-                until,
-            );
             return match step(
                 "session-end",
                 Command::SessionEnd {
                     session_id: ids.session_id.clone(),
-                    trail: Some(trail),
                 },
             ) {
                 Ok(_) => end_host_sessions(&session, &ids.session_id, &closed),
@@ -338,17 +328,9 @@ fn lifecycle(
         LifecycleKind::Start => (CodeAsk::default(), false),
     };
     session.count_turn(&ids);
-    let mut away_note = String::new();
     let (own_id, id_room) = own_id_line(starting, &ids.session_id);
     let room = room.saturating_sub(id_room + swarm_room);
-    let since_section = starting
-        .then(|| since_section(&step, &config.workspace_id, room, &mut away_note))
-        .flatten();
-    let room = since_section
-        .as_ref()
-        .map_or(room, |text| room.saturating_sub(text.len() + 2));
-    let (upstream, since_section, room) =
-        super::main_moved::after(since_section, config, &ids.session_id, room, upstream);
+    let (upstream, room) = super::main_moved::section(config, &ids.session_id, room, upstream);
     // The code section is looked up before the briefing, so that the files
     // this prompt points at are compared with other sessions' in it.
     let code = session.code_context(&ids, ask);
@@ -452,9 +434,8 @@ fn lifecycle(
     let deliver = briefing.is_some();
     let (context, placed) = compose_context_placed(briefing.as_ref(), code_part(), room, own)
         .map_or((None, None), |(text, placed)| (Some(text), placed));
-    targets_note.push_str(&away_note);
-    let told_since = since_section.is_some();
-    let context = joined(since_section, context);
+    let told_upstream = upstream.is_some();
+    let context = joined(upstream.as_ref().map(|up| up.text.clone()), context);
     let roster = || match &delivered {
         Some(briefing) => briefing.swarm.clone(),
         None => brief("swarm-roster", false).ok()?.swarm,
@@ -486,7 +467,7 @@ fn lifecycle(
         placed: placed.filter(|_| deliver),
         upstream,
         output,
-        coverage: if deliver || told_since || told_swarm {
+        coverage: if deliver || told_upstream || told_swarm {
             "briefed"
         } else {
             "code_briefed"
@@ -582,52 +563,6 @@ fn nothing_new(context: Option<String>, event_name: &str, note: &str) -> Reply {
     reply
 }
 
-/// The "since the last session here" section for a starting session
-/// (roadmap C10): only while the workspace has been away, with no
-/// interactive session at work since, and only when something happened.
-/// A failure to ask is noted and leaves the briefing as it would have been.
-/// The section and the separator after it fit `room`; with too little room
-/// for even its shortest form, it is left out and the note says so.
-fn since_section(
-    step: &dyn Fn(&str, Command) -> Result<Response, Failure>,
-    workspace_id: &str,
-    room: usize,
-    note: &mut String,
-) -> Option<String> {
-    let after_ms = match context::away_after_ms() {
-        Ok(after_ms) => after_ms,
-        Err(message) => {
-            note.push_str(&format!("; since-away section left out: {message}"));
-            return None;
-        }
-    };
-    let asked = Command::Recap {
-        workspace_id: workspace_id.into(),
-        tag: None,
-        since: Some(langspan_core::SinceFrom::Away { after_ms }),
-    };
-    let since = match step("since-away", asked) {
-        Ok(Response {
-            outcome: Outcome::Recap { recap },
-            ..
-        }) => recap.since?,
-        Ok(_) => {
-            note.push_str(
-                "; since-away section left out: the daemon answered with another outcome",
-            );
-            return None;
-        }
-        Err(failure) => {
-            note.push_str(&format!(
-                "; since-away section left out: {}",
-                failure_reply(failure).detail
-            ));
-            return None;
-        }
-    };
-    context::away_section(&since, workspace_id, room, note)
-}
-
 /// The LangSpan host identity an event belongs to, and the parent's
 /// LangSpan session ID for a subagent. A Claude Code subagent's events carry
 /// the parent's `session_id` and the subagent's own `agent_id`; each
@@ -680,10 +615,7 @@ fn other_sessions_ended(session: &Session<'_>, own: &str) -> String {
     {
         let result = session.call(
             wire_id("session-end-derived", &[session.source, &id]),
-            Command::SessionEnd {
-                session_id: id,
-                trail: None,
-            },
+            Command::SessionEnd { session_id: id },
         );
         ended += usize::from(result.is_ok());
     }
@@ -845,7 +777,6 @@ impl Session<'_> {
             wire_id("session-end", &[self.source, &ids.operation_id]),
             Command::SessionEnd {
                 session_id: ids.session_id.clone(),
-                trail: None,
             },
         ) {
             Ok(_) => Reply::none(

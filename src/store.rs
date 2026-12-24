@@ -710,23 +710,7 @@ impl Store {
                         Outcome::Dashboard { dashboard }
                     }
                     Outcome::Workspaces { workspaces, next } => workspace_page(workspaces, next),
-                    Outcome::Trails {
-                        workspace_id,
-                        mut trails,
-                        mut omitted,
-                    } => {
-                        while trails.len() > 1 && !fits(&trails, PAGE_BUDGET_BYTES) {
-                            trails.pop();
-                            omitted += 1;
-                        }
-                        Outcome::Trails {
-                            workspace_id,
-                            trails,
-                            omitted,
-                        }
-                    }
                     Outcome::Recap { mut recap } => {
-                        recap.since = self.since(prepared)?;
                         recap.collisions = self
                             .collision_list(&recap.workspace_id, true)?
                             .unwrap_or_default();
@@ -1250,70 +1234,6 @@ mod tests {
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
         assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-    }
-
-    #[test]
-    fn a_recap_away_gap_counts_from_the_anchored_now() {
-        let directory = std::env::temp_dir().join(format!(
-            "langspan-recap-away-{}-{}",
-            std::process::id(),
-            wall_now_ms()
-        ));
-        std::fs::create_dir(&directory).unwrap();
-        let mut store = Store::open_with_wall_clock(
-            &directory.join("state.sqlite"),
-            Box::new(|| wall_now_ms() - ANCHOR_AHEAD_OF_WALL_CLOCK_MS),
-        )
-        .unwrap();
-        let at_ms = crate::time::clock::now_ms().saturating_sub(1_000);
-        let alice = "claude-code.alice";
-        for (id, command) in [
-            (
-                "w",
-                Command::WorkspaceRegister {
-                    workspace_id: "work".into(),
-                    root: "/repos/work".into(),
-                },
-            ),
-            (
-                "s",
-                Command::SessionRegister {
-                    session_id: alice.into(),
-                    workspace_id: "work".into(),
-                    parent: None,
-                    headless: false,
-                },
-            ),
-            (
-                "p",
-                Command::SessionPrompt {
-                    session_id: alice.into(),
-                    summary: "carry on".into(),
-                    line_digests: Vec::new(),
-                },
-            ),
-        ] {
-            let outcome = store
-                .execute(id, &command, &command, at_ms)
-                .unwrap()
-                .outcome;
-            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-        }
-        let recap = Command::Recap {
-            workspace_id: "work".into(),
-            tag: None,
-            since: Some(langspan_core::SinceFrom::Away { after_ms: 1 }),
-        };
-        let prompted_ms = store.state.clock_anchor().unwrap().wall(at_ms);
-        let min_gap = anchored_now_ms(&store) - prompted_ms;
-        let away_ms = store.since(&recap).unwrap().unwrap().away_ms.unwrap();
-        let max_gap = anchored_now_ms(&store) - prompted_ms;
-        drop(store);
-        std::fs::remove_dir_all(&directory).unwrap();
-        assert!(
-            (min_gap..=max_gap).contains(&away_ms),
-            "away gap {away_ms} ms outside anchored range {min_gap}..={max_gap} ms"
-        );
     }
 
     #[test]
@@ -2054,7 +1974,6 @@ mod tests {
         let before = Arc::clone(&store.state);
         let command = Command::SessionEnd {
             session_id: "nobody".into(),
-            trail: None,
         };
         let refused = store.execute("end", &command, &command, 1).unwrap();
         assert!(matches!(refused.outcome, Outcome::Error { .. }));
@@ -2146,20 +2065,7 @@ mod tests {
                 retained_from_ms: None,
                 now_ms: 2,
             };
-            let since = langspan_core::SinceQuery {
-                workspace_id: "work",
-                from: langspan_core::SinceFrom::Seq { seq: 1 },
-                events,
-                anchor,
-                earlier,
-                retained_from_ms: None,
-                wall_now_ms: window.to_ms,
-            };
-            serde_json::to_string(&(
-                langspan_core::today(&store.state, &query),
-                langspan_core::since(&store.state, &since),
-            ))
-            .unwrap()
+            serde_json::to_string(&langspan_core::today(&store.state, &query)).unwrap()
         };
         assert_eq!(accounts(&events), accounts(&stored));
         drop(store);

@@ -12,9 +12,9 @@ use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, IntentPart,
     InterfaceChange, KeyReport, KeyedWrite, LandingAttempt, LeftQueue, LivenessStatus,
     ObservedFile, PathRegions, PlanUnit, Policy, PolicyCase, PresenceKind, ProcessIdentity,
-    Publication, RefusalKind, Rewritten, ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings,
-    TestResults, ToSymbol, ToolIdentity, ToolResult, TrailFacts, TurnQueueing, WaitResult,
-    WiderCheck, WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
+    Publication, RefusalKind, Rewritten, ScanCoverage, SourceOrigin, SymbolFindings, TestResults,
+    ToSymbol, ToolIdentity, ToolResult, TurnQueueing, WaitResult, WiderCheck, WrittenLines,
+    default_path_hops, is_false, is_one, is_zero_u64, one,
 };
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 
@@ -716,22 +716,11 @@ pub enum Command {
         not_installed: Vec<String>,
     },
     /// Read-only: a bounded account of one workspace. With `tag`, only
-    /// notes carrying it are listed (roadmap E1). With `since`, the answer
-    /// also says what happened after that point of the event log, read by
-    /// the daemon's store (roadmap C10, capability `recap_since`).
+    /// notes carrying it are listed (roadmap E1).
     Recap {
         workspace_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tag: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        since: Option<SinceFrom>,
-    },
-    /// Read-only: the newest trails ended sessions left in one workspace
-    /// (roadmap C9), at most `limit` (1 to `MAX_TRAILS`, default 4).
-    Trails {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        limit: Option<u32>,
     },
     /// Read-only: the held notes of one workspace that hold every word of
     /// `query`, about `path` or the whole workspace when a path is given
@@ -1102,11 +1091,6 @@ pub enum Command {
     },
     SessionEnd {
         session_id: String,
-        /// What the end hook read from the line journal for the trail
-        /// (roadmap C9). Absent from an older client: the trail has no line
-        /// ranges and no uncommitted files.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        trail: Option<TrailFacts>,
     },
     /// The session finished a reply: complete what its tool calls still
     /// hold. `failure` is the host's error type (lower-case letters and

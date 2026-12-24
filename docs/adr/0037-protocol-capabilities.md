@@ -70,7 +70,6 @@ gen-docs`).
 | `output_receipts` | hook briefings with `confirm_messages`, the `handoff_offered` event and the `confirm_message_output` command (issue #1005) |
 | `place_told` | a briefing peer's `place_told` (issue #624) |
 | `push_messages` | `send_message`'s `now`, a sent message's `pushed` and `reason`, `ack_message`'s `pushed`, the `push` delivery of a `message_acknowledged` event, and a held connection that listens for pushed messages ([ADR 0048](0048-push-a-message-into-an-open-session.md), issue #21) |
-| `recap_since` | a recap's `since`, and `recap`'s `since` (roadmap C10) |
 | `refused_roots` | the dashboard's `refused_roots` (issue #714) |
 | `remote_messages` | `send_message`'s `remote`, `brief`'s `remote_messages`, a briefing's `remote_messages`, and the `remote_message_delivered` event (issue #65) |
 | `rename_held` | the `rename_held` kind of a `write_refused` event and of `record_refusal`, with its `renamed` names: a write held once because it renames or removes a name other worktrees' uncommitted files still use (issue #810) |
@@ -95,7 +94,6 @@ gen-docs`).
 | `symbol_findings` | a check record's `symbol_findings`, and `record_check`'s (issue #265) |
 | `task_ledger` | the `task_add`, `task_update` and `task_list` commands, the `task_ledger` outcome and the `task_added` and `task_changed` events ([ADR 0063](0063-start-a-crew-from-langspan.md)) |
 | `tolerant_responses` | none: says the client ignores fields it does not know in a response's objects that are not stored ([ADR 0015](0015-version-tolerance.md), issue #332) |
-| `trails` | a briefing's `trail` and a recap's `trails` (roadmap C9) |
 | `unreadable_waits` | the `refused_unreadable` result of a `write_waited` event and of `record_wait`: a wait refused because a file could no longer be read after its holder let go (issue #244) |
 | `versioned_keys` | `admit_tool`'s `keys`, a lease's `renamed_to`, a stale base's `keys`; the `report_keys` command, its `keys_reported` outcome and the `keys_recorded` event (issue #629) |
 | `withheld_events` | an event page's `withheld`, the count of events left out (issue #331) |
@@ -148,6 +146,7 @@ and response vector must encode to its own bytes.
   64 KiB frame bound is unchanged.
 - Withdrawing a capability needs no version bump: a client that asks for it is
   granted the rest and goes on. `git_trouble`,
-  `refusal_outcomes`, `usage` and `wake` were withdrawn on 23 December 2026.
+  `recap_since`, `refusal_outcomes`, `trails`, `usage` and `wake` were withdrawn
+  on 23 December 2026.
 - A client from before 0.5.0 is refused with one line that says to restart
   after upgrading.

@@ -999,50 +999,6 @@
       "work": 3
     }
   },
-  "trails": {
-    "work": [
-      {
-        "at_ms": 10302,
-        "checks": [
-          {
-            "name": "fast",
-            "result": {
-              "exit_code": 101,
-              "type": "failed"
-            }
-          },
-          {
-            "name": "tests",
-            "result": {
-              "type": "passed"
-            }
-          }
-        ],
-        "edited": [
-          {
-            "lines": [
-              {
-                "end_line": 14,
-                "start_line": 10
-              }
-            ],
-            "path": "src/api.rs"
-          }
-        ],
-        "generation": 1,
-        "read": [
-          "src/api.rs"
-        ],
-        "session_id": "alice",
-        "summary": "change upload to take a stream",
-        "taken_by": "dana",
-        "uncommitted": [
-          "src/api.rs"
-        ],
-        "workspace_id": "work"
-      }
-    ]
-  },
   "units": {
     "bases": {},
     "clock": 1,

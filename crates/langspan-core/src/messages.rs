@@ -466,10 +466,6 @@ pub struct Recap {
     /// recently withdrawn ones (`retracted`), newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub messages: Vec<Message>,
-    /// The newest trails ended sessions left here, at most `RECAP_TRAILS`
-    /// (roadmap C9), whether or not a session was told them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub trails: Vec<TrailView>,
     pub teammates: Vec<RemotePeer>,
     pub publishing: Option<RemoteLink>,
     /// Present when the last scan attempt failed.
@@ -477,11 +473,6 @@ pub struct Recap {
     /// Present when the last completed scan left something unversioned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scan_coverage: Option<ScanCoverage>,
-    /// Asked for with `since` (roadmap C10): what happened after that point.
-    /// Absent when asked for "since away" and no such gap was found.
-    /// Capability `recap_since`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub since: Option<Since>,
     /// The workspace's open collisions, newest first, as `langspan
     /// collisions --open` lists them (roadmap B19). Filled by the store.
     /// Capability `collisions`.
@@ -494,8 +485,6 @@ pub const NOTE_BYTES: usize = 400;
 pub const RECAP_SESSIONS: usize = 16;
 const RECAP_ITEMS: usize = 8;
 const RECAP_RECIPIENTS: usize = 64;
-/// Trails in a recap; `langspan trail` lists up to `MAX_TRAILS`.
-pub const RECAP_TRAILS: usize = 4;
 
 /// Unacknowledged messages held per workspace; the oldest go first.
 pub const MAX_MESSAGES: usize = 64;
@@ -905,7 +894,6 @@ fn recap(state: &State, workspace_id: &str, tag: Option<&str>, now_ms: u64) -> R
             )
             .cloned()
             .collect(),
-        trails: trail::listed(state, workspace_id, RECAP_TRAILS, now_ms),
         teammates: state
             .remote_peers
             .values()
@@ -916,30 +904,26 @@ fn recap(state: &State, workspace_id: &str, tag: Option<&str>, now_ms: u64) -> R
         publishing: state.remote_links.get(workspace_id).cloned(),
         scan_failure: state.scan_failures.get(workspace_id).cloned(),
         scan_coverage: state.scan_coverage.get(workspace_id).cloned(),
-        since: None,
         collisions: CollisionList::default(),
     }
 }
 
 impl Recap {
     /// Drop items, newest-last lists first, until `fits` says the recap is
-    /// small enough. Each drop is counted in `omitted_items`; what was
-    /// asked for with `since` goes last, counted in its own `omitted`.
+    /// small enough. Each drop is counted in `omitted_items`.
     pub fn shrink_until(&mut self, mut fits: impl FnMut(&Recap) -> bool) {
         while !fits(self) {
             let dropped = self.notes.pop().is_some()
-                || self.trails.pop().is_some()
                 || self.teammates.pop().is_some()
                 || self.checks.pop().is_some()
                 || self.landings.pop().is_some()
                 || self.notice_recipients.pop().is_some()
                 || self.interface_changes.pop().is_some()
                 || self.sessions.pop().is_some();
-            if dropped {
-                self.omitted_items = self.omitted_items.saturating_add(1);
-            } else if !self.since.as_mut().is_some_and(Since::pop) {
+            if !dropped {
                 return;
             }
+            self.omitted_items = self.omitted_items.saturating_add(1);
         }
     }
 }
@@ -1235,14 +1219,12 @@ pub(crate) fn decide_recap(
     state: &State,
     workspace_id: &str,
     tag: &Option<String>,
-    since: &Option<SinceFrom>,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     validate_known_workspace(state, workspace_id)?;
     if let Some(tag) = tag {
         anchors::validate_tag(tag)?;
     }
-    since::validate(since.as_ref())?;
     Ok(Decision {
         events: Vec::new(),
         outcome: Outcome::Recap {

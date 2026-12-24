@@ -215,7 +215,8 @@ pub(crate) fn request(
             },
             ["session", "end", session] => Command::EndDeadSession {
                 session_id: (*session).into(),
-                ended_by: sender(&state_dir, options.remove("--session"))?.unwrap_or_else(|| "operator".into()),
+                ended_by: sender(&state_dir, options.remove("--session"))?
+                    .unwrap_or_else(|| "operator".into()),
             },
             ["session", "attach-pid", session, pid] => Command::ObserveSessionLiveness {
                 session_id: (*session).into(),
@@ -240,14 +241,23 @@ pub(crate) fn request(
                     .map_err(|_| "AFTER must be an unsigned integer, the highest number you see")?
                     .unwrap_or(0),
             },
-            ["admit", session, paths @ ..] if !paths.is_empty() => admit(session, paths, &mut options)?,
+            ["admit", session, paths @ ..] if !paths.is_empty() => {
+                admit(session, paths, &mut options)?
+            }
             ["claim", paths @ ..] if !paths.is_empty() => {
                 if options.remove("--shared").is_some() {
-                    let message = "shared claims are not supported yet: LangSpan leases are exclusive";
-                    if json { println!("{}", serde_json::json!({"message":message})); } else { println!("{message}"); }
+                    let message =
+                        "shared claims are not supported yet: LangSpan leases are exclusive";
+                    if json {
+                        println!("{}", serde_json::json!({"message":message}));
+                    } else {
+                        println!("{message}");
+                    }
                     return Ok(2);
                 }
-                let session = options.remove("--session").ok_or("claim requires --session ID")?;
+                let session = options
+                    .remove("--session")
+                    .ok_or("claim requires --session ID")?;
                 admit(&session, paths, &mut options)?
             }
             ["complete", session, lease] => Command::Complete {
@@ -397,16 +407,6 @@ pub(crate) fn request(
             ["recap", workspace] => Command::Recap {
                 workspace_id: (*workspace).into(),
                 tag: tags.first().cloned(),
-                since: langspan::briefing::since::asked(
-                    options
-                        .remove("--since-seq")
-                        .map(|seq| {
-                            seq.parse()
-                                .map_err(|_| "--since-seq must be a whole event sequence number, as `langspan events` lists them")
-                        })
-                        .transpose()?,
-                    options.remove("--since-away").is_some(),
-                )?,
             },
             ["collisions", workspace] => Command::Collisions {
                 workspace_id: (*workspace).into(),
@@ -416,13 +416,6 @@ pub(crate) fn request(
                 workspace_id: (*workspace).into(),
                 collision_id: (*id).into(),
                 session_id: sender(&state_dir, options.remove("--session"))?,
-            },
-            ["trail", workspace] => Command::Trails {
-                workspace_id: (*workspace).into(),
-                limit: Some(
-                    u32::try_from(number(&mut options, "--limit", 4)?)
-                        .map_err(|_| "--limit is too large")?,
-                ),
             },
             ["recall", workspace, query @ ..] if !query.is_empty() => {
                 let path = options.remove("--path");
@@ -568,7 +561,6 @@ pub(crate) fn request(
                 | Command::GraphImport { .. }
                 | Command::CheckWrite { .. }
                 | Command::Recap { .. }
-                | Command::Trails { .. }
                 | Command::ShowMessage { .. }
                 | Command::MessageStatus { .. }
                 | Command::Recall { .. }

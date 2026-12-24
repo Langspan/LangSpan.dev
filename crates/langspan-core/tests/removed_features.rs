@@ -8,11 +8,13 @@ use langspan_core::{Event, SnapshotRecord, State, apply};
 use serde_json::{Value, json};
 
 /// Read back whole, and change nothing.
-const GONE: [&str; 12] = [
+const GONE: [&str; 14] = [
     "example_recorded",
     "example_retired",
     "example_shown",
     "git_trouble_observed",
+    "trail_recorded",
+    "trail_taken",
     "usage_recorded",
     "wake_answered",
     "wake_bound",
@@ -24,14 +26,12 @@ const GONE: [&str; 12] = [
 ];
 
 /// Of features to be removed: read back whole, and still applied.
-const LEAVING: [&str; 7] = [
+const LEAVING: [&str; 5] = [
     "collision_resolved",
     "policy_set",
     "read_outlined",
     "refusal_settled",
     "reserved",
-    "trail_recorded",
-    "trail_taken",
 ];
 
 /// What a removed feature kept in a snapshot: where, one value, and whether
@@ -55,7 +55,7 @@ fn snapshot_fields() -> [(&'static str, Value, bool); 11] {
             false,
         ),
         ("/conflict_waits", json!({"work": 400}), true),
-        ("/trails", trail, true),
+        ("/trails", trail, false),
         (
             "/unsettled",
             json!({"bob": [{"kind": "conflict", "paths": ["src/a.rs"], "at_ms": 5}]}),

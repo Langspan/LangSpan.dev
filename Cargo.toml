@@ -55,11 +55,6 @@ rustix = { version = "=1.1.6", features = ["pty", "stdio"] }
 name = "claude_headless"
 path = "tests/live/claude_headless.rs"
 
-# Issue #636: the "since the last session here" briefing on a real host; ignored.
-[[test]]
-name = "claude_since"
-path = "tests/live/claude_since.rs"
-
 # Issue #59: the activity resource attached on a real host; ignored.
 [[test]]
 name = "claude_activity"

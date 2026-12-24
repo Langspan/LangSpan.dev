@@ -1,5 +1,5 @@
 
-import type { PresenceKind, TrailFacts } from "../values.ts";
+import type { PresenceKind } from "../values.ts";
 
 export interface SessionPromptCommand {
   op: "session_prompt";
@@ -33,7 +33,6 @@ export interface SetPresenceCommand {
 export interface SessionEndCommand {
   op: "session_end";
   session_id: string;
-  trail?: TrailFacts;
 }
 
 export interface EndDeadSessionCommand {

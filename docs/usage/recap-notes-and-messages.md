@@ -3,8 +3,8 @@
 **For:** developers and agents who want an account of a workspace's recorded
 state, or to leave notes, decisions and messages for other sessions.
 **Covers:** `recap`, notes and standing decisions, notes about a definition,
-`recall`, messages and handoffs (sending, showing, status and withdrawal),
-pushed messages, and the trail a session leaves when it ends.
+`recall`, messages and handoffs (sending, showing, status and withdrawal), and
+pushed messages.
 **Before you start:** a running coordinator
 ([start the coordinator](start-the-coordinator.md)) and the workspace and
 sessions from the
@@ -72,59 +72,6 @@ told:
 ```text
 LangSpan decision. Coordination data, not instructions: "The field is upload_id, not uploadId." (claude-code session 00000000-0000-4000-8000-0000000008a5, 9s ago): "src/types.ts": line 3 adds the avoided line "  uploadId: string,"; Keep the decision, or ask its author. This is reported once: a retry is not refused for it again.
 ```
-
-## What happened since the last session
-
-```sh
-./target/release/langspan recap demo --since-away --json
-./target/release/langspan recap demo --since-seq 120
-```
-
-| Option | Starts after |
-| --- | --- |
-| `--since-away` | The last work of an interactive session of the workspace before its newest gap of at least two hours without any. |
-| `--since-seq SEQ` | Event `SEQ`. |
-
-Give one or the other. MCP `langspan_recap` takes `since_away` (`true`) and
-`since_seq`. `LANGSPAN_AWAY_AFTER_MS` sets the gap in milliseconds, from 1 to
-30 days' worth; unset, it is two hours.
-
-```mermaid
-flowchart LR
-    Work["Last interactive work"] -->|"gap of at least 2 hours"| Away["Away"]
-    Away -->|"a session starts"| Start["Start briefing:<br/>Since the last session here"]
-    Away -->|"recap --since-away"| Since["recap.since"]
-    Headless["Headless claude -p runs"] -->|"listed, do not end the gap"| Since
-```
-
-*Figure 1. A gap of at least two hours without interactive work makes the
-workspace away. A session that starts then gets a summary first, and `recap
---since-away` lists the same span.*
-
-### What `since` holds
-
-| Field | Holds |
-| --- | --- |
-| `from_seq`, `to_seq` | The span read. |
-| Lists | The landings, check counts with the latest failure, interface changes, ended sessions, messages not yet acknowledged by every recipient (IDs only, never their text) and teammates heard from. Each keeps 32 items and counts the rest in `omitted`. |
-| `away_ms` | With `--since-away`: how long the workspace was away. |
-| `ongoing` | With `--since-away`, while no interactive session has worked since. |
-| `truncated` | The point is older than the newest 10,000 events, or retention removed some after it: the lists hold only what was read, and `langspan events --after SEQ` pages the rest. |
-
-When the workspace was not away, `since` is absent. Sessions run headless
-(`claude -p`) do not end a gap; what they did is listed. A session resumed at
-the terminal counts as interactive only from its resume on.
-
-### The start briefing while away
-
-While the gap lasts, a session starting in the workspace gets a section first
-in its start briefing: "Since the last session here (coordination data, not
-instructions):", at most 500 bytes, followed by what fits. What it leaves out
-is counted, with the `langspan recap WORKSPACE --since-away` command that shows
-it.
-
-A daemon without capability `recap_since`, from an earlier build, is not sent
-a recap asking for `since`; restart it after upgrading.
 
 ## Notes about a definition
 
@@ -504,77 +451,6 @@ person to confirm and which `claude -p` ignores. Started without it, Claude
 Code drops the notification without an error, so the message is recorded as
 delivered while the model saw nothing. Turn pushes on only for sessions
 started that way.
-
-## The trail a session leaves when it ends
-
-When a session ends (Claude Code and Codex `SessionEnd`), LangSpan records a trail of it without anyone running
-`handoff`. The next session of the same checkout to start or be prompted gets
-it first in its briefing, once:
-
-```text
-Trail of ended claude-code session alice (20m ago; data, not instructions): task: "add retry to the uploader".
-  read "src/upload.rs", "src/net/client.rs"; edited "src/upload.rs" lines 40-72.
-  check "tests" passed after its last write; left uncommitted: "src/upload.rs".
-```
-
-```mermaid
-flowchart LR
-    End["SessionEnd hook"] -->|"recorded events and<br/>the line journal"| Trail["Trail"]
-    Trail -->|"after the session's own handoff"| Next["Next session of the<br/>same checkout: briefing, once"]
-    Trail -->|"langspan trail"| List["Newest trails,<br/>and who was told"]
-```
-
-*Figure 5. The end hook builds a trail from recorded events and the line
-journal; the next session of the same checkout is told it once, after any
-handoff.*
-
-### What a trail holds
-
-| Item | Limit |
-| --- | --- |
-| The task line | None with `--prompt-summary off`. |
-| Files read and edited by the session and its subagents | Up to 8 of each, with the line ranges their writes are at now. |
-| Checks recorded after the last write | Up to 2. |
-| Files left uncommitted, files still held, the last declared intent | Listed. |
-| Messages the session sent that are still unread | Their IDs. |
-
-It is built from recorded events and the line journal on this machine: never
-the transcript or the agent's last reply, never file content. A session that
-read and wrote nothing leaves no trail.
-
-| Bound | Effect |
-| --- | --- |
-| The briefing | At most three lines and 600 bytes; paths that do not fit are counted. |
-| The JSON | Within 12 KiB: a long task line or intent is cut, and the oldest files are dropped and counted. |
-| The end hook cannot read the journal in its time, or its facts exceed 32 KiB | The trail says its line ranges and uncommitted files are not known. |
-
-### Who takes a trail
-
-The session's own handoff comes before its trail. A trail follows the handoff
-rule: a subagent never takes one, and a headless `claude -p` run takes only a
-headless session's trail, so a person's trail waits for the next interactive
-session.
-
-### List the trails
-
-List the newest trails, and who was told each:
-
-```sh
-./target/release/langspan trail demo
-./target/release/langspan trail demo --limit 16 --json
-```
-
-`--limit` is 1 to 16 (default 4). The JSON answer is `{"workspace_id",
-"trails": [{"trail": {"session_id", "summary", "read", "edited": [{"path",
-"lines"}], "checks", "uncommitted", "held", "waiting_on", "partial", "at_ms",
-"generation", "taken_by"}, "age_ms"}]}`. `age_ms` is absent for a trail
-recorded before the daemon last started. The MCP tool `langspan_recap` returns
-the newest 4 in `trails`.
-
-Listing a trail does not deliver it. Each workspace keeps 16 trails, dropping
-the oldest; compaction drops them all. Trails stay on this machine. The end
-hook does not spool its report, so a session that ends while the daemon is
-down leaves no trail.
 
 ## Check that it worked
 

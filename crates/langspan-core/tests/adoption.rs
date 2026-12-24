@@ -8,7 +8,7 @@ use langspan_core::{
     AdoptReason, Command, Event, LeftWork, LivenessStatus, Outcome, ProcessIdentity, State, apply,
     decide,
 };
-use records::{Brief, SessionEnd, SessionPrompt, run};
+use records::{Brief, SessionPrompt, run};
 
 fn events(state: &State, command: Command) -> Vec<Event> {
     decide(state, &command, "probe", 50).events
@@ -36,7 +36,9 @@ fn end(state: &mut State, session: &str) {
     run(
         state,
         &format!("e-{session}"),
-        SessionEnd::default().of(session),
+        Command::SessionEnd {
+            session_id: session.into(),
+        },
         2,
     );
 }
@@ -231,7 +233,6 @@ fn the_recap_names_the_transfer_and_replay_gives_the_same_state() {
         Command::Recap {
             workspace_id: "work".into(),
             tag: None,
-            since: None,
         },
         20,
     ) {
@@ -462,7 +463,14 @@ fn session_seen_is_due_immediately_after_session_end_within_seen_interval() {
         },
         100,
     );
-    run(&mut state, "end-bob", SessionEnd::default().of("bob"), 105);
+    run(
+        &mut state,
+        "end-bob",
+        Command::SessionEnd {
+            session_id: "bob".into(),
+        },
+        105,
+    );
     assert!(
         langspan_core::session_seen_due(&state, "bob", 110),
         "an ended session acting within SESSION_SEEN_INTERVAL_MS must record SessionSeen to clear ended"

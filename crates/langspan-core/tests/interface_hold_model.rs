@@ -350,7 +350,6 @@ impl Node {
                 self.ended[by] = true;
                 Command::SessionEnd {
                     session_id: SESSIONS[by].into(),
-                    trail: None,
                 }
             }
             Action::Write { by, path } => return self.write(by, path),

@@ -12,7 +12,7 @@ use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor,
     Counter, Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal,
     PresenceSetting, RecentRefusal, RemoteLink, RemotePeer, Rename, RetractedMessage, ScanCoverage,
-    ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, TestLearning, Trail, Turn,
+    ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, TestLearning, Turn,
     TurnWaiter, UncoordinatedChange, UninstalledHost, Units, UnsettledRefusal, Workspace,
     WorkspaceGit, WorkspaceId, WriteRun,
 };
@@ -159,11 +159,6 @@ pub struct State {
     /// again is dropped. Derived on replay; not part of the status reply.
     #[serde(skip)]
     pub(crate) renames: BTreeMap<String, Vec<Rename>>,
-    /// Trails of ended sessions per workspace, newest first, at most
-    /// `MAX_TRAILS` (roadmap C9). Derived on replay; not part of the status
-    /// reply.
-    #[serde(skip)]
-    pub(crate) trails: BTreeMap<String, Vec<Trail>>,
     /// The current generation's clock anchor, once recorded. Derived from
     /// the events on replay; not part of the status reply.
     #[serde(skip)]
@@ -292,10 +287,6 @@ impl State {
 
     pub fn renames(&self) -> &BTreeMap<String, Vec<Rename>> {
         &self.renames
-    }
-
-    pub fn trails(&self) -> &BTreeMap<String, Vec<Trail>> {
-        &self.trails
     }
 
     pub fn clock_anchor(&self) -> Option<ClockAnchor> {
@@ -445,9 +436,8 @@ pub struct SnapshotRecord {
     /// Each workspace's remembered renames (roadmap D7).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     renames: BTreeMap<String, Vec<Rename>>,
-    /// Each workspace's trails of ended sessions (roadmap C9).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    trails: BTreeMap<String, Vec<Trail>>,
+    #[serde(default, skip_serializing)]
+    trails: Removed,
     /// Versioned keys (ADR 0043).
     #[serde(default, skip_serializing_if = "Units::is_empty")]
     units: Units,
@@ -474,7 +464,7 @@ impl SnapshotRecord {
             conflict_waits: state.conflict_waits.clone(),
             unsettled: state.unsettled.clone(),
             renames: state.renames.clone(),
-            trails: state.trails.clone(),
+            trails: Removed,
             units: state.units.clone(),
             _examples: BTreeMap::new(),
             _example_offers: BTreeMap::new(),
@@ -494,7 +484,6 @@ impl SnapshotRecord {
         state.conflict_waits = self.conflict_waits;
         state.unsettled = self.unsettled;
         state.renames = self.renames;
-        state.trails = self.trails;
         state.units = self.units;
         state
     }

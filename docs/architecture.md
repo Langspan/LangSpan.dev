@@ -51,7 +51,7 @@ namespace may depend on lower layers. [Module decisions and handoffs](plans/1297
 | | `install` | `install`, install detection (`user_install::detect`), `user_install`, `setup_connection`, `guidance`, `service`, `binary_version` |
 | application | `ownership` | `journal`, `lines`, `reformat`, `formatter`, `adopt`, `commit` |
 | | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
-| | `briefing` | the briefing and its render: `since`, `recent`, `trail` |
+| | `briefing` | the briefing and its render: `recent` |
 | | `person` | `today`, `status_line`, `notify`, `value` |
 | | `hook_workspace` | installed workspace resolution and its deadline |
 | | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `antigravity`, `between_steps`, `spool`, `wait` |

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::Stamp;
+use crate::{CheckResult, LineRange, Stamp, is_false, is_zero};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -85,4 +85,58 @@ pub enum GitVerb {
     StashPop,
     Push,
     Revert,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TrailFile {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<LineRange>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub more_lines: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TrailCheck {
+    pub name: String,
+    pub result: CheckResult,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Trail {
+    pub session_id: String,
+    pub workspace_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more_read: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edited: Vec<TrailFile>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more_edited: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<TrailCheck>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uncommitted: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more_uncommitted: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting_on: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub partial: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub headless: bool,
+    pub at_ms: u64,
+    pub generation: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_by: Option<String>,
 }

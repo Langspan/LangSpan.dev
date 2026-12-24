@@ -812,47 +812,6 @@ fn message_events_recorded_before_delivery_receipts_still_read() {
     assert_eq!(encode(&request).unwrap(), format!("{brief}\n").into_bytes());
 }
 
-/// Roadmap C9: a session end carrying the journal's facts for its trail, a
-/// trail listing request, and its answer. An end without `trail`, as an
-/// earlier client sends it, still reads.
-#[test]
-fn the_trail_vectors_keep_their_meaning() {
-    let Command::SessionEnd {
-        session_id,
-        trail: Some(trail),
-    } = command("session-end-trail-request-v10.json")
-    else {
-        panic!("a session end with its trail");
-    };
-    assert_eq!(session_id, "claude-code.alice");
-    assert_eq!(trail.edited[0].lines[0].end_line, 72);
-    assert_eq!(trail.uncommitted, ["src/upload.rs", "tests/upload.rs"]);
-    let earlier: Request = read(
-        r#"{"version":10,"request_id":"e","command":{"op":"session_end","session_id":"claude-code.alice"}}"#,
-    );
-    assert!(matches!(
-        earlier.command,
-        Command::SessionEnd { trail: None, .. }
-    ));
-    assert_eq!(
-        command("trail-request-v10.json"),
-        Command::Trails {
-            workspace_id: "demo".into(),
-            limit: Some(4),
-        }
-    );
-    let Outcome::Trails { trails, .. } = outcome("trails-response-v10.json") else {
-        panic!("a trail listing");
-    };
-    assert_eq!(trails[0].age_ms, Some(1_200_000));
-    let trail = &trails[0].trail;
-    assert_eq!(
-        trail.checks[0].result,
-        langspan_core::CheckResult::Passed {}
-    );
-    assert_eq!(trail.taken_by.as_deref(), Some("codex.bob"));
-}
-
 /// Issue #214: a between-step watcher's ask and the answer that tells it a
 /// notice. `stops` is absent from a first ask.
 #[test]

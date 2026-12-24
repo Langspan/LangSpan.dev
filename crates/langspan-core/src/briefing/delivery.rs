@@ -41,7 +41,6 @@ pub(super) fn has_pending_items(briefing: &Briefing) -> bool {
         || !briefing.retracted.is_empty()
         || !briefing.checks.is_empty()
         || !briefing.left_work.is_empty()
-        || briefing.trail.is_some()
 }
 
 pub(super) fn record_items(
@@ -69,11 +68,6 @@ pub(super) fn record_items(
                 message_id: retracted.message_id.clone(),
             }),
     );
-    events.extend(briefing.trail.iter().map(|view| Event::TrailTaken {
-        workspace_id: view.trail.workspace_id.clone(),
-        from: view.trail.session_id.clone(),
-        session_id: session_id.clone(),
-    }));
     events.extend(briefing.checks.iter().map(|notice| Event::CheckDelivered {
         session_id: session_id.clone(),
         check_id: notice.check_id.clone(),

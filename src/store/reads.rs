@@ -324,32 +324,6 @@ impl Store {
         })
     }
 
-    /// What happened in a workspace since the point a recap asked for
-    /// (roadmap C10), from the newest `SINCE_EVENTS` events; `None` when it
-    /// asked for none.
-    pub(super) fn since(&self, recap: &Command) -> StoreResult<Option<langspan_core::Since>> {
-        let Command::Recap {
-            workspace_id,
-            since: Some(from),
-            ..
-        } = recap
-        else {
-            return Ok(None);
-        };
-        let (events, anchor, earlier) =
-            Self::newest_events(&self.connection, langspan_core::SINCE_EVENTS)?;
-        let query = langspan_core::SinceQuery {
-            workspace_id,
-            from: *from,
-            events: &events,
-            anchor,
-            earlier,
-            retained_from_ms: retention::since_ms(&self.connection)?,
-            wall_now_ms: self.anchored_now_ms(),
-        };
-        Ok(langspan_core::since(&self.state, &query))
-    }
-
     /// The newest `limit` events, oldest first (`UNREAD` ones only hold their
     /// place), the anchor before them and whether older events exist.
     pub(super) fn newest_events(

@@ -241,14 +241,14 @@
           "verify": "langspan remember WORKSPACE \"text\" --request-id ID; then langspan recall WORKSPACE text finds it"
         },
         {
-          "id": "recap-and-trails",
-          "name": "Recap and trails",
+          "id": "recap",
+          "name": "Recap",
           "status": "released",
-          "summary": "A bounded account of one workspace, and the trail each ended session left: what it read, edited, checked and left uncommitted.",
-          "where": ["`langspan recap WORKSPACE`", "`langspan recap WORKSPACE --since-away`", "`langspan trail WORKSPACE`"],
-          "commands": ["recap", "trail"],
-          "modules": ["crates/langspan-core/src/since.rs", "crates/langspan-core/src/trail.rs", "src/briefing/trail.rs"],
-          "docs": ["docs/usage/recap-notes-and-messages.md#what-happened-since-the-last-session", "docs/usage/recap-notes-and-messages.md#the-trail-a-session-leaves-when-it-ends"],
+          "summary": "A bounded account of one workspace.",
+          "where": ["`langspan recap WORKSPACE`"],
+          "commands": ["recap"],
+          "modules": ["src/cli/render/recaps.rs"],
+          "docs": ["docs/usage/recap-notes-and-messages.md#read-the-recap"],
           "tests": ["tests/messages.rs", "tests/cli_transcript.rs"],
           "verify": "langspan recap WORKSPACE prints sessions, edits, checks, notes and messages"
         },

@@ -210,10 +210,7 @@ fn plan_show(id: &Value, notify: bool, params: &Value) -> Result<Action, &'stati
 
 fn plan_end(id: &Value, notify: bool, params: &Value) -> Result<Action, &'static str> {
     let session_id = required(params, "session_id")?;
-    let command = Command::SessionEnd {
-        session_id,
-        trail: None,
-    };
+    let command = Command::SessionEnd { session_id };
     Ok(make_call(
         id,
         notify,

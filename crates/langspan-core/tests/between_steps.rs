@@ -351,7 +351,6 @@ fn an_unrelated_notice_or_an_ended_session_is_not_told() {
         "end",
         Command::SessionEnd {
             session_id: "alice".into(),
-            trail: None,
         },
         5_000,
     );
@@ -529,7 +528,6 @@ fn a_prompt_after_claiming_a_dependent_file_records_one_delivery_and_names_the_r
         Command::Recap {
             workspace_id: "main".into(),
             tag: None,
-            since: None,
         },
         4_000,
     );

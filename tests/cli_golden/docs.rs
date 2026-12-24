@@ -61,8 +61,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/usage/recap-notes-and-messages.md#messages-and-handoffs",
     "docs/usage/recap-notes-and-messages.md#notes-about-a-definition",
     "docs/usage/recap-notes-and-messages.md#standing-decisions",
-    "docs/usage/recap-notes-and-messages.md#the-trail-a-session-leaves-when-it-ends",
-    "docs/usage/recap-notes-and-messages.md#what-happened-since-the-last-session",
     "docs/usage/retries-and-recovery.md",
     "docs/usage/set-up-in-one-command.md",
     "docs/usage/share-context-through-a-git-remote.md",

@@ -21,9 +21,5 @@ pub(crate) mod reverts;
 pub(crate) mod rewrite_hold;
 mod shell_credit;
 pub(crate) mod status_mine;
-mod trail;
 pub(crate) mod uncommitted;
 pub(crate) mod worktree;
-#[cfg(test)]
-pub(crate) use trail::ranges;
-pub(crate) use trail::trail_facts;

@@ -58,27 +58,6 @@ struct DeadlineExceeded;
 type MovedTo<'a> =
     dyn Fn(&str, SymbolKind) -> Result<Option<(String, String)>, DeadlineExceeded> + 'a;
 
-/// The section for `session_id` placed after `before`, the reply's section
-/// ahead of it, within `room` bytes: the section, the text of both, and the
-/// room left after them.
-pub(super) fn after(
-    before: Option<String>,
-    config: &super::Config,
-    session_id: &str,
-    room: usize,
-    looked: Looked,
-) -> (Option<Upstream>, Option<String>, usize) {
-    let Some(upstream) = section(config, session_id, room.saturating_sub(2), looked) else {
-        return (None, before, room);
-    };
-    let room = room.saturating_sub(upstream.text.len() + 2);
-    let text = match before {
-        Some(before) => format!("{before}\n\n{}", upstream.text),
-        None => upstream.text.clone(),
-    };
-    (Some(upstream), Some(text), room)
-}
-
 pub(super) struct Looked {
     base: std::thread::JoinHandle<Option<Base>>,
     deadline: Instant,
@@ -96,17 +75,21 @@ pub(super) fn look(config: &super::Config, deadline: Instant) -> Looked {
 }
 
 /// The section for `session_id`, within `room` bytes and a quarter of the
-/// time left before `deadline`, or `None` when the target has nothing new
-/// under its work or all of it was told before.
-fn section(
+/// time left before `deadline`, and the room left after it; `None` when the
+/// target has nothing new under its work or all of it was told before.
+pub(super) fn section(
     config: &super::Config,
     session_id: &str,
     room: usize,
     looked: Looked,
-) -> Option<Upstream> {
-    section_before_deadline(config, session_id, room, looked)
+) -> (Option<Upstream>, usize) {
+    let upstream = section_before_deadline(config, session_id, room.saturating_sub(2), looked)
         .ok()
-        .flatten()
+        .flatten();
+    let room = upstream.as_ref().map_or(room, |upstream| {
+        room.saturating_sub(upstream.text.len() + 2)
+    });
+    (upstream, room)
 }
 
 fn section_before_deadline(

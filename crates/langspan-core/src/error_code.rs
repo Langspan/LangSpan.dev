@@ -46,7 +46,6 @@ error_codes! {
     Internal = "internal",
     InvalidAdoption = "invalid_adoption",
     InvalidAlert = "invalid_alert",
-    InvalidAway = "invalid_away",
     InvalidBase = "invalid_base",
     InvalidBatch = "invalid_batch",
     InvalidBranchOids = "invalid_branch_oids",

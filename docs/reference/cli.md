@@ -181,8 +181,7 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | `langspan forget WORKSPACE ID` | Removes a note or a standing decision. | [Recap, notes and messages](../usage/recap-notes-and-messages.md) |
 | `langspan decide WORKSPACE TEXT PATH...` | Records a standing decision that briefings repeat. `langspan decisions` lists them. | [Standing decisions](../usage/recap-notes-and-messages.md#standing-decisions) |
 | `langspan recall WORKSPACE QUERY` | Finds remembered notes. | [Recap, notes and messages](../usage/recap-notes-and-messages.md) |
-| `langspan recap WORKSPACE` | A bounded account of one workspace: sessions, edits, checks, notes and messages. | [What happened since the last session](../usage/recap-notes-and-messages.md#what-happened-since-the-last-session) |
-| `langspan trail WORKSPACE` | The trails ended sessions left. | [The trail a session leaves](../usage/recap-notes-and-messages.md#the-trail-a-session-leaves-when-it-ends) |
+| `langspan recap WORKSPACE` | A bounded account of one workspace: sessions, edits, checks, notes and messages. | [Read the recap](../usage/recap-notes-and-messages.md#read-the-recap) |
 
 ## Code index
 

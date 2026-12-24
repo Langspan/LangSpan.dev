@@ -90,7 +90,6 @@ import type {
 } from "./scans.ts";
 import type {
   RecapCommand,
-  TrailsCommand,
   RecallCommand,
   HistoryCommand,
   TodayCommand,
@@ -276,7 +275,6 @@ export const OPS = [
   "task_list",
   "task_update",
   "today",
-  "trails",
   "turn_queue",
   "version",
   "workspace_list",
@@ -367,7 +365,6 @@ export type Command =
   | ObserveUncoordinatedCommand
   | ObserveHostsCommand
   | RecapCommand
-  | TrailsCommand
   | RecallCommand
   | HistoryCommand
   | TodayCommand

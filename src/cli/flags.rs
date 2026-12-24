@@ -514,8 +514,6 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"recap"),
-        switches: &["--since-away"],
-        values: &["--since-seq"],
         tag: Repeat::Once("recap filters by one tag: give --tag once"),
         ..Flags::NONE
     },
@@ -533,12 +531,7 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| {
-            matches!(
-                words.first(),
-                Some(&"trail" | &"events" | &"changes" | &"recall")
-            )
-        },
+        form: |words, _| matches!(words.first(), Some(&"events" | &"changes" | &"recall")),
         values: &["--after", "--limit", "--path"],
         ..Flags::NONE
     },
