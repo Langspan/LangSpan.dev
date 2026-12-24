@@ -979,12 +979,10 @@ proptest! {
         assert_same_state_modulo_anchor(reopened_full.state(), reopened_compacted.state())?;
     }
 
-    /// S6: injecting a failure on the final statement inside compaction's
-    /// transaction (`DELETE FROM receipts`, after `snapshots`, `chain_gaps`,
-    /// and `DELETE FROM events`) rolls back all four tables together and leaves
-    /// the prior state and hash chain intact.
+    /// S6: a failure in the receipts' slice rolls that slice back and leaves
+    /// the state and the hash chain; the next compaction deletes the rest.
     #[test]
-    fn s6_compaction_rolls_back_all_or_nothing_on_mid_transaction_failure(
+    fn s6_a_compaction_that_fails_part_way_leaves_a_whole_log_and_the_next_finishes_it(
         steps in prop::collection::vec(history_step(), 8..18),
     ) {
         let scratch = Scratch::new("s6");
@@ -1020,7 +1018,9 @@ proptest! {
 
         let failed = harness.store_mut().compact(7, true);
         prop_assert!(failed.is_err(), "injected mid-compaction failure must return Err");
-        prop_assert_eq!(table_counts(&path), counts_before, "partial compaction leaked");
+        let counts_after = table_counts(&path);
+        prop_assert_eq!(counts_after.3, counts_before.3, "part of a slice was kept");
+        prop_assert!(counts_after.2 <= counts_before.2, "events came back");
         let (_, state_after_abort) = state_at(&path, None).expect("state after abort");
         assert_same_state_modulo_anchor(&state_before, &state_after_abort)?;
         let verdict_after_abort = verify(&path).expect("verify after abort");
@@ -1031,6 +1031,9 @@ proptest! {
         let ok_out = harness.store_mut().compact(7, true).expect("compact after clear");
         let is_compaction = matches!(ok_out, Outcome::Compaction { .. });
         prop_assert!(is_compaction, "expected Outcome::Compaction, got {:?}", ok_out);
+        prop_assert_eq!(table_counts(&path).3, 0, "old receipts were left");
+        let (_, state_after_commit) = state_at(&path, None).expect("state after commit");
+        assert_same_state_modulo_anchor(&state_before, &state_after_commit)?;
         let verdict_after_commit = verify(&path).expect("verify after commit");
         prop_assert!(verdict_after_commit.ok, "chain broken after commit: {verdict_after_commit:?}");
     }
@@ -2109,6 +2112,7 @@ fn s11_oversized_scan_delta_splits_atomically_and_rescans_cleanly() {
             .map(|i| format!("s{i}-{}", "\x01".repeat(509)))
             .collect(),
         skip_worktree: 1,
+        ..ScanCoverage::default()
     };
     let raw_coverage_len = serde_json::to_string(&Event::ScanCoverageObserved {
         workspace_id: "w1".into(),

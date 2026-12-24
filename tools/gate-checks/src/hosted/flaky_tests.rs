@@ -5,7 +5,6 @@ pub const MAX_REPORT_BYTES: u64 = 64 * 1024 * 1024;
 const TITLE: &str = "### Tests that passed only on retry\n\n";
 
 pub struct Case {
-    pub time: Option<String>,
     pub classname: String,
     pub name: String,
     pub flaky: bool,
@@ -39,7 +38,6 @@ pub fn read_report(path: &str, size: u64) -> Result<Vec<Case>, String> {
         .map(|case| {
             let child = |tag: &str| case.children().any(|c| is_tag(&c, tag));
             Case {
-                time: case.attribute("time").map(str::to_string),
                 classname: attribute(case, "classname"),
                 name: attribute(case, "name"),
                 flaky: child("flakyFailure") && !child("failure"),

@@ -7,6 +7,7 @@ mod endpoint;
 mod host_worker;
 mod index_queries;
 mod index_worker;
+mod line_worker;
 mod liveness_worker;
 mod plan_query;
 mod prepare;
@@ -34,6 +35,7 @@ mod unix {
         IndexJob, IndexWork, PruneJob, PruneResult, Transfer, forward_transfer, index_worker,
         is_transfer, open_index,
     };
+    use super::line_worker::start_line_worker;
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
     use super::scan_worker::{self, ScanResult};
@@ -64,9 +66,9 @@ mod unix {
         /// How long a workspace's sessions must stop writing before its
         /// automatic check starts, so one burst of batches runs one check.
         auto_check_debounce_ms: u64,
-        /// When set, the daemon compacts the event log once a day, keeping
-        /// this many days (ADR 0025, J7). Unset: nothing is ever deleted.
-        retention_days: Option<u32>,
+        /// The daemon compacts the event log when it starts and once a day,
+        /// keeping this many days (ADR 0025, J7).
+        retention_days: u32,
         /// A failing automatic check that took at most this long is run once
         /// more on the same tree, to learn which tests flip; 0 turns it off.
         flaky_rerun_max_s: u64,
@@ -91,7 +93,7 @@ mod unix {
                 request_timeout_ms: 4000,
                 max_clients: 32,
                 auto_check_debounce_ms: 2000,
-                retention_days: None,
+                retention_days: langspan_core::MIN_RETENTION_DAYS,
                 flaky_rerun_max_s: 30,
                 host_check_ms: 3_600_000,
                 recent_window_ms: langspan_core::RECENT_WINDOW_MS,
@@ -144,10 +146,8 @@ mod unix {
                 || !(1..=1_000_000).contains(&result.outline_min_lines)
                 || !(1..=langspan_graph::MAX_SOURCE_BYTES as u64)
                     .contains(&result.outline_min_bytes)
-                || result.retention_days.is_some_and(|days| {
-                    !(langspan_core::MIN_RETENTION_DAYS..=langspan_core::MAX_RETENTION_DAYS)
-                        .contains(&days)
-                })
+                || !(langspan_core::MIN_RETENTION_DAYS..=langspan_core::MAX_RETENTION_DAYS)
+                    .contains(&result.retention_days)
             {
                 return Err(
                     "config limits: io_timeout_ms/request_timeout_ms 100..5000, max_clients 1..128, auto_check_debounce_ms 50..60000, flaky_rerun_max_s 0..3600, host_check_ms 100..86400000, recent_window_ms 60000..86400000, outline_min_lines 1..1000000, outline_min_bytes 1..1048576, retention_days 7..3650"
@@ -180,7 +180,7 @@ mod unix {
         }
     }
 
-    /// How often the daemon compacts when `retention_days` is set.
+    /// How often the daemon compacts.
     const COMPACTION_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
     /// How often the state owner checks that its state directory is still
@@ -275,10 +275,8 @@ mod unix {
         !scan_pending && (urgent_due || now >= next_scan)
     }
 
-    /// How long to rest after a scan that took `took`: fifty times as long, so
-    /// that scanning unchanged checkouts takes about 2% of one core however
-    /// many there are, and never longer than `most`. A scan that reads only
-    /// what moved takes milliseconds, and the next checkout then follows at once.
+    /// How long to rest after a scan that took `took`: `times` as long, and
+    /// never longer than `most`.
     fn rest_after(took: Duration, times: u32, most: Duration) -> Duration {
         (took * times).clamp(most / 40, most)
     }
@@ -483,9 +481,7 @@ mod unix {
         )?;
         let (scan_sender, scan_receiver) = mpsc::sync_channel(1);
         let (scan_result_sender, scan_results) = mpsc::sync_channel::<ScanResult>(1);
-        std::thread::Builder::new()
-            .name("langspan-git-reader".into())
-            .spawn(move || scan_worker::run(scan_receiver, scan_result_sender))?;
+        scan_worker::start(directory.clone(), scan_receiver, scan_result_sender)?;
         let hub = Hub::start(&directory, &store)?;
         let (index_sender, index_receiver) = mpsc::sync_channel::<IndexWork>(1);
         let (transfer_sender, transfer_receiver) = mpsc::sync_channel::<Transfer>(1);
@@ -589,9 +585,9 @@ mod unix {
                 }
             })?;
         {
-            let sender = sender.clone();
-            let directory = directory.clone();
+            let (sender, directory) = (sender.clone(), directory.clone());
             let every = Duration::from_millis(config.host_check_ms);
+            start_line_worker(sender.clone(), directory.clone())?;
             std::thread::Builder::new()
                 .name("langspan-hosts".into())
                 .spawn(move || host_worker(sender, directory, generation, every))?;

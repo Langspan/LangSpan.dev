@@ -769,16 +769,22 @@ mod daemon {
             History::setup(&mut store);
             History::new(17).days(&mut store, &wall, days, per_day);
             drop(store);
+            Connection::open(&path)
+                .unwrap()
+                .execute("DELETE FROM receipts WHERE request_id NOT LIKE 'op-%'", [])
+                .unwrap();
+            let daemon = Self {
+                directory,
+                child: None,
+            };
+            daemon.configure(r#"{"retention_days":3650}"#);
             for name in ["state.sqlite3", "state.sqlite3-wal", "state.sqlite3-shm"] {
                 let file = state.join(name);
                 if file.exists() {
                     fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
                 }
             }
-            Self {
-                directory,
-                child: None,
-            }
+            daemon
         }
         fn state(&self) -> PathBuf {
             self.directory.file("state")
@@ -844,7 +850,7 @@ mod daemon {
     fn the_cli_dry_run_reports_and_apply_compacts_months_of_history_in_a_real_daemon() {
         let mut daemon = Daemon::with_history(100, 10);
         daemon.start(&[]);
-        daemon.configure(r#"{"owner_grants":true}"#);
+        daemon.configure(r#"{"owner_grants":true,"retention_days":3650}"#);
         let before = daemon.events();
         let before_dry = daemon.directory.file("before-dry.sqlite3");
         copy(&daemon.database(), &before_dry);
@@ -863,7 +869,8 @@ mod daemon {
         daemon.stop();
         let untouched = daemon.directory.file("untouched.sqlite3");
         copy(&daemon.database(), &untouched);
-        daemon.start(&[]);
+        let log = daemon.directory.file("daemon.log");
+        daemon.start_logged(&[], &log);
         let applied = daemon.cli(&["compact", "--keep-days", "90", "--apply", "--json"]);
         assert!(
             applied.status.success(),
@@ -875,6 +882,10 @@ mod daemon {
         let report: CompactionReport =
             serde_json::from_value(reply["outcome"]["report"].clone()).unwrap();
         assert!(report.applied && report.events > 0, "{report:?}");
+        support::wait_until("the coordinator deleted", Duration::from_secs(20), || {
+            let log = fs::read_to_string(&log).unwrap();
+            log.contains("\"event\":\"compacted\"")
+        });
         assert!(daemon.events() < before);
 
         daemon.stop();
@@ -923,28 +934,64 @@ mod daemon {
     }
 
     #[test]
-    fn with_retention_days_unset_nothing_is_deleted_and_set_the_daemon_compacts() {
-        let mut daemon = Daemon::with_history(60, 10);
-        let before = daemon.events();
-        daemon.start(&[]);
-        support::holds_for(
-            "no event deleted and no snapshot taken without retention",
-            Duration::from_millis(1500),
-            || daemon.events() >= before && count(&daemon.database(), "snapshots") == 0,
-        );
-        daemon.stop();
-        assert!(daemon.events() >= before, "events were deleted");
-        assert_eq!(count(&daemon.database(), "snapshots"), 0);
-
-        daemon.configure(r#"{"retention_days":30}"#);
-        daemon.start(&[]);
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while count(&daemon.database(), "snapshots") == 0 || daemon.events() >= before {
-            assert!(Instant::now() < deadline, "the daemon did not compact");
-            std::thread::sleep(Duration::from_millis(50));
+    fn the_daemon_keeps_seven_days_unless_the_configuration_says_more() {
+        for (configured, days) in [("{}", 7), (r#"{"retention_days":30}"#, 30)] {
+            let mut daemon = Daemon::with_history(60, 10);
+            daemon.configure(configured);
+            daemon.start(&[]);
+            let kept = |sql: &str| -> i64 {
+                Connection::open(daemon.database())
+                    .unwrap()
+                    .query_row(sql, [], |row| row.get(0))
+                    .unwrap()
+            };
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while count(&daemon.database(), "snapshots") == 0 {
+                assert!(Instant::now() < deadline, "the daemon did not compact");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert_eq!(
+                kept("SELECT (created_at_ms - cutoff_ms) / 86400000 FROM snapshots"),
+                days
+            );
+            daemon.stop();
         }
-        daemon.stop();
+    }
 
+    #[test]
+    fn a_running_daemon_makes_a_mostly_free_file_small() {
+        let mut daemon = Daemon::with_history(5, 10);
+        let database = daemon.database();
+        Connection::open(&database)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE filler(b); INSERT INTO filler VALUES (zeroblob(4000000));
+                 DROP TABLE filler; PRAGMA wal_checkpoint(TRUNCATE);",
+            )
+            .unwrap();
+        let pages = || -> (i64, i64) {
+            let connection = Connection::open(&database).unwrap();
+            let number = |pragma| {
+                connection
+                    .pragma_query_value(None, pragma, |row| row.get(0))
+                    .unwrap()
+            };
+            (number("freelist_count"), number("page_count"))
+        };
+        let (free, all) = pages();
+        assert!(free * 2 > all, "{free} of {all} pages are free");
+        daemon.start(&[]);
+        support::wait_until("the file is small", Duration::from_secs(20), || {
+            let (free, all) = pages();
+            free * 5 <= all
+        });
+        daemon.stop();
+        assert!(langspan::store::chain::verify(&database).unwrap().ok);
+    }
+
+    #[test]
+    fn a_retention_window_under_a_week_is_refused() {
+        let daemon = Daemon::with_history(1, 1);
         daemon.configure(r#"{"retention_days":6}"#);
         let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
         let output = command
@@ -961,12 +1008,12 @@ mod daemon {
     }
 
     #[test]
-    fn a_daemon_killed_mid_compaction_leaves_the_previous_state() {
+    fn a_daemon_killed_before_a_compaction_commits_leaves_the_previous_state() {
         let mut daemon = Daemon::with_history(120, 10);
         let untouched = daemon.directory.file("untouched.sqlite3");
         copy(&daemon.database(), &untouched);
         daemon.start(&[("LANGSPAN_TEST_COMPACT_GATE", "1")]);
-        daemon.configure(r#"{"owner_grants":true}"#);
+        daemon.configure(r#"{"owner_grants":true,"retention_days":3650}"#);
         let mut compaction = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .args(["compact", "--keep-days", "30", "--apply", "--state-dir"])
             .arg(daemon.state())
@@ -997,7 +1044,7 @@ mod daemon {
         daemon.start(&[]);
         let applied = daemon.cli(&["compact", "--keep-days", "30", "--apply"]);
         assert!(applied.status.success());
-        assert!(String::from_utf8_lossy(&applied.stdout).starts_with("deleted "));
+        assert!(String::from_utf8_lossy(&applied.stdout).starts_with("deleting "));
         assert_eq!(count(&daemon.database(), "snapshots"), 1);
     }
 
@@ -1005,7 +1052,8 @@ mod daemon {
     fn busy_owner_answers_with_coordination_unavailable_before_client_deadline() {
         let mut daemon = Daemon::with_history(120, 10);
         let log = daemon.directory.file("daemon.log");
-        daemon.configure(r#"{"owner_grants":true,"request_timeout_ms":1500}"#);
+        daemon
+            .configure(r#"{"owner_grants":true,"request_timeout_ms":1500,"retention_days":3650}"#);
         daemon.start_logged(&[("LANGSPAN_TEST_COMPACT_GATE", "1")], &log);
         let mut compaction = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .args(["compact", "--keep-days", "30", "--apply", "--state-dir"])

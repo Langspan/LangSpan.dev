@@ -89,6 +89,10 @@ pub(crate) fn lifecycle_event(
         .as_deref()
         .filter(|_| kind == LifecycleKind::Start);
     let owes = config.native_grok && kind == LifecycleKind::Start;
+    #[cfg(unix)]
+    if kind == LifecycleKind::Start {
+        crate::ownership::worktree::freshen(&config.state_dir, &config.root);
+    }
     let mut reply = lifecycle(
         source,
         (&host_session, derived_parent(source, &host_session)),

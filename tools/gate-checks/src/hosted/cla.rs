@@ -1,6 +1,7 @@
 pub mod pyval;
 
-use pyval::{Outcome, eq, get, is_int, str_of};
+use crate::proc::{self, Captured, capture};
+use pyval::{eq, get, is_int, str_of};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -153,45 +154,26 @@ struct Git {
     work: PathBuf,
 }
 
-struct Done {
-    status: i32,
-    stderr: String,
-}
-
 impl Git {
-    fn run(&self, args: &[&str], check: bool) -> Res<Done> {
-        let mut argv: Vec<String> = vec!["git".into(), "-C".into()];
-        argv.push(self.work.to_string_lossy().into_owned());
-        argv.extend(args.iter().map(|a| (*a).to_string()));
+    fn run(&self, args: &[&str], check: bool) -> Res<Captured> {
+        let said = || format!("git {}", args[..args.len().min(2)].join(" "));
         let mut command = Command::new("git");
-        command.args(&argv[1..]);
-        let (outcome, _) =
-            pyval::run_with_timeout(command, Duration::from_secs(GIT_TIMEOUT_S), false)
-                .map_err(|e| Failure(crate::py::os_error(&e, Path::new("git"))))?;
-        let ran = match outcome {
-            Outcome::Done(ran) => ran,
-            Outcome::TimedOut => {
-                return Err(Failure(format!(
-                    "Command '{}' timed out after {GIT_TIMEOUT_S} seconds",
-                    pyval::list_repr(&argv)
-                )));
-            }
-        };
-        if check && ran.status != 0 {
-            let first: Vec<&str> = args.iter().take(2).copied().collect();
-            return Err(Failure(format!(
-                "git {} failed: {}",
-                first.join(" "),
-                pyval::chars_prefix(crate::py::strip(&ran.stderr), 500)
-            )));
+        command.arg("-C").arg(&self.work).args(args);
+        let limit = Duration::from_secs(GIT_TIMEOUT_S);
+        let ran = capture(&mut command, limit).map_err(|failure| {
+            Failure(match failure {
+                proc::Failure::TimedOut => format!("{} took over {GIT_TIMEOUT_S} seconds", said()),
+                proc::Failure::Io(e) => format!("git did not start: {e}"),
+            })
+        })?;
+        if check && !ran.status.success() {
+            let stderr = pyval::chars_prefix(ran.stderr.trim(), 500);
+            return Err(Failure(format!("{} failed: {stderr}", said())));
         }
-        Ok(Done {
-            status: ran.status,
-            stderr: ran.stderr,
-        })
+        Ok(ran)
     }
 
-    fn ok(&self, args: &[&str]) -> Res<Done> {
+    fn ok(&self, args: &[&str]) -> Res<Captured> {
         self.run(args, true)
     }
 }
@@ -204,13 +186,13 @@ fn load(git: &Git, remote: &str, branch: &str) -> Res<Vec<Value>> {
     }
     let head = format!("refs/heads/{branch}");
     let listed = git.run(&["ls-remote", "--exit-code", remote, &head], false)?;
-    if listed.status == 2 {
+    if listed.status.code() == Some(2) {
         git.ok(&["symbolic-ref", "HEAD", &head])?;
         git.ok(&["update-ref", "-d", &head])?;
         git.ok(&["rm", "-rqf", "--ignore-unmatch", "."])?;
         return Ok(Vec::new());
     }
-    if listed.status != 0 {
+    if !listed.status.success() {
         return Err(Failure(format!(
             "git ls-remote {remote} failed: {}",
             pyval::chars_prefix(crate::py::strip(&listed.stderr), 500)
@@ -315,7 +297,7 @@ fn record(
     branch: &str,
     signatures: &[Value],
     added: &[Value],
-) -> Res<Done> {
+) -> Res<Captured> {
     let path = git.work.join(SIGNATURES);
     let mut merged: Vec<Value> = signatures.iter().chain(added).cloned().collect();
     merged.sort_by(|a, b| {
@@ -358,7 +340,7 @@ fn store(git: &Git, remote: &str, branch: &str, pull: &Pull) -> Res<Vec<Value>> 
             return Ok(signed);
         }
         let pushed = record(git, remote, branch, &signatures, &added)?;
-        if pushed.status == 0 {
+        if pushed.status.success() {
             for s in &added {
                 let id = get(s, "id").clone();
                 if !contains(&signed, &id) {

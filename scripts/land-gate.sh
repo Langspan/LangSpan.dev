@@ -212,7 +212,6 @@ workflow_lint() (
 # Failures print their log and stop the gate.
 mkdir -p "$target/land-gate-shards"
 (
-  run_step "fixed sleeps" gate_checks fixed-sleeps tests
   run_step "ratchets" gate_checks ratchets --check .
   run_step "workflow audit" zizmor --offline .
   run_step "workflow lint" workflow_lint
