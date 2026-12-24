@@ -1,9 +1,9 @@
 //! What a hook reports after the fact, moved whole out of `decide_checked`
-//! and `apply` so they stay under their length limits: a wait for a holder,
-//! a refusal, and a turn's token counts (issue #92).
+//! and `apply` so they stay under their length limits: a wait for a holder
+//! and a refusal.
 
+use crate::policy;
 use crate::{Command, CoreError, Decision, Event, SessionId, State, WorkspaceId, admission};
-use crate::{policy, usage};
 
 pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<Decision, CoreError> {
     match command {
@@ -43,7 +43,10 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
             renamed,
             now_ms,
         ),
-        _ => usage::decide_record_usage(state, command, now_ms),
+        _ => Err(crate::error(
+            "internal",
+            "a report was routed another command",
+        )),
     }
 }
 
@@ -68,7 +71,6 @@ pub(crate) fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             crate::swarm::wait_notice(state, event);
             Ok(())
         }
-        Event::UsageRecorded { model, .. } => usage::apply_usage_recorded(model.as_deref()),
         _ => Ok(()),
     }
 }

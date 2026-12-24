@@ -1,7 +1,7 @@
 //! `langspan hook`: the driver each host's hook runs, one event per process.
 
 use crate::flags::{ParsedOptions, number, parse_options, state_dir};
-use langspan::cli::options::{no_unused_options, outline_reads, presence, switch, usage};
+use langspan::cli::options::{no_unused_options, outline_reads, presence, switch};
 use langspan::cli::setup::start_coordinator;
 use langspan::hook::{antigravity, claude_code, codex};
 use langspan::install::{
@@ -142,7 +142,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             presence: presence.shown,
             presence_window_ms: presence.window_ms(),
             outline_reads: outline_reads(&mut options)?,
-            usage: usage(&mut options)?,
         };
         no_unused_options(&options)?;
         let deadline = hook_deadline(&mut config)?;
@@ -454,7 +453,6 @@ mod tests {
             presence: false,
             presence_window_ms: 0,
             outline_reads: false,
-            usage: false,
         }
     }
 

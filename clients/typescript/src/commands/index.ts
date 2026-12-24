@@ -101,7 +101,6 @@ import type {
   CollisionsCommand,
   ReportCommand,
   CountCommand,
-  UsageCommand,
   StatusLineCommand,
   StatusCommand,
   StatusRecordsCommand,
@@ -117,7 +116,6 @@ import type {
   SetPolicyCommand,
   HoldersCommand,
   RecordWaitCommand,
-  RecordUsageCommand,
 } from "./policy.ts";
 import type {
   GraphSymbolCommand,
@@ -246,7 +244,6 @@ export const OPS = [
   "record_git_trouble",
   "record_landing",
   "record_refusal",
-  "record_usage",
   "record_wait",
   "release_turn",
   "remember",
@@ -289,7 +286,6 @@ export const OPS = [
   "today",
   "trails",
   "turn_queue",
-  "usage",
   "version",
   "workspace_list",
   "workspace_move",
@@ -390,7 +386,6 @@ export type Command =
   | CollisionsCommand
   | ReportCommand
   | CountCommand
-  | UsageCommand
   | StatusLineCommand
   | StatusCommand
   | StatusRecordsCommand
@@ -404,7 +399,6 @@ export type Command =
   | SetPolicyCommand
   | HoldersCommand
   | RecordWaitCommand
-  | RecordUsageCommand
   | GraphSymbolCommand
   | GraphReferencesCommand
   | GraphImpactCommand

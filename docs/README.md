@@ -94,8 +94,6 @@ take over an ended session's work.
 | Which edits were refused this month? | [Refusals this month](usage/refusals-this-month.md) |
 | Which refused edits still need reconciling? | [Collisions to reconcile](usage/collisions.md) |
 | Did Git trouble go down after LangSpan? | [Git trouble before and after](usage/git-trouble.md) |
-| What does a merged change cost in tokens? | [Tokens per merged change](usage/tokens-per-merged-change.md) |
-| What did each session cost? | [Tokens per session](usage/tokens-per-session.md) |
 | What did coordination do, and what did a session do after a refusal? | [The coordination report](usage/the-coordination-report.md) |
 | How often did a person step in? | [Person-touches per merged change](usage/person-touches-per-merged-change.md) |
 | Which work reached a merge first? | [Deliver value first](usage/value-first-delivery.md) |

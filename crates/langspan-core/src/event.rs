@@ -109,8 +109,7 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    /// One turn's token counts from the session's host transcript (issue
-    /// #92). Changes no state: `langspan usage` reads these from the log.
+    /// Usage is removed: read from an earlier build's log, and changes nothing.
     UsageRecorded {
         session_id: String,
         workspace_id: String,

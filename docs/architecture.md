@@ -52,9 +52,8 @@ namespace may depend on lower layers. [Module decisions and handoffs](plans/1297
 | application | `ownership` | `journal`, `lines`, `reformat`, `formatter`, `adopt`, `commit` |
 | | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
 | | `briefing` | the briefing and its render: `since`, `recent`, `trail` |
-| | `person` | `today`, `count`, `report`, `status_line`, `notify`, `value` and the usage table |
+| | `person` | `today`, `count`, `report`, `status_line`, `notify`, `value` |
 | | `hook_workspace` | installed workspace resolution and its deadline |
-| | `usage` | transcript reading and per-turn offsets |
 | | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `antigravity`, `between_steps`, `spool`, `wait` |
 | | `swarm` | the swarm launcher |
 | interface | `daemon` | the daemon |

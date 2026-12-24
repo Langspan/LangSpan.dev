@@ -379,7 +379,7 @@ cases! {
         WorkspaceRegister, WorkspaceRegisterVerified, WorkspaceList, WorkspaceMove,
         WorkspaceMoveVerified, WorkspaceRemove, SessionRegister, ObserveSessionLiveness,
         SessionResume, SessionSeen, RecordContext, SessionPrompt, SetPromptTargets, ObservePresence,
-        SetPresence, SessionStop, SessionEnd, EndDeadSession, Adopt, RecordUsage,
+        SetPresence, SessionStop, SessionEnd, EndDeadSession, Adopt,
     ],
     "admission" => [
         IntentSet, IntentPlan, IntentEnd, Reserve, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
@@ -417,7 +417,7 @@ cases! {
     "swarm" => [SwarmHeadless, SwarmEnd, SwarmAdd, SwarmStart, SwarmGet, ObserveSwarm, SwarmAttach, SwarmStop, ObserveSessionWaiting, TaskAdd, TaskUpdate, TaskList],
     "projections" => [
         Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact, Today,
-        Report, Count, Usage, History,
+        Report, Count, History,
     ],
 }
 

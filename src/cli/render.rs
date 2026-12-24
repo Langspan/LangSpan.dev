@@ -13,7 +13,6 @@ mod workspaces;
 
 use crate::person::{collisions, git_trouble, report, today};
 use crate::protocol::Response;
-use crate::usage;
 use graph::{
     print_blind_spots, print_graph, print_graph_imported, print_graph_inflight, print_map,
     print_paths, print_plan, print_write_check,
@@ -625,7 +624,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             utc(count.from_ms),
             utc(count.to_ms)
         ),
-        o @ (Outcome::Usage { .. } | Outcome::UsageRecorded { .. }) => usage::print(o, state_dir)?,
         Outcome::StateSummary { summary, .. } => {
             writeln!(std::io::stdout().lock(), "{} working", summary.total)?
         }

@@ -534,18 +534,6 @@
           "verify": "langspan count"
         },
         {
-          "id": "token-cost",
-          "name": "Tokens per session and per merged change",
-          "status": "released",
-          "summary": "Tokens per session, host and model from the hooks, and Claude Code tokens per merged change by day.",
-          "where": ["`langspan usage [WORKSPACE]`", "`langspan tokens --onto BRANCH`"],
-          "commands": ["usage", "tokens"],
-          "modules": ["src/usage.rs", "src/usage", "src/person/tokens.rs", "crates/langspan-core/src/usage.rs"],
-          "docs": ["docs/usage/tokens-per-session.md", "docs/usage/tokens-per-merged-change.md"],
-          "tests": ["tests/usage.rs", "tests/usage_hook.rs", "tests/tokens.rs"],
-          "verify": "langspan tokens --onto main --days 7"
-        },
-        {
           "id": "git-trouble",
           "name": "Git trouble",
           "status": "released",

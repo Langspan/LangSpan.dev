@@ -285,10 +285,7 @@ fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
         ));
     }
     match event.hook_event_name.as_str() {
-        "Stop" => Ok(TurnKind::Stop {
-            failure: None,
-            read_usage: false,
-        }),
+        "Stop" => Ok(TurnKind::Stop { failure: None }),
         _ => Err(Reply::none(
             "unsupported",
             "this host does not send that event",
@@ -360,7 +357,6 @@ mod tests {
                 presence: true,
                 presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
                 outline_reads: false,
-                usage: false,
                 vendor: Vendor::Codex,
                 user_level: false,
                 native_grok: false,

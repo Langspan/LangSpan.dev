@@ -93,5 +93,4 @@ the touches per merged change.
 
 ## Next steps
 
-- [Tokens per merged change](tokens-per-merged-change.md)
 - [Refusals this month](refusals-this-month.md)

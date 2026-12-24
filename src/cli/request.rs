@@ -441,7 +441,6 @@ pub(crate) fn request(
                     langspan::store::wall_now_ms(),
                 )?,
             },
-            ["usage", workspace @ ..] if workspace.len() <= 1 => usage(workspace, &mut options)?,
             ["report", workspace] => Command::Report {
                 workspace_id: (*workspace).into(),
                 from_ms: since(&mut options)?.unwrap_or(0),
@@ -580,7 +579,6 @@ pub(crate) fn request(
                 | Command::Decisions { .. }
                 | Command::Collisions { .. }
                 | Command::Today { .. }
-                | Command::Usage { .. }
                 | Command::Report { .. }
                 | Command::Compact { .. }
                 | Command::History { .. }
@@ -783,17 +781,6 @@ fn decide_command(
         paths: paths.iter().map(|path| (*path).into()).collect(),
         keep,
         avoid,
-    })
-}
-
-/// `usage [WORKSPACE] [--since RFC3339]` (issue #92).
-fn usage(
-    workspace: &[&str],
-    options: &mut BTreeMap<String, String>,
-) -> Result<Command, langspan::Error> {
-    Ok(Command::Usage {
-        workspace_id: workspace.first().map(|id| (*id).into()),
-        from_ms: since(options)?,
     })
 }
 

@@ -70,7 +70,6 @@ mod swarm;
 mod today;
 mod trail;
 mod typed_parts;
-mod usage;
 mod validate;
 pub mod wcp;
 pub use wcp::wcp_discovery;
@@ -209,7 +208,6 @@ pub use trail::{
     TRAIL_RANGES, TRAIL_WAITING, Trail, TrailCheck, TrailFacts, TrailFile, TrailView,
 };
 pub use typed_parts::{IntentPart, MAX_INTENT_PARTS, PartKind};
-pub use usage::*;
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
     current_session, error, is_hex_digest, known_session, normalized_paths, normalized_related_ids,
@@ -897,9 +895,9 @@ fn decide_checked(
             base,
             regions,
         } => admission::decide_holders(state, session_id, paths, base, regions, now_ms, semantic),
-        Command::RecordWait { .. }
-        | Command::RecordRefusal { .. }
-        | Command::RecordUsage { .. } => records::decide(state, command, now_ms),
+        Command::RecordWait { .. } | Command::RecordRefusal { .. } => {
+            records::decide(state, command, now_ms)
+        }
         Command::Brief { .. } | Command::BriefPrepared { .. } => {
             briefing::decide_brief(state, command, now_ms)
         }
@@ -946,7 +944,6 @@ fn decide_checked(
         | Command::CollisionResolve { .. }
         | Command::Report { .. }
         | Command::Count { .. }
-        | Command::Usage { .. }
         | Command::History { .. }
         | Command::StatusRecords { .. }
         | Command::Changes { .. }
@@ -1078,7 +1075,8 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::WakeBound { .. }
         | Event::WakeAnswered { .. }
         | Event::WakeFinished { .. }
-        | Event::WakeFailed { .. } => {}
+        | Event::WakeFailed { .. }
+        | Event::UsageRecorded { .. } => {}
         Event::CheckReported {
             session_ids,
             notice,
@@ -1318,7 +1316,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         )?,
-        Event::WriteWaited { .. } | Event::UsageRecorded { .. } => records::apply(state, event)?,
+        Event::WriteWaited { .. } => records::apply(state, event)?,
         Event::RefusalSettled {
             session_id,
             kind,

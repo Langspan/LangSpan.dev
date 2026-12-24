@@ -296,9 +296,6 @@ pub struct Registration {
     /// True adds `--outline-reads on` (roadmap A11), and the host's read
     /// tool to its pre-tool matcher.
     pub outline_reads: bool,
-    /// True adds `--usage on` (issue #92): a Claude Code stop reads its
-    /// transcript's token counts.
-    pub usage: bool,
 }
 
 impl Presence {
@@ -483,7 +480,6 @@ impl Registration {
         }
         words.extend(self.presence.words());
         words.extend(on_words("--outline-reads", self.outline_reads));
-        words.extend(on_words("--usage", self.usage));
         words.join(" ")
     }
 }
@@ -529,8 +525,6 @@ pub struct UserRegistration {
     pub presence: Presence,
     /// As `Registration::outline_reads`.
     pub outline_reads: bool,
-    /// As `Registration::usage`.
-    pub usage: bool,
 }
 
 impl UserRegistration {
@@ -560,7 +554,6 @@ impl UserRegistration {
         }
         words.extend(self.presence.words());
         words.extend(on_words("--outline-reads", self.outline_reads));
-        words.extend(on_words("--usage", self.usage));
         words.join(" ")
     }
 }
@@ -611,13 +604,12 @@ pub(crate) fn parse_user_hook_naming(
         false => return None,
     };
     let (mut share_prompt, mut presence) = (true, Presence::default());
-    let (mut outline_reads, mut usage) = (false, false);
+    let mut outline_reads = false;
     let mut options = &words[if named { 5 } else { 3 }..];
     while let [option, value, rest @ ..] = options {
         match (option.as_str(), value.as_str()) {
             ("--prompt-summary", "off") if share_prompt => share_prompt = false,
             ("--outline-reads", "on") if !outline_reads => outline_reads = true,
-            ("--usage", "on") if !usage => usage = true,
             (option, value) if presence.parse(option, value) => {}
             _ => return None,
         }
@@ -632,7 +624,6 @@ pub(crate) fn parse_user_hook_naming(
         share_prompt,
         presence,
         outline_reads,
-        usage,
     };
     (parsed.body(vendor, event.as_deref(), named) == body).then_some((parsed, named))
 }
@@ -811,14 +802,13 @@ pub fn parse_project_hook(vendor: Vendor, hook: &Value) -> Option<Registration> 
     }
     let (mut share_prompt, mut code_briefing) = (true, true);
     let mut presence = Presence::default();
-    let (mut outline_reads, mut usage) = (false, false);
+    let mut outline_reads = false;
     let mut options = &words[9..];
     while let [option, value, rest @ ..] = options {
         match (option.as_str(), value.as_str()) {
             ("--prompt-summary", "off") if share_prompt => share_prompt = false,
             ("--code-briefing", "off") if code_briefing => code_briefing = false,
             ("--outline-reads", "on") if !outline_reads => outline_reads = true,
-            ("--usage", "on") if !usage => usage = true,
             (option, value) if presence.parse(option, value) => {}
             _ => return None,
         }
@@ -842,7 +832,6 @@ pub fn parse_project_hook(vendor: Vendor, hook: &Value) -> Option<Registration> 
         code_briefing,
         presence,
         outline_reads,
-        usage,
     };
     let ours = parsed.command_body(vendor, event.as_deref()) == body
         && (marked
@@ -933,7 +922,6 @@ mod tests {
             share_prompt: false,
             presence: Presence::default(),
             outline_reads: false,
-            usage: false,
         };
         for vendor in [Vendor::ClaudeCode, Vendor::Codex] {
             let event = Some(vendor.hook_events()[0]);
@@ -993,7 +981,6 @@ mod tests {
             code_briefing: true,
             presence: Presence::default(),
             outline_reads: false,
-            usage: false,
         }
     }
 
@@ -1235,7 +1222,6 @@ mod tests {
             share_prompt: true,
             presence: Presence::default(),
             outline_reads: false,
-            usage: false,
         }
     }
 
@@ -1514,7 +1500,6 @@ mod tests {
             code_briefing: true,
             presence: Presence::default(),
             outline_reads: false,
-            usage: false,
         };
         for vendor in Vendor::ALL {
             let ours = |hook: &Value| is_managed_for(vendor, hook);
@@ -1574,32 +1559,6 @@ mod tests {
                 .unwrap()
                 .outline_reads
         );
-    }
-
-    /// Issue #92: `--usage on` is written last, with the other opt-in, and
-    /// reads back from a project and a user-level command; off writes
-    /// nothing.
-    #[test]
-    fn usage_on_is_written_after_outline_reads_and_parses_back() {
-        let on = Registration {
-            outline_reads: true,
-            usage: true,
-            ..registration("/work/repo")
-        };
-        let body = on.command_body(Vendor::ClaudeCode, None);
-        assert!(body.ends_with(" --outline-reads on --usage on"), "{body}");
-        let hook = json!({"type": "command", "command": on.command_for(Vendor::ClaudeCode)});
-        let parsed = parse_project_hook(Vendor::ClaudeCode, &hook).unwrap();
-        assert!(parsed.usage && parsed.outline_reads);
-        let plain = registration("/work/repo").command_body(Vendor::ClaudeCode, None);
-        assert!(!plain.contains("--usage"), "{plain}");
-        let user = UserRegistration {
-            usage: true,
-            ..user("/opt/bin/langspan")
-        };
-        let command = user.command_for_event(Vendor::ClaudeCode, Some("Stop"));
-        let hook = json!({"type": "command", "command": command});
-        assert!(parse_user_hook(Vendor::ClaudeCode, &hook).unwrap().usage);
     }
 
     fn registration_off() -> Registration {

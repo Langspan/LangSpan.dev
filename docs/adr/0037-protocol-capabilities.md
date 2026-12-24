@@ -99,7 +99,6 @@ gen-docs`).
 | `tolerant_responses` | none: says the client ignores fields it does not know in a response's objects that are not stored ([ADR 0015](0015-version-tolerance.md), issue #332) |
 | `trails` | a briefing's `trail` and a recap's `trails` (roadmap C9) |
 | `unreadable_waits` | the `refused_unreadable` result of a `write_waited` event and of `record_wait`: a wait refused because a file could no longer be read after its holder let go (issue #244) |
-| `usage` | the `record_usage` command, its `usage_recorded` outcome and the `usage_recorded` event: the token counts a hook read from its host's transcript; the read-only `usage` command and its `usage` outcome (issue #92) |
 | `versioned_keys` | `admit_tool`'s `keys`, a lease's `renamed_to`, a stale base's `keys`; the `report_keys` command, its `keys_reported` outcome and the `keys_recorded` event (issue #629) |
 | `withheld_events` | an event page's `withheld`, the count of events left out (issue #331) |
 
@@ -150,6 +149,6 @@ and response vector must encode to its own bytes.
 - Every request is larger by the list of names, about 200 bytes. The
   64 KiB frame bound is unchanged.
 - Withdrawing a capability needs no version bump: a client that asks for it is
-  granted the rest and goes on. `wake` was withdrawn on 23 December 2026.
+  granted the rest and goes on. `wake` and `usage` were withdrawn on 23 December 2026.
 - A client from before 0.5.0 is refused with one line that says to restart
   after upgrading.

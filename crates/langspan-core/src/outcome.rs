@@ -4,7 +4,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::UsageTotals;
 use crate::{
     Adoption, AutoCheck, BlindSpots, BranchObservation, Briefing, CallBreak, CheckRecord,
     CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
@@ -504,9 +503,6 @@ pub enum Outcome {
     Count {
         count: RefusalCount,
     },
-    Usage {
-        usage: UsageTotals,
-    },
     StatusLine {
         line: StatusLine,
     },
@@ -521,9 +517,6 @@ pub enum Outcome {
         holders: Vec<Conflict>,
     },
     WaitRecorded {
-        session_id: String,
-    },
-    UsageRecorded {
         session_id: String,
     },
     Dashboard {

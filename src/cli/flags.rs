@@ -66,7 +66,6 @@ const INSTALL_VALUES: &[&str] = &[
     "--presence",
     "--presence-minutes",
     "--outline-reads",
-    "--usage",
     "--statusline",
     "--mcp-tools",
     "--accept-push",
@@ -170,7 +169,6 @@ const COMMANDS: &[Flags] = &[
             "--presence",
             "--presence-minutes",
             "--outline-reads",
-            "--usage",
         ],
         ..Flags::NONE
     },
@@ -203,7 +201,6 @@ const COMMANDS: &[Flags] = &[
             "--presence",
             "--presence-minutes",
             "--outline-reads",
-            "--usage",
         ],
         apply: true,
         ..Flags::NONE
@@ -219,7 +216,6 @@ const COMMANDS: &[Flags] = &[
             "--presence",
             "--presence-minutes",
             "--outline-reads",
-            "--usage",
             "--statusline",
             "--mcp-tools",
             "--accept-push",
@@ -351,11 +347,6 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |_, before| matches!(before, ["git-trouble", _]),
         values: &["--weeks"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["tokens"],
-        values: &["--onto", "--days", "--root"],
         ..Flags::NONE
     },
     Flags {
@@ -576,7 +567,7 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| matches!(words.first(), Some(&"today" | &"report" | &"usage")),
+        form: |words, _| matches!(words.first(), Some(&"today" | &"report")),
         values: &["--since"],
         ..Flags::NONE
     },

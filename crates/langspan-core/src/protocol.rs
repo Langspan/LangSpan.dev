@@ -72,7 +72,6 @@ pub const CAPABILITIES: &[&str] = &[
     "tolerant_responses",
     "trails",
     "unreadable_waits",
-    "usage",
     "versioned_keys",
     "withheld_events",
 ];

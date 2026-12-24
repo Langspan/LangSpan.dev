@@ -77,10 +77,6 @@ agents share, with where you meet it and a check that shows it working.
 
 ## [Git trouble before and after](usage/git-trouble.md)
 
-## [Tokens per merged change](usage/tokens-per-merged-change.md)
-
-## [Tokens per session](usage/tokens-per-session.md)
-
 ## [The coordination report](usage/the-coordination-report.md)
 
 ### [What a session did after a refusal](usage/the-coordination-report.md#what-a-session-did-after-a-refusal)

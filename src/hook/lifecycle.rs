@@ -25,19 +25,13 @@ pub(crate) struct LifecycleEvent {
     pub(crate) error: Option<Value>,
     /// PostToolBatch's calls. Only each call's `tool_use_id` is read.
     pub(crate) tool_calls: Option<Value>,
-    /// A stop's transcript, opened only with `--usage on` (issue #92).
-    transcript_path: Option<String>,
-    agent_transcript_path: Option<String>,
 }
 
 /// The end of a reply or of a tool batch: bookkeeping, never a decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TurnKind {
     /// Stop, or StopFailure with the host's error type.
-    Stop {
-        failure: Option<String>,
-        read_usage: bool,
-    },
+    Stop { failure: Option<String> },
     /// The subagent finished: its reply ends, and so does its session.
     SubagentStop,
     /// PostToolBatch, with the tool-call IDs it names, in order.
@@ -758,17 +752,6 @@ fn turn_event(
     }
     let session = Session::new(&config, deadline, source, parent.as_deref(), false);
     let prompt = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref()).map(str::to_owned);
-    let transcript = match &kind {
-        TurnKind::Stop {
-            read_usage: true, ..
-        } => Some(event.transcript_path),
-        TurnKind::SubagentStop => Some(event.agent_transcript_path),
-        TurnKind::Batch { .. }
-        | TurnKind::Stop {
-            read_usage: false, ..
-        } => None,
-    }
-    .filter(|_| config.usage);
     let mut reply = match kind {
         TurnKind::Batch { calls, total } => session.batch(&own, &calls, total),
         TurnKind::Stop { failure, .. } => session.stop(&own, failure, prompt, false),
@@ -776,10 +759,6 @@ fn turn_event(
     };
     if let Some(plain) = worker.filter(|_| reply.coverage == "subagent_ended") {
         super::ended_workers::settled(&config.state_dir, &plain);
-    }
-    if let Some(transcript) = transcript.filter(|_| reply.coverage != "no_session") {
-        let recorded = session.record_usage(&own, transcript.as_deref());
-        reply.detail.push_str(&recorded);
     }
     super::swarm::observe_for_reply(
         &config.state_dir,

@@ -323,7 +323,6 @@ mod tests {
             presence: false,
             presence_window_ms: 0,
             outline_reads: false,
-            usage: false,
             vendor: crate::hosts::vendor::Vendor::ClaudeCode,
             user_level: false,
             native_grok: false,

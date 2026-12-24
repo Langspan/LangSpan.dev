@@ -57,3 +57,12 @@ pub struct WakeEnded {
     pub duration_ms: Option<u64>,
     pub at: Stamp,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TokenCounts {
+    pub input: u64,
+    pub output: u64,
+    pub cache_write: u64,
+    pub cache_read: u64,
+}

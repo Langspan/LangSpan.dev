@@ -110,13 +110,11 @@ pub fn authority(command: &Command) -> Authority {
         | Command::CollisionResolve { .. }
         | Command::Report { .. }
         | Command::Count { .. }
-        | Command::Usage { .. }
         | Command::StatusLine { .. }
         | Command::RecordRefusal { .. }
         | Command::Policy { .. }
         | Command::Holders { .. }
         | Command::RecordWait { .. }
-        | Command::RecordUsage { .. }
         | Command::GraphSymbol { .. }
         | Command::GraphReferences { .. }
         | Command::GraphImpact { .. }

@@ -327,12 +327,6 @@ Usage: langspan --help
                                  What each session did since local midnight (or the
                                  time given), refusals by kind, checks, landings, and
                                  what is still open. Reads only; acknowledges nothing
-  usage [WORKSPACE] [--since RFC3339]
-                                 Tokens per session, host and model, as hooks
-                                 installed with --usage on recorded them at each stop.
-                                 Tokens only; a cost column appears only when
-                                 prices.json in the state directory gives prices,
-                                 and says it is computed from that file
   report WORKSPACE [--since RFC3339]
                                  Per session and per host kind: edits admitted, those
                                  not compared with a read, edits observed without
@@ -378,12 +372,6 @@ Usage: langspan --help
                                  and the files written that no briefing named. Counts
                                  of what sessions did after a briefing, not of what it
                                  caused. Reads only
-  tokens --onto BRANCH [--days N] [--root DIR]
-                                 Claude Code tokens per merged change by local day
-                                 (default 14 days): usage counts from the transcripts
-                                 in CLAUDE_CONFIG_DIR or ~/.claude, first-parent
-                                 commits of BRANCH, process changes marked, and the
-                                 confounders. No daemon. Reads only
   policy WORKSPACE               The coordination policy table in effect: each kind
                                  of case, advisory, wait or refuse, and whether it can
                                  be set. Reads only
@@ -630,14 +618,11 @@ Usage: langspan --help
                                  refuses a session's first whole read
                                  of a large indexed file once, with the file's
                                  definitions and their lines as the reason.
-                                 --usage on (off by default; Claude Code) records
-                                 each turn's token counts from the transcript at
-                                 its stop; off, no transcript is opened
   hooks install claude-code|codex|antigravity --workspace ID --root DIR
                                  [--settings FILE] [--prompt-summary off]
                                  [--code-briefing off] [--presence off]
                                  [--presence-minutes N] [--outline-reads on]
-                                 [--usage on] [--skill] [--apply]
+                                 [--skill] [--apply]
   hooks remove claude-code|codex|antigravity --root DIR
                [--settings FILE] [--apply]
                                  Show (default) or apply the change to project Claude
@@ -649,7 +634,7 @@ Usage: langspan --help
   install [--home DIR] [--hosts claude-code,codex,antigravity]
           [--grok yes|no]
           [--prompt-summary off] [--presence off] [--presence-minutes N]
-          [--outline-reads on] [--usage on] [--skill] [--statusline on|off]
+          [--outline-reads on] [--skill] [--statusline on|off]
           [--mcp-tools all|hooked] [--accept-push on] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`

@@ -302,13 +302,11 @@ cases! {
     CollisionResolved => "collision resolve",
     Report => "report",
     Count => "count request",
-    Usage => "usage",
     StatusLine => "status line",
     RefusalRecorded => "record refusal",
     Policy => "policy",
     Holders => "holders",
     WaitRecorded => "record wait",
-    UsageRecorded => "record usage",
     Dashboard => "dashboard",
     Version => "version",
     Graph => "graph symbol",
@@ -1206,13 +1204,6 @@ fn transcript_of_the_remaining_outcomes() {
         json!({"op": "count", "days": [0, 86_400_000]}),
     );
     t.request("dashboard", "read", json!({"op": "dashboard"}));
-    t.request(
-        "record usage",
-        "r-u1",
-        json!({"op": "record_usage", "session_id": "s2", "model": "claude-opus-5-5",
-            "tokens": {"input": 12, "output": 340, "cache_write": 5000, "cache_read": 90000}}),
-    );
-    t.request("usage", "read", json!({"op": "usage", "workspace_id": "w"}));
 }
 
 /// `task release` gives a claimed task back to the pool. Another member who

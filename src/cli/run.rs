@@ -6,7 +6,7 @@ use crate::help::HELP;
 use crate::land::{integrate, landing_queue, ship};
 use crate::local::{
     adopt, briefing_stats, conformance, demo, events_verify, git, notify, refusal_count, replay,
-    status_line, status_mine, tokens, websocket,
+    status_line, status_mine, websocket,
 };
 use crate::request::request;
 use crate::serve::{daemon, mcp};
@@ -253,7 +253,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         }
         ["replay"] if command.is_empty() => return replay(&state_dir, &mut options, json),
         ["conformance", form @ ..] => return conformance(form, &command, &options, json),
-        ["tokens"] => return tokens(&mut options, json),
         ["report", kind @ ("ledger" | "touches")] if command.is_empty() => {
             return crate::report::report(kind, &mut options, json);
         }

@@ -64,7 +64,6 @@ impl Command {
             | Command::CollisionResolve { .. }
             | Command::Report { .. }
             | Command::Count { .. }
-            | Command::Usage { .. }
             | Command::History { .. }
             | Command::StatusRecords { .. }
             | Command::Changes { .. }
@@ -154,7 +153,6 @@ impl Command {
             | Command::RecordRefusal { .. }
             | Command::SetPolicy { .. }
             | Command::RecordWait { .. }
-            | Command::RecordUsage { .. }
             | Command::AcknowledgeInterface { .. }
             | Command::BetweenSteps { .. }
             | Command::InterfaceShown { .. }

@@ -8,7 +8,6 @@ import type {
   RefusalKind,
   WaitResult,
 } from "../values.ts";
-import type { TokenCounts } from "../records.ts";
 
 /** A refusal the hook decided itself, such as a held commit. */
 export interface RecordRefusalCommand {
@@ -57,10 +56,3 @@ export interface RecordWaitCommand {
   input_digest?: string;
 }
 
-/** One turn's token counts from the host's transcript; capability `usage`. */
-export interface RecordUsageCommand {
-  op: "record_usage";
-  session_id: string;
-  model?: string;
-  tokens: TokenCounts;
-}

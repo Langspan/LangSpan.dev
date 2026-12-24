@@ -212,8 +212,6 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | `langspan collisions WORKSPACE` | Refused writes and held commits still to reconcile. | [Collisions](../usage/collisions.md) |
 | `langspan collision resolve WORKSPACE ID` | Mark an open collision resolved by hand. | [Collisions](../usage/collisions.md) |
 | `langspan git-trouble WORKSPACE` | Git trouble per week, before and after LangSpan. | [Git trouble](../usage/git-trouble.md) |
-| `langspan usage` | Tokens per session, host and model, from hooks installed with `--usage on`. | [Tokens per session](../usage/tokens-per-session.md) |
-| `langspan tokens --onto BRANCH` | Tokens per merged change. | [Tokens per merged change](../usage/tokens-per-merged-change.md) |
 | `langspan briefing stats WORKSPACE` | Which briefed files ended sessions read or wrote, and the files written that no briefing named. | [Automatic peer briefings](../usage/automatic-peer-briefings.md) |
 
 ## Sharing

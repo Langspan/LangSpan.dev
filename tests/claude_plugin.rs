@@ -37,7 +37,6 @@ fn expected_hooks() -> Value {
         share_prompt: true,
         presence: Presence::default(),
         outline_reads: false,
-        usage: false,
     };
     let mut planned = plan_user_for(Vendor::ClaudeCode, None, Some(&registration))
         .expect("plan the user-level Claude Code hooks");

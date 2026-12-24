@@ -91,7 +91,6 @@ mod semantic;
 pub(crate) use semantic::SemanticFacts;
 #[cfg(test)]
 mod sim_tests;
-mod usage;
 #[cfg(test)]
 pub(crate) mod work;
 
@@ -310,7 +309,6 @@ fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> Stor
     transaction.execute_batch(FORGOTTEN_INDEX)?;
     transaction.execute_batch(RETRACTED_INDEX)?;
     transaction.execute_batch(MOVES_INDEX)?;
-    transaction.execute_batch(usage::USAGE_INDEX)?;
     transaction.execute_batch("PRAGMA user_version = 4;")?;
     transaction.commit()?;
     Ok(())
@@ -744,7 +742,6 @@ impl Store {
                         recap.collisions = self
                             .collision_list(&recap.workspace_id, true)?
                             .unwrap_or_default();
-                        recap.attach_usage(&self.read_usage(Some(&recap.workspace_id), None)?);
                         recap.shrink_until(|recap| fits(recap, PAGE_BUDGET_BYTES));
                         Outcome::Recap { recap }
                     }
@@ -851,10 +848,6 @@ impl Store {
                 from_ms,
             } => self.report(workspace_id, *from_ms, self.anchored_now_ms())?,
             Command::Count { days } => self.count(days)?,
-            Command::Usage {
-                workspace_id,
-                from_ms,
-            } => self.usage(workspace_id.as_deref(), *from_ms)?,
             Command::History {
                 workspace_id,
                 name,
@@ -1257,13 +1250,6 @@ mod tests {
                     from_ms: thirty_seconds_ago_on_the_wall_clock,
                 },
             ),
-            run(
-                "usage",
-                Command::Usage {
-                    workspace_id: Some("work".into()),
-                    from_ms: Some(thirty_seconds_ago_on_the_wall_clock),
-                },
-            ),
         ];
         drop(run);
         drop(store);
@@ -1469,29 +1455,26 @@ mod tests {
         run(&mut store, "w-work-again", workspace("work"));
         run(&mut store, "s-bob", register(bob));
         let window_after_registrations_ms = anchored_now_ms(&store) + 1;
-        let usage_a_second_later_ms = crate::time::clock::now_ms() + 1000;
+        let wait_a_second_later_ms = crate::time::clock::now_ms() + 1000;
         let generation = store.state.generation();
-        let usage = |session: &str| Event::UsageRecorded {
+        let waited = |session: &str| Event::WriteWaited {
             session_id: session.into(),
             workspace_id: "elsewhere".into(),
-            model: None,
-            tokens: langspan_core::TokenCounts {
-                input: 1,
-                output: 1,
-                cache_write: 0,
-                cache_read: 0,
-            },
-            at_ms: usage_a_second_later_ms,
+            paths: vec!["src/lib.rs".into()],
+            holder_session_id: None,
+            waited_ms: 1,
+            result: langspan_core::WaitResult::Admitted,
+            at_ms: wait_a_second_later_ms,
             generation,
         };
-        store.commit(&[usage(alice), usage(bob)], None).unwrap();
-        let usage_wall_ms = store
+        store.commit(&[waited(alice), waited(bob)], None).unwrap();
+        let wait_wall_ms = store
             .state
             .clock_anchor()
             .unwrap()
-            .wall(usage_a_second_later_ms);
+            .wall(wait_a_second_later_ms);
         let outcome = store
-            .report("work", window_after_registrations_ms, usage_wall_ms)
+            .report("work", window_after_registrations_ms, wait_wall_ms)
             .unwrap();
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();

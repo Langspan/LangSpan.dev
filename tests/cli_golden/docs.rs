@@ -72,8 +72,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/usage/the-coordination-report.md",
     "docs/usage/the-day-so-far.md",
     "docs/usage/the-live-dashboard.md",
-    "docs/usage/tokens-per-merged-change.md",
-    "docs/usage/tokens-per-session.md",
     "docs/usage/try-the-coordination-loop-with-the-cli.md",
 ];
 
@@ -108,7 +106,6 @@ const NOT_YET_CLEAN: &[(&str, &str)] = &[
     ("docs/usage/start-the-coordinator.md", "banned"),
     ("docs/usage/the-coordination-report.md", "banned"),
     ("docs/usage/the-day-so-far.md", "banned"),
-    ("docs/usage/tokens-per-merged-change.md", "banned"),
     (
         "docs/usage/try-the-coordination-loop-with-the-cli.md",
         "banned",
