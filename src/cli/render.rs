@@ -14,8 +14,8 @@ mod workspaces;
 use crate::person::collisions;
 use crate::protocol::Response;
 use graph::{
-    print_blind_spots, print_graph, print_graph_imported, print_graph_inflight, print_map,
-    print_paths, print_plan, print_write_check,
+    print_blind_spots, print_graph, print_graph_inflight, print_map, print_paths, print_plan,
+    print_write_check,
 };
 pub use landing::{
     print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
@@ -606,31 +606,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             by_files_only,
             truncated,
         } => print_plan(groups, edges, live, coverage, (*by_files_only, *truncated)),
-        Outcome::GraphExported {
-            workspace_id,
-            files,
-            partial_files,
-            bytes,
-        } => println!(
-            "Exported {files} files ({partial_files} partial, {bytes} bytes) from workspace {workspace_id}."
-        ),
-        Outcome::GraphImported {
-            workspace_id,
-            applied,
-            loaded,
-            different,
-            kept,
-            over_limits,
-            malformed,
-        } => print_graph_imported(
-            workspace_id,
-            applied,
-            loaded,
-            different,
-            kept,
-            over_limits,
-            malformed,
-        ),
         Outcome::CallBreaks { ready: false, .. } => {
             println!("Not checked: the source index has no complete scan of this workspace yet.")
         }

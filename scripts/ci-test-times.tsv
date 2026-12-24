@@ -53,7 +53,6 @@ linux	langspan::awareness	graph::a_changed_string_default_is_in_flight_but_respa
 linux	langspan::awareness	graph::a_go_channel_type_joined_into_one_name_is_in_flight	2.2	1
 linux	langspan::awareness	graph::a_rust_one_element_tuple_becoming_a_scalar_is_in_flight	2.2	1
 linux	langspan::awareness	graph::a_workspace_where_a_session_acts_is_indexed_promptly_among_many	3.9	1
-linux	langspan::awareness	graph::an_index_imported_into_a_fresh_state_directory_answers_the_same_without_a_parse	3.2	1
 linux	langspan::awareness	graph::an_index_pass_reporting_after_a_switch_records_no_notice	3.7	1
 linux	langspan::awareness	graph::an_index_pass_reporting_after_removal_and_registration_again_records_no_notice	3.6	1
 linux	langspan::awareness	graph::another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_mentions_it	3.7	1
@@ -200,7 +199,6 @@ macos	langspan::awareness	graph::a_ranked_briefing_names_a_rename_committed_on_a
 macos	langspan::awareness	graph::a_rename_notice_lists_a_caller_written_later_in_another_worktree	3.5	1
 macos	langspan::awareness	graph::a_rust_one_element_tuple_becoming_a_scalar_is_in_flight	2.2	1
 macos	langspan::awareness	graph::a_workspace_where_a_session_acts_is_indexed_promptly_among_many	14.9	1
-macos	langspan::awareness	graph::an_index_imported_into_a_fresh_state_directory_answers_the_same_without_a_parse	3.9	1
 macos	langspan::awareness	graph::an_index_pass_reporting_after_a_switch_records_no_notice	5.1	1
 macos	langspan::awareness	graph::an_index_pass_reporting_after_removal_and_registration_again_records_no_notice	4.8	1
 macos	langspan::awareness	graph::another_worktrees_uncommitted_signature_is_told_to_the_session_whose_file_mentions_it	6.1	1

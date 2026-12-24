@@ -18,7 +18,7 @@ use std::{
 };
 use write::{write_file, write_scan_blind};
 
-const SCHEMA: i64 = 5;
+const SCHEMA: i64 = 6;
 /// Files parsed in one pass. The rest wait for the next.
 pub const FILES_PER_PASS: usize = 1000;
 pub const MAX_RESULTS: u32 = 200;
@@ -46,24 +46,6 @@ struct Settled {
     scan: ScanView,
 }
 
-/// What an export wrote.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Exported {
-    pub files: u32,
-    pub partial_files: u32,
-    pub bytes: u64,
-}
-
-/// What an import found, one count per file line after the header.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Imported {
-    pub loaded: u32,
-    pub different: u32,
-    pub kept: u32,
-    pub over_limits: u32,
-    pub malformed: u32,
-}
-
 /// An exported symbol of `path` changed between two indexed versions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
@@ -85,7 +67,6 @@ pub(crate) type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 mod compact;
 mod head;
-pub mod index_file;
 mod parse;
 mod query;
 mod write;
@@ -1438,15 +1419,6 @@ mod review_regressions {
                 ],
             })
         );
-        let caller: String = index
-            .connection
-            .query_row(
-                "SELECT caller FROM calls WHERE callee = 'hash'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(caller, "upload");
         let plain = index.symbol("w", "upload", 10).unwrap().remove(0);
         assert_eq!(
             (plain.body_digest, plain.calls, plain.callers),
@@ -1943,104 +1915,6 @@ mod review_regressions {
             update(&dir, &mut index, &scan);
         }
         assert_eq!(in_flight(&index), ["src/zz.rs: gate"], "starved");
-    }
-
-    fn scan_of(files: &[(&str, &str)]) -> ScanView {
-        ScanView {
-            files: files
-                .iter()
-                .map(|(path, text)| {
-                    (
-                        (*path).to_owned(),
-                        crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes())),
-                    )
-                })
-                .collect(),
-            ..ScanView::default()
-        }
-    }
-
-    fn transfer(from: &Index, root: &Path) -> Vec<u8> {
-        let mut out = Vec::new();
-        from.export(
-            &of(root),
-            &mut out,
-            NOW,
-            Instant::now() + Duration::from_secs(10),
-        )
-        .unwrap();
-        out
-    }
-
-    #[test]
-    fn an_import_never_replaces_a_version_this_index_parsed_and_sets_the_baseline() {
-        let (dir, mut source) = setup("import-source");
-        let a = ("src/api.rs", "pub fn upload() {}\n");
-        let b = ("src/api.rs", "pub fn upload(x: u8) {}\n");
-        pass(&dir, &mut source, &[a, CALLER]);
-        let exported = transfer(&source, &dir.0);
-
-        let local = dir.0.join("local.sqlite3");
-        let mut index = Index::open(&local).unwrap();
-        pass(&dir, &mut index, &[b, CALLER]);
-        fs::write(dir.0.join(a.0), a.1).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let counts = index
-            .import(
-                &of(&dir.0),
-                &scan_of(&[a, CALLER]),
-                &mut &exported[..],
-                true,
-                NOW,
-                deadline,
-            )
-            .unwrap();
-        assert_eq!((counts.loaded, counts.kept), (0, 2), "{counts:?}");
-        let notices = pass(&dir, &mut index, &[a, CALLER]);
-        assert_eq!(notices.len(), 1, "b to a is still a change: {notices:?}");
-
-        let fresh = dir.0.join("fresh.sqlite3");
-        let mut index = Index::open(&fresh).unwrap();
-        let counts = index
-            .import(
-                &of(&dir.0),
-                &scan_of(&[a, CALLER]),
-                &mut &exported[..],
-                true,
-                NOW,
-                deadline,
-            )
-            .unwrap();
-        assert_eq!(counts.loaded, 2, "{counts:?}");
-        assert!(
-            pass(&dir, &mut index, &[a, CALLER]).is_empty(),
-            "no parse, no notice"
-        );
-        assert_eq!(upload_with_detail(&index), upload_with_detail(&source));
-        let notices = pass(&dir, &mut index, &[b, CALLER]);
-        assert_eq!(notices.len(), 1, "a to b against the imported baseline");
-        assert_eq!(notices[0].dependents, ["src/main.rs"]);
-    }
-
-    #[test]
-    fn a_path_missing_from_the_scan_is_not_imported() {
-        let (dir, mut source) = setup("import-unscanned");
-        let a = ("src/api.rs", "pub fn upload() {}\n");
-        pass(&dir, &mut source, &[a, CALLER]);
-        let exported = transfer(&source, &dir.0);
-        let mut index = Index::open(&dir.0.join("fresh.sqlite3")).unwrap();
-        let counts = index
-            .import(
-                &of(&dir.0),
-                &scan_of(&[CALLER]),
-                &mut &exported[..],
-                true,
-                NOW,
-                Instant::now() + Duration::from_secs(10),
-            )
-            .unwrap();
-        assert_eq!((counts.loaded, counts.different), (1, 1), "{counts:?}");
-        assert!(pass(&dir, &mut index, &[CALLER]).is_empty());
     }
 }
 

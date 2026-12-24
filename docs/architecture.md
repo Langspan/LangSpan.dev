@@ -43,7 +43,7 @@ namespace may depend on lower layers.
 | | `process` | child processes |
 | | `ipc` | `client`, `autostart` |
 | | `store` | the SQLite event store |
-| | `graph` | the source index: `graph`, `index_file` |
+| | `graph` | the source index: `graph` |
 | | `shell` | shell command parsing and snapshots |
 | | `tmux` | the terminal multiplexer adapter |
 | | `install` | `install`, install detection (`user_install::detect`), `user_install`, `setup_connection`, `guidance`, `service`, `binary_version` |

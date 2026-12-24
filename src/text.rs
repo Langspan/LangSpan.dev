@@ -1,5 +1,4 @@
 //! Text for people: cleaned, quoted and cut peer text, and ages.
-mod bounded_line;
 pub(crate) mod limited;
 pub(crate) mod log_line;
 pub mod redact;
@@ -7,7 +6,6 @@ pub(crate) mod signature;
 pub(crate) mod source_tokens;
 pub(crate) mod test_setting;
 
-pub use bounded_line::{BoundedLine, read_bounded_line};
 pub use log_line::write_log_line;
 use std::path::Path;
 

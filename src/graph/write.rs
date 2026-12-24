@@ -1,17 +1,15 @@
-//! The write side of the index: opening it, interface notices, export,
-//! import and the scan the indexer reads.
+//! The write side of the index: opening it, interface notices and the scan
+//! the indexer reads.
 
-use super::head::Retries;
 use super::*;
 use langspan_core::InterfaceChange;
-use langspan_graph::{Change, FileGraph, Language, MAX_SOURCE_BYTES, Symbol, SymbolKind};
+use langspan_graph::{Change, FileGraph, Language, Symbol, SymbolKind};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Params, Row, Transaction, params};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs,
     io::Read,
     path::Path,
-    time::Instant,
 };
 
 const EXTRACTOR: i64 = 1;
@@ -181,11 +179,11 @@ impl Index {
                     kind TEXT NOT NULL, signature TEXT NOT NULL);
                  CREATE INDEX baselines_by_path ON baselines(workspace_id, path);
                  CREATE TABLE calls (
-                    workspace_id TEXT NOT NULL, path TEXT NOT NULL, caller TEXT,
-                    callee TEXT NOT NULL, line INTEGER NOT NULL, args INTEGER);
+                    workspace_id TEXT NOT NULL, path TEXT NOT NULL,
+                    callee TEXT NOT NULL, line INTEGER NOT NULL);
                  CREATE INDEX calls_by_callee ON calls(workspace_id, callee, path, line);
                  CREATE INDEX calls_by_path ON calls(workspace_id, path, line);
-                 PRAGMA user_version = 5;",
+                 PRAGMA user_version = 6;",
             )?;
             tx.commit()?;
         }
@@ -644,261 +642,6 @@ impl Index {
             |r| r.get(0),
         )
     }
-
-    /// Write what the index holds for `of` to `out` in `crate::graph::index_file`
-    /// format. Stops with an error past `index_file::MAX_FILE_BYTES` or at
-    /// `deadline`.
-    pub(crate) fn export(
-        &self,
-        of: &crate::ids::registration::Registration,
-        out: &mut impl std::io::Write,
-        now_ms: u64,
-        deadline: Instant,
-    ) -> Result<Exported, Failure> {
-        use super::index_file::{CallRow, FileRecord, Header, ImportRow, NameLine, SymbolRow};
-        let ws = of.workspace_id.as_str();
-        let snapshot = self.connection.unchecked_transaction()?;
-        if !self.indexed_as(ws, &of.root, of.revision)? {
-            return Err(format!(
-                "the index holds nothing for workspace {ws} yet; wait for its first scan and try again"
-            )
-            .into());
-        }
-        let mut exported = Exported {
-            files: 0,
-            partial_files: 0,
-            bytes: 0,
-        };
-        write_line(
-            out,
-            &mut exported.bytes,
-            &Header {
-                format: super::index_file::FORMAT.into(),
-                schema: SCHEMA,
-                workspace_root: of
-                    .root
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-                created_at: now_ms,
-            },
-        )?;
-        let files: Vec<(String, String, bool)> = self.query_all(
-            "SELECT path, digest, partial FROM files
-             WHERE workspace_id = ?1 AND digest IS NOT NULL ORDER BY path",
-            [ws],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )?;
-        for (path, digest, partial) in files {
-            if Instant::now() >= deadline {
-                return Err("the export did not finish in time; nothing usable was written".into());
-            }
-            let key = params![ws, path];
-            let symbols = self.query_all(
-                "SELECT name, kind, line, end_line, signature, exported, body_digest
-                 FROM symbols WHERE workspace_id = ?1 AND path = ?2 ORDER BY rowid",
-                key,
-                |r| {
-                    Ok(SymbolRow {
-                        name: r.get(0)?,
-                        kind: r.get(1)?,
-                        line: r.get(2)?,
-                        end_line: r.get(3)?,
-                        signature: r.get(4)?,
-                        exported: r.get(5)?,
-                        body_digest: r.get(6)?,
-                    })
-                },
-            )?;
-            let refs = self.query_all(
-                "SELECT name, line FROM refs WHERE workspace_id = ?1 AND path = ?2 ORDER BY rowid",
-                key,
-                |r| {
-                    Ok(NameLine {
-                        name: r.get(0)?,
-                        line: r.get(1)?,
-                    })
-                },
-            )?;
-            let imports = self.query_all(
-                "SELECT target, line FROM imports WHERE workspace_id = ?1 AND path = ?2 ORDER BY rowid",
-                key,
-                |r| Ok(ImportRow { target: r.get(0)?, line: r.get(1)? }),
-            )?;
-            let calls = self.query_all(
-                "SELECT caller, callee, line, args FROM calls WHERE workspace_id = ?1 AND path = ?2 ORDER BY rowid",
-                key,
-                |r| {
-                    Ok(CallRow {
-                        caller: r.get(0)?,
-                        callee: r.get(1)?,
-                        line: r.get(2)?,
-                        args: r.get(3)?,
-                    })
-                },
-            )?;
-            write_line(
-                out,
-                &mut exported.bytes,
-                &FileRecord {
-                    path,
-                    digest,
-                    partial,
-                    symbols,
-                    refs,
-                    imports,
-                    calls,
-                },
-            )?;
-            exported.files += 1;
-            exported.partial_files += u32::from(partial);
-        }
-        snapshot.commit()?;
-        Ok(exported)
-    }
-
-    /// Read an export from `input` into the index for `of`. Loads only files
-    /// whose digest matches disk now, that `scan` lists, and that the index
-    /// does not already hold. All or nothing on error or `deadline`.
-    pub(crate) fn import(
-        &mut self,
-        of: &crate::ids::registration::Registration,
-        scan: &ScanView,
-        input: &mut impl std::io::BufRead,
-        apply: bool,
-        now_ms: u64,
-        deadline: Instant,
-    ) -> Result<Imported, Failure> {
-        use super::index_file::{MAX_LINE_BYTES, Seen, Skip, parse_header, parse_record};
-        use crate::text::{BoundedLine, read_bounded_line};
-        let ws = of.workspace_id.as_str();
-        let mut line = Vec::new();
-        match read_bounded_line(input, &mut line, MAX_LINE_BYTES)? {
-            BoundedLine::Read => parse_header(&line, SCHEMA)?,
-            BoundedLine::TooLong => {
-                return Err("the first line is not an index export header: it is too long".into());
-            }
-            BoundedLine::End => {
-                return Err("the file is empty: it has no index export header".into());
-            }
-        };
-        if apply {
-            self.settled.remove(ws);
-            self.retry_checkpoint()?;
-            self.start_again_at(ws, &of.root, of.revision)?;
-        }
-        let held: BTreeSet<String> = if self.indexed_as(ws, &of.root, of.revision)? {
-            self.query_all(
-                "SELECT path FROM files WHERE workspace_id = ?1 AND digest IS NOT NULL",
-                [ws],
-                |r| r.get(0),
-            )?
-        } else {
-            BTreeSet::new()
-        };
-        let tx = self.connection.transaction()?;
-        let mut counts = Imported::default();
-        let mut seen = Seen::default();
-        loop {
-            if Instant::now() >= deadline {
-                return Err("the import did not finish in time; the index is unchanged".into());
-            }
-            let record = match read_bounded_line(input, &mut line, MAX_LINE_BYTES)? {
-                BoundedLine::End => break,
-                BoundedLine::TooLong => {
-                    counts.over_limits += 1;
-                    continue;
-                }
-                BoundedLine::Read if line.iter().all(u8::is_ascii_whitespace) => continue,
-                BoundedLine::Read => match parse_record(&line) {
-                    Ok(record) => record,
-                    Err(Skip::OverLimits(_)) => {
-                        counts.over_limits += 1;
-                        continue;
-                    }
-                    Err(Skip::Malformed(_)) => {
-                        counts.malformed += 1;
-                        continue;
-                    }
-                },
-            };
-            if !seen.first(&record.path) {
-                counts.malformed += 1;
-                continue;
-            }
-            if held.contains(&record.path) {
-                counts.kept += 1;
-                continue;
-            }
-            let Some(scanned) = scan.files.get(&record.path).filter(|_| {
-                read_exact_version(&of.root, &record.path, &record.digest, MAX_SOURCE_BYTES)
-                    .is_some()
-            }) else {
-                counts.different += 1;
-                continue;
-            };
-            counts.loaded += 1;
-            if apply {
-                load(&tx, ws, scanned, &record, now_ms)?;
-            }
-        }
-        if apply {
-            tx.commit()?;
-            self.checkpoint_after_batch();
-        }
-        Ok(counts)
-    }
-}
-
-/// For each call, in the same order, the name of the innermost definition
-/// whose lines hold its line.
-pub(super) fn innermost<'a>(
-    symbols: &'a [Symbol],
-    calls: &[langspan_graph::Call],
-) -> Vec<Option<&'a str>> {
-    let mut definitions: Vec<&Symbol> = symbols.iter().collect();
-    definitions.sort_by_key(|s| (s.line, std::cmp::Reverse(s.end_line)));
-    let mut definitions = definitions.into_iter().peekable();
-    let mut order: Vec<(usize, u32)> = calls.iter().enumerate().map(|(i, c)| (i, c.line)).collect();
-    order.sort_by_key(|&(_, line)| line);
-    let mut open: Vec<&Symbol> = Vec::new();
-    let mut found = vec![None; calls.len()];
-    for (index, line) in order {
-        while let Some(symbol) = definitions.next_if(|s| s.line <= line) {
-            while open.last().is_some_and(|top| top.end_line < symbol.line) {
-                open.pop();
-            }
-            open.push(symbol);
-        }
-        while open.last().is_some_and(|top| top.end_line < line) {
-            open.pop();
-        }
-        if let Some(slot) = found.get_mut(index) {
-            *slot = open.last().map(|s| s.name.as_str());
-        }
-    }
-    found
-}
-
-/// Write `value` as one JSON line, counting `bytes`, and refuse past the
-/// most an import reads.
-fn write_line(
-    out: &mut impl std::io::Write,
-    bytes: &mut u64,
-    value: &impl serde::Serialize,
-) -> Result<(), Failure> {
-    let mut line = serde_json::to_vec(value)?;
-    line.push(b'\n');
-    *bytes += line.len() as u64;
-    if *bytes > super::index_file::MAX_FILE_BYTES {
-        return Err(format!(
-            "the export would be larger than {} MiB, the most an import reads",
-            super::index_file::MAX_FILE_BYTES / (1024 * 1024)
-        )
-        .into());
-    }
-    out.write_all(&line)?;
-    Ok(())
 }
 
 /// Replace what the index holds of `path` with `file`, its version `digest`.
@@ -934,16 +677,9 @@ pub(super) fn write_file(
             body
         ])?;
     }
-    let mut insert = tx.prepare_cached("INSERT INTO calls VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
-    for (call, caller) in file.calls.iter().zip(&file.callers) {
-        insert.execute(params![
-            workspace_id,
-            path,
-            caller,
-            call.name,
-            call.line,
-            call.args
-        ])?;
+    let mut insert = tx.prepare_cached("INSERT INTO calls VALUES (?1, ?2, ?3, ?4)")?;
+    for call in &file.calls {
+        insert.execute(params![workspace_id, path, call.name, call.line])?;
     }
     let mut insert = tx.prepare_cached("INSERT INTO refs VALUES (?1, ?2, ?3, ?4)")?;
     for reference in &graph.references {
@@ -995,82 +731,6 @@ pub(super) fn write_file(
         "UPDATE files SET baseline_digest = ?3 WHERE workspace_id = ?1 AND path = ?2",
     )?
     .execute(params![workspace_id, path, digest])?;
-    Ok(())
-}
-
-/// Write one checked file record as a first indexing of `path` would.
-fn load(
-    tx: &Transaction<'_>,
-    ws: &str,
-    scanned: &str,
-    record: &super::index_file::FileRecord,
-    now_ms: u64,
-) -> Result<(), Failure> {
-    let path = record.path.as_str();
-    delete_for_path(
-        tx,
-        &["symbols", "refs", "imports", "calls", "baselines"],
-        ws,
-        path,
-    )?;
-    tx.execute(
-        "DELETE FROM retries WHERE workspace_id = ?1 AND path = ?2 AND stage = ?3",
-        params![ws, path, Retries::INDEX],
-    )?;
-    tx.execute(
-        "INSERT INTO files(workspace_id, path, scan_digest, digest, partial, baseline_digest,
-            partial_since, oversize_digest)
-         VALUES (?1, ?2, ?3, ?4, ?5, CASE WHEN ?5 THEN NULL ELSE ?4 END,
-            CASE WHEN ?5 THEN ?6 ELSE NULL END, NULL)
-         ON CONFLICT(workspace_id, path) DO UPDATE SET scan_digest = excluded.scan_digest,
-            digest = excluded.digest, partial = excluded.partial,
-            baseline_digest = excluded.baseline_digest, partial_since = excluded.partial_since,
-            oversize_digest = NULL",
-        params![
-            ws,
-            path,
-            scanned,
-            record.digest,
-            record.partial,
-            now_ms as i64
-        ],
-    )?;
-    let mut ins_sym =
-        tx.prepare_cached("INSERT INTO symbols(workspace_id,path,name,kind,line,end_line,signature,exported,body_digest) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?;
-    let mut ins_base = tx.prepare_cached(
-        "INSERT INTO baselines(workspace_id, path, name, kind, signature) VALUES (?1, ?2, ?3, ?4, ?5)",
-    )?;
-    for s in &record.symbols {
-        ins_sym.execute(params![
-            ws,
-            path,
-            s.name,
-            s.kind,
-            s.line,
-            s.end_line,
-            s.signature,
-            s.exported,
-            s.body_digest
-        ])?;
-        // Exports carry no block digest; imported baselines match pre-B10 rows.
-        if !record.partial && s.exported {
-            ins_base.execute(params![ws, path, s.name, s.kind, s.signature])?;
-        }
-    }
-    let mut ins_call = tx.prepare_cached("INSERT INTO calls VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
-    for c in &record.calls {
-        ins_call.execute(params![ws, path, c.caller, c.callee, c.line, c.args])?;
-    }
-    let mut ins_ref = tx.prepare_cached("INSERT INTO refs VALUES (?1, ?2, ?3, ?4)")?;
-    for r in &record.refs {
-        ins_ref.execute(params![ws, path, r.name, r.line])?;
-    }
-    let mut ins_imp = tx.prepare_cached(
-        "INSERT INTO imports(workspace_id,path,target,line) VALUES (?1, ?2, ?3, ?4)",
-    )?;
-    for i in &record.imports {
-        ins_imp.execute(params![ws, path, i.target, i.line])?;
-    }
     Ok(())
 }
 

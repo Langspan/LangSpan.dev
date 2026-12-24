@@ -62,7 +62,6 @@ struct Harness {
     owner_rx: mpsc::Receiver<Job>,
     _scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
     scan_results: mpsc::SyncSender<ScanResult>,
-    transfer_sender: mpsc::SyncSender<Transfer>,
     _checks: mpsc::Receiver<auto_check::Message>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
@@ -96,12 +95,11 @@ impl Harness {
         let (owner_tx, owner_rx) = mpsc::sync_channel::<Job>(64);
         let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
         let (scan_results, scan_results_rx) = mpsc::sync_channel(1);
-        let (transfer_sender, transfer_rx) = mpsc::sync_channel(1);
         let (check_sender, checks) = mpsc::sync_channel(256);
         let (index_sender, index_rx) = mpsc::sync_channel(1);
         let worker_tx = owner_tx.clone();
         let worker = std::thread::spawn(move || {
-            index_worker(index_rx, transfer_rx, worker_tx, index, generation);
+            index_worker(index_rx, worker_tx, index, generation);
         });
         let clock = ManualClock::new();
         let check_runs = auto_check::Runs::default();
@@ -114,7 +112,6 @@ impl Harness {
             database: directory.join("state.sqlite3"),
             graph_path: graph_path.clone(),
             directory,
-            transfer_sender: transfer_sender.clone(),
             check_sender,
             scan_sender,
             scan_results: scan_results_rx,
@@ -140,7 +137,6 @@ impl Harness {
                 owner_rx,
                 _scan_jobs: scan_jobs,
                 scan_results,
-                transfer_sender,
                 _checks: checks,
                 worker: Some(worker),
             },
@@ -205,50 +201,13 @@ impl Harness {
         panic!("timed out waiting for {workspace_id} to be indexed");
     }
 
-    fn has_cached_scan(&self, of: &Registration) -> bool {
-        let missing = self.root.join("no-such-import.idx");
-        let (reply, answer) = oneshot::channel();
-        let mut state = State::default();
-        let register = Command::WorkspaceRegister {
-            workspace_id: of.workspace_id.clone(),
-            root: of.root.display().to_string(),
-        };
-        let decision = langspan_core::decide(&state, &register, "reg", 1);
-        for event in &decision.events {
-            langspan_core::apply(&mut state, event).unwrap();
-        }
-        for step in 0..of.revision {
-            let remove = Command::WorkspaceRemove {
-                workspace_id: of.workspace_id.clone(),
-                apply: true,
-            };
-            let step_ms = u64::from(step);
-            let d = langspan_core::decide(&state, &remove, &format!("rm-{step}"), 2 + step_ms * 2);
-            for event in &d.events {
-                langspan_core::apply(&mut state, event).unwrap();
-            }
-            let d =
-                langspan_core::decide(&state, &register, &format!("rg-{step}"), 3 + step_ms * 2);
-            for event in &d.events {
-                langspan_core::apply(&mut state, event).unwrap();
-            }
-        }
-        let job = Job::new(
-            Request::new(
-                "probe-scan",
-                Command::GraphImport {
-                    workspace_id: of.workspace_id.clone(),
-                    path: missing.display().to_string(),
-                    apply: false,
-                },
-            ),
-            reply,
-        );
-        forward_transfer(&state, &self.transfer_sender, job);
-        let response = answer.blocking_recv().unwrap();
-        match response.outcome {
-            Outcome::Error { message, .. } => !message.contains("has no complete scan yet"),
-            other => panic!("unexpected probe outcome: {other:?}"),
+    /// Steps until a failed prune has been answered and its retry is planned.
+    fn wait_prune_failed(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while self.owner.as_ref().unwrap().prune_retry_at.is_none() {
+            assert!(Instant::now() < deadline, "no prune failed");
+            self.step(None);
+            std::thread::yield_now();
         }
     }
 }
@@ -354,13 +313,12 @@ fn obsolete_scan_for_retired_worktree_does_not_repopulate_stores_after_prune() {
     h.deliver_scan(gone_reg.clone(), gone_snap.clone());
     h.wait_indexed("ephemeral");
     assert!(graph_row_count(&h.graph_path, "ephemeral") > 0);
-    assert!(h.has_cached_scan(&gone_reg));
 
     fs::remove_dir_all(&dirs["ephemeral"]).unwrap();
     h.clock.advance(WATCH_EVERY.as_millis() as u64 + 10);
     h.step(None);
     wait_until("ephemeral pruned", Duration::from_secs(3), || {
-        graph_row_count(&h.graph_path, "ephemeral") == 0 && !h.has_cached_scan(&gone_reg)
+        graph_row_count(&h.graph_path, "ephemeral") == 0
     });
 
     h.deliver_scan(gone_reg.clone(), gone_snap);
@@ -372,12 +330,7 @@ fn obsolete_scan_for_retired_worktree_does_not_repopulate_stores_after_prune() {
         0,
         "obsolete scan repopulated graph.sqlite3 for retired worktree"
     );
-    assert!(
-        !h.has_cached_scan(&gone_reg),
-        "obsolete scan repopulated in-memory scans for retired worktree"
-    );
     assert!(graph_row_count(&h.graph_path, "keep") > 0);
-    assert!(h.has_cached_scan(&keep_reg));
 }
 
 #[test]
@@ -397,7 +350,6 @@ fn failed_final_prune_retries_after_sqlite_writer_lock_releases() {
     h.deliver_scan(only_reg.clone(), only_snap);
     h.wait_indexed("only");
     assert!(graph_row_count(&h.graph_path, "only") > 0);
-    assert!(h.has_cached_scan(&only_reg));
 
     let lock = rusqlite::Connection::open(&h.graph_path).unwrap();
     lock.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -413,9 +365,7 @@ fn failed_final_prune_retries_after_sqlite_writer_lock_releases() {
         matches!(outcome, Outcome::WorkspaceRemoval { applied: true, .. }),
         "{outcome:?}"
     );
-    wait_until("failed prune to run", Duration::from_secs(3), || {
-        !h.has_cached_scan(&only_reg)
-    });
+    h.wait_prune_failed();
     assert!(
         graph_row_count(&h.graph_path, "only") > 0,
         "writer lock should have blocked the first deletion"
@@ -439,7 +389,6 @@ fn failed_final_prune_retries_after_sqlite_writer_lock_releases() {
         Duration::from_secs(2),
         || graph_row_count(&h.graph_path, "only") == 0,
     );
-    assert!(!h.has_cached_scan(&only_reg));
 }
 
 #[test]
@@ -482,10 +431,7 @@ fn failed_prune_retry_revalidates_reregistered_workspace() {
         matches!(rm1, Outcome::WorkspaceRemoval { applied: true, .. }),
         "{rm1:?}"
     );
-    wait_until("first failed prune to run", Duration::from_secs(3), || {
-        !h.has_cached_scan(&revived_v0)
-    });
-    h.step(None);
+    h.wait_prune_failed();
     let rm2 = h.request(
         "rm-2",
         Command::WorkspaceRemove {
@@ -497,9 +443,7 @@ fn failed_prune_retry_revalidates_reregistered_workspace() {
         matches!(rm2, Outcome::WorkspaceRemoval { applied: true, .. }),
         "{rm2:?}"
     );
-    wait_until("final failed prune to run", Duration::from_secs(3), || {
-        !h.has_cached_scan(&dropped_v0)
-    });
+    h.wait_prune_failed();
     assert!(graph_row_count(&h.graph_path, "revived") > 0);
     assert!(graph_row_count(&h.graph_path, "dropped") > 0);
 
@@ -533,6 +477,4 @@ fn failed_prune_retry_revalidates_reregistered_workspace() {
         || graph_row_count(&h.graph_path, "dropped") == 0,
     );
     assert!(graph_row_count(&h.graph_path, "revived") > 0);
-    assert!(h.has_cached_scan(&revived_v1));
-    assert!(!h.has_cached_scan(&dropped_v0));
 }

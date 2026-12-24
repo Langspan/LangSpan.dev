@@ -39,8 +39,6 @@ error_codes! {
     DifferentTask = "different_task",
     EventTooLarge = "event_too_large",
     HostNotOffered = "host_not_offered",
-    IndexExportFailed = "index_export_failed",
-    IndexImportRefused = "index_import_refused",
     IndexUnavailable = "index_unavailable",
     Internal = "internal",
     InvalidAdoption = "invalid_adoption",

@@ -11,7 +11,6 @@ running out of memory.
 | --- | --- |
 | `hook_payload` | The Claude Code, Grok and Codex hook parsers, `run_until` of each with no coordinator to reach; the first byte picks the host (`0` Claude Code, `1` Grok, `2` Codex) and any stdout must be a JSON object |
 | `socket_frame` | The coordinator socket's frame reader, `protocol::read_frame`, then the `Request` and `Response` decoders and the request redactor |
-| `index_import` | An exported source index, read with `text::read_bounded_line`, `parse_header` and `parse_record` as `langspan index import` reads it |
 | `test_output` | Test-name classification of cargo test, go test and pytest output, `test_output::read`; the first byte sets the run's exit status and a preferred name |
 | `codex_patch` | The Codex patch parser, `regions::patch_paths` and `regions::unique_sections` |
 | `graph_rust`, `graph_python`, `graph_typescript`, `graph_tsx`, `graph_go`, `graph_java`, `graph_csharp`, `graph_c` | `langspan_graph::extract` for each language, which runs the tree-sitter grammar's C code (`graph_c` covers `.h` files too: one grammar parses both) |

@@ -273,7 +273,6 @@ fn run_seed(seed: u64) -> Reach {
     let (owner_tx, owner_rx) = mpsc::sync_channel::<Job>(64);
     let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
     let (scan_result_tx, scan_results) = mpsc::sync_channel(1);
-    let (transfer_sender, _transfers) = mpsc::sync_channel(1);
     let (check_sender, _checks) = mpsc::sync_channel(256);
     let (index_sender, _indexes) = mpsc::sync_channel(1);
     let check_runs = auto_check::Runs::default();
@@ -289,7 +288,6 @@ fn run_seed(seed: u64) -> Reach {
         database: directory.join("state.sqlite3"),
         graph_path: directory.join("graph.sqlite3"),
         directory: directory.clone(),
-        transfer_sender,
         check_sender,
         scan_sender,
         scan_results,

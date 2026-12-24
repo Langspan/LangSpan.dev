@@ -1,4 +1,4 @@
-user_version = 5
+user_version = 6
 
 -- index baselines_by_path on baselines
 CREATE INDEX baselines_by_path ON baselines(workspace_id, path);
@@ -34,8 +34,8 @@ CREATE TABLE baselines (
 
 -- table calls on calls
 CREATE TABLE calls (
-                    workspace_id TEXT NOT NULL, path TEXT NOT NULL, caller TEXT,
-                    callee TEXT NOT NULL, line INTEGER NOT NULL, args INTEGER);
+                    workspace_id TEXT NOT NULL, path TEXT NOT NULL,
+                    callee TEXT NOT NULL, line INTEGER NOT NULL);
 
 -- table extractor on extractor
 CREATE TABLE extractor (revision INTEGER NOT NULL);
