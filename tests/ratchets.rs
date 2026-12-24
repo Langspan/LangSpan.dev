@@ -567,6 +567,18 @@ fn a_lock_folder_left_by_a_killed_run_holds_no_build_up() {
 
 #[cfg(unix)]
 #[test]
+fn a_build_that_cannot_lock_says_so_and_stops_only_itself() {
+    let builder = Builder::new();
+    support::write_prewarmed_executable(builder.dir.join("fake/perl"), "#!/bin/sh\nexit 127\n");
+    let output = builder.command(20, true).output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("gate-checks: could not lock "), "{said}");
+    assert_eq!(builder.cargo_pid(), None);
+}
+
+#[cfg(unix)]
+#[test]
 fn gate_checks_build_waits_for_its_key_lock_within_its_deadline() {
     let builder = Builder::new();
     let lock = held_lock(&builder, "shared");

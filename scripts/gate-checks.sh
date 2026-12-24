@@ -57,9 +57,16 @@ if [ -x "$binary" ]; then run "$@"; fi
 
 deadline=$(($(date +%s) + limit))
 exec 9<"$dir"
-if ! perl -e 'alarm shift; open my $dir, "<&=", 9 or die $!; flock $dir, 2 or die $!' "$limit"; then
-  expired "waited past its deadline for the build lock"
-fi
+locked=0
+perl -e 'alarm shift; open my $dir, "<&=", 9 or die $!; flock $dir, 2 or die $!' "$limit" || locked=$?
+case $locked in
+  0) ;;
+  142) expired "waited past its deadline for the build lock" ;;
+  *)
+    echo "gate-checks: could not lock $dir; the first build needs perl and a file system that locks" >&2
+    exit 1
+    ;;
+esac
 trap 'expired "was interrupted"' INT TERM HUP
 if [ ! -x "$binary" ]; then
   target=$dir/target
