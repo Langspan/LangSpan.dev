@@ -246,8 +246,6 @@ fn both_lanes_print_a_utc_start_time_before_the_command() {
     let full = Command::new("sh")
         .arg("land-gate.sh")
         .current_dir(&root)
-        .env_remove("LANGSPAN_GATE_ONLY")
-        .env_remove("LANGSPAN_GATE_FAILURES")
         .output()
         .unwrap();
     fs::remove_dir_all(root).unwrap();
@@ -686,40 +684,30 @@ done
 #[test]
 #[cfg(unix)]
 fn the_gate_runs_its_tests_in_a_short_root_of_its_own() {
-    for (exit, last) in [
-        (0, "land-gate: passed"),
-        (3, "land-gate: the named tests failed (exit 3)"),
-    ] {
-        let root = support::scratch_dir("ls-gate-root");
-        let caller_tmp = root.join("tmp");
-        fs::create_dir_all(&caller_tmp).unwrap();
-        fs::copy("scripts/land-gate.sh", root.join("land-gate.sh")).unwrap();
-        fs::write(root.join("gate-tests.sh"), "echo 'test(=named)'\n").unwrap();
-        fs::write(
-            root.join("test-foreign-home.sh"),
-            format!("[ -d \"$LANGSPAN_TEST_SCRATCH_ROOT\" ] || exit 7\necho \"$LANGSPAN_TEST_SCRATCH_ROOT\" > \"$(dirname \"$0\")/tests-root\"\nexit {exit}\n"),
-        )
+    let root = support::scratch_dir("ls-gate-root");
+    let caller_tmp = root.join("tmp");
+    fs::create_dir_all(&caller_tmp).unwrap();
+    fs::copy("scripts/land-gate.sh", root.join("land-gate.sh")).unwrap();
+    fs::write(
+        root.join("gate-checks.sh"),
+        "[ -d \"$LANGSPAN_TEST_SCRATCH_ROOT\" ] || exit 7\necho \"$LANGSPAN_TEST_SCRATCH_ROOT\" > \"$(dirname \"$0\")/tests-root\"\nexit 3\n",
+    )
+    .unwrap();
+    let gate = Command::new("sh")
+        .arg("land-gate.sh")
+        .current_dir(&root)
+        .env("TMPDIR", &caller_tmp)
+        .env_remove("LANGSPAN_TEST_SCRATCH_ROOT")
+        .output()
         .unwrap();
-        let gate = Command::new("sh")
-            .arg("land-gate.sh")
-            .current_dir(&root)
-            .env("LANGSPAN_GATE_ONLY", root.join("named"))
-            .env("TMPDIR", &caller_tmp)
-            .env_remove("LANGSPAN_GATE_FAILURES")
-            .env_remove("LANGSPAN_TEST_SCRATCH_ROOT")
-            .output()
-            .unwrap();
-        let tests_root = fs::read_to_string(root.join("tests-root")).unwrap_or_default();
-        fs::remove_dir_all(&root).unwrap();
-        assert_eq!(gate.status.code(), Some(exit), "{gate:?}");
-        let log = String::from_utf8(gate.stdout).unwrap();
-        assert_eq!(log.lines().last(), Some(last), "{log}");
-        let scratch = tests_root.trim_end();
-        let name = scratch.strip_prefix("/tmp/").unwrap_or_default();
-        assert!(name.len() == 4 && name.starts_with('l'), "{scratch}");
-        assert!(
-            !std::path::Path::new(scratch).exists(),
-            "{scratch} outlived the gate"
-        );
-    }
+    let tests_root = fs::read_to_string(root.join("tests-root")).unwrap_or_default();
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(gate.status.code(), Some(3), "{gate:?}");
+    let scratch = tests_root.trim_end();
+    let name = scratch.strip_prefix("/tmp/").unwrap_or_default();
+    assert!(name.len() == 4 && name.starts_with('l'), "{scratch}");
+    assert!(
+        !std::path::Path::new(scratch).exists(),
+        "{scratch} outlived the gate"
+    );
 }

@@ -112,26 +112,9 @@ foreign() {
     -u AI_AGENT \
     LANGSPAN_TEST_HOST_PID= HOME="$home" "$@"
 }
-failures=${LANGSPAN_GATE_FAILURES:-}
-named=
-if [ "$stage" != archive ] && [ -n "$failures" ]; then
-  out=$(mktemp "${TMPDIR:-/tmp}/langspan-nextest.XXXXXX")
-  { foreign cargo nextest run "$@" 2>&1 && echo 0 >"$out.status" || echo $? >"$out.status"; } |
-    tee "$out"
-  status=$(cat "$out.status")
-  if [ "$status" != 0 ]; then
-    sh "$policy_scripts/gate-tests.sh" names "$out" >"$failures"
-    if [ ! -s "$failures" ]; then
-      rm -f "$out" "$out.status"
-      exit "$status"
-    fi
-    named=yes
-  fi
-  rm -f "$out" "$out.status"
-elif [ "$stage" != archive ]; then
+if [ "$stage" != archive ]; then
   foreign cargo nextest run "$@"
 fi
-if [ "$stage" != shard ] && [ -z "${LANGSPAN_GATE_ONLY:-}" ]; then
+if [ "$stage" != shard ]; then
   foreign cargo test --doc --workspace --locked
 fi
-if [ -n "$named" ]; then exit 86; fi

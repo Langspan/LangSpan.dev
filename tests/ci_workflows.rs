@@ -1941,10 +1941,7 @@ fn slow_every_test_of_the_workspace_runs_in_exactly_one_shard() {
     let built_in_place = dir.join("archive");
     fs::create_dir_all(&built_in_place).unwrap();
     for archive in [built_in_place, dir.join("tests.tar.zst")] {
-        let archive_stage = [
-            ("LANGSPAN_TEST_STAGE", "archive"),
-            ("LANGSPAN_GATE_ONLY", "1"),
-        ];
+        let archive_stage = [("LANGSPAN_TEST_STAGE", "archive")];
         run("test-foreign-home.sh", &archive, &archive_stage);
         fs::write(&ran, "").unwrap();
         for shard in 1..=2 {
@@ -2448,15 +2445,14 @@ fn check_sh_refuses_an_unknown_lane_before_it_runs_anything() {
 }
 
 /// The landing gate's join of its parallel shards, run as written against
-/// children that exit with the given codes. Returns what the block leaves in
-/// `status` and `named_only`.
+/// children that exit with the given codes. Returns the block's `status`.
 fn gate_join(codes: &[i32]) -> String {
     let gate = read("scripts/land-gate.sh");
     let start = gate
         .find("\n  status=0\n")
         .expect("the gate's join starts with status=0");
     let end = gate[start..]
-        .find("\n  if [ \"$status\" != 0 ] || [ -n \"$named_only\" ]; then")
+        .find("\n  if [ \"$status\" != 0 ]; then")
         .expect("the gate prints the shard logs after its join")
         + start;
     let dir = temp_dir("gate-join");
@@ -2469,7 +2465,7 @@ fn gate_join(codes: &[i32]) -> String {
         script.push_str(&format!("(exit {code}) &\npids=\"$pids $!\"\n"));
     }
     script.push_str(&gate[start..end]);
-    script.push_str("\necho \"status=$status named_only=${named_only:-no}\"\n");
+    script.push_str("\necho \"status=$status\"\n");
     let out = Command::new("sh").arg("-c").arg(&script).output().unwrap();
     let _ = fs::remove_dir_all(&dir);
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -2478,10 +2474,9 @@ fn gate_join(codes: &[i32]) -> String {
 
 #[test]
 fn the_landing_gate_fails_when_any_shard_fails() {
-    assert_eq!(gate_join(&[0, 0, 0, 0]), "status=0 named_only=no");
-    assert_eq!(gate_join(&[0, 1, 0, 0]), "status=1 named_only=no");
-    assert_eq!(gate_join(&[0, 0, 0, 3]), "status=3 named_only=no");
-    assert_eq!(gate_join(&[0, 86, 0, 0]), "status=0 named_only=yes");
+    assert_eq!(gate_join(&[0, 0, 0, 0]), "status=0");
+    assert_eq!(gate_join(&[0, 1, 0, 0]), "status=1");
+    assert_eq!(gate_join(&[0, 0, 0, 3]), "status=3");
 }
 
 /// Runs check.sh outside the repository with `env`; returns (exit code,

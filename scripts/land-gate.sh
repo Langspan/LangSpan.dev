@@ -10,19 +10,9 @@
 # LANGSPAN_GATE_TARGET_DIR names a target for the gate alone, apart from the
 # one sessions build in; landings on a branch take turns, so one at a time
 # uses it.
-#
-# A failure the target branch already has doesn't refuse a landing (issue #877):
-# `langspan land` sets LANGSPAN_GATE_FAILURES, and when the only failures
-# are tests, they are named there, the other steps still run, and the gate
-# fails with them named. Any other failure empties the file, so it is
-# refused as before. With LANGSPAN_GATE_ONLY, on the base, only the tests
-# that file names run.
 set -eu
 policy_scripts=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)
 export LANGSPAN_GATE_POLICY="${policy_scripts%/*}"
-failures=${LANGSPAN_GATE_FAILURES:-}
-if [ -n "$failures" ]; then : >"$failures"; fi
-named=
 if [ -n "${LANGSPAN_GATE_TARGET_DIR:-}" ]; then
   CARGO_TARGET_DIR=$LANGSPAN_GATE_TARGET_DIR
   export CARGO_TARGET_DIR
@@ -51,42 +41,8 @@ gate_checks() {
 
 exec 3>&1
 start_step() {
-  echo "land-gate: $(date -u +%Y-%m-%dT%H:%M:%SZ) $1" >&3
+  run_step "$@" || exit $?
 }
-
-run_step() {
-  name=$1
-  shift
-  start_step "$name"
-  "$@" || {
-    run_status=$?
-    echo "land-gate: $name failed (exit $run_status)"
-    return "$run_status"
-  }
-}
-
-step() {
-  run_step "$@" || {
-    status=$?
-    if [ "$status" = 86 ] && [ -n "$failures" ] && [ -s "$failures" ]; then
-      echo "land-gate: $name failed only on the tests named in $failures; the other steps go on"
-      named=yes
-      return 0
-    fi
-    if [ -n "$failures" ]; then : >"$failures"; fi
-    exit "$status"
-  }
-}
-
-# The base, asked which of a landing's failed tests it fails too.
-if [ -n "${LANGSPAN_GATE_ONLY:-}" ]; then
-  filter=$(sh "$policy_scripts/gate-tests.sh" filter "$LANGSPAN_GATE_ONLY")
-  step "the named tests" env NEXTEST_PROFILE=default NEXTEST_RETRIES=0 \
-    sh "$policy_scripts/test-foreign-home.sh" --no-tests=pass -E "$filter"
-  if [ -n "$named" ]; then exit 1; fi
-  echo "land-gate: passed"
-  exit 0
-fi
 
 # CI's full lane as CI runs it (ADR 0061): one build (portable checks +
 # lint + demo), then N parallel shards. The
@@ -110,11 +66,6 @@ ci_full_lane() {
   while [ "$k" -le "$shards" ]; do
     shard_dir=$target/land-gate-shards/$k
     mkdir -p "$shard_dir"
-    shard_fail=
-    if [ -n "$failures" ]; then
-      shard_fail=$shard_dir/failures
-      : >"$shard_fail"
-    fi
     (
       start_step "shard $k/$shards"
       export LANGSPAN_CHECK_LANE=shard
@@ -124,10 +75,6 @@ ci_full_lane() {
       export LANGSPAN_TEST_THREADS="$shard_threads"
       export NEXTEST_PROFILE=default
       export NEXTEST_RETRIES=0
-      if [ -n "$shard_fail" ]; then
-        LANGSPAN_GATE_FAILURES=$shard_fail
-        export LANGSPAN_GATE_FAILURES
-      fi
       sh "$policy_scripts/check.sh"
     ) >"$target/land-gate-shards/shard-$k.log" 2>&1 &
     pids="$pids $!"
@@ -135,40 +82,19 @@ ci_full_lane() {
   done
 
   status=0
-  named_only=
   # `if ! wait` would leave $? as the negation's 0, so read wait's own status.
   for pid in $pids; do
-    st=0
-    wait "$pid" || st=$?
-    if [ "$st" = 86 ]; then
-      named_only=yes
-    elif [ "$st" != 0 ]; then
-      status=$st
-    fi
+    wait "$pid" || status=$?
   done
 
-  if [ "$status" != 0 ] || [ -n "$named_only" ]; then
+  if [ "$status" != 0 ]; then
     k=1
     while [ "$k" -le "$shards" ]; do
       echo "land-gate: --- shard $k/$shards ---"
       cat "$target/land-gate-shards/shard-$k.log"
       k=$((k + 1))
     done
-  fi
-  if [ "$status" != 0 ]; then
     return "$status"
-  fi
-  if [ -n "$failures" ] && [ -n "$named_only" ]; then
-    : >"$failures"
-    k=1
-    while [ "$k" -le "$shards" ]; do
-      f=$target/land-gate-shards/$k/failures
-      if [ -s "$f" ]; then
-        cat "$f" >>"$failures"
-      fi
-      k=$((k + 1))
-    done
-    return 86
   fi
 
   start_step "leftover processes"
@@ -224,12 +150,7 @@ if ! wait "$cheap_pid"; then
   echo "land-gate: --- cheap PR checks ---"
   cat "$target/land-gate-shards/cheap.log"
   echo "land-gate: cheap PR checks failed"
-  if [ -n "$failures" ]; then : >"$failures"; fi
   exit 1
 fi
 grep '^improved:' "$target/land-gate-shards/cheap.log" || :
-if [ -n "$named" ]; then
-  echo "land-gate: failed on the tests named in $failures alone"
-  exit 1
-fi
 echo "land-gate: passed"

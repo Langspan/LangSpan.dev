@@ -198,10 +198,6 @@ fi
 # (issue #108). The build lane only builds the suite into its archive here,
 # and runs the doc tests. The fast lane builds only the test targets its
 # filter can select (scripts/ci-fast-targets.sh).
-# Exit 86: only tests failed, each named in LANGSPAN_GATE_FAILURES (a
-# landing's gate, scripts/land-gate.sh). The rest still runs, and the check
-# ends with 86 when nothing else failed.
-tests=0
 set --
 if [ "$lane" = fast ]; then
   # An assignment, so the script's failure stops the check.
@@ -223,11 +219,7 @@ if [ "$lane" = fast ] && [ -n "${LANGSPAN_CHANGED_BINARIES:-}" ]; then
     set -- "$@" --test "${id##*::}" -E "binary_id(=$id) - test(/(^|::)slow_/)"
   done
 fi
-sh "$policy_scripts/test-foreign-home.sh" "$@" || tests=$?
-case $tests in
-  0 | 86) ;;
-  *) exit "$tests" ;;
-esac
+sh "$policy_scripts/test-foreign-home.sh" "$@"
 if [ -n "$changed_report" ]; then
   if [ -n "${LANGSPAN_GATE_POLICY:-}" ] && [ "$(uname -s)" = Darwin ]; then
     set -- --config-file "$LANGSPAN_GATE_POLICY/.config/nextest.toml" "$@"
@@ -279,14 +271,9 @@ fi
 if [ "$lane" = fast ]; then
   leftovers
   echo "check.sh: fast lane done; the other tests run on main after the merge"
-  exit "$tests"
+  exit 0
 fi
 if [ "${LANGSPAN_CHECK_RELEASE:-true}" != false ]; then
   cargo build --workspace --release --locked
-fi
-# Only named tests failed: the gate reads them from LANGSPAN_GATE_FAILURES.
-if [ "$tests" = 86 ]; then
-  leftovers
-  exit 86
 fi
 leftovers
