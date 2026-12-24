@@ -231,6 +231,10 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
                 json,
             );
         }
+        #[cfg(unix)]
+        ["line", form @ ..] if command.is_empty() => {
+            return crate::land::line(&state_dir, form, &options);
+        }
         ["statusline"] => return status_line(&state_dir, &mut options, json),
         ["events", "verify"] if command.is_empty() => {
             return events_verify(&state_dir, &options, json);

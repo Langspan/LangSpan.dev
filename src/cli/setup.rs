@@ -10,6 +10,9 @@ mod plan;
 
 use super::doctor::doctor;
 use super::options::{no_unused_options, outline_reads, presence, switch};
+use super::skill;
+use super::task_skills::{SHARED, plan_all, plan_retired};
+use crate::install::binary_version::VERSION;
 use crate::install::user_install::{McpServer, detect::UserHome};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -82,8 +85,8 @@ pub fn hooks(
         planned_files.push((path, plan, *mcp, original, planned, unchanged));
     }
     let rule = if project_skill && (with_skill || !install) {
-        let path = crate::cli::skill::project_path(vendor, &root);
-        Some(crate::cli::skill::plan_file(vendor, &path, install)?)
+        let path = skill::project_path(vendor, &root);
+        Some(skill::plan_file(vendor, &path, install)?)
     } else {
         None
     };
@@ -530,7 +533,8 @@ pub fn user_install(
     let hook_options = user_hook_options(options, &state_dir)?;
     let hosts = options.remove("--hosts");
     let purge = options.remove("--purge").is_some();
-    let leftover = user_install::Leftover::check(&state_dir, purge, install, hosts.is_none())?;
+    let leftover =
+        user_install::Leftover::check(&home.home, &state_dir, purge, install, hosts.is_none())?;
     let with_skill = options.remove("--skill").is_some();
     if with_skill && !install {
         return Err(
@@ -676,50 +680,15 @@ pub fn user_install(
         }
         let original = crate::fs::settings_file::read_bytes(&files.mcp)?;
         match vendor {
-            Vendor::ClaudeCode => match hooks::parse_json(&files.mcp, original.as_deref())? {
-                // Claude Code creates this file itself and keeps its account
-                // and project state in it; LangSpan never creates it.
-                None if install => notes.push(format!(
-                    "{} does not exist yet, so the MCP server was not registered. Start Claude Code once, then run this again.",
-                    files.mcp.display()
-                )),
-                None => {}
-                Some(existing) => {
-                    let planned = user_install::plan_claude(existing.clone(), server)
-                        .map_err(|e| format!("{}: {e}", files.mcp.display()))?;
-                    let shown = match planned
-                        .get("mcpServers")
-                        .and_then(|servers| servers.get(user_install::SERVER_NAME))
-                    {
-                        Some(entry) => format!(
-                            "  \"mcpServers\": {{ \"{}\": {} }}\n(only this entry changes; the rest of the file is kept as it is and not shown)",
-                            user_install::SERVER_NAME,
-                            serde_json::to_string(entry)?
-                        ),
-                        None => format!(
-                            "  without \"mcpServers\".\"{}\"\n(only this entry changes; the rest of the file is kept as it is and not shown)",
-                            user_install::SERVER_NAME
-                        ),
-                    };
-                    let path = files.mcp.clone();
-                    let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
-                        let existing = hooks::parse_json(&path, now)?.ok_or_else(|| {
-                            format!("{} was removed while LangSpan was writing it; nothing was written", path.display())
-                        })?;
-                        let planned = user_install::plan_claude(existing, server)
-                            .map_err(|e| format!("{}: {e}", path.display()))?;
-                        hooks::json_bytes(&planned)
-                    };
-                    plans.push(FilePlan {
-                        path: files.mcp.clone(),
-                    holds: TOOLS,
-                        planned: Planned::Json(Some(existing), planned, Some(shown)),
-                        original,
-                        replan: Box::new(replan),
-                        remove: RemovePolicy::Never,
-                    });
-                }
-            },
+            Vendor::ClaudeCode if install || original.is_some() => {
+                plans.push(claude_tools(
+                    files.mcp.clone(),
+                    original,
+                    server,
+                    hooks_remove,
+                )?);
+            }
+            Vendor::ClaudeCode => {}
             Vendor::Antigravity => {
                 let plan_mcp = move |existing: Option<serde_json::Value>| {
                     user_install::plan_antigravity(existing, server)
@@ -790,7 +759,11 @@ pub fn user_install(
                 if install && matches!(mode, Mode::DryRun | Mode::Apply) {
                     notes.push("Codex runs a new or changed hook only after you review and trust it with /hooks.".into());
                 } else if let Some(settings) = hooks::read(&files.hooks)?.filter(|_| !install) {
-                    notes.extend(crate::swarm::requirements::codex::kept_approval(&files.hooks, &files.mcp, &settings));
+                    notes.extend(crate::swarm::requirements::codex::kept_approval(
+                        &files.hooks,
+                        &files.mcp,
+                        &settings,
+                    ));
                 }
             }
         }
@@ -800,43 +773,43 @@ pub fn user_install(
     {
         plans.extend(grok_status_line(dir, status_line, &mut notes)?);
     }
-    if let Some((file, note)) = grok_flag::standalone(
-        install,
-        grok_choice,
-        &vendors,
-        grok.as_deref(),
-        registration,
-    )? {
+    let alone = grok_flag::with_every_host(every_host, grok_choice);
+    if let Some((file, note)) =
+        grok_flag::standalone(install, alone, &vendors, grok.as_deref(), registration)?
+    {
         plans.push(file);
         notes.extend(note);
     }
-    let mut skills: Vec<crate::cli::skill::FilePlan> = Vec::new();
-    let mut task_skills = Vec::new();
-    for &vendor in &vendors {
+    let (mut skills, mut task_skills) = (Vec::new(), Vec::new());
+    if vendors.contains(&Vendor::ClaudeCode) {
+        task_skills.extend(plan_retired(&home.files(Vendor::ClaudeCode).config_dir)?);
+    }
+    let program = install.then_some(executable.as_path());
+    let shared = with_skill && (grok_status.is_some() || vendors != [Vendor::ClaudeCode]);
+    for &vendor in vendors.iter().filter(|_| with_skill || !install) {
+        let path = skill::path(vendor, &home.files(vendor).config_dir);
+        skills.push(skill::plan_file(vendor, &path, install)?);
         if vendor == Vendor::ClaudeCode {
-            let dir = &home.files(vendor).config_dir;
-            task_skills.extend(crate::cli::task_skills::plan_retired(dir)?);
+            task_skills.extend(plan_all(&home.files(vendor).config_dir, program)?);
         }
-        if install && !with_skill {
-            continue;
-        }
-        let path = crate::cli::skill::path(vendor, &home.files(vendor).config_dir);
-        skills.push(crate::cli::skill::plan_file(vendor, &path, install)?);
-        if vendor == Vendor::ClaudeCode {
-            let dir = &home.files(vendor).config_dir;
-            task_skills.extend(crate::cli::task_skills::plan_all(dir, install)?);
-        }
+    }
+    let grok_stays = (grok.as_deref().map(hooks::grok::hooks_path))
+        .is_some_and(|hooks| hooks.is_file() && plans.iter().all(|plan| plan.path != hooks));
+    let kept =
+        !install && !every_host && (grok_stays || others_connected(&home, &state_dir, &vendors));
+    if shared || !(install || kept) {
+        task_skills.extend(plan_all(&home.home.join(SHARED), program)?);
     }
     let output = plan::FileOutput::new(mode);
     let host_files = output.host_files(&plans, install)?;
     let mut changed = host_files.len() + output.skills(&skills, install)?;
     changed += output.task_skills(&task_skills, install)?;
-    let named = (!every_host).then_some(vendors.as_slice());
     let program = (executable.as_path(), state_dir.as_path());
-    changed += shared_parts(&home, program, named, install, &output)?;
+    if !kept {
+        changed += push_hook(&home, program, install, &output)?;
+    }
     if !install {
-        changed += remove_service(&home, apply)?;
-        changed += stop_coordinator(&state_dir, apply)?;
+        changed += remove_service(&home, apply)? + stop_coordinator(&state_dir, apply)?;
     }
     if let Some(leftover) = &leftover {
         let (removed, lines) = leftover.finish(&executable, apply)?;
@@ -855,8 +828,56 @@ pub fn user_install(
     if install && matches!(mode, Mode::DryRun | Mode::Apply) {
         show_grok_import(&home);
     }
+    if !install && apply && changed > 0 {
+        println!(
+            "Start a new session in each coding tool that is open: until then it still calls LangSpan."
+        );
+    }
     let codex_hooks = changed_json(plans, &host_files, &home.files(Vendor::Codex).hooks);
     Ok((changed, codex_hooks, output.lines.into_inner()))
+}
+
+fn claude_tools<'a>(
+    path: PathBuf,
+    original: Option<Vec<u8>>,
+    server: Option<&'a crate::install::user_install::McpServer>,
+    remove: RemovePolicy,
+) -> Result<FilePlan<'a>, crate::Error> {
+    use crate::install::{self as hooks, user_install};
+    let existing = hooks::parse_json(&path, original.as_deref())?;
+    let fresh = existing.is_none().then(|| serde_json::json!({}));
+    let target = path.clone();
+    let plan = move |now: Option<serde_json::Value>| -> Result<serde_json::Value, crate::Error> {
+        let now = now.or_else(|| fresh.clone()).ok_or_else(|| {
+            format!(
+                "{} was removed while LangSpan was writing it; nothing was written",
+                target.display()
+            )
+        })?;
+        user_install::plan_claude(now, server)
+            .map_err(|e| format!("{}: {e}", target.display()).into())
+    };
+    let planned = plan(existing.clone())?;
+    let name = user_install::SERVER_NAME;
+    let entry = match planned.get("mcpServers").and_then(|all| all.get(name)) {
+        Some(entry) => format!(
+            "\"mcpServers\": {{ \"{name}\": {} }}",
+            serde_json::to_string(entry)?
+        ),
+        None => format!("without \"mcpServers\".\"{name}\""),
+    };
+    let shown = format!(
+        "  {entry}\n(only this entry changes; the rest of the file is kept as it is and not shown)"
+    );
+    let target = path.clone();
+    Ok(FilePlan {
+        path,
+        holds: TOOLS,
+        planned: Planned::Json(existing, planned, Some(shown)),
+        original,
+        replan: Box::new(move |now| hooks::json_bytes(&plan(hooks::parse_json(&target, now)?)?)),
+        remove,
+    })
 }
 
 const HOOKS: &str = "LangSpan's hooks, which run it while the tool works";
@@ -970,6 +991,7 @@ fn plan_service(
     home: &UserHome,
     executable: &std::path::Path,
     state_dir: &std::path::Path,
+    restart: bool,
 ) -> Result<ServicePlan, crate::Error> {
     use crate::install::service::{self, Manager};
     let Some(manager) = Manager::current() else {
@@ -1009,7 +1031,7 @@ fn plan_service(
         Manager::Launchd => service::launch_agent_running_for(state_dir)? == Some(true) && matches,
         Manager::Systemd => matches && service::systemd_running(),
     };
-    if unchanged {
+    if unchanged && !restart {
         return Ok(ServicePlan::Unchanged(path));
     }
     Ok(ServicePlan::Install {
@@ -1099,13 +1121,20 @@ fn plan_and_apply(
             "Status line: `langspan statusline` in each tool that has none; one you already have is kept. Leave it out with --statusline off."
         );
     }
-    let service = plan_service(&home, &executable, &state_dir)?;
+    let earlier = earlier_coordinator(&state_dir);
+    let service = plan_service(&home, &executable, &state_dir, earlier.is_some())?;
     plan::show_service(&service, verbose);
+    if let Some(version) = &earlier {
+        println!(
+            "  The coordinator that runs now is version {version}; it is replaced by this one, version {VERSION}."
+        );
+    }
     let service_changes = matches!(service, ServicePlan::Install { .. });
-    let running = crate::ipc::client::accepts(
-        &state_dir,
-        std::time::Instant::now() + std::time::Duration::from_millis(500),
-    );
+    let running = earlier.is_none()
+        && crate::ipc::client::accepts(
+            &state_dir,
+            std::time::Instant::now() + std::time::Duration::from_millis(500),
+        );
     let set_up = files == 0 && !service_changes && running;
     let codex = super::ready::Codex::check(&home, &state_dir, &executable, codex_hooks);
     codex.show();
@@ -1154,6 +1183,9 @@ fn plan_and_apply(
     }
     crate::ipc::autostart::prepare_state_dir(&state_dir)?;
     let approved = codex.settle(digest.as_deref())?;
+    if earlier.is_some() {
+        stop_coordinator(&state_dir, true)?;
+    }
     match service {
         ServicePlan::Install {
             manager,
@@ -1186,6 +1218,18 @@ fn plan_and_apply(
     Ok(u8::from(!approved))
 }
 
+fn earlier_coordinator(state_dir: &std::path::Path) -> Option<String> {
+    use langspan_core::{Command, Outcome};
+    let asked = crate::protocol::Request::new("setup", Command::Version);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let answer = crate::ipc::client::call_until(state_dir, &asked, until).ok()?;
+    let Outcome::Version { version, .. } = answer.outcome else {
+        return None;
+    };
+    let order = crate::install::binary_version::order(&version, VERSION);
+    (order == Some(std::cmp::Ordering::Less)).then_some(version)
+}
+
 /// What `setup --hosts codex` would write and start, a line each.
 pub(super) fn codex_adds(
     home: &UserHome,
@@ -1207,6 +1251,7 @@ pub(super) fn codex_adds(
         home,
         &executable,
         state_dir,
+        false,
     )?));
     lines.push(format!(
         "LangSpan keeps its own data in {}.",
@@ -1309,33 +1354,20 @@ fn service_starts() -> std::time::Duration {
     )
 }
 
-/// What every host shares: Git's push check. An uninstall of the `named` hosts
-/// leaves it while another host still has LangSpan.
-fn shared_parts(
+/// An uninstall then leaves Git's push check and the start skill.
+fn others_connected(
     home: &UserHome,
-    program: (&std::path::Path, &std::path::Path),
-    named: Option<&[crate::install::Vendor]>,
-    install: bool,
-    output: &plan::FileOutput,
-) -> Result<usize, crate::Error> {
+    state_dir: &std::path::Path,
+    named: &[crate::install::Vendor],
+) -> bool {
     use crate::install::{Vendor, user_install::detect};
-    let in_use = |vendor| {
-        let left = detect::inspect(vendor, home, program.1).user_install;
+    let mut others = (Vendor::ALL.into_iter()).filter(|vendor| !named.contains(vendor));
+    others.any(|vendor| {
         matches!(
-            left,
+            detect::inspect(vendor, home, state_dir).user_install,
             detect::UserInstall::Current | detect::UserInstall::Outdated
         )
-    };
-    let others = |named: &[Vendor]| {
-        let mut others = Vendor::ALL
-            .into_iter()
-            .filter(|vendor| !named.contains(vendor));
-        others.any(in_use)
-    };
-    if !install && named.is_some_and(others) {
-        return Ok(0);
-    }
-    push_hook(home, program, install, output)
+    })
 }
 
 /// The entry in the person's Git settings that judges an agent's push, set or
@@ -1428,7 +1460,7 @@ fn remove_service(home: &UserHome, apply: bool) -> Result<usize, crate::Error> {
 fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, crate::Error> {
     use std::time::{Duration, Instant};
     if !apply {
-        let runs = crate::ipc::autostart::running(state_dir)?;
+        let runs = crate::ipc::client::running(state_dir)?;
         if runs {
             println!("The coordinator would be stopped.");
         }

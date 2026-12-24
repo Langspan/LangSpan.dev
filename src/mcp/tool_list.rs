@@ -38,8 +38,6 @@ pub(super) fn poll_interval(quiet_ms: u64) -> std::time::Duration {
 pub enum ToolList {
     /// Every tool, always. The default.
     All,
-    /// None: another LangSpan server already lists them in this host.
-    Nothing,
     /// Every tool except [`HIDDEN_WHEN_HOOKED`] while `host`'s hooks report
     /// for the workspace the server was started in.
     Hooked { host: String },
@@ -49,7 +47,6 @@ impl ToolList {
     pub(super) fn lists(&self, name: &str, hooks_reporting: bool) -> bool {
         match self {
             Self::All => true,
-            Self::Nothing => false,
             Self::Hooked { .. } => !hooks_reporting || !HIDDEN_WHEN_HOOKED.contains(&name),
         }
     }

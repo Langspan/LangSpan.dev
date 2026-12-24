@@ -288,10 +288,7 @@ fn dispatch(input: impl Read, config: &Config, deadline: Instant) -> Reply {
         Ok(parsed) => parsed,
         Err(reply) => return reply,
     };
-    if Instant::now() >= deadline {
-        return Reply::none("timeout", "Codex hook deadline elapsed while parsing");
-    }
-    hook::execute(operation, &resolved, deadline)
+    super::coordinator_notice::execute(operation, &resolved, deadline)
 }
 
 #[cfg(test)]

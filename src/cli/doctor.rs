@@ -66,6 +66,9 @@ fn status_failure(
             "Coordinator at {directory} accepts connections but does not answer: {error}. It is running but stuck; restart it: {}.",
             restart_hint(home, state_dir, None)
         ),
+        error if matches!(crate::ipc::client::running(state_dir), Ok(true)) => {
+            format!("Coordinator not ready at {directory}: {error}.")
+        }
         error => format!(
             "Coordinator not reachable at {directory}: {error}. Run `langspan setup` to install it as a login service, or start it with `langspan daemon`. Until then a hook starts one when it finds none, unless LANGSPAN_AUTOSTART=off or a login service is installed for it."
         ),
@@ -957,22 +960,9 @@ fn accepts_connections(_: &std::path::Path) -> bool {
 /// service when `setup` installed one, otherwise by stopping process `pid`
 /// (when known) and starting it again. Never run by `doctor` itself.
 fn restart_hint(home: &UserHome, state_dir: &std::path::Path, pid: Option<u32>) -> String {
-    use crate::install::service::{self, Manager};
     let then = "do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts";
-    if service::installed_for(home, state_dir) {
-        match Manager::current() {
-            Some(Manager::Launchd) => {
-                return format!(
-                    "`launchctl kickstart -k {}/{}` ({then})",
-                    service::launchd_domain(),
-                    service::LABEL
-                );
-            }
-            Some(Manager::Systemd) => {
-                return format!("`systemctl --user restart {}` ({then})", service::UNIT);
-            }
-            None => {}
-        }
+    if let Some(command) = crate::install::service::restart_command(home, state_dir) {
+        return format!("{command} ({then})");
     }
     format!(
         "stop it ({}) and start it with `langspan daemon --state-dir {}` ({then})",
@@ -1117,7 +1107,7 @@ fn user_skill_findings(
         }
     }
     if vendor == crate::install::Vendor::ClaudeCode
-        && let Ok(Some((_, plan))) = crate::cli::task_skills::plan_retired(&files.config_dir)
+        && let Ok(Some(plan)) = crate::cli::task_skills::plan_retired(&files.config_dir)
     {
         findings.push((
             false,

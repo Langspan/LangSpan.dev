@@ -105,7 +105,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Code:** `src/person/status_line.rs`, `crates/langspan-core/src/status_line.rs`
 - **Docs:** [docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code](usage/connect-a-native-agent.md#a-status-line-in-claude-code)
 - **Tests:** `tests/hosts/status_line.rs`
-- **Verify:** langspan statusline --root . prints one line, or "paused · run langspan to restart" within 200 ms
+- **Verify:** langspan statusline --root . prints one line, "starting or busy · wait a moment", or with no coordinator "paused · run langspan to restart", within 200 ms
 
 ### Doctor
 
