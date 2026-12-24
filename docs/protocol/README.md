@@ -29,9 +29,8 @@ grants them all:
 
 This document specifies every frame of protocol 1, with schemas and, for the
 request and answer frames, scenario vectors. A coordinator conforms to
-protocol 1 when it grants all of them and passes the scenario
-vectors. The reference coordinator conforms: [the conformance
-suite](#conformance-suite) passes every vector against it.
+protocol 1 when it grants all of them and answers the scenario
+vectors as they say. The reference coordinator does.
 
 The suite in `tests/protocol_conformance.rs` replays the vectors against the
 reference coordinator's decision core, so this document cannot drift from the
@@ -605,77 +604,14 @@ socket and checks every reply against the vector's and the response schema; a
 running coordinator reads its own clock, so that suite compares times by presence.
 Neither covers the `events` command against the vectors; the daemon's own
 tests (`tests/coordinator/daemon_contract.rs`) cover it through a real socket.
-[The conformance suite](#conformance-suite) replays the vectors against any
-coordinator, with their times, and checks the envelope's `replayed`,
-`generation` and `lease_valid`.
 
 ## Conformance suite
 
-`langspan conformance run VECTORS -- ADAPTER [ARG...]` replays every vector
-of the folder `VECTORS` against a coordinator and exits 1 when one fails.
-A vector gives the log to start from and the time of each decision, and the
-wire protocol carries neither. So the coordinator under test sits behind an
-**adapter**: a program that takes both on its standard input. An
-implementer writes the adapter around their coordinator's decision code,
-without its clock or its socket.
-
-The suite starts the adapter once for each vector, with the arguments given.
-Each line on the adapter's standard input and output is one JSON object of
-at most 1,048,576 bytes. Standard error is for people.
-
-1. The first input line is `{"log": [...]}`, the vector's starting log. The
-   adapter starts a coordinator whose log holds exactly these entries, and
-   writes nothing.
-2. Each later input line is `{"now_ms": N, "request": {...}}`: a request
-   frame, and the coordinator's time when it decides the request. The
-   adapter writes one line, `{"response": {...}, "log": [...]}`: the
-   response frame as that request's client is sent it, and the entries the
-   request appended, with their `seq`. A coordinator that logs extension
-   events leaves them out of this replay, so that `seq` counts protocol 1
-   entries only.
-3. When its input ends, the adapter exits with status 0.
-
-The suite waits 10 seconds for each answer and for the exit, then stops the
-adapter and fails the vector. For each step it checks, in this order:
-
-- `outcome` equals the step's `reply`, or its `frame`'s `outcome` when the
-  step has one. An `error` is compared by `type` and `code` only. A step
-  without `frame` names the capabilities that gate its reply's fields, so
-  the reply is what its client is sent.
-- `version` and `request_id` are the request's, and `replayed` is `false`.
-  `version` is not compared on an `error`.
-- `generation` is that of the starting log's last `booted` entry. An
-  `error` MAY carry 0.
-- `lease_valid` is `true` for an `admitted` outcome whose lease is active,
-  of this generation and ends after `now_ms`, and `false` for another
-  `admitted` outcome and for `completed`. It is either boolean for an
-  `observed` outcome that names a lease, and `null` otherwise.
-- `capabilities` equals the `frame`'s, when the step has one: both absent,
-  or the same names.
-- The appended entries equal the step's `log`.
-
-Then, for a step whose expected outcome is not an `error` and whose command
-is not `events`, the suite checks [retries](#requests):
-
-- It sends the same line again. The answer has the same outcome,
-  `replayed: true` and no appended entry.
-- It sends the vector's first request under this step's request ID, when
-  the two commands differ. The answer is `request_id_conflict`, with no
-  appended entry.
-
-`langspan conformance adapter` is the reference coordinator as an adapter:
-`langspan-core` held by a host that keeps the
-[embedding rules](embedding.md#embed-the-reference-engine), with no store
-and no clock. An implementer can send it the same lines and compare.
-`tests/coordinator/conformance_suite.rs` runs the suite against it, and against a second
-coordinator written in Python from this document
-(`tests/fixtures/conformance/sessions_coordinator.py`), which has
-registration and liveness only: it passes `sessions.json` and fails
-`admission.json` at the first `admit`.
-
-The suite does not open the socket, and so checks none of
-[Transport](#transport), nor [subscriptions](#subscriptions) and the
-`events` command.
+`langspan conformance`, which replayed the vectors against another coordinator
+behind an adapter, was removed on 24 December 2026: nobody but its own tests ran
+it. The vectors stay, and an implementer can replay them with the same rules:
+each one gives the log to start from, the time of each request, the answer and
+the entries the request appends.
 
 ## Schemas
 

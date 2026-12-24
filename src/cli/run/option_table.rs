@@ -119,8 +119,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "events",
     "events verify",
     "replay",
-    "conformance run ROOT -- true",
-    "conformance adapter",
     "compact",
     "changes w",
     "request REQUEST",

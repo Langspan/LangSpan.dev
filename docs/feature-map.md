@@ -456,15 +456,15 @@ For tool builders and audits: the MCP server, the protocol and the event log eve
 - **Tests:** `tests/quick/event_chain.rs`, `tests/quick/event_replay.rs`, `tests/coordinator/retention.rs`, `tests/ownership/git_observer.rs`
 - **Verify:** langspan events verify prints ok and the head digest
 
-### Protocol and conformance
+### Protocol
 
-`protocol`: Send a raw request envelope, or replay the scenario vectors against any coordinator.
+`protocol`: Send a raw request envelope; the scenario vectors say what the coordinator answers.
 
 - **Status:** released
-- **Where you meet it:** `langspan request JSON`, `langspan conformance run VECTORS -- ADAPTER`
-- **Code:** `src/protocol.rs`, `src/protocol`, `src/cli/conformance.rs`, `src/cli/request.rs`
+- **Where you meet it:** `langspan request JSON`
+- **Code:** `src/protocol.rs`, `src/protocol`, `src/cli/request.rs`
 - **Docs:** [docs/protocol/README.md](protocol/README.md)
-- **Tests:** `tests/quick/protocol.rs`, `tests/protocol_conformance.rs`, `tests/coordinator/conformance_suite.rs`, `docs/protocol/vectors`
-- **Verify:** langspan conformance run docs/protocol/vectors -- langspan conformance adapter reports every vector passed
+- **Tests:** `tests/quick/protocol.rs`, `tests/protocol_conformance.rs`, `docs/protocol/vectors`
+- **Verify:** cargo nextest run --test protocol_conformance
 
 <!-- end generated -->

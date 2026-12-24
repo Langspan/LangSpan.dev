@@ -494,15 +494,15 @@
         },
         {
           "id": "protocol",
-          "name": "Protocol and conformance",
+          "name": "Protocol",
           "status": "released",
-          "summary": "Send a raw request envelope, or replay the scenario vectors against any coordinator.",
-          "where": ["`langspan request JSON`", "`langspan conformance run VECTORS -- ADAPTER`"],
-          "commands": ["request", "conformance"],
-          "modules": ["src/protocol.rs", "src/protocol", "src/cli/conformance.rs", "src/cli/request.rs"],
+          "summary": "Send a raw request envelope; the scenario vectors say what the coordinator answers.",
+          "where": ["`langspan request JSON`"],
+          "commands": ["request"],
+          "modules": ["src/protocol.rs", "src/protocol", "src/cli/request.rs"],
           "docs": ["docs/protocol/README.md"],
-          "tests": ["tests/quick/protocol.rs", "tests/protocol_conformance.rs", "tests/coordinator/conformance_suite.rs", "docs/protocol/vectors"],
-          "verify": "langspan conformance run docs/protocol/vectors -- langspan conformance adapter reports every vector passed"
+          "tests": ["tests/quick/protocol.rs", "tests/protocol_conformance.rs", "docs/protocol/vectors"],
+          "verify": "cargo nextest run --test protocol_conformance"
         }
       ]
     }

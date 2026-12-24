@@ -204,4 +204,3 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan replay` | Rebuilds the state at an event from the store file, without the coordinator, writing nothing. | [Retries and recovery](../usage/retries-and-recovery.md) |
 | `langspan compact` | Deletes events older than N days (default 90) after a snapshot of the state they built. Dry run unless `--apply`. | [Retention](../usage/configuration-and-limits.md#retention) |
 | `langspan request JSON` | Sends one raw protocol request. | [Coordination protocol](../protocol/README.md) |
-| `langspan conformance run VECTORS -- ADAPTER` | Runs the protocol's test vectors against another coordinator. `langspan conformance adapter` serves the reference one. | [Embedding](../protocol/embedding.md) |

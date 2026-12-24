@@ -431,12 +431,6 @@ impl OwnedChild {
         })
     }
 
-    pub(super) fn take_pipes(
-        &mut self,
-    ) -> Option<(std::process::ChildStdin, std::process::ChildStdout)> {
-        Some((self.child.stdin.take()?, self.child.stdout.take()?))
-    }
-
     pub(super) fn has_exited(&mut self) -> io::Result<bool> {
         #[cfg(unix)]
         {

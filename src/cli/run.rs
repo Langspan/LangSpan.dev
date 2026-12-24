@@ -5,7 +5,7 @@ use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
 use crate::help::HELP;
 use crate::land::{integrate, landing_queue, ship};
 use crate::local::{
-    adopt, conformance, demo, events_verify, git, notify, replay, status_line, status_mine,
+    adopt, demo, events_verify, git, notify, replay, status_line, status_mine,
 };
 use crate::request::request;
 use crate::serve::{daemon, mcp};
@@ -238,7 +238,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
             return events_verify(&state_dir, &options, json);
         }
         ["replay"] if command.is_empty() => return replay(&state_dir, &mut options, json),
-        ["conformance", form @ ..] => return conformance(form, &command, &options, json),
         ["notify", action] if command.is_empty() => {
             return notify(&state_dir, action, &mut options, json);
         }

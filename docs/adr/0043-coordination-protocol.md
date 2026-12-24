@@ -18,8 +18,12 @@ include the envelope, scenario vectors, conformance command, opt-in loopback
 WebSocket, chain verification and event replay. Each remaining migration needs
 evidence of its own. Revisit when a conforming client and coordinator disagree on
 a vector or a new transport changes the trust boundary.
-[Protocol and conformance](../feature-map.md#protocol-and-conformance)
+[Protocol and conformance](../feature-map.md#protocol)
 [Event log](../feature-map.md#event-log)
+
+**Amended 24 December 2026, conformance.** `langspan conformance` and its
+Python coordinator are removed; `tests/protocol_conformance.rs` still replays
+every vector against the reference.
 
 **Amended 23 December 2026, transport.** The opt-in loopback WebSocket is
 removed: the socket is the only transport, and LangSpan opens no TCP listener.

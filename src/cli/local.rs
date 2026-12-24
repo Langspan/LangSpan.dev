@@ -1,6 +1,6 @@
 //! The commands answered on this machine without a daemon request:
 //! `commit --mine`, `status --mine`, `adopt`, `statusline`,
-//! `events verify`, `replay`, `conformance`, `notify` and `demo`.
+//! `events verify`, `replay`, `notify` and `demo`.
 
 use crate::check::unique;
 use crate::flags::number;
@@ -341,39 +341,6 @@ pub(crate) fn replay(
     let told = langspan::cli::replay::Told::of(&state, at, session.as_deref())?;
     print_output(&told, json, |t| t.text())?;
     Ok(0)
-}
-
-/// `conformance adapter` and `conformance run VECTORS -- ADAPTER...`: the
-/// protocol's scenario vectors replayed against a coordinator behind an
-/// adapter, and the reference coordinator as one (issue #631). No daemon.
-/// `run` exits 1 when a vector fails.
-pub(crate) fn conformance(
-    words: &[&str],
-    adapter: &[String],
-    options: &BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    use langspan::cli::conformance;
-    /// How long the suite waits for one answer, and for the adapter to exit
-    /// once its input ends.
-    const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
-    no_unused_options(options)?;
-    let vectors = match words {
-        ["adapter"] if adapter.is_empty() => {
-            conformance::adapter(std::io::stdin().lock(), std::io::stdout().lock())?;
-            return Ok(0);
-        }
-        ["run", vectors] => vectors,
-        _ => {
-            return Err(
-                "usage: langspan conformance run VECTORS -- ADAPTER [ARG...], or langspan conformance adapter"
-                    .into(),
-            );
-        }
-    };
-    let verdicts = conformance::run(Path::new(vectors), adapter, ANSWER_TIMEOUT)?;
-    print_output(&verdicts, json, |v| conformance::text(v))?;
-    Ok(u8::from(verdicts.iter().any(|v| v.failure.is_some())))
 }
 
 /// `notify on|off|status [--sound on|off]`: desktop notices (H3). Writes

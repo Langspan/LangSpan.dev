@@ -16,8 +16,6 @@ mod adopt;
 mod anchored_notes;
 #[path = "coordinator/cli_coverage.rs"]
 mod cli_coverage;
-#[path = "coordinator/conformance_suite.rs"]
-mod conformance_suite;
 #[path = "coordinator/coordination_policy.rs"]
 mod coordination_policy;
 #[path = "coordinator/coordinator_lifetime.rs"]
