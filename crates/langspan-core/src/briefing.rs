@@ -35,9 +35,10 @@ use crate::{
 /// A briefing outcome stays well inside one 64 KiB transport frame.
 const BRIEF_BYTES: usize = 40 * 1024;
 
-pub const MAX_TOUCHED: usize = 32;
 pub const MAX_KNOWN: usize = 128;
 const MAX_BRIEF_PEERS: u32 = 16;
+/// Moves of the checkout one briefing tells.
+const BRIEF_CHECKOUTS: usize = 2;
 pub const BRIEF_PATHS: usize = 8;
 /// Activity older than this, within one generation, is left out of briefings.
 pub const BRIEF_HORIZON_MS: u64 = 30 * 60 * 1000;
@@ -172,10 +173,9 @@ pub struct Briefing {
     /// within `INFLIGHT_BYTES`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inflight: Vec<InflightNotice>,
-    /// In-flight symbols owed to this session but left for a later
-    /// briefing.
+    /// Changes owed to this session that a later briefing tells.
     #[serde(default, skip_serializing_if = "is_zero")]
-    pub omitted_inflight: u32,
+    pub omitted_changes: u32,
     /// The source index has not finished a first scan of this session's
     /// workspace or of another worktree of its repository, so `inflight`
     /// may leave out work in flight there (issue #262). Not part of the
@@ -301,7 +301,6 @@ fn brief(
         })
         .collect();
     stale_reads.sort_by(|a, b| (a.age_ms, &a.path).cmp(&(b.age_ms, &b.path)));
-    stale_reads.truncate(BRIEF_PATHS);
     let concerned = concerned_paths(state, me, now_ms);
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
         interface_impacts(state, me, &concerned, &[], now_ms)
@@ -309,7 +308,6 @@ fn brief(
                 !told_notices(state, session_id)
                     .any(|told| told.notice_id == *id && told.via != NoticeVia::Briefing)
             })
-            .take(BRIEF_INTERFACE_NOTICES)
             .unzip();
     let notes = anchors::notes_for(state, me, &concerned, mentioned, now_ms);
     let uncoordinated: Vec<UncoordinatedNotice> = uncoordinated_owed(state, session_id, now_ms)
@@ -371,7 +369,6 @@ fn brief(
                                 .any(|touch| touch.at_ms <= change.at_ms)
                     })
         })
-        .take(2)
         .map(|change| {
             checkout_ids.push(change.change_id.clone());
             let run = explained_by(change);
@@ -387,9 +384,6 @@ fn brief(
             }
         })
         .collect();
-    let quiet = messages.is_empty()
-        && uncoordinated.is_empty()
-        && !state.check_notices.contains_key(session_id);
     let owed: Vec<(String, InflightNotice)> = inflight
         .iter()
         .filter(|item| {
@@ -405,7 +399,7 @@ fn brief(
             (!notice.mentioned_in.is_empty()).then_some((key, notice))
         })
         .collect();
-    let (inflight_keys, inflight_notices) = select_inflight(&owed, quiet);
+    let (inflight_keys, inflight_notices) = select_inflight(&owed);
     let (tasks, omitted_tasks) = crate::ledger::brief_tasks(state, me, false);
     let mut messages = messages;
     if defer_messages {
@@ -424,8 +418,7 @@ fn brief(
             stale_reads,
             interface_changes,
             interface_notice_ids: notice_ids,
-            omitted_inflight: u32::try_from(owed.len() - inflight_notices.len())
-                .unwrap_or(u32::MAX),
+            omitted_changes: u32::try_from(owed.len() - inflight_notices.len()).unwrap_or(u32::MAX),
             inflight: inflight_notices,
             inflight_partial,
             notes,
@@ -762,6 +755,13 @@ fn peer_bytes(peer: &PeerWork) -> usize {
         + paths.map(|path| recent::json_len(path) + 32).sum::<usize>()
 }
 
+/// Shorten `list` to `limit` and return how many it held beyond that.
+fn cut<T>(list: &mut Vec<T>, limit: usize) -> u32 {
+    let more = list.len().saturating_sub(limit);
+    list.truncate(limit);
+    more as u32
+}
+
 /// Cut `briefing` to one delivery: `BRIEF_PATHS` shared files of each peer,
 /// and peers up to `BRIEF_BYTES`. Peers with something `told` does not hold
 /// come first, so that a repeated warning keeps none of them waiting. What
@@ -773,6 +773,13 @@ fn fit(briefing: &mut Briefing, told: &BTreeSet<u64>) {
         };
         !new("overlap", &peer.overlap) && !new("target", &peer.target_overlap)
     });
+    let owed = [
+        cut(&mut briefing.stale_reads, BRIEF_PATHS),
+        cut(&mut briefing.interface_changes, BRIEF_INTERFACE_NOTICES),
+        cut(&mut briefing.checkout_changes, BRIEF_CHECKOUTS),
+    ];
+    briefing.omitted_changes += owed.iter().sum::<u32>();
+    cut(&mut briefing.interface_notice_ids, BRIEF_INTERFACE_NOTICES);
     let found = briefing.peers.len();
     if briefing.peers.iter().map(peer_bytes).sum::<usize>() > BRIEF_BYTES {
         briefing.peers.retain_mut(|peer| {

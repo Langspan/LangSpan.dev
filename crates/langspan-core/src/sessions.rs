@@ -142,7 +142,7 @@ pub struct SessionActivity {
     /// The owner's own words for the current task, capped by the adapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
-    /// Most recent successful edits, newest first, at most `MAX_TOUCHED`.
+    /// Most recent successful edits, newest first, one per file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touched: Vec<TouchedPath>,
     /// For a touched file, the names of the definitions this session's edits
@@ -173,11 +173,11 @@ pub struct SessionActivity {
     #[serde(default, skip_serializing_if = "ContextUse::is_empty")]
     pub context: ContextUse,
     /// Interface notices this session was alerted to at a write, newest
-    /// first, at most `MAX_ALERTED`. Each is alerted once (ADR 0029).
+    /// first. Each is alerted once (ADR 0029).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alerted: Vec<String>,
     /// Interface notices told to this session by a briefing or a hold,
-    /// newest first, at most `MAX_TOLD_NOTICES` (issue #214).
+    /// newest first (issue #214).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notices_told: Vec<ToldNotice>,
     /// This and the next are a removed watcher's: read past, not kept.

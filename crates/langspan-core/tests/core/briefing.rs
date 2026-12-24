@@ -1574,7 +1574,7 @@ fn a_partial_index_is_told_beside_news_and_is_not_news_itself() {
 
 /// Roadmap C7, as the core decides it: what the daemon found in flight in
 /// another worktree is told to a session whose own files mention it, once
-/// per signature, and waits while a message takes the briefing.
+/// per signature, beside any message.
 #[test]
 fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_worktree() {
     let mut state = ready();
@@ -1622,11 +1622,8 @@ fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_workt
     let v2 = "pub fn quota(user: &User, limit: u64) -> u64";
     let busy = brief_with(&mut state, "alice", "b4", 4_000, found(v2));
     assert_eq!(busy.messages.len(), 1);
-    assert!(busy.inflight.is_empty());
-    assert_eq!(busy.omitted_inflight, 1);
-    let next = brief_with(&mut state, "alice", "b5", 5_000, found(v2));
-    assert_eq!(next.inflight.len(), 1);
-    assert_eq!(next.inflight[0].signature, v2);
+    assert_eq!(busy.inflight.len(), 1, "beside the message");
+    assert_eq!(busy.inflight[0].signature, v2);
     assert!(
         brief_with(&mut state, "alice", "b6", 6_000, found(v2))
             .inflight
@@ -1684,7 +1681,7 @@ fn in_flight_lines_are_at_most_three_within_their_share_and_the_rest_counted() {
         langspan_core::INFLIGHT_LINES,
         "one worktree's changes group into one notice up to INFLIGHT_LINES: {told:?}"
     );
-    assert_eq!(told.omitted_inflight as usize, 10 - told.inflight.len());
+    assert_eq!(told.omitted_changes as usize, 10 - told.inflight.len());
     let too_many: Vec<_> = (0..=langspan_core::INFLIGHT_CANDIDATES)
         .map(|n| langspan_core::InflightSymbol {
             name: format!("q{n}"),

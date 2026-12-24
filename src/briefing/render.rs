@@ -711,6 +711,19 @@ pub(crate) fn message_line(message: &langspan_core::Message) -> String {
     cut_message_line(line, message)
 }
 
+/// The one line for all that a briefing leaves out, or nothing.
+fn rest_line(sessions: usize, changes: usize) -> String {
+    let rest: Vec<String> = [(sessions, "session(s)"), (changes, "change(s)")]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, kind)| format!("{count} other {kind}"))
+        .collect();
+    if rest.is_empty() {
+        return String::new();
+    }
+    format!("({}: `langspan brief`)\n", rest.join(", "))
+}
+
 /// The peer briefing's text within `limit`, and the briefing cut to the
 /// items that text shows in full (review comment 4711375989): a line left
 /// out or cut short, a path past a cut, and presence that did not fit are
@@ -773,7 +786,7 @@ pub(crate) fn render_peers_placed(
         inflight_bytes += line.len();
         text.push_str(&line);
     }
-    skipped += briefing.omitted_inflight as usize;
+    skipped += briefing.omitted_changes as usize;
     if briefing.inflight_partial {
         if text.len() + INFLIGHT_PARTIAL.len() + 1 + footer.len() + 96 > limit {
             skipped += 1;
@@ -1069,14 +1082,7 @@ pub(crate) fn render_peers_placed(
     if unshown > 0 {
         text.push_str(&format!("({unshown} more message(s) waiting.)\n"));
     }
-    let rest: Vec<String> = [(omitted, "session(s)"), (skipped, "change(s)")]
-        .into_iter()
-        .filter(|(count, _)| *count > 0)
-        .map(|(count, kind)| format!("{count} other {kind}"))
-        .collect();
-    if !rest.is_empty() {
-        text.push_str(&format!("({}: `langspan brief`)\n", rest.join(", ")));
-    }
+    text.push_str(&rest_line(omitted, skipped));
     text.push_str(footer);
     if text.len() + command.len() <= whole_limit {
         text.push_str(&command);

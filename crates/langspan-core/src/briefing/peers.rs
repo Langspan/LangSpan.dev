@@ -123,14 +123,17 @@ impl Work<'_> {
         let relation = super::relation(me, peer);
         let task_known = relation == Some(PeerRelation::Subagent);
         let git = state.workspace_git.get(&peer.workspace_id);
-        // Held files that are shared come first, so that none is cut unseen.
-        let (shared, apart): (Vec<&str>, Vec<&str>) =
-            (self.editing.iter().copied()).partition(|path| overlap.contains(path));
-        let room = BRIEF_PATHS.saturating_sub(shared.len());
-        let mut editing: Vec<&str> = [&shared[..], &apart[..apart.len().min(room)]].concat();
-        if shared.len() <= BRIEF_PATHS {
-            editing.sort_unstable();
-        }
+        // Every held file that is shared is named, beside a few others.
+        let shared = (self.editing.iter()).filter(|path| overlap.contains(*path));
+        let mut room = BRIEF_PATHS.saturating_sub(shared.count());
+        let editing = self.editing.iter().copied().filter(|path| {
+            overlap.contains(path) || {
+                let fits = room > 0;
+                room = room.saturating_sub(1);
+                fits
+            }
+        });
+        let editing: Vec<&str> = editing.collect();
         let same_task = super::same_task::same_task(
             (&mine.targets, &mine.editing),
             (&self.targets, &self.editing),

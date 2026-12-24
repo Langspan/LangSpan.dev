@@ -272,7 +272,7 @@ fn briefing(peers: Vec<PeerWork>) -> Briefing {
         interface_changes: Vec::new(),
         interface_notice_ids: Vec::new(),
         inflight: Vec::new(),
-        omitted_inflight: 0,
+        omitted_changes: 0,
         inflight_partial: false,
         notes: Vec::new(),
         messages: Vec::new(),
@@ -344,7 +344,7 @@ fn inflight_lines_keep_to_their_share_beside_everything_else_and_count_the_rest(
     full.inflight = (0..3)
         .map(|n| inflight(&format!("f{n}"), &"y".repeat(60)))
         .collect();
-    full.omitted_inflight = 2;
+    full.omitted_changes = 2;
     let text = render_briefing(&full);
     assert!(text.len() <= BRIEFING_LIMIT, "{}", text.len());
     let lines: Vec<&str> = text
