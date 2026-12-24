@@ -1,6 +1,6 @@
 use super::line::LAND_AS_LONG_AS;
 use super::own_folder::clear;
-use crate::ownership::own_folder::{CALLED, SESSION, lines, warn};
+use crate::ownership::own_folder::{CALLED, lines, made_for, warn};
 use crate::process::group::GroupCommand;
 use langspan_core::{LivenessStatus, State};
 use std::{
@@ -31,16 +31,8 @@ fn clear_every() -> Duration {
 }
 
 fn folders((own, root): (PathBuf, PathBuf)) -> Vec<(PathBuf, String, PathBuf)> {
-    let all = fs::read_dir(root.join(".git/worktrees"))
-        .into_iter()
-        .flatten();
-    let noted = all.flatten().filter_map(|one| {
-        let session = fs::read_to_string(one.path().join(SESSION)).ok()?;
-        let pointer = fs::read_to_string(one.path().join("gitdir")).ok()?;
-        let folder = Path::new(pointer.trim_end()).parent()?.to_owned();
-        Some((folder, session.trim_end().to_owned(), own.clone()))
-    });
-    noted.collect()
+    let all = made_for(&root).map(|(_, folder, session)| (folder, session, own.clone()));
+    all.collect()
 }
 
 impl Keeper {

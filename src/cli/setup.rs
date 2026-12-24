@@ -1379,18 +1379,21 @@ fn folders_not_allowed(
     home: &UserHome,
     state_dir: &std::path::Path,
     apply: bool,
-) -> Result<Option<crate::ownership::commit::git_hook::HookChange>, crate::Error> {
-    let folders = crate::ownership::own_folder::folders(state_dir);
-    let allow = crate::install::user_install::own_folders::allow;
-    let changed = allow(home, &folders, false, apply)?;
-    Ok(
-        changed.map(|file| crate::ownership::commit::git_hook::HookChange {
-            path: format!("the agents' own folders in {}", file.display()).into(),
-            applied: apply,
-            content: None,
-            advice: None,
-        }),
-    )
+) -> Result<Vec<crate::ownership::commit::git_hook::HookChange>, crate::Error> {
+    let not_allowed = crate::install::user_install::own_folders::not_allowed;
+    let mut changes = Vec::new();
+    for own in crate::ownership::own_folder::places(state_dir) {
+        let changed = not_allowed(home, &own, apply)?;
+        changes.extend(
+            changed.map(|file| crate::ownership::commit::git_hook::HookChange {
+                path: format!("the agents' own folders in {}", file.display()).into(),
+                applied: apply,
+                content: None,
+                advice: None,
+            }),
+        );
+    }
+    Ok(changes)
 }
 
 /// On uninstall, stops and removes the login service LangSpan wrote, if

@@ -7,7 +7,7 @@ use crate::{
         self, MERGE_SETTINGS,
         line_writer::{Answer, LineWriter, Piece},
     },
-    ownership::own_folder::{GIVEN, SESSION},
+    ownership::own_folder::{GIVEN, SENT, SESSION},
 };
 use std::{
     collections::BTreeSet,
@@ -20,7 +20,6 @@ pub(super) const BASE: &str = "refs/worktree/langspan/base";
 const BACK: &str = "refs/worktree/langspan/back/";
 pub(super) const BEFORE: &str = "refs/worktree/langspan/before-move";
 const HOOK: &str = "hook.langspan-line";
-const SENT: &str = "langspan-sent";
 const BUSY: [&str; 5] = [
     "rebase-merge",
     "rebase-apply",
@@ -30,10 +29,7 @@ const BUSY: [&str; 5] = [
 ];
 
 pub(super) fn set_hook(state_dir: &Path, root: &Path) -> Result<(), Error> {
-    use crate::ownership::commit::git_hook::runs_configured_hooks;
-    if !runs_configured_hooks() {
-        return Err("folders for agents need Git 2.54 or later".into());
-    }
+    use crate::ownership::commit::git_hook::{follow_file, runs_configured_hooks};
     let quoted = |path: &Path| format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"));
     let program = quoted(&crate::install::installed_executable(
         &std::env::current_exe()?,
@@ -44,6 +40,16 @@ pub(super) fn set_hook(state_dir: &Path, root: &Path) -> Result<(), Error> {
          [ -x {program} ] || {{ echo 'langspan is not installed there: this commit is not on the line' >&2; exit 0; }}; \
          {program} --state-dir {state} line follow || :"
     );
+    let Some(theirs) = follow_file(root, state_dir, &command, soon())? else {
+        return Ok(());
+    };
+    if !git::only_one() || !runs_configured_hooks() {
+        return Err(format!(
+            "{} is a hook of your own. Put this at its end, then try again:\n{command}",
+            theirs.display()
+        )
+        .into());
+    }
     let command_before_event = [("command", &*command), ("event", "post-commit")];
     for (key, value) in command_before_event {
         let key = format!("{HOOK}.{key}");
@@ -107,7 +113,7 @@ pub(super) fn back(state_dir: &Path, cwd: &Path, id: &str) -> Result<String, Err
     let folder = Folder::at(state_dir, cwd)?;
     let _turn = folder.place.turn()?;
     folder.recover()?;
-    folder.back(id)
+    folder.back(&folder.commit(id)?)
 }
 
 pub(super) fn settle(state_dir: &Path, cwd: &Path) -> Result<(), Error> {

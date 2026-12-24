@@ -20,6 +20,7 @@ const PIECES: usize = 4;
 
 pub(crate) struct World {
     pub(crate) base: PathBuf,
+    pub(crate) path: std::ffi::OsString,
 }
 
 impl Drop for World {
@@ -32,7 +33,8 @@ impl World {
     pub(crate) fn new() -> Self {
         let base = support::scratch_dir("ls-own-folders");
         support::private_dir(&base.join("state"));
-        let world = Self { base };
+        let path = std::env::var_os("PATH").unwrap();
+        let world = Self { base, path };
         let person = world.person();
         git(&world.base, &["init", "-q", "--bare", "-b", "main", "hub"]);
         git(&world.base, &["init", "-q", "-b", "main", "person"]);
@@ -67,6 +69,7 @@ impl World {
         support::no_real_host(&mut command)
             .current_dir(at)
             .env("HOME", &self.base)
+            .env("PATH", &self.path)
             .env_remove("CLAUDE_CONFIG_DIR")
             .env("LANGSPAN_STATE_DIR", self.base.join("state"))
             .env("LANGSPAN_STATE_FLOOR_BYTES", "0")

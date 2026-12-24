@@ -1,11 +1,19 @@
+use super::batch::TELL_BUDGET;
 use super::own_folder::{back, follow, make, set_hook, settle};
 use super::{Check, GIT_BUDGET, Target, checkout, gate, gate_log};
 use crate::{
     Error,
     checks::integrate::{NOTED, Ran, Shape, is_ancestor, push_candidate, remote_tip},
     fs::local,
-    git::{self, line_writer::LineWriter},
-    ownership::own_folder::{CALLED, ON, folders, lines, own_place},
+    git::{
+        self,
+        line_writer::{Answer, LineWriter},
+    },
+    install::user_install::{
+        detect::UserHome,
+        own_folders::{ALLOWED, allow, not_allowed},
+    },
+    ownership::own_folder::{CALLED, ON, folders_of, own_place, sender_of},
     process::bounded::poll_until,
 };
 use std::{
@@ -26,6 +34,7 @@ const CHECK: &str = "check.process";
 const LISTED: usize = 64 << 20;
 
 pub(super) struct Place {
+    state_dir: PathBuf,
     pub(super) root: PathBuf,
     pub(super) own: PathBuf,
     config: gate::Config,
@@ -65,9 +74,11 @@ impl Place {
     pub(super) fn at(state_dir: &Path, cwd: &Path) -> Result<Self, Error> {
         let found = git::identity(cwd, soon())?;
         let config = gate::read(&found.root, "HEAD", soon())?;
-        let own = own_place(&std::path::absolute(state_dir)?, &found.common_dir);
+        let state_dir = std::path::absolute(state_dir)?;
+        let own = own_place(&state_dir, &found.common_dir);
         local::private_directory(&own)?;
         Ok(Self {
+            state_dir,
             root: found.root,
             own,
             main: format!("refs/langspan/land/{}/{}", config.remote, config.onto),
@@ -177,6 +188,62 @@ impl Place {
     }
 }
 
+fn first_error(log: &Path) -> String {
+    let lines = gate_log::failure_lines(log).unwrap_or_default();
+    lines.into_iter().next().unwrap_or_default()
+}
+
+enum Came {
+    Failing(String),
+    Clashing(String),
+    Held(String),
+}
+
+impl Place {
+    fn tell(&self, id: &str, kind: &str, came: &Came) {
+        let subject = run(&self.root, &["log", "-1", "--format=%s", id]).unwrap_or_default();
+        let piece = format!("Your piece \"{}\"", crate::text::clean(&subject, 40));
+        let back = format!("Run `langspan line back {id:.10}` in your folder, repair it, commit.");
+        let text = match came {
+            Came::Failing(error) => {
+                format!("{piece} fails the check and is off the line: {error:.80}. {back}")
+            }
+            Came::Clashing(files) => {
+                format!("{piece} is off the line, it clashes in {files:.80}. {back}")
+            }
+            Came::Held(error) => format!(
+                "{piece} fails like the one before it, so nothing lands: {error:.80}. If it is yours, commit a repair in your folder; else tell the person."
+            ),
+        };
+        let Some((folder, session)) = sender_of(&self.root, id) else {
+            return;
+        };
+        let workspace = crate::ids::user_workspace_id(&folder);
+        let there = session.split_once('.').and_then(|(tool, host)| {
+            let there = crate::ids::workspace_session(host, &workspace)?;
+            Some((workspace, format!("{tool}.{there}")))
+        });
+        let here = (crate::ids::user_workspace_id(&self.root), session);
+        let mut answers = Vec::new();
+        for (workspace, to) in there.into_iter().chain([here]) {
+            let (fields, to) = ([id, kind, &to], (&*workspace, &*to));
+            let notice = crate::shell::sender::notice(("line", &fields), to, text.clone(), vec![]);
+            let answer = poll_until(Instant::now() + TELL_BUDGET, WATCH, || {
+                Ok(crate::ipc::client::call(&self.state_dir, &notice).ok())
+            });
+            let answer = answer.ok().flatten().map(|answer| answer.outcome);
+            if matches!(answer, Some(langspan_core::Outcome::MessageSent { .. })) {
+                return;
+            }
+            answers.push((to.1.to_owned(), answer));
+        }
+        crate::text::log_line::log_json(&serde_json::json!({
+            "level": "warn", "event": "author_not_told", "piece": id,
+            "detail": format!("{answers:?}"),
+        }));
+    }
+}
+
 struct Passed(String);
 
 struct Waiting {
@@ -217,13 +284,29 @@ pub fn line(
 
 fn on(state_dir: &Path, cwd: &Path) -> Result<String, Error> {
     let place = Place::at(state_dir, cwd)?;
+    if !place.root.join(".git").is_dir() {
+        return Err("run this in the repository's main checkout".into());
+    }
     place.fetch()?;
     set_hook(state_dir, &place.root)?;
     let root = place.root.to_str().ok_or("the path is not UTF-8")?;
     std::fs::write(place.own.join(ON), root)?;
-    allow(state_dir, true)?;
+    let folders = folders_of(&place.state_dir, &place.root, &place.own);
+    let allowed = match allow(&UserHome::new(None)?, &folders, true, true)? {
+        None => String::new(),
+        Some(file) => {
+            std::fs::write(
+                place.own.join(ALLOWED),
+                folders.as_os_str().as_encoded_bytes(),
+            )?;
+            let (folders, file) = (folders.display(), file.display());
+            format!(
+                "\nClaude Code may now also write in {folders}: that is a new entry under permissions.additionalDirectories in {file}, and `langspan line off` takes it out again."
+            )
+        }
+    };
     Ok(format!(
-        "On for {root}: agents work in folders of their own, and what they commit is checked and goes to {}. `langspan line off` ends it.",
+        "On for {root}: agents work in folders of their own, and what they commit is checked and goes to {}. `langspan line off` ends it.{allowed}",
         place.config.onto
     ))
 }
@@ -234,16 +317,8 @@ fn off(state_dir: &Path, cwd: &Path) -> Result<String, Error> {
     if on.exists() {
         std::fs::remove_file(on)?;
     }
-    if lines(state_dir).next().is_none() {
-        allow(state_dir, false)?;
-    }
+    not_allowed(&UserHome::new(None)?, &place.own, true)?;
     Ok(format!("Off for {}.", place.root.display()))
-}
-
-fn allow(state_dir: &Path, allowed: bool) -> Result<(), Error> {
-    use crate::install::user_install::{detect::UserHome, own_folders};
-    let state_dir = std::path::absolute(state_dir)?;
-    own_folders::allow(&UserHome::new(None)?, &folders(&state_dir), allowed, true).map(|_| ())
 }
 
 #[derive(PartialEq)]
@@ -314,6 +389,9 @@ impl Place {
         for (id, why) in back.map_err(|why| format!("the line stays as it was: {why:?}"))? {
             let piece = named(&self.root, &id);
             say(format!("{piece} went back to its author: {why:?}"));
+            if let Answer::Clash(files) = why {
+                self.tell(&id, "clashed", &Came::Clashing(files.join(", ")));
+            }
         }
         let format = "--format=%H %(trailers:key=LangSpan-Piece,valueonly,separator=%x20)";
         let range = format!("{main}..{}", self.tip()?);
@@ -377,6 +455,8 @@ impl Place {
         let checked = self.own.join("check.log");
         if std::mem::replace(taken, true) {
             let (piece, onto) = (named(&self.root, &suspect.commit), &self.config.onto);
+            gate_log::record_failure(&checked, onto)?;
+            self.tell(&suspect.id, "held", &Came::Held(first_error(&checked)));
             let why = format!(
                 "{piece} fails the check too, and nothing landed since the last piece was taken out. So {onto} or this machine is suspect, and no more pieces are taken out"
             );
@@ -388,6 +468,7 @@ impl Place {
         let piece = named(&self.root, &suspect.commit);
         let main = self.fetch()?;
         self.waiting(&main, std::slice::from_ref(&suspect.id), say)?;
+        self.tell(&suspect.id, "failed", &Came::Failing(first_error(&log)));
         say(format!(
             "{piece} fails the check twice and is taken out; {}",
             gate_log::failure(&log)?

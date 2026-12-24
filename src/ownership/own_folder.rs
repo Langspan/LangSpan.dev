@@ -14,8 +14,21 @@ pub(crate) const GIVEN: &str = "langspan-given";
 pub(crate) const SESSION: &str = "langspan-session";
 pub(crate) const PLAN: &str = "langspan-move";
 
-pub(crate) fn folders(state_dir: &Path) -> PathBuf {
-    state_dir.join("folders")
+fn short(text: &str) -> String {
+    let mut digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes()));
+    digest.truncate(8);
+    digest
+}
+
+pub(crate) fn folders_of(state_dir: &Path, root: &Path, own: &Path) -> PathBuf {
+    let name = root.file_name().unwrap_or_default().to_string_lossy();
+    let name = format!("{name}-{}", short(&own.to_string_lossy()));
+    state_dir.join("folders").join(name)
+}
+
+pub(crate) fn places(state_dir: &Path) -> Vec<PathBuf> {
+    let places = fs::read_dir(state_dir.join("line")).into_iter().flatten();
+    places.flatten().map(|place| place.path()).collect()
 }
 
 pub(crate) fn own_place(state_dir: &Path, common_dir: &Path) -> PathBuf {
@@ -24,11 +37,9 @@ pub(crate) fn own_place(state_dir: &Path, common_dir: &Path) -> PathBuf {
 }
 
 pub(crate) fn lines(state_dir: &Path) -> impl Iterator<Item = (PathBuf, PathBuf)> {
-    let lines = fs::read_dir(state_dir.join("line")).into_iter().flatten();
-    lines.flatten().filter_map(|line| {
-        let root = fs::read_to_string(line.path().join(ON)).ok()?;
-        let root = PathBuf::from(root);
-        root.is_dir().then(|| (line.path(), root))
+    places(state_dir).into_iter().filter_map(|own| {
+        let root = PathBuf::from(fs::read_to_string(own.join(ON)).ok()?);
+        root.is_dir().then_some((own, root))
     })
 }
 
@@ -40,6 +51,30 @@ pub(crate) enum Own {
 fn git_dir(folder: &Path) -> Option<PathBuf> {
     let pointer = fs::read_to_string(folder.join(".git")).ok()?;
     Some(pointer.strip_prefix("gitdir: ")?.trim_end().into())
+}
+
+pub(crate) const SENT: &str = "langspan-sent";
+
+pub(crate) fn made_for(root: &Path) -> impl Iterator<Item = (PathBuf, PathBuf, String)> {
+    let all = fs::read_dir(root.join(".git/worktrees"))
+        .into_iter()
+        .flatten();
+    all.flatten().filter_map(|one| {
+        let git = one.path();
+        let session = fs::read_to_string(git.join(SESSION)).ok()?;
+        let pointer = fs::read_to_string(git.join("gitdir")).ok()?;
+        let folder = Path::new(pointer.trim_end()).parent()?.to_owned();
+        Some((git, folder, session.trim_end().to_owned()))
+    })
+}
+
+pub(crate) fn sender_of(root: &Path, piece: &str) -> Option<(PathBuf, String)> {
+    let (_, folder, session) = made_for(root).find(|(git, _, _)| {
+        let sent = fs::read_to_string(git.join(SENT)).unwrap_or_default();
+        sent.lines()
+            .any(|line| line.split(' ').any(|one| one == piece))
+    })?;
+    Some((folder.canonicalize().ok()?, session))
 }
 
 fn is_ready(folder: &Path) -> bool {
@@ -67,16 +102,9 @@ pub(crate) fn folder_for(
 ) -> Option<Own> {
     let own = switched_on(state_dir, root)?;
     let state_dir = std::path::absolute(state_dir).ok()?;
-    let short = |text: &str| {
-        let mut digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes()));
-        digest.truncate(8);
-        digest
-    };
     let tool = session.split('.').next()?;
     let name = format!("{tool}-{}", short(session));
-    let repository = root.file_name()?.to_string_lossy();
-    let repository = format!("{repository}-{}", short(&own.to_string_lossy()));
-    let folder = folders(&state_dir).join(repository).join(&name);
+    let folder = folders_of(&state_dir, root, &own).join(&name);
     let told_in = own.join(format!("{name}.told"));
     let ready = is_ready(&folder);
     let told = fs::read_to_string(&told_in).unwrap_or_default();

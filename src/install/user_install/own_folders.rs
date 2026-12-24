@@ -1,8 +1,12 @@
 use super::detect::{UserHome, claude_hooks_installed};
 use crate::{hosts::vendor::Vendor, install::change_json};
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
+pub(crate) const ALLOWED: &str = "allowed";
 const PERMISSIONS: &str = "permissions";
 const MORE: &str = "additionalDirectories";
 
@@ -50,4 +54,20 @@ pub(crate) fn allow(
     let folders = folders.to_str().ok_or("the state folder is not UTF-8")?;
     let plan = |settings: &mut Value| plan(settings, folders, allowed);
     Ok(change_json(&file, &plan, apply)?.then_some(file))
+}
+
+pub(crate) fn not_allowed(
+    home: &UserHome,
+    own: &Path,
+    apply: bool,
+) -> Result<Option<PathBuf>, crate::Error> {
+    let noted = own.join(ALLOWED);
+    let Ok(folders) = fs::read_to_string(&noted) else {
+        return Ok(None);
+    };
+    let changed = allow(home, folders.as_ref(), false, apply)?;
+    if apply {
+        fs::remove_file(noted)?;
+    }
+    Ok(changed)
 }
