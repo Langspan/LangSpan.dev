@@ -641,9 +641,8 @@ could switch that off:
   golden files only, when no hosted policy path changed), and the checker the
   landing gate runs on every landing (`gate-checks test-integrity`, under `tools/gate-checks`
   above, which the check builds from the base commit);
-- `scripts/verify-promotion.sh` and `scripts/land-gate.sh`: the local full
-  verification, run from the tree of `main`, and
-  the gate it runs, which runs `check.sh`.
+- `scripts/land-gate.sh`: starts the landing gate, `gate-checks tier1`, from
+  the tree of `main`.
 
 The rest of CI is not listed and lands like any other change. A change there
 cannot make a required job pass without its checks; at most it weakens the

@@ -39,6 +39,10 @@ server.listen(0, '127.0.0.1', async () => {
 });
 "#;
 
+const TIMED_RUNS: usize = 9;
+pub const STARTUP_LIMIT: Duration = Duration::from_millis(20);
+pub const REPLAY_LIMIT: Duration = Duration::from_millis(15);
+
 pub(crate) const GATE: &str = "#!/bin/sh\ntest -f base.txt\n";
 pub(crate) const POLICY: &str = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "gate.sh"]}"#;
 
@@ -54,6 +58,9 @@ pub struct Options {
     pub candidate: Candidate,
     pub source: PathBuf,
     pub keep: bool,
+    /// Judged in place of each timed run's real time, so that a test does not
+    /// depend on the machine's load. The commands still run.
+    pub fixed_time: Option<Duration>,
 }
 
 pub struct Outcome {
@@ -226,6 +233,20 @@ pub(crate) fn problems(doctor_json: &str) -> Option<u64> {
     let after = doctor_json.split_once("\"problems\":")?.1.trim_start();
     let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
     digits.parse().ok()
+}
+
+pub fn within(limit: Duration, samples: &[Duration]) -> Result<String, String> {
+    let mut sorted = samples.to_vec();
+    sorted.sort_unstable();
+    let median = *sorted.get(sorted.len() / 2).ok_or("nothing was timed")?;
+    let (took, allowed) = (median.as_millis(), limit.as_millis());
+    if took > allowed {
+        return Err(format!(
+            "took {took} ms (median of {}), over the limit of {allowed} ms; find what slowed it, or measure it on the release's runners and raise the limit in tools/release-smoke/src/packaged.rs",
+            samples.len()
+        ));
+    }
+    Ok(format!("{took} ms (median), limit {allowed} ms"))
 }
 
 impl Smoke {
@@ -650,6 +671,21 @@ impl Smoke {
         Ok(format!("{} line(s)", ran.stdout.lines().count()))
     }
 
+    fn timed(&self, arg: &str, limit: Duration, fixed: Option<Duration>) -> Result<String, String> {
+        let installed = self
+            .home
+            .join(".npm-global/lib/node_modules/langspan/vendor/langspan");
+        let mut samples = Vec::with_capacity(TIMED_RUNS);
+        for run in 0..=TIMED_RUNS {
+            let mut command = self.command(&installed, &self.home);
+            let ran = self.ok(command.arg(arg), QUICK)?;
+            if run > 0 {
+                samples.push(fixed.unwrap_or(ran.elapsed));
+            }
+        }
+        within(limit, &samples)
+    }
+
     fn two_sessions(&self) -> Result<String, String> {
         let seen = two_sessions::run(&self.base.join("two"), |work| {
             self.command(self.langspan(), work)
@@ -689,11 +725,17 @@ impl Smoke {
         self.step("tarball-contents", |smoke| smoke.check_tarball())?;
         self.step("npm-install", |smoke| smoke.install())?;
         self.step("version", |smoke| smoke.version())?;
+        self.step("startup-time", |smoke| {
+            smoke.timed("--version", STARTUP_LIMIT, options.fixed_time)
+        })?;
         self.step("daemon", Smoke::start_daemon)?;
         self.step("doctor", |smoke| smoke.doctor())?;
         self.step("init", |smoke| smoke.init())?;
         self.step("land", |smoke| smoke.land())?;
         self.step("replay", |smoke| smoke.replay())?;
+        self.step("replay-time", |smoke| {
+            smoke.timed("replay", REPLAY_LIMIT, options.fixed_time)
+        })?;
         self.step("two-sessions", |smoke| smoke.two_sessions())?;
         Ok(())
     }

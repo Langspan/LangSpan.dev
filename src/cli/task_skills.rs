@@ -252,8 +252,21 @@ mod tests {
         }
     }
 
+    /// One-line YAML text: double-quoted, or plain without what ends plain text.
+    fn is_yaml_text(value: &str) -> bool {
+        if value.starts_with('"') {
+            return serde_json::from_str::<String>(value).is_ok_and(|text| !text.trim().is_empty());
+        }
+        !value.is_empty()
+            && !value.starts_with(|first| "[]{}&*!|>'%@`\"#,?:- ".contains(first))
+            && !value.contains(": ")
+            && !value.contains(" #")
+            && !value.ends_with(':')
+    }
+
     #[test]
     fn every_skill_has_the_name_and_description_without_which_a_host_drops_it() {
+        assert!(!is_yaml_text("Use when asked: review"));
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut skills = vec![crate::cli::skill::render(
             crate::hosts::vendor::Vendor::ClaudeCode,
@@ -263,10 +276,12 @@ mod tests {
         for dir in [
             root.join("packaging/claude-code-plugin/skills"),
             root.join(".agents/skills"),
+            root.join(".claude/skills"),
         ] {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let file = entry.unwrap().path().join("SKILL.md");
-                skills.push(std::fs::read_to_string(file).unwrap());
+                let text = std::fs::read_to_string(&file);
+                skills.push(text.unwrap_or_else(|e| panic!("{}: {e}", file.display())));
             }
         }
         assert!(skills.len() > 6);
@@ -277,8 +292,10 @@ mod tests {
             let head = head.unwrap_or_else(|| panic!("no frontmatter: {text}")).0;
             for key in ["name: ", "description: "] {
                 let value = head.lines().find_map(|line| line.strip_prefix(key));
-                let said = value.is_some_and(|value| !value.trim_matches([' ', '"']).is_empty());
-                assert!(said, "no {key}in: {head}");
+                assert!(
+                    value.is_some_and(is_yaml_text),
+                    "{key}must be one line of YAML text; put it in double quotes: {head}"
+                );
             }
         }
     }

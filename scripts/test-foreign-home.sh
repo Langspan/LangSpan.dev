@@ -12,7 +12,7 @@ Environment:
   NEXTEST_PROFILE       nextest profile name
   NEXTEST_RETRIES       nextest retry count
   LANGSPAN_TEST_STAGE   all (default), archive, or shard
-  LANGSPAN_TEST_ARCHIVE archive file or directory for archive/shard stages
+  LANGSPAN_TEST_ARCHIVE archive file for archive/shard stages
   LANGSPAN_TEST_SHARD   K/N shard selector when LANGSPAN_TEST_STAGE=shard
 EOF
 }
@@ -61,30 +61,14 @@ case $stage in
     set -- --workspace --locked "$@"
     ;;
   archive)
-    if [ -d "$archive" ]; then
-      cargo nextest run --workspace --locked --no-run
-      cargo nextest list --workspace --locked --list-type binaries-only \
-        --message-format json >"$archive/binaries-metadata.json"
-      cargo metadata --format-version 1 --locked >"$archive/cargo-metadata.json"
-    else
-      cargo nextest archive --workspace --locked --zstd-long --archive-file "$archive"
-    fi
+    cargo nextest archive --workspace --locked --zstd-long --archive-file "$archive"
     ;;
   shard)
-    if [ -d "$archive" ]; then
-      metadata=$archive
-    else
-      cargo nextest run --archive-file "$archive" --workspace-remap . \
-        --extract-to . --extract-overwrite --no-run
-      metadata=target/nextest
-      set -- --workspace-remap . "$@"
-    fi
-    set -- --binaries-metadata "$metadata/binaries-metadata.json" \
-      --cargo-metadata "$metadata/cargo-metadata.json" \
-      --partition "slice:$LANGSPAN_TEST_SHARD" "$@"
-    if [ -n "${LANGSPAN_TEST_THREADS:-}" ]; then
-      set -- "$@" --test-threads="$LANGSPAN_TEST_THREADS"
-    fi
+    cargo nextest run --archive-file "$archive" --workspace-remap . \
+      --extract-to . --extract-overwrite --no-run
+    set -- --binaries-metadata target/nextest/binaries-metadata.json \
+      --cargo-metadata target/nextest/cargo-metadata.json \
+      --partition "slice:$LANGSPAN_TEST_SHARD" --workspace-remap . "$@"
     ;;
 esac
 
@@ -112,26 +96,9 @@ foreign() {
     -u AI_AGENT \
     LANGSPAN_TEST_HOST_PID= HOME="$home" "$@"
 }
-failures=${LANGSPAN_GATE_FAILURES:-}
-named=
-if [ "$stage" != archive ] && [ -n "$failures" ]; then
-  out=$(mktemp "${TMPDIR:-/tmp}/langspan-nextest.XXXXXX")
-  { foreign cargo nextest run "$@" 2>&1 && echo 0 >"$out.status" || echo $? >"$out.status"; } |
-    tee "$out"
-  status=$(cat "$out.status")
-  if [ "$status" != 0 ]; then
-    sh "$policy_scripts/gate-tests.sh" names "$out" >"$failures"
-    if [ ! -s "$failures" ]; then
-      rm -f "$out" "$out.status"
-      exit "$status"
-    fi
-    named=yes
-  fi
-  rm -f "$out" "$out.status"
-elif [ "$stage" != archive ]; then
+if [ "$stage" != archive ]; then
   foreign cargo nextest run "$@"
 fi
-if [ "$stage" != shard ] && [ -z "${LANGSPAN_GATE_ONLY:-}" ]; then
+if [ "$stage" != shard ]; then
   foreign cargo test --doc --workspace --locked
 fi
-if [ -n "$named" ]; then exit 86; fi
