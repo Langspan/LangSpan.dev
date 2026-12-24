@@ -40,7 +40,6 @@ gen-docs`).
 | --- | --- |
 | `anchored_notes` | a note's `anchor`, `anchor_state` and `tags`; `remember`'s `symbol` and `tags` (roadmap E1) |
 | `briefing_memory` | a session activity's `told`, `told_at_ms` and `context`; a briefing's `unchanged`; a delivery's `told` and `told_at_ms`; the `context_added` and `told_forgotten` events; `brief`'s `changes_only` (issue #222) |
-| `briefing_outcomes` | a delivery's `paths` in an event page (issue #43) |
 | `build_errors` | a check notice's `errors`, and the `errors` of `record_check`'s report (issue #703) |
 | `chained_events` | an event page's `digest`, `prev_digest` and `stored` on each event (ADR 0043, "The audit log"; issue #631) |
 | `checkout_clock` | the optional `finished_clock_ms` on a local checkout run report, which preserves the finish time across a delayed request (issue #1112) |
@@ -144,8 +143,8 @@ and response vector must encode to its own bytes.
 - Every request is larger by the list of names, about 200 bytes. The
   64 KiB frame bound is unchanged.
 - Withdrawing a capability needs no version bump: a client that asks for it is
-  granted the rest and goes on. `git_trouble`, `notice_recipients`,
-  `recap_since`, `refusal_outcomes`, `trails`, `usage` and `wake` were withdrawn
-  on 23 December 2026.
+  granted the rest and goes on. `briefing_outcomes`, `git_trouble`,
+  `notice_recipients`, `recap_since`, `refusal_outcomes`, `trails`, `usage` and
+  `wake` were withdrawn on 23 December 2026.
 - A client from before 0.5.0 is refused with one line that says to restart
   after upgrading.

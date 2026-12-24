@@ -2529,27 +2529,3 @@ fn an_interface_change_to_a_name_a_file_written_long_ago_uses_is_told() {
     assert_eq!(briefing.interface_changes.len(), 1, "{briefing:?}");
     assert_eq!(briefing.interface_changes[0].affected, ["src/api.rs"]);
 }
-
-#[test]
-fn a_delivered_briefing_records_the_paths_it_showed() {
-    let mut state = ready();
-    let edit = Command::Observe {
-        session_id: "bob".into(),
-        operation_id: "op-a".into(),
-        source: "test".into(),
-        tool: "Edit".into(),
-        paths: vec!["src/a.rs".into()],
-        result: ToolResult::Succeeded,
-        lease_id: None,
-    };
-    ok(run(&mut state, "bob-a", edit, 1_500));
-    let brief = Brief {
-        max_peers: 8,
-        deliver: true,
-        ..Brief::default()
-    };
-    let delivery = decide(&state, &brief.of("alice"), "b1", 2_000);
-    assert!(delivery.events.iter().any(|event| {
-        matches!(event, Event::BriefingDelivered { paths, .. } if paths == &["src/a.rs"])
-    }));
-}

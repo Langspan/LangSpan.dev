@@ -315,8 +315,7 @@ pub enum Event {
         /// when it only forgot items that no longer apply.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         told_at_ms: Option<u64>,
-        /// The paths this delivery showed the session, at most 64. Absent
-        /// from an earlier delivery.
+        /// No longer written: read from an earlier build's log, and unused.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         paths: Vec<String>,
     },

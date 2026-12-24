@@ -1040,9 +1040,9 @@ fn checkout_key(change: &CheckoutNotice) -> u64 {
 }
 
 /// The kinds of a peer's listed paths, each with its own key.
-pub(crate) const PEER_LISTS: [&str; 5] = ["overlap", "target", "editing", "recent", "looking"];
+const PEER_LISTS: [&str; 5] = ["overlap", "target", "editing", "recent", "looking"];
 
-pub(crate) fn peer_paths<'a>(peer: &'a PeerWork, kind: &str) -> Vec<&'a str> {
+fn peer_paths<'a>(peer: &'a PeerWork, kind: &str) -> Vec<&'a str> {
     match kind {
         "overlap" => peer.overlap.iter().map(String::as_str).collect(),
         "target" => peer.target_overlap.iter().map(String::as_str).collect(),
@@ -1521,7 +1521,7 @@ pub(crate) fn decide_brief(
                 signature,
                 told: told_next,
                 told_at_ms: shown.then_some(now_ms),
-                paths: delivery::briefed_paths(&briefing, shown),
+                paths: Vec::new(),
             });
         }
         delivery::record_items(&mut events, &briefing, command, now_ms, state.generation);

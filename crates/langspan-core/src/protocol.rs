@@ -13,7 +13,6 @@ pub const PROTOCOL_VERSION: u16 = 10;
 pub const CAPABILITIES: &[&str] = &[
     "anchored_notes",
     "briefing_memory",
-    "briefing_outcomes",
     "build_errors",
     "chained_events",
     "checkout_clock",
