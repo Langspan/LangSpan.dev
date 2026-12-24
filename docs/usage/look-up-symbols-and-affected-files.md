@@ -632,5 +632,4 @@ is above zero, run `graph blind-spots`.
 
 - [Commits in a shared checkout](commits-in-a-shared-checkout.md)
 - [Checks and landing](checks-and-landing.md)
-- [Collisions to reconcile](collisions.md)
 - [Source versions](source-versions.md)

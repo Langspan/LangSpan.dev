@@ -98,7 +98,7 @@ These lines are the repository's text, shown as data.
 ## Inconclusive integration checks
 
 An inconclusive `integrate check` says why, in the same words on the CLI and
-in the MCP result's `inconclusive` field:
+in the `--json` result's `inconclusive` field:
 
 | Field | Holds |
 | --- | --- |
@@ -115,7 +115,7 @@ paths are the repository's text, redacted and without control characters.
 
 ## Compare definitions across branches
 
-`integrate check --symbols` (`symbols: true` on `langspan_integrate_check`)
+`integrate check --symbols`
 also compares the branches' definitions before the command runs. For each
 branch, the files it changed in an indexed language (up to 1000, each up to
 1 MiB) are read from Git's object database at the branch and where it started
@@ -188,8 +188,8 @@ reports nothing to land. Neither flag ever forces a push or changes your
 checkout.
 
 Both also work on `integrate check`, so a check recorded with the same flags is
-the evidence a later `land` with them uses. Through MCP, pass `rebase` and
-`adapt_renames` to `langspan_integrate_check` and then to `langspan_land`.
+the evidence a later `land` with them uses. Through MCP,
+`langspan_land` takes `rebase` and `adapt_renames`.
 
 ## Land your own commits under the repository's gate
 
@@ -497,38 +497,6 @@ For example, `git cherry origin/main` marks equivalent patches with
 A cherry-pick changes commit IDs, so a commit range alone can include work
 already landed.
 
-## Ship commits and open a pull request
-
-When the repository merges through pull requests instead of pushing directly to
-an integration branch, ship your `commit --mine` commits to a pull-request
-branch without touching the shared checkout and open or update its pull request
-in one command:
-
-```sh
-langspan ship BRANCH COMMIT... --pr --title TEXT --body-file FILE [--base BRANCH] [--remote NAME] [--root DIR] [--json]
-```
-
-After cherry-picking `COMMIT...` onto `REMOTE/BRANCH` (or the default branch
-when `BRANCH` is new) and pushing a fast-forward, `--pr` looks up an open
-same-repository pull request for `BRANCH` targeting `--base` (default: the
-remote's default branch) on GitHub through `gh`, ignoring fork pull requests
-with the same branch name. If one is open, it updates its title and body with
-`gh pr edit`; otherwise it opens one with `gh pr create`. It prints the pull
-request number and URL and never merges. Every `gh` call names the host from
-`REMOTE`'s URL (`gh api --hostname HOST`, `-R HOST/OWNER/REPO`), so an ambient
-`GH_HOST` for another GitHub installation cannot redirect the lookup or edit.
-
-With `--json`, the result includes a `pr` object with `number`, `url`, and
-`action` (`created` or `updated`). Before pushing, `ship --pr` checks that
-`REMOTE`'s fetch and effective push URLs target the same GitHub repository and
-refuses split fetch/push remotes or multiple push URLs. On a non-GitHub remote,
-when `gh` is missing from `PATH`, or when `gh` exits non-zero, `ship --pr` exits
-1 and says which; if `gh` fails after the push
-succeeded, the error names the pushed branch and commit so rerunning the same
-command opens or updates the pull request without pushing again. See
-[Ship your commits to a pull-request branch](commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch)
-for push, conflict and `--sync` details.
-
 ## An agent's push to the default branch
 
 An agent's `git push` that would update the remote's default branch (the branch
@@ -610,8 +578,7 @@ See "Routing an agent's push" in
 See
 [ADR 0007](../adr/0007-check-evidence-integration-and-landing.md) for command
 syntax, input limits, and the gap between a successful push and recording it
-locally. `langspan_integrate_check` and `langspan_land` expose the same
-operations to agents (below).
+locally. `langspan_land` lands a checked tree for an agent over MCP.
 
 ## Automatic checks after a session's writes
 
@@ -795,8 +762,7 @@ langspan check flaky WORKSPACE --forget net::times_out [--name NAME] --request-i
 `--forget` clears what was learned about a test, including its last result, so
 its next failure is not labeled. A test or check name that looks like a secret
 is refused (`secret_in_test_name`) before anything is recorded: such a name is
-never learned, so there is nothing to forget. The MCP tool
-`langspan_flaky_tests` reads the same list.
+never learned, so there is nothing to forget.
 
 Only test names are kept, in the local event log; no output, and nothing is
 published. Names are read from at most 4 MiB of output (at most 100 names and
@@ -812,4 +778,3 @@ REMOTE/BRANCH`.
 ## Next steps
 
 - [Commits in a shared checkout](commits-in-a-shared-checkout.md)
-- [Collisions to reconcile](collisions.md)

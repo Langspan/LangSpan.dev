@@ -72,7 +72,7 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
         }
         walked += 1;
     }
-    assert!(walked >= 83, "{walked} vectors");
+    assert!(walked >= 86, "{walked} vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its

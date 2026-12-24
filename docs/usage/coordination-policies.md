@@ -11,8 +11,7 @@ wait works and the events it records.
 
 Each kind of coordination case has one policy
 ([ADR 0036](../adr/0036-coordination-policies.md)). `langspan policy WORKSPACE`
-prints the table in effect, `--json` prints it as rows, and the MCP tool
-`langspan_policy` reads it:
+prints the table in effect, and `--json` prints it as rows:
 
 | Case | Policy | Configurable |
 | --- | --- | --- |

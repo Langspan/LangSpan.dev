@@ -24,8 +24,6 @@ mod hook_liveness;
 mod hook_replies;
 #[path = "hosts/mcp.rs"]
 mod mcp;
-#[path = "hosts/mcp_doctor.rs"]
-mod mcp_doctor;
 #[path = "hosts/mcp_hooked.rs"]
 mod mcp_hooked;
 #[path = "hosts/shell_cd_workspace.rs"]

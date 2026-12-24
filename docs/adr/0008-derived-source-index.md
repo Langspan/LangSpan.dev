@@ -154,13 +154,13 @@ at once with the same scan unless a newer one waits, takes the rest.
 **Queries**, all read-only and bounded to 200 results, with index coverage in
 every answer:
 
-| CLI | MCP | Returns |
-| --- | --- | --- |
-| `graph symbol WORKSPACE NAME [--detail] [--rank [--session ID]]` | `langspan_symbol` (`detail`, `rank`, `session_id`) | Definitions of that name; with detail, what is around each (below); ranked, the code briefing's order with each one's dependents (below) |
-| `graph references WORKSPACE NAME` | `langspan_references` | Mentions of that name |
-| `graph impact WORKSPACE PATH [--depth N]` | `langspan_impact` (`depth`) | What the file exports, and other files mentioning those names; with a depth of 2 or 3, those files level by level (below) |
-| `graph blind-spots WORKSPACE` | `langspan_blind_spots` | The files the index cannot answer for, by reason (below) |
-| `graph history WORKSPACE NAME` | `langspan_history` | The recorded interface changes of that name, from the event log (below) |
+| CLI | Returns |
+| --- | --- |
+| `graph symbol WORKSPACE NAME [--detail] [--rank [--session ID]]` | Definitions of that name; with detail, what is around each (below); ranked, the code briefing's order with each one's dependents (below) |
+| `graph references WORKSPACE NAME` | Mentions of that name |
+| `graph impact WORKSPACE PATH [--depth N]` | What the file exports, and other files mentioning those names; with a depth of 2 or 3, those files level by level (below) |
+| `graph blind-spots WORKSPACE` | The files the index cannot answer for, by reason (below) |
+| `graph history WORKSPACE NAME` | The recorded interface changes of that name, from the event log (below) |
 
 **Symbol lookup with detail (added 25 November 2026, roadmap D1).** The
 indexer also stores, per definition, `body_digest`: the SHA-256 of the
@@ -276,8 +276,7 @@ also holds an earlier row for it. Tests: `blind_spots_name_partial_never_clean_a
 `impact_on_a_file_mentioned_only_by_a_partial_file_counts_one_blind_file` and
 `files_the_scan_did_not_read_and_other_languages_come_from_a_real_scan` in
 `src/graph.rs`; `blind_spots_name_the_files_the_index_cannot_answer_for` in
-`tests/awareness/graph.rs`; `stdio_blind_spots_names_a_partial_file_through_the_daemon`
-in `tests/hosts/mcp.rs`; golden vectors `fixtures/graph-blind-spots-*-v10.json`.
+`tests/awareness/graph.rs`; golden vectors `fixtures/graph-blind-spots-*-v10.json`.
 
 **Impact level by level (added 25 November 2026, roadmap D2).**
 `graph_impact` takes `depth`, 1 to 3 (`MAX_IMPACT_DEPTH`); anything else is
@@ -310,8 +309,7 @@ is the one earlier builds send. Nothing is stored. Tests:
 `impact_levels_with_long_paths_are_cut_to_one_frame_and_say_so` in
 `src/daemon.rs`;
 `impact_by_level_reaches_a_caller_of_a_caller_and_depth_one_is_unchanged`
-in `tests/awareness/graph.rs`; `stdio_impact_with_depth_returns_levels_by_name` in
-`tests/hosts/mcp.rs`; the request vectors in `tests/quick/protocol.rs`.
+in `tests/awareness/graph.rs`; the request vectors in `tests/quick/protocol.rs`.
 
 **Paths between symbols and a repository map (added 26 November 2026,
 roadmap D3).** Two read-only queries use four edge kinds, each with a
@@ -393,8 +391,7 @@ in `crates/langspan-graph/tests/languages/resolve.rs`;
 `a_relative_typescript_import_resolves_by_path_and_the_map_counts_its_edges`,
 `max_hops_outside_one_to_six_is_refused_with_the_allowed_range` and
 `a_path_search_capped_at_its_edge_bound_says_truncated` in
-`tests/awareness/graph.rs`; `stdio_path_and_map_follow_calls_and_imports` in
-`tests/hosts/mcp.rs`; the golden vectors `fixtures/graph-path-*-v10.json` and
+`tests/awareness/graph.rs`; the golden vectors `fixtures/graph-path-*-v10.json` and
 `fixtures/graph-map-*-v10.json`. Not yet called on a host.
 
 **Interface-change notices.** When a file is re-indexed, its exported symbols

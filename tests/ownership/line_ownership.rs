@@ -74,7 +74,7 @@ impl Fixture {
         let Outcome::Dashboard { dashboard } = answer.outcome else {
             panic!("not a dashboard: {answer:?}")
         };
-        dashboard.collisions.items
+        dashboard.collisions
     }
     /// The checkout as a plain directory: Git reports no working tree, so a
     /// shell command's snapshot is incomplete.
@@ -667,168 +667,24 @@ fn a_shell_write_with_an_incomplete_snapshot_gives_no_decision_and_says_why() {
     );
 }
 
-/// `langspan collisions` (roadmap B19) through the real CLI and daemon: an
+/// The dashboard's open collisions (roadmap B19) on a real daemon: an
 /// `unread_lines` refusal is an open item naming both sessions, and the
-/// refused session's admitted retry resolves it. Read from the event log by
-/// the daemon, so this needs the process and the store, not just the core.
+/// refused session's admitted retry closes it.
 #[test]
 fn an_unread_lines_refusal_is_an_open_collision_until_the_retry_is_admitted() {
     let f = Fixture::new();
-    let collisions = |open: bool| -> Value {
-        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
-        command
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["collisions", "work", "--json", "--state-dir"])
-            .arg(f.base.join("state"));
-        if open {
-            command.arg("--open");
-        }
-        let output = command.output().unwrap();
-        assert_eq!(output.status.code(), Some(0), "{output:?}");
-        let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
-        let answer = &answer["outcome"];
-        assert_eq!(answer["type"], "collisions", "{answer}");
-        answer["list"].clone()
-    };
     assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
     let refused = f.edit(CAROL, "alice 3", "carol 3");
     assert_eq!(refused.coverage, "denied_unread");
-    let list = collisions(true);
-    let items = list["items"].as_array().unwrap();
-    assert_eq!(items.len(), 1, "{list}");
-    assert_eq!(items[0]["kind"], "unread_lines");
-    assert_eq!(items[0]["state"], "open");
-    assert_eq!(
-        items[0]["sessions"],
-        json!([claude_session(CAROL), claude_session(ALICE)])
-    );
-    assert!(items[0]["id"].as_str().unwrap().starts_with("c-"));
     let open = f.open_items();
     assert_eq!(open.len(), 1, "{open:?}");
-    assert_eq!(open[0].id, items[0]["id"].as_str().unwrap());
+    assert_eq!(open[0].kind, langspan_core::CollisionKind::UnreadLines);
+    assert_eq!(
+        open[0].sessions,
+        [claude_session(CAROL), claude_session(ALICE)]
+    );
     assert_eq!(f.read(CAROL).coverage, "read_recorded");
     assert_eq!(f.edit(CAROL, "alice 3", "carol 3").coverage, "admitted");
-    assert_eq!(collisions(true)["items"], json!([]));
     let open = f.open_items();
     assert!(open.is_empty(), "{open:?}");
-    let all = collisions(false);
-    assert_eq!(all["items"][0]["state"], "resolved", "{all}");
-}
-
-/// `langspan collision resolve` through the real CLI and daemon: the open
-/// item is marked resolved with the resolver recorded, a retry of the same
-/// request appends nothing, and an unlisted ID is refused with the hint.
-/// Read from and written to the event log, so this needs the process and
-/// the store, not just the core.
-#[test]
-fn collision_resolve_marks_an_open_item_resolved_once_and_refuses_an_unknown_id() {
-    let f = Fixture::new();
-    let cli = |args: &[&str]| -> (Option<i32>, Value) {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(args)
-            .arg("--json")
-            .arg("--state-dir")
-            .arg(f.base.join("state"))
-            .output()
-            .unwrap();
-        let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
-        (output.status.code(), answer["outcome"].clone())
-    };
-    assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
-    assert_eq!(
-        f.edit(CAROL, "alice 3", "carol 3").coverage,
-        "denied_unread"
-    );
-    let (_, list) = cli(&["collisions", "work", "--open"]);
-    let id = list["list"]["items"][0]["id"].as_str().unwrap().to_owned();
-    let resolver = claude_session(ALICE);
-    let resolve = || {
-        cli(&[
-            "collision",
-            "resolve",
-            "work",
-            &id,
-            "--request-id",
-            "resolve-1",
-            "--session",
-            &resolver,
-        ])
-    };
-    let (code, resolved) = resolve();
-    assert_eq!(code, Some(0), "{resolved}");
-    assert_eq!(resolved["type"], "collision_resolved");
-    assert_eq!(resolved["collision"]["state"], "resolved");
-    assert_eq!(resolved["collision"]["resolved_by"], json!(resolver));
-    let (_, open) = cli(&["collisions", "work", "--open"]);
-    assert_eq!(open["list"]["items"], json!([]));
-    let (_, all) = cli(&["collisions", "work"]);
-    assert_eq!(all["list"]["items"][0]["state"], "resolved", "{all}");
-    assert_eq!(all["list"]["items"][0]["resolved_by"], json!(resolver));
-    let (code, again) = resolve();
-    assert_eq!(code, Some(0), "{again}");
-    assert_eq!(again, resolved);
-    let (_, events) = cli(&["events", "--limit", "1000"]);
-    let recorded = events["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|recorded| recorded["event"]["type"] == "collision_resolved")
-        .count();
-    assert_eq!(recorded, 1, "{events}");
-    let (code, unknown) = cli(&[
-        "collision",
-        "resolve",
-        "work",
-        "c-0",
-        "--request-id",
-        "resolve-2",
-    ]);
-    assert_ne!(code, Some(0), "{unknown}");
-    assert_eq!(unknown["code"], "unknown_collision");
-    assert!(
-        unknown["message"]
-            .as_str()
-            .unwrap()
-            .contains("langspan collisions work"),
-        "{unknown}"
-    );
-}
-
-/// `langspan_collisions` over the real MCP stdio adapter and daemon: the
-/// open item a hook refusal made is the one the CLI lists. Needs the
-/// adapter process, the daemon and the store, not just the core.
-#[test]
-fn the_mcp_collisions_tool_lists_the_open_item_a_refusal_made() {
-    let f = Fixture::new();
-    assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
-    assert_eq!(
-        f.edit(CAROL, "alice 3", "carol 3").coverage,
-        "denied_unread"
-    );
-    let mcp = support::Mcp::of(&f.base.join("state"));
-    let open = json!({"workspace_id": "work", "open_only": true});
-    let answer = mcp.answer("langspan_collisions", open.clone());
-    let list = &answer["outcome"]["list"];
-    assert_eq!(list["items"].as_array().unwrap().len(), 1, "{list}");
-    assert_eq!(list["items"][0]["kind"], "unread_lines");
-    assert_eq!(list["items"][0]["state"], "open");
-    let cli = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["collisions", "work", "--open", "--json", "--state-dir"])
-        .arg(f.base.join("state"))
-        .output()
-        .unwrap();
-    let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
-    assert_eq!(*list, cli["outcome"]["list"], "the same list as the CLI");
-    let id = list["items"][0]["id"].clone();
-    let arguments = json!({"request_id": "mcp-resolve-1", "workspace_id": "work",
-        "collision_id": id, "session_id": "claude-code.resolver"});
-    let resolved = mcp.answer("langspan_collision_resolve", arguments);
-    let collision = &resolved["outcome"]["collision"];
-    assert_eq!(collision["state"], "resolved", "{collision}");
-    assert_eq!(collision["resolved_by"], "claude-code.resolver");
-    let answer = mcp.answer("langspan_collisions", open);
-    let list = &answer["outcome"]["list"];
-    assert_eq!(list["items"], json!([]), "{list}");
 }

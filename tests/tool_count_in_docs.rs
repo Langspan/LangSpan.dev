@@ -87,21 +87,13 @@ fn the_command_name_reader_groups_subcommands_only() {
         "graph map w",
         "policy w",
         "policy set w conflict refuse --request-id r1",
-        "ship feat c1",
         "status --mine",
         "status --all",
         "land w --onto main --name n b",
         "land",
     ];
     let names: Vec<String> = command_names(&forms).into_iter().collect();
-    let expected = [
-        "graph map",
-        "graph symbol",
-        "land",
-        "policy",
-        "ship",
-        "status",
-    ];
+    let expected = ["graph map", "graph symbol", "land", "policy", "status"];
     assert_eq!(names, expected);
     assert!(names_command("Run `langspan land`.", "land"));
     assert!(!names_command("Run `langspan land-queue`.", "land"));
@@ -187,7 +179,7 @@ fn the_feature_map_names_every_command() {
         .iter()
         .filter_map(|form| form.split_whitespace().next().map(str::to_owned))
         .collect();
-    assert!(commands.len() > 48, "read only {} commands", commands.len());
+    assert!(commands.len() > 40, "read only {} commands", commands.len());
 
     let mut problems = Vec::new();
     let (missing, unknown) = held_to(&map, "commands", &commands);

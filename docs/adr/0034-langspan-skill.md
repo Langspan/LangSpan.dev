@@ -86,7 +86,7 @@ extra. The evidence was removed on 23 December 2026 and is in the Git history.
 It now keeps only what a session needs for its next action, within 3,500
 bytes in every form (down from 7,165 for Claude Code). The commands
 those sessions did not run (`adopt`, `ship`, `integrate check`,
-`land`, and the MCP tools `langspan_recall` and `langspan_history`) are left
+`land`, and the MCP tool `langspan_recall`) are left
 to the task skills, `langspan --help` and each tool's own description, and a
 test requires the skill to name each command those sessions did run.
 

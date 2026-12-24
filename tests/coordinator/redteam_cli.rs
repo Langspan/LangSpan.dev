@@ -432,10 +432,7 @@ fn home_exits_quietly_with_a_closed_stdout_pipe() {
 }
 
 #[test]
-fn mcp_answers_inflight_check_when_coordinator_dies() {
-    use serde_json::{Value, json};
-    use std::io::{BufRead, BufReader, Write};
-
+fn a_check_in_flight_ends_when_the_coordinator_dies() {
     let scene = Scene::new(&[], Repo::Commit);
     support::git(&scene.repo, &["branch", "-M", "main"]);
     support::git(&scene.repo, &["remote", "add", "origin", "."]);
@@ -460,70 +457,37 @@ fn mcp_answers_inflight_check_when_coordinator_dies() {
         .status
         .success()
     );
-    let mut mcp = support::Owned::spawn(
-        scene
-            .command(&["mcp"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null()),
-    );
-    let mut input = mcp.child().stdin.take().unwrap();
-    let mut output = BufReader::new(mcp.child().stdout.take().unwrap());
-    let reply = |output: &mut BufReader<std::process::ChildStdout>| {
-        assert!(
-            terminal::readable(output.get_ref(), Duration::from_secs(10)),
-            "MCP did not answer in 10 s"
-        );
-        let mut line = String::new();
-        output.read_line(&mut line).unwrap();
-        serde_json::from_str::<Value>(&line).unwrap()
-    };
-    writeln!(input, "{}", json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{
-        "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}
-    }})).unwrap();
-    assert_eq!(reply(&mut output)["id"], 0);
-    writeln!(
-        input,
-        "{}",
-        json!({"jsonrpc":"2.0","method":"notifications/initialized"})
-    )
-    .unwrap();
     let started = scene.root.join("started");
-    writeln!(input, "{}", json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
-        "name":"langspan_integrate_check","arguments":{"request_id":"inflight","workspace_id":"ws1",
-        "onto":"main","name":"test","branches":["feat"],"command":["/bin/sh","-c","touch \"$1\" && exec /bin/sleep 90","sh",started],"timeout_s":120}
-    }})).unwrap();
-    support::wait_until(
-        "integration command started",
-        Duration::from_secs(30),
-        || {
-            if terminal::readable(output.get_ref(), Duration::ZERO) {
-                panic!(
-                    "check returned before coordinator death: {}",
-                    reply(&mut output)
-                );
-            }
-            started.exists()
-        },
+    let script = "touch \"$1\" && exec /bin/sleep 90";
+    let mut check = support::Owned::spawn(
+        scene
+            .command(&[
+                "integrate",
+                "check",
+                "ws1",
+                "--onto",
+                "main",
+                "--name",
+                "test",
+            ])
+            .args(["feat", "--", "/bin/sh", "-c", script, "sh"])
+            .arg(&started)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped()),
     );
-    daemon.stop();
-    let answer = reply(&mut output);
-    assert_eq!(answer["id"], 1, "{answer}");
-    assert_eq!(answer["result"]["isError"], true, "{answer}");
-    assert!(
-        answer.to_string().contains("coordination unavailable"),
-        "{answer}"
-    );
-    writeln!(input, "{}", json!({"jsonrpc":"2.0","id":2,"method":"ping"})).unwrap();
-    assert_eq!(
-        reply(&mut output),
-        json!({"jsonrpc":"2.0","id":2,"result":{}})
-    );
-    drop(input);
-    support::wait_until("MCP exit after EOF", Duration::from_secs(30), || {
-        mcp.child().try_wait().unwrap().is_some()
+    support::wait_until("the check to start", Duration::from_secs(30), || {
+        started.exists()
     });
-    assert!(mcp.child().wait().unwrap().success());
+    daemon.stop();
+    support::wait_until("the check to end", Duration::from_secs(10), || {
+        check.child().try_wait().unwrap().is_some()
+    });
+    assert!(!check.child().wait().unwrap().success());
+    let mut said = String::new();
+    let mut stderr = check.child().stderr.take().unwrap();
+    std::io::Read::read_to_string(&mut stderr, &mut said).unwrap();
+    assert!(said.contains("coordination unavailable"), "{said}");
 }
 
 fn cli(scene: &Scene, args: &[&str]) -> std::process::Output {

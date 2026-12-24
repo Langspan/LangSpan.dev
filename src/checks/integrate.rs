@@ -10,7 +10,6 @@
 mod transport;
 pub(crate) use transport::{FetchError, push_candidate, remote_tip};
 pub(crate) mod pick;
-pub mod ship;
 
 pub mod catch_up;
 mod working_tree;

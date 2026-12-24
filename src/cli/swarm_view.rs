@@ -4,9 +4,8 @@
 //! closed panes and names the waiting agent in the window's title.
 
 use langspan_core::{
-    AgentRow, AgentState, CollisionKind, CollisionState, Command, Dashboard, DenialRow, Outcome,
-    Swarm, SwarmExitReason, SwarmMember, SwarmMemberState, SwarmView, TaskState, WaitKind,
-    WaitSource,
+    AgentRow, AgentState, CollisionKind, Command, Dashboard, DenialRow, Outcome, Swarm,
+    SwarmExitReason, SwarmMember, SwarmMemberState, SwarmView, TaskState, WaitKind, WaitSource,
 };
 use std::{
     io::{IsTerminal, Write},
@@ -266,14 +265,11 @@ pub(super) fn held(
     let (mut refused, mut reread, mut landings) = (Vec::new(), Vec::new(), Vec::new());
     let mut commits = Vec::new();
     let mut read_again = std::collections::BTreeSet::new();
-    for item in &dashboard.collisions.items {
+    for item in &dashboard.collisions {
         let Some(session) = item.sessions.first() else {
             continue;
         };
-        if item.state != CollisionState::Open
-            || !asked(session)
-            || workspace.is_some_and(|workspace| workspace != item.workspace_id)
-        {
+        if !asked(session) || workspace.is_some_and(|workspace| workspace != item.workspace_id) {
             continue;
         }
         let paths = item.paths.join(", ");

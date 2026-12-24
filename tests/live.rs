@@ -6,12 +6,8 @@ mod support;
 
 #[path = "live/antigravity_whole_file_write.rs"]
 mod antigravity_whole_file_write;
-#[path = "live/claude_activity.rs"]
-mod claude_activity;
 #[path = "live/claude_decision_hold.rs"]
 mod claude_decision_hold;
-#[path = "live/claude_doctor.rs"]
-mod claude_doctor;
 #[path = "live/claude_headless.rs"]
 mod claude_headless;
 #[path = "live/claude_heredoc.rs"]

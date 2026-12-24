@@ -196,21 +196,6 @@ Usage: langspan --help
                                  --submit hands reviewed commit IDs to a supervised
                                  landing and prints its durable receipt path.
                                  No landing without the coordinator (ADR 0054)
-  ship BRANCH COMMIT... [--pr --title TEXT --body-file FILE [--base BRANCH]]
-       [--remote NAME] [--root DIR]
-                                 Put your own commits (oldest first) on your pull-
-                                 request BRANCH without touching your checkout:
-                                 cherry-picked in memory onto the remote's BRANCH, or
-                                 its default branch when BRANCH is new, and pushed as
-                                 a fast-forward. Never forced, never to the default
-                                 branch. On a conflict nothing is pushed and the paths
-                                 are named (exit 1). With --pr, opens the pull request
-                                 for BRANCH on GitHub through gh (or updates title and
-                                 body of the open one), prints its number and URL, and
-                                 never merges; --base defaults to the default branch
-  ship BRANCH --sync [--remote NAME] [--root DIR]
-                                 Merge the remote's default branch into its BRANCH in
-                                 memory and push the merge, as for ship
   catch-up [--onto BRANCH] [--remote NAME] [--root DIR] [--upstream-wins]
            [--timeout-s N]
                                  Bring this checkout's branch up to date with the
@@ -270,15 +255,6 @@ Usage: langspan --help
                                  line, notes and messages naming the file within 30
                                  minutes, and changes back to an earlier signature.
                                  Reads only
-  collisions WORKSPACE [--open]  Refused writes and held commits still to reconcile
-                                 (at most 20 open), each naming both sessions: open
-                                 until the refused session's retry is admitted, expired
-                                 after 24 hours. --open leaves out the closed ones.
-                                 Reads only
-  collision resolve WORKSPACE ID --request-id ID [--session SESSION]
-                                 Mark an open collision resolved by hand, naming
-                                 the session that did it (none from your own
-                                 terminal). One already closed is left as it is
   policy WORKSPACE               The coordination policy table in effect: each kind
                                  of case, advisory, wait or refuse, and whether it can
                                  be set. Reads only

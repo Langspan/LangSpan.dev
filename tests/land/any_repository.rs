@@ -1,7 +1,7 @@
 #![cfg(unix)]
 
 use crate::{
-    line_by_itself::{Agent, LIMIT},
+    line_by_itself::{Agent, LIMIT, number},
     own_folders::{World, said},
     support::{self, git},
 };
@@ -54,10 +54,10 @@ impl World {
     }
 
     fn signatures(&self) -> String {
-        let person = self.person();
-        git(&person, &["fetch", "-q", "origin"]);
-        let ask = ["-c", "log.showSignature=false", "log", "--format=%s:%G?"];
-        git(&person, &[ask.as_slice(), &["origin/main"]].concat())
+        let signers = self.base.join("signers");
+        let signers = format!("gpg.ssh.allowedSignersFile={}", signers.display());
+        let ask = ["-c", &signers, "log", "--format=%s:%G?", "main"];
+        git(&self.base.join("hub"), &ask)
     }
 }
 
@@ -211,6 +211,50 @@ fn an_agent_hears_that_nothing_lands_now() {
     fs::write(folder.join("c.txt"), "c\n").unwrap();
     let said = agent.commits(&folder, "c.txt");
     assert!(!said.contains("nothing lands now"), "{said}");
+}
+
+#[test]
+fn a_commit_right_after_the_push_does_not_hear_that_nothing_lands() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    world.during("echo error: broken; exit 1\n");
+    let (folder, _) = piece(&world.agent(ONE), "a.txt");
+    support::wait_until("the lander to say so", LIMIT, || {
+        world.lander_said().contains("itself fails its check")
+    });
+    let while_the_lander_still_pushes = format!(
+        "#!/bin/sh\n[ ! -e \"$HOME/told\" ] || exit 0\nunset $(git rev-parse --local-env-vars)\ncd '{}' && echo b > b.txt && git add b.txt && git commit -m b.txt > \"$HOME/told\" 2>&1\n",
+        folder.display()
+    );
+    world.script("hub/hooks/post-receive", &while_the_lander_still_pushes);
+    fs::remove_file(world.base.join("during")).unwrap();
+    world.lands("both pieces to land", "b.txt");
+    let told = fs::read_to_string(world.base.join("told")).unwrap();
+    assert!(told.contains("is on the line."), "{told}");
+    assert!(!told.contains("nothing lands now"), "{told}");
+}
+
+#[test]
+fn a_lander_and_its_check_end_when_the_project_is_deleted() {
+    for (check, says) in [
+        ("sleep 300\n", ""),
+        ("sleep 1\nexit 1\n", "itself fails its check"),
+    ] {
+        let world = World::new();
+        world.on();
+        let _daemon = world.coordinator();
+        let who = "echo $PPID > \"$HOME/lander\"\necho $$ > \"$HOME/check\"\n";
+        world.during(&(who.to_owned() + check));
+        piece(&world.agent(ONE), "a.txt");
+        let [lander, check] = ["lander", "check"].map(|file| number(&world.base.join(file)));
+        support::wait_until("the lander to say so", LIMIT, || {
+            world.lander_said().contains(says)
+        });
+        fs::remove_dir_all(world.person()).unwrap();
+        support::process_gone(lander);
+        support::process_gone(check);
+    }
 }
 
 const NO_TWO: &str = "#!/bin/sh\ngit diff --cached | grep -q '^+two' && { echo 'project check: no two' >&2; exit 1; }\nexit 0\n";
@@ -533,10 +577,9 @@ fn a_project_without_a_check_is_shown_what_to_write() {
 fn a_signing_program_that_hangs_holds_nobody_up() {
     let world = World::new();
     world.key("");
-    let program = world.script(
-        "sign",
-        "#!/bin/sh\necho $$ > \"$HOME/signs\"\nexec sleep 300\n",
-    );
+    let program = world.base.join("sign");
+    let hangs = "#!/bin/sh\necho $$ > \"$HOME/signs\"\nexec sleep 300\n";
+    support::write_prewarmed_executable(&program, hangs);
     world.set(&[("gpg.ssh.program", program.to_str().unwrap())]);
     let mut on = world.command(support::langspan_executable(), &world.person());
     on.env("LANGSPAN_TEST_SIGN_LIMIT_MS", "2000");
