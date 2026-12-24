@@ -632,7 +632,7 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
 fn main_runs_the_full_lane_and_land_pushes_use_the_fast_lane() {
     let ci = fs::read_to_string(".github/workflows/check.yml").unwrap();
     assert!(ci.contains("\n  push:\n    branches: [main, \"land/**\"]\n"));
-    let predicate = "FAST_LANE: &fast-lane ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository)) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land/')) }}";
+    let predicate = "FAST_LANE: &fast-lane ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land/')) }}";
     assert!(ci.contains(predicate));
     assert!(ci.contains("fast: ${{ env.FAST_LANE }}"));
     let linux_tests = ci

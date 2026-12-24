@@ -3041,6 +3041,10 @@ fn a_pull_request_runs_the_fast_lane_and_a_main_push_every_test() {
     let fast = profile(&config, "ci-fast");
     assert!(fast.contains("inherits = \"ci\""), "{fast}");
     assert!(fast.contains("default-filter = "), "{fast}");
+    let read_versions = "versions_in_docs npm_package claude_plugin binary_versions writing_style";
+    for name in read_versions.split(' ') {
+        assert!(fast.contains(&format!("(langspan::{name})")), "{name}");
+    }
     for name in ["default", "ci"] {
         assert!(
             !profile(&config, name).contains("default-filter"),
