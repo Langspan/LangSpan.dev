@@ -178,13 +178,6 @@ impl Harness {
         panic!("timed out waiting for request {id}");
     }
 
-    /// The indexer ends only once its last question has an answer.
-    fn answer_indexer(&mut self) {
-        while let Ok(job) = self.owner_rx.recv_timeout(Duration::from_millis(200)) {
-            self.step(Some(job));
-        }
-    }
-
     fn deliver_scan(&mut self, of: Registration, snapshot: Snapshot) {
         let scanned =
             scan_worker::Scanned::of(&of.root, crate::store::Previous::None, Arc::new(snapshot));
@@ -270,6 +263,7 @@ impl Harness {
 impl Drop for Harness {
     fn drop(&mut self) {
         self.owner.take();
+        self.owner_rx = mpsc::sync_channel(1).1;
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -581,7 +575,6 @@ fn every_scan_reaches_the_index_once_a_busy_indexer_is_free_again() {
         let job = h.owner_rx.recv_timeout(Duration::from_millis(5)).ok();
         h.step(job);
     }
-    h.answer_indexer();
     assert_eq!(missing(), Vec::<&str>::new());
 }
 
@@ -612,7 +605,6 @@ fn a_first_scan_goes_on_before_its_turn_while_it_gets_further() {
             }
             h.deliver_scan(of, snapshot);
         }
-        h.answer_indexer();
         assert_eq!(others <= 4, tag == "on", "{tag}: {others} scans of others");
     }
 }
