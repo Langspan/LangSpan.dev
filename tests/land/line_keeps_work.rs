@@ -64,9 +64,6 @@ fn git_dir(folder: &Path) -> PathBuf {
 fn a_file_that_git_ignores_outlives_its_session() {
     let world = World::new();
     world.ignores("out/\ntarget/\nnode_modules\n");
-    let config = world.base.join("state/config.json");
-    fs::write(&config, r#"{"retention_days":7}"#).unwrap();
-    fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
     let (on, text) = world.line(&world.person(), &["on"]);
     assert!(on && text.contains("for 7 days"), "{text}");
     let _daemon = world.coordinator();

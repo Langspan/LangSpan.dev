@@ -133,11 +133,18 @@ fn soon() -> Instant {
     Instant::now() + Duration::from_secs(30)
 }
 
+/// `None`, which deletes nothing, for a config that cannot be read.
 pub(crate) fn retention_days(state_dir: &Path) -> Option<u32> {
+    let least = langspan_core::MIN_RETENTION_DAYS;
     let config = crate::fs::local::read_private(&state_dir.join("config.json"), 8192);
-    let config: serde_json::Value = serde_json::from_slice(&config.ok()??).ok()?;
-    let days = u32::try_from(config.get("retention_days")?.as_u64()?).ok()?;
-    Some(days.max(langspan_core::MIN_RETENTION_DAYS))
+    let Some(config) = config.ok()? else {
+        return Some(least);
+    };
+    let config: serde_json::Value = serde_json::from_slice(&config).ok()?;
+    let Some(days) = config.get("retention_days") else {
+        return Some(least);
+    };
+    Some(u32::try_from(days.as_u64()?).ok()?.max(least))
 }
 
 fn is_cache(place: &Path) -> bool {
