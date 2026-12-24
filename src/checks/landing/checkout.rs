@@ -133,6 +133,25 @@ pub(super) fn run<T>(
     body(&checkout.dir)
 }
 
+pub(super) fn left(own: &Path, dir: &Path) -> Result<String, Error> {
+    let index = own.join("checkout.index");
+    let ask = ["status", "--porcelain", "-z", "--no-renames"];
+    let index = [("GIT_INDEX_FILE", index.as_os_str())];
+    let until = Instant::now() + GIT_BUDGET;
+    let args = [&LOOK_AT_ALL, ask.as_slice()].concat();
+    let left = git::output_with_env(dir, &args, &index, until, 1 << 20)?;
+    let left = String::from_utf8_lossy(&left);
+    let names = left.split_terminator('\0').filter_map(|one| one.get(3..));
+    let names: Vec<_> = names.map(|one| format!("{one:?}")).collect();
+    let first = names.chunks(3).next().unwrap_or_default().join(", ");
+    Ok(match names.len() {
+        0 => String::new(),
+        all => format!(
+            ". It passed with {all} changed or new file(s) that main does not hold: {first}"
+        ),
+    })
+}
+
 impl Checkout<'_> {
     fn git(&self, args: &[&str]) -> Result<Vec<u8>, Error> {
         let args = [&LOOK_AT_ALL, args].concat();

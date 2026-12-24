@@ -16,7 +16,10 @@ pub fn line(
     let yes = is_on && options.remove("--yes").is_some();
     let here = std::env::current_dir()?;
     let done = landing::line(state_dir, &here, form, &mut |said| println!("{said}"))?;
-    if is_on && let Standing::Asks(question) = standing(state_dir, &here, true)? {
+    if is_on
+        && form.last() != Some(&"everywhere")
+        && let Standing::Asks(question) = standing(state_dir, &here, true)?
+    {
         asks(&question, yes)?;
     }
     Ok(done)

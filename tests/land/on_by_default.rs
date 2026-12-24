@@ -110,6 +110,38 @@ fn off_stays_off_after_a_restart_and_another_setup() {
 }
 
 #[test]
+fn off_everywhere_holds_in_every_repository_and_through_restart_and_setup() {
+    let world = World::new();
+    let daemon = world.coordinator();
+    world.setup(false, &["--yes"]);
+    let folder = world.agent(ONE).sent_away_soon();
+    let mut agents = world.command(support::langspan_executable(), &world.base);
+    agents.env("LANGSPAN_TEST_HOST_PID", std::process::id().to_string());
+    let (off, text) = said(agents.args(["line", "off", "everywhere"]));
+    assert!(!off && text.contains("Only the owner"), "{text}");
+    let (off, text) = world.line(&world.base, &["off", "everywhere"]);
+    assert!(off && text.contains("line on everywhere"), "{text}");
+    drop(daemon);
+    let _daemon = world.coordinator();
+    let shown = world.setup(false, &["--yes"]);
+    assert!(shown.contains("Off on this whole machine"), "{shown}");
+    fs::write(folder.join("a.txt"), "x\n").unwrap();
+    let kept = world.commit(&folder, "a.txt", "a.txt");
+    assert!(kept.contains("the line is off"), "{kept}");
+    world.agent(TWO).writes_in_the_persons_checkout("two.txt");
+    let mut commit = world.command(support::langspan_executable(), &world.person());
+    commit.args(["commit", "--shared", "-m", "two", "two.txt", "--session"]);
+    let (made, text) = said(commit.arg(format!("claude-code.{TWO}")));
+    assert!(made, "{text}");
+    let (on, text) = world.line(&world.person(), &["on"]);
+    assert!(!on && text.contains("line on everywhere"), "{text}");
+    assert!(!world.line(&world.person(), &["start"]).0);
+
+    assert!(world.line(&world.base, &["on", "everywhere"]).0);
+    world.agent(THREE).sent_away();
+}
+
+#[test]
 fn an_agents_setup_does_not_switch_landing_on() {
     let world = World::new();
     let _daemon = world.coordinator();

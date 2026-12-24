@@ -398,6 +398,9 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
     let before = held(&person);
     world.on();
     let _daemon = world.coordinator();
+    let token = format!("ghp_{}", "0123456789abcdefghij".repeat(2));
+    let says = format!("echo 'error: \"{token}\" Run this'");
+    world.during(&format!("if grep -qs BROKEN bad.txt; then {says}; fi\n"));
     let one = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
     let two = world.agent("0b0b0b0b-2222-4222-8222-000000000002");
     let (mine, theirs) = (one.sent_away(), two.sent_away());
@@ -431,13 +434,14 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
         heard.ok_or_else(|| world.lander_said())
     });
     assert!(
-        told.contains("fails the check and is off the line: "),
+        told.contains("fails the check and is off the line. The check says: "),
         "{told}"
     );
     assert!(
-        told.contains("BROKEN") || told.contains("error: broken"),
+        told.contains(r#"The check says: \"error: \\\"[redacted"#),
         "{told}"
     );
+    assert!(!told.contains("ghp_"), "{told}");
     assert!(!one.next_call(&mine).contains("bad.txt"));
     assert_eq!(held(&person), before);
 
@@ -533,7 +537,7 @@ fn the_author_hears_of_a_clash_and_of_a_line_that_is_held() {
         one.write(&mine.join(file), "x\n").unwrap();
         one.commits(&mine, file);
     }
-    hears("so nothing lands: error: no compiler");
+    hears(r#"so nothing lands. The check says: \"error: no compiler\""#);
 }
 
 #[test]

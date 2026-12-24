@@ -183,6 +183,29 @@ fn a_corrected_check_file_counts_and_its_author_hears_what_is_missing_now() {
 }
 
 #[test]
+fn a_broken_check_file_on_main_is_repaired_by_a_commit_that_waits() {
+    let world = World::new();
+    world.on();
+    world.during("touch \"$HOME/ran\"\n");
+    let person = world.person();
+    let good = fs::read(person.join(".langspan/land.json")).unwrap();
+    fs::write(person.join(".langspan/land.json"), "{").unwrap();
+    world.commit(&person, ".langspan/land.json", "broken");
+    git(&person, &["push", "-q", "origin", "main"]);
+    let folder = world.folder("one");
+    let gate = folder.join(".langspan/land.json");
+    fs::write(folder.join("a.txt"), "x\n").unwrap();
+    let text = world.commit(&folder, "a.txt", "a.txt");
+    assert!(text.contains("Commit a corrected file here"), "{text}");
+    fs::write(&gate, good).unwrap();
+    world.commit(&folder, ".langspan/land.json", "gate");
+    let (landed, text) = world.line(&folder, &["land"]);
+    assert!(landed, "{text}");
+    assert_eq!(world.on_main()[..2], ["gate", "a.txt"]);
+    assert!(world.has_run());
+}
+
+#[test]
 fn the_target_is_the_one_in_the_file_and_no_piece_brings_its_own_check() {
     let world = never_asked();
     let person = world.person();

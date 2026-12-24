@@ -5,7 +5,7 @@ use super::{
 use crate::{
     Error,
     git::landing_policy::{CONFIG_PATH, Policy},
-    ownership::own_folder::{OFF, ON, YES, own_place},
+    ownership::own_folder::{ON, YES, is_off, own_place},
     text::literal,
 };
 use serde::{Deserialize, Serialize};
@@ -277,19 +277,27 @@ impl Place {
             let policy = Policy::find(&self.root, &from, soon())?;
             Ok::<_, Error>(policy.map(|policy| Agreed { policy, from }))
         };
-        let mut found = read(main.to_owned())?;
-        for name in waiting {
-            if let (None, Some(from)) = (&found, commit_at(&self.root, name)) {
-                found = match read(from) {
-                    Ok(found) => found,
-                    Err(why) => {
-                        return Ok(Err(format!(
-                            "{why}. Commit a corrected file here; the newest one counts"
-                        )));
-                    }
-                };
+        let mut found = read(main.to_owned());
+        for from in waiting
+            .iter()
+            .filter_map(|name| commit_at(&self.root, name))
+        {
+            if matches!(found, Ok(Some(_))) {
+                break;
+            }
+            found = read(from);
+            if found.is_err() {
+                break;
             }
         }
+        let found = match found {
+            Ok(found) => found,
+            Err(why) => {
+                return Ok(Err(format!(
+                    "{why}. Commit a corrected file here; the newest one counts"
+                )));
+            }
+        };
         let Some(found) = found else {
             let why = found_check::is_missing(&self.root, main, (&self.remote, &self.onto));
             return Ok(Err(format!(
@@ -365,14 +373,14 @@ pub(crate) fn known(state_dir: &Path, cwd: &Path) -> Option<Question> {
     let place = Place::seen(state_dir, cwd, |_, root| from_head(root)).ok()?;
     let main = place.mains().next()?;
     match place.agreed(&main, &[]).ok()? {
-        Err(Missing::Yes(question, _)) if !place.own.join(OFF).exists() => Some(*question),
+        Err(Missing::Yes(question, _)) if !is_off(state_dir, &place.own) => Some(*question),
         _ => None,
     }
 }
 
 pub(crate) fn standing(state_dir: &Path, cwd: &Path, again: bool) -> Result<Standing, Error> {
     let place = Place::at(state_dir, cwd)?;
-    if !again && place.own.join(OFF).exists() {
+    if !again && is_off(state_dir, &place.own) {
         return Ok(Standing::Cannot(
             "landing is off here, and only the person can switch it on: `langspan line on`, in a terminal of their own".into(),
         ));
