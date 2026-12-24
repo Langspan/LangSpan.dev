@@ -198,6 +198,7 @@ impl Fixture {
             home: Some(self.home()),
             look: false,
             signed_in: Vec::new(),
+            version_answers: Env::current().version_answers,
         }
     }
 
@@ -1506,7 +1507,9 @@ fn return_without_a_recorded_location_explains_recovery() {
     assert!(f.live().is_some());
 }
 
-fn assert_version_launch(answer: &str, notice: Option<&str>) {
+const VERSION_LIMIT: Duration = Duration::from_secs(15);
+
+fn assert_version_launch(answer: &str, limit: Duration, notice: Option<&str>) {
     if !require_tmux() {
         return;
     }
@@ -1514,9 +1517,13 @@ fn assert_version_launch(answer: &str, notice: Option<&str>) {
     f.install_hooks();
     fs::write(f.base.join("version.sh"), answer).unwrap();
     let start = std::time::Instant::now();
-    let launched = f.start(&["claude-code".into()], &f.env()).unwrap();
+    let env = Env {
+        version_answers: limit,
+        ..f.env()
+    };
+    let launched = f.start(&["claude-code".into()], &env).unwrap();
     assert!(
-        start.elapsed() < Duration::from_secs(19),
+        start.elapsed() < Duration::from_secs(12),
         "launch took {:?}",
         start.elapsed()
     );
@@ -1539,13 +1546,14 @@ fn assert_version_launch(answer: &str, notice: Option<&str>) {
 
 #[test]
 fn version_launch_verified() {
-    assert_version_launch("echo '2.1.337 (Claude Code)'", None);
+    assert_version_launch("echo '2.1.337 (Claude Code)'", VERSION_LIMIT, None);
 }
 
 #[test]
 fn version_launch_unverified() {
     assert_version_launch(
         "echo '9.9.9 (Claude Code)'",
+        VERSION_LIMIT,
         Some("not verified with Claude Code 9.9.9"),
     );
 }
@@ -1554,6 +1562,7 @@ fn version_launch_unverified() {
 fn version_launch_timeout() {
     assert_version_launch(
         "exec /bin/sleep 60",
+        Duration::from_secs(3),
         Some("could not read the Claude Code version"),
     );
 }
@@ -1562,6 +1571,7 @@ fn version_launch_timeout() {
 fn version_launch_nonzero() {
     assert_version_launch(
         "echo '2.1.337 (Claude Code)'; exit 1",
+        VERSION_LIMIT,
         Some("could not read the Claude Code version"),
     );
 }
@@ -1570,6 +1580,7 @@ fn version_launch_nonzero() {
 fn version_launch_garbage() {
     assert_version_launch(
         "echo nonsense",
+        VERSION_LIMIT,
         Some("could not read the Claude Code version"),
     );
 }

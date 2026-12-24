@@ -180,7 +180,8 @@ session. There is no new MCP process-binding tool.
 `SessionLivenessObserved` records `alive`, `exited` or `unknown`, with observation
 time and daemon generation. PID reuse is not the same process incarnation. A
 different current-generation binding is rejected rather than silently replacing
-the old one. On a Claude Code `SessionStart` with `source: "resume"`, the
+the old one, unless the old one is recorded as exited and the new one is alive:
+a session resumed in a new process, of any host, is live again. On a Claude Code `SessionStart` with `source: "resume"`, the
 daemon samples the bound process and the new host. If the former exited and
 the latter is alive, `SessionResumed` replaces the binding and invalidates
 that session's active leases in one transition. A duplicate start for the
@@ -310,13 +311,13 @@ there at all.
   `a_scan_out_of_time_reads_changed_files_first_and_reports_coverage`,
   `a_scan_out_of_time_leaves_clean_files_out_before_changed_ones`,
   `a_partial_scan_asks_git_for_changes_without_running_repository_filters`),
-  `tests/git_observer.rs` (`every_file_is_versioned_however_many_there_are`,
+  `tests/ownership/git_observer.rs` (`every_file_is_versioned_however_many_there_are`,
   `a_submodule_is_recorded_as_present_and_never_read_into`,
   `a_sparse_checkout_scans_without_reporting_files_outside_it_as_deleted`,
   `a_scan_during_a_conflicted_merge_or_rebase_completes_and_marks_the_conflicts`),
   `src/store/scan.rs`
   (`a_partial_scan_is_recorded_with_its_coverage_and_omissions_are_not_deletions`)
-  and, through the real daemon with its own bounds, `tests/repository_shapes.rs`
+  and, through the real daemon with its own bounds, `tests/ownership/repository_shapes.rs`
   (`a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound`: 4,202
   files and a 5 MiB file).
 
@@ -336,11 +337,11 @@ disk, so after a checkout the refusal names nobody; it still comes once per
 file and change (ADR 0005). Tests:
 `a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file`
 and `a_merge_conflict_is_scanned_and_an_edit_from_an_old_read_is_refused_once`
-in `tests/repository_shapes.rs`, through the real hook executable,
+in `tests/ownership/repository_shapes.rs`, through the real hook executable,
 `stash_and_reset_hard_are_checkout_changes_and_a_commit_is_not` in
-`tests/store_scan_integration.rs`, and
+`tests/coordinator/store_scan_integration.rs`, and
 `a_file_changed_after_a_peers_edit_is_refused_once_without_naming_the_peer` in
-`crates/langspan-core/tests/source_versions.rs`.
+`crates/langspan-core/tests/core/source_versions.rs`.
 
 Amended 25 November 2026 (issue #139). A session's own Git command is not
 news to it. The shell hooks (ADR 0011) read each command line for a Git
@@ -387,8 +388,8 @@ attribution by timing and the command line, not proof: a change someone else
 makes while the command runs is taken as the command's. Stale refusals (ADR
 0005) are unchanged. Tests:
 `a_sessions_own_merge_is_not_briefed_to_it_and_is_named_to_the_others` in
-`tests/repository_shapes.rs`, with two sessions in one checkout and one
-merging through its shell tool, and `crates/langspan-core/tests/checkout_runs.rs`.
+`tests/ownership/repository_shapes.rs`, with two sessions in one checkout and one
+merging through its shell tool, and `crates/langspan-core/tests/core/checkout_runs.rs`.
 
 #### Changes no hook reported, with a Codex session registered
 
@@ -430,14 +431,14 @@ reports the effect instead:
 The notice adds no trust boundary: its inputs are the daemon's own scan and
 existing session records. Paths in it are repository paths already validated
 by the scan, quoted and bounded like every briefing line. Tests:
-`crates/langspan-core/tests/uncoordinated.rs` (decision, once-per-session
+`crates/langspan-core/tests/core/uncoordinated.rs` (decision, once-per-session
 delivery, horizon, validation and wire vector),
 `a_real_change_no_session_reported_names_the_registered_codex_session` in
-`tests/store_scan_integration.rs` (a real Git checkout and SQLite store),
+`tests/coordinator/store_scan_integration.rs` (a real Git checkout and SQLite store),
 `a_change_no_hook_reported_is_told_once_naming_the_registered_codex_session`
-in `tests/briefing.rs` (a real daemon, its background scan and the real hook
+in `tests/awareness/briefing.rs` (a real daemon, its background scan and the real hook
 executable) and `codex_hook_install_names_the_resolved_root_to_start_codex_in`
-in `tests/cli.rs`. A real Codex run resumed under an aliased path, showing the
+in `tests/quick/cli.rs`. A real Codex run resumed under an aliased path, showing the
 warning, is pending.
 
 The owner commits individual `DiskObserved` and `BranchObserved` events with the

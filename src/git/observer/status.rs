@@ -5,9 +5,9 @@
 
 use super::{Entry, Indexed, Limits, git_output, optional_line, path_text, raw, validate_object};
 use crate::{
+    git::kept_index::unix::{Making, Source, repositories_still, stamps_folders},
     git::{GitError, Identity, Locks},
     ids::wire_id,
-    shell::kept_index::unix::{Making, Source, repositories_still, stamps_folders},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -16,23 +16,20 @@ use std::{
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, Instant, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime},
 };
 
 /// Git writes what it saw into the copy again after this long.
 const RENEW: Duration = Duration::from_secs(10 * 60);
-/// With more entries changed than this, a new copy costs less.
 const MANY: usize = 2048;
 const STATUS: &str = "status --porcelain=v2 --branch -z --untracked-files=all \
     --ignore-submodules=dirty --no-renames --no-ahead-behind";
 
 pub(super) type Index = Arc<BTreeMap<String, Indexed>>;
 
-/// The checkout a scan is about, as Git finds it.
 pub(super) struct Place {
     pub(super) identity: Identity,
     pub(super) index: PathBuf,
-    /// The length of an object ID, in hexadecimal characters.
     pub(super) object_length: usize,
 }
 
@@ -58,9 +55,7 @@ pub(super) struct Kept {
 
 pub(super) struct Asker {
     folder: Option<PathBuf>,
-    /// `None` when the next answer needs a new copy.
     pub(super) kept: Option<Kept>,
-    /// How often the whole index was copied, and Git asked without a copy.
     #[cfg(test)]
     pub(super) copies: usize,
     #[cfg(test)]
@@ -95,7 +90,6 @@ impl Place {
         })
     }
 
-    /// Whether attributes apply that no option of Git switches off.
     fn converts(&self) -> bool {
         let attributes = self.identity.common_dir.join("info/attributes");
         fs::metadata(attributes).is_ok_and(|file| file.len() > 0)
@@ -236,9 +230,9 @@ impl Asker {
         &mut self,
         place: &Place,
         index: &Index,
-        deadline: Instant,
+        (clock, deadline): (SystemTime, Instant),
     ) -> Result<(Status, Moved), GitError> {
-        if let Some((status, moved)) = self.by_copy(place, index, deadline)
+        if let Some((status, moved)) = self.by_copy(place, index, (clock, deadline))
             && repositories_still(&place.identity.root, status.untracked.iter())
         {
             return Ok((status, moved.filter(|_| !place.converts())));
@@ -255,7 +249,7 @@ impl Asker {
         &mut self,
         place: &Place,
         index: &Index,
-        deadline: Instant,
+        (clock, deadline): (SystemTime, Instant),
     ) -> Option<(Status, Moved)> {
         let root = &place.identity.root;
         let folder = self.folder.as_ref().filter(|_| stamps_folders(root))?;
@@ -281,7 +275,6 @@ impl Asker {
             self.copies += usize::from(changed.is_none());
         }
         let from = changed.as_ref().map_or(&place.index, |_| &path);
-        let clock = UNIX_EPOCH + Duration::from_millis(crate::store::wall_now_ms());
         let making = Making::new(folder, &name, &Source::of(from)?, clock)?;
         let (options, input): (&[&str], String) = if let Some(changed) = &changed {
             let none = "0".repeat(place.object_length);

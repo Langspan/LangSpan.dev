@@ -34,7 +34,7 @@ Before loading the hooks, Claude Code showed: "This folder configures hooks that
 | E. Cancelled at the prompt | H's Edit prompt, then Esc | `lease_granted` (15), no post-tool hook, `lease_expired` (16). File unchanged. The operation remains unobserved. | Pass |
 | F. Restart between pre and post | H's Edit at its prompt; daemon killed and restarted; then approved | `lease_granted` (17), `booted` 2 (18), `operation_observed` with `invalidated` in generation 2 (19). | Pass |
 | G. Daemon unavailable | Daemon stopped; `claude -p` Edit on `src/other.ts` | Both hooks exited 0 with no stdout. The host recorded coverage `unavailable` in each hook's stderr. The edit applied, and LangSpan recorded nothing. | Pass; limitation 1 |
-| Duplicate delivery and changed input under one identity | Not producible on demand in the host | Real-daemon child-process cases in `tests/hook.rs` | Not host-verified |
+| Duplicate delivery and changed input under one identity | Not producible on demand in the host | Real-daemon child-process cases in `tests/hosts/hook.rs` | Not host-verified |
 | Post callback after an independently created admission | A test creates the admission directly, then supplies a post callback | Exercises observing and completing that admission. It does not force a committed request whose reply arrives after the hook deadline. | Lost-reply/timeout race remains unproven by this test |
 
 Additional observation: an Edit that fails host input validation (for example, an `old_string` not found) fired **no** PreToolUse or post-tool hook during event capture. Such calls never reach LangSpan.

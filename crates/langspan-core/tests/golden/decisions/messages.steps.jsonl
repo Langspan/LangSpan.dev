@@ -25,8 +25,6 @@
 {"name":"note-anchors-prepared-unknown-workspace","now_ms":7200,"prepared":{"op":"note_anchors_prepared","workspace_id":"nowhere","index":{"complete":true}}}
 {"name":"recall-refresh","now_ms":8000,"command":{"op":"recall","workspace_id":"app","query":"refresh","limit":5}}
 {"name":"recall-unknown-workspace","now_ms":8100,"command":{"op":"recall","workspace_id":"nowhere","query":"refresh","limit":5}}
-{"name":"recap-app","now_ms":8200,"command":{"op":"recap","workspace_id":"app"}}
-{"name":"recap-unknown-workspace","now_ms":8300,"command":{"op":"recap","workspace_id":"nowhere"}}
 {"name":"forget-bob-note","now_ms":9000,"command":{"op":"forget","workspace_id":"app","note_id":"remember-bob"}}
 {"name":"forget-unknown-note","now_ms":9100,"command":{"op":"forget","workspace_id":"app","note_id":"no-such-note"}}
 {"name":"decide-avoid-line","now_ms":9200,"command":{"op":"decide","workspace_id":"app","author":"codex.bob","text":"The field is upload_id.","paths":["src/types.ts"],"avoid":["  uploadId: string,"]}}
@@ -34,3 +32,4 @@
 {"name":"decisions-listed","now_ms":9400,"command":{"op":"decisions","workspace_id":"app"}}
 {"name":"forget-decision","now_ms":9500,"command":{"op":"forget","workspace_id":"app","note_id":"decide-avoid-line"}}
 {"name":"confirm-hook-output","now_ms":9600,"command":{"op":"confirm_message_output","session_id":"codex.bob","brief_id":"offer","message_ids":["message-1"]}}
+{"name":"recap-lists-the-live-sessions","now_ms":9700,"command":{"op":"recap","workspace_id":"app"}}

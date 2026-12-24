@@ -515,7 +515,7 @@ fn interface_impact_text(impact: &langspan_core::InterfaceImpact) -> String {
     let by = impact
         .by_session
         .as_deref()
-        .map(|session| format!(" (last edited by session {})", clean(session, 48)))
+        .map(|session| format!(" (last edited by session {})", clean(session, 128)))
         .unwrap_or_default();
     format!(
         "Interface change in {}{by}, {}: {}. Your files that mention these names (a name match, not a checked use): {}",
@@ -656,7 +656,6 @@ pub(crate) fn render_briefing_placed(
         && briefing.retracted.is_empty()
         && briefing.remote_messages.is_empty()
         && briefing.uncoordinated.is_empty()
-        && briefing.trail.is_none()
         && room < PEERS_MINIMUM
     {
         return (
@@ -1502,7 +1501,7 @@ pub(crate) fn unplaced_keys(
 pub(crate) const CODE_SKIPPED: &str =
     "(LangSpan source index context for this prompt was left out: no room after messages.)";
 
-/// What a note is about, as a briefing line and the recap show it: its
+/// What a note is about, as a briefing line shows it: its
 /// files, or its definition and whether that is still the code the note
 /// was written about (roadmap E1), then its tags. An anchored note never
 /// reads as current unless the index found its definition unchanged.
@@ -1591,7 +1590,6 @@ pub(crate) fn has_peer_content(briefing: &langspan_core::Briefing) -> bool {
         || !briefing.uncoordinated.is_empty()
         || !briefing.left_work.is_empty()
         || !briefing.tasks.is_empty()
-        || briefing.trail.is_some()
 }
 
 #[derive(Debug, PartialEq, Eq)]

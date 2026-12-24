@@ -87,7 +87,7 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
                     lease_id: lease.lease_id.clone(),
                 }),
         );
-        events.extend(super::decide_session_end(state, session_id, &None, now_ms)?.events);
+        events.extend(super::decide_session_end(state, session_id, now_ms)?.events);
     }
     Ok(Decision {
         events,

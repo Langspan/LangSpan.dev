@@ -6,7 +6,7 @@
 //! suite:
 //!
 //! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_doctor --run-ignored only
+//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only claude_doctor::
 //! ```
 //!
 //! `DIR` is the agent's own sign-in folder. The MCP server comes from a
@@ -17,8 +17,7 @@
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 fn run(command: &mut Command) -> String {
     let output = command.output().unwrap();

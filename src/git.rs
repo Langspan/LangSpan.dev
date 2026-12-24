@@ -2,6 +2,9 @@
 pub(crate) mod github;
 #[cfg(test)]
 mod identity_tests;
+#[cfg(unix)]
+mod index_times;
+pub(crate) mod kept_index;
 pub(crate) mod landing_policy;
 pub mod observer;
 pub(crate) mod oid;

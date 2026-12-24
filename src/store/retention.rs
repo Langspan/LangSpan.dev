@@ -223,19 +223,11 @@ const REMOVED: &str = concat!(
     ")"
 );
 
-/// The events a compaction leaves, for a reader that meets one part way: all
-/// but those at or below its snapshot `?2` recorded before its cutoff `?3`.
-pub(super) const LEFT: &str = concat!(
-    "(seq > ?2 OR recorded_at_ms IS NULL OR recorded_at_ms >= ?3 OR ",
-    generation_marker!(),
-    ")"
-);
-
 /// The first generation marker a compaction keeps: the start of the
 /// generation of the oldest event it leaves, or of the newest generation
-/// when it leaves none. `today` places an event on a day by the clock anchor
-/// of its generation, so that start and every later one stay; older starts
-/// go. `i64::MAX` when there is no start to keep.
+/// when it leaves none. A definition's history dates an event by the clock
+/// anchor of its generation, so that start and every later one stay; older
+/// starts go. `i64::MAX` when there is no start to keep.
 fn anchor_from(connection: &Connection, target: i64, cutoff: i64) -> StoreResult<i64> {
     let first_left: Option<i64> = connection.query_row(
         "SELECT min(seq) FROM events WHERE seq > ?1 OR recorded_at_ms >= ?2",
@@ -632,7 +624,6 @@ impl Store {
         }
         transaction.commit()?;
         self.compacted_seq = compacted_seq(&self.connection)?;
-        self.newest.take();
         Ok(())
     }
 
@@ -650,7 +641,6 @@ impl Store {
         plan.write(&transaction, created)?;
         transaction.commit()?;
         self.compacted_seq = compacted_seq(&self.connection)?;
-        self.newest.take();
         self.deleting = Some(Deleting {
             plan,
             after: 0,
@@ -670,7 +660,6 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let done = deleting.slice(&transaction)?;
         transaction.commit()?;
-        self.newest.take();
         if done {
             return Ok(Some(deleting.plan.report));
         }

@@ -18,7 +18,7 @@ use std::{
     collections::{BTreeSet, HashMap, HashSet},
     path::Path,
     sync::Arc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 /// How much older than a read a change must be for its stamp to be trusted.
@@ -77,8 +77,6 @@ impl Stamp {
     }
 }
 
-/// What was at a path, and whether finding the same there again proves that
-/// nothing changed.
 #[derive(Clone, Copy)]
 pub(super) struct Seen {
     stamp: Option<Stamp>,
@@ -118,13 +116,12 @@ pub(crate) struct Memo {
     /// as in the index, or read too soon after their last change.
     unsure: BTreeSet<String>,
     published: Option<Arc<Snapshot>>,
-    /// Whether anything was listed or read since the last answer was given.
     relisted: bool,
-    /// Whether the last scan left files of this audit unread.
     auditing: bool,
     /// The wall clock when this scan began, in milliseconds. Zero trusts no
     /// stamp.
     now_ms: u64,
+    began: Instant,
     audit: u32,
     since: Instant,
     /// The longest a scan reads files. Without one, half of its deadline.
@@ -147,6 +144,7 @@ impl Default for Memo {
             relisted: true,
             auditing: false,
             now_ms: 0,
+            began: Instant::now(),
             audit: 0,
             since: Instant::now(),
             slice: None,
@@ -194,7 +192,7 @@ impl Memo {
             self.since = Instant::now();
             self.found = None;
         }
-        self.now_ms = now_ms;
+        (self.now_ms, self.began) = (now_ms, Instant::now());
     }
 
     fn seen(&self, stamp: Option<Stamp>) -> Seen {
@@ -227,6 +225,8 @@ impl Memo {
         if moved {
             found.sparse = sparse(&found.place.identity.root, within)?;
         }
+        let clock = Duration::from_millis(self.now_ms) + self.began.elapsed();
+        let clock = SystemTime::UNIX_EPOCH + clock;
         let place = &found.place;
         let root = &place.identity.root;
         let same = |old: &&Listing| {
@@ -245,7 +245,7 @@ impl Memo {
         }
         let known = old.as_ref().map_or(&[][..], |old| &old.branches);
         let branches = branches(root, known, deadline)?;
-        let (status, changed) = self.asker.ask(place, &index, deadline)?;
+        let (status, changed) = self.asker.ask(place, &index, (clock, deadline))?;
         let listing = Listing {
             head_tree: head_tree(root, status.head.as_ref(), &branches, within)?,
             branches,

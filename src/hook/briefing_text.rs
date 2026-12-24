@@ -337,7 +337,6 @@ fn briefing(peers: Vec<PeerWork>) -> Briefing {
         uncoordinated: Vec::new(),
         checks: Vec::new(),
         left_work: Vec::new(),
-        trail: None,
         recent: None,
         reserved: Vec::new(),
         tasks: Vec::new(),

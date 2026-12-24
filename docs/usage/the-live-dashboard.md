@@ -1,10 +1,14 @@
 # The live dashboard
 
-LangSpan has no screen of its own: your agents' status bars show it, and `langspan` prints it. Scripts use `langspan status --json` or `langspan watch --ndjson`.
+LangSpan has no screen of its own: your agents' status bars show it, and `langspan` prints it. Scripts use `langspan status --json`.
 
 ## Watch from a terminal
 
-In a terminal, `langspan` prints a short status: how many agents are working, who waits for you, and the tools connected. `langspan status` lists sessions and open edits. `langspan watch` prints what happens as it happens. `langspan` also names the newest refusals: the agent, the file and who was editing it.
+In a terminal, `langspan` prints a short status: how many agents are working, who waits for you, and the tools connected. `langspan status` lists sessions and open edits. `langspan` also names the newest refusals: the agent, the file and who was editing it.
+
+## Read it from a script
+
+`langspan status --json` includes a `summary` across all workspaces. It groups the local sessions of the current coordinator run into active, waiting for a landing turn, needing human input, settled and snoozed; the first three add up to `total`. `refusals_today` counts the refused writes and held commits since local midnight.
 
 ## Swarm control pane
 

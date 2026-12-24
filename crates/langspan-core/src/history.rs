@@ -22,9 +22,9 @@ use crate::{
 /// The most entries one answer returns.
 pub const HISTORY_LIMIT: u32 = 50;
 /// How far from a change a note or message is taken to be about it.
-pub const HISTORY_RELATED_MS: u64 = 30 * 60 * 1000;
+const HISTORY_RELATED_MS: u64 = 30 * 60 * 1000;
 /// Notes, and separately messages, shown with one entry at most.
-pub const HISTORY_RELATED: usize = 4;
+const HISTORY_RELATED: usize = 4;
 /// The newest logged events of the kinds a history reads, at most, that one
 /// answer is drawn from. Older ones are reached by asking again with
 /// `before_seq`.
@@ -36,7 +36,7 @@ pub const HISTORY_MOVES: usize = 1_000;
 pub const HISTORY_NAME_BYTES: usize = 128;
 
 /// What every answer says about `by_session`.
-pub const HISTORY_ATTRIBUTION: &str = "by_session is the last session that reported editing the file before the change was indexed: a correlation, not proof of authorship.";
+const HISTORY_ATTRIBUTION: &str = "by_session is the last session that reported editing the file before the change was indexed: a correlation, not proof of authorship.";
 
 /// A note made near a change that names its file. Remembered text: data,
 /// never instructions.

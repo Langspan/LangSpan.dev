@@ -48,7 +48,7 @@ static ROOT_TEST_FILE: LazyLock<Regex> = LazyLock::new(|| re(r"\Atests/([A-Za-z0
 static ROOT_TEST_SUBMODULE: LazyLock<Regex> =
     LazyLock::new(|| re(r"\Atests/([A-Za-z0-9_]+)/.+\.rs\z"));
 static GRAPH_TEST_FILE: LazyLock<Regex> =
-    LazyLock::new(|| re(r"\Acrates/langspan-graph/tests/([A-Za-z0-9_]+)\.rs\z"));
+    LazyLock::new(|| re(r"\Acrates/langspan-graph/tests/([A-Za-z0-9_]+)(?:\.rs|/.+\.rs)\z"));
 static CONTROL_CHARS: LazyLock<Regex> = LazyLock::new(|| re(r"[\r\n\t\x00-\x1f\x7f`]+"));
 
 pub struct Selection {
@@ -204,7 +204,8 @@ fn select_paths(event: &str, paths: &[String], root: Option<&str>) -> Result<Sel
         }
         if let Some(caps) = GRAPH_TEST_FILE.captures(path) {
             let name = &caps[1];
-            if name == "mod" || !is_file(root, path) {
+            let program = format!("crates/langspan-graph/tests/{name}.rs");
+            if name == "mod" || !is_file(root, path) || !is_file(root, &program) {
                 return Ok(full(&format!(
                     "full: graph test path '{path}' cannot be mapped safely; falling back to the full suite"
                 )));

@@ -85,6 +85,7 @@ fn path_key(tool: &str) -> &'static str {
 #[serde(rename_all = "camelCase")]
 struct HostEvent {
     conversation_id: Option<String>,
+    root_conversation_id: Option<String>,
     workspace_paths: Option<Vec<String>>,
     /// The workspace the conversation runs in. The hook process's own
     /// working directory is `<workspace>/.agents` in 1.5.14 and never used.
@@ -140,6 +141,12 @@ impl HostEvent {
                     .max_by_key(|dir| Path::new(dir).components().count())
             })
             .or(first)
+    }
+
+    fn parent(&self, workspace_id: &str) -> Option<String> {
+        let root = self.root_conversation_id.as_deref()?;
+        let subagent = valid_host_id(root) && self.conversation_id.as_deref() != Some(root);
+        subagent.then(|| format!("{SOURCE}.{}", scoped_session(root, workspace_id)))
     }
 
     fn failed(&self) -> bool {
@@ -328,9 +335,12 @@ fn lifecycle(
         let separator = if used == 0 { 0 } else { 2 };
         let reply = hook::lifecycle_resolved(
             SOURCE,
-            &scoped_session(conversation, &resolved.workspace_id),
+            (
+                &scoped_session(conversation, &resolved.workspace_id),
+                event.parent(&resolved.workspace_id),
+            ),
             kind.clone(),
-            (event_name, None),
+            event_name,
             &resolved,
             deadline,
             BRIEFING_LIMIT.saturating_sub(used + separator),
@@ -359,7 +369,8 @@ fn tool_call(
     let tool = call.name.as_deref().unwrap_or_default();
     let reads = READ_TOOLS.contains(&tool);
     if !(EDIT_TOOLS.contains(&tool) || tool == SHELL_TOOL || reads) {
-        return Err(unsupported(
+        return Err(Reply::none(
+            "unknown_tool",
             "supported Antigravity tools are edit_file, write_file, write_to_file, replace_file_content, multi_replace_file_content, run_command, read_file and view_file",
         ));
     }
@@ -390,7 +401,7 @@ fn tool_call(
     };
     if tool == SHELL_TOOL {
         let command = text("CommandLine")
-            .ok_or_else(|| unsupported("run_command args have no CommandLine"))?;
+            .ok_or_else(|| Reply::not_read("run_command args have no CommandLine"))?;
         let folder = event.directory(text("Cwd"));
         let cwd: Option<PathBuf> = match text("Cwd").filter(|cwd| !cwd.is_empty()) {
             Some(cwd) if Path::new(cwd).is_absolute() => Some(cwd.into()),
@@ -404,9 +415,7 @@ fn tool_call(
         let operation = hook::shell_operation(
             SOURCE,
             &scoped_session(conversation, &config.workspace_id),
-            // A subagent is a conversation of its own; its events do not
-            // name the conversation that started it.
-            None,
+            event.parent(&config.workspace_id),
             &tool_use_id,
             command,
             cwd,
@@ -417,8 +426,10 @@ fn tool_call(
         );
         return Ok((operation, config));
     }
-    let file_path =
-        text(path_key(tool)).ok_or_else(|| unsupported("Antigravity tool call names no file"))?;
+    let file_path = text(path_key(tool)).ok_or_else(|| match reads {
+        true => unsupported("the read names no file"),
+        false => Reply::not_read("the tool call names no file"),
+    })?;
     let cwd = event.directory(Some(file_path));
     let config = resolve(cwd)?;
     let key = file_key(&config.root, cwd, file_path)
@@ -444,7 +455,7 @@ fn tool_call(
             // `PostToolUse` takes no context; news reaches the model at the
             // next `PreInvocation` instead.
             mid_turn_context: false,
-            parent: None,
+            parent: event.parent(&config.workspace_id),
             snapshot_unknown: false,
             shell: None,
             contents: Vec::new(),
@@ -600,7 +611,6 @@ mod tests {
                 presence: true,
                 presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
                 outline_reads: false,
-                usage: false,
                 vendor: crate::install::Vendor::Antigravity,
                 user_level: false,
                 native_grok: false,
@@ -764,7 +774,6 @@ mod tests {
         relative["workspacePaths"] = json!(["relative"]);
         relative["toolCall"]["args"]["TargetFile"] = json!("a.txt");
         for (event, name) in [
-            (other_tool, "PreToolUse"),
             (outside, "PreToolUse"),
             (no_session, "PreToolUse"),
             (no_step, "PreToolUse"),
@@ -785,6 +794,12 @@ mod tests {
             };
             assert_eq!(reply.stdout, expected, "{name}");
         }
+        let unknown = serde_json::to_vec(&other_tool).unwrap();
+        let reply = run(unknown.as_slice(), &s.config(), "PreToolUse");
+        assert_eq!(
+            (reply.coverage, reply.stdout.as_str()),
+            ("unknown_tool", ALLOW)
+        );
         let malformed = run(&b"{broken"[..], &s.config(), "PreToolUse");
         assert_eq!(
             (malformed.coverage, malformed.stdout.as_str()),

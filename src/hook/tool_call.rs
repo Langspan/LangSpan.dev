@@ -82,7 +82,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         Phase::Read => Some(super::spool::Report::Read {
             files: files.clone(),
         }),
-        Phase::ShellPost => Some(super::spool::Report::Shell),
+        Phase::ShellPost { .. } => Some(super::spool::Report::Shell),
         Phase::Pre | Phase::ShellPre { .. } => None,
     };
     let report_id = report
@@ -166,14 +166,15 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             operation.shell.as_ref(),
             operation.pre_tool_context,
         ),
-        Phase::ShellPost => session.shell_post(&ids, &identity, operation.mid_turn_context),
+        Phase::ShellPost { background, ran } => session.shell_post(
+            &ids,
+            &identity,
+            (operation.mid_turn_context, background, ran),
+        ),
     };
-    if matches!(operation.phase, Phase::ShellPost)
+    if matches!(operation.phase, Phase::ShellPost { ran: true, .. })
         && config.presence
-        && !matches!(
-            reply.coverage,
-            "timeout" | "unavailable" | "unknown" | "unsupported"
-        )
+        && answered(&reply)
         && let Some(call) = operation.shell.as_ref()
     {
         let paths = shell_looked_at(&config.root, call);
@@ -261,16 +262,9 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     }
     let completed = matches!(
         operation.phase,
-        Phase::Read | Phase::Post(ToolResult::Succeeded) | Phase::ShellPost
+        Phase::Read | Phase::Post(ToolResult::Succeeded) | Phase::ShellPost { ran: true, .. }
     );
-    if operation.mid_turn_context
-        && completed
-        && reply.stdout.is_empty()
-        && !matches!(
-            reply.coverage,
-            "timeout" | "unavailable" | "unknown" | "unsupported"
-        )
-    {
+    if operation.mid_turn_context && completed && reply.stdout.is_empty() && answered(&reply) {
         place_news(&session, &ids, &mut reply);
     }
     session.record_context(
@@ -290,11 +284,15 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     reply
 }
 
-fn report_advisory_liveness(session: &Session<'_>, ids: &Identities, reply: &Reply) {
-    if !matches!(
+fn answered(reply: &Reply) -> bool {
+    !matches!(
         reply.coverage,
         "timeout" | "unavailable" | "unknown" | "unsupported"
-    ) {
+    )
+}
+
+fn report_advisory_liveness(session: &Session<'_>, ids: &Identities, reply: &Reply) {
+    if answered(reply) {
         session.report_liveness(ids, None);
     }
 }
@@ -391,7 +389,7 @@ fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super
             session.read(&ids, files.clone());
         }
         super::spool::Report::Shell => {
-            session.shell_post(&ids, &identity, false);
+            session.shell_post(&ids, &identity, (false, false, true));
         }
     }
     if session.unreachable.get() {
@@ -424,16 +422,16 @@ pub fn input_fingerprint(tool: &str, input: &Value) -> String {
 }
 
 fn place_news(session: &Session<'_>, ids: &Identities, reply: &mut Reply) {
+    if let Some(start) = super::lifecycle::owed_start(session, ids) {
+        reply.stdout = start.stdout;
+        reply.message_output = start.message_output;
+        reply.detail = format!("{}; start briefing delivered mid-turn", reply.detail);
+        return;
+    }
     if let Some((context, message_output)) = session.news(ids) {
         let context = with_entry_heading(session.config, &ids.session_id, context);
         reply.message_output = message_output;
-        reply.stdout = json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PostToolUse",
-                "additionalContext": context,
-            }
-        })
-        .to_string();
+        reply.stdout = Reply::told("PostToolUse", &context);
         reply.detail = format!("{}; briefing delivered mid-turn", reply.detail);
     }
 }

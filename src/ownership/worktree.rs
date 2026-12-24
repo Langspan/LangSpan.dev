@@ -5,7 +5,7 @@ pub(crate) mod push_hook {
         ENTRY, PushFile, complete, lines_to_add, push_file, runs_the_entry,
     };
 }
-pub(crate) use super::head_files::states as head_states;
+pub(crate) use super::head_files::unchanged as unchanged_since;
 pub(crate) use super::liveness::processes;
 pub(crate) use super::shell_credit::{Candidate, reformat_authors};
 use super::{liveness::live_in, uncommitted};
@@ -151,18 +151,19 @@ pub(crate) fn replaced_in(
     replaced_lines(config, session_id, before, &paths, deadline)
 }
 
-/// At most `MAX_WRITTEN` of the lines `found`: of more, those of sessions
-/// that are not live go first, and each file keeps its newest writer.
+/// At most `MAX_WRITTEN` of the lines `found`: of more, those of sessions not live
+/// go first, and each file keeps its newest writer. Also why no one could be asked.
 pub(crate) fn fitted(
     config: &Config,
     mut found: Vec<WrittenLines>,
     deadline: Instant,
-) -> Vec<WrittenLines> {
+) -> (Vec<WrittenLines>, Option<String>) {
     if found.len() <= MAX_WRITTEN {
-        return found;
+        return (found, None);
     }
     let writers = found.iter().map(|written| written.session_id.as_str());
-    if let Ok(live) = live_in(&config.state_dir, &config.workspace_id, writers, deadline) {
+    let live = live_in(&config.state_dir, &config.workspace_id, writers, deadline);
+    if let Ok(live) = &live {
         found.retain(|w| live.nearest(&w.session_id) == Some(w.session_id.as_str()));
     }
     let mut files = BTreeSet::new();
@@ -170,7 +171,7 @@ pub(crate) fn fitted(
         (found.into_iter()).partition(|written| files.insert(written.path.clone()));
     kept.extend(rest);
     kept.truncate(MAX_WRITTEN);
-    kept
+    (kept, live.err().map(|why| why.to_string()))
 }
 
 pub(crate) type Located = (
@@ -178,6 +179,7 @@ pub(crate) type Located = (
     Vec<langspan_core::PathRegions>,
     Vec<langspan_core::WrittenLines>,
     std::collections::BTreeMap<String, String>,
+    Option<String>,
 );
 
 /// Each file's version on disk; for a file with a stated edit, where the
@@ -255,7 +257,7 @@ pub(crate) fn located_files(
             originals.insert(key.clone(), text);
         }
     }
-    (base, regions, overwrites, originals)
+    (base, regions, overwrites, originals, None)
 }
 
 #[cfg(test)]
@@ -290,7 +292,7 @@ mod journal_lookup {
         crate::ownership::journal::entry_reads();
         fs::write(root.join("fresh.rs"), "y\n").unwrap();
         let keys = ["fresh.rs".to_owned()];
-        let (base_files, _, overwrites, _) =
+        let (base_files, _, overwrites, ..) =
             located_files(&root, &keys, &[], Instant::now(), Some((&state, "me")));
         assert_eq!(base_files.len(), 1);
         assert!(overwrites.is_empty());
@@ -319,7 +321,6 @@ mod journal_lookup {
             presence: false,
             presence_window_ms: 0,
             outline_reads: false,
-            usage: false,
         };
         let written = |path: &str, age_ms: u64| WrittenLines {
             path: path.into(),
@@ -330,8 +331,10 @@ mod journal_lookup {
         let mut found: Vec<_> = (0..70).map(|age| written("a", age)).collect();
         found.push(written("b", 99));
         let later = Instant::now() + Duration::from_secs(1);
-        assert_eq!(fitted(&config, found[..64].to_vec(), later), found[..64]);
-        let kept = fitted(&config, found.clone(), later);
+        let (all, unsure) = fitted(&config, found[..64].to_vec(), later);
+        assert_eq!((all.as_slice(), unsure), (&found[..64], None));
+        let (kept, unsure) = fitted(&config, found.clone(), later);
+        assert!(unsure.unwrap().starts_with("coordinator: "));
         assert_eq!(kept.len(), MAX_WRITTEN);
         assert_eq!(kept[..2], [found[0].clone(), found[70].clone()]);
         assert_eq!(kept[2..], found[1..63]);
@@ -361,9 +364,9 @@ mod journal_lookup {
         )
         .unwrap();
         let later = Instant::now() + Duration::from_secs(60);
-        let (_, _, overwrites, _) = located_files(&root, &keys, &[], later, Some((&state, "me")));
+        let (_, _, overwrites, ..) = located_files(&root, &keys, &[], later, Some((&state, "me")));
         assert_eq!(overwrites.len(), 1, "in time, the peer's line is found");
-        let (files, _, overwrites, _) =
+        let (files, _, overwrites, ..) =
             located_files(&root, &keys, &[], Instant::now(), Some((&state, "me")));
         assert_eq!(files.len(), 1, "the version is still sent");
         assert!(overwrites.is_empty(), "{overwrites:?}");

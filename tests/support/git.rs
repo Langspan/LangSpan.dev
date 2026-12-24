@@ -82,8 +82,6 @@ pub fn try_git(root: &std::path::Path, args: &[&str]) -> (bool, String) {
     )
 }
 
-/// Gives the repository `count` more branches at `HEAD`, `folder/00000` and
-/// on, in the one file Git packs them into.
 pub fn pack_branches(root: &std::path::Path, folder: &str, count: usize) {
     let head = git(root, &["rev-parse", "HEAD"]);
     let mut packed = String::from("# pack-refs with: peeled fully-peeled sorted \n");

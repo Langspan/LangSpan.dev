@@ -4,7 +4,7 @@
 24 November 2026. Extends [ADR 0002](0002-claude-code-adapter.md),
 [ADR 0003](0003-native-coordination-observation.md) and
 [ADR 0005](0005-source-versions-and-stale-writes.md). Tested with the real daemon,
-Git and hook executable (`tests/shell_writes.rs`); not yet observed with a
+Git and hook executable (`tests/hosts/shell_writes.rs`); not yet observed with a
 real Claude Code or Codex session.
 
 ## Context
@@ -97,7 +97,7 @@ also commits, merges or switches left uncommitted is its session's. A file
 listed neither before nor after is as committed on both sides. Git may have
 brought it, which the checkout run (ADR 0003) tells; it holds no uncommitted
 line, so it is credited to nobody. Tests:
-`tests/commit_guard/moved_head.rs`.
+`tests/ownership/commit_guard/moved_head.rs`.
 
 **Contested changes.** Another session's shell run that overlapped this one
 in time could have written the same files. A file changed in this run is
@@ -163,7 +163,7 @@ never arrives is closed, with its result unknown, when its session's reply or
 the session ends. Marks are pruned as run records are: a finished mark is
 kept while a shell run that could overlap it is still going, and nothing is
 kept for more than a day; at most 4,096 are kept. Tests:
-`tests/shell_concurrent_edits.rs` (a real command held open by a signal file
+`tests/hosts/shell_concurrent_edits.rs` (a real command held open by a signal file
 while the other session's real hooks edit), and
 `an_edit_that_alone_explains_a_change_is_the_editors_and_anything_else_is_unknown`.
 
@@ -185,7 +185,7 @@ does not commit the other session's work. A file where this cannot be told
 another session's file, or rewrites committed lines, is credited as before.
 Tests: the `a_formatter_*` and
 `a_command_adding_to_another_sessions_file_without_rewriting_its_lines_is_credited`
-tests in `tests/shell_concurrent_edits.rs` (a real `sed` rewrite of two files
+tests in `tests/hosts/shell_concurrent_edits.rs` (a real `sed` rewrite of two files
 between two sessions' real hooks, followed by `commit --mine`). An
 overlapping shell run of another session whose changes are unknown still
 contests every file the command changed, as above: its writes cannot be told
@@ -267,7 +267,7 @@ session):
 `cargo_fmt_during_another_sessions_command_keeps_each_sessions_lines_its_own`,
 `a_new_file_another_sessions_formatter_reformats_stays_its_writers` and
 `a_token_change_during_another_sessions_command_is_credited_to_no_session`
-in `tests/shell_concurrent_edits.rs`, and the unit tests of
+in `tests/hosts/shell_concurrent_edits.rs`, and the unit tests of
 `src/ownership/reformat.rs` (Rust, Markdown and other files; trailing commas; several
 sessions' lines in one group; the work bound). For #158 (a real `sed`
 rewrite of another session's file, with and without that session's command
@@ -313,7 +313,7 @@ session's own line is indistinguishable from the formatter. Tests:
 `a_formatter_reformatting_only_its_sessions_lines_during_another_sessions_command_is_credited`,
 `a_line_the_other_sessions_command_also_changed_is_credited_to_no_session` and
 `a_formatter_during_another_sessions_command_still_takes_none_of_its_lines`
-in `tests/shell_concurrent_edits.rs` (two sessions' real hooks, a real
+in `tests/hosts/shell_concurrent_edits.rs` (two sessions' real hooks, a real
 command held open by a signal file, a real `sed` rewrite and `commit
 --mine`), and the unit tests of `src/ownership/reformat.rs`.
 
@@ -366,7 +366,7 @@ after the formatter ran: it says whom to tell and how to format only one's
 own files next time. The skill gives the same advice beforehand. A failure
 to reach the daemon for liveness gives no notice and says so in the hook's
 detail. Other formatters (`gofmt`, `black`, `ruff format`) and a formatter run
-by a script or `npm run` are not recognized. Tests: `tests/formatter_notice.rs`
+by a script or `npm run` are not recognized. Tests: `tests/hosts/formatter_notice.rs`
 (two sessions' real hooks, a real daemon and Git repository), the unit tests
 of `src/shell/formatters.rs` and `src/ownership/formatter.rs`, and
 `the_formatter_commands_the_skill_names_are_read_as_it_says`.
@@ -390,7 +390,7 @@ pre-tool context is shown. A test run with `LANGSPAN_UPDATE_GOLDEN` set
 as rewriting any file of the workspace, since golden files sit in several
 directories: `cargo test` or `cargo nextest run` with no test filter, `-E`,
 `--test`, `--bin`, `--example`, `--bench` or `--doc`. Scoped to named tests,
-it is not held. Tests: `tests/formatter_notice.rs` and the unit tests of
+it is not held. Tests: `tests/hosts/formatter_notice.rs` and the unit tests of
 `src/shell/formatters.rs`.
 
 The cap holds on every path that creates a mark: an edit's pre-tool hook, and
@@ -422,7 +422,7 @@ and the outcome stays kept; a redelivered post-tool hook for the same call
 records that outcome rather than comparing again. Each daemon step has a
 request ID derived from the tool call, so a retry never records twice. Only a
 recorded outcome makes a later delivery answer "already handled". Tested with
-a daemon that stops answering and resumes (`tests/shell_writes.rs`). A daemon
+a daemon that stops answering and resumes (`tests/hosts/shell_writes.rs`). A daemon
 that restarts in between has already invalidated the admission and marks the
 session stale until its next tool call registers it again; a peer's briefing
 may not name a change recorded in that window. Since
@@ -571,10 +571,10 @@ break check of ADR 0029 still reads only the body of a quoted delimiter.
 Tests: `a_cat_heredoc_names_its_target_and_each_disqualifier_gives_no_decision`
 and `a_heredoc_body_is_never_read_as_shell` (parser),
 `a_heredoc_rewrite_from_an_old_read_is_refused_once_then_admitted`
-(`tests/shell_writes.rs`: scenario 5s through the real hook, daemon, Git and
+(`tests/hosts/shell_writes.rs`: scenario 5s through the real hook, daemon, Git and
 `/bin/sh`), and
 `a_heredoc_write_over_a_peers_lines_is_refused_and_an_unsure_one_gets_no_decision`
-(`tests/line_ownership.rs`, on the Claude Code, Codex and Cursor shell
+(`tests/ownership/line_ownership.rs`, on the Claude Code, Codex and Cursor shell
 tools).
 
 A line after the closing one runs next, as after `;`, so since 29
@@ -622,7 +622,7 @@ A heredoc's command is not widened: a variable there gives no decision.
 Scripts are not part of this. Tests:
 `a_variable_assigned_a_literal_path_earlier_names_that_path` (parser) and
 `a_variable_assigned_a_literal_path_is_admitted_as_that_path`
-(`tests/shell_writes.rs`: a hold denied through the real hook and daemon,
+(`tests/hosts/shell_writes.rs`: a hold denied through the real hook and daemon,
 and the command run by `/bin/sh`). No real host has run one yet.
 
 ### A `for` loop over literal words
@@ -639,7 +639,7 @@ treats specially, or a body with any part the parser does not know. A glob
 such as `for f in *.txt` is still compared after the command ran. Tests:
 `a_for_loop_over_literal_words_names_each_passs_targets` (parser) and
 `a_for_loop_over_literal_words_is_admitted_as_each_literal_form`
-(`tests/shell_writes.rs`: a hold denied through the real hook and daemon,
+(`tests/hosts/shell_writes.rs`: a hold denied through the real hook and daemon,
 the command run by `/bin/sh`). No real host has run one yet.
 
 ## After a script: the lines it replaced
@@ -663,7 +663,7 @@ reply takes no context (Antigravity) gets none. Code:
 `the_notice_names_the_session_the_file_and_the_lines` and
 `the_notice_is_bounded_however_many_files_it_names` (unit), and
 `a_script_that_replaced_a_peers_recent_lines_is_told_once`
-(`tests/shell_writes.rs`: the real hook, daemon, Git and `/bin/sh`; a
+(`tests/hosts/shell_writes.rs`: the real hook, daemon, Git and `/bin/sh`; a
 script that changed only its own lines gets none). On a real Claude Code
 session it reached the agent after a heredoc with a command after it, which
 had no decision, rewrote a peer's line
@@ -704,7 +704,7 @@ ended while either runs.
 
 Tests: `a_background_command_seen_ended_stops_contesting_runs_that_start_after`,
 `a_background_launch_of_a_registered_agent_contests_only_what_it_names`
-(`tests/shell_writes.rs`; real processes, hook and daemon) and the unit tests
+(`tests/hosts/shell_writes.rs`; real processes, hook and daemon) and the unit tests
 in `src/shell/running.rs`. On a real host: a Claude Code background launch of
 Antigravity CLI 1.6.1 whose agent wrote a file through `python3 -c`; the file
 was contested before the change and credited to the agent after.
@@ -728,7 +728,7 @@ a target after it would be relative to a directory not tracked.
 Most of a snapshot's `git status` was listing directories for untracked files.
 Git has a cache for that, kept in the index, and only a command that writes
 the index fills it. The hook writes neither the user's index nor their
-configuration, so `src/shell/kept_index.rs` keeps a copy of the index in
+configuration, so `src/git/kept_index.rs` keeps a copy of the index in
 `STATE/git-index/`, one per checkout, and passes `core.untrackedCache` with
 `-c`. Median `git status` on the development Mac under load, 20 to 30 runs:
 
@@ -762,7 +762,7 @@ configuration, so `src/shell/kept_index.rs` keeps a copy of the index in
 - Git compares change times by the second. When a file or directory changes in
   the second Git noted for it and its modification time is put back (`rsync
   -a`, `tar`, `cp -Rp`, `touch -r`), Git could not tell. So after Git has
-  written a copy, `src/shell/index_times.rs` reads the times it noted in it.
+  written a copy, `src/git/index_times.rs` reads the times it noted in it.
   The copy is kept only if every change time is from a second before the copy
   was begun, or the modification time is no earlier than that second, which
   makes Git look again. A later change then always has another change time.

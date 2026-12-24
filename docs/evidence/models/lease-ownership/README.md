@@ -33,6 +33,6 @@ java -cp "$TLA2TOOLS" tlc2.TLC -workers 1 -config Witness.cfg LeaseOwnership.tla
 | Checked | 24,384 distinct states, depth 14. All seven properties held. |
 | Witness | Removing the free-file guard violated C4 after two grants at time 0. Session 1 held both manual leases until deadline 2. Exit 12. |
 
-The witness corresponds to `a_sessions_own_active_lease_conflicts_with_a_new_acquisition`, which sends both requests to the real core and checks that the second returns a conflict. Separate Rust tests exercise restart against SQLite and process observations against live leases. [Manual admission](../../../../crates/langspan-core/tests/coordination.rs), [store restart](../../../../tests/store_invariants.rs), [liveness observations](../../../../crates/langspan-core/tests/liveness.rs).
+The witness corresponds to `a_sessions_own_active_lease_conflicts_with_a_new_acquisition`, which sends both requests to the real core and checks that the second returns a conflict. Separate Rust tests exercise restart against SQLite and process observations against live leases. [Manual admission](../../../../crates/langspan-core/tests/core/coordination.rs), [store restart](../../../../tests/quick/store_invariants.rs), [liveness observations](../../../../crates/langspan-core/tests/core/liveness.rs).
 
 The check covers cooperative decisions and point-in-time replies. Filesystem operations after admission, physical durability and the interval before the next command sweeps expiry are outside the model. [ADR 0001](../../../adr/0001-local-coordination.md).

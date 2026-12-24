@@ -48,7 +48,7 @@ pub struct Snapshot {
 pub enum Unread {
     /// Over the scan's per-file byte bound.
     TooLarge,
-    /// Not read yet, or past the scan's file or byte bound.
+    /// Not read yet.
     Omitted,
 }
 
@@ -239,7 +239,6 @@ impl Listing {
         found
     }
 
-    /// Whether Git shows `path` as different from `HEAD`.
     fn changed(&self, path: &str) -> bool {
         self.staged(path) || self.status.reported.contains_key(path)
     }
@@ -248,12 +247,10 @@ impl Listing {
         self.status.head_files.contains_key(path) || !self.index.contains_key(path)
     }
 
-    /// Whether anything can be at `path` that is this checkout's.
     fn has(&self, path: &str) -> bool {
         self.index.contains_key(path) || self.status.untracked.contains(path)
     }
 
-    /// Whether the two list the same paths, each as the same.
     fn lists(&self, other: &Self) -> bool {
         self.index == other.index
             && self.status.head_files == other.status.head_files
@@ -277,7 +274,6 @@ impl Listing {
         )
     }
 
-    /// Whether the branches were listed at the same commit as `HEAD`.
     fn agrees(&self) -> bool {
         let on = self.status.branch.as_ref();
         let on = self.branches.iter().find(|branch| Some(&branch.name) == on);
@@ -340,7 +336,6 @@ fn open_root(root: &Path) -> Result<rustix::fd::OwnedFd, crate::git::GitError> {
     .map_err(|error| format!("cannot open physical workspace: {error}"))?)
 }
 
-/// How often a scan looks again when Git's own files move under it.
 #[cfg(unix)]
 const LOOKS: usize = 3;
 
@@ -529,7 +524,6 @@ const RAW: &str = "--no-replace-objects --literal-pathspecs \
     -c core.hooksPath=/dev/null -c hook.post-index-change.enabled=false \
     -c core.splitIndex=false -c core.fsmonitor=false -c status.showUntrackedFiles=all";
 
-/// `args` for Git, free of what the repository would have it run.
 fn raw<'a>(args: &[&'a str]) -> Vec<&'a str> {
     RAW.split_whitespace().chain(args.iter().copied()).collect()
 }
@@ -808,7 +802,6 @@ fn parse_branches(bytes: &[u8]) -> Result<Vec<BranchRecord>, String> {
 #[cfg(unix)]
 enum Content {
     Missing,
-    /// Over the per-file bound: not read.
     TooLarge,
     Read(ReadFile),
 }

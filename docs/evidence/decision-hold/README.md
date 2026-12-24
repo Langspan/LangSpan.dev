@@ -5,7 +5,7 @@ headless (`claude -p`), a debug build of `trunk` with this change. Sign-in
 was the agents' own folder. Issues #30 and #865.
 
 Run: `CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test
-claude_decision_hold --run-ignored only`
+live --run-ignored only claude_decision_hold::`
 ([test](../../../tests/live/claude_decision_hold.rs)).
 
 ## Observed
@@ -79,6 +79,6 @@ dec-1 (session claude-code.00000000-0000-4000-8000-0000000008a5, 0s ago): "The f
   learn of the decision: briefings don't carry decisions.
 - **Shell writes, other hosts and `--keep` lines.** Only a Claude Code
   `Edit` adding an avoided line ran on a real host. Shell writes, Codex
-  patches and removed keep lines are covered by `tests/decisions.rs` with
+  patches and removed keep lines are covered by `tests/coordinator/decisions.rs` with
   constructed events.
 - **Sample size.** Three passing runs, one model, one host.

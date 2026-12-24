@@ -9,7 +9,7 @@ use crate::{
     ownership::{
         commit_diff::{FileDiff, body_lines, parse_diff},
         journal::{self, Entry},
-        liveness::{Live, live_in},
+        liveness::{Live, live_in, live_of_all},
     },
 };
 use langspan_core::{LeaseStatus, State};
@@ -141,7 +141,7 @@ fn workspace_findings(
     workspace_id: &str,
     root: &Path,
 ) -> Vec<(bool, String)> {
-    let items = detect(state_dir, root, Some((state, workspace_id)));
+    let items = detect(state_dir, root, Some((state, workspace_id)), false);
     format_findings(&format!("Workspace {workspace_id}"), root, &items)
 }
 
@@ -149,7 +149,7 @@ fn workspace_findings(
 /// `--root` that was not already checked through a registered workspace.
 fn checkout_findings(state_dir: &Path, state: Option<&State>, root: &Path) -> Vec<(bool, String)> {
     let matched = state.and_then(|s| workspace_for_root(s, root).map(|id| (s, id)));
-    let items = detect(state_dir, root, matched);
+    let items = detect(state_dir, root, matched, false);
     let label = match matched {
         Some((_, id)) => format!("Workspace {id}"),
         None => format!("Checkout {}", root.display()),
@@ -186,10 +186,11 @@ fn workspace_for_root<'a>(state: &'a State, root: &Path) -> Option<&'a str> {
 
 /// Detect working copies in `root` that lack meaningful lines gained by recent
 /// modifying commits on `HEAD`, with no live session owning their removal.
-pub(super) fn detect(
+fn detect(
     state_dir: &Path,
     root: &Path,
     workspace: Option<(&State, &str)>,
+    every_record: bool,
 ) -> Vec<StaleCopy> {
     let deadline = Instant::now() + GIT_TIMEOUT;
     let Ok(identity) = git::identity(root, deadline) else {
@@ -216,6 +217,9 @@ pub(super) fn detect(
         let adopters = state.adoptions().values().map(|a| a.session_id.as_str());
         let known = state.sessions().values().map(|s| s.session_id.as_str());
         let asked = writers.chain(adopters).chain(known);
+        if every_record {
+            return Some(live_of_all(state, id, asked));
+        }
         live_in(state_dir, id, asked, deadline).ok()
     });
     let adoptions = workspace.map(|(state, _)| state.adoptions());
@@ -578,11 +582,7 @@ pub(super) fn restore(
     let workspace = status
         .as_ref()
         .and_then(|s| workspace_for_root(s, &top).map(|id| (s, id)));
-    let flagged = detect(state_dir, &top, workspace);
-    let unsure = |item: &StaleCopy| matches!(item.writer, LastWriter::UnknownLiveness(_));
-    if apply && workspace.is_some() && flagged.iter().any(unsure) {
-        return Err("Cannot check which sessions are live before restore; run it again".into());
-    }
+    let flagged = detect(state_dir, &top, workspace, true);
     let requested = normalize_requested_paths(&top, paths)?;
     let explicit = !requested.is_empty();
     let active_leases = active_lease_holders(workspace);

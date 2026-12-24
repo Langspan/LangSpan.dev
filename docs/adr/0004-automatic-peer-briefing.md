@@ -377,7 +377,7 @@ not handled (it has none of its own: Start, prompt and End belong to the
 parent), so a subagent is briefed only mid-turn, after its completed tool
 calls, and never takes a handoff ([ADR 0009](0009-agent-messages-and-handoff.md)).
 The tests use events constructed in the documented shape and marked so; no
-real subagent capture existed then (`tests/stale_source.rs`, the
+real subagent capture existed then (`tests/hosts/stale_source.rs`, the
 `subagent` tests).
 
 **What a subagent is told about its parent (amended 25 November 2026).** In
@@ -412,14 +412,14 @@ The rule is now:
 `PeerRelation::Parent` is removed from the briefing: the core no longer
 produces it. The briefing is a response, never stored, and hook and daemon
 are one binary, so no stored record or version changes. Tests:
-`crates/langspan-core/tests/briefing.rs`
+`crates/langspan-core/tests/core/briefing.rs`
 (`a_recorded_subagents_first_briefing_names_no_parent` replays the recorded
 coordinator log up to the subagent's first Read and failed before the change
 with the parent and its task line in the briefing;
 `a_subagent_is_not_briefed_about_its_parent_but_still_about_siblings_and_others`,
 `a_parent_sees_its_subagents_files_but_not_their_task_lines`,
 `a_subagents_edit_of_a_file_its_parent_read_is_still_a_stale_read`) and
-`tests/stale_source.rs` through the real hook and daemon with events in the
+`tests/hosts/stale_source.rs` through the real hook and daemon with events in the
 documented shape
 (`a_subagent_is_not_briefed_about_its_parent_and_the_parent_sees_its_subagent_as_its_own`,
 `a_subagent_is_still_refused_a_file_its_parent_is_editing`,
@@ -503,6 +503,9 @@ core does with an eight-hour gap.
   SubagentStart and SubagentStop, so the adapter still refuses a Codex event
   that carries one. Codex has no session-end event in the
   inspected contract, so a Codex session is never marked ended.
+
+**Amended 23 December 2026.** Codex subagent events are covered as Claude
+Code's are: see [ADR 0027](0027-turn-and-batch-events.md).
 
 **Amended 4 December 2026.** The Codex contract inspected above lacked a
 session-end event. On hosts that supply them, `Stop` ends a turn and `SessionEnd`

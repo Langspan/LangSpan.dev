@@ -76,7 +76,7 @@ take over an ended session's work.
 | Commit only one session's lines | [Commits in a shared checkout](usage/commits-in-a-shared-checkout.md) |
 | Land commits behind a check, and keep one pull request | [Checks and landing](usage/checks-and-landing.md) |
 | Make a held edit wait instead of being refused | [Coordination policies](usage/coordination-policies.md) |
-| Tell another session something, or read what it was told | [Recap, notes and messages](usage/recap-notes-and-messages.md) |
+| Tell another session something, or read what it was told | [Notes and messages](usage/notes-and-messages.md) |
 | Share work with teammates on other machines | [Share context through a Git remote](usage/share-context-through-a-git-remote.md) |
 | Find where a name is defined and what uses it | [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md) |
 | Rename or move a definition with its calls | [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md) |
@@ -90,14 +90,7 @@ take over an ended session's work.
 | Question | Guide |
 | --- | --- |
 | What are my agents doing right now? | [Status line and commands](usage/the-live-dashboard.md) |
-| What happened today? | [The day so far](usage/the-day-so-far.md) |
-| Which edits were refused this month? | [Refusals this month](usage/refusals-this-month.md) |
 | Which refused edits still need reconciling? | [Collisions to reconcile](usage/collisions.md) |
-| Did Git trouble go down after LangSpan? | [Git trouble before and after](usage/git-trouble.md) |
-| What does a merged change cost in tokens? | [Tokens per merged change](usage/tokens-per-merged-change.md) |
-| What did each session cost? | [Tokens per session](usage/tokens-per-session.md) |
-| What did coordination do, and what did a session do after a refusal? | [The coordination report](usage/the-coordination-report.md) |
-| How often did a person step in? | [Person-touches per merged change](usage/person-touches-per-merged-change.md) |
 | Which work reached a merge first? | [Deliver value first](usage/value-first-delivery.md) |
 
 ## Reference

@@ -104,7 +104,6 @@ impl Repo {
         fs::write(file, text).unwrap();
     }
 
-    /// A memo that trusts a stamp soon, and keeps its index beside the checkout.
     fn quick(&self) -> Memo {
         Memo {
             settle: Duration::from_millis(5),
@@ -368,7 +367,6 @@ fn a_remembering_scan_equals_a_fresh_one_after_every_kind_of_change() {
     }
 }
 
-/// A scan that stops early says of a file what a fresh one says, or nothing.
 #[test]
 fn a_scan_that_stops_early_invents_nothing_after_every_kind_of_change() {
     let repo = Repo::new("bound");
@@ -390,7 +388,6 @@ fn a_scan_that_stops_early_invents_nothing_after_every_kind_of_change() {
     }
 }
 
-/// A scan out of time covers what changed first, and says what it left out.
 #[test]
 fn a_scan_out_of_time_reads_changed_files_first_and_reports_coverage() {
     let repo = Repo::new("stopped");
@@ -532,8 +529,6 @@ fn a_branch_that_names_another_ref_moves_with_it() {
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
 }
 
-/// However many branches there are, a scan opens none it knows: the scan goes
-/// on when the commit of one can no longer be opened.
 #[test]
 fn only_a_commit_not_seen_before_is_opened_for_its_tree() {
     let repo = Repo::new("known-trees");
@@ -556,7 +551,6 @@ fn only_a_commit_not_seen_before_is_opened_for_its_tree() {
     );
 }
 
-/// Wherever Git keeps its refs: a file each, one file, or tables.
 #[test]
 fn a_branch_made_moved_or_deleted_is_seen_in_every_store_of_refs() {
     let repo = Repo::new("stores");
@@ -628,7 +622,6 @@ fn a_directory_that_becomes_a_repository_is_seen() {
     assert_eq!(remembered, fresh);
 }
 
-/// Git looks into a repository inside another only while it tracks a file there.
 #[test]
 fn a_repository_inside_that_loses_its_last_tracked_file_is_seen() {
     let repo = Repo::new("nested-tracked");
@@ -705,8 +698,6 @@ fn a_scan_out_of_time_goes_on_where_it_stopped() {
     assert_eq!(repo.remembering(&mut memo), whole);
 }
 
-/// Git rewrites its index during a scan: what the scan read is not published,
-/// and the next look finds the same listing.
 #[test]
 fn an_edit_read_by_a_scan_that_was_dropped_is_in_the_next_one() {
     let repo = Repo::new("dropped");
@@ -748,8 +739,6 @@ fn a_file_that_was_there_before_the_first_scan_of_a_sparse_checkout_is_missed_ag
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
 }
 
-/// Once another worktree has settings of its own, this one's are written to
-/// `config.worktree` and the shared configuration does not move.
 #[test]
 fn a_checkout_made_sparse_after_another_worktree_was_is_known_to_be_sparse() {
     let repo = Repo::new("two-sparse");
@@ -769,7 +758,6 @@ fn a_checkout_made_sparse_after_another_worktree_was_is_known_to_be_sparse() {
     }
 }
 
-/// Looking at every file takes longer than the slice for reading them.
 #[test]
 fn reading_has_its_slice_after_every_file_was_looked_at() {
     let repo = Repo::new("wide");
@@ -811,7 +799,6 @@ fn a_folder_renamed_in_case_alone_is_listed_once() {
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
 }
 
-/// Git warns when it is asked about a path in a folder that is gone.
 #[test]
 fn a_folder_taken_from_the_disk_and_then_from_the_index_is_forgotten() {
     let repo = Repo::new("gone");
@@ -823,8 +810,6 @@ fn a_folder_taken_from_the_disk_and_then_from_the_index_is_forgotten() {
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
 }
 
-/// Where the disk makes no difference between `New` and `new`, the index may
-/// hold the one and the disk the other.
 #[test]
 fn a_folder_the_index_spells_otherwise_is_not_listed_twice() {
     let repo = Repo::new("spelling");
@@ -840,8 +825,6 @@ fn a_folder_the_index_spells_otherwise_is_not_listed_twice() {
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
 }
 
-/// An audit too long for one scan ends before the next begins; else each
-/// would start over with the same first files.
 #[test]
 fn an_audit_goes_on_until_every_file_was_read() {
     let repo = Repo::new("audit");
@@ -855,7 +838,6 @@ fn an_audit_goes_on_until_every_file_was_read() {
     assert!(memo.files.values().all(|file| file.audit == memo.audit));
 }
 
-/// The copy made at first serves on, whatever is edited, added or committed.
 #[test]
 fn a_new_entry_is_put_into_the_copy_of_the_index() {
     let repo = Repo::new("put");
@@ -892,8 +874,6 @@ fn a_file_git_was_told_not_to_look_at_is_seen() {
     }
 }
 
-/// Git takes a file that differs from the index in its line endings alone for
-/// the same.
 #[test]
 fn a_change_of_line_endings_is_seen() {
     for attributes in [".gitattributes", ".git/info/attributes"] {
@@ -927,7 +907,6 @@ fn a_change_of_line_endings_is_seen() {
     }
 }
 
-/// Git compares times by the second.
 #[test]
 fn edits_in_one_second_with_their_times_put_back_are_seen() {
     let repo = Repo::new("second");
@@ -968,7 +947,6 @@ fn many_entries_at_once_are_seen() {
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
 }
 
-/// One folder that is a repository of its own does not hide the others.
 #[test]
 fn an_untracked_repository_inside_is_left_out_and_named() {
     let repo = Repo::new("inside");
@@ -1040,7 +1018,6 @@ fn an_index_that_goes_back_to_what_the_copy_holds_is_seen() {
     }
 }
 
-/// Numbers that depend on the seed alone (xorshift).
 struct Dice(u64);
 
 impl Dice {
@@ -1060,7 +1037,6 @@ const FOLDERS: &[&str] = &["src", "src/deep", "lib", "lib/x/y", "new", "New", "o
 const NAMES: &[&str] = &["a.rs", "A.rs", "b.rs", "c.rs", "n.log", "z.rs"];
 const RULES: &[&str] = &["", "*.log\n", "*.log\nout/\n", "z.rs\n", "deep/\n!a.rs\n"];
 
-/// One step of a random history; one that does not apply does nothing.
 fn random_step(repo: &Repo, dice: &mut Dice) -> String {
     let git = |args: &[&str]| {
         let _ = std::process::Command::new("git")
@@ -1144,7 +1120,6 @@ fn random_step(repo: &Repo, dice: &mut Dice) -> String {
     }
 }
 
-/// A step in the other worktree of the same repository.
 fn elsewhere(repo: &Repo, dice: &mut Dice) -> String {
     let steps: &[&[&str]] = &[
         &["commit", "-q", "--allow-empty", "-m", "elsewhere"],
@@ -1160,14 +1135,12 @@ fn elsewhere(repo: &Repo, dice: &mut Dice) -> String {
     format!("elsewhere {step:?}")
 }
 
-/// Git refuses to look past a repository inside another that it cannot read.
 fn no_repository_inside(repo: &Repo) {
     for folder in FOLDERS {
         let _ = fs::remove_dir_all(repo.root.join(folder).join(".git"));
     }
 }
 
-/// A scan that ends early, or meets a change half way.
 fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
     memo.begin(crate::store::wall_now_ms());
     let given = Duration::from_micros(dice.below(120_000) as u64);

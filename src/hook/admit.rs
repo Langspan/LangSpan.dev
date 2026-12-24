@@ -18,7 +18,7 @@ fn conflict_wait_from(wait_ms: u32, override_ms: Option<&str>) -> Duration {
 fn conflict_wait(wait_ms: u32) -> Duration {
     conflict_wait_from(
         wait_ms,
-        std::env::var("LANGSPAN_TEST_CONFLICT_WAIT_MS")
+        crate::text::test_setting::var("LANGSPAN_TEST_CONFLICT_WAIT_MS")
             .ok()
             .as_deref(),
     )
@@ -63,7 +63,7 @@ impl WaitingWrite<'_> {
             until,
             Some((&session.config.state_dir, &self.ids.session_id)),
         );
-        located.2 = fitted(session.config, located.2, until);
+        (located.2, located.4) = fitted(session.config, located.2, until);
         located
     }
 }
@@ -112,7 +112,7 @@ impl Session<'_> {
             self.unread_whole_files(ids, &located.0, half, (edits, contents));
         let called = called_names(&calls);
         let admit = |request_id: String,
-                     (base, regions, overwrites, _): &crate::ownership::worktree::Located,
+                     (base, regions, overwrites, ..): &crate::ownership::worktree::Located,
                      revalidated_from: Vec<langspan_core::ObservedFile>| {
             self.call(
                 request_id,
@@ -150,7 +150,7 @@ impl Session<'_> {
             Ok(attempt) => attempt,
             Err(reply) => return reply,
         };
-        let (base, regions, _, _) = located;
+        let (base, regions, _, _, unsure) = located;
         let mut reply = match admitted.and_then(|r| self.check_replayed_write(r, ids, &keys)) {
             Err(failure) => replaced_write(&failure).unwrap_or_else(|| failure_reply(failure)),
             Ok(response) => match response.outcome {
@@ -262,9 +262,9 @@ impl Session<'_> {
                 self.record_wait(ids, operation, &keys, &wait, result, Vec::new());
             }
         }
-        for note in hold_notes {
-            reply.detail.push_str(&format!("; {note}"));
-        }
+        say_unsure(&mut reply, unsure);
+        let notes = hold_notes.iter().flat_map(|note| ["; ", note.as_str()]);
+        reply.detail.extend(notes);
         reply
     }
 
@@ -307,7 +307,8 @@ impl Session<'_> {
                 WaitEnd::Decided(reply) => return Err(self.keep_refusal(ids, reply)),
                 WaitEnd::Released(wait) => {
                     loop {
-                        *located = write.locate(self, self.deadline);
+                        let left = self.deadline.saturating_duration_since(Instant::now());
+                        *located = write.locate(self, Instant::now() + left / 2);
                         let (changed, unreadable) =
                             changed_while_waiting(&original_base, &located.0, &wait);
                         let (safe, stale): (Vec<_>, _) = changed.into_iter().partition(|file| {
@@ -716,7 +717,7 @@ impl Session<'_> {
                         crate::regions::Edit::Hunks(hunks) => {
                             crate::regions::breaks::patched(text, hunks)?
                         }
-                        crate::regions::Edit::Write(_) => return None,
+                        _ => return None,
                     };
                     Some((content, Some(lines)))
                 }),
@@ -775,7 +776,15 @@ impl Session<'_> {
 
 /// Files of one write checked for call breaks, at most.
 pub(super) const BREAK_FILES: usize = 8;
+const UNSURE_WRITERS: &str = "LangSpan: many sessions wrote in this file and the coordinator did not say which still work, so this edit may change lines of a live one. Read the file and `git diff` it before you edit.";
 const BREAK_LATE: &str = "break check skipped: too little of the hook budget left";
+
+fn say_unsure(reply: &mut Reply, why: Option<String>) {
+    let Some(why) = why else { return };
+    let told = (reply.coverage == "admitted").then(|| UNSURE_WRITERS.to_owned());
+    let note = format!("not every writer of these lines was compared: {why}");
+    add_alert(reply, "PreToolUse", (told, note));
+}
 
 /// Add a break check's note to the diagnostic and its alert, if any, to the
 /// model's context of the reply for `event`, after any context the reply
@@ -786,24 +795,11 @@ pub(super) fn add_alert(reply: &mut Reply, event: &str, (context, note): (Option
     let Some(context) = context else {
         return;
     };
-    let held = serde_json::from_str::<Value>(&reply.stdout)
-        .ok()
-        .and_then(|value| {
-            value["hookSpecificOutput"]["additionalContext"]
-                .as_str()
-                .map(str::to_owned)
-        });
-    let context = match held {
+    let context = match crate::hosts::port::context(reply) {
         Some(held) => format!("{held}\n\n{context}"),
         None => context,
     };
-    reply.stdout = json!({
-        "hookSpecificOutput": {
-            "hookEventName": event,
-            "additionalContext": context,
-        }
-    })
-    .to_string();
+    reply.stdout = Reply::told(event, &context);
 }
 
 fn replaced_write(failure: &Failure) -> Option<Reply> {
@@ -811,17 +807,8 @@ fn replaced_write(failure: &Failure) -> Option<Reply> {
         return None;
     };
     let (code, reason) = detail.split_once(": ")?;
-    (code == ErrorCode::SessionReplaced.as_str()).then(|| Reply {
-        stdout: json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": reason,
-            }
-        })
-        .to_string(),
-        ..Reply::none("denied_replaced", reason)
-    })
+    (code == ErrorCode::SessionReplaced.as_str())
+        .then(|| Reply::deny("denied_replaced", (reason, ""), reason))
 }
 
 /// The distinct call names a write puts in its files.
@@ -838,9 +825,10 @@ pub(super) fn whole_file_paths(
     edits: &[(String, crate::regions::Edit)],
     contents: &[(String, String)],
 ) -> Vec<String> {
+    use crate::regions::Edit;
     let mut whole_file: Vec<String> = edits
         .iter()
-        .filter(|(_, edit)| matches!(edit, crate::regions::Edit::Write(_)))
+        .filter(|(_, edit)| matches!(edit, Edit::Write(_) | Edit::CutWrite))
         .map(|(path, _)| path.clone())
         .collect();
     for (path, _) in contents {
@@ -951,7 +939,7 @@ mod tests {
                 conflict_wait_from(2_000, Some("30000")),
                 Duration::from_millis(30_000)
             );
-            if std::env::var_os("LANGSPAN_TEST_CONFLICT_WAIT_MS").is_none() {
+            if crate::text::test_setting::var_os("LANGSPAN_TEST_CONFLICT_WAIT_MS").is_none() {
                 assert_eq!(conflict_wait(2_000), Duration::from_millis(2_000));
             }
         }

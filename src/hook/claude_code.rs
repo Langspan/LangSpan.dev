@@ -37,12 +37,13 @@ struct HostEvent {
     tool_input: Option<Value>,
     cwd: Option<String>,
     is_interrupt: Option<bool>,
-    /// A completed `Bash` call's `stdout` and `stderr`, read only for Git trouble (issue #83).
     tool_response: Option<Value>,
-    /// A failed call's message; for `Bash`, `Exit code N` and its output.
-    error: Option<String>,
     /// Present when the event fired inside a subagent or in-process teammate.
     agent_id: Option<String>,
+    #[serde(default, rename = "toolInputTruncated")]
+    input_cut: bool,
+    #[serde(default, rename = "isBackgrounded")]
+    backgrounded: bool,
     /// A Notification's kind, such as `permission_prompt` or `idle_prompt`;
     /// its message text is never read.
     notification_type: Option<String>,
@@ -50,6 +51,53 @@ struct HostEvent {
 
 fn unsupported(detail: impl Into<String>) -> Reply {
     Reply::none("unsupported", detail)
+}
+
+fn from_grok(event: &mut HostEvent) {
+    let tool = match event.tool_name.as_deref() {
+        Some("search_replace") => "Edit",
+        Some("write") => "Write",
+        Some("read_file" | "hashline_read") => READ_TOOL,
+        Some("grep" | "hashline_grep") => SEARCH_TOOL,
+        Some("run_terminal_command") => crate::hook::SHELL_TOOL,
+        _ => return,
+    };
+    event.tool_name = Some(tool.into());
+    if let Some(Value::Object(input)) = &mut event.tool_input
+        && let Some(file) = input.remove("target_file")
+    {
+        input.insert("file_path".into(), file);
+    }
+}
+
+const GROK_FAILED: [&str; 6] = [
+    "NoMatchesFound",
+    "MultipleMatchesFound",
+    "InvalidInput",
+    "FileAlreadyExists",
+    "FileNotFound",
+    "FilenameTooLong",
+];
+
+fn grok_worked(event: &HostEvent) -> Option<bool> {
+    let result = event.tool_response.as_ref();
+    let holds = |key: &str| result.is_some_and(|result| result.get(key).is_some());
+    let text = result
+        .and_then(Value::as_str)
+        .and_then(|text| text.lines().next());
+    let says = |words: &str| text.is_some_and(|text| text.contains(words));
+    match event.tool_name.as_deref() {
+        Some("Edit" | "Write") => {
+            let worked = ["has been updated", "has been created", "Wrote file"];
+            let failed = ["not found", "multiple times", "are the same"];
+            if holds("EditsApplied") || worked.into_iter().any(says) {
+                return Some(true);
+            }
+            (GROK_FAILED.into_iter().any(holds) || failed.into_iter().any(says)).then_some(false)
+        }
+        Some(READ_TOOL) => Some(holds("FileContent") || text.is_some()),
+        _ => Some(true),
+    }
 }
 
 /// Validates host session/tool IDs and resolves subagent identity (`session_id` + `agent_id`).
@@ -90,7 +138,10 @@ fn resolve_file<'a>(
     let file_path = keys
         .iter()
         .find_map(|key| input.get(key).and_then(Value::as_str))
-        .ok_or_else(|| unsupported("tool input names no file"))?;
+        .ok_or_else(|| match event.tool_name.as_deref() {
+            Some(READ_TOOL | SEARCH_TOOL) => unsupported("the read names no file"),
+            _ => Reply::not_read("tool input names no file"),
+        })?;
     let (config, host_session, parent) = crate::hook::resolve_and_enter(
         config,
         SOURCE,
@@ -119,13 +170,9 @@ fn failure_type(error: Option<&Value>) -> String {
 
 fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
     let kind = match event.hook_event_name.as_str() {
-        "Stop" => TurnKind::Stop {
-            failure: None,
-            read_usage: true,
-        },
+        "Stop" => TurnKind::Stop { failure: None },
         "StopFailure" => TurnKind::Stop {
             failure: Some(failure_type(event.error.as_ref())),
-            read_usage: true,
         },
         "SubagentStop" => TurnKind::SubagentStop,
         "PostToolBatch" => {
@@ -203,8 +250,11 @@ fn dispatch(
     {
         return Ok(reply);
     }
-    let event: HostEvent = serde_json::from_slice(&bytes)
+    let mut event: HostEvent = serde_json::from_slice(&bytes)
         .map_err(|_| Reply::none("unknown", "malformed host event"))?;
+    if config.native_grok {
+        from_grok(&mut event);
+    }
     if let Some(host_session) = event.session_id.as_deref() {
         let detail = match event.hook_event_name.as_str() {
             "Notification" => event.notification_type.as_deref(),
@@ -219,8 +269,14 @@ fn dispatch(
             deadline,
         );
     }
+    let worked = match config.native_grok && event.hook_event_name == "PostToolUse" {
+        true => grok_worked(&event),
+        false => Some(true),
+    };
     let phase = match event.hook_event_name.as_str() {
         "PreToolUse" => Phase::Pre,
+        "PermissionDenied" if config.native_grok => Phase::Post(ToolResult::Failed),
+        "PostToolUse" if worked != Some(true) => Phase::Post(ToolResult::Failed),
         "PostToolUse" => Phase::Post(ToolResult::Succeeded),
         "PostToolUseFailure" => Phase::Post(if event.is_interrupt == Some(true) {
             ToolResult::Interrupted
@@ -231,6 +287,12 @@ fn dispatch(
     };
     tool_call(&event, phase, config, deadline, started)
         .map(|reply| answered_as(&event.hook_event_name, reply))
+        .map(|reply| match reply.coverage {
+            "observed" if worked.is_none() => {
+                Reply::not_read("the result of the edit has an unknown form")
+            }
+            _ => reply,
+        })
 }
 
 fn answered_as(event_name: &str, mut reply: Reply) -> Reply {
@@ -261,9 +323,11 @@ fn tool_call(
         (Some(READ_TOOL), Phase::Post(ToolResult::Succeeded)) => (READ_TOOL, Phase::Read),
         (Some(READ_TOOL), Phase::Pre) => return pre_read(event, config, deadline, started),
         (Some(READ_TOOL), _) => return Err(unsupported("only a completed Read is recorded")),
+        (Some("AskUserQuestion"), _) => return Err(unsupported("a question changes no file")),
         (Some(tool), phase) if SUPPORTED_TOOLS.contains(&tool) => (tool, phase),
         _ => {
-            return Err(unsupported(
+            return Err(Reply::none(
+                "unknown_tool",
                 "supported tools are Edit, Write, MultiEdit, NotebookEdit, Read, Grep and Bash",
             ));
         }
@@ -284,9 +348,13 @@ fn tool_call(
             tool: tool.into(),
             paths: vec![key.clone()],
             input_fingerprint: crate::hook::input_fingerprint(tool, input),
-            edits: replacements(tool, input)
-                .map(|edit| vec![(key.clone(), edit)])
-                .unwrap_or_default(),
+            edits: match (tool, event.input_cut) {
+                ("Write", true) => Some(crate::regions::Edit::CutWrite),
+                (_, true) => None,
+                _ => replacements(tool, input),
+            }
+            .map(|edit| vec![(key.clone(), edit)])
+            .unwrap_or_default(),
             phase,
             mid_turn_context: true,
             parent,
@@ -404,7 +472,7 @@ fn shell(
         .as_ref()
         .and_then(|input| input.get("command"))
         .and_then(Value::as_str)
-        .ok_or_else(|| unsupported("Bash input has no command"))?;
+        .ok_or_else(|| Reply::not_read("Bash input has no command"))?;
     let ((config, host_session, parent), cwd) = crate::hook::resolve_shell(
         config,
         SOURCE,
@@ -413,13 +481,11 @@ fn shell(
         (host_session, parent),
         crate::hook_workspace::HookDeadline::new(deadline, matches!(phase, Phase::Pre)),
     )?;
-    let background = event
-        .tool_input
-        .as_ref()
-        .and_then(|input| input.get("run_in_background"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let operation = crate::hook::shell_operation(
+    let input = |key: &str| event.tool_input.as_ref().and_then(|input| input.get(key));
+    let background = input("run_in_background").and_then(Value::as_bool) == Some(true)
+        || input("block_until_ms").and_then(Value::as_u64) == Some(0)
+        || event.backgrounded;
+    let mut operation = crate::hook::shell_operation(
         SOURCE,
         &host_session,
         parent,
@@ -434,48 +500,10 @@ fn shell(
             pre_tool_context: true,
         },
     );
-    let result = shell_result(phase, event.tool_response.as_ref(), event.error.as_deref());
-    Ok(crate::hook::execute_shell(operation, &config, deadline, result).timed(started))
-}
-
-/// Parses a finished `Bash` call's output from Claude Code 2.1.332 (`fixtures/claude-code-2.1.332`).
-/// Interrupted calls return `None`.
-fn shell_result(
-    phase: Phase,
-    response: Option<&Value>,
-    error: Option<&str>,
-) -> Option<crate::hook::ShellResult> {
-    match phase {
-        Phase::Post(ToolResult::Succeeded) => {
-            let response = response?;
-            if response.get("interrupted") == Some(&Value::Bool(true)) {
-                return None;
-            }
-            let text = |key| {
-                response
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-            };
-            Some(crate::hook::ShellResult {
-                exit: None,
-                output: format!("{}\n{}", text("stdout"), text("stderr")),
-            })
-        }
-        Phase::Post(ToolResult::Failed) => {
-            let error = error?;
-            let (exit, output) = error
-                .strip_prefix("Exit code ")
-                .and_then(|rest| rest.split_once('\n'))
-                .and_then(|(code, output)| Some((Some(code.parse::<i32>().ok()?), output)))
-                .unwrap_or((None, error));
-            Some(crate::hook::ShellResult {
-                exit,
-                output: output.into(),
-            })
-        }
-        _ => None,
+    if let Phase::ShellPost { ran, .. } = &mut operation.phase {
+        *ran = event.hook_event_name != "PermissionDenied";
     }
+    Ok(crate::hook::execute(operation, &config, deadline).timed(started))
 }
 
 #[cfg(test)]

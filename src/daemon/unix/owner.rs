@@ -1,13 +1,12 @@
 use super::{
     Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, MAX_HELD,
     PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, Transfer,
-    WATCH_EVERY, auto_check_of, boundary_session, forward_report, forward_transfer, handle,
-    indexed_workspaces, interface_message, is_report, is_transfer, next_workspace, note_turned_on,
-    notify, observe_elsewhere, panic_for_test, rest_after, retired, scan_due, scan_timing_of,
-    stale_pass, stale_report, touched_workspace, turning_on,
+    WATCH_EVERY, auto_check_of, boundary_session, forward_transfer, handle, indexed_workspaces,
+    interface_message, is_transfer, next_workspace, note_turned_on, notify, observe_elsewhere,
+    panic_for_test, rest_after, retired, scan_due, scan_timing_of, stale_pass, stale_report,
+    touched_workspace, turning_on,
 };
 use super::{AskedToStop, Inputs, auto_check, auto_check_message};
-use crate::daemon::report_worker::ReportJob;
 use crate::daemon::subscriptions::Hub;
 use crate::time::clock::Clock;
 use langspan_core::{Command, Outcome};
@@ -25,7 +24,6 @@ pub(super) struct Parts {
     pub(super) graph_path: PathBuf,
     pub(super) directory: PathBuf,
     pub(super) transfer_sender: mpsc::SyncSender<Transfer>,
-    pub(super) report_sender: mpsc::SyncSender<ReportJob>,
     pub(super) liveness_worker: LivenessWorker,
     pub(super) workspace_reader: Reader,
     pub(super) check_sender: mpsc::SyncSender<auto_check::Message>,
@@ -94,7 +92,6 @@ pub(super) struct Owner {
     parts: Parts,
     handoffs: notify::Handoffs,
     scan_pending: bool,
-    /// When the last scan began, and why.
     scan_began: Instant,
     lane: Lane,
     graph_reader: Option<crate::graph::Index>,
@@ -153,8 +150,11 @@ fn raise(notice_sender: &mpsc::SyncSender<notify::Notice>, notice: notify::Notic
 impl Owner {
     pub(super) fn start(parts: Parts, clock: &impl Clock) -> Self {
         let handoffs = notify::Handoffs::default();
-        let (scan_every, urgent_after) =
-            scan_timing_of(std::env::var("LANGSPAN_TEST_SCAN_EVERY_MS").ok().as_deref());
+        let (scan_every, urgent_after) = scan_timing_of(
+            crate::text::test_setting::var("LANGSPAN_TEST_SCAN_EVERY_MS")
+                .ok()
+                .as_deref(),
+        );
         let next_scan = clock.instant();
         let next_liveness = clock.instant();
         let next_compaction = clock.instant();
@@ -313,8 +313,6 @@ impl Owner {
             let _ = job.reply.send(refused);
         } else if is_transfer(&job.request.command) {
             forward_transfer(parts.store.state(), &parts.transfer_sender, job);
-        } else if is_report(&job.request.command) {
-            forward_report(&parts.store, &parts.report_sender, job);
         } else if let Some((job, probed)) = parts.liveness_worker.dispatch(&mut parts.store, job)
             && let Some((job, inputs)) = parts.workspace_reader.dispatch(&parts.store, job)
         {

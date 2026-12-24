@@ -14,25 +14,24 @@ pub(crate) fn hooks_path(dir: &Path) -> PathBuf {
     dir.join("hooks/langspan.json")
 }
 
-pub(crate) fn supports_event(event: &str) -> bool {
-    matches!(
-        event,
-        "SessionStart"
-            | "UserPromptSubmit"
-            | "PreToolUse"
-            | "PostToolUse"
-            | "PostToolUseFailure"
-            | "PermissionDenied"
-            | "Stop"
-            | "StopFailure"
-            | "StopCancelled"
-            | "Notification"
-            | "SubagentStart"
-            | "SubagentStop"
-            | "PreCompact"
-            | "PostCompact"
-            | "SessionEnd"
-    )
+pub(crate) const TOOL_EVENTS: usize = 4;
+pub(crate) const EVENTS: [&str; 11] = [
+    "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "PermissionDenied",
+    "SessionStart",
+    "UserPromptSubmit",
+    "SessionEnd",
+    "Stop",
+    "StopFailure",
+    "SubagentStart",
+    "SubagentStop",
+];
+
+pub(crate) fn complete(settings: &Value, ours: impl Fn(&Value) -> bool) -> bool {
+    let hooks = settings.get(CLAUDE.table()).unwrap_or(&Value::Null);
+    super::missing_of(&EVENTS, hooks, ours).is_empty()
 }
 
 pub(crate) fn managed(hook: &Value) -> bool {

@@ -61,18 +61,15 @@ impl UserHome {
     }
 
     pub(crate) fn detected_grok_home(&self) -> Option<PathBuf> {
-        if let Some(dir) = self
-            .env_path("GROK_HOME")
-            .filter(|dir| dir.is_absolute() && dir.is_dir())
-        {
-            return Some(dir);
-        }
-        let dir = self.home.join(".grok");
-        let present = dir.is_dir()
+        let usual = self.home.join(".grok");
+        let named = self.env_path("GROK_HOME");
+        let named = named.filter(|dir| dir.is_absolute() && (dir.is_dir() || !dir.exists()));
+        let present = usual.is_dir()
+            || named.as_ref().is_some_and(|dir| dir.is_dir())
             || self.binary_present("grok", |path| {
                 std::fs::metadata(path).is_ok_and(|meta| crate::fs::local::is_executable(&meta))
             });
-        present.then_some(dir)
+        present.then(|| named.unwrap_or(usual))
     }
 
     /// Where `vendor` keeps its user files in this home.
@@ -187,8 +184,8 @@ fn user_install_of(
     files: &user_install::HostFiles,
     state_dir: &Path,
 ) -> Result<UserInstall, crate::Error> {
-    let (hooks, missing) = match install::read(&files.hooks)? {
-        None => (Vec::new(), Vec::new()),
+    let (hooks, complete) = match install::read(&files.hooks)? {
+        None => (Vec::new(), false),
         Some(settings) => {
             let ours = |hook: &serde_json::Value| install::is_user_managed_for(vendor, hook);
             (
@@ -196,7 +193,8 @@ fn user_install_of(
                     .iter()
                     .filter_map(|hook| install::parse_user_hook(vendor, hook))
                     .collect(),
-                install::missing_events(vendor, &settings, ours),
+                install::missing_events(vendor, &settings, ours).is_empty()
+                    && install::unwritten_option(&settings, ours).is_none(),
             )
         }
     };
@@ -233,7 +231,7 @@ fn user_install_of(
         .as_ref()
         .is_some_and(|server| server.executable.is_file());
     Ok(
-        if missing.is_empty()
+        if complete
             && first.executable.is_file()
             && server_current
             && !names_default_state_dir(vendor, files)

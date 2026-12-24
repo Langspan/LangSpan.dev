@@ -43,10 +43,10 @@ import is recorded as written after `import` or `import static`, with any
 `.*`. References are identifiers and type names. Calls are method calls,
 member calls (`a.f(x)`, `this.f()`, `super.f()`) and constructor calls
 (`new T(x)`, named by the type's last identifier); `this(x)` and `super(x)`
-are not. Tests: the Java tests in `crates/langspan-graph/tests/extract.rs`
+are not. Tests: the Java tests in `crates/langspan-graph/tests/languages/extract.rs`
 and `calls.rs`, and
 `a_java_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session`
-in `tests/graph.rs`.
+in `tests/awareness/graph.rs`.
 
 **C#** (`.cs`, added 26 November 2026 for roadmap D6,
 [issue #55](https://github.com/Langspan/LangSpan.dev/issues/55)). Classes,
@@ -76,15 +76,15 @@ an alias's `=`. References are identifiers. Calls are method calls, member
 calls (`a.F(x)`, `a?.F(x)`, `F<T>(x)`) and constructor calls (`new T(x)`,
 named by the type's last identifier); a target-typed `new(x)`, an object
 initializer without parentheses and a `: base(x)` initializer are not.
-Tests: the C# tests in `crates/langspan-graph/tests/extract.rs`, `calls.rs`
-and `renames.rs`; in `tests/graph.rs`,
+Tests: the C# tests in `crates/langspan-graph/tests/languages/extract.rs`, `calls.rs`
+and `renames.rs`; in `tests/awareness/graph.rs`,
 `a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session`
 and
 `a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged`;
 `a_csharp_method_call_that_no_longer_fits_is_told_at_the_write` in
-`tests/break_alerts.rs`; and
+`tests/awareness/break_alerts.rs`; and
 `stdio_check_write_reports_a_peers_csharp_signature_and_body_changes` in
-`tests/mcp.rs`.
+`tests/hosts/mcp.rs`.
 
 **C** (`.c`, and `.h` as `c_header`, added 28 November 2026 for roadmap D6,
 [issue #55](https://github.com/Langspan/LangSpan.dev/issues/55)). Function
@@ -111,10 +111,10 @@ including file's directory; an include path (`-I`) is a build setting and is
 not read. References are identifiers, type names and field names. Calls are
 calls by name and through a struct (`s.f(x)`, `p->f(x)`, both member calls);
 a call through a dereferenced pointer (`(*f)(x)`) names no function. Tests:
-the C tests in `crates/langspan-graph/tests/extract.rs`, `calls.rs`,
+the C tests in `crates/langspan-graph/tests/languages/extract.rs`, `calls.rs`,
 `renames.rs` and `resolve.rs`, and
 `a_c_repository_is_indexed_and_a_changed_prototype_is_told_to_its_callers_session`
-in `tests/graph.rs`.
+in `tests/awareness/graph.rs`.
 
 **Everything is a name match.** Nothing resolves scopes, types, modules or
 imports. A mention of `open` matches every symbol called `open`. Every
@@ -181,7 +181,7 @@ and note text is returned. Definitions that would take the response past one
 request and the answer are byte for byte what they were (golden vectors
 `fixtures/graph-symbol-detail-*-v10.json`; test
 `a_detailed_lookup_adds_calls_callers_digest_notes_and_check_and_is_rebuilt`
-in `tests/graph.rs`).
+in `tests/awareness/graph.rs`).
 
 Coverage is: supported files in the last scan, how many are indexed at their
 current content, how many only partly parsed, and whether any scan exists.
@@ -220,7 +220,7 @@ the CLI says the startup scan is still running. The indexer empties
 each workspace's scan summary at start and the next scan rewrites it; no
 summary means no scan yet. Test:
 `an_answer_after_a_restart_claims_no_current_content_before_the_startup_scan`
-(`tests/graph.rs`), which failed before the change.
+(`tests/awareness/graph.rs`), which failed before the change.
 
 Lookup answers' `coverage` gains `blind_in_scope`: supported files that are
 partial, not indexed at their scanned content, or not read by the last scan.
@@ -239,7 +239,7 @@ version instead would have broken every command of an older client against
 this daemon, not only these. A request with the flag sent to an earlier
 daemon is refused as an unknown field, like `detail`; restart the daemon
 after upgrading. Test: `blind_spots_name_the_files_the_index_cannot_answer_for`
-(`tests/graph.rs`) reads every such answer with a strict copy of the earlier
+(`tests/awareness/graph.rs`) reads every such answer with a strict copy of the earlier
 coverage, over the daemon's socket; it failed before the change. Paths only; nothing
 guesses what a blind file contains. With no complete scan of the workspace's
 current registration ([ADR 0025](0025-distribution-lifecycle-and-store-beyond-the-first-release.md))
@@ -266,8 +266,8 @@ also holds an earlier row for it. Tests: `blind_spots_name_partial_never_clean_a
 `impact_on_a_file_mentioned_only_by_a_partial_file_counts_one_blind_file` and
 `files_the_scan_did_not_read_and_other_languages_come_from_a_real_scan` in
 `src/graph.rs`; `blind_spots_name_the_files_the_index_cannot_answer_for` in
-`tests/graph.rs`; `stdio_blind_spots_names_a_partial_file_through_the_daemon`
-in `tests/mcp.rs`; golden vectors `fixtures/graph-blind-spots-*-v10.json`.
+`tests/awareness/graph.rs`; `stdio_blind_spots_names_a_partial_file_through_the_daemon`
+in `tests/hosts/mcp.rs`; golden vectors `fixtures/graph-blind-spots-*-v10.json`.
 
 **Impact level by level (added 25 November 2026, roadmap D2).**
 `graph_impact` takes `depth`, 1 to 3 (`MAX_IMPACT_DEPTH`); anything else is
@@ -300,8 +300,8 @@ is the one earlier builds send. Nothing is stored. Tests:
 `impact_levels_with_long_paths_are_cut_to_one_frame_and_say_so` in
 `src/daemon.rs`;
 `impact_by_level_reaches_a_caller_of_a_caller_and_depth_one_is_unchanged`
-in `tests/graph.rs`; `stdio_impact_with_depth_returns_levels_by_name` in
-`tests/mcp.rs`; the request vectors in `tests/protocol.rs`.
+in `tests/awareness/graph.rs`; `stdio_impact_with_depth_returns_levels_by_name` in
+`tests/hosts/mcp.rs`; the request vectors in `tests/quick/protocol.rs`.
 
 **Paths between symbols and a repository map (added 26 November 2026,
 roadmap D3).** Two read-only queries use four edge kinds, each with a
@@ -372,7 +372,7 @@ Both queries read one snapshot with their coverage (`with_coverage`), so a
 workspace without a complete scan answers `coverage.scanned: false`. Both
 always send `blind_in_scope`. Neither type-checks, resolves a receiver, or
 sees dynamic dispatch, macros or generated code. Tests: the resolution tests
-in `crates/langspan-graph/tests/resolve.rs`;
+in `crates/langspan-graph/tests/languages/resolve.rs`;
 `more_shortest_chains_than_the_limit_are_cut_and_said_to_be`,
 `a_cycle_is_visited_once_and_the_start_can_be_the_end`,
 `a_chain_longer_than_the_hops_asked_for_is_not_found` and
@@ -383,8 +383,8 @@ in `crates/langspan-graph/tests/resolve.rs`;
 `a_relative_typescript_import_resolves_by_path_and_the_map_counts_its_edges`,
 `max_hops_outside_one_to_six_is_refused_with_the_allowed_range` and
 `a_path_search_capped_at_its_edge_bound_says_truncated` in
-`tests/graph.rs`; `stdio_path_and_map_follow_calls_and_imports` in
-`tests/mcp.rs`; the golden vectors `fixtures/graph-path-*-v10.json` and
+`tests/awareness/graph.rs`; `stdio_path_and_map_follow_calls_and_imports` in
+`tests/hosts/mcp.rs`; the golden vectors `fixtures/graph-path-*-v10.json` and
 `fixtures/graph-map-*-v10.json`. Not yet called on a host.
 
 **Interface-change notices.** When a file is re-indexed, its exported symbols
@@ -456,7 +456,7 @@ tuple: Python's `(1,)` and `(1)`, or Rust's `(u32,)` and `(u32)`, differ.
 Tests:
 `a_formatter_rewrap_of_a_signature_is_not_a_signature_change_and_a_parameter_change_is`
 and `a_one_element_tuple_losing_its_comma_is_a_signature_change_and_a_wrapped_one_is_not`
-in `crates/langspan-graph/tests/extract.rs`.
+in `crates/langspan-graph/tests/languages/extract.rs`.
 
 Several definitions can share a name and kind in one file, such as a `text`
 method on each of two types; the comparison takes their signatures as a set
@@ -475,9 +475,9 @@ notices have no counts and read as they did. A store holding one of these
 changes does not open in an earlier build
 ([ADR 0015](0015-version-tolerance.md)); the protocol stays at version 3.
 Tests: `a_second_same_named_definition_is_an_addition_and_losing_one_is_a_removal`
-in `crates/langspan-graph/tests/extract.rs`,
+in `crates/langspan-graph/tests/languages/extract.rs`,
 `a_second_same_named_definition_is_told_as_added_and_losing_it_as_removed`
-in `tests/graph.rs`, and `crates/langspan-core/tests/interface_counts.rs`.
+in `tests/awareness/graph.rs`, and `crates/langspan-core/tests/core/interface_counts.rs`.
 
 **A definition's history (added 25 November 2026, roadmap D4).** The index
 keeps only a file's current version and baseline, but every notice is an
@@ -539,10 +539,10 @@ as recall does), or when the log holds older events than those read. Events
 have no retention policy; when one is set, history follows it. Body-only
 changes, changes before LangSpan watched the repository and commit messages
 are out of scope, and Git is not read. Tests: the history tests at the end
-of `crates/langspan-core/tests/recap.rs` over constructed logs, and
+of `crates/langspan-core/tests/core/recap.rs` over constructed logs, and
 `a_definitions_history_shows_who_changed_it_why_and_that_it_was_reverted` and
 `history_requests_match_the_committed_golden_vector`
-(`fixtures/history-request-v10.json`) in `tests/graph.rs`, with a real daemon,
+(`fixtures/history-request-v10.json`) in `tests/awareness/graph.rs`, with a real daemon,
 index and repository changed across several scans, the CLI and the MCP tool;
 `history_reads_only_the_events_it_uses` in `src/store.rs` checks that the
 query plans use the partial indexes, and
@@ -712,15 +712,15 @@ are left out. Tests:
 `inflight_signatures_behind_unmentioned_ones_are_told_in_a_later_briefing`,
 `many_long_inflight_notices_are_trimmed_to_one_response_frame` and
 `a_head_version_that_could_not_be_read_is_compared_on_a_later_pass`
-in `tests/graph.rs`, the read-outcome and starvation tests after
+in `tests/awareness/graph.rs`, the read-outcome and starvation tests after
 `an_oversized_head_blob_is_remembered_for_that_version_and_not_read_again`
 in `src/graph.rs`,
 `a_codex_session_is_told_a_signature_claude_code_has_in_flight_in_a_linked_worktree`
-in `tests/briefing.rs`, the in-flight tests in
-`crates/langspan-core/tests/briefing.rs`, and for a partial index
+in `tests/awareness/briefing.rs`, the in-flight tests in
+`crates/langspan-core/tests/core/briefing.rs`, and for a partial index
 `a_worktree_without_a_first_scan_makes_the_briefing_partial` (`src/daemon.rs`),
 `a_partial_index_is_one_line_inside_the_cap` (`src/hook.rs`) and
-`a_version_4_reply_leaves_out_a_partial_index` (`tests/protocol.rs`).
+`a_version_4_reply_leaves_out_a_partial_index` (`tests/quick/protocol.rs`).
 
 A hook requesting `confirm_inflight` with `confirm_messages` receives a
 delivery key for each offered signature (issue #1015). The coordinator saves
@@ -738,7 +738,7 @@ the rename from the next prompt. With #1015 the failed write exited 1 and
 recorded zero deliveries. The first writable retry showed the rename and
 recorded one delivery. The following prompt omitted it. A separate writable
 reader saw the rename on both builds. Repeat the check with
-`cargo test --test graph inflight_rename_is_delivered_only_after_the_hook_writes_its_reply`.
+`cargo test --test awareness graph::inflight_rename_is_delivered_only_after_the_hook_writes_its_reply`.
 
 **Dependents in other worktrees (added later, issue #194).** A notice's
 `dependents` are files of its own workspace, fixed when the notice is
@@ -760,10 +760,10 @@ store written by this build does not open in an earlier one
 ([ADR 0015](0015-version-tolerance.md)), earlier stores open in this one, and
 the protocol stays at version 3. Tests:
 `a_rename_notice_lists_a_caller_written_later_in_another_worktree` in
-`tests/graph.rs`, and
+`tests/awareness/graph.rs`, and
 `another_worktrees_files_are_added_to_a_held_notice_once_each_up_to_the_cap`
 and `files_found_for_a_replaced_notice_change_nothing_when_replayed` in
-`crates/langspan-core/tests/elsewhere.rs`. A file written after the change
+`crates/langspan-core/tests/core/elsewhere.rs`. A file written after the change
 was committed on its worktree's branch is listed the same way (issue #217,
 `a_caller_written_after_a_committed_rename_is_listed_on_its_notice`); how
 long such a change alerts at write time is in
@@ -843,7 +843,7 @@ changes (see the threat model). Tests: `src/text/bounded_line.rs` (bounded line 
 and `a_path_missing_from_the_scan_is_not_imported` in `src/graph.rs`, and
 `an_index_imported_into_a_fresh_state_directory_answers_the_same_without_a_parse`
 and `only_files_with_the_exported_content_are_imported_and_the_rest_are_indexed_from_disk`
-in `tests/graph.rs`. The second daemon there parses nothing
+in `tests/awareness/graph.rs`. The second daemon there parses nothing
 (`LANGSPAN_TEST_INDEX_FILES_PER_PASS=0`, a test-only variable), so its
 answers can only come from the import.
 Measured on 26 November 2026 with a release build, on a 4-CPU Intel Xeon at

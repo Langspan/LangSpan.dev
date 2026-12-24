@@ -48,8 +48,6 @@ struct Memos(std::collections::HashMap<std::path::PathBuf, Kept>);
 struct Kept {
     used: Instant,
     memo: observer::memo::Memo,
-    /// How long a scan may take. It doubles while Git needs longer for one
-    /// answer, on a busy machine or in a very large repository.
     patience: Duration,
 }
 
@@ -103,7 +101,16 @@ impl Memos {
     }
 }
 
-pub(super) fn run(
+pub(super) fn start(
+    state: std::path::PathBuf,
+    jobs: mpsc::Receiver<ScanJob>,
+    results: mpsc::SyncSender<ScanResult>,
+) -> std::io::Result<()> {
+    let reader = std::thread::Builder::new().name("langspan-git-reader".into());
+    reader.spawn(move || run(&state, jobs, results)).map(drop)
+}
+
+fn run(
     state: &std::path::Path,
     jobs: mpsc::Receiver<ScanJob>,
     results: mpsc::SyncSender<ScanResult>,

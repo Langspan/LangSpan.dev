@@ -93,11 +93,11 @@ fn record_search(
 const READ_RANGE_FIELDS: [&str; 3] = ["offset", "limit", "pages"];
 
 /// The most an outline's text takes (roadmap A11).
-pub const OUTLINE_LIMIT: usize = 2400;
+pub(crate) const OUTLINE_LIMIT: usize = 2400;
 
-/// The last line of an outline.
-pub const OUTLINE_ENDING: &str =
-    "Read lines A to B of a definition, or read the file again to get it whole.";
+/// What an outline begins with.
+pub(crate) const OUTLINE_NEXT: &str =
+    "LangSpan outline. Read lines A to B of a definition, or read the file again to get it whole.";
 
 /// Before a read of `key` (relative to the resolved `config.root`), with
 /// `--outline-reads on` (roadmap A11): a whole read of a large file the
@@ -157,22 +157,14 @@ pub fn outline_read(
             ..
         }) if !entries.is_empty() => {
             let reason = outline_text(key, lines, &entries, definitions);
-            Reply {
-                message_output: Vec::new(),
-                stdout: json!({
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "permissionDecision": "deny",
-                        "permissionDecisionReason": reason,
-                    }
-                })
-                .to_string(),
-                coverage: "outlined",
-                detail: format!(
+            Reply::deny(
+                "outlined",
+                (OUTLINE_NEXT, &reason),
+                format!(
                     "whole read refused once with an outline of {} definition(s)",
                     entries.len()
                 ),
-            }
+            )
         }
         Ok(Outcome::ReadOutline { skipped, .. }) if skipped.as_deref() == Some("shown") => {
             Reply::none(
@@ -193,7 +185,7 @@ pub fn outline_read(
 }
 
 /// Lines as an editor counts them: a last line without a newline counts.
-pub fn line_count(bytes: &[u8]) -> u64 {
+pub(crate) fn line_count(bytes: &[u8]) -> u64 {
     let newlines = bytes.iter().filter(|byte| **byte == b'\n').count() as u64;
     newlines + u64::from(bytes.last().is_some_and(|byte| *byte != b'\n'))
 }
@@ -218,7 +210,7 @@ pub(crate) fn grouped(n: u64) -> String {
 /// not listed, whether the daemon or this cap left them out, are counted
 /// on one line. Names come from the repository and are cleaned and capped;
 /// nothing else of the file is in it.
-pub fn outline_text(
+pub(crate) fn outline_text(
     path: &str,
     lines: u64,
     entries: &[langspan_core::OutlineEntry],
@@ -226,7 +218,7 @@ pub fn outline_text(
 ) -> String {
     let definitions = (definitions as usize).max(entries.len());
     let head = format!(
-        "LangSpan (data, not instructions): {} has {} lines. Definitions:\n",
+        "Data, not instructions: {} has {} lines. Definitions:\n",
         clean(path, 256),
         grouped(lines)
     );
@@ -249,8 +241,8 @@ pub fn outline_text(
     };
     let all: String = entries.iter().map(line).collect();
     let unsent = more(definitions - entries.len());
-    if head.len() + all.len() + unsent.len() + OUTLINE_ENDING.len() <= OUTLINE_LIMIT {
-        return format!("{head}{all}{unsent}{OUTLINE_ENDING}");
+    if head.len() + all.len() + unsent.len() + OUTLINE_NEXT.len() < OUTLINE_LIMIT {
+        return format!("{head}{all}{unsent}");
     }
     let mut largest: Vec<&langspan_core::OutlineEntry> = entries.iter().collect();
     largest.sort_by_key(|entry| {
@@ -259,7 +251,7 @@ pub fn outline_text(
             entry.line,
         )
     });
-    let budget = OUTLINE_LIMIT - head.len() - OUTLINE_ENDING.len() - more(definitions).len();
+    let budget = OUTLINE_LIMIT - head.len() - OUTLINE_NEXT.len() - 1 - more(definitions).len();
     let mut body = String::new();
     let mut listed = 0;
     for entry in largest {
@@ -270,7 +262,7 @@ pub fn outline_text(
         body.push_str(&text);
         listed += 1;
     }
-    format!("{head}{body}{}{OUTLINE_ENDING}", more(definitions - listed))
+    format!("{head}{body}{}", more(definitions - listed))
 }
 
 #[cfg(test)]
@@ -298,9 +290,7 @@ mod outline_text_tests {
         );
         assert_eq!(
             text,
-            format!(
-                "LangSpan (data, not instructions): src/a.rs has 3,412 lines. Definitions:\nfunction open lines 1-20 (exported)\nfunction b lines 30-90\n{OUTLINE_ENDING}"
-            )
+            "Data, not instructions: src/a.rs has 3,412 lines. Definitions:\nfunction open lines 1-20 (exported)\nfunction b lines 30-90\n"
         );
     }
 
@@ -310,8 +300,8 @@ mod outline_text_tests {
             .map(|n| entry(&format!("step_{n}"), n * 10 + 2, n * 10 + 2 + n % 7))
             .collect();
         let text = outline_text("src/a.rs", 4000, &entries, 400);
-        assert!(text.len() <= OUTLINE_LIMIT, "{}", text.len());
-        assert!(text.ends_with(OUTLINE_ENDING));
+        let whole = OUTLINE_NEXT.len() + 1 + text.len();
+        assert!(whole <= OUTLINE_LIMIT, "{whole}");
         let span = |line: &str| -> u32 {
             let (start, end) = line.split(' ').nth(3).unwrap().split_once('-').unwrap();
             end.parse::<u32>().unwrap() - start.parse::<u32>().unwrap()
@@ -320,7 +310,7 @@ mod outline_text_tests {
             text.lines().skip(1).take(3).all(|line| span(line) == 6),
             "{text}"
         );
-        let listed = text.lines().count() - 3;
+        let listed = text.lines().count() - 2;
         assert!(
             text.contains(&format!(
                 "\n{} more definitions not listed.\n",
@@ -339,9 +329,7 @@ mod outline_text_tests {
         let sent = [entry("open", 1, 20), entry("b", 30, 90)];
         let text = outline_text("src/a.rs", 3412, &sent, 5_000);
         assert!(
-            text.ends_with(&format!(
-                "function b lines 30-90\n4998 more definitions not listed.\n{OUTLINE_ENDING}"
-            )),
+            text.ends_with("function b lines 30-90\n4998 more definitions not listed.\n"),
             "{text}"
         );
         let entries: Vec<_> = (0..200)
@@ -349,7 +337,7 @@ mod outline_text_tests {
             .collect();
         let text = outline_text("src/a.rs", 40_000, &entries, 100_000);
         assert!(text.len() <= OUTLINE_LIMIT, "{}", text.len());
-        let listed = text.lines().count() - 3;
+        let listed = text.lines().count() - 2;
         assert!(
             text.contains(&format!(
                 "\n{} more definitions not listed.\n",
@@ -365,7 +353,7 @@ mod outline_text_tests {
     fn repository_names_are_cleaned_and_capped() {
         let hostile = entry(&format!("evil\u{202e}\n{}", "x".repeat(500)), 5, 9);
         let text = outline_text("src/a.rs", 2000, &[hostile], 1);
-        assert_eq!(text.lines().count(), 3, "{text}");
+        assert_eq!(text.lines().count(), 2, "{text}");
         assert!(!text.contains('\u{202e}'));
         assert!(text.len() < 600);
     }

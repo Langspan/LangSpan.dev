@@ -251,8 +251,6 @@ fn carried(previous: &Snapshot, found: &Arc<Snapshot>) -> Arc<Snapshot> {
     Arc::new(scan)
 }
 
-/// Whether a scan found all that `stored` holds. What a snapshot does not
-/// persist is absent from a stored one, so it is not compared.
 fn same_scan(stored: &Snapshot, found: &Snapshot) -> bool {
     let Snapshot {
         root,

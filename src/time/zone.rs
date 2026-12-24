@@ -673,7 +673,7 @@ mod tests {
             let text = String::from_utf8(output.stdout).unwrap();
             let expected: Vec<i32> = text
                 .lines()
-                .map(|line| crate::time::clock::parse_offset(line).unwrap())
+                .map(|line| parse_offset(line).unwrap())
                 .collect();
             let actual: Vec<i32> = instants
                 .iter()
@@ -681,5 +681,21 @@ mod tests {
                 .collect();
             assert_eq!(actual, expected, "{tz}");
         }
+    }
+
+    /// `+HHMM` or `-HHMM` as minutes east of UTC.
+    #[cfg(target_os = "linux")]
+    fn parse_offset(text: &str) -> Option<i32> {
+        let (sign, digits) = match text.as_bytes().first()? {
+            b'+' => (1, &text[1..]),
+            b'-' => (-1, &text[1..]),
+            _ => return None,
+        };
+        if digits.len() != 4 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let hours: i32 = digits[..2].parse().ok()?;
+        let minutes: i32 = digits[2..].parse().ok()?;
+        (hours <= 23 && minutes <= 59).then_some(sign * (hours * 60 + minutes))
     }
 }

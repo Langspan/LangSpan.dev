@@ -3,7 +3,7 @@
 //! is not answered here is asked for alone (`journal::head_content`).
 
 use super::journal::MAX_FILE_BYTES;
-use crate::fs::file_state::version_of;
+use crate::fs::local::private_directories;
 use langspan_core::FileState;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -14,13 +14,15 @@ use std::{
 
 /// As many paths of 512 bytes as one listing and one command line can hold.
 const PART: usize = 400;
+const PLAIN: &str = "--literal-pathspecs -c core.hooksPath=/dev/null -c core.fileMode=false \
+    -c hook.post-index-change.enabled=false -c core.splitIndex=false -c core.fsmonitor=false \
+    -c core.safecrlf=false -c core.sparseCheckout=false";
 
-/// Each file's content, `None` when it is over the journal's bound, and in
-/// it `None` when the commit does not have the file.
-type Contents = BTreeMap<String, Option<Option<Vec<u8>>>>;
+/// Each file's content, `None` when it is over the journal's bound.
+type Contents = BTreeMap<String, Option<Vec<u8>>>;
 
-/// Each of `paths` answered, with its content in `head`. A file over the
-/// bound is known by its listed size, and not read. A directory asked for
+/// Each of `paths` answered, with its content in `head`, empty when `head`
+/// does not have it. A file over the bound is not read. A directory asked for
 /// along with a file in it is not listed itself, so it is not answered.
 pub(super) fn contents(root: &Path, paths: &[&str], head: &str, deadline: Instant) -> Contents {
     let parts = paths.chunks(PART);
@@ -30,21 +32,42 @@ pub(super) fn contents(root: &Path, paths: &[&str], head: &str, deadline: Instan
         .collect()
 }
 
-/// The version in `head` of each of `paths` that is answered.
-pub(crate) fn states(
-    root: &Path,
-    paths: &[&str],
+/// Whether Git finds each of `files`, still as seen, unchanged from `head`.
+pub(crate) fn unchanged(
+    (state_dir, root): (&Path, &Path),
+    files: &[(&str, &FileState)],
     head: Option<&str>,
     deadline: Instant,
-) -> BTreeMap<String, FileState> {
-    let Some(head) = head else {
-        let missing = |path: &&str| ((*path).to_owned(), FileState::Missing);
-        return paths.iter().map(missing).collect();
+) -> Option<BTreeMap<String, bool>> {
+    let index = state_dir.join(format!("git-index/{}.compare", crate::shell::run_nonce()));
+    let by = deadline - deadline.saturating_duration_since(Instant::now()) / 4;
+    let git = |args: Vec<&str>| {
+        let args: Vec<&str> = PLAIN.split_whitespace().chain(args).collect();
+        let env = [("GIT_INDEX_FILE", index.as_os_str())];
+        crate::git::output_with_env(root, &args, &env, by, files.len() * 2048).ok()
     };
-    let files = contents(root, paths, head, deadline).into_iter();
-    files
-        .filter_map(|(path, file)| Some((path, version_of(file?.as_deref()))))
-        .collect()
+    let list = || {
+        private_directories(index.parent()?).ok()?;
+        for part in files.chunks(PART).filter(|_| head.is_some()) {
+            let mut ask = vec!["reset", "-q", head?, "--"];
+            ask.extend(part.iter().map(|(path, _)| path));
+            git(ask)?;
+        }
+        git(vec!["ls-files", "-ztcmd"])
+    };
+    let listed = list();
+    let _ = std::fs::remove_file(&index);
+    let listed: BTreeSet<&[u8]> = listed.as_ref()?.split(|byte| *byte == 0).collect();
+    let is = |tag: char, path: &str| listed.contains(format!("{tag} {path}").as_bytes());
+    let answer = |(path, seen): &(&str, &FileState)| {
+        let as_seen = || crate::shell::version(root, path).as_ref() == Some(*seen);
+        let same = match is('H', path) {
+            false => **seen == FileState::Missing,
+            true => as_seen().then(|| !is('C', path) && !is('R', path))?,
+        };
+        Some(((*path).to_owned(), same))
+    };
+    Some(files.iter().filter_map(answer).collect())
 }
 
 fn blobs(root: &Path, paths: &[&str], head: &str, deadline: Instant) -> Option<Contents> {
@@ -60,7 +83,7 @@ fn blobs(root: &Path, paths: &[&str], head: &str, deadline: Instant) -> Option<C
     let mut found: Contents = paths
         .iter()
         .filter(|path| !holds_another(path))
-        .map(|path| ((*path).to_owned(), Some(None)))
+        .map(|path| ((*path).to_owned(), Some(Vec::new())))
         .collect();
     let mut wanted = Vec::new();
     for line in listed.split(|byte| *byte == 0).filter(|l| !l.is_empty()) {
@@ -82,7 +105,7 @@ fn blobs(root: &Path, paths: &[&str], head: &str, deadline: Instant) -> Option<C
     let read = read(root, wanted, deadline)?;
     found.extend(
         read.into_iter()
-            .map(|(path, content)| (path, Some(Some(content)))),
+            .map(|(path, content)| (path, Some(content))),
     );
     Some(found)
 }
@@ -200,15 +223,7 @@ mod tests {
             for path in paths {
                 let alone =
                     super::super::journal::head_content(&root, path, Some("HEAD"), deadline);
-                assert_eq!(
-                    found
-                        .get(*path)
-                        .cloned()
-                        .flatten()
-                        .map(Option::unwrap_or_default),
-                    alone,
-                    "{path}"
-                );
+                assert_eq!(found.get(*path).cloned().flatten(), alone, "{path}");
             }
         }
         assert!(contents(&root, &paths, "nowhere", deadline).is_empty());
@@ -238,14 +253,12 @@ mod tests {
         }
         git(&["fast-import", "--quiet"], &stream);
         let names: Vec<String> = (0..5001).map(name).collect();
-        let asked: Vec<&str> = names.iter().map(String::as_str).collect();
+        let gone = FileState::Missing;
+        let asked: Vec<_> = names.iter().map(|name| (name.as_str(), &gone)).collect();
         let deadline = Instant::now() + Duration::from_secs(20);
-        let found = states(&base, &asked, Some("side"), deadline);
-        let wrong = (0..5001).filter(|n| {
-            let content = (*n < 5000).then(|| format!("{n:04}"));
-            let state = version_of(content.as_ref().map(String::as_bytes));
-            found.get(&name(*n)) != Some(&state)
-        });
+        let found =
+            unchanged((&base.join("state"), &base), &asked, Some("side"), deadline).unwrap();
+        let wrong = (0..5001).filter(|n| found.get(&name(*n)) != Some(&(*n == 5000)));
         assert_eq!(wrong.count(), 0);
         fs::remove_dir_all(&base).unwrap();
     }
@@ -279,7 +292,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(20);
         let found = contents(&root, &["large", "small"], "HEAD", deadline);
         assert_eq!(found.get("large"), Some(&None));
-        assert_eq!(found.get("small"), Some(&Some(Some(b"small\n".to_vec()))));
+        assert_eq!(found.get("small"), Some(&Some(b"small\n".to_vec())));
         fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -62,7 +62,6 @@ struct Harness {
     _scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
     scan_results: mpsc::SyncSender<ScanResult>,
     transfer_sender: mpsc::SyncSender<Transfer>,
-    _reports: mpsc::Receiver<crate::daemon::report_worker::ReportJob>,
     _checks: mpsc::Receiver<auto_check::Message>,
     _notices: mpsc::Receiver<notify::Notice>,
     worker: Option<std::thread::JoinHandle<()>>,
@@ -99,7 +98,6 @@ impl Harness {
         let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
         let (scan_results, scan_results_rx) = mpsc::sync_channel(1);
         let (transfer_sender, transfer_rx) = mpsc::sync_channel(1);
-        let (report_sender, reports) = mpsc::sync_channel(1);
         let (check_sender, checks) = mpsc::sync_channel(256);
         let (index_sender, index_rx) = mpsc::sync_channel(1);
         let (notice_sender, notices) = mpsc::sync_channel(notify::QUEUE);
@@ -119,7 +117,6 @@ impl Harness {
             graph_path: graph_path.clone(),
             directory,
             transfer_sender: transfer_sender.clone(),
-            report_sender,
             check_sender,
             scan_sender,
             scan_results: scan_results_rx,
@@ -149,7 +146,6 @@ impl Harness {
                 _scan_jobs: scan_jobs,
                 scan_results,
                 transfer_sender,
-                _reports: reports,
                 _checks: checks,
                 _notices: notices,
                 worker: Some(worker),
