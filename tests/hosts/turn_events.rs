@@ -43,19 +43,6 @@ impl World {
     fn state(&self) -> State {
         client::full_state(&self.state_dir()).unwrap()
     }
-    fn events(&self) -> Vec<Event> {
-        let request = Request::new(
-            "read",
-            Command::Events {
-                after: 0,
-                limit: 1000,
-            },
-        );
-        match client::call(&self.state_dir(), &request).unwrap().outcome {
-            Outcome::Events { events } => events.into_iter().map(|e| e.event).collect(),
-            other => panic!("{other:?}"),
-        }
-    }
     /// Lease statuses of one LangSpan session, by path.
     fn leases(&self, session: &str) -> Vec<(Vec<String>, LeaseStatus)> {
         self.state()

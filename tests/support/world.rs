@@ -8,6 +8,12 @@ use serde_json::{Value, json};
 
 use super::{coordinator_with, git, hook_command, hook_output, process::Owned, wait_for};
 
+/// Twenty numbered lines, so that edits near the top and near the bottom are
+/// separate hunks.
+pub fn numbered() -> String {
+    (1..=20).map(|n| format!("line {n}\n")).collect()
+}
+
 /// A checkout and the coordinator that watches it, in one scratch directory:
 /// the checkout in `work`, the coordinator's files in `state`.
 ///
@@ -51,6 +57,52 @@ impl World {
     pub fn started(mut self, env: &[(&str, &str)]) -> Self {
         self.daemon = Some(coordinator_with(&self.state_dir(), env));
         self
+    }
+    /// Names a committer in the repository, for a commit LangSpan makes.
+    pub fn owned(self) -> Self {
+        let work = self.work();
+        git(&work, &["config", "user.name", "Owner"]);
+        git(&work, &["config", "user.email", "owner@example.invalid"]);
+        self
+    }
+    /// Kills the coordinator as a crash would and starts it again.
+    #[track_caller]
+    pub fn restart(&mut self) {
+        self.stop();
+        self.daemon = Some(coordinator_with(&self.state_dir(), &[]));
+    }
+    /// The coordinator's process ID.
+    pub fn pid(&self) -> u32 {
+        self.daemon.as_ref().unwrap().id()
+    }
+    /// `git ARGS` in the checkout.
+    #[track_caller]
+    pub fn git(&self, args: &[&str]) -> String {
+        git(&self.work(), args)
+    }
+    /// `langspan ARGS` for this coordinator, as a shell command.
+    pub fn command(&self, args: &str) -> String {
+        let program = super::langspan_executable();
+        let (program, state) = (program.display(), self.state_dir());
+        format!("'{program}' --state-dir '{}' {args}", state.display())
+    }
+    /// Every event the coordinator recorded.
+    #[track_caller]
+    pub fn events(&self) -> Vec<langspan_core::Event> {
+        let (mut events, mut after) = (Vec::new(), 0);
+        loop {
+            let page = langspan_core::Command::Events { after, limit: 1000 };
+            let page = langspan::protocol::Request::new("read", page);
+            let answer = langspan::ipc::client::call(&self.state_dir(), &page).unwrap();
+            let langspan_core::Outcome::Events { events: page } = answer.outcome else {
+                panic!("not events: {answer:?}")
+            };
+            let Some(last) = page.last() else {
+                return events;
+            };
+            after = last.seq;
+            events.extend(page.into_iter().map(|recorded| recorded.event));
+        }
     }
     /// Kills the coordinator; the directory stays.
     pub fn stop(&mut self) {
@@ -189,11 +241,35 @@ pub fn hook_run(
     extra: &[&str],
     event: &Value,
 ) -> HookRun {
-    let mut command = hook_command(state_dir, vendor, workspace, root, extra);
+    hook_run_as(state_dir, vendor, workspace, root, extra, None, event)
+}
+
+/// No coordinator of the person's own, and none of the machine's Git
+/// configuration.
+pub fn hermetic(command: &mut std::process::Command) -> &mut std::process::Command {
     command
+        .env("LANGSPAN_AUTOSTART", "off")
         .env_remove("LANGSPAN_CAPTURE_DIR")
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+}
+
+/// [`hook_run`] below the host process `host`.
+#[track_caller]
+pub fn hook_run_as(
+    state_dir: &Path,
+    vendor: &str,
+    workspace: &str,
+    root: &Path,
+    extra: &[&str],
+    host: Option<u32>,
+    event: &Value,
+) -> HookRun {
+    let mut command = hook_command(state_dir, vendor, workspace, root, extra);
+    hermetic(&mut command);
+    if let Some(host) = host {
+        command.env("LANGSPAN_TEST_HOST_PID", host.to_string());
+    }
     let output = hook_output(&mut command, event);
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(0), "{stderr}");
@@ -227,6 +303,29 @@ impl HookRun {
     /// The permission decision, if the reply made one.
     pub fn decision(&self) -> Option<String> {
         self.said("permissionDecision")
+    }
+    /// The hook admitted the call and gave no reason against it.
+    #[track_caller]
+    pub fn admitted(&self) -> &Self {
+        assert_eq!(self.coverage, "admitted", "{self:?}");
+        assert_eq!(self.decision(), None, "{self:?}");
+        self
+    }
+    /// The reason the hook refused the call as `coverage`.
+    #[track_caller]
+    pub fn refused(&self, coverage: &str) -> String {
+        assert_eq!(self.coverage, coverage, "{self:?}");
+        self.reason()
+    }
+    /// The refusal of an edit based on a version of the file that is gone.
+    #[track_caller]
+    pub fn stale(&self) -> String {
+        self.refused("denied_stale")
+    }
+    /// The refusal of a file another session holds.
+    #[track_caller]
+    pub fn held(&self) -> String {
+        self.refused("denied")
     }
     /// The reason the hook refused the call; it must have refused it.
     #[track_caller]

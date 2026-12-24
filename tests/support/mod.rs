@@ -3,6 +3,8 @@
 
 #![allow(unused_imports)]
 
+#[allow(dead_code)]
+mod agent;
 mod daemon;
 mod exec;
 mod git;
@@ -13,6 +15,7 @@ mod waits;
 #[allow(dead_code)]
 mod world;
 
+pub use agent::*;
 pub use daemon::*;
 pub use exec::*;
 pub use git::*;
