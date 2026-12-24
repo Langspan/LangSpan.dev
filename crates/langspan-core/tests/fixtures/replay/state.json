@@ -66,22 +66,9 @@
       "workspace_id": "work"
     }
   ],
-  "renames": {
-    "work": [
-      {
-        "after": "fn send()",
-        "after_name": "transmit",
-        "evidence": "same_body",
-        "kind": "function",
-        "name": "send",
-        "path": "src/net.rs"
-      }
-    ]
-  },
   "state": {
     "activity": {
       "alice": {
-        "briefed": "e570324e363bbf76+0000000000000000000400000000080400200000000000",
         "edits_observed_unadmitted": 0,
         "ended": true,
         "generation": 1,
@@ -114,7 +101,7 @@
         "summary": "change upload to take a stream",
         "told": [
           7669026786054045521,
-          11362358401314979109,
+          1607817576259546831,
           4740437054453460583,
           12163789538057641963,
           10021502573866829698
@@ -150,26 +137,24 @@
         "session_id": "bob"
       },
       "codex.0198c0de-0000-7000-8000-000000000001": {
-        "briefed": "2dfeca274ee17b00+0000000000000000000400000000080400200000000000",
         "edits_observed_unadmitted": 0,
         "generation": 1,
         "last_ms": 0,
         "session_id": "codex.0198c0de-0000-7000-8000-000000000001",
         "told": [
           7669026786054045521,
-          11362358401314979109,
+          1607817576259546831,
           4740437054453460583,
           12163789538057641963,
           10021502573866829698,
           9637209271403916208,
-          16092222621797301036,
+          11118726503870403764,
           8433694078030019342,
           2398305748137872996
         ],
         "told_at_ms": 10205
       },
       "dana": {
-        "briefed": "a2b75e7ee297f4da+0000000000000000000400000000080400200000000000",
         "edits_observed_unadmitted": 0,
         "generation": 1,
         "last_ms": 0,

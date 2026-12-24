@@ -137,17 +137,6 @@ history; `config.json`, `graph.sqlite3`, and landing state stay. See
 
 ### A state file was written by a newer build
 
-```text
-~/.local/state/langspan/config.json was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move ~/.local/state/langspan/config.json aside
-```
-
-**Cause:** a newer build wrote a field, variant or version this build doesn't
-know into a state file: landing or hook state.
-
-**Fix:** start the newer build again, or move only the named file aside. The
-other state files stay. [ADR 0038](adr/0038-store-rollback.md) lists which
-files are refused this way and which are read without the new data.
-
 A hook never stops for this: it skips a journal entry or shell record a newer
 build wrote and logs `skipped FILE: written by a newer LangSpan (…)`. Lines
 from a skipped journal entry count as no session's, and `commit --mine` lists
@@ -162,8 +151,7 @@ a newer LangSpan wrote".
 
 A file you edit by hand keeps its usual error and ends
 with `; if a newer LangSpan wrote it, upgrade, or move FILE aside`. A
-repository file LangSpan reads from Git, such as `.langspan/land.json`,
-`.langspan/quarantine.json`, ends with `; if a newer LangSpan wrote it,
+repository file LangSpan reads from Git, `.langspan/land.json`, ends with `; if a newer LangSpan wrote it,
 upgrade, or change it at REVISION` instead, naming the commit or branch it was
 read at.
 
@@ -229,10 +217,9 @@ lists them.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `land` prints the end of the gate's output and exits 1 | The repository's gate failed on the combined result. Nothing was pushed. | Fix the failure and land again. The full output is in `STATE_DIR/land-gate-WORKSPACE.log`. |
-| `land` exits 2 and prints hunks | Your commits conflict with the integration branch. | Edit the files so your change fits the branch, commit with `commit --mine`, and land again. |
-| `land` says `.langspan/land.json` sets `"promote": true` | Promotion was removed. Nothing was pushed. | Set `promote` to `false` and `onto` to the branch to land on, commit and land. |
-| `land` exits 7 | Another landing held the push turn past `--wait-s`. | Run `langspan land-queue WORKSPACE --onto BRANCH`, then land again. |
+| `land` says a commit fails the check and exits 1 | The repository's check failed with that commit. Nothing of it was pushed. | Repair it, commit and land that commit. |
+| `land` says a commit clashes | It changes lines that changed on the integration branch. | Edit the named files so your change fits the branch, commit with `commit --mine`, and land again. |
+| `land` names a key of `.langspan/land.json` it doesn't know | The key is misspelled, or it was removed. | Correct or remove it, commit and land. |
 
 ## Still stuck
 

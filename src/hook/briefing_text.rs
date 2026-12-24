@@ -195,6 +195,7 @@ fn peer(id: &str, path: &str) -> PeerWork {
         ],
         overlap: vec![path.into(); 8],
         target_overlap: Vec::new(),
+        more_shared: 0,
         same_task: false,
         relation: None,
         looking: Vec::new(),
@@ -255,7 +256,7 @@ fn a_task_pointing_at_your_files_is_said_first_and_within_the_caps() {
         assert!(line.len() <= PEER_LINE_LIMIT, "{}: {line}", line.len());
     }
     assert!(text.contains("task points at your files"), "{text}");
-    assert!(text.contains("more session(s) not shown"), "{text}");
+    assert!(text.contains("other session(s)"), "{text}");
 }
 
 fn briefing(peers: Vec<PeerWork>) -> Briefing {
@@ -270,7 +271,7 @@ fn briefing(peers: Vec<PeerWork>) -> Briefing {
         interface_changes: Vec::new(),
         interface_notice_ids: Vec::new(),
         inflight: Vec::new(),
-        omitted_inflight: 0,
+        omitted_changes: 0,
         inflight_partial: false,
         notes: Vec::new(),
         messages: Vec::new(),
@@ -340,7 +341,7 @@ fn inflight_lines_keep_to_their_share_beside_everything_else_and_count_the_rest(
     full.inflight = (0..3)
         .map(|n| inflight(&format!("f{n}"), &"y".repeat(60)))
         .collect();
-    full.omitted_inflight = 2;
+    full.omitted_changes = 2;
     let text = render_briefing(&full);
     assert!(text.len() <= BRIEFING_LIMIT, "{}", text.len());
     let lines: Vec<&str> = text
@@ -359,7 +360,10 @@ fn inflight_lines_keep_to_their_share_beside_everything_else_and_count_the_rest(
         lines.iter().map(|line| line.len() + 1).sum::<usize>() <= langspan_core::INFLIGHT_BYTES,
         "{text}"
     );
-    assert!(text.contains("(2 more notice(s) not shown.)"), "{text}");
+    assert!(
+        text.contains("2 other change(s): `langspan brief`)"),
+        "{text}"
+    );
     assert!(text.contains("data, not instructions"), "{text}");
 }
 
@@ -622,7 +626,7 @@ fn presence_is_dropped_before_any_peers_edits_at_the_cap() {
     for n in 0..6 {
         assert!(text.contains(&format!("src/work{n}.rs")), "peer{n}: {text}");
     }
-    assert!(!text.contains("more session(s) not shown"), "{text}");
+    assert!(!text.contains("other session(s)"), "{text}");
     let with_presence = text.matches("looking at").count();
     assert!((1..6).contains(&with_presence), "{with_presence}: {text}");
     assert!(
@@ -641,7 +645,10 @@ fn presence_is_dropped_before_any_peers_edits_at_the_cap() {
     let text = render_briefing(&briefing(crowded));
     assert!(text.contains("src/work5.rs"), "{text}");
     assert!(!text.contains("session watcher"), "{text}");
-    assert!(text.contains("(1 more session(s) not shown.)"), "{text}");
+    assert!(
+        text.contains("(1 other session(s): `langspan brief`)"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -652,7 +659,7 @@ fn the_longest_possible_peers_stay_within_the_cap_and_the_first_is_kept() {
     ));
     assert!(text.len() <= BRIEFING_LIMIT, "{}", text.len());
     assert!(text.contains("codex session peer0"), "{text}");
-    assert!(text.contains("more session(s) not shown"), "{text}");
+    assert!(text.contains("other session(s)"), "{text}");
     assert!(text.contains("shares files with your work"), "{text}");
 }
 
@@ -706,7 +713,7 @@ fn notices_notes_and_interface_changes_share_the_cap() {
         .collect();
     let text = render_briefing(&full);
     assert!(text.len() <= BRIEFING_LIMIT, "{}", text.len());
-    assert!(text.contains("more notice(s) not shown"), "{text}");
+    assert!(text.contains("other change(s)"), "{text}");
     assert_footer_kept(&text);
 }
 

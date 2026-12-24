@@ -768,10 +768,9 @@ fn a_write_of_a_file_nobody_holds_never_waits() {
 }
 
 /// The refusals no setting changes, with the conflict policy at `wait`:
-/// a stale source, unread lines, a commit hold and a landing that is not
-/// ready.
+/// a stale source, unread lines and a commit hold.
 #[test]
-fn stale_source_unread_lines_commit_holds_and_landings_stay_refusals_with_a_wait_set() {
+fn stale_source_unread_lines_and_commit_holds_stay_refusals_with_a_wait_set() {
     let f = Fixture::new();
     f.read(ALICE, "a.txt");
     f.wait_policy(&[]);
@@ -815,16 +814,6 @@ fn stale_source_unread_lines_commit_holds_and_landings_stay_refusals_with_a_wait
         }),
     );
     assert_eq!(commit.coverage, "denied_commit", "{commit:?}");
-
-    git(&f.work(), &["checkout", "-q", "-b", "feature"]);
-    fs::write(f.work().join("feature.txt"), "feature\n").unwrap();
-    git(&f.work(), &["add", "feature.txt"]);
-    git(&f.work(), &["commit", "-q", "-m", "feature"]);
-    git(&f.work(), &["checkout", "-q", "main"]);
-    let (code, text) = f.cli(&[
-        "land", "work", "--onto", "main", "--name", "unit", "feature",
-    ]);
-    assert_eq!(code, 6, "{text}");
 
     assert!(f.events(&["write_waited"]).is_empty(), "nothing waited");
     let kinds: Vec<Value> = f

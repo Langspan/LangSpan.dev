@@ -60,7 +60,7 @@ langspan setup repository --onto develop --check "make check" --yes
 ```
 
 `--yes` also registers the checkout as a workspace. `--remote` names another
-remote and `--quarantine` adds an empty quarantine. When landings would go to
+remote. When landings would go to
 the release branch, setup asks about that on its own first, and with `--yes`
 you also add `--release-branch`. Commit
 `.langspan/land.json` on the integration branch to use it. Landing needs a

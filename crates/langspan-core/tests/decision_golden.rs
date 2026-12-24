@@ -401,15 +401,15 @@ cases! {
     ],
     "graph" => [
         ObserveInterface, ObserveInterfaceDependents, InterfaceShown,
-        AcknowledgeInterface, GraphSymbol, GraphReferences, GraphImpact, GraphBlindSpots,
-        GraphPath, GraphMap, GraphContext, GraphInflight,
-        CheckCalls, PlanWork,
+        AcknowledgeInterface, GraphReferences,
+        GraphContext,
+        CheckCalls,
     ],
     "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold],
     "hosts" => [ObserveHosts],
     "projections" => [
         Status, StatusLine, StatusRecords, Version, Events, Changes, Compact,
-        History,
+
     ],
 }
 

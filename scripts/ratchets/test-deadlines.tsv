@@ -2,7 +2,7 @@
 # A file not listed may hold none. Lower a count or remove the line as
 # raw sleeps and short (< 5 s) wait/poll ceilings migrate to tests/support/waits.rs;
 # never raise a count.
-tests/coordinator/anchored_notes.rs	4
+tests/coordinator/anchored_notes.rs	3
 tests/hosts/antigravity.rs	1
 tests/awareness/auto_checks.rs	12
 tests/shipped/binary_versions.rs	1
@@ -17,11 +17,10 @@ tests/ownership/commit_guard/hooks.rs	1
 tests/coordinator/coordinator_lifetime.rs	6
 tests/coordinator/daemon.rs	3
 tests/coordinator/daemon_contract.rs	2
-tests/awareness/graph.rs	25
+tests/awareness/graph.rs	18
 tests/awareness/graph_golden.rs	2
 tests/awareness/guidance.rs	2
 tests/hosts/hook_replies.rs	2
-tests/land/landing.rs	5
 tests/live/antigravity_whole_file_write.rs	1
 tests/live/claude_interface_calls.rs	1
 tests/hosts/mcp.rs	1

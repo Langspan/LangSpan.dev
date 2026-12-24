@@ -1082,21 +1082,24 @@ fn an_in_flight_line_a_joined_briefing_has_no_room_for_is_told_later() {
     let (coverage, _) = user_hook(&state, "PostToolUse", &write);
     assert!(coverage.starts_with("observed:"), "{coverage}");
 
-    let workspace = langspan::hook::user_workspace_id(&second);
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
-        let listed: Value = serde_json::from_str(&langspan(
-            &state,
-            &["graph", "inflight", &workspace, "--json"],
-        ))
+        let index = rusqlite::Connection::open_with_flags(
+            state.join("graph.sqlite3"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
         .unwrap();
-        if listed["outcome"]["inflight"]
-            .as_array()
-            .is_some_and(|items| !items.is_empty())
-        {
+        let found: i64 = index
+            .query_row(
+                "SELECT count(*) FROM inflight WHERE name = 'quota'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        if found > 0 {
             break;
         }
-        assert!(Instant::now() < deadline, "quota never in flight: {listed}");
+        assert!(Instant::now() < deadline, "quota never in flight");
         std::thread::sleep(Duration::from_millis(100));
     }
 

@@ -36,13 +36,9 @@ pub fn inflight_cost(notice: &InflightNotice) -> usize {
 /// rendered line (issue #952).
 pub(crate) fn select_inflight(
     owed: &[(String, InflightNotice)],
-    quiet: bool,
 ) -> (Vec<String>, Vec<InflightNotice>) {
     let mut keys = Vec::new();
     let mut notices = Vec::new();
-    if !quiet {
-        return (keys, notices);
-    }
     for (key, notice) in owed {
         if notices.len() == INFLIGHT_LINES {
             break;

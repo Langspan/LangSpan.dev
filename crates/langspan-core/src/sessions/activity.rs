@@ -97,7 +97,7 @@ pub(crate) fn work_paths(
 }
 
 /// What session `me` works on, seen from its own side: its `work_paths`
-/// and every file it wrote in this generation (the newest `MAX_TOUCHED`),
+/// and every file it wrote in this generation
 /// however long ago. In a shared checkout those writes stay uncommitted in
 /// its tree, so a peer's later edit of one is news to it (issue #686); a
 /// peer is still shown only what it did within the horizon.

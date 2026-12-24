@@ -92,14 +92,14 @@ const TABLES: &str = "
 CREATE TABLE files (
     workspace_id TEXT NOT NULL, path TEXT NOT NULL,
     scan_digest TEXT NOT NULL, digest TEXT, partial INTEGER NOT NULL DEFAULT 0,
-    baseline_digest TEXT, partial_since INTEGER, oversize_digest TEXT, dirty INTEGER,
+    baseline_digest TEXT, oversize_digest TEXT, dirty INTEGER,
     content INTEGER, PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
 CREATE INDEX files_by_content ON files(content, workspace_id);
 CREATE TABLE contents (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE);
 CREATE TABLE mentions (
-    name TEXT NOT NULL, content INTEGER NOT NULL, lines TEXT NOT NULL, calls TEXT NOT NULL,
+    name TEXT NOT NULL, content INTEGER NOT NULL, lines TEXT NOT NULL,
     PRIMARY KEY (name, content)) WITHOUT ROWID;
-CREATE INDEX mentions_by_content ON mentions(content, calls);
+CREATE INDEX mentions_by_content ON mentions(content);
 CREATE TRIGGER content_left AFTER DELETE ON files
 WHEN NOT EXISTS (SELECT 1 FROM files WHERE content = old.content) BEGIN
     DELETE FROM mentions WHERE content = old.content;
@@ -112,18 +112,12 @@ WHEN NOT EXISTS (SELECT 1 FROM files WHERE content = old.content) BEGIN
 END;
 CREATE VIEW mentioned AS
     SELECT f.workspace_id, f.path, f.digest, m.name, m.lines
-    FROM mentions m CROSS JOIN files f INDEXED BY files_by_content ON f.content = m.content
-    WHERE m.lines != '[]';
-CREATE VIEW called AS
-    SELECT f.workspace_id, f.path, m.name AS callee, c.value AS line
-    FROM files f CROSS JOIN mentions m ON m.content = f.content CROSS JOIN json_each(m.calls) c
-    WHERE m.calls != '[]';
+    FROM mentions m CROSS JOIN files f INDEXED BY files_by_content ON f.content = m.content;
 CREATE TABLE unread (
-    workspace_id TEXT NOT NULL, path TEXT NOT NULL, reason TEXT NOT NULL,
+    workspace_id TEXT NOT NULL, path TEXT NOT NULL,
     PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
 CREATE TABLE scan_summary (
-    workspace_id TEXT NOT NULL PRIMARY KEY, too_large INTEGER NOT NULL,
-    unscanned INTEGER NOT NULL, languages TEXT NOT NULL) WITHOUT ROWID;
+    workspace_id TEXT NOT NULL PRIMARY KEY, unread INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE symbols (
     workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
     kind TEXT NOT NULL, line INTEGER NOT NULL, end_line INTEGER NOT NULL,
@@ -168,7 +162,7 @@ fn writer(path: &Path) -> Result<Connection, Failure> {
 }
 
 /// The row of `contents` for these bytes read as this language, written with
-/// its mentions and calls when no checkout had it yet.
+/// its mentions when no checkout had it yet.
 fn content_of(tx: &Connection, key: &str, file: &super::parse::ParsedFile) -> Result<i64, Failure> {
     let known = tx
         .prepare_cached("SELECT id FROM contents WHERE key = ?1")?
@@ -180,25 +174,16 @@ fn content_of(tx: &Connection, key: &str, file: &super::parse::ParsedFile) -> Re
     tx.prepare_cached("INSERT INTO contents(key) VALUES (?1)")?
         .execute([key])?;
     let id = tx.last_insert_rowid();
-    let mut names: BTreeMap<&str, (Vec<u32>, Vec<u32>)> = BTreeMap::new();
+    let mut names: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
     for reference in &file.graph.references {
         names
             .entry(&reference.name)
             .or_default()
-            .0
             .push(reference.line);
     }
-    for call in &file.calls {
-        names.entry(&call.name).or_default().1.push(call.line);
-    }
-    let mut insert = tx.prepare_cached("INSERT INTO mentions VALUES (?1, ?2, ?3, ?4)")?;
-    for (name, (lines, calls)) in names {
-        insert.execute(params![
-            name,
-            id,
-            serde_json::to_string(&lines)?,
-            serde_json::to_string(&calls)?
-        ])?;
+    let mut insert = tx.prepare_cached("INSERT INTO mentions VALUES (?1, ?2, ?3)")?;
+    for (name, lines) in names {
+        insert.execute(params![name, id, serde_json::to_string(&lines)?])?;
     }
     Ok(id)
 }
@@ -658,7 +643,6 @@ pub(super) fn write_file(
     path: &str,
     digest: &str,
     file: &super::parse::ParsedFile,
-    now_ms: u64,
 ) -> Result<(), Failure> {
     let graph = &file.graph;
     for table in ["symbols", "imports"] {
@@ -693,20 +677,10 @@ pub(super) fn write_file(
     let language = Language::for_path(path).map_or("", Language::name);
     let content = content_of(tx, &format!("{digest} {language}"), file)?;
     tx.prepare_cached(
-        "UPDATE files SET digest = ?3, partial = ?4, oversize_digest = NULL, content = ?6,
-            partial_since = CASE WHEN NOT ?4 THEN NULL
-                WHEN partial = 1 AND partial_since IS NOT NULL THEN partial_since
-                ELSE ?5 END
+        "UPDATE files SET digest = ?3, partial = ?4, oversize_digest = NULL, content = ?5
          WHERE workspace_id = ?1 AND path = ?2",
     )?
-    .execute(params![
-        workspace_id,
-        path,
-        digest,
-        graph.partial,
-        now_ms as i64,
-        content
-    ])?;
+    .execute(params![workspace_id, path, digest, graph.partial, content])?;
     if graph.partial {
         return Ok(());
     }
@@ -775,24 +749,14 @@ pub fn indexable(snapshot: &crate::git::observer::Snapshot) -> BTreeMap<String, 
 /// still hold, but those paths are not named.
 pub const MAX_UNREAD: usize = 4096;
 
-/// Extensions of source languages the index has no grammar for. Other
-/// files (documentation, data, images) are not counted.
-pub(super) const OTHER_SOURCE: &[&str] = &[
-    "clj", "cljs", "dart", "elm", "erl", "ex", "exs", "fs", "fsx", "groovy", "hrl", "hs", "jl",
-    "lua", "m", "ml", "mli", "mm", "nim", "pl", "pm", "r", "scala", "svelte", "vue", "zig",
-];
-
 /// What the last complete scan listed but the index cannot read.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ScanBlind {
     /// Supported-language files the scan did not read, the first `MAX_UNREAD`
     /// in path order.
-    pub unread: BTreeMap<String, crate::git::observer::Unread>,
-    /// All of them, by reason.
-    pub too_large: u32,
-    pub unscanned: u32,
-    /// Other source files the scan listed, by extension.
-    pub languages: BTreeMap<String, u32>,
+    pub unread: BTreeSet<String>,
+    /// How many there are in all.
+    pub count: u32,
 }
 
 /// One complete scan as the indexer needs it.
@@ -811,34 +775,15 @@ pub struct ScanView {
 
 impl ScanView {
     pub fn of(snapshot: &crate::git::observer::Snapshot) -> Self {
-        use crate::git::observer::{FileKind, Unread};
+        use crate::git::observer::FileKind;
         let mut blind = ScanBlind::default();
-        for (path, reason) in &snapshot.unread {
+        for path in snapshot.unread.keys() {
             if Language::for_path(path).is_none() {
                 continue;
             }
-            match reason {
-                Unread::TooLarge => blind.too_large += 1,
-                Unread::Omitted => blind.unscanned += 1,
-            }
+            blind.count += 1;
             if blind.unread.len() < MAX_UNREAD {
-                blind.unread.insert(path.clone(), *reason);
-            }
-        }
-        let listed = snapshot
-            .files
-            .iter()
-            .filter(|(_, v)| v.kind == FileKind::Regular)
-            .map(|(p, _)| p)
-            .chain(snapshot.unread.keys());
-        for path in listed {
-            let name = path.rsplit('/').next().unwrap_or(path);
-            let Some((_, ext)) = name.rsplit_once('.') else {
-                continue;
-            };
-            let ext = ext.to_ascii_lowercase();
-            if OTHER_SOURCE.contains(&ext.as_str()) {
-                *blind.languages.entry(format!(".{ext}")).or_default() += 1;
+                blind.unread.insert(path.clone());
             }
         }
         let files = indexable(snapshot);
@@ -865,44 +810,28 @@ impl ScanView {
     }
 }
 
-/// Replace the workspace's record of its last scan's blind spots, rewriting
+/// Replace the workspace's record of the files its last scan did not read, rewriting
 /// unread rows only when they changed.
 pub(super) fn write_scan_blind(
     tx: &Transaction<'_>,
     workspace_id: &str,
     blind: &ScanBlind,
 ) -> Result<(), Failure> {
-    use crate::git::observer::Unread;
-    let reason = |r: &Unread| match r {
-        Unread::TooLarge => "too_large",
-        Unread::Omitted => "unscanned",
-    };
-    let stored: BTreeMap<String, String> = tx
-        .prepare_cached("SELECT path, reason FROM unread WHERE workspace_id = ?1")?
-        .query_map([workspace_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+    let stored: BTreeSet<String> = tx
+        .prepare_cached("SELECT path FROM unread WHERE workspace_id = ?1")?
+        .query_map([workspace_id], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
-    let same = stored.len() == blind.unread.len()
-        && stored
-            .iter()
-            .zip(&blind.unread)
-            .all(|((a, ra), (b, rb))| a == b && ra == reason(rb));
-    if !same {
+    if stored != blind.unread {
         tx.execute("DELETE FROM unread WHERE workspace_id = ?1", [workspace_id])?;
-        let mut insert = tx.prepare_cached("INSERT INTO unread VALUES (?1, ?2, ?3)")?;
-        for (path, why) in &blind.unread {
-            insert.execute(params![workspace_id, path, reason(why)])?;
+        let mut insert = tx.prepare_cached("INSERT INTO unread VALUES (?1, ?2)")?;
+        for path in &blind.unread {
+            insert.execute([workspace_id, path])?;
         }
     }
     tx.execute(
-        "INSERT INTO scan_summary VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(workspace_id) DO UPDATE SET too_large = excluded.too_large,
-            unscanned = excluded.unscanned, languages = excluded.languages",
-        params![
-            workspace_id,
-            blind.too_large,
-            blind.unscanned,
-            serde_json::to_string(&blind.languages)?
-        ],
+        "INSERT INTO scan_summary VALUES (?1, ?2)
+         ON CONFLICT(workspace_id) DO UPDATE SET unread = excluded.unread",
+        params![workspace_id, blind.count],
     )?;
     Ok(())
 }

@@ -57,11 +57,11 @@ has every option.
    langspan land 4d4ab73
    ```
 
-`land` replays the commits onto the newest tip, runs the gate on exactly that
-result, and pushes only if it passes. A landing prints a line that starts
-with `LANDED`. [Land on the integration branch](concepts/land-and-promote.md)
-explains the gate and the push turn; [checks and landing](usage/checks-and-landing.md)
-has every option and exit code.
+`land` applies the commits onto the newest state of the branch, runs the check
+on exactly that result, and pushes only what passes. It says for each commit
+whether it is on the branch.
+[Land on the integration branch](concepts/land-and-promote.md) explains it;
+[checks and landing](usage/checks-and-landing.md) has every answer.
 
 ## Tell the sessions working on a file
 
@@ -89,17 +89,16 @@ minutes. To see who received it, run
 ## Find where a name is defined and what uses it
 
 ```sh
-langspan graph symbol WORKSPACE refresh
+langspan graph references WORKSPACE refresh
 ```
 
 ```text
 src/session.rs:1 function refresh (exported) — pub fn refresh(token: &str, deadline: Instant) -> Session
+src/login.rs:4 mentions refresh
 Matches are by name, not resolved uses. Index: 2 of 2 supported files at their current content.
 ```
 
-To list where the name is mentioned, run `langspan graph references
-WORKSPACE refresh`. To list what a file exports and which files mention it,
-run `langspan graph impact WORKSPACE src/session.rs`. Matches are by name, not
+Matches are by name, not
 resolved types; [look up symbols](usage/look-up-symbols-and-affected-files.md)
 has every query.
 

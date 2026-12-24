@@ -5412,33 +5412,9 @@ file - 0 Cargo.toml
 file - 1 crates/core/Cargo.toml
 file - 2 crates/core/src/lib.rs
 file - 2 src/a.rs
-file - 32 src/b.rs
-file - 5 src/lib.rs
-file - 330 src/swarm.rs
-arg 15
-arg 9
-code 1
-stdout 331
-stderr 2
-end
-case ratchets tree
-from previous ba44a29b
-gone src/swarm.rs
-file - 157 src/cli/mod.rs
-file - 332 src/cli/swarm.rs
-arg 15
-arg 9
-code 1
-stdout 333
-stderr 2
-end
-case ratchets tree
-from previous d44e15a5
-gone src/cli/mod.rs
-gone src/cli/swarm.rs
 file - 2 src/b.rs
-file - 334 src/lib.rs
 file - 2 src/b/inner.rs
+file - 334 src/lib.rs
 arg 15
 arg 9
 code 0

@@ -10,8 +10,8 @@ use langspan::{
     store::Store,
 };
 use langspan_core::{
-    Command, Event, FileKind, FileState, Landing, Lease, LeaseStatus, ObservedFile, Outcome,
-    SourceOrigin, State, StatusRecord,
+    Command, Event, FileKind, FileState, Lease, LeaseStatus, ObservedFile, Outcome, SourceOrigin,
+    State, StatusRecord,
 };
 use rusqlite::{Connection, params};
 use std::{
@@ -770,64 +770,6 @@ fn smaller_pages_asked_for_still_read_every_record() {
         "{small_pages} small pages, {pages} full"
     );
     assert_eq!(small, full);
-}
-
-#[test]
-fn a_retried_landing_is_recognised_when_status_leaves_landings_out() {
-    let mut f = Fixture::new();
-    f.fill();
-    let path = f.state_dir().join("state.sqlite3");
-    let landed = Event::Landed {
-        landing: Landing {
-            landing_id: "land-done".into(),
-            workspace_id: "w".into(),
-            onto: "main".into(),
-            commit_oid: "a".repeat(40),
-            tree_oid: "b".repeat(40),
-            inputs: vec!["c".repeat(40)],
-            check_id: "check-done".into(),
-            rebased: Vec::new(),
-            adapted: Vec::new(),
-        },
-    };
-    Connection::open(&path)
-        .unwrap()
-        .execute(
-            "INSERT INTO events (event_json) VALUES (?1)",
-            params![serde_json::to_string(&landed).unwrap()],
-        )
-        .unwrap();
-    f.overflow();
-    f.start();
-    let Outcome::Status { summary, .. } = f.call("read", Command::Status).outcome else {
-        panic!("status failed");
-    };
-    assert!(
-        summary
-            .unwrap()
-            .omitted
-            .iter()
-            .any(|name| name == "landings"),
-        "the fixture must make status leave landings out"
-    );
-
-    let (code, json) = f.cli(&[
-        "land",
-        "w",
-        "--onto",
-        "main",
-        "--name",
-        "unit",
-        "feature",
-        "--apply",
-        "--request-id",
-        "land-done",
-        "--json",
-    ]);
-    assert_eq!(code, 0, "{json}");
-    let report: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(report["replayed"], true, "{report}");
-    assert_eq!(report["landing"]["landing_id"], "land-done", "{report}");
 }
 
 #[test]

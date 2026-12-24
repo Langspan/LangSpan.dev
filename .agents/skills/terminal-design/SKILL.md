@@ -12,7 +12,7 @@ comes first.
 ## Load
 
 From the [catalog](../../../docs/engineering/catalog.md): TUI-001 to TUI-006,
-UX-001 to UX-008, DES-001 to DES-009, DES-011 to DES-014 and DES-016 to
+UX-001 to UX-004, UX-006 to UX-008, DES-001 to DES-009, DES-011 to DES-014 and DES-016 to
 DES-020, and the
 [interaction design](../../../docs/engineering-standard.md#interaction-design)
 frequency model and test matrix.

@@ -13,9 +13,9 @@ use crate::messages::mail::Mail;
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor,
     Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal,
-    PresenceSetting, RecentRefusal, Rename, ScanCoverage, ScanFailure, Session, SessionActivity,
-    SessionId, SessionLiveness, TestLearning, Turn, TurnWaiter, UncoordinatedChange,
-    UninstalledHost, UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId, WriteRun,
+    PresenceSetting, RecentRefusal, ScanCoverage, ScanFailure, Session, SessionActivity, SessionId,
+    SessionLiveness, TestLearning, Turn, TurnWaiter, UncoordinatedChange, UninstalledHost,
+    UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId, WriteRun,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -110,7 +110,7 @@ pub struct State {
     /// line first, at most `MAX_TURN_QUEUE` each.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) turn_queues: Shared<BTreeMap<String, Vec<TurnWaiter>>>,
-    /// Interface changes per workspace, newest first, at most `MAX_NOTICES`.
+    /// Interface changes per workspace, newest first, all a briefing may name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) interface_notices: Shared<BTreeMap<String, Vec<InterfaceNotice>>>,
     /// Remembered notes per workspace, newest first, at most `MAX_NOTES`.
@@ -135,12 +135,12 @@ pub struct State {
     /// Workspaces whose last completed scan left something unversioned.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) scan_coverage: Shared<BTreeMap<String, ScanCoverage>>,
-    /// Checkout changes per workspace, newest first, at most `MAX_CHECKOUTS`.
+    /// Checkout changes per workspace, newest first, all a briefing may name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) checkouts: Shared<BTreeMap<String, Vec<CheckoutChange>>>,
     /// Sessions' shell runs that moved the checkout, per workspace, newest
     /// first: the newest `MAX_CHECKOUT_RUNS`, and any older run that
-    /// explains a held checkout change (at most `MAX_CHECKOUTS` more).
+    /// explains a held checkout change .
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) checkout_runs: Shared<BTreeMap<String, Vec<CheckoutRun>>>,
     /// Uncoordinated changes per workspace, newest first, at most
@@ -174,11 +174,6 @@ pub struct State {
     pub(crate) adoptions: Shared<BTreeMap<String, Adoption>>,
     #[serde(default, skip_serializing)]
     pub(crate) reservations: Removed,
-    /// Recorded renames per workspace, newest first, at most `MAX_RENAMES`
-    /// (roadmap D7): what `graph symbol --renamed` follows. A name defined
-    /// again is dropped. Derived on replay; not part of the status reply.
-    #[serde(skip)]
-    pub(crate) renames: Shared<BTreeMap<String, Vec<Rename>>>,
     /// The current generation's clock anchor, once recorded. Derived from
     /// the events on replay; not part of the status reply.
     #[serde(skip)]
@@ -294,10 +289,6 @@ impl State {
 
     pub fn test_learning(&self) -> &BTreeMap<String, TestLearning> {
         &self.test_learning
-    }
-
-    pub fn renames(&self) -> &BTreeMap<String, Vec<Rename>> {
-        &self.renames
     }
 
     pub fn clock_anchor(&self) -> Option<ClockAnchor> {
@@ -428,9 +419,6 @@ pub struct SnapshotRecord {
     /// Each session's refusals not yet settled (ADR 0036).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     unsettled: Shared<BTreeMap<String, Vec<UnsettledRefusal>>>,
-    /// Each workspace's remembered renames (roadmap D7).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    renames: Shared<BTreeMap<String, Vec<Rename>>>,
     #[serde(default, skip_serializing, rename = "trails")]
     _trails: Removed,
     /// Versioned keys in an earlier build's snapshot: accepted, not kept.
@@ -458,7 +446,6 @@ impl SnapshotRecord {
             write_runs: state.write_runs.clone(),
             conflict_waits: state.conflict_waits.clone(),
             unsettled: state.unsettled.clone(),
-            renames: state.renames.clone(),
             _trails: Removed,
             _units: Removed,
             _examples: BTreeMap::new(),
@@ -477,7 +464,6 @@ impl SnapshotRecord {
         state.write_runs = self.write_runs;
         state.conflict_waits = self.conflict_waits;
         state.unsettled = self.unsettled;
-        state.renames = self.renames;
         crate::messages::mail::settle(&mut state);
         state
     }

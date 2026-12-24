@@ -69,7 +69,7 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
         assert_eq!(encoded, wire(&name), "{name}");
         walked += 1;
     }
-    assert!(walked >= 80, "{walked} vectors");
+    assert!(walked >= 75, "{walked} vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its
@@ -130,9 +130,6 @@ briefing-response-v10.json            "changed":true       ,"allow":true
 recent-briefing-response-v10.json     "window_ms":14400000 ,"summary":"x"
 graph-context-response-v10.json       "truncated":false    ,"prompt":"x"
 compaction-response-v10.json          "receipts":61204     ,"x":1
-graph-blind-spots-response-v10.json   "files":10           ,"x":1
-graph-path-response-v10.json          "edge":"defines"     ,"x":1
-graph-symbol-detail-response-v10.json "count":1            ,"x":1
 status-line-response-v10.json         "refusals_today":2   ,"paths":["src/api.rs"]
 "#,
     );
@@ -520,124 +517,7 @@ fn the_index_read_vectors_keep_their_meaning() {
     assert_eq!(matches[0].definitions[0].path, "src/upload.rs");
     assert_eq!(matches[0].mentioned_in, ["src/main.rs"]);
     assert!(coverage.scanned);
-    assert_eq!(coverage.blind_in_scope, 0, "absent before blind spots");
-
-    assert!(matches!(
-        command("graph-blind-spots-request-v10.json"),
-        Command::GraphBlindSpots { workspace_id, limit: 50 } if workspace_id == "app"
-    ));
-    let Outcome::GraphBlindSpots {
-        blind_spots,
-        coverage,
-        scan_failure,
-        truncated,
-    } = outcome("graph-blind-spots-response-v10.json")
-    else {
-        panic!("blind spots");
-    };
-    assert_eq!(blind_spots.partial[0].since_ms, 1_700_000_000_000);
-    assert_eq!(blind_spots.unsupported_languages[0].files, 10);
-    assert_eq!((coverage.blind_in_scope, truncated), (3, false));
-    assert!(scan_failure.is_none(), "absent when no scan failed");
-
-    let symbol = "graph-symbol-detail-request-v10.json";
-    assert!(matches!(
-        command(symbol),
-        Command::GraphSymbol { name, limit: 10, detail: true, .. } if name == "upload"
-    ));
-    assert!(matches!(
-        before::<Request>(symbol, r#","detail":true"#).command,
-        Command::GraphSymbol { detail: false, .. }
-    ));
-    let Outcome::Graph {
-        symbols,
-        resolution,
-        ..
-    } = outcome("graph-symbol-detail-response-v10.json")
-    else {
-        panic!("a symbol");
-    };
-    assert_eq!(resolution.as_deref(), Some("name"));
-    let symbol = &symbols[0];
-    assert_eq!(symbol.calls.as_ref().unwrap()[0].count, 2);
-    assert_eq!(symbol.callers.as_ref().unwrap().sites.len(), 2);
-    assert_eq!(symbol.notes.as_ref().unwrap()[0].id, "note-1");
-    assert_eq!(symbol.last_check.as_ref().unwrap().result, "passed");
-}
-
-/// An impact request says what it asks beyond the plain one, and its
-/// encoding is its own text either way.
-#[test]
-fn an_impact_request_is_one_deep_and_silent_on_blind_spots_unless_it_asks() {
-    for (asked, blind, deep) in [
-        ("", false, 1),
-        (r#","blind_in_scope":true"#, true, 1),
-        (r#","blind_in_scope":true,"depth":2"#, true, 2),
-    ] {
-        let text = format!(
-            r#"{{"version":10,"request_id":"read","command":{{"op":"graph_impact","workspace_id":"app","path":"src/a.rs","limit":10{asked}}}}}"#
-        );
-        let request: Request = read(&text);
-        assert!(
-            matches!(request.command, Command::GraphImpact { blind_in_scope, depth, .. }
-                if (blind_in_scope, depth) == (blind, deep)),
-            "{asked}: {request:?}"
-        );
-        assert_eq!(
-            encode(&request).unwrap(),
-            format!("{text}\n").as_bytes(),
-            "{asked}"
-        );
-    }
-}
-
-/// Roadmap D3: `graph_path` and `graph_map` requests and answers.
-#[test]
-fn the_path_and_map_vectors_keep_their_meaning() {
-    let path = "graph-path-request-v10.json";
-    assert_eq!(
-        command(path),
-        Command::GraphPath {
-            workspace_id: "app".into(),
-            from: "handler".into(),
-            to: "save".into(),
-            max_hops: 4,
-        }
-    );
-    let plain: Request = read(&edited(path, r#","max_hops":4"#, ""));
-    assert!(matches!(
-        plain.command,
-        Command::GraphPath { max_hops: 4, .. }
-    ));
-    let Outcome::GraphPath {
-        paths,
-        edges_visited,
-        truncated,
-        ..
-    } = outcome("graph-path-response-v10.json")
-    else {
-        panic!("a path");
-    };
-    assert_eq!((paths.len(), edges_visited, truncated), (1, 2, false));
-    assert_eq!(paths[0].steps[2].edge, "defines");
-    assert_eq!(paths[0].steps[2].callee, None, "absent on the last step");
-    assert_eq!(paths[0].steps[1].resolution, "path");
-
-    let map = "graph-map-request-v10.json";
-    assert_eq!(
-        command(map),
-        Command::GraphMap {
-            workspace_id: "app".into(),
-            depth: 1,
-        }
-    );
-    let plain: Request = read(&edited(map, r#","depth":1"#, ""));
-    assert!(matches!(plain.command, Command::GraphMap { depth: 1, .. }));
-    let Outcome::GraphMap { areas, edges, .. } = outcome("graph-map-response-v10.json") else {
-        panic!("a map");
-    };
-    assert_eq!((areas.len(), edges.len()), (2, 2));
-    assert_eq!((edges[1].kind.as_str(), edges[1].count), ("imports", 1));
+    assert_eq!(coverage.blind_in_scope, 0, "absent when none");
 }
 
 /// Each refusal event is stored as its own line of JSON.
@@ -918,19 +798,11 @@ fn a_checkout_report_is_the_same_request_with_and_without_its_clock_time() {
     assert!(!anchored.same_request(&report(50_001)));
 }
 
-/// What a landing, a renamed name's history and a recall tell
+/// What a landing and a recall tell
 /// beyond their first form.
 #[test]
-fn the_history_landing_and_recall_vectors_keep_their_meaning() {
+fn the_landing_and_recall_vectors_keep_their_meaning() {
     use langspan_core::AnchorState;
-    let Outcome::History { history } = outcome("rename-history-response-v10.json") else {
-        panic!("a history");
-    };
-    assert_eq!(history.entries[0].evidence.as_deref(), Some("same_body"));
-    assert_eq!(
-        history.entries[1].before_path.as_deref(),
-        Some("app/old_users.py")
-    );
     let Outcome::Landed { landing } = outcome("landed-response-v10.json") else {
         panic!("a landing");
     };

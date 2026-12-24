@@ -100,7 +100,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         refusals: _,
         path_refusals: _,
         workspace_revisions: _,
-        renames: _,
         kept_tests: _,
         first_writes: _,
         write_runs: _,

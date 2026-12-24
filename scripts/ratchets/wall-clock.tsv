@@ -1,8 +1,3 @@
-src/checks/landing.rs	1
-src/checks/landing/batch.rs	1
-src/checks/landing/gate_log.rs	1
-src/checks/landing/quarantine.rs	1
-src/checks/rewrite.rs	1
 src/cli/check.rs	1
 src/cli/demo.rs	1
 src/cli/hook.rs	1

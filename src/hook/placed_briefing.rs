@@ -22,6 +22,7 @@ pub(super) fn peer(id: &str, paths: &[String]) -> PeerWork {
             .collect(),
         overlap: Vec::new(),
         target_overlap: Vec::new(),
+        more_shared: 0,
         same_task: false,
         relation: None,
         looking: Vec::new(),
@@ -42,7 +43,7 @@ pub(super) fn briefing(peers: Vec<PeerWork>) -> Briefing {
         interface_changes: Vec::new(),
         interface_notice_ids: Vec::new(),
         inflight: Vec::new(),
-        omitted_inflight: 0,
+        omitted_changes: 0,
         inflight_partial: false,
         notes: Vec::new(),
         messages: Vec::new(),
@@ -113,7 +114,7 @@ fn a_peer_line_that_does_not_fit_is_not_placed() {
             .collect(),
     );
     let (text, placed) = render_briefing_placed(&delivered, BRIEFING_LIMIT, None);
-    assert!(text.contains("more session(s) not shown"), "{text}");
+    assert!(text.contains("other session(s)"), "{text}");
     assert!(placed.peers.len() < delivered.peers.len(), "{text}");
     assert_placed_items_are_shown(&text, &placed);
     let unplaced = unplaced_keys(&delivered, Some(&placed));
@@ -201,7 +202,7 @@ fn notices_without_room_and_a_stale_list_cut_short_are_not_placed() {
         })
         .collect();
     let (text, placed) = render_briefing_placed(&delivered, BRIEFING_LIMIT, None);
-    assert!(text.contains("more notice(s) not shown"), "{text}");
+    assert!(text.contains("other change(s)"), "{text}");
     assert!(placed.notes.len() < delivered.notes.len(), "{text}");
     assert!(!placed.stale_reads.is_empty(), "{text}");
     assert!(

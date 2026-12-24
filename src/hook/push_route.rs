@@ -7,6 +7,7 @@
 use super::{Config, Reply, ShellCall};
 use crate::{
     Error,
+    git::landing_policy::{Policy, declared},
     ownership::worktree::push_hook::{self as setup, PushFile},
     shell::PushText,
 };
@@ -117,7 +118,7 @@ pub fn pre_push(
             || from != setup::ENTRY && setup::runs_the_entry(&root, Instant::now() + limit());
         let judged = (agent && !twice()).then(|| match refs() {
             Ok(refs) if refs.is_empty() && from.is_empty() => Some(list_lost(&state_dir, &root)),
-            Ok(refs) => judge(&state_dir, &root, (&remote, &url), &refs),
+            Ok(refs) => judge(&root, (&remote, &url), &refs),
             Err(error) => Some(refused(&format!(
                 "Git's list of refs was not read: {error}"
             ))),
@@ -156,7 +157,7 @@ fn for_a_person_too(reason: String) -> String {
     }
 }
 
-fn judge(state_dir: &Path, root: &Path, (remote, url): (&str, &str), refs: &str) -> Option<String> {
+fn judge(root: &Path, (remote, url): (&str, &str), refs: &str) -> Option<String> {
     let until = Instant::now() + limit();
     let pushed_to = root.join(url.strip_prefix("file://").unwrap_or(url));
     if kept_in_temporary_files(root, until) && kept_in_temporary_files(&pushed_to, until) {
@@ -184,11 +185,7 @@ fn judge(state_dir: &Path, root: &Path, (remote, url): (&str, &str), refs: &str)
     };
     Some(match judged {
         Ok(None) => return None,
-        Ok(Some(Hit::Default(hit))) => {
-            let named = crate::hook_workspace::resolve_folder_workspace(state_dir, root);
-            let workspace = named.map_or_else(|_| "WORKSPACE".into(), |named| named.workspace_id);
-            denied((state_dir, &workspace, root), &hit, until)
-        }
+        Ok(Some(Hit::Default(hit))) => denied(root, &hit, until),
         Ok(Some(Hit::Deletes(name))) => refused(&format!(
             "Ask the owner to delete {name} on the remote: this push deletes it, and others may still use it"
         )),
@@ -467,54 +464,26 @@ fn turned_off(dir: &Path, until: Instant) -> bool {
     git(dir, &asked, until).is_ok_and(|on| on.as_deref() == Some("false"))
 }
 
-fn denied(
-    (state_dir, workspace, root): (&Path, &str, &Path),
-    hit: &ToDefault,
-    deadline: Instant,
-) -> String {
+fn denied(root: &Path, hit: &ToDefault, deadline: Instant) -> String {
     let name =
         |text: &str, placeholder: &str| if plain(text) { text } else { placeholder }.to_owned();
     let onto = name(&hit.onto, "DEFAULT_BRANCH");
-    let source = hit
-        .source
-        .as_deref()
-        .map_or_else(|| "BRANCH".to_owned(), |source| name(source, "BRANCH"));
-    let executable = executable();
-    let remote = match hit.remote.as_str() {
-        "origin" => String::new(),
-        remote => format!(" --remote {}", name(remote, "REMOTE")),
+    let policy = match Policy::read(root, "HEAD", deadline) {
+        Err(e) if declared(root, "HEAD", deadline) => {
+            return refused(&format!("unreadable landing policy: {e}"));
+        }
+        policy => policy.ok(),
     };
-    let command = format!(
-        "{executable} --state-dir {} land {} --onto {onto}{remote} --name CHECK {source} --apply --rebase --check-again -- TEST_COMMAND",
-        quote(&state_dir.to_string_lossy()),
-        quote(workspace),
-    );
-    let policy = match crate::git::output(
-        root,
-        &[
-            "ls-tree",
-            "HEAD",
-            "--",
-            crate::git::landing_policy::CONFIG_PATH,
-        ],
-        deadline,
-        4096,
-    ) {
-        Ok(bytes) if bytes.is_empty() => None,
-        Ok(_) => match crate::git::landing_policy::File::read(root, "HEAD", deadline) {
-            Ok(policy) => Some(policy),
-            Err(e) => return refused(&format!("unreadable landing policy: {e}")),
-        },
-        Err(e) => return refused(&format!("could not inspect the landing policy: {e}")),
-    };
+    let elsewhere = |policy: &Policy| policy.remote != hit.remote || policy.onto != hit.onto;
     if hit.source.is_none() {
         format!(
             "{PUSH_ROUTED} Ask the owner. This push would delete {onto}, the default branch of the remote, and LangSpan does not delete it."
         )
-    } else if let Some(policy) = policy.filter(|p| p.remote() == hit.remote && p.onto != hit.onto) {
+    } else if let Some(policy) = policy.filter(elsewhere) {
         format!(
-            "{PUSH_ROUTED} Run `langspan land COMMIT...` on {} with your commits oldest first. A change reaches {onto} from there through a pull request.",
-            name(&policy.onto, "INTEGRATION_BRANCH")
+            "{PUSH_ROUTED} Run `langspan land COMMIT...` with your commits, oldest first: .langspan/land.json sends them to {} of {}. A change reaches {onto} from there through a pull request.",
+            name(&policy.onto, "INTEGRATION_BRANCH"),
+            name(&policy.remote, "REMOTE"),
         )
     } else {
         let force = if hit.force {
@@ -528,7 +497,7 @@ fn denied(
             ""
         };
         format!(
-            "{PUSH_ROUTED} Run `{command}`, with CHECK a name for the check and TEST_COMMAND the project's test command. {onto} is the default branch of the remote, and a push to it goes through landing: it fetches {onto}, rebases your commits onto it, runs the check on that exact combined tree and pushes only when it passes. A failing check pushes nothing and says why.{force}{others} Push other branches with `git push` as before."
+            "{PUSH_ROUTED} Run `langspan land COMMIT...` with your commits, oldest first. {onto} is the default branch of the remote: landing puts your commits onto its newest state, runs the project's check on exactly that and pushes only when it passes.{force}{others} Push other branches with `git push` as before."
         )
     }
 }
