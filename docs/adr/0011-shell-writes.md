@@ -715,28 +715,6 @@ The parser also takes, as writing nothing: `grep`, `ls`, `wc`, `head`, `tail`,
 caller's checkout. `cd DIR` is followed only when no part writes a file, since
 a target after it would be relative to a directory not tracked.
 
-## Amendment (23 December 2026): no snapshot around a command that only reads
-
-Two `git status` runs were most of what the hooks added to a command, and one
-command in seven on the development Mac only reads. For such a command neither
-hook takes a snapshot or writes a run record; the outcome is `shell_observing`
-before and `shell_unchanged` after, as it was. An empty file in
-`STATE/shell-reads/`, removed after, says the hook before ran; without it the
-command was not observed.
-
-`src/shell/reads.rs` decides, and never guesses. Every part of the line must be
-a program of its list with options of its list, all literal text, joined by
-`;`, `&&` or `|`, with no redirection but to `/dev/null`. An unknown option, an
-expansion, a glob, an assignment, `||` or `&` takes the full way. So does every
-Git command: a pager, an external diff, a text conversion or `core.fsmonitor`
-can run a program. BSD programs stop reading options at the first operand
-(`uniq a -u` writes a file named `-u`), so a word after an operand must be
-harmless both as an option and as a file. The property tests run what is
-accepted with the real shell and compare the directory.
-
-A change something outside the hooks made while such a command ran was
-credited to the command before. It is no longer credited to anyone.
-
 ## Amendment (23 December 2026): the snapshot uses Git's untracked cache
 
 Most of a snapshot's `git status` was listing directories for untracked files.

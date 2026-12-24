@@ -3259,7 +3259,7 @@ fn commit_mine_names_a_file_whose_journal_entry_a_newer_build_wrote() {
 #[test]
 fn a_shell_run_record_a_newer_build_wrote_is_skipped_with_a_warning() {
     let f = Fixture::new();
-    let pre = f.bash(ALICE, "PreToolUse", "alice-1", "make");
+    let pre = f.bash(ALICE, "PreToolUse", "alice-1", "true");
     assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
     let rewritten = rewrite_json(
         &f.state().join("shell"),
@@ -3270,7 +3270,7 @@ fn a_shell_run_record_a_newer_build_wrote_is_skipped_with_a_warning() {
     let stderr = f.hook_stderr(json!({
         "session_id": ALICE, "cwd": f.work(), "hook_event_name": "PostToolUse",
         "tool_name": "Bash", "tool_use_id": "alice-1",
-        "tool_input": {"command": "make", "description": "test command"},
+        "tool_input": {"command": "true", "description": "test command"},
         "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
     }));
     assert!(

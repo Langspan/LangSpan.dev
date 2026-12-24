@@ -11,7 +11,7 @@ pub const MAX_COMMAND_BYTES: usize = 8 * 1024;
 pub const MAX_TARGETS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Token {
+enum Token {
     Word(String),
     /// A word whose unquoted start is `NAME=`, which the shell takes as an
     /// assignment when it comes before a command's name.
@@ -28,7 +28,7 @@ pub(super) enum Token {
 
 /// How a part of a command is joined to the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Join {
+enum Join {
     /// `;`: the next part runs whatever this one did.
     Then,
     /// `&&`: the next part runs only if this one succeeded.
@@ -337,19 +337,6 @@ impl Partial {
 }
 
 fn tokenize(command: &str) -> Result<Vec<Token>, &'static str> {
-    tokens(command, false)
-}
-
-/// As `tokenize`, and a backslash in double quotes that the shell leaves as
-/// it is, as in `"a\|b"`, is text.
-pub(super) fn tokenize_reading(command: &str) -> Result<Vec<Token>, &'static str> {
-    if command.len() > MAX_COMMAND_BYTES {
-        return Err("command longer than the parsed limit");
-    }
-    tokens(command, true)
-}
-
-fn tokens(command: &str, backslashes: bool) -> Result<Vec<Token>, &'static str> {
     let mut tokens = Vec::new();
     let mut word = Partial::default();
     let mut chars = command.chars().peekable();
@@ -416,16 +403,6 @@ fn tokens(command: &str, backslashes: bool) -> Result<Vec<Token>, &'static str> 
                 loop {
                     match chars.next() {
                         Some(q) if q == c => break,
-                        Some('\\')
-                            if backslashes
-                                && c == '"'
-                                && !matches!(
-                                    chars.peek(),
-                                    None | Some('$' | '`' | '"' | '\\' | '\n')
-                                ) =>
-                        {
-                            word.text.push('\\');
-                        }
                         Some('$' | '`' | '\\') if c == '"' => {
                             return Err("an expansion or escape inside double quotes");
                         }
@@ -605,7 +582,7 @@ fn truncate_operands<'a>(args: &[&'a str]) -> Result<Vec<&'a str>, &'static str>
 
 /// `sed` writes files only with `-i`, and then only those it is given, when
 /// its script is made of commands that write nowhere else.
-pub(super) fn sed_targets(args: &[&str]) -> Result<Vec<String>, &'static str> {
+fn sed_targets(args: &[&str]) -> Result<Vec<String>, &'static str> {
     const LONG: &[&str] = &[
         "--quiet",
         "--silent",

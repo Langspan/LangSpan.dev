@@ -16,7 +16,6 @@ mod git_push;
 mod git_trouble;
 mod kept_index;
 mod parse;
-mod reads;
 pub(crate) mod running;
 pub mod sender;
 mod snapshot;
@@ -28,7 +27,6 @@ pub(crate) use git_trouble::git_trouble;
 pub use parse::{
     MAX_COMMAND_BYTES, MAX_LOOKED_WORDS, MAX_TARGETS, heredoc_write, looked_at, write_targets,
 };
-pub(crate) use reads::only_reads;
 pub(crate) use snapshot::differing;
 pub use snapshot::{
     CheckoutLeft, Entry, MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_FILES, Snapshot, changed, checkout_left,
@@ -403,7 +401,6 @@ pub fn start(state_dir: &Path, operation_id: &str, record: &Record) -> Result<()
         .map(|(_, _, modified)| *modified)
         .min()
         .unwrap_or(now);
-    prune_readings(state_dir);
     let mut kept = 0;
     for (path, done, modified) in entries {
         let background = done
@@ -423,33 +420,6 @@ pub fn start(state_dir: &Path, operation_id: &str, record: &Record) -> Result<()
         return Err("too many shell runs are recorded".into());
     }
     write_record(&record_path(state_dir, operation_id, false), record)
-}
-
-fn reading(state_dir: &Path) -> PathBuf {
-    state_dir.join("shell-reads")
-}
-
-pub(crate) fn start_reading(state_dir: &Path, operation_id: &str) -> std::io::Result<()> {
-    let folder = reading(state_dir);
-    crate::fs::local::private_directories(&folder)?;
-    crate::fs::local::new_private_file(&folder.join(operation_id)).map(drop)
-}
-
-pub(crate) fn finish_reading(state_dir: &Path, operation_id: &str) -> bool {
-    fs::remove_file(reading(state_dir).join(operation_id)).is_ok()
-}
-
-fn prune_readings(state_dir: &Path) {
-    let old = |entry: &fs::DirEntry| {
-        let modified = entry.metadata().and_then(|meta| meta.modified()).ok()?;
-        Some(modified.elapsed().ok()?.as_millis() > u128::from(DAY_MS))
-    };
-    let entries = fs::read_dir(reading(state_dir)).into_iter().flatten();
-    for entry in entries.flatten().take(MAX_RECORDS) {
-        if old(&entry) == Some(true) {
-            let _ = fs::remove_file(entry.path());
-        }
-    }
 }
 
 /// The record of a run, running or finished.
