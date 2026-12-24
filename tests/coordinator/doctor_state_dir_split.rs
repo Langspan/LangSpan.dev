@@ -155,49 +155,6 @@ fn the_advised_state_dir_pins_every_entry_to_the_coordinator() {
     );
 }
 
-const SERVICE_MARKER: &str =
-    "Written by `langspan setup`; `langspan uninstall --apply` removes it.";
-
-#[cfg(target_os = "macos")]
-fn write_login_service(home: &Path, state_dir: &Path) {
-    let dir = home.join("Library/LaunchAgents");
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(
-        dir.join("dev.langspan.coordinator.plist"),
-        format!(
-            "<!-- {SERVICE_MARKER} -->\n<array>\n<string>--state-dir</string>\n<string>{}</string>\n</array>\n",
-            state_dir.display()
-        ),
-    )
-    .unwrap();
-}
-
-#[cfg(target_os = "linux")]
-fn write_login_service(home: &Path, state_dir: &Path) {
-    let dir = home.join(".config/systemd/user");
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(
-        dir.join("langspan.service"),
-        format!(
-            "# {SERVICE_MARKER}\n[Service]\nExecStart=\"/bin/langspan\" daemon --state-dir \"{}\"\n",
-            state_dir.display()
-        ),
-    )
-    .unwrap();
-}
-
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-#[test]
-fn a_login_service_for_the_xdg_directory_is_no_split() {
-    let home = Home::new();
-    home.install_user_entries_as_setup_does(&[]);
-    let xdg = home.xdg();
-    assert!(home.doctor(&[("XDG_STATE_HOME", &xdg)]).contains(SPLIT));
-    write_login_service(&home.home(), &xdg.join("langspan"));
-    let doctor = home.doctor(&[("XDG_STATE_HOME", &xdg)]);
-    assert!(!doctor.contains(SPLIT), "{doctor}");
-}
-
 #[test]
 fn entries_setup_wrote_from_that_environment_are_pinned_and_not_reported() {
     let home = Home::new();

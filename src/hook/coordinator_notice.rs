@@ -2,7 +2,7 @@ use super::{Operation, Phase, ToolResult, held_once, tool_call};
 use crate::{
     fs::local,
     hosts::port::{Config, Reply},
-    install::{binary_version, service, user_install::detect::UserHome},
+    install::binary_version,
     ipc::client,
     protocol::Request,
 };
@@ -74,9 +74,7 @@ pub(crate) fn older(state_dir: &Path, deadline: Instant) -> Option<String> {
     if binary_version::order(&version, installed)? != std::cmp::Ordering::Less {
         return None;
     }
-    let restart = service::restart_command(&UserHome::new(None).ok()?, state_dir)
-        .unwrap_or_else(|| format!("`kill {pid}`: the next agent step starts the new one"));
     Some(format!(
-        "LangSpan {installed} is installed, but its coordinator still runs {version}. When no agent is editing, run {restart}."
+        "LangSpan {installed} is installed, but its coordinator still runs {version}. When no agent is editing, run `kill {pid}`: the next agent step starts the new one."
     ))
 }

@@ -283,9 +283,7 @@ which holds the compatibility policy).
   and MCP entry that runs it: its path and version. When the coordinator
   reports a version and the executable's differs or is unknown, the finding
   needs attention and `doctor` exits 1. The text says which side is older and
-  what to do: restart the coordinator through the login service (`launchctl
-  kickstart -k` or `systemctl --user restart`) when `setup` installed one,
-  otherwise `kill PID` and `langspan daemon`; or upgrade the binary the
+  what to do: `kill PID`, and the next agent step starts the coordinator again; or upgrade the binary the
   hooks name, or install them again from the coordinator's. A restart ends
   the leases sessions hold, so the text says to restart between agents'
   turns. `doctor` restarts nothing itself.

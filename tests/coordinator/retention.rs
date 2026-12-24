@@ -832,6 +832,7 @@ mod daemon {
                 .args(args)
                 .arg("--state-dir")
                 .arg(self.state())
+                .env("LANGSPAN_AUTOSTART", "off")
                 .output()
                 .unwrap()
         }

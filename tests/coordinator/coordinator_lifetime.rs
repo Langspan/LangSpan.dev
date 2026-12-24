@@ -476,9 +476,8 @@ fn a_coordinator_with_the_idle_exit_turned_off_keeps_running() {
 }
 
 /// A panic in a coordinator thread stops the process with a failure status
-/// and one structured line, and removes its socket, so a login service
-/// starts it again instead of leaving it listening without answers (issue
-/// #329). Debug builds only: a release build has no switch that panics.
+/// and one structured line, and removes its socket, so a hook
+/// starts one instead of waiting for answers (issue #329). Debug builds only: a release build has no switch that panics.
 #[cfg(debug_assertions)]
 #[test]
 fn a_coordinator_thread_that_panics_stops_the_coordinator() {

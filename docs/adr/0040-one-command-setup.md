@@ -1,4 +1,4 @@
-# ADR 0040: One command to set up, a login service and an on-demand coordinator
+# ADR 0040: One command to set up and an on-demand coordinator
 
 **Number:** This ADR was 0035, a number two others shared, until 28 November
 2026 (issue #633). Earlier text that cites "ADR 0035" for setup, the login
@@ -6,14 +6,17 @@ service or the on-demand start means this one.
 
 **Status:** Implementation decision, 26 November 2026. Issue
 [#159](https://github.com/Langspan/LangSpan.dev/issues/159), part 1:
-`langspan setup`, the login service and the on-demand start. The install
+`langspan setup` and the on-demand start. The install
 script and the Homebrew tap follow in a later change. Narrows part of I6
 ([ADR 0025](0025-distribution-lifecycle-and-store-beyond-the-first-release.md)).
-Tested on Linux with a temporary home, real hook and daemon processes, and a
-stand-in `systemctl` (`tests/setup.rs`); the unit is checked with
-`systemd-analyze verify` where installed. The LaunchAgent is covered by a unit
-test of its generated plist only: macOS was not run. No run on a real login
-session, through a logout or a reboot, is retained yet.
+Tested with a temporary home and real hook and daemon processes
+(`tests/setup.rs`).
+
+**Amended 24 December 2026.** Setup installed the coordinator as a login
+service until then. The on-demand start does the same job, a cold start takes
+well under 100 ms, and a service can be left behind naming a program that is
+gone. The service is removed; the coordinator now also ends when nobody needs
+it.
 
 ## Context
 
@@ -29,61 +32,30 @@ people who wanted to try LangSpan.
 
 1. The state directory, then the dry run of `langspan install --skill` for
    the hosts found (or `--hosts`), without its "run with --apply" hint.
-2. The coordinator: the login service file in full, or why there is none.
+2. The coordinator: who starts it, and an earlier login item to be removed.
 3. `Set this up? [Y/n]` on stderr. `--yes` skips the question. With standard
    input not a terminal and no `--yes`, setup prints the plan, says nothing
    was changed, and exits 0.
-4. It applies the install, creates the state directory owner-only, writes
-   and starts the service (or, with none, starts a coordinator on demand),
-   and runs `langspan doctor`. If the service file changed after the plan
-   was shown, setup writes nothing to it and says to run setup again.
+4. It applies the install, creates the state directory owner-only, starts a
+   coordinator and runs `langspan doctor`.
 
-When no file would change, the service file matches and the service runs (or,
-with no service, a coordinator accepts connections), setup prints `Already
-set up; nothing to change.` and changes nothing. `--apply` and `--json` are
-refused; `--skill` is refused because it is always on.
+When no file would change and a coordinator of this version accepts
+connections or can be started, setup prints `Already set up; nothing to
+change.` and changes nothing. `--apply` and `--json` are refused; `--skill` is
+refused because it is always on.
 
-**The login service** runs the installed binary as `langspan daemon
---state-dir DIR`, with DIR the absolute state directory setup resolved,
-restarts it after a failure, and appends its output to `daemon.log` in DIR.
-Setup creates that log owner-only before the manager opens it.
-
-| Platform | File | Started by | Restart |
-| --- | --- | --- | --- |
-| macOS | `~/Library/LaunchAgents/dev.langspan.coordinator.plist` | `launchctl bootout` (ignored when nothing is loaded), then `launchctl bootstrap gui/UID FILE`; `RunAtLoad` starts it at each login | `KeepAlive` with `SuccessfulExit` false |
-| Linux | `$XDG_CONFIG_HOME/systemd/user/langspan.service` (default `~/.config`) | `systemctl --user daemon-reload`, `enable`, `restart`; `WantedBy=default.target` starts it at each login | `Restart=on-failure`, `RestartSec=5` |
-
-Each file carries a marker line. A file at that path without it stops setup
-before anything is written, and `uninstall` leaves it in place. The unit
-refuses paths with whitespace, quotes, a backslash, `%` or `$`, which systemd
-would split or expand. Both files set `PATH` to the directories of the `PATH`
-setup ran with, so an automatic check finds the tools the user's shell finds
-(`cargo` under `~/.cargo/bin`, for example) rather than the manager's default.
-A relative directory, or one holding a control character, a quote, a
-backslash, `%` or `$`, is left out; with none left, the file sets no `PATH`.
-Both files also keep each of `CLAUDE_CONFIG_DIR` and `CODEX_HOME` that setup
-ran with, made absolute against setup's working
-directory, so the coordinator's host checks read the directories setup
-installed into rather than the defaults. The unit refuses one holding a
-control character, a quote, a backslash, `%` or `$` instead of dropping it,
-since dropping it would point the checks at another directory. A coordinator
-started on demand keeps the same two, also made absolute against its
-caller's working directory, since it runs in `/`. `GEMINI_CLI_HOME` was kept
-too until 8 December 2026, for removing an earlier Gemini CLI install, which
-LangSpan no longer does ([ADR 0033](0033-gemini-cli-adapter.md)).
-Every manager command is bounded to 10 seconds. Linux
-without a reachable user manager (`systemctl --user show` fails), another
-platform, or `--home` (a home that is not the login user's) gets no service;
-setup says so and starts a coordinator on demand instead.
-
-`langspan uninstall --apply` stops the service (`launchctl bootout` or
-`systemctl --user disable --now`) and removes the file; its dry run says it
-would. With `--home` it removes the file only. With no host configuration
-left, uninstall still removes the service.
+**An earlier login item.** Setup, and a hook that finds no coordinator, remove
+the LaunchAgent (`~/Library/LaunchAgents/dev.langspan.coordinator.plist`) or
+systemd unit (`langspan.service` under `$XDG_CONFIG_HOME/systemd/user`, with
+its `default.target.wants` link) an earlier version wrote for the same state
+directory. `uninstall` removes one for any state directory. The file is
+recognized by its marker line; any other file there stays. `launchctl` and
+`systemctl` are not called: both restarted the coordinator only after a
+failure, and one that is asked to stop exits with success. The manager forgets
+the job at the next login.
 
 **The on-demand start.** A hook or `langspan mcp` that finds no coordinator
-accepting connections, where no service file of LangSpan's names its state
-directory, starts `langspan daemon --state-dir DIR` itself:
+accepting connections starts `langspan daemon --state-dir DIR` itself:
 
 - **One coordinator.** The daemon's existing lock on `daemon.lock` already
   makes a second one exit before it touches the socket. On top of that, a
@@ -135,15 +107,8 @@ and repeats the call with the same request ID, within the same time limit.
 
 - A source build works without a terminal kept open: the first hook starts
   the coordinator.
-- An on-demand coordinator that is running when setup installs the service
-  keeps the lock; the service fails and retries every five seconds (systemd)
-  or ten (launchd) until it can take over. Setup's plan does not stop it.
 - The hook's hot path gains one nonblocking connect when the coordinator is
   running, and a small bounded file read when it is not.
-- `daemon.log` has no rotation under the login service; only the on-demand
-  start moves a large one aside.
-- Still to retain: a real macOS login with the LaunchAgent, a real Linux
-  user manager, and a logout or reboot that brings the coordinator back.
 
 ## Verifying a guided connection
 

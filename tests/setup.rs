@@ -1,13 +1,6 @@
 #![cfg(unix)]
-//! `langspan setup`, the coordinator's login service and the on-demand
-//! start (issue #159), against a temporary home, real hook processes and a
-//! real daemon.
-//!
-//! The systemd test puts a stand-in `systemctl` first on `PATH`: the
-//! machine's own user manager is never touched. The stand-in records each
-//! call and, on `restart`, runs the unit's `ExecStart` line, so the daemon
-//! the unit names is the one that runs. `systemd-analyze verify`, where
-//! installed, checks the unit as systemd parses it.
+//! `langspan setup` and the on-demand start (issue #159), against a temporary
+//! home, real hook processes and a real daemon.
 
 #[path = "setup/codex_approval.rs"]
 mod codex_approval;
@@ -46,7 +39,6 @@ impl Base {
     fn home(&self) -> PathBuf {
         self.0.join("home")
     }
-    #[cfg(target_os = "linux")]
     fn state_dir(&self) -> PathBuf {
         self.home().join(".local/state/langspan")
     }
@@ -286,13 +278,13 @@ fn setup_with_no_host_says_so_in_one_sentence_before_any_plan() {
 }
 
 #[test]
-fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_nothing() {
+fn setup_yes_starts_a_coordinator_and_a_second_run_changes_nothing() {
     let base = Base::new();
     let home = base.home().to_string_lossy().into_owned();
     let output = base.run(&["setup", "--home", &home, "--yes"], None);
     let shown = text(&output);
     assert!(shown.contains("Wrote "), "{shown}");
-    assert!(shown.contains("No login service: --home names"), "{shown}");
+    assert!(shown.contains("starts it when it finds none"), "{shown}");
     assert!(
         shown.contains("Started a coordinator in the background"),
         "{shown}"
@@ -442,209 +434,81 @@ fn setup_refuses_apply_and_json() {
     }
 }
 
-/// A stand-in `systemctl` in `bin` that records its arguments in `calls`
-/// and keeps `active`/`enabled` marks next to it. `restart` runs the unit's
-/// `ExecStart` in the background, as the user manager would.
+/// The login item 0.70.0 wrote, which every version up to this one kept.
 #[cfg(target_os = "macos")]
-#[test]
-fn setup_refuses_another_state_dirs_loaded_launch_agent() {
-    let home = support::scratch_dir("ls-agent");
-    fs::create_dir(home.join(".claude")).unwrap();
-    let bin = home.join("bin");
-    fs::create_dir(&bin).unwrap();
-    support::write_executable(
-        bin.join("launchctl"),
-        r#"#!/bin/sh
-echo "$1" >> "$HOME/calls"
-case "$1" in
-  print) printf '%s\n' 'gui/501/dev.langspan.coordinator = {' ' arguments = {' '  /opt/bin/langspan' '  daemon' '  --state-dir' '  /other/state' ' }' '}';;
-  *) exit 1;;
-esac
-"#,
+fn login_item(home: &Path, state_dir: &Path) -> (PathBuf, String) {
+    let text = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Written by `langspan setup`; `langspan uninstall --apply` removes it. -->\n<plist version=\"1.0\">\n<dict>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>/gone/langspan</string>\n\t\t<string>daemon</string>\n\t\t<string>--state-dir</string>\n\t\t<string>{}</string>\n\t</array>\n</dict>\n</plist>\n",
+        state_dir.display().to_string().replace('&', "&amp;")
     );
-    let output = support::in_home(&mut Process::new(env!("CARGO_BIN_EXE_langspan")), &home)
-        .env("PATH", &bin)
-        .args(["setup", "--yes"])
-        .output()
-        .unwrap();
-    let calls = fs::read_to_string(home.join("calls")).unwrap();
-    assert_eq!(calls.lines().collect::<Vec<_>>(), ["print"]);
-    assert!(!output.status.success());
-    assert!(text(&output).contains("/other/state"), "{}", text(&output));
-    assert!(
-        !home
-            .join("Library/LaunchAgents/dev.langspan.coordinator.plist")
-            .exists()
-    );
-    fs::remove_dir_all(home).unwrap();
+    let path = home.join("Library/LaunchAgents/dev.langspan.coordinator.plist");
+    (path, text)
 }
 
 #[cfg(target_os = "linux")]
-fn stand_in_systemctl(bin: &Path, unit: &Path) {
-    fs::create_dir_all(bin).unwrap();
-    let script = format!(
-        r#"#!/bin/sh
-dir='{dir}'
-echo "$*" >> "$dir/calls"
-case "$*" in
-  "--user show --property=Version") echo Version=255; exit 0 ;;
-  "--user daemon-reload") exit 0 ;;
-  "--user enable langspan.service") touch "$dir/enabled"; exit 0 ;;
-  "--user restart langspan.service")
-    line=$(grep '^ExecStart=' '{unit}' | cut -d= -f2-)
-    eval "set -- $line"
-    "$@" >/dev/null 2>&1 </dev/null &
-    touch "$dir/active"; exit 0 ;;
-  "--user is-active --quiet langspan.service") test -e "$dir/active"; exit $? ;;
-  "--user is-enabled --quiet langspan.service") test -e "$dir/enabled"; exit $? ;;
-  "--user disable --now langspan.service") rm -f "$dir/active" "$dir/enabled"; exit 0 ;;
-esac
-echo "unexpected: $*" >&2
-exit 1
-"#,
-        dir = bin.display(),
-        unit = unit.display()
+fn login_item(home: &Path, state_dir: &Path) -> (PathBuf, String) {
+    let text = format!(
+        "# Written by `langspan setup`; `langspan uninstall --apply` removes it.\n[Service]\nExecStart=\"/gone/langspan\" daemon --state-dir \"{}\"\n",
+        state_dir.display()
     );
-    let path = bin.join("systemctl");
-    support::write_executable(&path, script);
+    (home.join(".config/systemd/user/langspan.service"), text)
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn setup_installs_a_systemd_user_unit_that_uninstall_removes() {
-    let base = Base::new();
+/// Stands in for the service managers, which know no `HOME`: none is asked.
+fn plant(base: &Base, state_dir: &Path, text: Option<&str>) -> (PathBuf, PathBuf) {
     let bin = base.0.join("bin");
-    let unit = base.home().join(".config/systemd/user/langspan.service");
-    stand_in_systemctl(&bin, &unit);
+    fs::create_dir_all(&bin).unwrap();
+    for manager in ["launchctl", "systemctl"] {
+        let script = "#!/bin/sh\necho \"$0 $*\" >> \"$(dirname \"$0\")/asked\"\nexit 1\n";
+        support::write_executable(bin.join(manager), script);
+    }
+    let (path, ours) = login_item(&base.home(), state_dir);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, text.unwrap_or(&ours)).unwrap();
+    (path, bin)
+}
+
+#[test]
+fn an_update_takes_the_login_item_of_an_earlier_version_away() {
+    let base = Base::new();
+    let (item, bin) = plant(&base, &base.state_dir(), None);
+    let plan = text(&base.run(&["setup"], Some(&bin)));
+    let named = format!("{} of an earlier version is removed", item.display());
+    assert!(plan.contains(&named), "{plan}");
+    assert!(item.exists());
     let output = base.run(&["setup", "--yes"], Some(&bin));
     let shown = text(&output);
     assert!(output.status.success(), "{shown}");
-    assert!(
-        shown.contains("so the coordinator runs at every login"),
-        "{shown}"
-    );
-    let written = fs::read_to_string(&unit).unwrap();
-    let state_dir = base.state_dir();
-    assert!(
-        written.contains(&format!(
-            "ExecStart=\"{}\" daemon --state-dir \"{}\"\n",
-            fs::canonicalize(env!("CARGO_BIN_EXE_langspan"))
-                .unwrap()
-                .display(),
-            state_dir.display()
-        )),
-        "{written}"
-    );
-    assert_eq!(
-        fs::metadata(&unit).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
-    if let Ok(verified) = Process::new("systemd-analyze")
-        .args(["verify", "--user"])
-        .arg(&unit)
-        .output()
-    {
-        let said = String::from_utf8_lossy(&verified.stderr);
-        // Only what concerns this unit: the machine's other units may warn.
-        let ours: Vec<&str> = said
-            .lines()
-            .filter(|line| line.contains("langspan.service"))
-            .collect();
-        assert!(ours.is_empty(), "systemd-analyze: {said}");
-    }
-    let calls = fs::read_to_string(bin.join("calls")).unwrap();
-    assert!(
-        calls.contains(
-            "--user daemon-reload\n--user enable langspan.service\n--user restart langspan.service\n"
-        ),
-        "{calls}"
-    );
+    assert!(!item.exists(), "{shown}");
     assert!(shown.contains("ok Coordinator reachable"), "{shown}");
-    assert_eq!(daemons_for(&base.0).len(), 1, "{shown}");
-    let log = state_dir.join("daemon.log");
-    assert_eq!(
-        fs::metadata(&log).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
-
-    let again = base.run(&["setup", "--yes"], Some(&bin));
-    let shown = text(&again);
-    assert!(
-        shown.contains("Already set up; nothing to change."),
-        "{shown}"
-    );
-    assert_eq!(fs::read_to_string(&unit).unwrap(), written);
-
-    for pid in daemons_for(&base.0) {
-        rustix::process::kill_process(
-            rustix::process::Pid::from_raw(pid).unwrap(),
-            rustix::process::Signal::KILL,
-        )
-        .unwrap();
-    }
-    wait_until_gone(&base.0);
-    let (_, stderr) = run_hook(&base.0, &state_dir, 1500, &bin);
-    assert!(
-        stderr.contains("\"reason\":\"service_installed\""),
-        "{stderr}"
-    );
-    assert!(daemons_for(&base.0).is_empty());
-
-    let dry = base.run(&["uninstall"], Some(&bin));
-    let shown = text(&dry);
-    assert!(
-        shown.contains("login service") && shown.contains("would be stopped and removed"),
-        "{shown}"
-    );
-    assert!(unit.is_file());
-    let removed = base.run(&["uninstall", "--apply"], Some(&bin));
-    let shown = text(&removed);
-    assert!(removed.status.success(), "{shown}");
-    assert!(
-        shown.contains("Stopped and removed the coordinator's login service"),
-        "{shown}"
-    );
-    assert!(!unit.exists());
-    let calls = fs::read_to_string(bin.join("calls")).unwrap();
-    assert!(
-        calls.ends_with("--user disable --now langspan.service\n--user daemon-reload\n"),
-        "{calls}"
-    );
+    assert!(!bin.join("asked").exists());
 }
 
-#[cfg(target_os = "linux")]
 #[test]
-fn setup_refuses_a_unit_langspan_did_not_write() {
+fn an_updated_hook_that_finds_no_coordinator_takes_the_login_item_away_and_starts_one() {
     let base = Base::new();
-    let bin = base.0.join("bin");
-    let unit = base.home().join(".config/systemd/user/langspan.service");
-    stand_in_systemctl(&bin, &unit);
-    fs::create_dir_all(unit.parent().unwrap()).unwrap();
-    fs::write(&unit, "[Service]\nExecStart=/bin/true\n").unwrap();
-    let before = base.snapshot();
-    let output = base.run(&["setup", "--yes"], Some(&bin));
-    assert!(!output.status.success());
-    assert!(
-        text(&output).contains("LangSpan did not write it"),
-        "{}",
-        text(&output)
-    );
-    assert_eq!(base.snapshot(), before);
-    let output = base.run(&["uninstall", "--apply"], Some(&bin));
-    assert!(
-        text(&output).contains("was not written by LangSpan"),
-        "{}",
-        text(&output)
-    );
-    assert!(unit.is_file());
+    let state_dir = base.state_dir();
+    let (item, bin) = plant(&base, &state_dir, None);
+    let said = run_hook(&base.0, &state_dir, 4000, &bin).1;
+    assert!(said.contains("coordinator_started"), "{said}");
+    assert!(!item.exists());
+    assert!(!bin.join("asked").exists());
 }
 
-#[cfg(target_os = "linux")]
-fn wait_until_gone(base: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !daemons_for(base).is_empty() {
-        assert!(Instant::now() < deadline, "daemon did not stop");
-        std::thread::sleep(Duration::from_millis(20));
+#[test]
+fn the_login_item_of_another_program_or_installation_stays() {
+    let base = Base::new();
+    let elsewhere = login_item(&base.home(), Path::new("/other/state")).1;
+    for (text_there, uninstall_leaves_it) in [("<plist/>", true), (elsewhere.as_str(), false)] {
+        let (item, bin) = plant(&base, &base.state_dir(), Some(text_there));
+        let output = base.run(&["setup", "--yes"], Some(&bin));
+        assert!(output.status.success(), "{}", text(&output));
+        run_hook(&base.0, &base.state_dir(), 4000, &bin);
+        assert_eq!(fs::read_to_string(&item).unwrap(), text_there);
+        let output = base.run(&["uninstall", "--apply"], Some(&bin));
+        assert!(output.status.success(), "{}", text(&output));
+        assert_eq!(item.exists(), uninstall_leaves_it, "{}", text(&output));
+        assert!(!bin.join("asked").exists());
     }
 }
 

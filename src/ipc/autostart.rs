@@ -1,7 +1,6 @@
 //! Starting a coordinator on demand (issue #159). A hook or `langspan mcp`
-//! that finds no coordinator for its state directory, where no login service
-//! is installed for that directory, starts `langspan daemon` detached in the
-//! background and goes on within its own budget.
+//! that finds no coordinator for its state directory starts `langspan daemon`
+//! detached in the background and goes on within its own budget.
 //!
 //! Exactly one coordinator per state directory: the daemon's own lock on
 //! `daemon.lock` already makes a second one exit before it touches the
@@ -168,6 +167,13 @@ pub enum Outcome {
 }
 
 impl Outcome {
+    pub(crate) fn is_ready(&self) -> bool {
+        matches!(
+            self,
+            Outcome::Running | Outcome::Started { ready: true, .. }
+        )
+    }
+
     /// One structured log line for stderr, or none when nothing happened.
     pub fn log_line(&self, state_dir: &Path) -> Option<serde_json::Value> {
         let line = match self {
@@ -204,16 +210,14 @@ pub fn disabled() -> bool {
 }
 
 /// Makes sure a coordinator runs for `state_dir`, starting one if none
-/// accepts connections and `service_installed` is false. Waits at most until
-/// `deadline`, and returns at once when another caller holds the start lock
-/// past it. `executable` is the `langspan` binary to start; `home` is an
+/// accepts connections. Waits at most until `deadline`, and returns at once
+/// when another caller holds the start lock past it. `executable` is the `langspan` binary to start; `home` is an
 /// explicit `--home`, which the coordinator's host checks then read instead
 /// of `HOME`.
 pub fn ensure(
     state_dir: &Path,
     executable: &Path,
     home: Option<&Path>,
-    service_installed: bool,
     deadline: Instant,
 ) -> Outcome {
     if Instant::now() >= deadline {
@@ -230,9 +234,6 @@ pub fn ensure(
         .any(|name| std::env::var_os(name).is_some())
     {
         return Outcome::Skipped("inside_a_sandbox");
-    }
-    if service_installed {
-        return Outcome::Skipped("service_installed");
     }
     match start(state_dir, executable, home, deadline) {
         Ok(outcome) => outcome,
@@ -422,7 +423,7 @@ pub fn open_log(directory: &Path) -> Result<fs::File, crate::Error> {
 
 /// Refuses a state directory too long for the coordinator's socket, before
 /// anything is changed for it.
-pub fn check_state_dir(state_dir: &Path) -> Result<(), crate::Error> {
+pub(crate) fn check_state_dir(state_dir: &Path) -> Result<(), crate::Error> {
     local::check_socket_fits(state_dir)
 }
 

@@ -350,8 +350,7 @@ mod unix {
 
     /// Makes a panic on any of the coordinator's threads end the process
     /// with status 1 (issue #329). Unwinding would end only that thread and
-    /// leave the socket accepting requests nobody answers; a failed exit
-    /// lets a login service start the coordinator again, and a removed
+    /// leave the socket accepting requests nobody answers; a removed
     /// socket lets a hook start one. Writes one structured line in place of
     /// the default message. Only `langspan daemon` installs it: the hooks
     /// keep their own panic fallback (`main.rs`).

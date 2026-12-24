@@ -36,7 +36,7 @@ To install and set up in one step, without a question, paste this into Claude Co
 ! curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- --yes
 ```
 
-It first says what it does: it installs the program, connects every supported tool it finds, and adds a login service and, where there is none, a status line. It doesn't approve Codex's hooks; Codex asks you itself. If setup would refuse, for example because there is no supported tool, it says why and installs nothing. The last line says what to type next. The same line updates LangSpan, and replaces a coordinator that runs an earlier version. To undo all of it, run `~/.local/bin/langspan uninstall --purge --apply`.
+It first says what it does: it installs the program, connects every supported tool it finds, and adds a status line where there is none. It doesn't approve Codex's hooks; Codex asks you itself. If setup would refuse, for example because there is no supported tool, it says why and installs nothing. The last line says what to type next. The same line updates LangSpan, and replaces a coordinator that runs an earlier version. To undo all of it, run `~/.local/bin/langspan uninstall --purge --apply`.
 
 For an install without setup, pipe the script into `LANGSPAN_NO_SETUP=1 sh`. In CI, a background job or redirected output, the script prints the setup command instead of running it.
 
@@ -191,7 +191,7 @@ A coordinator store last written by a release before 0.70.0 is refused when it o
 
 ## Remove LangSpan
 
-The first line shows what would change. The second removes the hooks, MCP entries, skill and login service, stops the coordinator and deletes its state directory and the program in `~/.local/bin`, where the install script puts it.
+The first line shows what would change. The second removes the hooks, MCP entries and skill, stops the coordinator and deletes its state directory and the program in `~/.local/bin`, where the install script puts it.
 
 ```sh
 langspan uninstall --purge

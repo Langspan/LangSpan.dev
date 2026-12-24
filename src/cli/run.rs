@@ -194,6 +194,17 @@ fn project_hooks(
     Ok(None)
 }
 
+fn asks_the_coordinator(words: &[&str]) -> bool {
+    !matches!(
+        words,
+        [
+            "daemon" | "mcp" | "hooks" | "hosts" | "replay" | "statusline",
+            ..
+        ] | ["events", "verify"]
+            | ["doctor", "restore", ..]
+    )
+}
+
 async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     let ParsedOptions {
         args,
@@ -215,6 +226,9 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     let home_option = options.remove("--home").map(PathBuf::from);
     let state_option = options.get("--state-dir").cloned();
     let state_dir = state_dir(&mut options)?;
+    if home_option.is_none() && asks_the_coordinator(before_command) {
+        langspan::cli::setup::start_for_a_command(&state_dir);
+    }
     match before_command {
         ["doctor", rest @ ..]
             if command.is_empty() && (rest.is_empty() || rest.first() == Some(&"restore")) =>
