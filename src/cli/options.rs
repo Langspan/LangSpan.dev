@@ -23,10 +23,3 @@ pub fn presence(
         },
     })
 }
-
-pub fn no_unused_options(options: &BTreeMap<String, String>) -> Result<(), crate::Error> {
-    if let Some((name, _)) = options.first_key_value() {
-        return Err(format!("option {name} is not valid for this command").into());
-    }
-    Ok(())
-}

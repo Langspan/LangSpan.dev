@@ -6,7 +6,9 @@ Usage: langspan [--state-dir DIR] COMMAND [--json]
 Usage: langspan --help
 
   setup [--home DIR] [--hosts ...] [--yes] [--verbose]
-        [--trust-codex-hooks SET]
+        [--trust-codex-hooks SET] [--grok yes|no] [--prompt-summary off]
+        [--presence off] [--presence-minutes N] [--statusline on|off]
+        [--mcp-tools all|hooked]
                                  From nothing to coordinated sessions: shows one plan
                                  (the hosts found, the files `install --skill` changes,
                                  the state directory), asks once, applies it, starts
@@ -47,7 +49,8 @@ Usage: langspan --help
                                  Return a task to open as the lead
   task list --session SESSION [--after TASK]
                                  List the swarm's tasks with their state and owner
-  workspace add ID ROOT          Register a physical workspace
+  workspace add ID ROOT --request-id ID
+                                 Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
                                  sessions, notes, pending messages, check records;
                                  a page at a time, in ID order, naming the next
@@ -64,18 +67,24 @@ Usage: langspan --help
                                  events stay. Refused while a session holds an
                                  admission there or a landing holds or waits for
                                  its push turn
-  session start ID WORKSPACE [--headless]
+  session start ID WORKSPACE [--headless] --request-id ID
                                  Register or reattach a logical session; --headless
                                  marks it as run without a person
   session end ID [--session CALLER] --request-id ID
                                  End an idle session with no live process or lease
-  session attach-pid SESSION PID  Observe an owned process incarnation (Linux, macOS)
-  intent set SESSION PATH...     Declare work; optional --ttl-ms N, --summary TEXT
-  intent end SESSION             End a work intention
-  admit SESSION PATH...          Request a whole file set; --ttl-ms defaults to 5000
-  complete SESSION LEASE         Complete a current admission
-  brief SESSION                  Look at the peer work a session would be told about;
-                                 optional --max-peers N (1..16); --recent adds what changed
+  session attach-pid SESSION PID --request-id ID
+                                 Observe an owned process incarnation (Linux, macOS)
+  intent set SESSION PATH... [--summary TEXT] [--ttl-ms N] --request-id ID
+                                 Declare work
+  intent end SESSION --request-id ID
+                                 End a work intention
+  admit SESSION PATH... [--ttl-ms N] --request-id ID
+                                 Request a whole file set; --ttl-ms defaults to 5000
+  complete SESSION LEASE --request-id ID
+                                 Complete a current admission
+  brief SESSION [--recent] [--max-peers N]
+                                 Look at the peer work a session would be told about;
+                                 --max-peers 1 to 16; --recent adds what changed
                                  recently, as told at a session's start. Does not count as delivery
   check run WORKSPACE --name NAME [--timeout-s N] -- COMMAND...
                                  Run a command and record its result for the exact
@@ -115,7 +124,7 @@ Usage: langspan --help
                                  holder, up to N ms (0 to 2000, default 2000; 0 is
                                  refuse), never past half the hook's remaining budget,
                                  then compare the file again. Every other kind is fixed
-  remember WORKSPACE TEXT [PATH...] [--session ID] [--symbol NAME] [--tag TAG]... [--tripwire]
+  remember WORKSPACE TEXT [PATH...] [--session ID] [--symbol NAME] [--tag TAG]... [--tripwire] --request-id ID
                                  Keep a one-line note for the repository or for files;
                                  sessions working there are told. Survives restarts.
                                  --symbol anchors it to the one indexed definition of
@@ -124,7 +133,8 @@ Usage: langspan --help
                                  1 to 32 bytes of a-z, 0-9 and '-'. --tripwire (the tag
                                  "tripwire") tells it in the tool result of another
                                  session's first write of PATH, once, not at a prompt
-  forget WORKSPACE ID            Remove a note or a standing decision
+  forget WORKSPACE ID --request-id ID
+                                 Remove a note or a standing decision
   decide WORKSPACE TEXT PATH... [--keep LINE]... [--avoid LINE]... [--session ID] --request-id ID
                                  Record a standing decision about lines of 1 to 8 files:
                                  each --keep line must stay and each --avoid line must
@@ -194,7 +204,8 @@ Usage: langspan --help
                                  What the installed hook runs: exits 10 to stop Git,
                                  0 otherwise (for a commit, also when the check
                                  cannot run)
-  message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION]
+  message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--to-path]
+          --request-id ID
                                  Send one line to a session, or without --to to every
                                  other session at work in the repository. Without
                                  --from it is
@@ -204,7 +215,8 @@ Usage: langspan --help
                                  --to-path tells each session concerned
                                  with a PATH, decided at each briefing until the
                                  sender ends (for the owner's: for 30 minutes)
-  handoff SESSION TEXT [PATH...] Leave one line for the next other session that starts
+  handoff SESSION TEXT [PATH...] --request-id ID
+                                 Leave one line for the next other session that starts
                                  or is prompted in SESSION's workspace
   messages show WORKSPACE MESSAGE
                                  One message in full, as it was sent, also after it
@@ -234,7 +246,8 @@ Usage: langspan --help
                                  coordinator "paused · run langspan to restart", exit 0
   status --all [--after CURSOR]  Read every record, history included, one page at a
                                  time; pass the page's `next` as --after for the next
-  events [--after SEQ] [--limit N] Read ordered events (default limit 100; maximum 1000)
+  events [--after SEQ] [--limit N]
+                                 Read ordered events (default limit 100; maximum 1000)
   events verify                  Recompute the event log's hash chain from the store
                                  file, without the coordinator; prints ok and the
                                  head digest, or the first sequence whose digest is
@@ -247,7 +260,9 @@ Usage: langspan --help
                                  (--session) or every session would have been told
   request JSON                   Send a complete version 3 request envelope
   hook claude-code|codex|antigravity [--event NAME] [--caller grok]
-       [--workspace ID --root DIR]
+       [--workspace ID --root DIR] [--ttl-ms N] [--budget-ms N]
+       [--prompt-summary off] [--code-briefing off] [--presence off]
+       [--presence-minutes N]
                                  PreToolUse/PostToolUse(Failure) adapter for Edit,
                                  Write, MultiEdit, NotebookEdit, Read, Grep and Bash
                                  (Codex: apply_patch and Bash; Antigravity:
@@ -263,7 +278,7 @@ Usage: langspan --help
                                  the repository is the Git toplevel of the event's cwd;
                                  outside a repository, or where a project-level LangSpan
                                  hook covers it, the hook does nothing.
-                                 Optional --ttl-ms (default 30000), --budget-ms (1500)
+                                 --ttl-ms defaults to 30000, --budget-ms to 1500.
                                  SessionStart and UserPromptSubmit (Antigravity:
                                  PreInvocation) register the
                                  session and print relevant peer work for the model;
@@ -279,10 +294,8 @@ Usage: langspan --help
                                  --presence off stops that, --presence-minutes N
                                  (1-30, default 10) is how old a peer's is shown.
   hooks install claude-code|codex|antigravity --workspace ID --root DIR
-                                 [--settings FILE] [--prompt-summary off]
-                                 [--code-briefing off] [--presence off]
-                                 [--presence-minutes N]
-                                 [--skill] [--apply]
+       [--settings FILE] [--prompt-summary off] [--code-briefing off]
+       [--presence off] [--presence-minutes N] [--skill] [--apply]
   hooks remove claude-code|codex|antigravity --root DIR
                [--settings FILE] [--apply]
                                  Show (default) or apply the change to project Claude
@@ -316,7 +329,7 @@ Usage: langspan --help
                                  set (never replacing one); off removes LangSpan's.
                                  --mcp-tools hooked writes `mcp --tools hooked` for
                                  Claude Code and Codex (default all)
-  uninstall [--home DIR] [--hosts ...] [--purge] [--apply]
+  uninstall [--home DIR] [--hosts ...] [--grok yes|no] [--purge] [--apply]
                                  Remove only what install and setup wrote, the skill
                                  included, and stop the coordinator. The state directory stays
                                  unless --purge, which also removes the program in
@@ -338,30 +351,105 @@ Exit codes: 0 success, 1 error/unavailable or a failed check, 2 conflict,
 changed since the session read it), 5 inconclusive check.
 "#;
 
+/// Where the help's descriptions begin; a usage line that goes on begins before it.
+const DESCRIPTION: &str = "                                 ";
+
+pub(crate) struct Opt {
+    pub(crate) name: &'static str,
+    pub(crate) value: bool,
+    pub(crate) repeats: bool,
+    pub(crate) required: bool,
+}
+
+pub(crate) struct Entry {
+    lines: Vec<&'static str>,
+    pub(crate) words: Vec<&'static str>,
+    pub(crate) options: Vec<Opt>,
+}
+
+fn is_named(shown: &str, given: &str) -> bool {
+    shown.split('|').any(|one| one == given)
+}
+
+impl Entry {
+    fn read(lines: Vec<&'static str>) -> Self {
+        let usage: Vec<&'static str> = (lines.iter())
+            .filter(|line| !line.starts_with(DESCRIPTION))
+            .filter_map(|line| line.trim_start().split("  ").next())
+            .flat_map(str::split_whitespace)
+            .take_while(|token| *token != "--")
+            .collect();
+        let word = |token: &&&str| {
+            !token.starts_with('-')
+                && (token.chars()).all(|c| c.is_ascii_lowercase() || c == '-' || c == '|')
+        };
+        let words = usage.iter().take_while(word).copied().collect();
+        let mut depth = 0;
+        let mut options = Vec::new();
+        for (at, token) in usage.iter().enumerate() {
+            depth += token.matches('[').count();
+            let name = token.trim_matches(['[', ']', '.']);
+            if name.starts_with('-') {
+                let next = usage
+                    .get(at + 1)
+                    .filter(|next| !token.ends_with(']') && !next.starts_with(['-', '[', '|']));
+                options.push(Opt {
+                    name: if name == "-m" { "--message" } else { name },
+                    value: next.is_some(),
+                    repeats: next.is_some_and(|next| next.ends_with("]...")),
+                    required: depth == 0,
+                });
+            }
+            depth -= token.matches(']').count();
+        }
+        Entry {
+            lines,
+            words,
+            options,
+        }
+    }
+
+    pub(crate) fn names(&self, given: &[&str]) -> bool {
+        self.shares(given) == self.words.len()
+    }
+
+    fn shares(&self, given: &[&str]) -> usize {
+        let pairs = self.words.iter().zip(given);
+        pairs
+            .take_while(|(shown, given)| is_named(shown, given))
+            .count()
+    }
+
+    pub(crate) fn takes(&self, name: &str) -> bool {
+        self.options.iter().any(|option| option.name == name)
+    }
+}
+
+/// Every command form, read from [`HELP`]: the help is the parser's table.
+pub(crate) fn entries() -> Vec<Entry> {
+    let mut entries: Vec<Vec<&'static str>> = Vec::new();
+    for line in HELP.split("\n\n").nth(2).unwrap_or_default().lines() {
+        match entries.last_mut() {
+            Some(entry) if line.starts_with("   ") => entry.push(line),
+            _ => entries.push(vec![line]),
+        }
+    }
+    entries.into_iter().map(Entry::read).collect()
+}
+
 pub(crate) fn of_command(words: &[&str]) -> Option<String> {
     let mut parts = HELP.split("\n\n");
-    let (title, usage, commands) = (parts.next()?, parts.next()?, parts.next()?);
-    let mut entries: Vec<(usize, &str)> = Vec::new();
-    let mut wanted = 0;
-    for line in commands.lines() {
-        if line.starts_with("  ") && !line.starts_with("   ") {
-            let usage = line.split_whitespace();
-            let named = |(asked, shown): &(&&str, &str)| shown.split('|').any(|one| one == **asked);
-            wanted = words.iter().zip(usage).take_while(named).count();
-        }
-        entries.push((wanted, line));
-    }
-    let best = entries.iter().map(|(count, _)| *count).max()?;
-    if best == 0 {
-        return None;
-    }
-    let mut text = format!("{title}\n\n{usage}\n\n");
-    for (_, line) in entries.iter().filter(|(count, _)| *count == best) {
-        text.push_str(line);
-        text.push('\n');
-    }
-    text.push_str(
-        "\n`langspan --help` lists every command, the exit codes and the state directory.\n",
-    );
-    Some(text)
+    let (title, usage) = (parts.next()?, parts.next()?);
+    let entries = entries();
+    let best = entries.iter().map(|entry| entry.shares(words)).max()?;
+    let lines: Vec<&str> = (entries.iter())
+        .filter(|entry| best > 0 && entry.shares(words) == best)
+        .flat_map(|entry| entry.lines.iter().copied())
+        .collect();
+    (best > 0).then(|| {
+        format!(
+            "{title}\n\n{usage}\n\n{}\n\n`langspan --help` lists every command, the exit codes and the state directory.\n",
+            lines.join("\n")
+        )
+    })
 }

@@ -1,13 +1,12 @@
 //! `langspan COMMAND`: which driver each command line goes to.
 
 use crate::check::evidence;
-use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
+use crate::flags::{ParsedOptions, parse_options, state_dir};
 use crate::help::HELP;
 use crate::local::{adopt, events_verify, git, replay, status_line, status_mine};
 use crate::request::request;
 use crate::serve::{daemon, mcp};
 use langspan::cli::doctor::doctor;
-use langspan::cli::options::no_unused_options;
 use langspan::cli::setup::{Mode, hooks, setup};
 use langspan::install::user_install::detect::UserHome;
 use std::collections::BTreeMap;
@@ -21,7 +20,6 @@ fn run_doctor(
     json: bool,
 ) -> Result<u8, langspan::Error> {
     let root = options.remove("--root").map(PathBuf::from);
-    no_unused_options(options)?;
     match rest {
         [] => {
             let home = UserHome::new(home_option)?;
@@ -29,26 +27,6 @@ fn run_doctor(
         }
         _ => Err("usage: langspan doctor [--root DIR] [--home DIR]".into()),
     }
-}
-
-#[cfg(test)]
-#[path = "run/option_matrix.rs"]
-mod option_matrix;
-#[cfg(test)]
-#[path = "run/option_table.rs"]
-mod option_table;
-
-fn setup_command(
-    options: &mut std::collections::BTreeMap<String, String>,
-    apply: bool,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    if apply {
-        return Err(
-            "`setup` asks before it changes anything; use --yes to skip the question".into(),
-        );
-    }
-    setup(options, json)
 }
 
 fn help_asked(input: &[String]) -> Option<String> {
@@ -89,9 +67,6 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
     if input == ["--version"] {
         println!("langspan {}", env!("CARGO_PKG_VERSION"));
         return Ok(Some(0));
-    }
-    if crate::check::owns_check(input) {
-        return crate::check::mine(input).map(Some);
     }
     Ok(None)
 }
@@ -149,13 +124,10 @@ fn before_state_dir(
             let mode = if apply { Mode::Apply } else { Mode::DryRun };
             langspan::cli::setup::install(action == "install", options, mode)?
         }
-        [action] if action == "setup" => setup_command(options, apply, json)?,
+        [action] if action == "setup" => setup(options, json)?,
         [action, what] if action == "setup" && what == "repository" => {
-            if json || apply {
-                return Err(
-                    "`setup repository` takes neither --json nor --apply; --yes writes its plan"
-                        .into(),
-                );
+            if json {
+                return Err("`setup repository` takes no --json".into());
             }
             let state_dir = state_dir(options)?;
             langspan::cli::setup::setup_repository(&state_dir, options)?
@@ -184,11 +156,7 @@ fn project_hooks(
 fn asks_the_coordinator(words: &[&str]) -> bool {
     !matches!(
         words,
-        [
-            "daemon" | "mcp" | "hooks" | "hosts" | "replay" | "statusline",
-            ..
-        ] | ["events", "verify"]
-            | ["doctor", "restore", ..]
+        ["daemon" | "mcp" | "hooks" | "replay" | "statusline", ..] | ["events", "verify"]
     )
 }
 
@@ -197,16 +165,11 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         args,
         command,
         mut options,
-        symbols,
-        tags,
         json,
         apply,
     } = parsed;
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let before_command = &words[..words.len() - command.len()];
-    let flags = flags_of(&words, before_command);
-    flags.symbol.check("--symbol", symbols.len())?;
-    flags.tag.check("--tag", tags.len())?;
     if let Some(code) = before_state_dir(&args, &mut options, apply, json)? {
         return Ok(code);
     }
@@ -219,19 +182,22 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         ["doctor", rest @ ..] if command.is_empty() => {
             return run_doctor(&state_dir, rest, home_option, &mut options, json);
         }
+        ["check", rest @ ..] if options.remove("--mine").is_some() => {
+            return crate::check::mine(&state_dir, rest, &command, &mut options, json);
+        }
         ["check", "run", workspace] => {
             return evidence(&state_dir, workspace, &command, &mut options, json);
         }
         ["line", form @ ..] if command.is_empty() => {
-            return crate::land::line(&state_dir, form, &options);
+            return crate::land::line(&state_dir, form);
         }
         ["statusline"] => return status_line(&state_dir, &mut options, json),
         ["events", "verify"] if command.is_empty() => {
-            return events_verify(&state_dir, &options, json);
+            return events_verify(&state_dir, json);
         }
         ["replay"] if command.is_empty() => return replay(&state_dir, &mut options, json),
         ["commit" | "git-hook", ..] => return git(&state_dir, &words, apply, &mut options, json),
-        ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
+        ["catch-up"] => return crate::land::catch_up(&state_dir, &mut options, json),
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
             return adopt(&state_dir, words[1], &mut options, json);
         }
@@ -243,21 +209,12 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         }
         _ => {}
     }
-    if home_option.is_some() {
-        return Err("--home is valid only for `install`, `uninstall` and `doctor`".into());
-    }
     if let Some(code) = project_hooks(&words, &state_dir, &mut options, apply)? {
         return Ok(code);
     }
-    if apply && !flags.apply {
-        return Err(
-            "--apply is valid only for `install`, `uninstall`, `hooks install|remove` and `workspace remove`"
-                .into(),
-        );
-    }
     match words.as_slice() {
-        ["daemon"] => daemon(state_dir, &options).await,
+        ["daemon"] => daemon(state_dir).await,
         ["mcp"] => mcp(state_dir, options).await,
-        _ => request(state_dir, words, options, symbols, tags, apply, json),
+        _ => request(state_dir, words, options, apply, json),
     }
 }

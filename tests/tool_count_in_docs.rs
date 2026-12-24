@@ -1,6 +1,6 @@
 //! The tool table in `docs/usage/mcp.md` is held to
 //! `langspan::mcp::TOOL_NAMES`, and the command reference in
-//! `docs/reference/cli.md` and the feature map to the parser's command table.
+//! `docs/reference/cli.md` and the feature map to the commands the help shows.
 
 //!
 //! The tool table and ADR 0037's capability table are generated from
@@ -9,11 +9,10 @@
 //! tests are in `tools/gate-checks/tests/gen_docs.rs`.
 
 #[allow(dead_code)]
-#[path = "../src/cli/run/option_table.rs"]
-mod option_table;
+#[path = "../src/cli/help.rs"]
+mod help;
 mod support;
 
-use option_table::COMMANDS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -103,7 +102,9 @@ fn the_command_name_reader_groups_subcommands_only() {
 fn the_command_reference_names_every_command() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let page = fs::read_to_string(root.join("docs/reference/cli.md")).unwrap();
-    let names = command_names(COMMANDS);
+    let forms = forms();
+    let forms: Vec<&str> = forms.iter().map(String::as_str).collect();
+    let names = command_names(&forms);
     assert!(names.len() > 40, "read only {} commands", names.len());
     let missing: Vec<&String> = names
         .iter()
@@ -114,6 +115,21 @@ fn the_command_reference_names_every_command() {
         "docs/reference/cli.md has no row for these commands; add one to its \
          table for that task, naming `langspan COMMAND`: {missing:?}"
     );
+}
+
+/// The words of each command form in the help, the first of a choice.
+fn forms() -> Vec<String> {
+    let first = |word: &&'static str| word.split('|').next();
+    (help::entries().iter())
+        .map(|entry| {
+            entry
+                .words
+                .iter()
+                .filter_map(first)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
 }
 
 const FEATURE_MAP: &str = "docs/feature-map.json";
@@ -175,7 +191,7 @@ fn held_to(
 #[test]
 fn the_feature_map_names_every_command() {
     let map = feature_map();
-    let commands: BTreeSet<String> = COMMANDS
+    let commands: BTreeSet<String> = forms()
         .iter()
         .filter_map(|form| form.split_whitespace().next().map(str::to_owned))
         .collect();
@@ -192,8 +208,8 @@ fn the_feature_map_names_every_command() {
     }
     for name in unknown {
         problems.push(format!(
-            "{FEATURE_MAP} names the command {name:?}, which src/cli/run/option_table.rs \
-             doesn't have: remove it or correct its name"
+            "{FEATURE_MAP} names the command {name:?}, which src/cli/help.rs \
+             doesn't show: remove it or correct its name"
         ));
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));

@@ -2,7 +2,6 @@
 //! included: the request each builds, its reply printed, and the exit code.
 
 use crate::flags::number;
-use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{print_human, print_project_hook_reruns};
 use langspan::shell::sender::sign;
 use langspan::{
@@ -167,13 +166,10 @@ pub(crate) fn request(
     state_dir: PathBuf,
     words: Vec<&str>,
     mut options: BTreeMap<String, String>,
-    symbols: Vec<String>,
-    tags: Vec<String>,
     apply: bool,
     json: bool,
 ) -> Result<u8, langspan::Error> {
     let mut request = if let ["request", body] = words.as_slice() {
-        no_unused_options(&options)?;
         if body.len() >= langspan::protocol::MAX_FRAME_BYTES {
             return Err("request exceeds 64 KiB".into());
         }
@@ -292,7 +288,7 @@ pub(crate) fn request(
                     .transpose()?,
             },
             ["remember", workspace, text, paths @ ..] => {
-                remember_command(workspace, text, paths, (&symbols, &tags), &mut options)
+                remember_command(workspace, text, paths, &mut options)
             }
             ["decide", workspace, text, paths @ ..] if !paths.is_empty() => {
                 decide_command(workspace, text, paths, &mut options)?
@@ -352,7 +348,6 @@ pub(crate) fn request(
                 | Command::WorkspaceRemove { apply: false, .. }
         );
         let request_id = request_id(&mut options, optional_id)?;
-        no_unused_options(&options)?;
         Request::new(request_id, command)
     };
     let here = std::env::current_dir()?;
@@ -461,20 +456,28 @@ fn message_command(
     })
 }
 
+/// A repeated option's values, which the parser joins with a line break.
+fn lines(options: &mut BTreeMap<String, String>, name: &str) -> Vec<String> {
+    let joined = options.remove(name);
+    joined.map_or_else(Vec::new, |joined| {
+        joined.split('\n').map(str::to_owned).collect()
+    })
+}
+
 fn remember_command(
     workspace: &str,
     text: &str,
     paths: &[&str],
-    (symbols, tags): (&[String], &[String]),
     options: &mut BTreeMap<String, String>,
 ) -> Command {
+    let tags = lines(options, "--tag");
     Command::Remember {
         workspace_id: workspace.into(),
         author: options.remove("--session"),
         text: text.into(),
         paths: paths.iter().map(|path| (*path).into()).collect(),
-        symbol: symbols.first().cloned(),
-        tags: with_tripwire(tags, options.remove("--tripwire").is_some()),
+        symbol: options.remove("--symbol"),
+        tags: with_tripwire(&tags, options.remove("--tripwire").is_some()),
     }
 }
 
@@ -484,13 +487,7 @@ fn decide_command(
     paths: &[&str],
     options: &mut BTreeMap<String, String>,
 ) -> Result<Command, langspan::Error> {
-    let mut lines = |name: &str| -> Vec<String> {
-        options
-            .remove(name)
-            .map(|joined| joined.split('\n').map(str::to_owned).collect())
-            .unwrap_or_default()
-    };
-    let (keep, avoid) = (lines("--keep"), lines("--avoid"));
+    let (keep, avoid) = (lines(options, "--keep"), lines(options, "--avoid"));
     Ok(Command::Decide {
         workspace_id: workspace.into(),
         author: options.remove("--session"),

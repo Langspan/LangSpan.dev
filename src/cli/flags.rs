@@ -1,351 +1,30 @@
-//! The `langspan` command's flags and option parsing (issues #297, #300).
-//! A module of the binary, not the library: only `main.rs` reads it.
+//! The `langspan` command's option parsing. The help is its table: see
+//! [`crate::help::entries`].
 
+use crate::help::{Entry, entries};
 use std::{collections::BTreeMap, path::PathBuf};
 
-/// The flags one command takes, read once its words are known: a new flag
-/// is added to its command's entry in [`COMMANDS`].
-pub(crate) struct Flags {
-    /// Whether the command's words name this entry: all of them, and
-    /// those before a `--`.
-    form: fn(&[&str], &[&str]) -> bool,
-    /// Flags without a value.
-    switches: &'static [&'static str],
-    /// Flags that take a value.
-    values: &'static [&'static str],
-    /// Whether `run` lets `--apply` through to the command.
+const EVERY_COMMAND: [&str; 2] = ["--state-dir", "--request-id"];
+
+pub(crate) struct ParsedOptions {
+    pub(crate) args: Vec<String>,
+    /// Everything after a literal `--`: a check's command line.
+    pub(crate) command: Vec<String>,
+    pub(crate) options: BTreeMap<String, String>,
+    pub(crate) json: bool,
     pub(crate) apply: bool,
-    pub(crate) symbol: Repeat,
-    pub(crate) tag: Repeat,
-}
-
-/// How often a command takes `--symbol` or `--tag`.
-#[derive(Clone, Copy)]
-pub(crate) enum Repeat {
-    No,
-    /// At most once; the text says why.
-    Once(&'static str),
-    Any,
-}
-
-impl Repeat {
-    pub(crate) fn check(self, name: &str, given: usize) -> Result<(), langspan::Error> {
-        match self {
-            Repeat::No if given > 0 => {
-                Err(format!("option {name} is not valid for this command").into())
-            }
-            Repeat::Once(why) if given > 1 => Err(why.into()),
-            _ => Ok(()),
-        }
-    }
-}
-
-impl Flags {
-    /// A command with no flags of its own.
-    const NONE: Flags = Flags {
-        form: |_, _| false,
-        switches: &[],
-        values: &[],
-        apply: false,
-        symbol: Repeat::No,
-        tag: Repeat::No,
-    };
-}
-
-/// Flags every command reads: `--state-dir`, and the `--request-id` of a
-/// request to the coordinator. `--json`, `--apply`, `--symbol` and
-/// `--tag` are the parser's own; `-m` is `--message`.
-const EVERY_COMMAND: &[&str] = &["--state-dir", "--request-id"];
-
-/// The installers' options for the hosts they set up.
-const INSTALL_VALUES: &[&str] = &[
-    "--home",
-    "--hosts",
-    "--grok",
-    "--prompt-summary",
-    "--presence",
-    "--presence-minutes",
-    "--statusline",
-    "--mcp-tools",
-];
-
-/// What each command takes. A form that decides `--apply`, `--symbol` or
-/// `--tag` matches the words exactly as the command's dispatch in `run`
-/// does; the first match wins.
-const COMMANDS: &[Flags] = &[
-    Flags {
-        form: |words, _| matches!(words, ["session", "start", _, _]),
-        switches: &["--headless"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["task", "list"],
-        values: &["--session", "--after"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["task", "block", _]),
-        values: &["--session", "--reason"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["task", "verify", _]),
-        values: &["--session", "--evidence"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| {
-            matches!(
-                words,
-                ["task", "add" | "claim" | "release" | "done" | "reopen", _]
-            )
-        },
-        values: &["--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.first() == Some(&"hook"),
-        values: &[
-            "--event",
-            "--workspace",
-            "--root",
-            "--caller",
-            "--ttl-ms",
-            "--budget-ms",
-            "--prompt-summary",
-            "--code-briefing",
-            "--presence",
-            "--presence-minutes",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["install"],
-        switches: &["--skill"],
-        values: INSTALL_VALUES,
-        apply: true,
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["uninstall"],
-        switches: &["--skill", "--purge"],
-        values: INSTALL_VALUES,
-        apply: true,
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| {
-            matches!(words, ["hooks", "install" | "remove", host]
-                if langspan::install::Vendor::from_name(host).is_some())
-        },
-        switches: &["--skill"],
-        values: &[
-            "--root",
-            "--settings",
-            "--workspace",
-            "--prompt-summary",
-            "--code-briefing",
-            "--presence",
-            "--presence-minutes",
-        ],
-        apply: true,
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["setup"],
-        switches: &["--yes", "--skill", "--verbose"],
-        values: &[
-            "--home",
-            "--hosts",
-            "--grok",
-            "--prompt-summary",
-            "--presence",
-            "--presence-minutes",
-            "--statusline",
-            "--mcp-tools",
-            "--trust-codex-hooks",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["setup", "repository"],
-        switches: &["--yes", "--release-branch"],
-        values: &["--remote", "--onto", "--check"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["doctor"],
-        values: &["--root", "--home"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["check", "run" | "status", _]),
-        values: &["--name", "--timeout-s"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["land", ..]),
-        values: &["--root"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["catch-up"],
-        switches: &["--upstream-wins"],
-        values: &["--remote", "--onto", "--root", "--timeout-s"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["statusline"],
-        values: &["--root", "--deadline-ms", "--width"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["session", "end", _]),
-        values: &["--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before.first() == Some(&"commit"),
-        switches: &["--mine", "--same-task", "--shared"],
-        values: &[
-            "--wait-s",
-            "--message",
-            "--root",
-            "--session",
-            "--adopt",
-            "--handoff",
-            "--report",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["git-hook", "install" | "remove", ..]),
-        values: &["--root"],
-        apply: true,
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["git-hook", "run", ..]),
-        values: &["--root"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.first() == Some(&"adopt"),
-        values: &["--root", "--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["status"],
-        switches: &["--mine", "--all"],
-        values: &["--root", "--session", "--after"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["mcp"],
-        values: &["--tools", "--host"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["workspace", "list"],
-        values: &["--after"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["workspace", "move"]),
-        switches: &["--switch"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["workspace", "remove", _]),
-        apply: true,
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["intent", "set"]),
-        values: &["--summary", "--ttl-ms"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.first() == Some(&"admit"),
-        values: &["--ttl-ms"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.first() == Some(&"brief"),
-        switches: &["--recent"],
-        values: &["--max-peers"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["graph", "references"]),
-        values: &["--limit"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.first() == Some(&"decide"),
-        values: &["--keep", "--avoid", "--session"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.first() == Some(&"remember"),
-        switches: &["--tripwire"],
-        values: &["--session"],
-        symbol: Repeat::Once("a note is anchored to one definition: give --symbol once"),
-        tag: Repeat::Any,
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words.first(), Some(&"events" | &"recall")),
-        values: &["--after", "--limit", "--path"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["policy", "set"]),
-        values: &["--wait-ms"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.first() == Some(&"message"),
-        values: &["--from", "--to"],
-        switches: &["--to-path"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["replay"],
-        values: &["--at", "--session"],
-        ..Flags::NONE
-    },
-];
-
-/// The flags of the command `words` name: all the words, and `before`,
-/// those before a `--`.
-pub(crate) fn flags_of(words: &[&str], before: &[&str]) -> &'static Flags {
-    COMMANDS
-        .iter()
-        .find(|flags| (flags.form)(words, before))
-        .unwrap_or(&Flags::NONE)
-}
-
-/// Whether some command declares `name` as a flag that takes a value
-/// (`Some(true)`) or none (`Some(false)`). The parser reads this before
-/// the command's words are known.
-pub(crate) fn takes_value(name: &str) -> Option<bool> {
-    let name = if name == "-m" { "--message" } else { name };
-    if EVERY_COMMAND.contains(&name) || COMMANDS.iter().any(|flags| flags.values.contains(&name)) {
-        Some(true)
-    } else if COMMANDS.iter().any(|flags| flags.switches.contains(&name)) {
-        Some(false)
-    } else {
-        None
-    }
 }
 
 /// A hook's words without each option `hook` does not take and the word
 /// after it: a setup of another version may have written it, and an error
 /// here would end every event unprotected. `doctor` names it.
 pub(crate) fn without_unknown(mut input: Vec<String>) -> Vec<String> {
-    let hook = flags_of(&["hook"], &[]).values;
-    let takes = |name: &str| EVERY_COMMAND.contains(&name) || hook.contains(&name);
+    let entries = entries();
+    let hook = entries
+        .iter()
+        .find(|entry| entry.words.first() == Some(&"hook"));
+    let takes =
+        |name: &str| EVERY_COMMAND.contains(&name) || hook.is_some_and(|entry| entry.takes(name));
     let mut keep = true;
     input.retain(|word| {
         keep = takes(word) || keep && !word.starts_with("--");
@@ -354,89 +33,91 @@ pub(crate) fn without_unknown(mut input: Vec<String>) -> Vec<String> {
     input
 }
 
-pub(crate) struct ParsedOptions {
-    pub(crate) args: Vec<String>,
-    /// Everything after a literal `--`: a check's command line.
-    pub(crate) command: Vec<String>,
-    pub(crate) options: BTreeMap<String, String>,
-    /// Each `--symbol NAME`, in order: one of the two options that may
-    /// repeat.
-    pub(crate) symbols: Vec<String>,
-    /// Each `--tag TAG`, in order (`remember`).
-    pub(crate) tags: Vec<String>,
-    pub(crate) json: bool,
-    pub(crate) apply: bool,
+/// The option that no form of the command `words` name takes together with
+/// the others given.
+fn refused<'a>(
+    entries: &[Entry],
+    words: &[&str],
+    options: &'a BTreeMap<String, String>,
+) -> Option<&'a String> {
+    let refused_by = |form: &Entry| {
+        (options.keys())
+            .filter(|name| !EVERY_COMMAND.contains(&name.as_str()) && !form.takes(name))
+            .collect::<Vec<_>>()
+    };
+    let is_other_form = |form: &Entry| {
+        let mut needed = form
+            .options
+            .iter()
+            .filter(|option| option.required && !option.value);
+        needed.any(|option| !options.contains_key(option.name))
+    };
+    let named = || entries.iter().filter(|entry| entry.names(words));
+    let longest = named().map(|entry| entry.words.len()).max()?;
+    named()
+        .filter(|entry| entry.words.len() == longest)
+        .map(|form| (is_other_form(form), refused_by(form)))
+        .min_by_key(|(other, refused)| (*other, refused.len()))
+        .and_then(|(_, refused)| refused.first().copied())
 }
 
 pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspan::Error> {
-    let mut positionals = Vec::new();
-    let mut command = Vec::new();
-    let mut options = BTreeMap::new();
-    let mut symbols = Vec::new();
-    let mut tags = Vec::new();
+    let entries = entries();
+    let (mut args, mut command) = (Vec::new(), Vec::new());
+    let mut options: BTreeMap<String, String> = BTreeMap::new();
     let mut json = false;
-    let mut apply = false;
-    let mut raw = false;
     let mut input = input.into_iter();
     while let Some(arg) = input.next() {
-        if raw {
-            command.push(arg.clone());
-            positionals.push(arg);
-            continue;
-        }
-        match arg.as_str() {
-            "--" => raw = true,
-            "--json" => json = true,
-            "--symbol" => symbols.push(input.next().ok_or("--symbol needs a value")?),
-            "--tag" => tags.push(input.next().ok_or("--tag needs a value")?),
-            "--apply" => apply = true,
-            name if takes_value(name) == Some(false) => {
-                if options.insert(arg.clone(), String::new()).is_some() {
-                    return Err(format!("duplicate option {arg}").into());
-                }
-            }
-            name if takes_value(name) == Some(true) => {
-                let arg = if arg == "-m" {
-                    "--message".to_owned()
-                } else {
-                    arg
-                };
-                let value = input.next().ok_or_else(|| format!("{arg} needs a value"))?;
-                if arg == "--path" && value.contains('\n') {
-                    return Err(format!("{arg} must not contain a line break").into());
-                }
-                if let Some(earlier) = options.get_mut(&arg) {
-                    let separator = match arg.as_str() {
-                        "--message" => "\n\n",
-                        "--keep" | "--avoid" => "\n",
-                        _ => return Err(format!("duplicate option {arg}").into()),
-                    };
-                    earlier.push_str(separator);
-                    earlier.push_str(&value);
-                } else {
-                    options.insert(arg, value);
-                }
-            }
-            _ if arg.starts_with('-') => {
+        if arg == "--" {
+            command = input.by_ref().collect();
+        } else if arg == "--json" {
+            json = true;
+        } else if !arg.starts_with('-') {
+            args.push(arg);
+        } else {
+            let name = if arg == "-m" { "--message" } else { &arg };
+            let known = entries.iter().flat_map(|entry| &entry.options);
+            let known: Vec<_> = known.filter(|option| option.name == name).collect();
+            let everywhere = EVERY_COMMAND.contains(&name);
+            if known.is_empty() && !everywhere {
                 return Err(format!(
                     "unknown option {arg}; use -- before a filename beginning with '-' "
                 )
                 .into());
             }
-            _ => positionals.push(arg),
+            let value = if everywhere || known.iter().any(|option| option.value) {
+                input
+                    .next()
+                    .ok_or_else(|| format!("{name} needs a value"))?
+            } else {
+                String::new()
+            };
+            match options.get_mut(name) {
+                None => {
+                    options.insert(name.to_owned(), value);
+                }
+                Some(earlier) if known.iter().any(|option| option.repeats) => {
+                    earlier.push_str(if name == "--message" { "\n\n" } else { "\n" });
+                    earlier.push_str(&value);
+                }
+                Some(_) => return Err(format!("duplicate option {name}").into()),
+            }
         }
     }
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    if let Some(name) = refused(&entries, &words, &options) {
+        return Err(format!("option {name} is not valid for this command").into());
+    }
+    args.extend(command.iter().cloned());
+    let apply = options.remove("--apply").is_some();
     Ok(ParsedOptions {
-        args: positionals,
+        args,
         command,
         options,
-        symbols,
-        tags,
         json,
         apply,
     })
 }
-
 pub(crate) fn number(
     options: &mut BTreeMap<String, String>,
     name: &str,
@@ -543,25 +224,88 @@ mod option_tests {
         );
     }
 
+    fn refusal(input: &[&str]) -> Option<String> {
+        super::parse_options(input.iter().map(|s| s.to_string()).collect())
+            .err()
+            .map(|error| error.to_string())
+    }
+
+    /// The help is the table: each form it shows parses with each of its
+    /// options, and with no option it does not show.
     #[test]
-    fn flags_and_values_from_setup_and_brief_all_parse() {
-        let options = parsed(&[
-            "x",
-            "--yes",
-            "--recent",
-            "--event",
-            "e",
-            "--path",
-            "b",
-            "--wait-ms",
-            "300",
-        ]);
-        for flag in ["--yes", "--recent"] {
-            assert_eq!(options[flag], "", "{flag}");
+    fn each_command_takes_the_options_its_help_shows_and_no_other() {
+        let entries = crate::help::entries();
+        let mut kinds = std::collections::BTreeMap::new();
+        for option in entries.iter().flat_map(|entry| &entry.options) {
+            let first = *kinds.entry(option.name).or_insert(option.value);
+            assert_eq!(
+                first, option.value,
+                "{} is both a switch and not",
+                option.name
+            );
         }
-        for (key, value) in [("--event", "e"), ("--path", "b"), ("--wait-ms", "300")] {
-            assert_eq!(options[key], value, "{key}");
+        assert!(
+            entries.len() > 50 && kinds.len() > 50,
+            "{} {}",
+            entries.len(),
+            kinds.len()
+        );
+        for entry in &entries {
+            let form = |more: Option<&crate::help::Opt>| {
+                let mut line: Vec<&str> = (entry.words.iter())
+                    .filter_map(|word| word.split('|').next())
+                    .collect();
+                let needed = entry.options.iter().filter(|option| option.required);
+                let more = more.filter(|more| needed.clone().all(|had| had.name != more.name));
+                for option in needed.chain(more) {
+                    line.push(option.name);
+                    line.extend(option.value.then_some("1"));
+                }
+                line
+            };
+            for option in &entry.options {
+                let line = form(Some(option));
+                assert_eq!(refusal(&line), None, "{line:?}");
+            }
+            let words = form(None);
+            let same = |other: &&crate::help::Entry| other.words == entry.words;
+            for (name, value) in &kinds {
+                if entries.iter().filter(same).any(|other| other.takes(name))
+                    || ["--request-id", "--json"].contains(name)
+                {
+                    continue;
+                }
+                let mut line = words.clone();
+                line.push(name);
+                line.extend(value.then_some("1"));
+                let expected = format!("option {name} is not valid for this command");
+                assert_eq!(refusal(&line), Some(expected), "{line:?}");
+            }
         }
+    }
+
+    #[test]
+    fn an_option_of_another_form_of_the_command_is_refused() {
+        for (line, name) in [
+            (&["status", "--after", "x"][..], "--after"),
+            (&["status", "--mine", "--after", "x"], "--after"),
+            (
+                &["commit", "--shared", "-m", "x", "--adopt", "s"],
+                "--adopt",
+            ),
+            (&["check", "run", "w", "--name", "n", "--mine"], "--mine"),
+            (&["setup", "repository", "--hosts", "codex"], "--hosts"),
+        ] {
+            let expected = format!("option {name} is not valid for this command");
+            assert_eq!(refusal(line), Some(expected), "{line:?}");
+        }
+        let unknown = refusal(&["status", "--bogus"]).unwrap();
+        assert!(unknown.starts_with("unknown option --bogus"), "{unknown}");
+        assert_eq!(refusal(&["status", "--", "--bogus"]), None);
+        let twice = refusal(&["remember", "w", "x", "--symbol", "a", "--symbol", "b"]);
+        assert_eq!(twice.as_deref(), Some("duplicate option --symbol"));
+        let tags = parsed(&["remember", "w", "x", "--tag", "a", "--tag", "b"]);
+        assert_eq!(tags["--tag"], "a\nb");
     }
 }
 

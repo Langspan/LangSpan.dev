@@ -10,7 +10,7 @@ pub use repository::setup_repository;
 mod plan;
 
 use super::doctor::doctor;
-use super::options::{no_unused_options, presence, switch};
+use super::options::{presence, switch};
 use super::skill;
 use super::task_skills::{SHARED, plan_all};
 use crate::install::binary_version::VERSION;
@@ -41,7 +41,6 @@ pub fn hooks(
     if with_skill && !(install && project_skill) {
         return Err("--skill is valid for `hooks install antigravity`: it reads the LangSpan skill as a project rule. For claude-code and codex, run `langspan install --skill`; `hooks remove` removes the rule without it".into());
     }
-    no_unused_options(options)?;
     if let Some(registration) = &registration {
         langspan_core::validate_request_id(&registration.workspace_id)
             .map_err(|_| "--workspace must be 1..128 ASCII letters, digits, '.', '_' or '-'")?;
@@ -416,7 +415,6 @@ fn user_install(
     }
     let hooked_tools = hooked_tools_option(options, install)?;
     let grok_choice = grok_flag::take(options)?;
-    no_unused_options(options)?;
     let grok_only = grok_flag::allows_empty(grok_choice);
     let every_host = !install && hosts.is_none();
     let vendors: Vec<Vendor> = match hosts {
@@ -841,9 +839,6 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     }
     let yes = options.remove("--yes").is_some();
     let verbose = options.remove("--verbose").is_some();
-    if options.contains_key("--skill") {
-        return Err("`setup` always installs the skill; leave out --skill".into());
-    }
     plan_and_apply(options, yes, verbose, false)
 }
 

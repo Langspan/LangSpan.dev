@@ -1311,7 +1311,6 @@ fn a_release_build_reads_no_test_setting() {
     let mut found: Vec<_> = files
         .iter()
         .filter(|path| !path.to_str().unwrap().ends_with("_tests.rs"))
-        .filter(|path| !path.ends_with("option_matrix.rs"))
         .flat_map(|path| {
             test_settings_a_release_might_read(&fs::read_to_string(path).unwrap())
                 .into_iter()
