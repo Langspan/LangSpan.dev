@@ -107,7 +107,7 @@
 {"id":"end-alice","at_ms":10302,"command":{"op":"session_end","session_id":"alice"}}
 {"event":{"type":"session_adopted","adoption":{"from":"alice","session_id":"bob","workspace_id":"work","reason":{"kind":"handoff","message_id":"msg-1"},"at_ms":10303,"generation":1}}}
 {"id":"ses-dana","at_ms":10304,"command":{"op":"session_register","session_id":"dana","workspace_id":"work"}}
-{"event":{"type":"briefing_delivered","session_id":"dana","signature":"a2b75e7ee297f4da+0000000000000000000400000000080400200000000000","told":[7669026786054045521,11362358401314979109,4740437054453460583,12163789538057641963,10021502573866829698,6902036971279486190,16092222621797301036,2398305748137872996],"told_at_ms":10305}}
+{"event":{"type":"briefing_delivered","session_id":"dana","told":[7669026786054045521,11362358401314979109,4740437054453460583,12163789538057641963,10021502573866829698,6902036971279486190,16092222621797301036,2398305748137872996],"told_at_ms":10305}}
 {"event":{"type":"uncoordinated_delivered","workspace_id":"work","change_id":"unreported","session_id":"dana"}}
 #
 # The owner moves one workspace and removes it.

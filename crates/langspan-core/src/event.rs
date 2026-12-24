@@ -228,10 +228,8 @@ pub enum Event {
     },
     BriefingDelivered {
         session_id: String,
-        signature: String,
-        /// The keys of the items the session has now been told, at most
-        /// `MAX_TOLD` (issue #222). Absent from a delivery recorded before
-        /// them: the next briefing is then the full view.
+        /// The keys of the items the session was told now, at most
+        /// `MAX_TOLD` (issue #222).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         told: Vec<u64>,
         /// When this delivery placed items in the session's context; absent

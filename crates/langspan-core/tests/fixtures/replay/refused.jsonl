@@ -11,7 +11,7 @@
 {"line": 88, "set": {"/adoption/from": "bob"}}
 {"line": 33, "set": {"/generation": 2}}
 {"line": 47, "set": {"/bytes": 2000000}}
-{"line": 45, "set": {"/signature": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+{"line": 45, "set": {"/session_id": "nobody"}}
 {"line": 26, "set": {"/input_digest": "not-a-digest"}}
 {"line": 24, "set": {"/lease/generation": 2}}
 {"line": 35, "set": {"/lease/lease_id": "lease-alice"}}

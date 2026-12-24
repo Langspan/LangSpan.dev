@@ -248,7 +248,7 @@ fn later_commits_keep_the_run_that_explains_a_held_change() {
     assert_eq!(bob[0].by_session.as_deref(), Some("alice"));
     let runs = &state.checkout_runs()["work"];
     assert!(
-        runs.len() <= langspan_core::MAX_CHECKOUT_RUNS + langspan_core::MAX_CHECKOUTS,
+        runs.len() <= langspan_core::MAX_CHECKOUT_RUNS + 1,
         "{runs:?}"
     );
 }

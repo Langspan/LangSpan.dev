@@ -238,16 +238,15 @@ fn a_full_view_on_request_tells_everything_and_a_look_from_outside_tells_nothing
 }
 
 #[test]
-fn a_delivery_stored_before_told_keys_reads_and_the_next_briefing_is_the_full_view() {
+fn a_delivery_that_names_nothing_told_leaves_the_next_briefing_the_full_view() {
     let mut state = ready();
     edited(&mut state, "bob", "src/a.rs", 1_000);
-    let older: Event = serde_json::from_value(serde_json::json!({
+    let empty: Event = serde_json::from_value(serde_json::json!({
         "type": "briefing_delivered",
         "session_id": "alice",
-        "signature": "0123456789abcdef",
     }))
     .unwrap();
-    apply(&mut state, &older).unwrap();
+    apply(&mut state, &empty).unwrap();
     assert!(state.activity()["alice"].told.is_empty());
     let next = prompt(&mut state, "alice", 2_000);
     assert_eq!(names(&next), ["bob"]);
@@ -368,11 +367,10 @@ fn a_peers_status_change_or_absence_does_not_tell_its_task_again() {
 }
 
 #[test]
-fn a_delivery_remembers_at_most_max_told_keys() {
+fn a_delivery_names_at_most_max_told_keys() {
     let mut state = ready();
     let delivered = |told: usize| Event::BriefingDelivered {
         session_id: "alice".into(),
-        signature: "0123456789abcdef".into(),
         told: (0..told as u64).collect(),
         told_at_ms: Some(1),
     };
@@ -711,7 +709,13 @@ fn confirming_is_bounded_idempotent_and_a_plain_delivery_tells_at_once() {
     assert!(unbriefed.events.is_empty(), "{unbriefed:?}");
     let many: Vec<u64> = (0..MAX_TOLD as u64).collect();
     ok(run(&mut state, "c6", confirm_keys(many, "alice"), 3_000));
-    assert_eq!(state.activity()["alice"].told.len(), MAX_TOLD);
+    assert!(state.activity()["alice"].told.len() > MAX_TOLD);
+    hook_brief(&mut state, "alice", 3_500, true);
+    assert_eq!(
+        state.activity()["alice"].told,
+        keys,
+        "what names no current item goes"
+    );
 
     edited(&mut state, "carol", "src/b.rs", 4_000);
     let plain = prompt(&mut state, "bob", 5_000);

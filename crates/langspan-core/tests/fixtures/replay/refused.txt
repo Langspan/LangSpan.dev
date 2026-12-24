@@ -8,7 +8,7 @@
 11: events.jsonl line 88: invalid_event: An adoption names two different sessions of its workspace
 12: events.jsonl line 33: invalid_event: A stop record must belong to the current daemon generation
 13: events.jsonl line 47: invalid_event: A context record belongs to the current daemon generation and names at most 1 MiB
-14: events.jsonl line 45: invalid_event: A briefing signature is at most 64 bytes, and a delivery names at most 256 item keys
+14: events.jsonl line 45: session_not_found: Session is not registered; attach it to a workspace first
 15: events.jsonl line 26: invalid_event: A refusal keeps at most 8 paths, one peer session ID and a SHA-256 input digest
 16: events.jsonl line 24: invalid_event: Granted lease must be active in its session's current workspace and generation with a positive deadline
 17: events.jsonl line 35: invalid_event: A lease-granted event cannot reuse an existing lease ID

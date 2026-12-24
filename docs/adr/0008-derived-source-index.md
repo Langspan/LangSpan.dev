@@ -681,10 +681,9 @@ that only the daemon builds, like `WorkspaceRegisterVerified`. The core names
 the worktree root and the session that last reported editing the file, and
 selects at most 3 within 600 bytes by `inflight_notices_cost`, grouping
 notices from the same worktree into one rendered notice line per delivery
-(issue #952), never more than what an adapter renders. It selects none for a
-briefing that carries a message, a withdrawal, an uncoordinated change or a
-check result: those take the briefing's room and are each delivered once, so
-the in-flight lines wait, counted. A
+(issue #952), never more than what an adapter renders. It selects them
+beside a message too (amended 24 December 2026); one the text had no room for
+is told next. A
 delivered briefing records the keys of the signatures it told
 (`InflightDelivered`), at most 1,024 per session, so each signature is told
 once and a changed one again. A session told more than 1,024 signatures

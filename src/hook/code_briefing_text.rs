@@ -683,7 +683,7 @@ fn a_check_result_is_shown_first_labelled_bounded_and_never_dropped_for_code() {
         assert!(!text.contains('\u{2028}'), "{text}");
         assert!(
             text.contains("codex session peer0")
-                || text.contains("more session(s) not shown")
+                || text.contains("other session(s)")
                 || text.contains(PEERS_NOT_SHOWN),
             "{text}"
         );

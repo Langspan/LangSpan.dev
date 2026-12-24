@@ -1,4 +1,6 @@
 //! Events for the items in a delivering briefing.
+use std::collections::BTreeSet;
+
 use crate::*;
 
 pub(super) fn has_pending_items(briefing: &Briefing) -> bool {
@@ -48,24 +50,22 @@ pub(super) fn fill_start(
 pub(crate) fn apply_briefing_delivered(state: &mut State, event: &Event) -> Result<(), CoreError> {
     let Event::BriefingDelivered {
         session_id,
-        signature,
         told,
         told_at_ms,
-        ..
     } = event
     else {
         return Ok(());
     };
     current_session(state, session_id)?;
-    if signature.len() > 64 || told.len() > MAX_TOLD {
+    if told.len() > MAX_TOLD {
         return Err(error(
             "invalid_event",
-            "A briefing signature is at most 64 bytes, and a delivery names at most 256 item keys",
+            "A delivery names at most 256 item keys",
         ));
     }
     let activity = activity_mut(state, session_id);
-    activity.briefed = Some(signature.clone());
-    activity.told = told.clone();
+    let held: BTreeSet<u64> = activity.told.iter().copied().collect();
+    (activity.told).extend(told.iter().filter(|key| !held.contains(key)));
     if let Some(at_ms) = told_at_ms {
         activity.told_at_ms = *at_ms;
     }
