@@ -2,7 +2,7 @@ use crate::generators as g;
 use langspan::protocol::{Request, encode, read_frame};
 use proptest::prelude::*;
 
-const SEEDS: [&str; 15] = [
+const SEEDS: [&str; 14] = [
     include_str!("../../fixtures/admit-whole-file-request-v10.json"),
     include_str!("../../fixtures/adopt-same-task-request-v10.json"),
     include_str!("../../fixtures/brief-remote-messages-request-v10.json"),
@@ -17,7 +17,6 @@ const SEEDS: [&str; 15] = [
     include_str!("../../fixtures/admit-overwrites-request-v10.json"),
     include_str!("../../fixtures/brief-request-v10.json"),
     include_str!("../../fixtures/version-request-v10.json"),
-    include_str!("../../fixtures/between-steps-request-v10.json"),
 ];
 
 fn framed(seed: &str) -> Vec<u8> {

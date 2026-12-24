@@ -53,27 +53,19 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/usage/connect-a-native-agent.md#one-project",
     "docs/usage/coordination-policies.md",
     "docs/usage/desktop-notices.md",
-    "docs/usage/git-trouble.md",
     "docs/usage/look-up-symbols-and-affected-files.md",
     "docs/usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks",
     "docs/usage/mcp.md",
     "docs/usage/move-switch-and-remove-a-workspace.md",
-    "docs/usage/recap-notes-and-messages.md",
-    "docs/usage/recap-notes-and-messages.md#messages-and-handoffs",
-    "docs/usage/recap-notes-and-messages.md#notes-about-a-definition",
-    "docs/usage/recap-notes-and-messages.md#standing-decisions",
-    "docs/usage/recap-notes-and-messages.md#the-trail-a-session-leaves-when-it-ends",
-    "docs/usage/recap-notes-and-messages.md#what-happened-since-the-last-session",
-    "docs/usage/refusals-this-month.md",
+    "docs/usage/notes-and-messages.md",
+    "docs/usage/notes-and-messages.md#messages-and-handoffs",
+    "docs/usage/notes-and-messages.md#notes-about-a-definition",
+    "docs/usage/notes-and-messages.md#standing-decisions",
     "docs/usage/retries-and-recovery.md",
     "docs/usage/set-up-in-one-command.md",
     "docs/usage/share-context-through-a-git-remote.md",
     "docs/usage/start-the-coordinator.md",
-    "docs/usage/the-coordination-report.md",
-    "docs/usage/the-day-so-far.md",
     "docs/usage/the-live-dashboard.md",
-    "docs/usage/tokens-per-merged-change.md",
-    "docs/usage/tokens-per-session.md",
     "docs/usage/try-the-coordination-loop-with-the-cli.md",
 ];
 
@@ -101,14 +93,10 @@ const NOT_YET_CLEAN: &[(&str, &str)] = &[
     ("docs/usage/connect-a-native-agent.md", "banned"),
     ("docs/usage/look-up-symbols-and-affected-files.md", "banned"),
     ("docs/usage/mcp.md", "banned"),
-    ("docs/usage/recap-notes-and-messages.md", "banned"),
-    ("docs/usage/refusals-this-month.md", "banned"),
+    ("docs/usage/notes-and-messages.md", "banned"),
     ("docs/usage/share-context-through-a-git-remote.md", "banned"),
     ("docs/usage/start-a-swarm.md", "banned"),
     ("docs/usage/start-the-coordinator.md", "banned"),
-    ("docs/usage/the-coordination-report.md", "banned"),
-    ("docs/usage/the-day-so-far.md", "banned"),
-    ("docs/usage/tokens-per-merged-change.md", "banned"),
     (
         "docs/usage/try-the-coordination-loop-with-the-cli.md",
         "banned",
@@ -129,7 +117,6 @@ const DENY: &[&str] = &[
     "ship",
     "notify",
     "remote",
-    "report touches",
     "catch-up",
     "land",
     "land-queue",
@@ -1734,7 +1721,7 @@ fn docs_live_dashboard_url_is_a_stub_for_the_plain_commands() {
         "{page} has {nonempty} nonempty lines; the website URL should be a short stub"
     );
     assert!(
-        text.contains("`langspan watch`") && text.contains("`langspan` prints a short status"),
+        text.contains("`langspan` prints a short status"),
         "{page} must name what replaced the screens"
     );
     let anchors = slugs(&text);
@@ -1976,15 +1963,9 @@ fn docs_pipe_ends_the_command() {
 }
 
 #[test]
-fn headless_reference_documents_the_stream_and_its_bounded_form() {
+fn headless_reference_documents_the_status_summary_and_the_line_width() {
     let reference = include_str!("../../docs/reference/cli.md");
-    for term in [
-        "watch --ndjson",
-        "--max-lines",
-        "status --json",
-        "summary",
-        "--width",
-    ] {
+    for term in ["status --json", "summary", "--width"] {
         assert!(reference.contains(term), "CLI reference lacks {term}");
     }
 }

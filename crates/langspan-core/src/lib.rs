@@ -11,18 +11,15 @@ mod anchors;
 mod authority;
 mod boot;
 mod briefing;
-mod briefing_stats;
 mod checks;
 mod classes;
 mod collisions;
 mod command;
-mod count;
 mod dashboard;
 mod decisions;
 mod error_code;
 mod event;
 mod flaky;
-mod git_trouble;
 mod history;
 mod ids;
 mod inflight_budget;
@@ -43,31 +40,23 @@ mod rank;
 mod recall;
 mod recent;
 mod records;
-mod refusal_outcome;
 mod refused;
 mod remote;
 mod removed;
 mod rename_holds;
 mod replying;
-mod report;
 mod reservations;
 mod route;
 mod sessions;
 mod shared;
-mod since;
 mod state;
 mod status;
 mod status_line;
 mod summary;
-pub use summary::{
-    ConflictHistory, ConflictReceipt, StateSummary, state_summary, state_summary_with_receipts,
-};
+pub use summary::{StateSummary, state_summary};
 mod subscription;
 mod swarm;
-mod today;
-mod trail;
 mod typed_parts;
-mod usage;
 mod validate;
 pub mod wcp;
 pub use wcp::wcp_discovery;
@@ -76,14 +65,10 @@ mod write_check;
 pub use admission::*;
 pub use anchors::{
     ANCHOR_CANDIDATES, AnchorIndex, AnchorLookup, AnchorState, MAX_TAGS, NoteAnchor, SYMBOL_BYTES,
-    TAG_BYTES, anchored, remember_lookups, validate_tag, validate_tags,
+    TAG_BYTES, anchored, remember_lookups, validate_tags,
 };
 pub use authority::{Authority, authority, owner_grant_effect};
 pub use briefing::*;
-pub use briefing_stats::{
-    BRIEFING_STATS_PATHS, BriefingStats, MAX_BRIEFED_PATHS, PathOutcomes, UnbriefedWrite,
-    briefing_stats,
-};
 pub use checks::*;
 pub use classes::{
     FailureClass, KeptTests, MAX_FIXED_NAMED, MAX_WRITE_RUNS, MAX_WRITERS_NAMED, WriteRun,
@@ -93,10 +78,6 @@ pub use collisions::{
     CollisionList, CollisionQuery, CollisionState, collisions,
 };
 pub use command::Command;
-pub use count::{
-    COUNT_DAYS, COUNT_KINDS, COUNT_REFUSALS, COUNT_WORKSPACES, CountQuery, RefusalCount,
-    count_refusals, validate_count_days,
-};
 pub use dashboard::{
     AgentRow, AgentState, ChangeRow, CheckRow, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DASHBOARD_PATHS,
     DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DenialRecord, DenialRow, Denials, EditRow,
@@ -114,13 +95,9 @@ pub use flaky::{
     MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
     MAX_TEST_RESULT_BYTES, TestFailure, TestHistory, TestLearning, TestResults,
 };
-pub use git_trouble::{
-    GIT_TROUBLE_EVENTS, GitTrouble, GitTroubleKind, GitVerb, LiveTrouble, live_trouble,
-};
 pub use history::{
-    HISTORY_ATTRIBUTION, HISTORY_EVENTS, HISTORY_LIMIT, HISTORY_MOVES, HISTORY_NAME_BYTES,
-    HISTORY_RELATED, HISTORY_RELATED_MS, History, HistoryEntry, HistoryMessage, HistoryNote,
-    HistoryQuery, history as definition_history,
+    HISTORY_EVENTS, HISTORY_LIMIT, HISTORY_MOVES, HISTORY_NAME_BYTES, History, HistoryEntry,
+    HistoryMessage, HistoryNote, HistoryQuery, history as definition_history,
 };
 pub use ids::{SessionId, WorkspaceId};
 pub use inflight_budget::inflight_cost;
@@ -156,16 +133,10 @@ pub use recent::{
     RECENT_INTERFACES, RECENT_LEFT, RECENT_LEFT_CANDIDATES, RECENT_NOTICE_CHANGES,
     RECENT_WINDOW_MS, RecentChanges, RecentInterfaceChange,
 };
-pub use refusal_outcome::{PENDING, REFUSAL_WINDOW_MS, RefusalOutcome};
 pub use refused::{MAX_REFUSED, Refusals, RefusedRow};
 pub use remote::*;
 pub use removed::*;
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
-pub use report::{
-    OTHER_HOST, REPORT_HISTORY_EVENTS, REPORT_SESSIONS, Report, ReportCounts, ReportHost,
-    ReportKnown, ReportQuery, ReportSession, host_kind, known_sessions, open_intents, report,
-    session_workspaces,
-};
 pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;
@@ -173,10 +144,6 @@ pub(crate) use sessions::activity::*;
 pub use sessions::*;
 pub use shared::live_lease;
 pub(crate) use shared::*;
-pub use since::{
-    AWAY_AFTER_MS, MAX_AWAY_AFTER_MS, SINCE_EVENTS, SINCE_ITEMS, Since, SinceChecks, SinceFailure,
-    SinceFrom, SinceInterface, SinceLanding, SinceMessage, SinceQuery, since,
-};
 pub use state::{SnapshotRecord, State};
 pub use status::{
     STATUS_RECENT_MS, StatusPosition, StatusRecord, StatusResume, StatusSummary, restore_status,
@@ -188,17 +155,7 @@ pub use status_line::{
 };
 pub use subscription::{KeyPattern, MAX_KEYS, MAX_SUBSCRIPTION_DEPTH, Subscription, UnitKey};
 pub use swarm::*;
-pub use today::{
-    OpenAdmission, OpenCheck, OpenIntent, OpenLimited, OpenMessage, TODAY_EVENTS, TODAY_FILES,
-    TODAY_OPEN, TODAY_SESSIONS, Today, TodayChecks, TodayLandings, TodayOpen, TodayQuery,
-    TodaySession, TodayWindow, today,
-};
-pub use trail::{
-    MAX_TRAIL_FACTS, MAX_TRAILS, TRAIL_BYTES, TRAIL_CHECKS, TRAIL_FILES, TRAIL_JSON_BYTES,
-    TRAIL_RANGES, TRAIL_WAITING, Trail, TrailCheck, TrailFacts, TrailFile, TrailView,
-};
 pub use typed_parts::{IntentPart, MAX_INTENT_PARTS, PartKind};
-pub use usage::*;
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
     current_session, error, is_hex_digest, known_session, normalized_paths, normalized_related_ids,
@@ -401,17 +358,13 @@ fn decide_checked(
             now_ms,
         ),
         Command::Decisions { workspace_id } => decisions::decide_decisions(state, workspace_id),
-        Command::Recap {
-            workspace_id,
-            tag,
-            since,
-        } => messages::decide_recap(state, workspace_id, tag, since, now_ms),
         Command::Recall {
             workspace_id,
             query,
             path,
             limit,
         } => messages::decide_recall(state, workspace_id, query, path, limit),
+        Command::Recap { workspace_id } => removed::decide_recap(state, workspace_id),
         Command::RemoteEnable {
             workspace_id,
             remote,
@@ -681,14 +634,6 @@ fn decide_checked(
             repository_id,
             branch_ref,
         ),
-        Command::RecordGitTrouble {
-            session_id,
-            kind,
-            verb,
-        } => {
-            let session_id = SessionId::from(session_id.as_str());
-            git_trouble::decide(state, &session_id, (*kind, *verb), now_ms)
-        }
         Command::ObserveScan {
             workspace_id,
             failure,
@@ -763,11 +708,6 @@ fn decide_checked(
             digest,
             ..
         } => notices::decide_outline_read(state, session_id, path, digest),
-        Command::BetweenSteps {
-            session_id,
-            stops,
-            prompt_id,
-        } => notices::decide_between_steps(state, session_id, stops, prompt_id, now_ms),
         Command::ObserveInterface {
             workspace_id,
             path,
@@ -894,16 +834,12 @@ fn decide_checked(
             base,
             regions,
         } => admission::decide_holders(state, session_id, paths, base, regions, now_ms),
-        Command::RecordWait { .. }
-        | Command::RecordRefusal { .. }
-        | Command::RecordUsage { .. } => records::decide(state, command, now_ms),
+        Command::RecordWait { .. } | Command::RecordRefusal { .. } => {
+            records::decide(state, command, now_ms)
+        }
         Command::Brief { .. } | Command::BriefPrepared { .. } => {
             briefing::decide_brief(state, command, now_ms)
         }
-        Command::Trails {
-            workspace_id,
-            limit,
-        } => briefing::decide_trails(state, workspace_id, limit, now_ms),
         Command::Dashboard => Ok(Decision {
             events: Vec::new(),
             outcome: Outcome::Dashboard {
@@ -911,13 +847,11 @@ fn decide_checked(
             },
         }),
         Command::Status => {
-            let (view, summary) = status_view(state, now_ms);
+            let (state, summary) = status_view(state, now_ms);
+            let summary = Some(summary);
             Ok(Decision {
                 events: Vec::new(),
-                outcome: Outcome::Status {
-                    state: view,
-                    summary: Some(summary),
-                },
+                outcome: Outcome::Status { state, summary },
             })
         }
         Command::StatusLine { root, from_ms } => {
@@ -936,14 +870,9 @@ fn decide_checked(
         }
         // Refused above by route; named so a new decided command needs an arm.
         Command::Events { .. }
-        | Command::Today { .. }
-        | Command::GitTrouble { .. }
         | Command::StateSummary { .. }
         | Command::Collisions { .. }
         | Command::CollisionResolve { .. }
-        | Command::Report { .. }
-        | Command::Count { .. }
-        | Command::Usage { .. }
         | Command::History { .. }
         | Command::StatusRecords { .. }
         | Command::Changes { .. }
@@ -1075,7 +1004,11 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::WakeBound { .. }
         | Event::WakeAnswered { .. }
         | Event::WakeFinished { .. }
-        | Event::WakeFailed { .. } => {}
+        | Event::WakeFailed { .. }
+        | Event::TrailRecorded { .. }
+        | Event::TrailTaken { .. }
+        | Event::UsageRecorded { .. }
+        | Event::GitTroubleObserved { .. } => {}
         Event::CheckReported {
             session_ids,
             notice,
@@ -1149,7 +1082,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::WorkspaceGitObserved { git } => {
             observation::apply_workspace_git_observed(state, git)?
         }
-        Event::GitTroubleObserved { kind, verb, .. } => git_trouble::apply((*kind, *verb))?,
         Event::ScanFailed { failure } => observation::apply_scan_failed(state, failure)?,
         Event::ScanRecovered { workspace_id } => {
             observation::apply_scan_recovered(state, workspace_id)?
@@ -1315,7 +1247,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         )?,
-        Event::WriteWaited { .. } | Event::UsageRecorded { .. } => records::apply(state, event)?,
+        Event::WriteWaited { .. } => records::apply(state, event)?,
         Event::RefusalSettled {
             session_id,
             kind,
@@ -1354,12 +1286,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
             admission::apply_lease_ended(state, event, lease_id)?
         }
-        Event::TrailRecorded { trail } => briefing::apply_trail_recorded(state, trail)?,
-        Event::TrailTaken {
-            workspace_id,
-            from,
-            session_id,
-        } => briefing::apply_trail_taken(state, workspace_id, from, session_id)?,
         Event::BriefingDelivered { .. } => briefing::apply_briefing_delivered(state, event)?,
         Event::Booted { generation } => boot::apply_boot(state, *generation)?,
         Event::ClockAnchored { anchor } => boot::apply_clock_anchor(state, anchor)?,

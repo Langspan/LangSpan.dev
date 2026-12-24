@@ -5,7 +5,7 @@
 # Lower ceilings with `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/file-ceilings.tsv`.
 python_files	0
 own_git_test_files	1
-own_git_or_hook_test_files	28
+own_git_or_hook_test_files	24
 AGENTS.md:bytes	1447
 AGENTS.md:lines	19
 CLAUDE.md:bytes	241

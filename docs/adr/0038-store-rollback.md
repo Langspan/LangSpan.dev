@@ -176,17 +176,16 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 | `swarm/ID/launch.json`, `swarm/panes/KEY` | Refused | None to meet |
 | `swarm/calls/ID` | Ignored | Refused |
 | `swarm/choice.json` | Ignored | None to meet |
-| `watchers/SESSION/turn` | None to meet | Refused |
 | `rename-continuations/…`, `rename-receipts/…`, `waited-refused/…`, `setup-connections/…` | Skipped | Skipped |
 | `config.json` | Refused, naming the key to remove | None to meet |
-| `prices.json` | Hand-edited: the parse error, with the newer-build advice added | Same |
 | `.langspan/land.json` (repository) | Hand-edited: the parse error, with the revision advice added | Refused, naming the revision |
 | A source index export (`langspan graph import`) | Header refused: "the export was written by a newer LangSpan (…); upgrade, or export it again with this build"; a file record with a new field is counted as malformed | Header schema refused the same way |
 
 On 23 December 2026 `langspan dispatch` was removed. No build after 0.70.0
 reads `dispatch/`, `worker-commit-policy.json`, `issue-areas.json`,
 `.langspan/wsjf.json` or `.langspan/work-mix.json`; a file left there changes
-nothing. An earlier build still reads its own.
+nothing. An earlier build still reads its own. The same holds for
+`watchers/`, which the between-steps watcher wrote until that day.
 
 "Ignored" fields are dropped if this build rewrites the file. These files
 hold progress and evidence that this build acts on only through fields it

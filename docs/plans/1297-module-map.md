@@ -13,10 +13,9 @@ The baseline is trunk `151484f3`. Trunk still had the same source paths at `6145
 
 ## Unambiguous move plan
 
-1. Move `src/usage/report.rs` to `src/person/usage_report.rs`. The table reads an outcome and the owner's prices. It has no transcript-reading responsibility. Keep the existing `usage::print` entry used by `cli/render.rs`. The new module is crate-private. [Usage surfaces and accounting](../adr/0019-person-facing-surfaces-and-usage-accounting.md)
-2. Move `src/hook_workspace/watch_turn.rs` to `src/between_steps/watch_turn.rs`. The hook records a prompt or stop. The watcher takes the polling lock and reads the boundary. Both callers now name the watcher. Workspace resolution keeps its deadline and registration logic. [Watcher lifetime](../usage/automatic-peer-briefings.md#when-the-watcher-exits)
+1. Move `src/hook_workspace/watch_turn.rs` to `src/between_steps/watch_turn.rs`. The hook records a prompt or stop. The watcher takes the polling lock and reads the boundary. Both callers now name the watcher. Workspace resolution keeps its deadline and registration logic. The watcher was removed on 23 December 2026.
 
-Each implementation moved byte for byte. Each has its own dependency node. Planting `use crate::mcp::serve;` in each implementation produced a cycle failure before and after the move. The usage table's public-item baseline followed the file. The watcher role permits the hook and watcher to reach the turn marker. Nine focused tests passed, including the CLI price-file case and all five watcher lifetime cases. [Usage command test](../../tests/usage_hook.rs) · [Watcher lifetime tests](../../tests/between_steps/lifetime.rs)
+The implementation moved byte for byte and has its own dependency node. Planting `use crate::mcp::serve;` in it produced a cycle failure before and after the move. The watcher role permits the hook and watcher to reach the turn marker. All five watcher lifetime cases passed. [Watcher lifetime tests](../../tests/between_steps/lifetime.rs)
 
 ## Decisions of 6 December 2026
 
@@ -32,7 +31,6 @@ The owner delegated the technical choices, approved seven destinations subject t
 | GitHub operations | Extract executable lookup, bounded command execution and repository identification to `git::github`. | Value owns its opt-in setting, credentials-free reporting, refresh cache, pagination and errors presented by the report. Move dispatch to the adapter. Remove any private forwarding used by frozen promotion callers as part of their Q1 migration. |
 | Connection evidence | Put `setup_connection` under `install`. | Setup starts an attempt. Only a new hook session and matching MCP receipt complete it. |
 | Workspace resolution | Keep `hook_workspace` and its deadline as the resolver for host adapters, the watcher and swarm preflight. | Hook session entry stays in `hook::workspace`. |
-| Transcript reader | Keep `usage::read_new` and turn offsets in `usage`. | Hooks and integration callers read turns. The person-facing table already lives under `person`. |
 | Shared core operations | Give reachability and sent outcomes to `messages`, session activity reads to `sessions`, notice validation and delivery to `notices`. | Keep serde defaults, the single decide/apply pair, crate-root public names and replay vectors. |
 | Client calls | Put transport calls, deadlines and errors in `ipc::client`. | Migrate binary, MCP and setup callers. Migrate frozen delivery and host imports when released. |
 | User installation | Put configuration planning and detection under `install::user_install`. | Move binary, doctor and swarm callers of `detect::UserHome` together with their type. |
@@ -134,7 +132,6 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `.` | `text.rs` | Text | Settled |
 | `.` | `time.rs` | Time | Settled |
 | `.` | `tmux.rs` | Terminal multiplexer | Settled |
-| `.` | `usage.rs` | Usage accounting | Decision · Transcript reader |
 | `.` | `user_install.rs` | Host installation | Decision · User installation (moved) |
 | `auto_check` | `build_errors.rs`, `timing.rs` | Automatic checks | Decision · Automatic checks |
 | `between_steps` | `session.rs` | Hook watcher | Decision · Between-step watcher |
@@ -172,7 +169,7 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `graph` | `compact.rs`, `head.rs`, `index_file.rs`, `query.rs`, `write.rs` | Source index | Settled |
 | `hook` | `admit.rs`, `antigravity.rs`, `briefing_text.rs`, `claude_code.rs`, `code_briefing_text.rs`, `codex.rs`, `decision_hold.rs`, `deny.rs`, `example_offer.rs` | Host hooks | Settled |
 | `hook` | `git_trouble.rs`, `held_once.rs`, `lifecycle.rs`, `main_moved.rs`, `message_output.rs`, `observe.rs`, `placed_briefing.rs`, `prompt.rs` | Host hooks | Settled |
-| `hook` | `push_route.rs`, `reads.rs`, `rename_hold.rs`, `search_context.rs`, `shell_hooks.rs`, `shell_overwrite.rs`, `spool.rs`, `swarm.rs`, `tool_call.rs`, `usage.rs` | Host hooks | Settled |
+| `hook` | `push_route.rs`, `reads.rs`, `rename_hold.rs`, `search_context.rs`, `shell_hooks.rs`, `shell_overwrite.rs`, `spool.rs`, `swarm.rs`, `tool_call.rs` | Host hooks | Settled |
 | `hook` | `wait.rs`, `wip_limit.rs`, `workspace.rs` | Host hooks | Settled |
 | `hook_workspace` | `deadline.rs` | Hook workspace resolution | Decision · Workspace resolution |
 | `hook/tool_call` | `edit_mark.rs` | Host hooks | Settled |
@@ -189,21 +186,18 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `ownership` | `overwrites.rs`, `reformat.rs`, `reverts.rs`, `rewrite_hold.rs`, `shell_credit.rs`, `status_mine.rs`, `trail.rs`, `uncommitted.rs`, `worktree.rs` | Line ownership | Settled |
 | `ownership/commit_mine` | `hook_tests.rs` | Line ownership | Settled |
 | `person` | `briefing_stats.rs`, `collisions.rs`, `count.rs`, `diagnostics.rs`, `git_trouble.rs`, `mod.rs`, `notify.rs`, `report.rs`, `status_line.rs`, `today.rs` | Person-facing reports | Settled |
-| `person` | `tokens.rs` | Person-facing reports | Settled |
-| `person` | `usage_report.rs` | Person-facing usage report | Unambiguous (moved) |
 | `process` | `bounded.rs`, `demo_daemon.rs`, `group.rs`, `replay.rs`, `terminal.rs` | Child processes | Settled |
 | `protocol` | `subscribe.rs` | Wire protocol | Settled |
 | `refactor` | `parameter.rs`, `plan.rs`, `recipe.rs`, `relocate.rs` | Coordinated refactoring | Settled |
 | `regions` | `breaks.rs`, `line_diff.rs`, `line_keys.rs`, `patch.rs` | Source regions | Settled |
 | `shell` | `formatters.rs`, `git_commands.rs`, `git_push.rs`, `git_trouble.rs`, `parse.rs`, `sender.rs`, `snapshot.rs` | Shell commands | Settled |
 | `store` | `chain.rs`, `collisions.rs`, `event_reader.rs`, `fixture_gate.rs`, `git_trouble.rs`, `messages.rs`, `paging.rs`, `reads.rs`, `rebuild.rs`, `replay.rs` | SQLite event store | Settled |
-| `store` | `report_reader.rs`, `retention.rs`, `scan.rs`, `sql.rs`, `usage.rs` | SQLite event store | Settled |
+| `store` | `report_reader.rs`, `retention.rs`, `scan.rs`, `sql.rs` | SQLite event store | Settled |
 | `swarm` | `hosts.rs`, `requirements.rs`, `stop.rs` | Swarm launcher | Settled |
 | `task_skills/tests` | `size.rs` | CLI skill installation | Decision · Installed task skills |
 | `text` | `bounded_line.rs`, `limited.rs`, `redact.rs`, `signature.rs`, `source_tokens.rs` | Text | Settled |
 | `time` | `local_day.rs`, `zone.rs` | Time | Settled |
 | `tmux` | `handoff.rs` | Terminal multiplexer | Settled |
-| `usage` | `turn.rs` | Usage accounting | Decision · Transcript reader |
 | `user_install` | `detect.rs` | Host installation | Decision · User installation (moved) |
 | `value` | `dora.rs`, `github.rs`, `history.rs`, `log.rs`, `mod.rs`, `queue.rs`, `ranking.rs`, `windows.rs`, `wip.rs` | Value reporting | Decision · Value |
 | `value` | `gh.rs` | GitHub access | Decision · GitHub operations |
@@ -225,7 +219,7 @@ Paths in this table are relative to `crates/langspan-core/src/`. Callers use the
 | `.` | `ledger.rs`, `swarm.rs` | Swarm membership and tasks | Settled |
 | `.` | `message_symbol.rs`, `messages.rs`, `push.rs`, `subscription.rs` | Messages and notifications | Settled |
 | `.` | `plan.rs` | Planned work | Settled |
-| `.` | `records.rs`, `usage.rs` | Hook records and token accounting | Settled |
+| `.` | `records.rs` | Hook records | Settled |
 | `.` | `reservations.rs` | Repository number allocation | Settled |
 | `.` | `remote.rs` | Remote coordination | Settled |
 | `.` | `shared.rs` | Shared core operations | Decision · Shared core operations |

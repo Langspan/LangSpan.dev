@@ -237,12 +237,6 @@ impl Fixture {
             .unwrap()
     }
 
-    fn recap(&self) -> String {
-        let output = self.cli(&["recap", "work"]);
-        assert!(output.status.success(), "{}", said(&output));
-        String::from_utf8(output.stdout).unwrap()
-    }
-
     fn adoptions(&self) -> usize {
         let output = self.cli(&["events", "--json"]);
         assert!(output.status.success(), "{}", said(&output));
@@ -387,27 +381,20 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
     ];
     let mine = f.status_mine(BOB, "bob-3");
     assert_eq!(owners(&mine), expected, "{mine}");
-    let recap = f.recap();
-    assert!(
-        recap.contains(&format!("adopted by session {}", id(BOB))),
-        "{recap}"
-    );
-    let status = String::from_utf8(f.cli(&["status"]).stdout).unwrap();
-    assert!(
-        status.contains(&format!(
-            "session {} took over the uncommitted work of ended session {}",
-            id(BOB),
-            id(ALICE)
-        )),
-        "{status}"
-    );
-
+    let shown = |f: &Fixture| {
+        let status = String::from_utf8(f.cli(&["status"]).stdout).unwrap();
+        assert!(
+            status.contains(&format!(
+                "session {} took over the uncommitted work of ended session {}",
+                id(BOB),
+                id(ALICE)
+            )),
+            "{status}"
+        );
+    };
+    shown(&f);
     f.restart_daemon();
-    let recap = f.recap();
-    assert!(
-        recap.contains(&format!("adopted by session {}", id(BOB))),
-        "{recap}"
-    );
+    shown(&f);
     assert_eq!(owners(&f.status_mine(BOB, "bob-4")), expected);
     let again = f.langspan(BOB, "bob-5", &format!("adopt -- {}", id(ALICE)));
     assert!(again.status.success(), "{}", said(&again));

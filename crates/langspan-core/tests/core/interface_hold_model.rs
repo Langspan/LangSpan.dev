@@ -61,9 +61,6 @@ enum Action {
     Shown {
         by: usize,
     },
-    Between {
-        by: usize,
-    },
     /// `by`'s host writes `path`, retrying once if held, as an agent does.
     Write {
         by: usize,
@@ -86,11 +83,7 @@ fn actions(node: &Node) -> Vec<Action> {
             }
             all.push(Action::Write { by, path });
         }
-        all.extend([
-            Action::Shown { by },
-            Action::Between { by },
-            Action::End { by },
-        ]);
+        all.extend([Action::Shown { by }, Action::End { by }]);
     }
     all
 }
@@ -339,16 +332,10 @@ impl Node {
                     notice_ids: vec![notice],
                 }
             }
-            Action::Between { by } => Command::BetweenSteps {
-                session_id: SESSIONS[by].into(),
-                stops: None,
-                prompt_id: None,
-            },
             Action::End { by } => {
                 self.ended[by] = true;
                 Command::SessionEnd {
                     session_id: SESSIONS[by].into(),
-                    trail: None,
                 }
             }
             Action::Write { by, path } => return self.write(by, path),

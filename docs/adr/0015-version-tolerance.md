@@ -122,7 +122,7 @@ impact reads, and the like), and names `tolerant_responses` to say so
 core's other modules followed (issue #414): the dashboard, a report,
 `today`, a count, a definition's history, a recall, the workspace list, a
 write check, the recent changes a briefing carries, the status line, a
-policy row, a trail as listed, a flaky test and a `status --all` record.
+policy row, a flaky test and a `status --all` record.
 No wire-only mirror type is added: those core types simply no longer carry
 `deny_unknown_fields`. What stays strict:
 

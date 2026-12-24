@@ -141,23 +141,6 @@ fn the_status_line_counts_a_waiting_agent_as_not_working() {
 }
 
 #[test]
-fn repeated_refusals_count_once_for_each_time_the_file_is_held() {
-    let (f, ..) = occupied();
-    for (lease, avoided) in [("first", 1), ("second", 2)] {
-        assert!(matches!(edit(&f, lease, HOLDER), Outcome::Admitted { .. }));
-        for attempt in 0..3 {
-            assert!(matches!(
-                edit(&f, &format!("{lease}-{attempt}"), CALLER),
-                Outcome::Conflict { .. }
-            ));
-            assert_eq!(summary(&f).collisions_avoided_today, avoided);
-        }
-        release(&f, lease);
-        assert_eq!(summary(&f).collisions_avoided_today, avoided);
-    }
-}
-
-#[test]
 fn every_waiting_session_counts_past_the_page_of_refusals() {
     let (f, ..) = occupied();
     let blocked = langspan_core::DASHBOARD_ITEMS / 2 + 1;

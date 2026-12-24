@@ -4,7 +4,7 @@
 //! The refusal tells it, so the retry is admitted.
 //!
 //! The property runs generated sequences of interface changes to two names,
-//! writes calling some of them and between-step asks by three sessions over
+//! writes calling some of them by three sessions over
 //! four files. It checks the invariant against the event stream alone: each
 //! admitted write to a file that another session's notice lists, or calling
 //! a name it changed, comes after an `interface_notices_told` or
@@ -313,6 +313,41 @@ fn a_change_told_in_flight_holds_no_write() {
     );
 }
 
+/// A briefing can carry more notices than its hook's capped text shows. Only
+/// the ones the hook reports as shown are told: the other holds a write.
+#[test]
+fn a_notice_the_briefings_text_left_out_still_holds_a_write() {
+    let mut state = ready();
+    let files = vec!["src/b.rs".to_owned(), "src/c.rs".to_owned()];
+    observed(&mut state, "e-s1", "s1", files, None, 10);
+    for (id, path, dependent) in [
+        ("n1", "src/a.rs", "src/b.rs"),
+        ("n2", "src/d.rs", "src/c.rs"),
+    ] {
+        let by = ("s0", path, "save");
+        change(&mut state, id, by, vec![dependent.into()], 20);
+    }
+    let brief = records::Brief {
+        max_peers: 8,
+        deliver: true,
+        ..records::Brief::default()
+    };
+    let (outcome, events) = decided(&mut state, "b1", brief.of("s1"), 30);
+    assert!(
+        matches!(&outcome, Outcome::Briefing { briefing } if briefing.interface_notice_ids.len() == 2),
+        "{outcome:?}"
+    );
+    let told = |event: &Event| matches!(event, Event::InterfaceNoticesTold { .. });
+    assert!(!events.iter().any(told), "{events:?}");
+    let shown = Command::InterfaceShown {
+        session_id: "s1".into(),
+        notice_ids: vec!["n1".into()],
+    };
+    decided(&mut state, "shown", shown, 40);
+    assert!(admitted(&mut state, "w1", "s1", "src/b.rs", 50));
+    assert!(!admitted(&mut state, "w2", "s1", "src/c.rs", 60));
+}
+
 #[derive(Debug, Clone)]
 enum Step {
     /// `by` changes `NAMES[name]` in `path`; the notice lists the files in
@@ -326,8 +361,6 @@ enum Step {
     /// `by` writes the files in `mask` (at least one), calling the names in
     /// `calls`, then reports the edit.
     Write { by: usize, mask: u8, calls: u8 },
-    /// A between-step ask for `by`.
-    Between { by: usize },
 }
 
 fn files(mask: u8) -> Vec<String> {
@@ -344,7 +377,6 @@ fn steps() -> impl Strategy<Value = Vec<Step>> {
         1 => (0..3usize, 0..4usize, 0..2usize, 0..16u8)
             .prop_map(|(by, path, name, mask)| Step::Change { by, path, name, mask }),
         3 => (0..3usize, 1..16u8, 0..4u8).prop_map(|(by, mask, calls)| Step::Write { by, mask, calls }),
-        1 => (0..3usize).prop_map(|by| Step::Between { by }),
     ];
     prop::collection::vec(step, 1..40)
 }
@@ -370,14 +402,6 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
                     now,
                 );
                 Vec::new()
-            }
-            Step::Between { by } => {
-                let between = Command::BetweenSteps {
-                    session_id: SESSIONS[*by].into(),
-                    stops: None,
-                    prompt_id: None,
-                };
-                decided(&mut state, &id, between, now).1
             }
             Step::Write { by, mask, calls } => {
                 let me = SESSIONS[*by];

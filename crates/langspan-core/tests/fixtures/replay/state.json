@@ -153,8 +153,7 @@
           "at_ms": 70,
           "kind": "rate_limit"
         },
-        "session_id": "bob",
-        "stops": 1
+        "session_id": "bob"
       },
       "claude-code.restart": {
         "edits_observed_unadmitted": 0,
@@ -999,50 +998,6 @@
     "writes": {
       "work": 3
     }
-  },
-  "trails": {
-    "work": [
-      {
-        "at_ms": 10302,
-        "checks": [
-          {
-            "name": "fast",
-            "result": {
-              "exit_code": 101,
-              "type": "failed"
-            }
-          },
-          {
-            "name": "tests",
-            "result": {
-              "type": "passed"
-            }
-          }
-        ],
-        "edited": [
-          {
-            "lines": [
-              {
-                "end_line": 14,
-                "start_line": 10
-              }
-            ],
-            "path": "src/api.rs"
-          }
-        ],
-        "generation": 1,
-        "read": [
-          "src/api.rs"
-        ],
-        "session_id": "alice",
-        "summary": "change upload to take a stream",
-        "taken_by": "dana",
-        "uncommitted": [
-          "src/api.rs"
-        ],
-        "workspace_id": "work"
-      }
-    ]
   },
   "witnessed_hosts": {
     "alice": {

@@ -114,7 +114,7 @@ fn frozen_decisions_authenticate_both_fetches_before_running_candidate_code() {
 fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
     let release = job(&workflow("release.yml"), "release-please");
     let checks = job(&workflow("check.yml"), "workflows");
-    assert!(release.contains("\n    permissions:\n      actions: read\n      contents: read\n      issues: read\n    outputs:"));
+    assert!(release.contains("\n    permissions:\n      contents: read\n    outputs:"));
     let prepare = "sh .github/release-please/prepare.sh release-please-action";
     let [release_revision, ci_revision] = [
         (release, "node release-please-action/dist/index.js"),
@@ -149,8 +149,7 @@ fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
     assert_eq!(release_revision, ci_revision);
 }
 
-const HOSTED_PUBLISH: [&str; 15] = [
-    ".github/workflows/next.yml",
+const HOSTED_PUBLISH: [&str; 12] = [
     ".github/workflows/release.yml",
     ".github/workflows/npm-publish.yml",
     ".github/workflows/release-build.yml",
@@ -163,8 +162,6 @@ const HOSTED_PUBLISH: [&str; 15] = [
     "scripts/install.sh",
     "scripts/homebrew-formula.sh",
     "scripts/green-sha.sh",
-    ".github/workflows/latest-train.yml",
-    ".github/latest-train/gates.sh",
 ];
 
 const HOSTED_GATE: [&str; 22] = [
@@ -219,9 +216,6 @@ fn repository_paths_run_by(name: &str) -> Vec<String> {
             let parts: Vec<&str> = word.split('/').collect();
             for at in 0..parts.len() {
                 match &parts[at..] {
-                    [".github", "latest-train", file, ..] => {
-                        found.push(format!(".github/latest-train/{file}"));
-                    }
                     ["scripts", file, ..] => found.push(format!("scripts/{file}")),
                     ["tools", tool, ..] => found.push(format!("tools/{tool}")),
                     ["packaging", "npm", file] => found.push(format!("packaging/npm/{file}")),
@@ -240,13 +234,7 @@ fn repository_paths_run_by(name: &str) -> Vec<String> {
 fn hosted_policy_holds_every_publishing_workflow_and_each_file_it_runs() {
     let hosted = hosted_policy();
     let licence_notice_inputs_that_run_nothing = ["packaging/about.toml", "packaging/about.hbs"];
-    for name in [
-        "next.yml",
-        "release.yml",
-        "npm-publish.yml",
-        "release-build.yml",
-        "latest-train.yml",
-    ] {
+    for name in ["release.yml", "npm-publish.yml", "release-build.yml"] {
         let file = format!(".github/workflows/{name}");
         assert!(hosted.contains(&file), "hosted_policy lacks {file}");
         let run = repository_paths_run_by(name);
@@ -277,7 +265,7 @@ fn hosted_policy_holds_every_publishing_workflow_and_each_file_it_runs() {
             && !hosted
                 .iter()
                 .any(|p| p == "packaging/npm" || p == "packaging"),
-        "release-please bumps packaging/npm/package.json in every release pull request, and next.yml pauses @next when a hosted path changes, so list files there, never the directory"
+        "release-please bumps packaging/npm/package.json in every release pull request, so listing the directory would put every release under owner review: list files there"
     );
 }
 
@@ -370,14 +358,10 @@ fn hosted_policy_is_the_publishing_and_gate_sets_as_literal_paths_that_exist() {
             "{implied}: every reader adds it itself, so listing it says nothing"
         );
     }
-    assert!(workflow("next.yml").contains(
-        r#"git --literal-pathspecs diff --name-only "$base" "$target" -- \
-            .langspan/promotion.json ".github/workflows/$workflow" "${paths[@]}")"#
-    ));
     for path in paths.iter().map(String::as_str) {
         assert!(
             !path.contains(['*', '?', '[']) && !path.ends_with('/'),
-            "{path}: next.yml and promotion admission compare hosted paths with --literal-pathspecs, so name a file or directory, not a glob"
+            "{path}: the readers of this list compare hosted paths with --literal-pathspecs, so name a file or directory, not a glob"
         );
         assert!(
             root().join(path).exists(),
@@ -462,7 +446,7 @@ fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() 
     }
 
     let mut violations = Vec::new();
-    for (writer, scope) in [("next.yml", "issues"), ("release.yml", "app-token")] {
+    for (writer, scope) in [("release.yml", "issues"), ("release.yml", "app-token")] {
         if !workflows
             .get(writer)
             .is_some_and(|scopes| scopes.contains(scope))
@@ -502,264 +486,6 @@ fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() 
     assert!(violations.is_empty(), "{}", violations.join("\n"));
 }
 
-fn assert_actions_pinned_by_commit_or_local(name: &str) {
-    for line in workflow(name).lines() {
-        let Some(action) = line.trim().trim_start_matches("- ").strip_prefix("uses: ") else {
-            continue;
-        };
-        if action.starts_with("./.github/workflows/") {
-            continue;
-        }
-        let revision = action
-            .split_whitespace()
-            .next()
-            .and_then(|a| a.split_once('@'))
-            .map(|(_, r)| r)
-            .unwrap_or_else(|| panic!("{name}: {action} names no revision"));
-        assert!(
-            revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()),
-            "{name}: {action} is not pinned by commit"
-        );
-    }
-}
-
-#[test]
-fn next_publishes_only_from_its_publish_job_which_no_newer_run_cancels() {
-    let text = workflow("next.yml");
-    assert_actions_pinned_by_commit_or_local("next.yml");
-    assert_actions_pinned_by_commit_or_local("release-build.yml");
-    assert!(
-        text.contains("\npermissions: {}\n"),
-        "no default token scope"
-    );
-    let evaluate = job(&text, "evaluate");
-    assert!(evaluate.contains("group: next-evaluate\n      cancel-in-progress: true\n"));
-    assert_eq!(text.matches("cancel-in-progress: true").count(), 1);
-    for id in [
-        "build",
-        "pack",
-        "smoke",
-        "notes",
-        "publish",
-        "policy-notice",
-    ] {
-        let body = job(&text, id);
-        assert!(
-            body.contains("cancel-in-progress: false"),
-            "{id} must never cancel a running job: {body}"
-        );
-    }
-    for id in ["evaluate", "pack", "smoke", "notes"] {
-        let body = job(&text, id);
-        assert!(!body.contains(": write"), "{id} must only read: {body}");
-    }
-    assert!(evaluate.contains("name: nextcut_${{ steps.gates.outputs.target }}"));
-    let pack = job(&text, "pack");
-    assert!(pack.contains("pattern: \"*-*-*\""), "{pack}");
-    let mark = evaluate
-        .lines()
-        .map(str::trim)
-        .find_map(|line| line.strip_prefix("name: nextcut_"))
-        .expect("the mark's name")
-        .replace("${{ steps.gates.outputs.target }}", &"0".repeat(40));
-    assert!(
-        !mark.contains('-'),
-        "pack's \"*-*-*\" would take the mark nextcut_{mark} into the release"
-    );
-    assert!(next_gates_script().contains("startswith(\"nextcut_\")"));
-    assert!(
-        !text.contains("\n  kick:\n") && !text.contains("gh workflow run next.yml"),
-        "evaluate runs in place on main; nothing dispatches another run"
-    );
-    for gate in [
-        "github.repository == 'Langspan/LangSpan.dev'",
-        "github.event_name == 'workflow_dispatch'",
-        "github.event_name == 'schedule'",
-        "github.event.workflow_run.conclusion == 'success'",
-        "contains(fromJSON('[\"push\", \"schedule\", \"workflow_dispatch\"]'), github.event.workflow_run.event)",
-        "github.event.workflow_run.head_repository.full_name == github.repository",
-    ] {
-        assert!(evaluate.contains(gate), "evaluate lacks {gate}");
-    }
-    assert!(text.contains("\n    types: [completed]\n    branches: [main]\n"));
-    assert!(evaluate.contains("          ref: main\n"));
-    assert!(next_gates_script().contains("[ \"$REF\" != refs/heads/main ]"));
-    assert!(next_gates_script().contains("green=$(bash scripts/green-sha.sh \"$candidate\")"));
-    let build = job(&text, "build");
-    assert!(
-        build.contains("uses: ./.github/workflows/release-build.yml")
-            && build.contains("stamp: true"),
-        "@next builds with the release's own build: {build}"
-    );
-    let publish = job(&text, "publish");
-    assert!(publish.contains("group: next-publish"), "{publish}");
-    assert!(
-        publish.contains("cancel-in-progress: false")
-            && !publish.contains("cancel-in-progress: true"),
-        "a publish in progress always finishes: {publish}"
-    );
-    let writes: Vec<&str> = publish
-        .lines()
-        .map(str::trim)
-        .filter(|line| line.contains(": write"))
-        .collect();
-    assert_eq!(
-        writes,
-        [
-            "id-token: write # npm trusted publishing and provenance",
-            "permission-contents: write # the pre-release, its files and its tag"
-        ]
-    );
-    assert!(
-        publish.contains("!(github.event_name == 'workflow_dispatch' && inputs.dry_run)"),
-        "a dry run never reaches publish: {publish}"
-    );
-    for gate in [
-        "github.ref == 'refs/heads/main'",
-        "needs.smoke.result == 'success'",
-        "needs.evaluate.outputs.eligible == 'true'",
-    ] {
-        assert!(publish.contains(gate), "publish lacks {gate}");
-    }
-    assert!(
-        publish.contains("--provenance --access public --tag next"),
-        "{publish}"
-    );
-    assert!(publish.contains("--prerelease --latest=false"), "{publish}");
-    assert!(
-        !text.contains("--tag latest") && !text.contains("--latest ") && !text.contains("git push"),
-        "@next never moves latest and never pushes to main"
-    );
-    let notice = job(&text, "policy-notice");
-    assert!(notice.contains("issues: write") && !notice.contains("contents: write"));
-    let dispatch = &text[text.find("  workflow_dispatch:").expect("a manual run")..];
-    assert!(dispatch.contains("dry_run:\n") && dispatch.contains("default: true"));
-    assert!(
-        !publish.contains("actions/checkout"),
-        "publish runs nothing from a checkout"
-    );
-}
-
-#[test]
-fn next_creates_the_pre_release_and_its_tag_as_the_release_app() {
-    let text = workflow("next.yml");
-    let publish = job(&text, "publish");
-    assert!(
-        publish.contains("\n    environment: next\n    permissions:\n      id-token: write # npm trusted publishing and provenance\n    concurrency:"),
-        "the job's own token holds no repository permission: {publish}"
-    );
-    assert!(
-        !publish.to_lowercase().contains("github.token")
-            && !publish.contains("GITHUB_TOKEN")
-            && !publish.contains("persist-credentials"),
-        "publish never uses the workflow's token: {publish}"
-    );
-    let steps = steps(&publish);
-    let mints: Vec<&String> = steps
-        .iter()
-        .filter(|step| step.contains("create-github-app-token"))
-        .collect();
-    let [mint] = mints.as_slice() else {
-        panic!("publish mints exactly one app token: {publish}");
-    };
-    let with: Vec<&str> = mint
-        .split_once("\n        with:\n")
-        .expect("the token's inputs")
-        .1
-        .lines()
-        .map(|line| line.split(" # ").next().expect("a line").trim())
-        .collect();
-    assert_eq!(
-        with,
-        [
-            "app-id: ${{ secrets.RELEASE_APP_ID }}",
-            "private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}",
-            "owner: Langspan",
-            "repositories: LangSpan.dev",
-            "permission-contents: write",
-        ],
-        "a token for this repository's contents and nothing else"
-    );
-    assert!(
-        mint.starts_with("- id: app-token\n")
-            && mint.contains("\n        if: steps.current.outputs.publish == 'true'\n"),
-        "{mint}"
-    );
-    let pin = |text: &str| -> Vec<String> {
-        text.lines()
-            .filter_map(|line| {
-                line.trim()
-                    .strip_prefix("uses: actions/create-github-app-token@")
-            })
-            .map(str::to_owned)
-            .collect()
-    };
-    let release_pins = pin(&workflow("release.yml"));
-    assert!(!release_pins.is_empty());
-    for line in pin(&publish).iter().chain(&release_pins) {
-        assert_eq!(line, &release_pins[0], "one pin of the app-token action");
-    }
-    assert_eq!(pin(&publish).len(), 1);
-
-    let token = "GH_TOKEN: ${{ steps.app-token.outputs.token }}";
-    let position = |needle: &str| {
-        steps
-            .iter()
-            .position(|step| step.contains(needle))
-            .unwrap_or_else(|| panic!("no step with {needle}"))
-    };
-    let (minted, released, published) = (
-        position("create-github-app-token"),
-        position("gh release create"),
-        position("npm publish "),
-    );
-    assert!(
-        position("id: current") < minted && minted < released && released < published,
-        "the token is minted once the cut is known to be current, and the tag exists before npm names its version"
-    );
-    for (index, step) in steps.iter().enumerate() {
-        assert_eq!(
-            step.contains("steps.app-token.outputs"),
-            index == released,
-            "only the release step holds the app token: {step}"
-        );
-    }
-    assert!(steps[released].contains(&format!("\n        env:\n          {token}\n")));
-    for file in ["GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_STATE", "GITHUB_PATH"] {
-        assert!(
-            !steps[released].contains(file),
-            "issue #1412: writing ${file} would hand the app token to every later step, npm publish among them: {}",
-            steps[released]
-        );
-    }
-    assert!(
-        steps[released].contains("gh release create \"v$VERSION\" next/* --target \"$TARGET_SHA\" --prerelease --latest=false"),
-        "{}",
-        steps[released]
-    );
-    assert_eq!(
-        text.matches("secrets.").count(),
-        2,
-        "no other job reads a secret"
-    );
-    assert_eq!(text.matches("create-github-app-token").count(), 1);
-
-    let model = read("docs/security/threat-model.md");
-    let setup = model[model
-        .find("`.github/workflows/next.yml` publishes")
-        .expect("the next.yml section")..]
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    for said in [
-        "`RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`",
-        "secrets of the `next` environment",
-        "`release tags` ruleset",
-    ] {
-        assert!(setup.contains(said), "the threat model lacks: {said}");
-    }
-}
-
 fn npm_operands(text: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
     for line in text.lines().filter(|line| !line.trim().starts_with('#')) {
@@ -782,21 +508,8 @@ fn npm_operands(text: &str) -> Vec<(String, String)> {
 
 #[test]
 fn npm_is_handed_local_tarballs_and_directories_by_unambiguous_paths() {
-    let publish = steps(&job(&workflow("next.yml"), "publish"));
-    let npm = publish
-        .iter()
-        .find(|step| step.contains("npm publish "))
-        .expect("the npm publish step");
-    assert_eq!(
-        npm_operands(npm)
-            .into_iter()
-            .map(|(operand, _)| operand)
-            .collect::<Vec<_>>(),
-        ["./next/langspan-$VERSION.tgz"],
-        "npm reads `next/langspan-….tgz` as the GitHub repository next/langspan-….tgz and runs git ls-remote, as run 48687021745 did: {npm}"
-    );
     let mut checked = 0;
-    for name in ["next.yml", "npm-publish.yml", "release.yml"] {
+    for name in ["npm-publish.yml", "release.yml"] {
         for (operand, line) in npm_operands(&workflow(name)) {
             checked += 1;
             assert!(
@@ -812,17 +525,16 @@ fn npm_is_handed_local_tarballs_and_directories_by_unambiguous_paths() {
 }
 
 #[test]
-fn release_and_next_share_one_uncached_build() {
+fn the_release_has_one_uncached_build() {
     let release = workflow("release.yml");
     let build = job(&release, "build");
     assert!(
-        build.contains("uses: ./.github/workflows/release-build.yml")
-            && build.contains("stamp: ${{ needs.release-please.outputs.stamp == 'true' }}"),
+        build.contains("uses: ./.github/workflows/release-build.yml"),
         "{build}"
     );
     assert!(
-        !release.contains("cargo build"),
-        "release.yml builds only through release-build.yml"
+        !release.contains("--bin langspan"),
+        "release.yml builds langspan only through release-build.yml"
     );
     let shared = workflow("release-build.yml");
     for cache in ["actions/cache", "rust-cache", "sccache"] {
@@ -854,14 +566,6 @@ fn release_smoke_is_linted_tested_and_audited() {
     );
 }
 
-fn next_gates_script() -> String {
-    next_step_script("      - id: gates\n")
-}
-
-fn next_step_script(header: &str) -> String {
-    step_script("next.yml", header)
-}
-
 fn step_script(name: &str, header: &str) -> String {
     let text = workflow(name);
     let step = &text[text
@@ -876,497 +580,222 @@ fn step_script(name: &str, header: &str) -> String {
         .join("\n")
 }
 
-struct NextRepo {
-    repo: Repo,
-    bin: PathBuf,
+/// The release's own archives, on both platforms the archives are for: a
+/// skipped or failed run leaves the release a draft.
+#[test]
+fn the_release_is_smoked_from_its_own_archives() {
+    let smoke = job(&workflow("release.yml"), "smoke");
+    for part in [
+        "target: x86_64-unknown-linux-gnu",
+        "target: aarch64-apple-darwin",
+        "ref: ${{ env.TAG }}",
+        "$SMOKE packaged --release-dir",
+        "$SMOKE upgrade --binary \"$CANDIDATE\"\n",
+        "$SMOKE upgrade --binary \"$CANDIDATE\" --from-npm-latest",
+        "$SMOKE perf --binary \"$CANDIDATE\"",
+    ] {
+        assert!(smoke.contains(part), "smoke lacks {part}: {smoke}");
+    }
+    assert!(!smoke.contains("continue-on-error"), "{smoke}");
 }
 
-const NEXT_VERSION: &str = "0.56.1-next.20261201000000.abcdef0";
+/// npm's latest is installed as a user would; if that fails, an open issue
+/// stops the next release until someone has looked.
+#[test]
+fn a_failed_install_of_latest_stops_the_next_release() {
+    let text = workflow("release.yml");
+    let verify = job(&text, "verify-latest");
+    assert!(verify.contains("needs: [release-please, npm]"), "{verify}");
+    assert!(verify.contains("npm install \"langspan@latest\""));
+    let kill = job(&text, "kill-switch");
+    assert!(kill.contains("if: failure() && needs.verify-latest.result == 'failure'"));
+    assert!(kill.contains("title=\"@latest paused: "), "{kill}");
+    let green = job(&text, "platforms-green");
+    let stop = green
+        .find("startswith(\"@latest paused\")")
+        .expect("platforms-green reads the kill switch");
+    assert!(stop < green.find("scripts/green-sha.sh").unwrap());
+}
 
-const FAKE_NPM: &str = r#"#!/bin/sh
-case "$*" in
-  *dist-tags.latest*)
-    if [ -n "${STUB_LATEST_FAIL:-}" ]; then echo "npm error code E503" >&2; exit 1; fi
-    printf '%s\n' "${STUB_LATEST-0.56.0}" ;;
-  *) printf '%s\n' "$STUB_NEXT" ;;
+const FAKE_GH_POLICY: &str = r##"#!/bin/sh
+case "$2" in
+  */releases/latest) json='{"tag_name":"v1.0.0"}' ;;
+  */environments/next-policy-review) json=$STUB_REVIEW ;;
 esac
-"#;
-
-const FAKE_GH_APPLYING_THE_WORKFLOWS_JQ: &str = r##"#!/bin/sh
-what=$1
-path=$2
-filter=.
-while [ $# -gt 0 ]; do
-  if [ "$1" = --jq ]; then filter=$2; fi
-  shift
-done
-if [ -n "${STUB_FAIL:-}" ]; then
-  case "$what $path" in *"$STUB_FAIL"*) echo "gh: HTTP 502 for $what $path" >&2; exit 1 ;; esac
-fi
-runs='{"workflow_runs":[]}'
-marks='{"artifacts":[{"name":"nextcut_0123456789abcdef0123456789abcdef01234567"}]}'
-macos='{"path":".github/workflows/macos-postmerge.yml","head_repository":{"full_name":"o/r"},"head_branch":"main","event":"schedule","status":"completed","conclusion":"success"}'
-reviewers='{"protection_rules":[{"type":"required_reviewers"}]}'
-branches='{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
-named='{"branch_policies":[{"name":"main","type":"branch"}]}'
-case "$what $path" in
-  "issue "*) json=${STUB_ISSUES:-[]} ;;
-  *"/actions/workflows/next.yml/runs"*) json=${STUB_NEXT_RUNS:-$runs} ;;
-  *"/actions/workflows/windows.yml/runs"*) json="{\"total_count\": ${STUB_WINDOWS:-1}}" ;;
-  *"/actions/workflows/"*) json='{"total_count": 1}' ;;
-  *"artifacts?name=macos-postmerge-"*) json='{"artifacts":[{"expired":false,"workflow_run":{"id":42}}]}' ;;
-  *"/actions/runs/42") json=${STUB_MACOS_RUN:-$macos} ;;
-  *"/actions/runs/77/artifacts"*) json=${STUB_RUN_MARKS:-$marks} ;;
-  *"/environments/next-policy-review") json=${STUB_REVIEW_ENV:-$reviewers} ;;
-  *"/environments/next/deployment-branch-policies"*) json=${STUB_NEXT_BRANCHES:-$named} ;;
-  *"/environments/next") json=${STUB_NEXT_ENV:-$branches} ;;
-  *) echo "unexpected gh $what $path" >&2; exit 1 ;;
-esac
-printf '%s\n' "$json" | jq -r "$filter"
+printf '%s\n' "$json" | jq -r "$4"
 "##;
 
-impl NextRepo {
-    fn new() -> NextRepo {
-        NextRepo::with_next(NEXT_VERSION)
-    }
-
-    fn with_next(version: &str) -> NextRepo {
-        let repo = Repo::new();
-        let policy =
-            r#"{"workflow":"check.yml","hosted_policy":["scripts/check.sh","tools/gate-checks"]}"#;
-        for (path, text) in [
-            (".langspan/promotion.json", policy),
-            (
-                "scripts/green-sha.sh",
-                read("scripts/green-sha.sh").as_str(),
-            ),
-            (
-                "Cargo.toml",
-                "[workspace]\n\n[package]\nname = \"langspan\"\nversion = \"0.56.0\"\n",
-            ),
-        ] {
-            let file = repo.0.join(path);
-            fs::create_dir_all(file.parent().unwrap()).unwrap();
-            fs::write(file, text).unwrap();
-        }
-        support::git(&repo.0, &["add", "."]);
-        support::git(
-            &repo.0,
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@example.invalid",
-                "commit",
-                "-qm",
-                "base",
-            ],
-        );
-        support::git(&repo.0, &["tag", &format!("v{version}")]);
-        let bin = repo.0.with_extension("bin");
-        fs::create_dir_all(&bin).unwrap();
-        for (name, script) in [("npm", FAKE_NPM), ("gh", FAKE_GH_APPLYING_THE_WORKFLOWS_JQ)] {
-            support::write_prewarmed_executable(bin.join(name), script);
-        }
-        NextRepo { repo, bin }
-    }
-
-    fn head(&self) -> String {
-        support::git(&self.repo.0, &["rev-parse", "HEAD"])
-            .trim()
-            .to_owned()
-    }
-
-    fn gates(&self, env: &[(&str, &str)]) -> Vec<(String, String)> {
-        let (out, values) = self.run_gates(env);
-        assert!(out.status.success(), "the gates step failed: {out:?}");
-        values
-    }
-
-    fn run_gates(&self, env: &[(&str, &str)]) -> (std::process::Output, Vec<(String, String)>) {
-        let output = self.repo.0.with_extension("github-output");
-        let summary = self.repo.0.with_extension("summary");
-        let _ = fs::remove_file(&output);
-        let _ = fs::remove_file(self.bin.join("nextcut"));
-        let mut command = Command::new("bash");
-        command
-            .arg("-c")
-            .arg(next_gates_script())
-            .current_dir(&self.repo.0)
-            .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
-            .env("GITHUB_OUTPUT", &output)
-            .env("GITHUB_STEP_SUMMARY", &summary)
-            .env("GITHUB_RUN_ID", "1")
-            .env("RUNNER_TEMP", &self.bin)
-            .env("GH_REPO", "o/r")
-            .env("STUB_NEXT", NEXT_VERSION)
-            .env("DRY_RUN", "false")
-            .env("DRY_RUN_PREVIOUS", "")
-            .env("REVIEWED", "")
-            .env("REF", "refs/heads/main")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1");
-        for (key, value) in env {
-            command.env(key, value);
-        }
-        let out = command.output().unwrap();
-        let _ = fs::remove_file(&summary);
-        let written = fs::read_to_string(&output).unwrap_or_default();
-        let mut values: Vec<(String, String)> = Vec::new();
-        let mut lines = written.lines();
-        while let Some(line) = lines.next() {
-            if let Some((key, delimiter)) = line.split_once("<<") {
-                let body: Vec<&str> = lines.by_ref().take_while(|l| *l != delimiter).collect();
-                values.push((key.to_owned(), body.join("\n")));
-            } else if let Some((key, value)) = line.split_once('=') {
-                values.push((key.to_owned(), value.to_owned()));
-            }
-        }
-        (out, values)
-    }
-}
-
-impl Drop for NextRepo {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.bin);
-    }
-}
-
-fn last<'a>(values: &'a [(String, String)], key: &str) -> &'a str {
-    values
-        .iter()
-        .rev()
-        .find(|(k, _)| k == key)
-        .map_or("", |(_, v)| v.as_str())
-}
-
-fn commit_as(main: &NextRepo, path: &str) -> String {
-    let file = main.repo.0.join(path);
-    fs::create_dir_all(file.parent().unwrap()).unwrap();
-    fs::write(&file, format!("{path} changed")).unwrap();
-    support::git(&main.repo.0, &["add", "."]);
-    support::git(
-        &main.repo.0,
-        &[
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@example.invalid",
-            "commit",
-            "-qm",
-            path,
-        ],
-    );
-    main.head()
-}
-
-#[test]
-fn next_cuts_a_green_main_commit_after_the_last_next_with_a_higher_version() {
-    let main = NextRepo::new();
-    let target = commit_as(&main, "src/lib.rs");
-    let values = main.gates(&[]);
-    assert_eq!(last(&values, "eligible"), "true", "{values:?}");
-    assert_eq!(last(&values, "paused"), "false");
-    assert_eq!(last(&values, "target"), target);
-    let version = last(&values, "version");
-    let short = &target[..7];
-    let short = if short.bytes().all(|b| b.is_ascii_digit()) {
-        format!("g{short}")
-    } else {
-        short.to_owned()
+/// Runs release.yml's `policy` step on a release that changed `path` since
+/// v1.0.0, in a run whose commit changed `later`: if it passed, and its answer.
+fn policy_since_the_last_release(path: &str, later: &str, review: &str) -> (bool, String) {
+    let dir = temp_dir("release-policy");
+    let git = |args: &[&str]| {
+        let done = Command::new("git").current_dir(&dir).args(args).output();
+        assert!(done.unwrap().status.success(), "{args:?}");
     };
-    let (stamp, sha) = version
-        .strip_prefix("0.56.1-next.")
-        .and_then(|rest| rest.split_once('.'))
-        .unwrap_or_else(|| panic!("{version}"));
-    assert!(
-        stamp.len() == 14 && stamp.bytes().all(|b| b.is_ascii_digit()) && stamp > "20261201000000"
+    let write = |path: &str, text: &str| {
+        let file = dir.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    write(
+        ".langspan/promotion.json",
+        r#"{"workflow":"check.yml","hosted_policy":["scripts/a.sh","tools/gate"]}"#,
     );
-    assert_eq!(sha, short);
-    let mark = fs::read_to_string(main.bin.join("nextcut")).expect("the cut is marked");
-    assert_eq!(mark.trim(), target);
-}
-
-#[test]
-fn next_refuses_a_macos_marker_from_a_branch_or_event_other_than_mains_schedule_or_dispatch() {
-    let main = NextRepo::new();
-    commit_as(&main, "src/lib.rs");
-    let run = |branch: &str, event: &str| {
-        format!(
-            r#"{{"path":".github/workflows/macos-postmerge.yml","head_repository":{{"full_name":"o/r"}},"head_branch":"{branch}","event":"{event}","status":"completed","conclusion":"success"}}"#
+    write("scripts/a.sh", "one\n");
+    git(&["init", "--quiet"]);
+    git(&["config", "user.name", "t"]);
+    git(&["config", "user.email", "t@example.com"]);
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "one"]);
+    git(&["tag", "v1.0.0"]);
+    for (path, tag) in [(path, "v1.1.0"), (later, "run")] {
+        write(path, tag);
+        git(&["add", "."]);
+        git(&["commit", "--quiet", "-m", tag]);
+        git(&["tag", tag]);
+    }
+    git(&["checkout", "--quiet", "v1.1.0"]);
+    fs::create_dir(dir.join("bin")).unwrap();
+    support::write_prewarmed_executable(dir.join("bin/gh"), FAKE_GH_POLICY);
+    let answer = dir.join("answer");
+    fs::write(&answer, "").unwrap();
+    let out = Command::new("bash")
+        .args([
+            "-c",
+            &step_script("release.yml", "name: Compare hosted policy"),
+        ])
+        .current_dir(&dir)
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                dir.join("bin").display(),
+                std::env::var("PATH").unwrap()
+            ),
         )
-    };
-    for (branch, event) in [
-        ("feature/x", "workflow_dispatch"),
-        ("main", "push"),
-        ("main", "pull_request"),
-        ("trunk", "workflow_dispatch"),
+        .env("GH_REPO", "o/r")
+        .env("STUB_REVIEW", review)
+        .env("GITHUB_SHA", "run")
+        .env("GITHUB_OUTPUT", &answer)
+        .env("GITHUB_STEP_SUMMARY", dir.join("summary"))
+        .output()
+        .unwrap();
+    let said = fs::read_to_string(&answer).unwrap().trim().to_owned();
+    let _ = fs::remove_dir_all(&dir);
+    (out.status.success(), said)
+}
+
+/// A release that changes hosted policy waits for the owner, in an
+/// environment that really has a reviewer; any other release does not.
+#[test]
+fn a_release_that_changes_hosted_policy_waits_for_the_owner() {
+    let reviewed = r#"{"protection_rules":[{"type":"required_reviewers"}]}"#;
+    let open = r#"{"protection_rules":[]}"#;
+    let said = |text: &str| (true, text.to_owned());
+    assert_eq!(
+        policy_since_the_last_release("src/lib.rs", "src/main.rs", open),
+        said("changed=false")
+    );
+    assert_eq!(
+        policy_since_the_last_release("src/lib.rs", "scripts/a.sh", reviewed),
+        said("changed=true"),
+        "the run publishes with its own commit's workflow, not the tag's"
+    );
+    for path in [
+        "scripts/a.sh",
+        "tools/gate/src/main.rs",
+        ".langspan/promotion.json",
+        ".github/workflows/check.yml",
     ] {
-        let values = main.gates(&[("STUB_MACOS_RUN", &run(branch, event))]);
-        assert_eq!(last(&values, "eligible"), "false", "{branch} {event}");
-        assert!(last(&values, "reason").contains("macOS"), "{values:?}");
+        assert_eq!(
+            policy_since_the_last_release(path, "src/main.rs", reviewed),
+            said("changed=true"),
+            "{path}"
+        );
     }
-    for (branch, event) in [("main", "workflow_dispatch"), ("main", "schedule")] {
-        let values = main.gates(&[("STUB_MACOS_RUN", &run(branch, event))]);
-        assert_eq!(last(&values, "eligible"), "true", "{branch} {event}");
-    }
+    assert_eq!(
+        policy_since_the_last_release("scripts/a.sh", "src/main.rs", open),
+        (false, String::new())
+    );
+    let text = workflow("release.yml");
+    let review = job(&text, "policy-review");
+    assert!(review.contains("needs: [release-please, policy]"));
+    assert!(
+        review.contains("environment: ${{ needs.policy.outputs.changed == 'false' && 'release' || 'next-policy-review' }}"),
+        "{review}"
+    );
+    let publish = job(&text, "publish");
+    let needs = publish.lines().find(|line| line.contains("needs: ["));
+    assert!(needs.unwrap().contains("policy-review"), "{publish}");
+}
+
+const FAKE_GH_GREEN: &str = r##"#!/bin/sh
+case "$2" in *"${STUB_FAIL:-none}"*) echo "gh: HTTP 502 for $2" >&2; exit 1 ;; esac
+case "$2" in
+  *"/workflows/${STUB_RED:-none}/"*) json='{"total_count":0}' ;;
+  *"/actions/workflows/"*) json='{"total_count":1}' ;;
+  *"artifacts?name=macos-postmerge-"*) json='{"artifacts":[{"expired":false,"workflow_run":{"id":42}}]}' ;;
+  *"/actions/runs/42") json=$STUB_MACOS ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
+printf '%s\n' "$json" | jq -r "$4"
+"##;
+
+fn green_macos_run(branch: &str, event: &str) -> String {
+    serde_json::json!({
+        "path": ".github/workflows/macos-postmerge.yml", "head_repository": {"full_name": "o/r"},
+        "head_branch": branch, "event": event, "status": "completed", "conclusion": "success"
+    })
+    .to_string()
+}
+
+fn green_sha(red: &str, fail: &str, branch: &str, event: &str) -> (bool, String, String) {
+    let bin = temp_dir("green-sha");
+    support::write_prewarmed_executable(bin.join("gh"), FAKE_GH_GREEN);
+    let out = Command::new("bash")
+        .arg(root().join("scripts/green-sha.sh"))
+        .arg("0123456789abcdef0123456789abcdef01234567")
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env("GH_REPO", "o/r")
+        .env("STUB_RED", red)
+        .env("STUB_FAIL", fail)
+        .env("STUB_MACOS", green_macos_run(branch, event))
+        .output()
+        .unwrap();
+    let _ = fs::remove_dir_all(&bin);
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
+    (out.status.success(), text(&out.stdout), text(&out.stderr))
 }
 
 #[test]
-fn next_fails_closed_when_an_api_call_fails() {
-    let main = NextRepo::new();
-    commit_as(&main, "src/lib.rs");
-    let evaluating = next_run(77, "in_progress", "o/r");
-    let unmarked = r#"{"artifacts":[]}"#;
-    let passing = main.gates(&[
-        ("STUB_NEXT_RUNS", &evaluating),
-        ("STUB_RUN_MARKS", unmarked),
-    ]);
-    assert_eq!(last(&passing, "eligible"), "true", "{passing:?}");
-    for failing in [
-        "issue list",
-        "actions/workflows/next.yml/runs",
-        "actions/runs/77/artifacts",
-        "actions/workflows/check.yml",
-        "actions/workflows/windows.yml",
+fn a_commit_is_green_only_with_every_platforms_own_run_on_main() {
+    for event in ["schedule", "workflow_dispatch"] {
+        let (ok, said, error) = green_sha("", "", "main", event);
+        assert!(ok && said == "true", "{event}: {said} {error}");
+    }
+    for (red, branch, event, missing) in [
+        ("check.yml", "main", "schedule", "Rust checks"),
+        ("windows.yml", "main", "schedule", "Windows"),
+        ("", "feature/x", "workflow_dispatch", "macOS"),
+        ("", "trunk", "workflow_dispatch", "macOS"),
+        ("", "main", "push", "macOS"),
+        ("", "main", "pull_request", "macOS"),
+    ] {
+        let (ok, said, error) = green_sha(red, "", branch, event);
+        assert!(ok && said == "false", "{red} {branch} {event}: {said}");
+        assert!(error.contains(missing), "{red} {branch} {event}: {error}");
+    }
+    for fail in [
+        "workflows/check.yml",
+        "workflows/windows.yml",
         "artifacts?name=macos-postmerge-",
         "actions/runs/42",
-        "environments/next",
-        "environments/next/deployment-branch-policies",
     ] {
-        let (out, values) = main.run_gates(&[
-            ("STUB_FAIL", failing),
-            ("STUB_NEXT_RUNS", &evaluating),
-            ("STUB_RUN_MARKS", unmarked),
-        ]);
-        assert!(!out.status.success(), "{failing}: {out:?}");
-        assert!(
-            String::from_utf8_lossy(&out.stderr).contains("HTTP 502"),
-            "{failing}: {out:?}"
-        );
-        assert_ne!(last(&values, "eligible"), "true", "{failing}");
-        assert!(!main.bin.join("nextcut").exists(), "{failing}");
+        let (ok, said, error) = green_sha("", fail, "main", "schedule");
+        assert!(!ok && said != "true", "{fail}: {said}");
+        assert!(error.contains("HTTP 502"), "{fail}: {error}");
     }
-}
-
-fn next_run(id: u32, status: &str, repository: &str) -> String {
-    next_run_on(id, status, repository, "main")
-}
-
-fn next_run_on(id: u32, status: &str, repository: &str, branch: &str) -> String {
-    format!(
-        r#"{{"workflow_runs":[{{"id":{id},"status":"{status}","path":".github/workflows/next.yml","head_branch":"{branch}","head_repository":{{"full_name":"{repository}"}}}}]}}"#
-    )
-}
-
-#[test]
-fn next_publishes_only_from_a_run_of_main() {
-    let main = NextRepo::new();
-    commit_as(&main, "src/lib.rs");
-    for other in [
-        "refs/heads/trunk",
-        "refs/heads/feature/x",
-        "refs/tags/v0.56.0",
-    ] {
-        let (out, values) = main.run_gates(&[("REF", other)]);
-        assert!(!out.status.success(), "{other}: {out:?}");
-        assert!(
-            String::from_utf8_lossy(&out.stderr)
-                .contains("only a run of main's next.yml publishes"),
-            "{other}: {out:?}"
-        );
-        assert_ne!(last(&values, "eligible"), "true");
-        let values = main.gates(&[("REF", other), ("DRY_RUN", "true")]);
-        assert_eq!(
-            last(&values, "eligible"),
-            "true",
-            "a dry run on {other}: {values:?}"
-        );
-    }
-}
-
-#[test]
-fn next_pack_attaches_exactly_the_four_archives() {
-    let script = next_step_script("      - name: Check the downloaded files\n");
-    let dir = support::scratch_dir("ls-next-pack");
-    let next = dir.join("next");
-    fs::create_dir_all(&next).unwrap();
-    let version = "0.56.1-next.20261210120000.abcdef0";
-    for target in [
-        "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
-        "aarch64-unknown-linux-gnu",
-        "x86_64-unknown-linux-gnu",
-    ] {
-        fs::write(
-            next.join(format!("langspan-v{version}-{target}.tar.gz")),
-            target,
-        )
-        .unwrap();
-    }
-    let check = || {
-        Command::new("bash")
-            .arg("-c")
-            .arg(&script)
-            .current_dir(&dir)
-            .env("VERSION", version)
-            .output()
-            .unwrap()
-    };
-    let out = check();
-    assert!(out.status.success(), "{out:?}");
-    fs::write(next.join("nextcut"), "a mark").unwrap();
-    let out = check();
-    assert!(
-        !out.status.success(),
-        "a stray file would be released: {out:?}"
-    );
-    assert!(String::from_utf8_lossy(&out.stderr).contains("nextcut"));
-    fs::remove_file(next.join("nextcut")).unwrap();
-    fs::remove_file(next.join(format!("langspan-v{version}-x86_64-apple-darwin.tar.gz"))).unwrap();
-    let out = check();
-    assert!(!out.status.success(), "a missing archive: {out:?}");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn next_refuses_a_version_not_above_the_last_next() {
-    let main = NextRepo::with_next("0.56.1-next.29991231235959.abcdef0");
-    commit_as(&main, "src/lib.rs");
-    let (out, values) = main.run_gates(&[("STUB_NEXT", "0.56.1-next.29991231235959.abcdef0")]);
-    assert!(!out.status.success(), "{out:?}");
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("would not be above the last @next"),
-        "{out:?}"
-    );
-    assert_ne!(last(&values, "eligible"), "true");
-    let main = NextRepo::with_next("0.57.0-next.20261201000000.abcdef0");
-    commit_as(&main, "src/lib.rs");
-    let (out, _) = main.run_gates(&[("STUB_NEXT", "0.57.0-next.20261201000000.abcdef0")]);
-    assert!(
-        !out.status.success(),
-        "a lower X.Y.Z is refused too: {out:?}"
-    );
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("would not be above the last @next"),
-        "{out:?}"
-    );
-}
-
-#[test]
-fn next_cuts_one_target_at_a_time() {
-    let main = NextRepo::new();
-    commit_as(&main, "src/lib.rs");
-    let cutting = next_run(77, "in_progress", "o/r");
-    let values = main.gates(&[("STUB_NEXT_RUNS", &cutting)]);
-    assert_eq!(
-        last(&values, "eligible"),
-        "false",
-        "a mark on any target holds this run"
-    );
-    assert!(
-        last(&values, "reason").contains("run 77 is cutting"),
-        "{values:?}"
-    );
-    for (runs, marks) in [
-        (next_run(77, "in_progress", "o/r"), r#"{"artifacts":[]}"#),
-        (
-            next_run(77, "in_progress", "o/r"),
-            r#"{"artifacts":[{"name":"next-smoke-linux"}]}"#,
-        ),
-        (
-            next_run(77, "completed", "o/r"),
-            r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
-        ),
-        (
-            next_run(77, "in_progress", "fork/r"),
-            r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
-        ),
-        (
-            next_run_on(77, "in_progress", "o/r", "feature/x"),
-            r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
-        ),
-        (
-            next_run_on(77, "in_progress", "o/r", "trunk"),
-            r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
-        ),
-        (
-            next_run(1, "in_progress", "o/r"),
-            r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
-        ),
-        (
-            next_run(77, "in_progress", "o/r").replace("next.yml", "other.yml"),
-            r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
-        ),
-    ] {
-        let values = main.gates(&[("STUB_NEXT_RUNS", &runs), ("STUB_RUN_MARKS", marks)]);
-        assert_eq!(
-            last(&values, "eligible"),
-            "true",
-            "{runs} {marks}: {values:?}"
-        );
-    }
-}
-
-#[test]
-fn next_refuses_approvals_whose_environments_do_not_protect() {
-    let main = NextRepo::new();
-    commit_as(&main, "tools/gate-checks/src/main.rs");
-    let reviewed = main.head();
-    let (out, _) = main.run_gates(&[
-        ("REVIEWED", &reviewed),
-        ("STUB_REVIEW_ENV", r#"{"protection_rules":[]}"#),
-    ]);
-    assert!(!out.status.success(), "{out:?}");
-    assert!(String::from_utf8_lossy(&out.stderr).contains("required reviewers"));
-    let (out, _) = main.run_gates(&[
-        ("REVIEWED", &reviewed),
-        ("STUB_FAIL", "environments/next-policy-review"),
-    ]);
-    assert!(!out.status.success(), "a missing environment: {out:?}");
-    let unprotected = r#"{"deployment_branch_policy":null}"#;
-    let (out, _) = main.run_gates(&[("REVIEWED", &reviewed), ("STUB_NEXT_ENV", unprotected)]);
-    assert!(!out.status.success(), "{out:?}");
-    assert!(String::from_utf8_lossy(&out.stderr).contains("deployment branch policy"));
-    let values = main.gates(&[
-        ("REVIEWED", &reviewed),
-        ("STUB_NEXT_ENV", unprotected),
-        ("DRY_RUN", "true"),
-    ]);
-    assert_eq!(last(&values, "eligible"), "true", "{values:?}");
-    for (wide, said) in [
-        (
-            r#"{"branch_policies":[{"name":"*","type":"branch"}]}"#,
-            "branch *",
-        ),
-        (
-            r#"{"branch_policies":[{"name":"main","type":"branch"},{"name":"trunk","type":"branch"}]}"#,
-            "branch main, branch trunk",
-        ),
-        (
-            r#"{"branch_policies":[{"name":"trunk","type":"branch"}]}"#,
-            "branch trunk",
-        ),
-        (
-            r#"{"branch_policies":[{"name":"main","type":"tag"}]}"#,
-            "tag main",
-        ),
-        (r#"{"branch_policies":[]}"#, "empty"),
-    ] {
-        let (out, _) = main.run_gates(&[("REVIEWED", &reviewed), ("STUB_NEXT_BRANCHES", wide)]);
-        assert!(!out.status.success(), "{wide}: {out:?}");
-        assert!(
-            String::from_utf8_lossy(&out.stderr)
-                .contains(&format!("the branch main alone (it is: {said})")),
-            "{wide}: {out:?}"
-        );
-    }
-    let protected = r#"{"deployment_branch_policy":{"protected_branches":true,"custom_branch_policies":false}}"#;
-    let (out, _) = main.run_gates(&[("REVIEWED", &reviewed), ("STUB_NEXT_ENV", protected)]);
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("(it is: protected branches)"),
-        "protected branches would let main publish too: {out:?}"
-    );
 }
 
 #[test]
@@ -1384,7 +813,7 @@ fn npm_publish_skips_the_release_event_of_a_pre_release() {
     let publish = job(&workflow("npm-publish.yml"), "publish");
     assert!(
         publish.contains("\n    if: github.repository == 'Langspan/LangSpan.dev' && !(github.event_name == 'release' && github.event.release.prerelease)\n"),
-        "every @next pre-release would start a publish the npm-release environment refuses: {publish}"
+        "a pre-release would publish to npm as latest: {publish}"
     );
 }
 
@@ -1394,7 +823,7 @@ fn release_publishes_latest_only_when_the_tagged_commit_is_green_on_every_platfo
     let publish = job(&text, "publish");
     assert!(
         publish.contains(
-            "\n    needs: [release-please, platforms-green, build, sbom, sbom-attestation]\n"
+            "\n    needs: [release-please, policy-review, platforms-green, build, smoke, sbom, sbom-attestation]\n"
         ),
         "{publish}"
     );
@@ -1467,35 +896,39 @@ exec gh-green "$@"
 
 #[test]
 fn a_release_waits_for_a_green_run_of_the_tagged_commit_and_fails_at_the_limit() {
-    let main = NextRepo::new();
-    let parent = main.head();
-    commit_as(&main, "src/lib.rs");
+    let repo = Repo::new();
+    let parent = repo.commit("README.md");
+    let released = repo.commit("src/lib.rs");
+    let bin = repo.0.join("bin");
+    fs::create_dir(&bin).unwrap();
     for (name, script) in [
         ("gh", FAKE_GH_WITH_A_TAG),
-        ("gh-green", FAKE_GH_APPLYING_THE_WORKFLOWS_JQ),
+        ("gh-green", FAKE_GH_GREEN),
         ("sleep", "#!/bin/sh\necho >> \"$STUB_DIR/waits\"\n"),
         ("seq", "#!/bin/sh\necho 0 1 2 3\n"),
     ] {
-        support::write_prewarmed_executable(main.bin.join(name), script);
+        support::write_prewarmed_executable(bin.join(name), script);
     }
+    let macos = green_macos_run("main", "schedule");
     let header = "      - name: Require the release candidate green on every platform\n";
     let run = |tag: &str, green_after: &str, latest: &str| {
-        fs::write(main.bin.join("calls"), "").unwrap();
-        fs::write(main.bin.join("waits"), "").unwrap();
+        fs::write(bin.join("calls"), "").unwrap();
+        fs::write(bin.join("waits"), "").unwrap();
         let out = Command::new("bash")
             .args(["-c", &step_script("release.yml", header)])
-            .current_dir(&main.repo.0)
-            .env("PATH", format!("{}:/usr/bin:/bin", main.bin.display()))
-            .env("STUB_DIR", &main.bin)
-            .env("GITHUB_STEP_SUMMARY", main.bin.join("summary"))
+            .current_dir(root())
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("STUB_DIR", &bin)
+            .env("STUB_MACOS", &macos)
+            .env("GITHUB_STEP_SUMMARY", bin.join("summary"))
             .env("GH_REPO", "o/r")
             .env("TAG", tag)
-            .env("RELEASED", main.head())
+            .env("RELEASED", &released)
             .env("GREEN_AFTER", green_after)
             .env("RUN", latest)
             .output()
             .unwrap();
-        let read = |name: &str| fs::read_to_string(main.bin.join(name)).unwrap();
+        let read = |name: &str| fs::read_to_string(bin.join(name)).unwrap();
         (out, read("waits").lines().count(), read("calls"))
     };
 
@@ -1506,10 +939,7 @@ fn a_release_waits_for_a_green_run_of_the_tagged_commit_and_fails_at_the_limit()
 
     let (out, waits, calls) = run("v1.2.3", "9", "");
     assert_eq!((out.status.code(), waits), (Some(1), 3), "{out:?}");
-    let dispatch = format!(
-        "workflow run macos-postmerge.yml --ref main -f sha={}",
-        main.head()
-    );
+    let dispatch = format!("workflow run macos-postmerge.yml --ref main -f sha={released}");
     assert!(calls.contains(&dispatch), "{calls}");
 
     let failed = |at: &str| {
@@ -1535,121 +965,6 @@ fn a_release_waits_for_a_green_run_of_the_tagged_commit_and_fails_at_the_limit()
         !out.status.success(),
         "a tag without a commit proves nothing: {out:?}"
     );
-}
-
-fn next_with_versions(
-    cargo: &str,
-    env: &[(&str, &str)],
-) -> (std::process::Output, Vec<(String, String)>) {
-    let main = NextRepo::new();
-    fs::write(
-        main.repo.0.join("Cargo.toml"),
-        format!("[workspace]\n\n[package]\nname = \"langspan\"\nversion = \"{cargo}\"\n"),
-    )
-    .unwrap();
-    commit_as(&main, "src/lib.rs");
-    let found = main.run_gates(env);
-    assert!(
-        !main.bin.join("nextcut").exists() || last(&found.1, "eligible") == "true",
-        "only an eligible run marks a cut"
-    );
-    found
-}
-
-#[test]
-fn next_takes_the_patch_after_the_higher_of_npm_latest_and_cargo_toml() {
-    for (cargo, latest, core) in [
-        ("0.57.2", "0.57.2", "0.57.3"),
-        ("0.57.1", "0.57.2", "0.57.3"),
-        ("0.58.0", "0.57.2", "0.58.1"),
-    ] {
-        let (out, values) = next_with_versions(cargo, &[("STUB_LATEST", latest)]);
-        assert!(out.status.success(), "{cargo} {latest}: {out:?}");
-        assert_eq!(last(&values, "eligible"), "true", "{values:?}");
-        let version = last(&values, "version");
-        assert!(
-            version.starts_with(&format!("{core}-next.")),
-            "Cargo.toml {cargo} and npm latest {latest} give {version}, not {core}"
-        );
-    }
-}
-
-#[test]
-fn next_refuses_when_npm_latest_is_unreadable_or_not_a_release() {
-    for env in [
-        vec![("STUB_LATEST", "")],
-        vec![("STUB_LATEST", "0.57.2-rc.1")],
-        vec![("STUB_LATEST", "v0.57.2")],
-        vec![("STUB_LATEST", "0.57.2"), ("STUB_LATEST_FAIL", "1")],
-    ] {
-        let (out, values) = next_with_versions("0.57.2", &env);
-        assert!(!out.status.success(), "{env:?}: {out:?}");
-        assert_ne!(last(&values, "eligible"), "true", "{env:?}");
-        assert_eq!(last(&values, "version"), "", "{env:?}");
-    }
-    let (out, _) = next_with_versions("0.57.2", &[("STUB_LATEST", "0.57.2-rc.1")]);
-    assert!(
-        String::from_utf8_lossy(&out.stderr)
-            .contains("npm's latest tag must name an X.Y.Z release"),
-        "{out:?}"
-    );
-}
-
-#[test]
-fn next_pauses_when_a_hosted_policy_path_changed_since_the_last_next() {
-    let main = NextRepo::new();
-    let before = main.head();
-    commit_as(&main, "tools/gate-checks/src/main.rs");
-    let reviewed = main.head();
-    let target = commit_as(&main, "src/lib.rs");
-    let values = main.gates(&[]);
-    assert_eq!(last(&values, "eligible"), "false", "{values:?}");
-    assert_eq!(last(&values, "paused"), "true");
-    assert_eq!(last(&values, "changed"), "tools/gate-checks/src/main.rs");
-    assert_eq!(last(&values, "policy_base"), before);
-    assert_eq!(
-        last(&values, "version"),
-        "",
-        "a paused run picks no version"
-    );
-    for path in [".langspan/promotion.json", ".github/workflows/check.yml"] {
-        let other = NextRepo::new();
-        commit_as(&other, path);
-        let values = other.gates(&[]);
-        assert_eq!(last(&values, "changed"), path, "{values:?}");
-    }
-    let values = main.gates(&[("REVIEWED", &reviewed)]);
-    assert_eq!(last(&values, "eligible"), "true", "{values:?}");
-    assert_eq!(last(&values, "reviewed"), reviewed);
-    assert_eq!(last(&values, "target"), target);
-}
-
-#[test]
-fn next_waits_for_every_platform_a_clear_main_and_a_first_review() {
-    let main = NextRepo::new();
-    commit_as(&main, "src/lib.rs");
-    let values = main.gates(&[("STUB_WINDOWS", "0")]);
-    assert_eq!(last(&values, "eligible"), "false");
-    assert!(last(&values, "reason").contains("Windows"), "{values:?}");
-    let values = main.gates(&[(
-        "STUB_ISSUES",
-        r#"[{"url":"https://example.invalid/issues/1"}]"#,
-    )]);
-    assert_eq!(last(&values, "eligible"), "false");
-    assert!(last(&values, "reason").contains("main-red"), "{values:?}");
-    let base = main.head();
-    let values = main.gates(&[("DRY_RUN", "true"), ("DRY_RUN_PREVIOUS", &base)]);
-    assert!(
-        last(&values, "reason").contains("no commit after the last @next"),
-        "{values:?}"
-    );
-    let values = main.gates(&[("STUB_NEXT", "")]);
-    assert_eq!(
-        last(&values, "eligible"),
-        "false",
-        "with no @next yet, nothing bounds the policy diff until the owner reviews"
-    );
-    assert_eq!(last(&values, "paused"), "true", "{values:?}");
 }
 
 #[test]
@@ -2587,7 +1902,7 @@ fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
 }
 
 #[test]
-fn a_pull_request_that_touches_the_bare_command_or_watch_runs_their_tests() {
+fn a_pull_request_that_touches_the_bare_command_runs_its_tests() {
     let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
     let changed = |paths: &[&str]| {
         let repo = Repo::new();
@@ -2605,34 +1920,18 @@ fn a_pull_request_that_touches_the_bare_command_or_watch_runs_their_tests() {
     let plain = fast_targets_for(&pull_request, &changed(&["src/mcp.rs"]));
     assert!(!plain.iter().any(|arg| arg == "-E"), "{plain:?}");
     let default_filter = ci_fast_default_filter().replace(' ', "");
-    let watch = "|binary_id(langspan::daemon)&test(/waiting::/)";
-    let setup = "|binary_id(langspan::setup)";
-    let (live, bare) = ("src/person/watch.rs", "src/cli/setup/overview.rs");
-    for (paths, bins, tests) in [
-        (&[live][..], &["daemon"][..], watch.to_owned()),
-        (&[bare], &["setup"], setup.to_owned()),
-        (
-            &[live, bare],
-            &["daemon", "setup"],
-            format!("{watch}{setup}"),
-        ),
+    let repo = changed(&["src/cli/setup/overview.rs"]);
+    assert!(!plain.iter().any(|arg| arg == "setup"), "{plain:?}");
+    let mut widened = plain.clone();
+    widened.extend(["--test", "setup", "--ignore-default-filter", "-E"].map(str::to_owned));
+    widened.push(default_filter.replacen(")-test(", "|binary_id(langspan::setup))-test(", 1));
+    assert_eq!(fast_targets_for(&pull_request, &repo), widened);
+    for env in [
+        &[][..],
+        &[("GITHUB_EVENT_NAME", "merge_group")],
+        &[pull_request[0], ("EVENT", "pull_request")],
     ] {
-        let repo = changed(paths);
-        let mut widened = plain.clone();
-        for name in bins {
-            assert!(!plain.iter().any(|arg| arg == name), "{name}: {plain:?}");
-            widened.extend(["--test".to_owned(), (*name).to_owned()]);
-        }
-        widened.extend(["--ignore-default-filter".to_owned(), "-E".to_owned()]);
-        widened.push(default_filter.replacen(")-test(", &format!("{tests})-test("), 1));
-        assert_eq!(fast_targets_for(&pull_request, &repo), widened, "{paths:?}");
-        for env in [
-            &[][..],
-            &[("GITHUB_EVENT_NAME", "merge_group")],
-            &[pull_request[0], ("EVENT", "pull_request")],
-        ] {
-            assert_eq!(fast_targets_for(env, &repo), plain, "{paths:?} {env:?}");
-        }
+        assert_eq!(fast_targets_for(env, &repo), plain, "{env:?}");
     }
 }
 
@@ -4484,58 +3783,6 @@ fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     );
 }
 
-/// A train tags the soaked commit, so a pull request records the version
-/// bump on main. It opens ready for review, as the release app, whose pull
-/// requests run the checks (one opened with `GITHUB_TOKEN` starts no
-/// workflow), and carries only the paths release-please writes.
-#[test]
-fn a_train_records_its_release_on_main_as_the_release_app() {
-    let record = job(&workflow("release.yml"), "release-record");
-    assert!(record.contains("needs: [release-please, publish]"));
-    assert!(record.contains("needs.release-please.outputs.train_head != ''"));
-    assert!(record.contains("permissions: {}"), "{record}");
-    assert!(record.contains("permission-pull-requests: write"));
-    let open = steps(&record)
-        .into_iter()
-        .find(|step| step.contains("gh pr create"))
-        .expect("release-record opens no pull request");
-    assert!(!open.contains("--draft") && !open.contains("--force"));
-    assert!(open.contains("GH_TOKEN: ${{ steps.app-token.outputs.token }}"));
-    let checked = open
-        .find("which release-please does not write")
-        .expect("the bump's paths are not checked");
-    assert!(checked < open.find("git push").unwrap(), "{open}");
-}
-
-/// Issue #662: release-please leaves its pull request alone for a commit
-/// that changes no release notes. A push that merges a `release-record/`
-/// branch updates the release branch with main, as the release app so its
-/// checks run (an update made with `GITHUB_TOKEN` starts no workflow).
-#[test]
-fn a_merged_release_record_updates_the_release_branch() {
-    let refresh = job(&workflow("release.yml"), "release-pr-refresh");
-    assert!(refresh.contains("needs: release-please"), "{refresh}");
-    let detect = steps(&refresh)
-        .into_iter()
-        .find(|step| step.contains("/commits/$GITHUB_SHA/pulls"))
-        .expect("release-pr-refresh doesn't ask which pull request the push merged");
-    assert!(detect.contains("^release-record/v"), "{detect}");
-    let update = steps(&refresh)
-        .into_iter()
-        .find(|step| step.contains("gh pr update-branch"))
-        .expect("release-pr-refresh doesn't update the release branch");
-    assert!(update.contains("GH_TOKEN: ${{ steps.app-token.outputs.token }}"));
-    assert!(update.contains("if: steps.merged.outputs.record == 'true'"));
-    assert!(update.contains("--head release-please--branches--main--components--langspan"));
-    assert!(update.contains("isCrossRepository"), "{update}");
-    assert!(refresh.contains("permission-contents: write"));
-    assert!(
-        refresh.contains("\n    permissions:\n      contents: read #")
-            && !refresh.contains("\n      contents: write"),
-        "release-pr-refresh's GITHUB_TOKEN may write"
-    );
-}
-
 /// Runs scripts/ci-cache-prune.sh in `dir`; returns (GITHUB_OUTPUT, stdout).
 fn cache_prune(dir: &Path) -> (String, String) {
     let output = dir.join("output");
@@ -5981,46 +5228,6 @@ fn ci_installs_the_runners_the_real_tool_tests_need_and_requires_them() {
 }
 
 #[test]
-fn the_nightly_ledger_reads_only_and_never_gates() {
-    let text = workflow("ledger-nightly.yml");
-    let on = text
-        .split("\non:\n")
-        .nth(1)
-        .and_then(|rest| rest.split("\npermissions:").next())
-        .expect("ledger-nightly.yml has a top-level `on:` block");
-    assert_eq!(
-        on.lines()
-            .filter(|line| !line.starts_with("    "))
-            .collect::<Vec<_>>(),
-        vec!["  schedule:", "  workflow_dispatch:"],
-        "the ledger runs on a schedule or by hand, never as a check"
-    );
-    assert!(text.contains("\npermissions: {}\n"));
-    let ledger = job(&text, "ledger");
-    assert!(
-        !ledger.contains(": write"),
-        "the ledger writes nothing:\n{ledger}"
-    );
-    for part in [
-        "      actions: read\n",
-        "      contents: read\n",
-        "      issues: read\n",
-        "ref: main\n",
-        "fetch-depth: 0\n",
-        "run: cargo build --locked --bin langspan\n",
-        "label:main-red,trunk-red created:>=$since",
-        "--json number,state,createdAt,labels",
-    ] {
-        assert!(ledger.contains(part), "ledger lacks {part}");
-    }
-    assert!(
-        ledger.contains("target/debug/langspan report ledger --since \"$SINCE\" --rev HEAD"),
-        "{ledger}"
-    );
-    assert!(ledger.ends_with("retention-days: 90"), "{ledger}");
-}
-
-#[test]
 fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
     let text = workflow("dst-nightly.yml");
     let on = text
@@ -6360,7 +5567,7 @@ fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
 }
 
 #[test]
-fn no_workflow_merges_pull_requests_and_the_train_dispatches_the_soaked_sha() {
+fn no_workflow_merges_pull_requests() {
     for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
         let path = entry.unwrap().path();
         let text = fs::read_to_string(&path).unwrap();
@@ -6390,9 +5597,6 @@ fn no_workflow_merges_pull_requests_and_the_train_dispatches_the_soaked_sha() {
         );
     }
     assert!(!workflow("release.yml").contains("  release-pr-auto-merge:"));
-    let promote = job(&workflow("latest-train.yml"), "promote");
-    assert!(promote.contains("SOAKED: ${{ needs.evaluate.outputs.soaked }}"));
-    assert!(promote.contains(r#"gh workflow run release.yml --ref main -f sha="$SOAKED""#));
 }
 
 #[test]
@@ -6791,7 +5995,7 @@ case "$1 $2" in "issue list") for filter; do :; done; echo "$ISSUES" | jq -r "$f
 }
 
 #[test]
-fn every_main_push_dispatches_macos_postmerge_on_its_commit_and_next_cuts_when_it_passes() {
+fn every_main_push_dispatches_macos_postmerge_on_its_commit() {
     let text = workflow("macos-postmerge.yml");
     assert!(
         text.contains("\non:\n  push:\n    branches: [main]\n  schedule:\n"),
@@ -6825,19 +6029,6 @@ fn every_main_push_dispatches_macos_postmerge_on_its_commit_and_next_cuts_when_i
             "{id} runs only after resolve"
         );
     }
-
-    let next = workflow("next.yml");
-    assert!(next.contains("\n  workflow_run:"));
-    assert!(next.contains(
-        "\n    workflows: [\"Rust checks\", \"macOS post-merge\", \"Windows\"]\n    types: [completed]\n    branches: [main]\n"
-    ));
-    assert!(job(&next, "evaluate").contains(
-        "contains(fromJSON('[\"push\", \"schedule\", \"workflow_dispatch\"]'), github.event.workflow_run.event)"
-    ));
-    assert!(
-        read("scripts/green-sha.sh")
-            .contains("(.event == \"schedule\" or .event == \"workflow_dispatch\")")
-    );
 }
 
 #[test]
@@ -7804,11 +6995,6 @@ fn every_job_that_reads_the_release_app_key_runs_in_a_main_only_environment() {
         .collect();
     names.sort();
     for name in &names {
-        let wanted = if name == "next.yml" {
-            "next"
-        } else {
-            "release"
-        };
         let text = workflow(name);
         let (_, jobs) = text.split_once("\njobs:\n").expect("a jobs map");
         let ids = jobs.lines().filter_map(|line| {
@@ -7822,454 +7008,17 @@ fn every_job_that_reads_the_release_app_key_runs_in_a_main_only_environment() {
                 continue;
             }
             readers.push(format!("{name} {id}"));
-            if !body.contains(&format!("\n    environment: {wanted}\n")) {
-                wrong.push(format!("{name} {id} lacks `environment: {wanted}`"));
+            if !body.contains("\n    environment: release\n") {
+                wrong.push(format!("{name} {id} lacks `environment: release`"));
             }
         }
     }
-    assert_eq!(readers.len(), 5, "{readers:?}");
+    assert_eq!(readers.len(), 2, "{readers:?}");
     assert!(
         wrong.is_empty(),
         "issue #1456: the release app's key lives only in main-limited environments:\n{}",
         wrong.join("\n")
     );
-}
-
-const TRAIN_NEXT: &str = "0.56.1-next.20261201000000.abcdef0";
-
-const TRAIN_FAKE_NPM: &str = r#"#!/bin/sh
-case "$*" in
-  *dist-tags.latest*) printf '%s\n' 0.56.0 ;;
-  *dist-tags.next*) printf '%s\n' "$STUB_NEXT" ;;
-  *) echo "unexpected npm $*" >&2; exit 1 ;;
-esac
-"#;
-
-const TRAIN_FAKE_GH: &str = r##"#!/bin/sh
-what="$1 $2"
-filter=.
-label=
-for arg in "$@"; do
-  case "$prev" in --jq) filter=$arg ;; --label) label=$arg ;; esac
-  prev=$arg
-done
-if [ -n "${STUB_FAIL:-}" ]; then
-  case "$*" in *"$STUB_FAIL"*) echo "gh: HTTP 502 for $*" >&2; exit 1 ;; esac
-fi
-case "$what" in
-  "issue list")
-    json=$(printf '%s\n' "${STUB_ISSUES:-[]}" |
-      jq -c --arg label "$label" '[.[] | select($label == "" or any(.labels[]; .name == $label))]') ;;
-  api\ *"/actions/workflows/"*)
-    soak="{\"workflow_runs\":[{\"event\":\"${STUB_SOAK_EVENT:-schedule}\",\"conclusion\":\"success\"}]}"
-    case "$*" in *"${STUB_UNSOAKED:-none}"*) json='{"workflow_runs":[]}' ;; *) json=$soak ;; esac ;;
-  *) echo "unexpected gh $*" >&2; exit 1 ;;
-esac
-printf '%s\n' "$json" | jq -r "$filter"
-"##;
-
-fn train_gates_script() -> String {
-    read(".github/latest-train/gates.sh")
-}
-
-struct TrainRepo {
-    repo: Repo,
-    bin: PathBuf,
-    soaked: String,
-}
-
-impl TrainRepo {
-    fn new() -> TrainRepo {
-        TrainRepo::with_soaked_commit("feat: a user-facing change")
-    }
-
-    fn with_soaked_commit(message: &str) -> TrainRepo {
-        let repo = Repo::new();
-        let policy = r#"{"workflow":"check.yml","hosted_policy":["tools/gate-checks"]}"#;
-        let train_gates = train_gates_script();
-        for (path, text) in [
-            (".langspan/promotion.json", policy),
-            (
-                "scripts/green-sha.sh",
-                "#!/usr/bin/env bash\necho \"${STUB_GREEN:-true}\"\n",
-            ),
-            ("train-gates.sh", train_gates.as_str()),
-        ] {
-            let file = repo.0.join(path);
-            fs::create_dir_all(file.parent().unwrap()).unwrap();
-            fs::write(file, text).unwrap();
-        }
-        train_commit(&repo, "chore(main): release 0.56.0");
-        support::git(&repo.0, &["tag", "v0.56.0"]);
-        fs::write(repo.0.join("src.rs"), message).unwrap();
-        let soaked = train_commit(&repo, message);
-        support::git(&repo.0, &["tag", &format!("v{TRAIN_NEXT}")]);
-        let bin = repo.0.with_extension("bin");
-        fs::create_dir_all(&bin).unwrap();
-        for (name, script) in [("npm", TRAIN_FAKE_NPM), ("gh", TRAIN_FAKE_GH)] {
-            support::write_prewarmed_executable(bin.join(name), script);
-        }
-        TrainRepo { repo, bin, soaked }
-    }
-
-    fn land(&self, path: &str, message: &str) -> String {
-        let file = self.repo.0.join(path);
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(&file, message).unwrap();
-        train_commit(&self.repo, message)
-    }
-
-    fn run(&self, env: &[(&str, &str)]) -> (std::process::Output, Vec<(String, String)>) {
-        let output = self.repo.0.with_extension("github-output");
-        let _ = fs::remove_file(&output);
-        let mut command = Command::new("bash");
-        command
-            .arg("train-gates.sh")
-            .current_dir(&self.repo.0)
-            .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
-            .env("GITHUB_OUTPUT", &output)
-            .env("GH_REPO", "o/r")
-            .env("STUB_NEXT", TRAIN_NEXT)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1");
-        for (key, value) in env {
-            command.env(key, value);
-        }
-        let out = command.output().unwrap();
-        let written = fs::read_to_string(&output).unwrap_or_default();
-        let values = written
-            .lines()
-            .filter_map(|line| line.split_once('='))
-            .map(|(key, value)| (key.to_owned(), value.to_owned()))
-            .collect();
-        (out, values)
-    }
-
-    fn verdict(&self, env: &[(&str, &str)]) -> (String, String) {
-        let (out, values) = self.run(env);
-        assert!(out.status.success(), "the train's gates failed: {out:?}");
-        (
-            last(&values, "ready").to_owned(),
-            last(&values, "reason").to_owned(),
-        )
-    }
-}
-
-impl Drop for TrainRepo {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.bin);
-    }
-}
-
-fn train_commit(repo: &Repo, message: &str) -> String {
-    support::git(&repo.0, &["add", "."]);
-    let file = repo.0.join(".git").join("TRAIN_MESSAGE");
-    fs::write(&file, message).unwrap();
-    support::git(
-        &repo.0,
-        &[
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@example.invalid",
-            "commit",
-            "-qF",
-            file.to_str().unwrap(),
-        ],
-    );
-    support::git(&repo.0, &["rev-parse", "HEAD"])
-        .trim()
-        .to_owned()
-}
-
-#[test]
-fn the_train_reports_the_soaked_next_and_latest_versions() {
-    let train = TrainRepo::new();
-    let (out, values) = train.run(&[]);
-    assert!(out.status.success(), "{out:?}");
-    assert_eq!(last(&values, "ready"), "true", "{values:?}");
-    assert_eq!(last(&values, "next"), TRAIN_NEXT);
-    assert_eq!(last(&values, "latest"), "0.56.0");
-    assert!(!values.iter().any(|(key, _)| key == "pr" || key == "head"));
-    assert_eq!(last(&values, "soaked"), train.soaked);
-    assert!(last(&values, "reason").contains("1 releasable commit"));
-}
-
-#[test]
-fn the_train_may_carry_non_releasable_commits_landed_after_next() {
-    let train = TrainRepo::new();
-    train.land("docs/a.md", "docs: a note");
-    train.land("tests/a.rs", "test: a check");
-    assert_eq!(train.verdict(&[]).0, "true");
-}
-
-#[test]
-fn each_train_gate_stops_the_train_with_its_reason() {
-    let train = TrainRepo::new();
-    let paused =
-        r#"[{"number":5,"title":"@latest train paused: post-publish check failed","labels":[]}]"#;
-    let red = r#"[{"number":6,"title":"main-red: macOS checks failing on main","labels":[{"name":"main-red"}]}]"#;
-    let blocker = r#"[{"number":9,"title":"npm tarball misses a file","labels":[{"name":"bug"},{"name":"release-blocker"}]}]"#;
-    for (env, reason) in [
-        (vec![("STUB_ISSUES", paused)], "kill switch is on: issue #5"),
-        (vec![("STUB_ISSUES", red)], "main-red issue is open: #6"),
-        (
-            vec![("STUB_ISSUES", blocker)],
-            "an open release-blocker issue blocks a release: #9",
-        ),
-        (
-            vec![("STUB_UNSOAKED", "dst-nightly.yml")],
-            "has not soaked in dst-nightly.yml",
-        ),
-        (
-            vec![("STUB_UNSOAKED", "fuzz.yml")],
-            "has not soaked in fuzz.yml",
-        ),
-        (
-            vec![("STUB_UNSOAKED", "load.yml")],
-            "has not soaked in load.yml",
-        ),
-        (
-            vec![("STUB_SOAK_EVENT", "pull_request")],
-            "has not soaked in dst-nightly.yml fuzz.yml load.yml",
-        ),
-        (vec![("STUB_GREEN", "false")], "lacks green Rust checks"),
-    ] {
-        let (ready, said) = train.verdict(&env);
-        assert_eq!(ready, "false", "{env:?}");
-        assert!(said.contains(reason), "{env:?}: {said}");
-    }
-}
-
-#[test]
-fn a_priority_label_alone_never_stops_the_train_and_main_red_is_read_from_its_label() {
-    let train = TrainRepo::new();
-    let priorities = r#"[
-      {"number":1249,"title":"Shared build cache","labels":[{"name":"roadmap"},{"name":"P0"}]},
-      {"number":1456,"title":"Agent identity","labels":[{"name":"security"},{"name":"P1"}]},
-      {"number":1481,"title":"Release fails","labels":[{"name":"bug"},{"name":"P1"}]},
-      {"number":3,"title":"Main-red: an old title with no label","labels":[]}
-    ]"#;
-    let (ready, said) = train.verdict(&[("STUB_ISSUES", priorities)]);
-    assert_eq!(
-        ready, "true",
-        "roadmap and setup issues carry P0 and P1 too; only release-blocker and the main-red label stop the train: {said}"
-    );
-}
-
-#[test]
-fn a_next_with_nothing_releasable_or_a_breaking_change_does_not_ride_the_train() {
-    for (message, reason) in [
-        ("chore: tidy", "holds no feat, fix, perf or deps commit"),
-        ("feat!: drop the old flag", "breaking change"),
-        (
-            "fix: a fix\n\nBREAKING CHANGE: the store moved",
-            "breaking change",
-        ),
-    ] {
-        let train = TrainRepo::with_soaked_commit(message);
-        let (ready, said) = train.verdict(&[]);
-        assert_eq!(ready, "false", "{message}");
-        assert!(said.contains(reason), "{message}: {said}");
-    }
-}
-
-#[test]
-fn later_features_and_breaking_changes_leave_the_train_ready_on_soaked_next() {
-    let train = TrainRepo::new();
-    for message in ["feat: another feature", "refactor!: remove an API"] {
-        train.land("src/b.rs", message);
-        let (out, values) = train.run(&[]);
-        assert!(out.status.success(), "{out:?}");
-        assert_eq!(last(&values, "ready"), "true", "{values:?}");
-        assert_eq!(last(&values, "soaked"), train.soaked);
-    }
-}
-
-#[test]
-fn a_hosted_policy_change_between_next_and_main_stops_the_train() {
-    let train = TrainRepo::new();
-    train.land("tools/gate-checks/x", "ci: change a hosted gate");
-    let (ready, said) = train.verdict(&[]);
-    assert_eq!(ready, "false");
-    assert!(said.contains("hosted policy changed after @next"), "{said}");
-}
-
-#[test]
-fn a_breaking_change_is_caught_however_long_the_history_behind_it() {
-    let train = TrainRepo::new();
-    let long = format!(
-        "docs: a long note\n\n{}",
-        "a line of notes\n".repeat(20_000)
-    );
-    train.land("docs/long.md", &long);
-    train.land("src/c.rs", "refactor!: a breaking change");
-    support::git(&train.repo.0, &["tag", "-f", &format!("v{TRAIN_NEXT}")]);
-    let (ready, said) = train.verdict(&[]);
-    assert_eq!(ready, "false", "{said}");
-    assert!(said.contains("a breaking change is in"), "{said}");
-}
-
-#[test]
-fn a_latest_release_ahead_of_next_stops_the_train() {
-    let train = TrainRepo::new();
-    train.land("src/new.rs", "fix: released separately");
-    support::git(&train.repo.0, &["tag", "-f", "v0.56.0"]);
-    let (ready, said) = train.verdict(&[]);
-    assert_eq!(ready, "false");
-    assert!(said.contains("not ahead of @latest"), "{said}");
-}
-
-#[test]
-fn a_failed_read_fails_the_train_and_never_says_ready() {
-    let train = TrainRepo::new();
-    for broken in ["issue list", "workflows/fuzz.yml"] {
-        let (out, values) = train.run(&[("STUB_FAIL", broken)]);
-        assert!(!out.status.success(), "{broken}: {out:?}");
-        assert_ne!(last(&values, "ready"), "true", "{broken}");
-    }
-}
-
-#[test]
-fn the_latest_train_dispatches_only_live_on_main_and_pauses_on_a_failed_install() {
-    let text = workflow("latest-train.yml");
-    let evaluate = job(&text, "evaluate");
-    assert!(evaluate.contains("MODE: ${{ vars.LATEST_TRAIN_MODE }}"));
-    assert!(evaluate.contains(
-        "if [ \"$MODE\" = live ] && [ \"$REF\" = refs/heads/main ] && [ \"$MANUAL_DRY_RUN\" != true ]; then"
-    ));
-    assert!(train_gates_script().starts_with("#!/usr/bin/env bash\nset -euo pipefail\n"));
-    let promote = job(&text, "promote");
-    assert!(promote.contains(
-        "if: needs.evaluate.outputs.ready == 'true' && needs.evaluate.outputs.live == 'true'"
-    ));
-    assert!(!promote.contains("environment:"));
-    assert!(!promote.contains("RELEASE_APP"));
-    assert!(promote.contains("permissions:\n      actions: write\n    steps:"));
-    assert!(promote.contains("GH_TOKEN: ${{ github.token }}"));
-    assert!(promote.contains(r#"[[ "$SOAKED" =~ ^[0-9a-f]{40}$ ]]"#));
-    for name in ["evaluate", "verify-latest", "kill-switch"] {
-        assert!(!job(&text, name).contains("RELEASE_APP"), "{name}");
-    }
-    assert!(evaluate.contains("unsoaked: ${{ steps.gates.outputs.unsoaked }}"));
-    let soak = job(&text, "soak");
-    assert!(soak.contains("if: needs.evaluate.outputs.unsoaked != ''"));
-    assert!(soak.contains("actions: write # dispatch the soak runs"));
-    assert!(soak.contains("gh workflow run \"$workflow\" --ref \"v$NEXT\""));
-    assert!(!soak.contains("RELEASE_APP"));
-    let verify = job(&text, "verify-latest");
-    assert!(verify.contains("github.event.workflow_run.conclusion == 'success'"));
-    assert!(verify.contains("langspan demo"));
-    let kill = job(&text, "kill-switch");
-    assert!(kill.contains("if: failure() && needs.verify-latest.result == 'failure'"));
-    assert!(kill.contains("title=\"@latest train paused: "));
-    assert!(kill.contains("npm dist-tag add langspan@%s latest"));
-    assert!(train_gates_script().contains("in:title \"@latest train paused\""));
-}
-
-#[test]
-fn a_soak_run_dispatched_on_the_exact_next_commit_counts_and_a_missing_one_is_named_for_dispatch() {
-    let train = TrainRepo::new();
-    let (ready, _) = train.verdict(&[("STUB_SOAK_EVENT", "workflow_dispatch")]);
-    assert_eq!(ready, "true");
-    let (_, values) = train.run(&[("STUB_SOAK_EVENT", "push")]);
-    assert_eq!(last(&values, "ready"), "false");
-    assert_eq!(
-        last(&values, "unsoaked"),
-        "dst-nightly.yml fuzz.yml load.yml"
-    );
-    assert_eq!(last(&values, "next"), TRAIN_NEXT);
-}
-
-#[test]
-fn train_dispatch_rechecks_the_input_and_tags_the_soaked_commit() {
-    let release = job(&workflow("release.yml"), "release-please");
-    for part in [
-        "run: bash .github/latest-train/gates.sh",
-        "SHA: ${{ inputs.sha }}",
-        "READY: ${{ steps.train-gates.outputs.ready }}",
-        "SOAKED: ${{ steps.train-gates.outputs.soaked }}",
-        "LATEST_TRAIN_MODE: ${{ vars.LATEST_TRAIN_MODE }}",
-        r#"[ "$READY" = true ] && [ "$LATEST_TRAIN_MODE" = live ] && [ "$SOAKED" = "$SHA" ]"#,
-        "INPUT_TARGET-BRANCH=release-train/$SHA",
-        "INPUT_SKIP-GITHUB-RELEASE=true",
-        r#"-f ref="refs/tags/v$version" -f sha="$SHA""#,
-        "      - id: rp\n        if: github.event_name == 'push'\n        env:\n          INPUT_TOKEN: ${{ steps.app-token.outputs.token }}\n        run: node release-please-action/dist/index.js",
-    ] {
-        assert!(release.contains(part), "missing {part}");
-    }
-    for line in release.lines().filter(|line| line.contains("inputs.sha")) {
-        assert_eq!(line.trim(), "SHA: ${{ inputs.sha }}");
-    }
-    let validate = step_script(
-        "release.yml",
-        "      - name: Require a live train for the requested SHA\n",
-    );
-    let sha = "a".repeat(40);
-    for (ready, mode, requested, permitted) in [
-        ("true", "live", sha.as_str(), true),
-        ("false", "live", sha.as_str(), false),
-        ("true", "", sha.as_str(), false),
-        (
-            "true",
-            "live",
-            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-            false,
-        ),
-    ] {
-        let out = Command::new("bash")
-            .args(["-c", &validate])
-            .env("SHA", requested)
-            .env("SOAKED", &sha)
-            .env("READY", ready)
-            .env("LATEST_TRAIN_MODE", mode)
-            .output()
-            .unwrap();
-        assert_eq!(
-            out.status.success(),
-            permitted,
-            "{ready} {mode} {requested}"
-        );
-    }
-}
-
-#[test]
-fn the_release_build_stamps_a_stable_version() {
-    let repo = Repo::new();
-    let manifests = [
-        (
-            "Cargo.toml",
-            "[package]\nname = \"langspan\"\nversion = \"1.0.0\"\n",
-        ),
-        (
-            "Cargo.lock",
-            "[[package]]\nname = \"langspan\"\nversion = \"1.0.0\"\n",
-        ),
-    ];
-    for (file, text) in manifests {
-        fs::write(repo.0.join(file), text).unwrap();
-    }
-    train_commit(&repo, "build: sample manifests");
-    let temp = repo.0.join("runner");
-    fs::create_dir(&temp).unwrap();
-    let script = step_script(
-        "release-build.yml",
-        "      - name: Stamp the package version\n",
-    );
-    let out = Command::new("bash")
-        .args(["-c", &script])
-        .current_dir(&repo.0)
-        .env("RUNNER_TEMP", temp)
-        .env("TAG", "v1.1.0")
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
-    for (file, original) in manifests {
-        assert_eq!(
-            fs::read_to_string(repo.0.join(file)).unwrap(),
-            original.replace("1.0.0", "1.1.0")
-        );
-    }
 }
 
 #[test]
@@ -8305,5 +7054,5 @@ fn incident_guard_checks_closed_events_with_only_issue_write_access() {
             assert!(in_env || !line.contains("${{"), "{line}");
         }
     }
-    assert!(job(&workflow("latest-train.yml"), "kill-switch").contains("Prevented-by:"));
+    assert!(job(&workflow("release.yml"), "kill-switch").contains("Prevented-by:"));
 }

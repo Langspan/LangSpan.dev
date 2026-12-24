@@ -239,6 +239,31 @@ fn same_generation_process_replacement_is_an_explicit_mismatch() {
 }
 
 #[test]
+fn a_live_process_replaces_an_exited_one_and_late_word_of_the_old_does_not_end_it() {
+    let mut state = ready();
+    run(&mut state, "alive", probe("alive", 42, "first"), 20);
+    run(&mut state, "exited", probe("exited", 42, "first"), 21);
+    let refused = |state: &State, command: Command| {
+        let decision = decide(state, &command, "refused", 30);
+        assert!(decision.events.is_empty(), "{decision:?}");
+        assert!(
+            matches!(decision.outcome, Outcome::Error { code, .. } if code == "process_identity_mismatch")
+        );
+    };
+    for status in ["exited", "unknown"] {
+        refused(&state, probe(status, 43, "second"));
+    }
+    records::run_ok(&mut state, "resumed", probe("alive", 43, "second"), 22);
+    assert_eq!(record(&state)["process"]["start_token"], "second");
+    assert_eq!(record(&state)["status"], "alive");
+    for status in ["alive", "exited", "unknown"] {
+        refused(&state, probe(status, 42, "first"));
+    }
+    records::run_ok(&mut state, "ended", probe("exited", 43, "second"), 31);
+    assert_eq!(record(&state)["status"], "exited");
+}
+
+#[test]
 fn a_delayed_resume_or_probe_cannot_reclaim_a_reused_pid() {
     let mut state = ready();
     run(&mut state, "alive", probe("alive", 42, "first"), 20);

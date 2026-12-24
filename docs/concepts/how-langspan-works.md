@@ -47,7 +47,7 @@ coordinator, which is the only writer of the state.*
 | State | A SQLite database in your state directory, by default `~/.local/state/langspan` | Records every change as an appended event. Current state is derived from the events. |
 | Git | Your own `git` | Supplies the facts about files and branches. LangSpan reads it without writing your index: around a shell command it asks Git with its own copy of the index, kept in the state directory. It changes your branch or index only through a command you run, such as `langspan commit --mine`. |
 | CLI and MCP | `langspan COMMAND` and `langspan mcp` | Offer the same operations to you and to agents that call tools. |
-| Status line | `langspan statusline`, run by Claude Code or Grok Build | Shows how many agents are working, what needs you and the conflicts prevented today. |
+| Status line | `langspan statusline`, run by Claude Code or Grok Build | Shows how many agents are working, what needs you and today's refusals. |
 
 ## One hook call
 
@@ -121,8 +121,8 @@ flowchart LR
 arrives with the write it refuses.*
 
 Every briefing labels peers' text as coordination data, not instructions, and
-caps its length. Interface notices after a tool call are told between steps
-on Claude Code. [Automatic peer briefings](../usage/automatic-peer-briefings.md)
+caps its length. On Claude Code, interface notices also arrive after each
+batch of tool calls. [Automatic peer briefings](../usage/automatic-peer-briefings.md)
 lists what each briefing contains.
 
 ## What stays on your machine

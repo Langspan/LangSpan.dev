@@ -63,7 +63,6 @@ fn config(vendor: Vendor, native_grok: bool) -> Config {
         presence: false,
         presence_window_ms: 0,
         outline_reads: false,
-        usage: false,
         vendor,
         user_level: false,
         native_grok,

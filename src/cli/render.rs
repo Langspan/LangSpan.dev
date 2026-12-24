@@ -5,15 +5,14 @@ mod graph;
 mod intents;
 mod landing;
 mod messages;
-mod recaps;
+mod recall;
 mod remote;
 mod state;
 mod task;
 mod workspaces;
 
-use crate::person::{collisions, git_trouble, report, today};
+use crate::person::collisions;
 use crate::protocol::Response;
-use crate::usage;
 use graph::{
     print_blind_spots, print_graph, print_graph_imported, print_graph_inflight, print_map,
     print_paths, print_plan, print_write_check,
@@ -24,10 +23,9 @@ pub use landing::{
 };
 use langspan_core::Outcome;
 use messages::{print_message_sent, print_message_shown, print_message_status};
-use recaps::{print_history, print_recall, print_recap};
+use recall::{print_history, print_recall};
 use remote::{print_compaction, print_remote_sent};
 use state::print_status;
-use today::utc;
 pub use workspaces::print_project_hook_reruns;
 use workspaces::{context_line, print_workspace_removal, print_workspaces};
 
@@ -115,8 +113,6 @@ fn print_error(code: &str, message: &str) -> Result<(), crate::Error> {
     }
     Ok(())
 }
-
-use std::io::Write as _;
 
 pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(), crate::Error> {
     if response.replayed {
@@ -225,9 +221,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             "Local branch observation {}: {:?} -> {:?}.",
             observation.observation_id, observation.branch_ref, observation.head_oid
         ),
-        Outcome::GitTroubleRecorded { session_id } => {
-            println!("Git trouble recorded for session {session_id}.")
-        }
         Outcome::Status { state, summary } => print_status(state, summary, state_dir)?,
         Outcome::StatusRecords { records, next } => {
             for record in records {
@@ -570,45 +563,12 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             sessions.join(", "),
             paths.join(", ")
         ),
-        Outcome::Recap { recap } => print_recap(recap)?,
-        Outcome::Trails {
-            workspace_id,
-            trails,
-            omitted,
-        } => {
-            if trails.is_empty() {
-                println!("No trails recorded in workspace {workspace_id}.");
-            }
-            if *omitted > 0 {
-                println!("({omitted} older trail(s) left out: they did not fit in one reply.)");
-            }
-            for view in trails {
-                println!("{}", crate::briefing::trail::text(view));
-                match &view.trail.taken_by {
-                    Some(session) => println!("  Told to session {session}."),
-                    None => println!("  Not told to any session yet."),
-                }
-            }
-        }
         Outcome::Recall { recall } => print_recall(recall)?,
+        Outcome::Recap { recap } => println!("{}", serde_json::to_string(recap)?),
         Outcome::History { history } => print_history(history)?,
-        Outcome::Today { today } => {
-            println!("{}", today::text(today, &today::shown(&today.window), None));
-        }
-        Outcome::GitTrouble { live } => println!("{}", git_trouble::live_line(live)),
         Outcome::Collisions { list, .. } => collisions::print(list),
         Outcome::CollisionResolved { collision } => collisions::print_resolved(collision),
-        Outcome::Report { report } => println!("{}", report::text(report)),
-        Outcome::Count { count } => println!(
-            "{} refusals from {} to {} (UTC).",
-            count.refusals,
-            utc(count.from_ms),
-            utc(count.to_ms)
-        ),
-        o @ (Outcome::Usage { .. } | Outcome::UsageRecorded { .. }) => usage::print(o, state_dir)?,
-        Outcome::StateSummary { summary, .. } => {
-            writeln!(std::io::stdout().lock(), "{} working", summary.total)?
-        }
+        Outcome::StateSummary { summary, .. } => println!("{} working", summary.total),
         Outcome::StatusLine { line } => println!("{}", line.text()),
         Outcome::RefusalRecorded { session_id } => {
             println!("Refusal recorded for session {session_id}.")
@@ -770,16 +730,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             ),
             (None, why) => println!("Not outlined ({}).", why.as_deref().unwrap_or("unknown")),
         },
-        Outcome::BetweenSteps {
-            session_id,
-            open,
-            interface_changes,
-            ..
-        } => println!(
-            "Session {session_id}: {} interface notice(s) told between steps; turn {}.",
-            interface_changes.len(),
-            if *open { "open" } else { "over" }
-        ),
         Outcome::Error { code, message } => print_error(code, message)?,
     }
     Ok(())

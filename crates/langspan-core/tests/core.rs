@@ -2,6 +2,10 @@
 mod logged;
 #[path = "support/records.rs"]
 mod records;
+#[path = "support/snapshot.rs"]
+mod snapshot;
+#[path = "support/status_projection.rs"]
+mod status_projection;
 
 #[path = "core/adoption.rs"]
 mod adoption;
@@ -11,8 +15,6 @@ mod anchored_notes;
 mod architecture;
 #[path = "core/auto_checks.rs"]
 mod auto_checks;
-#[path = "core/between_steps.rs"]
-mod between_steps;
 #[path = "core/briefing.rs"]
 mod briefing;
 #[path = "core/briefing_changes.rs"]
@@ -33,8 +35,6 @@ mod collisions;
 mod coordination;
 #[path = "core/coordination_policy.rs"]
 mod coordination_policy;
-#[path = "core/count.rs"]
-mod count;
 #[path = "core/dashboard.rs"]
 mod dashboard;
 #[path = "core/disk_observation.rs"]
@@ -83,6 +83,8 @@ mod message_to_paths;
 mod messages;
 #[path = "core/mutants_kill.rs"]
 mod mutants_kill;
+#[path = "core/notices_told.rs"]
+mod notices_told;
 #[path = "core/observation.rs"]
 mod observation;
 #[path = "core/outline_reads.rs"]
@@ -109,8 +111,6 @@ mod removed_features;
 mod renames;
 #[path = "core/replay.rs"]
 mod replay;
-#[path = "core/report.rs"]
-mod report;
 #[path = "core/reservations.rs"]
 mod reservations;
 #[path = "core/scan_projection.rs"]
@@ -135,8 +135,6 @@ mod subscriptions;
 mod swarms;
 #[path = "core/task_ledger.rs"]
 mod task_ledger;
-#[path = "core/today.rs"]
-mod today;
 #[path = "core/tolerant_responses.rs"]
 mod tolerant_responses;
 #[path = "core/tool_identity.rs"]
@@ -149,8 +147,6 @@ mod turns;
 mod typed_intents;
 #[path = "core/uncoordinated.rs"]
 mod uncoordinated;
-#[path = "core/usage.rs"]
-mod usage;
 #[path = "core/wcp_schema.rs"]
 mod wcp_schema;
 #[path = "core/whole_file_write.rs"]

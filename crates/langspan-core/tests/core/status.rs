@@ -526,8 +526,7 @@ fn scan_failures_past_a_frame_are_left_out_and_restored_on_request() {
     assert_eq!(view.scan_failures().len(), 300);
 }
 
-#[path = "../support/status_projection.rs"]
-mod status_projection;
+use crate::status_projection;
 
 proptest::proptest! {
     #[test]

@@ -59,7 +59,6 @@ pub(super) fn briefing(peers: Vec<PeerWork>) -> Briefing {
         checks: Vec::new(),
         left_work: Vec::new(),
         recent: None,
-        trail: None,
         reserved: Vec::new(),
         tasks: Vec::new(),
         omitted_tasks: 0,

@@ -16,13 +16,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::state::Removed;
 use crate::{
-    CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, CoreError, Decision, Event, KnownVersion,
-    MAX_STOPPED_PROMPTS, Outcome, Recipient, State, ToldNotice, TrailFacts, activity_mut,
-    current_session, error, is_false, is_zero_u64, known_session, look, normalized_workspace_links,
-    presence_paths, presence_setting, prompt_target_paths, trail, validate_canonical_paths,
-    validate_failure, validate_id, validate_presence_setting, validate_prompt_summary,
-    validate_request_id, validate_session_registration, validate_summary, validate_workspace,
+    CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, CoreError, Decision, Event, KnownVersion, Outcome,
+    Recipient, State, ToldNotice, activity_mut, current_session, error, is_false, is_zero_u64,
+    known_session, look, normalized_workspace_links, presence_paths, presence_setting,
+    prompt_target_paths, validate_canonical_paths, validate_failure, validate_id,
+    validate_presence_setting, validate_prompt_summary, validate_request_id,
+    validate_session_registration, validate_summary, validate_workspace,
     validate_workspace_link_targets, workspaces, wrote_since_boundary,
 };
 use crate::{IntentPart, SessionId, TouchedPath, WorkspaceId};
@@ -179,19 +180,15 @@ pub struct SessionActivity {
     /// first, at most `MAX_ALERTED`. Each is alerted once (ADR 0029).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alerted: Vec<String>,
-    /// Interface notices told to this session by a briefing or between
-    /// steps, newest first, at most `MAX_TOLD_NOTICES` (issue #214).
+    /// Interface notices told to this session by a briefing or a hold,
+    /// newest first, at most `MAX_TOLD_NOTICES` (issue #214).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notices_told: Vec<ToldNotice>,
-    /// Replies the session finished in this generation: a between-step
-    /// watcher started in one turn stops once this moves (issue #214).
-    #[serde(default, skip_serializing_if = "is_zero_u64")]
-    pub stops: u64,
-    /// The host's IDs of the prompts whose replies finished in this
-    /// generation, newest first, at most `MAX_STOPPED_PROMPTS`: a watcher
-    /// started for one of them has no turn left (issue #214).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub stopped_prompts: Vec<String>,
+    /// This and the next are a removed watcher's: read past, not kept.
+    #[serde(default, skip_serializing)]
+    pub stops: Removed,
+    #[serde(default, skip_serializing)]
+    pub stopped_prompts: Removed,
     /// In-flight signatures told to this session, newest first, at most
     /// `MAX_INFLIGHT_TOLD` (roadmap C7).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1216,13 +1213,9 @@ pub(crate) fn decide_set_presence(
 pub(crate) fn decide_session_end(
     state: &State,
     session_id: &String,
-    trail: &Option<TrailFacts>,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     let session = known_session(state, session_id)?;
-    if let Some(facts) = trail {
-        trail::validate_facts(facts)?;
-    }
     let ending = state
         .activity
         .get(session_id)
@@ -1236,9 +1229,6 @@ pub(crate) fn decide_session_end(
         Vec::new()
     };
     events.extend(crate::swarm::session_exit(state, session, now_ms));
-    if ending && let Some(trail) = trail::build(state, session, trail.as_ref(), now_ms) {
-        events.push(Event::TrailRecorded { trail });
-    }
     Ok(Decision {
         events,
         outcome: Outcome::SessionEnded {
@@ -1539,13 +1529,6 @@ pub(crate) fn apply_session_stopped(
     if let Some(activity) = state.activity.get_mut(session_id) {
         activity.wrote_since_boundary = false;
         activity.failed = failure.clone();
-        activity.stops = activity.stops.saturating_add(1);
-        if let Some(prompt_id) = prompt_id {
-            let stopped = &mut activity.stopped_prompts;
-            stopped.retain(|held| held != prompt_id);
-            stopped.insert(0, prompt_id.clone());
-            stopped.truncate(MAX_STOPPED_PROMPTS);
-        }
     }
     Ok(())
 }

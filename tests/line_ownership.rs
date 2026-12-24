@@ -12,7 +12,12 @@ use langspan_core::{Command, Outcome};
 use serde_json::{Value, json};
 use std::{
     fs,
-    path::PathBuf,
+    io::{BufRead, BufReader, Write},
+    os::unix::{
+        fs::PermissionsExt,
+        net::{UnixListener, UnixStream},
+    },
+    path::{Path, PathBuf},
     process::{Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -34,6 +39,7 @@ struct Fixture {
 struct Run {
     coverage: String,
     reason: Option<String>,
+    context: Option<String>,
     detail: String,
 }
 
@@ -60,24 +66,15 @@ impl Fixture {
         );
         fixture
     }
-    /// The open collisions the recap of `work` and the dashboard carry.
-    fn open_items(&self) -> (Vec<langspan_core::Collision>, Vec<langspan_core::Collision>) {
+    /// The open collisions the dashboard carries.
+    fn open_items(&self) -> Vec<langspan_core::Collision> {
         let state = self.base.join("state");
-        let ask =
-            |command| langspan::ipc::client::call(&state, &Request::new("read", command)).unwrap();
-        let recap = ask(Command::Recap {
-            workspace_id: "work".into(),
-            tag: None,
-            since: None,
-        });
-        let Outcome::Recap { recap } = recap.outcome else {
-            panic!("not a recap: {recap:?}")
+        let answer =
+            langspan::ipc::client::call(&state, &Request::new("read", Command::Dashboard)).unwrap();
+        let Outcome::Dashboard { dashboard } = answer.outcome else {
+            panic!("not a dashboard: {answer:?}")
         };
-        let dashboard = ask(Command::Dashboard);
-        let Outcome::Dashboard { dashboard } = dashboard.outcome else {
-            panic!("not a dashboard: {dashboard:?}")
-        };
-        (recap.collisions.items, dashboard.collisions.items)
+        dashboard.collisions.items
     }
     /// The checkout as a plain directory: Git reports no working tree, so a
     /// shell command's snapshot is incomplete.
@@ -114,14 +111,15 @@ impl Fixture {
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
         let reply: Option<Value> = serde_json::from_slice(&output.stdout).ok();
+        let said = |field: &str| {
+            let said = &reply.as_ref()?["hookSpecificOutput"][field];
+            said.as_str().map(str::to_owned)
+        };
         Run {
             coverage: diagnostic["coverage"].as_str().unwrap().into(),
             detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
-            reason: reply.and_then(|reply| {
-                reply["hookSpecificOutput"]["permissionDecisionReason"]
-                    .as_str()
-                    .map(str::to_owned)
-            }),
+            reason: said("permissionDecisionReason"),
+            context: said("additionalContext"),
         }
     }
     /// A complete shell call on `vendor`'s shell tool: the pre-tool
@@ -605,6 +603,54 @@ fn lines_of_a_live_session_are_protected_behind_65_newer_ended_ones() {
     assert!(reason.contains(&claude_session(ALICE)), "{reason}");
 }
 
+#[test]
+fn a_cut_made_without_knowing_who_is_live_is_told() {
+    let f = Fixture::new();
+    assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
+    f.forge_newer_writers(65);
+    fail_questions_by_name(&f.base.join("state"));
+    let run = f.shell("codex", BOB, "printf 'bob\\n' > a.txt");
+    assert_eq!(run.coverage, "admitted", "{run:?}");
+    assert!(run.detail.contains("planted"), "{run:?}");
+    let told = run.context.unwrap();
+    assert!(told.contains("did not say which still work"), "{told}");
+}
+
+fn fail_questions_by_name(state: &Path) {
+    let socket = state.join("daemon.sock");
+    let real = state.join("real.sock");
+    fs::rename(&socket, &real).unwrap();
+    let proxy = UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let frame = |stream: &UnixStream| {
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        line
+    };
+    std::thread::spawn(move || {
+        for stream in proxy.incoming() {
+            let mut stream = stream.unwrap();
+            let asked = frame(&stream);
+            if asked.is_empty() {
+                continue;
+            }
+            let mut daemon = UnixStream::connect(&real).unwrap();
+            daemon.write_all(asked.as_bytes()).unwrap();
+            let mut reply = frame(&daemon);
+            if asked.contains(":0+0+0:") {
+                let mut failed: Value = serde_json::from_str(&reply).unwrap();
+                failed["outcome"] = serde_json::to_value(langspan_core::Outcome::Error {
+                    code: "storage".into(),
+                    message: "planted".into(),
+                })
+                .unwrap();
+                reply = format!("{failed}\n");
+            }
+            stream.write_all(reply.as_bytes()).unwrap();
+        }
+    });
+}
+
 /// A shell write whose snapshot is incomplete gives no decision, never a
 /// denial, and says why.
 #[test]
@@ -657,18 +703,14 @@ fn an_unread_lines_refusal_is_an_open_collision_until_the_retry_is_admitted() {
         json!([claude_session(CAROL), claude_session(ALICE)])
     );
     assert!(items[0]["id"].as_str().unwrap().starts_with("c-"));
-    let (recap, dashboard) = f.open_items();
-    assert_eq!(recap.len(), 1, "{recap:?}");
-    assert_eq!(recap[0].id, items[0]["id"].as_str().unwrap());
-    assert_eq!(dashboard, recap);
+    let open = f.open_items();
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(open[0].id, items[0]["id"].as_str().unwrap());
     assert_eq!(f.read(CAROL).coverage, "read_recorded");
     assert_eq!(f.edit(CAROL, "alice 3", "carol 3").coverage, "admitted");
     assert_eq!(collisions(true)["items"], json!([]));
-    let (recap, dashboard) = f.open_items();
-    assert!(
-        recap.is_empty() && dashboard.is_empty(),
-        "{recap:?} {dashboard:?}"
-    );
+    let open = f.open_items();
+    assert!(open.is_empty(), "{open:?}");
     let all = collisions(false);
     assert_eq!(all["items"][0]["state"], "resolved", "{all}");
 }

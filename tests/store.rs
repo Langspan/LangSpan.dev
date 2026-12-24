@@ -963,6 +963,24 @@ fn open_fails_without_appending(path: &Path) {
 }
 
 #[test]
+fn opening_a_store_drops_the_indexes_of_removed_features() {
+    let database = Database::new();
+    drop(Store::open(&database.path()).unwrap());
+    let connection = Connection::open(database.path()).unwrap();
+    let removed = "events_report_state events_write_refused events_grant_session events_usage events_git_trouble receipts_conflict_seq";
+    for name in removed.split(' ') {
+        let create = format!("CREATE INDEX {name} ON receipts(request_id)");
+        connection.execute_batch(&create).unwrap();
+    }
+    drop(Store::open(&database.path()).unwrap());
+    let left = "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND instr(?1, name)";
+    let left: i64 = connection
+        .query_row(left, [removed], |row| row.get(0))
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[test]
 fn malformed_events_fail_closed_instead_of_resetting_history() {
     let database = Database::new();
     {
@@ -1653,47 +1671,6 @@ fn unsupported_schema_is_rejected_and_wal_is_enabled() {
 }
 
 #[test]
-fn a_recap_of_the_largest_valid_notes_still_fits_one_frame() {
-    let database = Database::new();
-    let mut store = Store::open(&database.path()).unwrap();
-    register(&mut store);
-    for index in 0..20 {
-        let paths: Vec<String> = (0..8)
-            .map(|n| format!("{}/{index:02}{n}", "d".repeat(500)))
-            .collect();
-        let command = Command::Remember {
-            workspace_id: "workspace".into(),
-            author: None,
-            text: "n".repeat(400),
-            paths,
-            symbol: None,
-            tags: Vec::new(),
-        };
-        let outcome = store
-            .execute(&format!("note-{index}"), &command, &command, 10)
-            .unwrap()
-            .outcome;
-        assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-    }
-    let command = Command::Recap {
-        workspace_id: "workspace".into(),
-        tag: None,
-        since: None,
-    };
-    let outcome = store
-        .execute("read", &command, &command, 20)
-        .unwrap()
-        .outcome;
-    let bytes = serde_json::to_vec(&outcome).unwrap().len();
-    assert!(bytes <= 48 * 1024 + 64, "{bytes}");
-    let Outcome::Recap { recap } = outcome else {
-        panic!()
-    };
-    assert!(recap.omitted_items > 0, "what was left out is counted");
-    assert!(!recap.notes.is_empty());
-}
-
-#[test]
 fn a_store_written_before_the_branch_namespace_choice_still_opens() {
     let database = Database::new();
     let enable = Command::RemoteEnable {
@@ -1991,69 +1968,6 @@ fn a_check_recorded_before_redaction_is_answered_when_retried_after_upgrade() {
     }
 }
 
-/// A long-running daemon's generation holds more events than `today` reads:
-/// the summary still finds the generation's clock anchor, behind the newest
-/// `TODAY_EVENTS`, and dates what it reads by it.
-#[test]
-fn today_finds_the_anchor_behind_a_hundred_thousand_events_of_one_generation() {
-    use langspan_core::{Event, TODAY_EVENTS};
-    const EVENTS: usize = 100_000;
-    let database = Database::new();
-    let mut store = Store::open(&database.path()).unwrap();
-    register(&mut store);
-    let generation = store.state().generation();
-    let mut connection = database.connection();
-    let anchor: String = connection
-        .query_row(
-            "SELECT event_json FROM events WHERE event_json LIKE '%clock_anchored%'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let Event::ClockAnchored { anchor } = serde_json::from_str::<Event>(&anchor).unwrap() else {
-        panic!("not an anchor: {anchor}");
-    };
-    let transaction = connection.transaction().unwrap();
-    {
-        let mut insert = transaction
-            .prepare("INSERT INTO events (event_json) VALUES (?1)")
-            .unwrap();
-        for index in 0..EVENTS {
-            let event = Event::SessionPrompted {
-                session_id: "session".into(),
-                summary: "work on the parser".into(),
-                line_digests: Vec::new(),
-                at_ms: anchor.clock_ms + index as u64,
-                generation,
-            };
-            insert
-                .execute([serde_json::to_string(&event).unwrap()])
-                .unwrap();
-        }
-    }
-    transaction.commit().unwrap();
-    let started = std::time::Instant::now();
-    let Outcome::Today { today } = store
-        .today(
-            Some("workspace"),
-            anchor.wall_ms,
-            anchor.wall_ms + EVENTS as u64,
-            anchor.clock_ms + EVENTS as u64,
-        )
-        .unwrap()
-    else {
-        panic!("not a summary");
-    };
-    eprintln!(
-        "today over {EVENTS} events of one generation: {:?}",
-        started.elapsed()
-    );
-    assert_eq!(today.undated, 0, "the anchor was found: {today:?}");
-    assert_eq!(today.sessions.len(), 1, "{today:?}");
-    assert_eq!(today.sessions[0].prompts as usize, TODAY_EVENTS);
-    assert!(today.truncated, "older prompts of the window were not read");
-}
-
 /// Whether the store writes a receipt for each command and answers a retry
 /// from it, as the routing in `Store::execute` and `Store::replay` decides
 /// (issue #371). Real SQLite: whether a receipt is stored is persistence.
@@ -2099,20 +2013,14 @@ fn store_records_and_replays_each_command_by_its_route() {
         "turn_queue",
         "workspace_list",
         "workspace_remove",
-        "recap",
-        "trails",
         "policy",
         "holders",
         "recall",
+        "recap",
         "decisions",
         "events",
-        "today",
-        "git_trouble",
         "collisions",
         "collision_resolve",
-        "report",
-        "count",
-        "usage",
         "history",
         "status_records",
         "changes",
@@ -2121,7 +2029,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "show_message",
         "message_status",
         "session_seen",
-        "between_steps",
         "observe_note_anchors",
     ];
     for (index, (op, command)) in commands.iter().enumerate() {
@@ -2147,33 +2054,6 @@ fn store_records_and_replays_each_command_by_its_route() {
             assert_eq!(second.unwrap().replayed, recorded, "{op}");
         }
     }
-}
-
-/// Review 4725756607 (issue #581): a report queued behind another is read
-/// from a snapshot opened after it was asked, so its window ends when that
-/// snapshot was taken, not when the owner queued it. Otherwise events
-/// committed while it waited are read, and settle refusals, yet fall
-/// outside the window and every edit count. The store and the reader share
-/// one real SQLite file in WAL mode, because the reader's snapshot is the
-/// subject.
-#[test]
-fn a_queued_report_ends_its_window_at_its_reads_snapshot() {
-    let database = Database::new();
-    let mut store = Store::open(&database.path()).unwrap();
-    let mut reader = langspan::store::ReportReader::open(&database.path()).unwrap();
-    let asked_ms = langspan::store::wall_now_ms();
-    std::thread::sleep(std::time::Duration::from_millis(5));
-    let written_ms = langspan::store::wall_now_ms();
-    register(&mut store);
-    let Outcome::Report { report } = reader.report("workspace", 0, asked_ms).unwrap() else {
-        panic!("no report");
-    };
-    assert!(
-        report.window.to_ms >= written_ms,
-        "the window ends at {} before the writes it read, at {written_ms}",
-        report.window.to_ms
-    );
-    assert_eq!(report.sessions.len(), 1, "{report:?}");
 }
 
 fn oldest_writer(database: &Database) -> String {

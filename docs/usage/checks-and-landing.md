@@ -1189,4 +1189,3 @@ REMOTE/BRANCH`.
 
 - [Commits in a shared checkout](commits-in-a-shared-checkout.md)
 - [Collisions to reconcile](collisions.md)
-- [Refusals this month](refusals-this-month.md)

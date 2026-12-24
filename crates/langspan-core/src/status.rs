@@ -104,7 +104,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         path_refusals: _,
         workspace_revisions: _,
         renames: _,
-        trails: _,
         kept_tests: _,
         first_writes: _,
         write_runs: _,
@@ -257,11 +256,10 @@ macro_rules! activity {
 /// Parts of the view left out, in this order, while it does not fit: each
 /// session's briefing bookkeeping and the bulkiest histories first, current
 /// coordination last. Each name is the one `StatusSummary::omitted` gives.
-const TRIMS: [Trim; 26] = [
+const TRIMS: [Trim; 25] = [
     activity!("activity.inflight_told", inflight_told),
     activity!("activity.notices_told", notices_told),
     activity!("activity.outlined", outlined),
-    activity!("activity.stopped_prompts", stopped_prompts),
     activity!("activity.line_digests", line_digests),
     activity!("activity.known", known),
     field!("test_learning", test_learning),

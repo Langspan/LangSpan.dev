@@ -52,35 +52,15 @@ in six shards on one-way pull requests and every night; the nightly run also bui
 ([`scripts/check.sh`](../scripts/check.sh)). `.github/workflows/macos-postmerge.yml`
 runs the six macOS shards after merge on `main` pushes, once per burst of landings, on a 30-minute schedule and
 on manual dispatch (with an optional `sha` input for an ancestor of
-`origin/main`). No separate soak job exists; this post-merge macOS full suite
-is the soak. `@next` and `@latest` publish on macOS only through
-`scripts/green-sha.sh`, which requires a green `macos-postmerge` run on the
-published SHA, and a failed run opens or updates the macOS `main-red`
-issue.
+`origin/main`). A release publishes only through `scripts/green-sha.sh`, which
+requires a green `macos-postmerge` run on the release commit's parent, and a
+failed run opens or updates the macOS `main-red` issue.
 
 **Hosts.** Claude Code, Codex and Antigravity have each been verified on a
 real host (below). Support for Cursor, the Hermes agent and Gemini CLI was
 removed ([ADR 0032](adr/0032-cursor-adapter.md),
 [ADR 0053](adr/0053-hermes-agent-adapter.md),
 [ADR 0033](adr/0033-gemini-cli-adapter.md)).
-
-**Token accounting (J10, issue #92).** With `--usage on`, off by default, the
-Claude Code hook reads each turn's new transcript lines at its stop and
-records their token counts as `usage_recorded`; `langspan usage` sums them
-per session, host and model, with a cost only from the owner's
-`prices.json`. A real Claude Code run recorded each turn's counts equal to
-the host's own figures, and a resumed turn's stop read only what it added
-([evidence](evidence/token-accounting/README.md)). No host run has started a
-subagent or ended a turn on an error with it on.
-
-**Git trouble baseline (H10, issue #83).** After each `Bash` call on Claude
-Code and Codex, the hook reads the command's result in memory and records a
-conflict, rejected push or revert as `git_trouble_observed` (a kind and a
-verb only); `langspan git-trouble` adds weekly `git log` counts of commits,
-reverts and merges that name a conflict. A real Claude Code merge conflict
-was counted once ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/git-trouble/README.md)); rejected
-pushes, reverts and Codex's events are covered by integration tests with
-real Git output, not by a real-host run. Not in `report` or the local page.
 
 **What is merged.** The local coordinator; Claude Code, Codex and
 [Antigravity](adr/0035-antigravity-adapter.md) adapters;
@@ -324,12 +304,6 @@ Fixed on `main` since the validation:
   than the turn's deadline that keeps the turn and lands, and a landing
   killed during its gate whose turn the next landing takes over. Pending:
   retiring the dogfood script, and a run from a real host.
-- Issue #534: the between-step watcher no longer holds a headless Claude
-  Code turn. In a pilot run (#172), Claude Code 2.1.332 ran it in the
-  foreground under `claude -p` and both agents' turns waited 1,170 s; the
-  watcher now exits 0 at once unless `CLAUDE_CODE_ENTRYPOINT` is `cli`
-  ([ADR 0002](adr/0002-claude-code-adapter.md)). Tested with the real hook
-  binary against a real coordinator (`tests/between_steps.rs`); the live
 - Issue #728: `langspan catch-up` brings a shared checkout's branch up to
   date with its integration branch file by file: files nobody edits take the
   new version, edited ones get the incoming change merged into their working
@@ -672,11 +646,10 @@ oversized input, and two end-to-end cases with a real daemon in which files
 change on disk. No native-agent run uses the index yet, and no measurement
 shows it improving an outcome.
 
-### Recap, remembered notes and diagnostics (branch `feat/recap-remember-doctor`)
+### Remembered notes and diagnostics (branch `feat/recap-remember-doctor`)
 
 | Area | Implemented | Remaining boundary |
 | --- | --- | --- |
-| Recap | `recap WORKSPACE` and MCP `langspan_recap`: a bounded account from projected state, under 48 KiB | One workspace at a time. `status` is bounded the same way and pages full history with `status --all`. |
 | Notes | `remember` / `forget` and MCP tools; one line of at most 400 bytes about the workspace or up to 8 files; told to sessions working there; kept across restarts; 64 per workspace | Local only. Any local session can read and forget any note. |
 | Scan outcome | A failed scan is state (`scan_failed`), recorded once per distinct reason and cleared by a complete scan | The reason is the observer's own bounded message. |
 | Reserved numbers | `reserve SESSION KEY [AFTER]` (capability `reservations`, [ADR 0044](adr/0044-reserved-numbers.md), issue #299) takes the next number of a counter per repository; other running sessions' claims appear in briefings. Two sessions in two worktrees getting different numbers and seeing each other's claim is tested in-process (`crates/langspan-core/tests/core/reservations.rs`); the CLI reply and briefing line in `tests/golden/transcript/coordination.txt` | No MCP tool. Numbers are not read from files or branches. No host run. |

@@ -296,9 +296,6 @@ pub struct Registration {
     /// True adds `--outline-reads on` (roadmap A11), and the host's read
     /// tool to its pre-tool matcher.
     pub outline_reads: bool,
-    /// True adds `--usage on` (issue #92): a Claude Code stop reads its
-    /// transcript's token counts.
-    pub usage: bool,
 }
 
 impl Presence {
@@ -311,25 +308,6 @@ impl Presence {
             words.extend(["--presence-minutes".into(), minutes.to_string()]);
         }
         words
-    }
-
-    /// Take one presence option of an installed command, in the order
-    /// `words` writes them; false for anything else.
-    fn parse(&mut self, option: &str, value: &str) -> bool {
-        match (option, value) {
-            ("--presence", "off") if self.shown && self.minutes.is_none() => {
-                self.shown = false;
-                true
-            }
-            ("--presence-minutes", value) if self.minutes.is_none() => match Self::minutes(value) {
-                Ok(Some(minutes)) => {
-                    self.minutes = Some(minutes);
-                    true
-                }
-                _ => false,
-            },
-            _ => false,
-        }
     }
 }
 
@@ -483,7 +461,6 @@ impl Registration {
         }
         words.extend(self.presence.words());
         words.extend(on_words("--outline-reads", self.outline_reads));
-        words.extend(on_words("--usage", self.usage));
         words.join(" ")
     }
 }
@@ -529,8 +506,6 @@ pub struct UserRegistration {
     pub presence: Presence,
     /// As `Registration::outline_reads`.
     pub outline_reads: bool,
-    /// As `Registration::usage`.
-    pub usage: bool,
 }
 
 impl UserRegistration {
@@ -560,7 +535,6 @@ impl UserRegistration {
         }
         words.extend(self.presence.words());
         words.extend(on_words("--outline-reads", self.outline_reads));
-        words.extend(on_words("--usage", self.usage));
         words.join(" ")
     }
 }
@@ -575,8 +549,8 @@ fn on_words(option: &str, on: bool) -> Vec<String> {
     }
 }
 
-/// The user-level registration a hook entry carries, if LangSpan wrote it.
-/// Only the marked, exactly generated form is ours.
+/// The user-level registration a hook entry carries, if LangSpan wrote it:
+/// marked, and the generated words with any options after them.
 pub fn parse_user_hook(vendor: Vendor, hook: &Value) -> Option<UserRegistration> {
     parse_user_hook_naming(vendor, hook).map(|(parsed, _)| parsed)
 }
@@ -610,31 +584,47 @@ pub(crate) fn parse_user_hook_naming(
         false if follows_state_dir_variable(vendor) => unnamed_state_dir()?,
         false => return None,
     };
-    let (mut share_prompt, mut presence) = (true, Presence::default());
-    let (mut outline_reads, mut usage) = (false, false);
-    let mut options = &words[if named { 5 } else { 3 }..];
-    while let [option, value, rest @ ..] = options {
-        match (option.as_str(), value.as_str()) {
-            ("--prompt-summary", "off") if share_prompt => share_prompt = false,
-            ("--outline-reads", "on") if !outline_reads => outline_reads = true,
-            ("--usage", "on") if !usage => usage = true,
-            (option, value) if presence.parse(option, value) => {}
-            _ => return None,
-        }
-        options = rest;
-    }
-    if !options.is_empty() || words[1] != "hook" || words[2] != vendor.name() {
-        return None;
-    }
-    let parsed = UserRegistration {
+    let mut parsed = UserRegistration {
         executable: words[0].clone().into(),
         state_dir,
-        share_prompt,
-        presence,
-        outline_reads,
-        usage,
+        share_prompt: true,
+        presence: Presence::default(),
+        outline_reads: false,
     };
-    (parsed.body(vendor, event.as_deref(), named) == body).then_some((parsed, named))
+    let fixed = parsed.body(vendor, event.as_deref(), named);
+    let options = Options::after(&fixed, body)?;
+    parsed.share_prompt = !options.say("--prompt-summary", "off");
+    parsed.presence = options.presence();
+    parsed.outline_reads = options.say("--outline-reads", "on");
+    Some((parsed, named))
+}
+
+/// The options of an installed command, after the words every install
+/// writes. An option this version does not write leaves the entry LangSpan's,
+/// so the next setup rewrites it; other shell text, or the watcher's
+/// `--mode`, does not.
+struct Options<'a>(Vec<&'a str>);
+
+impl<'a> Options<'a> {
+    fn after(fixed: &str, body: &'a str) -> Option<Self> {
+        let rest = body.strip_prefix(fixed)?;
+        let plain = |b: u8| b.is_ascii_alphanumeric() || b" -_.".contains(&b);
+        let words: Vec<_> = rest.split_whitespace().collect();
+        let options = rest.is_empty() || rest.starts_with(" --") && rest.bytes().all(plain);
+        (options && !words.contains(&"--mode")).then_some(Self(words))
+    }
+
+    fn say(&self, option: &str, value: &str) -> bool {
+        self.0.windows(2).any(|pair| pair == [option, value])
+    }
+
+    fn presence(&self) -> Presence {
+        let minutes = self.0.windows(2).find(|p| p[0] == "--presence-minutes");
+        Presence {
+            shown: !self.say("--presence", "off"),
+            minutes: minutes.and_then(|p| Presence::minutes(p[1]).ok().flatten()),
+        }
+    }
 }
 
 pub fn is_user_managed_for(vendor: Vendor, hook: &Value) -> bool {
@@ -663,6 +653,18 @@ fn entries_of(group: &Value) -> Vec<&Value> {
         Some(entries) => entries.iter().collect(),
         None => vec![group],
     }
+}
+
+/// An option in `ours` that no install of this version writes, as one from
+/// another version or a hand can leave it.
+pub fn unwritten_option(settings: &Value, ours: impl Fn(&Value) -> bool) -> Option<String> {
+    let written = "--event --state-dir --workspace --root --prompt-summary --code-briefing \
+                   --presence --presence-minutes --outline-reads";
+    managed_hooks(settings, ours)
+        .iter()
+        .filter_map(|hook| words(hook["command"].as_str()?))
+        .flatten()
+        .find(|word| word.starts_with("--") && !written.split(' ').any(|known| known == word))
 }
 
 /// Whether the settings switch LangSpan's hooks off as a whole: an
@@ -795,7 +797,7 @@ pub fn is_managed_for(vendor: Vendor, hook: &Value) -> bool {
 }
 
 /// The project-level registration a hook entry carries, if LangSpan wrote
-/// it. Only the exactly generated form is ours.
+/// it: the generated words with any options after them.
 pub fn parse_project_hook(vendor: Vendor, hook: &Value) -> Option<Registration> {
     if hook.get("type").and_then(Value::as_str) != Some("command") {
         return None;
@@ -809,45 +811,24 @@ pub fn parse_project_hook(vendor: Vendor, hook: &Value) -> Option<Registration> 
     if words.len() < 9 {
         return None;
     }
-    let (mut share_prompt, mut code_briefing) = (true, true);
-    let mut presence = Presence::default();
-    let (mut outline_reads, mut usage) = (false, false);
-    let mut options = &words[9..];
-    while let [option, value, rest @ ..] = options {
-        match (option.as_str(), value.as_str()) {
-            ("--prompt-summary", "off") if share_prompt => share_prompt = false,
-            ("--code-briefing", "off") if code_briefing => code_briefing = false,
-            ("--outline-reads", "on") if !outline_reads => outline_reads = true,
-            ("--usage", "on") if !usage => usage = true,
-            (option, value) if presence.parse(option, value) => {}
-            _ => return None,
-        }
-        options = rest;
-    }
-    if !options.is_empty()
-        || words[1] != "hook"
-        || words[2] != vendor.name()
-        || words[3] != "--state-dir"
-        || words[5] != "--workspace"
-        || words[7] != "--root"
-    {
-        return None;
-    }
-    let parsed = Registration {
+    let mut parsed = Registration {
         executable: words[0].clone().into(),
         state_dir: words[4].clone().into(),
         workspace_id: words[6].clone(),
         root: words[8].clone().into(),
-        share_prompt,
-        code_briefing,
-        presence,
-        outline_reads,
-        usage,
+        share_prompt: true,
+        code_briefing: true,
+        presence: Presence::default(),
+        outline_reads: false,
     };
-    let ours = parsed.command_body(vendor, event.as_deref()) == body
-        && (marked
-            || vendor == Vendor::ClaudeCode
-                && Path::new(&words[0]).file_name().and_then(|n| n.to_str()) == Some("langspan"));
+    let options = Options::after(&parsed.command_body(vendor, event.as_deref()), body)?;
+    parsed.share_prompt = !options.say("--prompt-summary", "off");
+    parsed.code_briefing = !options.say("--code-briefing", "off");
+    parsed.presence = options.presence();
+    parsed.outline_reads = options.say("--outline-reads", "on");
+    let ours = marked
+        || vendor == Vendor::ClaudeCode
+            && Path::new(&words[0]).file_name().and_then(|n| n.to_str()) == Some("langspan");
     ours.then_some(parsed)
 }
 
@@ -933,7 +914,6 @@ mod tests {
             share_prompt: false,
             presence: Presence::default(),
             outline_reads: false,
-            usage: false,
         };
         for vendor in [Vendor::ClaudeCode, Vendor::Codex] {
             let event = Some(vendor.hook_events()[0]);
@@ -993,7 +973,6 @@ mod tests {
             code_briefing: true,
             presence: Presence::default(),
             outline_reads: false,
-            usage: false,
         }
     }
 
@@ -1235,7 +1214,6 @@ mod tests {
             share_prompt: true,
             presence: Presence::default(),
             outline_reads: false,
-            usage: false,
         }
     }
 
@@ -1310,7 +1288,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_exact_user_level_form_is_recognised() {
+    fn the_user_level_form_is_recognised_with_any_options_and_no_other_words() {
         let private = UserRegistration {
             share_prompt: false,
             ..user("/opt/it's/langspan")
@@ -1351,15 +1329,31 @@ mod tests {
             }
         }
         let body = "'/opt/bin/langspan' hook claude-code --state-dir '/s'";
+        for options in [
+            "--from-another-version on",
+            "--from-another-version",
+            "--ttl-ms 1",
+            "--presence-minutes 3 --presence off",
+            "--presence-minutes 31",
+            "--presence on",
+            "--presence off --presence off",
+        ] {
+            let command = format!("{body} {options} # langspan-managed:claude-code:user:v1");
+            assert!(
+                is_user_managed_for(
+                    Vendor::ClaudeCode,
+                    &json!({"type": "command", "command": command})
+                ),
+                "{command}"
+            );
+        }
         for command in [
             body.to_owned(),
             format!("{body} # langspan-managed:claude-code:v1"),
-            format!("{body} --ttl-ms 1 # langspan-managed:claude-code:user:v1"),
-            format!("{body} --presence-minutes 3 --presence off # langspan-managed:claude-code:user:v1"),
-            format!("{body} --presence-minutes 10 # langspan-managed:claude-code:user:v1"),
-            format!("{body} --presence-minutes 31 # langspan-managed:claude-code:user:v1"),
-            format!("{body} --presence on # langspan-managed:claude-code:user:v1"),
-            format!("{body} --presence off --presence off # langspan-managed:claude-code:user:v1"),
+            format!("{body} word # langspan-managed:claude-code:user:v1"),
+            format!("{body} --mode between-steps # langspan-managed:claude-code:user:v1"),
+            format!("{body} --option $(id) # langspan-managed:claude-code:user:v1"),
+            format!("{body} --option on; id # langspan-managed:claude-code:user:v1"),
             format!("{body} && rm -rf / # langspan-managed:claude-code:user:v1"),
             "'/opt/bin/langspan' hook codex --state-dir '/s' # langspan-managed:claude-code:user:v1".into(),
         ] {
@@ -1514,7 +1508,6 @@ mod tests {
             code_briefing: true,
             presence: Presence::default(),
             outline_reads: false,
-            usage: false,
         };
         for vendor in Vendor::ALL {
             let ours = |hook: &Value| is_managed_for(vendor, hook);
@@ -1574,32 +1567,6 @@ mod tests {
                 .unwrap()
                 .outline_reads
         );
-    }
-
-    /// Issue #92: `--usage on` is written last, with the other opt-in, and
-    /// reads back from a project and a user-level command; off writes
-    /// nothing.
-    #[test]
-    fn usage_on_is_written_after_outline_reads_and_parses_back() {
-        let on = Registration {
-            outline_reads: true,
-            usage: true,
-            ..registration("/work/repo")
-        };
-        let body = on.command_body(Vendor::ClaudeCode, None);
-        assert!(body.ends_with(" --outline-reads on --usage on"), "{body}");
-        let hook = json!({"type": "command", "command": on.command_for(Vendor::ClaudeCode)});
-        let parsed = parse_project_hook(Vendor::ClaudeCode, &hook).unwrap();
-        assert!(parsed.usage && parsed.outline_reads);
-        let plain = registration("/work/repo").command_body(Vendor::ClaudeCode, None);
-        assert!(!plain.contains("--usage"), "{plain}");
-        let user = UserRegistration {
-            usage: true,
-            ..user("/opt/bin/langspan")
-        };
-        let command = user.command_for_event(Vendor::ClaudeCode, Some("Stop"));
-        let hook = json!({"type": "command", "command": command});
-        assert!(parse_user_hook(Vendor::ClaudeCode, &hook).unwrap().usage);
     }
 
     fn registration_off() -> Registration {
@@ -1771,84 +1738,43 @@ mod tests {
         assert!(installed_executable(&missing).is_err());
     }
 
-    /// The between-step watcher entries (issue #214) in `settings`.
-    fn watchers(settings: &Value) -> Vec<Value> {
-        managed_hooks(settings, |hook| {
-            hook["command"]
-                .as_str()
-                .is_some_and(|command| command.contains(" --mode between-steps"))
-        })
-    }
-
+    /// The background watcher an earlier build wrote beside its prompt hook
+    /// goes at the next install and at an uninstall; one the owner wrote, or
+    /// one that differs, stays.
     #[test]
-    fn a_claude_code_install_adds_one_background_watcher_beside_its_prompt_hook() {
+    fn an_earlier_builds_background_watcher_is_taken_out_and_the_owners_own_is_not() {
         let project = plan(None, Some(&registration("/r"))).unwrap();
         let user =
             plan_user_for(Vendor::ClaudeCode, None, Some(&user("/opt/bin/langspan"))).unwrap();
-        for (settings, ours) in [
-            (
-                &project,
-                &(|hook: &Value| is_managed_for(Vendor::ClaudeCode, hook))
-                    as &dyn Fn(&Value) -> bool,
-            ),
-            (&user, &|hook: &Value| {
-                is_user_managed_for(Vendor::ClaudeCode, hook)
-            }),
-        ] {
-            let found = watchers(settings);
-            assert_eq!(found.len(), 1, "{settings:#}");
-            let watcher = &found[0];
-            assert_eq!(watcher["asyncRewake"], json!(true));
-            assert_eq!(
-                watcher["timeout"],
-                json!(crate::hosts::WATCHER_TIMEOUT_SECONDS)
-            );
-            let group = &settings["hooks"]["UserPromptSubmit"][0]["hooks"];
-            assert_eq!(group.as_array().unwrap().len(), 2, "{group:#}");
-            assert!(ours(&group[0]), "the prompt hook comes first");
-            assert_eq!(group[1], *watcher);
-            let prompt = group[0]["command"].as_str().unwrap();
-            let command = watcher["command"].as_str().unwrap();
-            let (body, marker) = prompt.split_at(prompt.find(" # langspan-managed").unwrap());
-            assert_eq!(command, format!("{body} --mode between-steps{marker}"));
-            let all: usize = settings["hooks"]
-                .as_object()
-                .unwrap()
-                .values()
-                .flat_map(|groups| groups.as_array().unwrap())
-                .flat_map(|group| group["hooks"].as_array().unwrap())
-                .filter(|hook| hook.get("asyncRewake").is_some())
-                .count();
-            assert_eq!(all, 1);
-        }
-        let twice = plan(Some(project.clone()), Some(&registration("/r"))).unwrap();
+        let entry = |settings: &Value, background: bool, mode: &str| {
+            let command = settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"].clone();
+            let command = command.as_str().unwrap();
+            let (body, mark) = command.split_at(command.find(" # langspan-managed").unwrap());
+            json!({"type": "command", "command": format!("{body} --mode {mode}{mark}"),
+                "asyncRewake": background, "timeout": 1260})
+        };
+        let with = |settings: &Value, entry: Value| {
+            let mut settings = settings.clone();
+            let group = &mut settings["hooks"]["UserPromptSubmit"][0]["hooks"];
+            group.as_array_mut().unwrap().push(entry);
+            settings
+        };
+        let old = with(&project, entry(&project, true, "between-steps"));
         assert_eq!(
-            twice, project,
-            "reinstalling replaces rather than duplicates"
+            plan(Some(old.clone()), Some(&registration("/r"))).unwrap(),
+            project
         );
-        assert!(watchers(&plan(Some(project), None).unwrap()).is_empty());
-        let removed = plan_user_for(Vendor::ClaudeCode, Some(user), None).unwrap();
-        assert!(watchers(&removed).is_empty(), "{removed:#}");
-        for vendor in [Vendor::Codex, Vendor::Antigravity] {
-            let settings = plan_for(vendor, None, Some(&registration("/r"))).unwrap();
-            assert!(watchers(&settings).is_empty(), "{}", vendor.name());
-        }
-    }
-
-    #[test]
-    fn a_hand_written_watcher_like_entry_is_not_taken_for_langspan_s() {
-        let registered = plan(None, Some(&registration("/r"))).unwrap();
-        let watcher = watchers(&registered)[0].clone();
-        let mut sync = watcher.clone();
-        sync.as_object_mut().unwrap().remove("asyncRewake");
-        let mut other = watcher.clone();
-        other["command"] = json!(
-            watcher["command"]
-                .as_str()
-                .unwrap()
-                .replace("--mode between-steps", "--mode between-steps-2")
+        assert_eq!(
+            plan(Some(old), None).unwrap(),
+            plan(Some(project.clone()), None).unwrap()
         );
-        let owners = json!({"hooks": {"UserPromptSubmit": [{"hooks": [sync, other]}]}});
+        let old = with(&user, entry(&user, true, "between-steps"));
+        let left = plan_user_for(Vendor::ClaudeCode, Some(old), None).unwrap();
+        assert!(!left.to_string().contains("between-steps"), "{left:#}");
+        let owners = json!({"hooks": {"UserPromptSubmit": [{"hooks": [
+            entry(&project, false, "between-steps"),
+            entry(&project, true, "between-steps-2"),
+        ]}]}});
         assert_eq!(plan(Some(owners.clone()), None).unwrap(), owners);
     }
 

@@ -259,7 +259,8 @@ The coordinator records the observation at the request's time, answers
 `session_liveness` with it, and logs `session_liveness_observed`. Liveness
 MUST NOT extend, release or reactivate a lease. A coordinator MUST refuse an
 observation of another process than the one already observed for the session
-in this generation with `process_identity_mismatch`.
+in this generation with `process_identity_mismatch`, unless that one is
+recorded as `exited` and the other is `alive`: the session was resumed.
 
 ### `admit`
 
@@ -427,7 +428,7 @@ A coordinator MUST refuse a `limit` outside 1 to 1,000 with
 ### `state_summary` (reference coordinator extension)
 
 Clients request the `state_summary` capability to read current session counts
-and counts of prevented conflicts, landings and failed checks since `from_ms`
+and the count of refused writes and held commits since `from_ms`
 (Unix milliseconds). An optional `root` scopes both to the repository and its
 linked worktrees. Omit it to include all workspaces. The coordinator returns a
 `state_summary` outcome with the counts in `summary`.

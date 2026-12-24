@@ -18,8 +18,8 @@ From a checkout containing the properties, run the graph, stored-count, briefing
 ```sh
 PROPTEST_RNG_SEED=118 cargo nextest run --locked \
   -p langspan --test properties --test graph --test break_alerts \
-  -p langspan-core --test interface_counts -p langspan-graph --test extract \
-  -E 'test(interfaces::) | test(same_named) | binary(interface_counts)' --retries 0
+  -p langspan-core --test core -p langspan-graph --test languages \
+  -E 'test(interfaces::) | test(same_named) | test(/^interface_counts::/)' --retries 0
 ```
 
 To test a historical graph, set `TREE` to a disposable checkout of the broken parent or fixed child, and use a separate build directory per revision. From the checkout containing this file, add only the test dependencies and inputs to the historical checkout.

@@ -114,7 +114,6 @@ mod tests {
             share_prompt: true,
             presence: Presence::default(),
             outline_reads: false,
-            usage: false,
         };
         let write = |state_dir: &Path| {
             let hooks = grok::plan(None, Some(&registration(state_dir))).unwrap();
@@ -151,7 +150,6 @@ mod tests {
             share_prompt: true,
             presence: Presence::default(),
             outline_reads: false,
-            usage: false,
         };
         let mut hooks = grok::plan(None, Some(&registration)).unwrap();
         std::fs::write(&file, serde_json::to_vec(&hooks).unwrap()).unwrap();

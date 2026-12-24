@@ -154,6 +154,8 @@ impl Drop for Scratch {
     }
 }
 
+/// Each command refuses some option as not valid, except a hook: one that
+/// an older version installed may still pass an option that is gone.
 #[test]
 fn every_option_against_every_command_matches_the_table() {
     let scratch = Scratch(PathBuf::from(format!(
@@ -193,7 +195,7 @@ fn every_option_against_every_command_matches_the_table() {
                 broken.push(format!("langspan {form} {}: {why}", option.unwrap_or("")));
             }
         }
-        if !row.iter().any(table::refused_as_not_valid) {
+        if !form.starts_with("hook ") && !row.iter().any(table::refused_as_not_valid) {
             broken.push(format!("langspan {form} refuses no option as not valid"));
         }
     }

@@ -163,7 +163,7 @@ LangSpan's entries are the hook definition named
 unchanged, so an owner's file in the standard two-space JSON layout round-trips
 byte for byte. A definition emptied by removal goes with it. Each command
 carries the usual ownership marker (`# langspan-managed:antigravity:v1`, or
-`:user:v1`), and only the exactly generated form, with a registered event, is
+`:user:v1`), and the generated form with a registered event, whatever options follow, is
 LangSpan's. The rules from [ADR 0010](0010-user-level-install.md) hold: a
 concurrent change is planned again, never overwritten; reinstalling changes
 nothing. Each hook has `"timeout": 5`. `--skill` writes the LangSpan skill

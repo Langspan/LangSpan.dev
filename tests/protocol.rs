@@ -1,4 +1,4 @@
-use langspan::protocol::{CAPABILITIES, Request, Response, encode, read_frame};
+use langspan::protocol::{CAPABILITIES, Request, Response, encode, read_frame, read_request};
 use langspan_core::{Briefing, Command, Outcome};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -812,66 +812,14 @@ fn message_events_recorded_before_delivery_receipts_still_read() {
     assert_eq!(encode(&request).unwrap(), format!("{brief}\n").into_bytes());
 }
 
-/// Roadmap C9: a session end carrying the journal's facts for its trail, a
-/// trail listing request, and its answer. An end without `trail`, as an
-/// earlier client sends it, still reads.
+/// Issue #214: a hook's report of the notices it showed, and the prompt a
+/// stop ended, which an older hook leaves out.
 #[test]
-fn the_trail_vectors_keep_their_meaning() {
-    let Command::SessionEnd {
-        session_id,
-        trail: Some(trail),
-    } = command("session-end-trail-request-v10.json")
-    else {
-        panic!("a session end with its trail");
-    };
-    assert_eq!(session_id, "claude-code.alice");
-    assert_eq!(trail.edited[0].lines[0].end_line, 72);
-    assert_eq!(trail.uncommitted, ["src/upload.rs", "tests/upload.rs"]);
-    let earlier: Request = read(
-        r#"{"version":10,"request_id":"e","command":{"op":"session_end","session_id":"claude-code.alice"}}"#,
-    );
-    assert!(matches!(
-        earlier.command,
-        Command::SessionEnd { trail: None, .. }
-    ));
-    assert_eq!(
-        command("trail-request-v10.json"),
-        Command::Trails {
-            workspace_id: "demo".into(),
-            limit: Some(4),
-        }
-    );
-    let Outcome::Trails { trails, .. } = outcome("trails-response-v10.json") else {
-        panic!("a trail listing");
-    };
-    assert_eq!(trails[0].age_ms, Some(1_200_000));
-    let trail = &trails[0].trail;
-    assert_eq!(
-        trail.checks[0].result,
-        langspan_core::CheckResult::Passed {}
-    );
-    assert_eq!(trail.taken_by.as_deref(), Some("codex.bob"));
-}
-
-/// Issue #214: a between-step watcher's ask and the answer that tells it a
-/// notice. `stops` is absent from a first ask.
-#[test]
-fn the_between_steps_vectors_keep_their_meaning() {
+fn a_shown_report_and_a_stop_keep_their_meaning() {
     let asked = |command: &str| {
         let text = format!(r#"{{"version":10,"request_id":"w","command":{command}}}"#);
         read::<Request>(&text)
     };
-    let watch = |stops, prompt_id: Option<&str>| Command::BetweenSteps {
-        session_id: "claude-code.alice".into(),
-        stops,
-        prompt_id: prompt_id.map(str::to_owned),
-    };
-    assert_eq!(
-        command("between-steps-request-v10.json"),
-        watch(Some(3), Some("38ca4096-2385-4d27-97e1-59b74594c136"))
-    );
-    let first = asked(r#"{"op":"between_steps","session_id":"claude-code.alice"}"#);
-    assert_eq!(first.command, watch(None, None));
     let shown =
         r#"{"op":"interface_shown","session_id":"claude-code.alice","notice_ids":["n1","n2"]}"#;
     let request = asked(shown);
@@ -896,18 +844,6 @@ fn the_between_steps_vectors_keep_their_meaning() {
             ..
         }
     ));
-    let Outcome::BetweenSteps {
-        open,
-        stops,
-        interface_changes,
-        ..
-    } = outcome("between-steps-response-v10.json")
-    else {
-        panic!("a between-steps answer");
-    };
-    assert!(open);
-    assert_eq!(stops, 3);
-    assert_eq!(interface_changes[0].affected, ["src/main.rs"]);
 }
 
 /// Roadmap A11's golden vectors: the hook's `outline_read` request, the
@@ -1015,6 +951,32 @@ fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
         "0.70.0 does not declare {unknown:#?}: it refuses an answer with an unknown field in a \
          stored object; one that only answers carry belongs in NOT_DECLARED"
     );
+}
+
+const REFUSED_OF_0_70_0: &str = "between_steps count examples git_trouble observe_wake record_git_trouble \
+    record_usage report report_keys retire_example show_example today \
+    trails usage wake_answer wake_attach wake_disable wake_enable";
+
+#[test]
+fn every_request_of_0_70_0_is_read_or_refused_on_purpose() {
+    let refused: BTreeSet<_> = include_str!("../fixtures/requests/0.70.0.jsonl")
+        .lines()
+        .filter(|frame| read_request(frame.as_bytes()).is_err())
+        .filter_map(|frame| frame.split(r#""op":""#).nth(1)?.split('"').next())
+        .collect();
+    let named = REFUSED_OF_0_70_0.split(' ').collect();
+    assert_eq!(refused, named, "name a request 0.70.0 sends to refuse it");
+}
+
+#[test]
+fn the_summary_of_a_coordinator_of_0_70_0_is_still_read() {
+    let answer: Response = read(
+        r#"{"version":10,"request_id":"summary-1","replayed":false,"generation":2,"lease_valid":null,"outcome":{"type":"state_summary","summary":{"active":2,"waiting":1,"needs_human":1,"total":4,"settled":3,"snoozed":1,"collisions_avoided_today":5,"shipped_today":2,"broken_builds_today":0}}}"#,
+    );
+    let Outcome::StateSummary { summary, .. } = answer.outcome else {
+        panic!("a summary");
+    };
+    assert_eq!((summary.total, summary.refusals_today), (4, 0));
 }
 
 /// Issue #283: two features each add a capability on a line of its own, in
@@ -1143,10 +1105,10 @@ fn a_checkout_report_is_the_same_request_with_and_without_its_clock_time() {
     assert!(!anchored.same_request(&report(50_001)));
 }
 
-/// What a landing, a report, a renamed name's history and a recall tell
+/// What a landing, a renamed name's history and a recall tell
 /// beyond their first form.
 #[test]
-fn the_history_report_landing_and_recall_vectors_keep_their_meaning() {
+fn the_history_landing_and_recall_vectors_keep_their_meaning() {
     use langspan_core::AnchorState;
     let Outcome::History { history } = outcome("rename-history-response-v10.json") else {
         panic!("a history");
@@ -1156,10 +1118,6 @@ fn the_history_report_landing_and_recall_vectors_keep_their_meaning() {
         history.entries[1].before_path.as_deref(),
         Some("app/old_users.py")
     );
-    let Outcome::Report { report } = outcome("report-response-v10.json") else {
-        panic!("a report");
-    };
-    assert_eq!(report.sessions[0].counts.refusal_outcomes["adapted"], 1);
     let Outcome::Landed { landing } = outcome("landed-response-v10.json") else {
         panic!("a landing");
     };

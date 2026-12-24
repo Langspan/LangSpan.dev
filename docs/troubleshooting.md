@@ -146,7 +146,7 @@ a newer LangSpan wrote".
 ~/.local/state/langspan/config.json has `from_the_future`, a key or value this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `from_the_future` from ~/.local/state/langspan/config.json
 ```
 
-A file you edit by hand, such as `prices.json`, keeps its usual error and ends
+A file you edit by hand keeps its usual error and ends
 with `; if a newer LangSpan wrote it, upgrade, or move FILE aside`. A
 repository file LangSpan reads from Git, such as `.langspan/land.json`,
 `.langspan/promotion.json` or

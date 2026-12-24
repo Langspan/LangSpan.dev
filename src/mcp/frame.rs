@@ -129,25 +129,6 @@ pub(super) fn bounded_result(response: Response) -> Result<CallToolResult, Error
             });
             Some(render(&state, &summary)?)
         }
-        Outcome::Recap { recap } => {
-            let render = |recap: &langspan_core::Recap| {
-                tool_result(with(Outcome::Recap {
-                    recap: recap.clone(),
-                }))
-                .map(|result| {
-                    with_note(
-                        result,
-                        Some(format!(
-                            "{CUT_NOTE}: omitted_items counts what was left out. \
-                             Every record is in langspan_status with all."
-                        )),
-                    )
-                })
-            };
-            let mut recap = recap.clone();
-            recap.shrink_until(|recap| render(recap).is_ok_and(|result| fits_one_frame(&result)));
-            Some(render(&recap)?)
-        }
         _ => None,
     };
     Ok(within_one_frame(cut.unwrap_or(whole), &request_id))

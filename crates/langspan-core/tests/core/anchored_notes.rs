@@ -230,23 +230,7 @@ fn a_deleted_definition_reads_gone_and_the_note_is_still_listed() {
     );
     assert_eq!(events.len(), 1);
     assert_eq!(note(&state, "note-7").anchor_state, Some(AnchorState::Gone));
-    let (outcome, _) = run(
-        &mut state,
-        "recap",
-        Command::Recap {
-            workspace_id: "demo".into(),
-            tag: None,
-            since: None,
-        },
-        20,
-    );
-    match outcome {
-        Outcome::Recap { recap } => {
-            assert_eq!(recap.notes.len(), 1);
-            assert_eq!(recap.notes[0].anchor_state, Some(AnchorState::Gone));
-        }
-        other => panic!("{other:?}"),
-    }
+    assert_eq!(state.notes()["demo"].len(), 1);
 }
 
 #[test]
@@ -451,58 +435,6 @@ fn current_notes_are_chosen_before_changed_and_gone_ones() {
         told[1..]
             .iter()
             .all(|note| note.anchor_state == Some(AnchorState::Changed))
-    );
-}
-
-#[test]
-fn recap_with_a_tag_lists_only_notes_tagged_so() {
-    let mut state = ready();
-    remember(
-        &mut state,
-        "tagged",
-        &["src/api.rs"],
-        "parse_upload",
-        &["api", "net"],
-        Some(api_index("a", "b")),
-    );
-    remember(
-        &mut state,
-        "other",
-        &["src/api.rs"],
-        "send_upload",
-        &["net"],
-        Some(api_index("a", "b")),
-    );
-    let (outcome, _) = run(
-        &mut state,
-        "recap",
-        Command::Recap {
-            workspace_id: "demo".into(),
-            tag: Some("api".into()),
-            since: None,
-        },
-        20,
-    );
-    match outcome {
-        Outcome::Recap { recap } => {
-            let ids: Vec<&str> = recap.notes.iter().map(|n| n.note_id.as_str()).collect();
-            assert_eq!(ids, ["tagged"]);
-        }
-        other => panic!("{other:?}"),
-    }
-    let (outcome, _) = run(
-        &mut state,
-        "recap-2",
-        Command::Recap {
-            workspace_id: "demo".into(),
-            tag: Some("API".into()),
-            since: None,
-        },
-        20,
-    );
-    assert!(
-        matches!(&outcome, Outcome::Error { code, .. } if code == "invalid_tag"),
-        "{outcome:?}"
     );
 }
 

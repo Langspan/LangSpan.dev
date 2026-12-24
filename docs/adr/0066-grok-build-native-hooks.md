@@ -7,7 +7,8 @@
 Grok Build 1.0.104 imports hooks from `~/.claude/settings.json` by default
 through the `hooks` setting in `[compat.claude]`. Grok ignores
 `asyncRewake` and runs the handler in the foreground. LangSpan's imported
-between-steps watcher stalled each prompt for up to its 21-minute timeout.
+between-steps watcher stalled each prompt for up to its 21-minute timeout
+(the watcher was removed on 23 December 2026).
 
 Grok sets `GROK_HOOK_EVENT`, `GROK_HOOK_NAME`, `GROK_SESSION_ID` and
 `GROK_WORKSPACE_ROOT` for every hook, including imported commands. The
@@ -31,10 +32,9 @@ First run and setup also recognize the Grok executable before its home
 exists. When Grok is selected, the plan includes its hooks at the same
 path. Applying the plan creates the directory.
 It copies the Claude Code user-level hook groups for events Grok lists.
-It leaves out `PostToolBatch` and the between-steps watcher. Each command
-carries `--caller grok` and the marker `# langspan-managed:grok:v1`.
-Uninstall removes those entries and deletes the file if they were its
-only contents.
+It leaves out `PostToolBatch`. Each command carries `--caller grok` and
+the marker `# langspan-managed:grok:v1`. Uninstall removes those entries
+and deletes the file if they were its only contents.
 
 ### Identity
 
@@ -44,10 +44,9 @@ native Grok attribution.
 ### The Grok env guard
 
 When `GROK_HOOK_EVENT` has a value, a `claude-code` hook without
-`--caller grok` drains stdin and exits 0. This also covers the imported
-watcher. Only the native entry acts on each event. Doctor warns if the
-variable is exported in its own environment, since Claude Code would
-inherit it and skip its hooks.
+`--caller grok` drains stdin and exits 0. Only the native entry acts on
+each event. Doctor warns if the variable is exported in its own
+environment, since Claude Code would inherit it and skip its hooks.
 
 ### Grok's config
 

@@ -18,7 +18,7 @@ cargo test --locked --manifest-path "$TREE/Cargo.toml" -p langspan-core --test s
 On the baseline with the new verification code, run:
 
 ```sh
-PROPTEST_RNG_SEED=761 PROPTEST_CASES=256 cargo test --locked -p langspan-core --test status
+PROPTEST_RNG_SEED=761 PROPTEST_CASES=256 cargo test --locked -p langspan-core --test core status::
 ```
 
 The exhaustive check covers 585 ordered inputs of length zero through three, with two owners and the four dispositions. The generated check covers up to 64 distinct admissions and eight owners per case. Both require the default read to emit zero events, to list exactly the active lease IDs and to count completed, expired and invalidated leases once per owner. The mixed example exercises all dispositions, both owners and the empty projection. The clock, generation and paths are fixed. The rule concerns the decision before frame trimming. No scheduling or fairness assumption enters this read of immutable in-memory state. The rows are projections, not evidence that the fixture executed every lifecycle transition.

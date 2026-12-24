@@ -76,6 +76,55 @@ fn observed(decision: &Decision) -> &langspan_core::Observation {
     }
 }
 
+/// The activity counts an edit no admission covers once, however many files
+/// it wrote; a failed one, one that changed no file and a shell's are not.
+#[test]
+fn only_a_successful_edit_without_admission_counts_as_unadmitted() {
+    for (edit, lease, files, result, expected) in [
+        ("Edit", None, &["src/api.rs"][..], ToolResult::Succeeded, 1),
+        (
+            "Edit",
+            None,
+            &["src/api.rs", "b.rs"],
+            ToolResult::Succeeded,
+            1,
+        ),
+        ("Edit", None, &[], ToolResult::Succeeded, 0),
+        ("Edit", None, &["src/api.rs"], ToolResult::Failed, 0),
+        (
+            "Edit",
+            Some("lease-a"),
+            &["src/api.rs"],
+            ToolResult::Succeeded,
+            0,
+        ),
+        (
+            langspan_core::SHELL_TOOL,
+            None,
+            &["src/api.rs"],
+            ToolResult::Succeeded,
+            0,
+        ),
+    ] {
+        let mut state = ready();
+        admit(&mut state, "alice", "lease-a", "src/api.rs", 10, 1000);
+        let mut command = observe("alice", lease, "src/api.rs", result);
+        if let Command::Observe {
+            tool,
+            paths: written,
+            ..
+        } = &mut command
+        {
+            *tool = edit.into();
+            *written = paths(files);
+        }
+        run(&mut state, command, "obs-1", 20);
+        let activity = state.activity().get("alice");
+        let counted = activity.and_then(|activity| activity.edits_observed_unadmitted);
+        assert_eq!(counted.unwrap_or(0), expected, "{edit} {lease:?} {files:?}");
+    }
+}
+
 #[test]
 fn observation_of_a_current_lease_records_without_changing_authority() {
     let mut state = ready();

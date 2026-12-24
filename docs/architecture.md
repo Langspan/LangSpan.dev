@@ -39,7 +39,7 @@ namespace may depend on lower layers. [Module decisions and handoffs](plans/1297
 | | `time` | `clock`, `local_day`, `zone` |
 | | `protocol` | the wire protocol and page budgets |
 | | `regions` | `regions`, `breaks` |
-| | `hosts` | the host catalog and the hook's port types: `vendor`, `tool_names`, the hosts' session namespaces (`SOURCE`), `HOST_DIRS` and the watcher's limits |
+| | `hosts` | the host catalog and the hook's port types: `vendor`, `tool_names`, the hosts' session namespaces (`SOURCE`) and `HOST_DIRS` |
 | infrastructure | `fs` | `local`, `file_state`, `input`, `settings_file` |
 | | `git` | `git`, `github`, `sha1`, `observer`, `remote` |
 | | `process` | child processes |
@@ -51,11 +51,10 @@ namespace may depend on lower layers. [Module decisions and handoffs](plans/1297
 | | `install` | `install`, install detection (`user_install::detect`), `user_install`, `setup_connection`, `guidance`, `service`, `binary_version` |
 | application | `ownership` | `journal`, `lines`, `reformat`, `formatter`, `adopt`, `commit` |
 | | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
-| | `briefing` | the briefing and its render: `since`, `recent`, `trail` |
-| | `person` | `today`, `count`, `report`, `status_line`, `notify`, `value` and the usage table |
+| | `briefing` | the briefing and its render: `recent` |
+| | `person` | `collisions`, `diagnostics`, `notify`, `status_line` |
 | | `hook_workspace` | installed workspace resolution and its deadline |
-| | `usage` | transcript reading and per-turn offsets |
-| | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `antigravity`, `between_steps`, `spool`, `wait` |
+| | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `antigravity`, `spool`, `wait` |
 | | `swarm` | the swarm launcher |
 | interface | `daemon` | the daemon |
 | | `mcp` | the MCP adapter |

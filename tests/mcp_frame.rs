@@ -414,34 +414,6 @@ async fn the_status_view_and_every_status_page_fit_one_reply() {
 }
 
 #[tokio::test]
-async fn a_recap_full_of_quotes_fits_one_reply_and_status_holds_the_rest() {
-    let world = World::start();
-    world.remember(16);
-    world.intents(16);
-    let client = world.mcp().await;
-
-    let recap = tool(&client, "langspan_recap", json!({"workspace_id": "app"})).await;
-    let note = recap.cut().expect("the recap was cut");
-    assert!(note.contains("langspan_status"), "{note}");
-    let recap = &recap.outcome()["recap"];
-    let shown = recap["notes"].as_array().unwrap().len();
-    assert!(shown < 16, "{shown} notes shown");
-    let left_out = recap["omitted_items"].as_u64().unwrap();
-    let cli = world.cli(&["recap", "app"]);
-    let cli = &cli["outcome"]["recap"];
-    assert!(
-        left_out > cli["omitted_items"].as_u64().unwrap_or(0),
-        "the MCP recap leaves out more than the CLI's"
-    );
-    assert!(cli["notes"].as_array().unwrap().len() >= shown);
-
-    let (records, _) = status_pages(&client).await;
-    assert_eq!(of_kind(&records, "note").len(), 16);
-    assert_eq!(keys(&records, "intent").len(), 16);
-    client.cancel().await.unwrap();
-}
-
-#[tokio::test]
 async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
     let world = World::start();
     let home = world.base.join("home");

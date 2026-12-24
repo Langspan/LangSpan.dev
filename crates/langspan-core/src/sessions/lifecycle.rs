@@ -20,9 +20,7 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
             headless,
             now_ms,
         ),
-        Command::SessionEnd { session_id, trail } => {
-            super::decide_session_end(state, session_id, trail, now_ms)
-        }
+        Command::SessionEnd { session_id } => super::decide_session_end(state, session_id, now_ms),
         Command::EndDeadSession {
             session_id,
             ended_by,
@@ -123,7 +121,7 @@ fn end_dead_session(
             "The session has recent activity, a live lease, or a process whose exit has not been verified",
         ));
     }
-    let mut decision = super::decide_session_end(state, id, &None, now_ms)?;
+    let mut decision = super::decide_session_end(state, id, now_ms)?;
     for event in &mut decision.events {
         if let Event::SessionEnded {
             ended_by: actor, ..

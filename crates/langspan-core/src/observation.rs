@@ -207,7 +207,6 @@ pub const MAX_UNCOORDINATED_OBSERVED: usize = 256;
 pub const CODEX_HOST: &str = "codex";
 /// The host names that start the other hooked hosts' session IDs.
 pub const CLAUDE_CODE_HOST: &str = "claude-code";
-pub const CURSOR_HOST: &str = "cursor";
 pub const ANTIGRAVITY_HOST: &str = "antigravity";
 pub const HERMES_HOST: &str = "hermes";
 /// The tool name of a shell call on every host, as the hooks record it.

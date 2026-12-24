@@ -25,19 +25,13 @@ pub(crate) struct LifecycleEvent {
     pub(crate) error: Option<Value>,
     /// PostToolBatch's calls. Only each call's `tool_use_id` is read.
     pub(crate) tool_calls: Option<Value>,
-    /// A stop's transcript, opened only with `--usage on` (issue #92).
-    transcript_path: Option<String>,
-    agent_transcript_path: Option<String>,
 }
 
 /// The end of a reply or of a tool batch: bookkeeping, never a decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TurnKind {
     /// Stop, or StopFailure with the host's error type.
-    Stop {
-        failure: Option<String>,
-        read_usage: bool,
-    },
+    Stop { failure: Option<String> },
     /// The subagent finished: its reply ends, and so does its session.
     SubagentStop,
     /// PostToolBatch, with the tool-call IDs it names, in order.
@@ -55,22 +49,6 @@ pub(crate) fn lifecycle_event(
 ) -> Option<Reply> {
     let source = vendor.name();
     let event: LifecycleEvent = serde_json::from_slice(body).ok()?;
-    if let Some(prompt) = vendor.watcher_event()
-        && event.agent_id.is_none()
-        && let Some(host) = event.session_id.as_deref().filter(|s| valid_host_id(s))
-    {
-        let opened = event.hook_event_name == prompt;
-        if opened
-            || matches!(
-                event.hook_event_name.as_str(),
-                "Stop" | "StopFailure" | "SessionEnd"
-            )
-        {
-            let id = prompt_event_id(event.prompt_id.as_deref().or(event.turn_id.as_deref()));
-            let _ =
-                crate::hook::between_steps::watch_turn::record(&config.state_dir, host, opened, id);
-        }
-    }
     let kind = match event.hook_event_name.as_str() {
         "SessionStart" => LifecycleKind::Start,
         "UserPromptSubmit" => LifecycleKind::Prompt {
@@ -314,20 +292,10 @@ fn lifecycle(
     let (in_swarm, swarm_room) = super::swarm::attach(&step, join_event, source, &ids.session_id);
     let (ask, prompt_recorded) = match kind {
         LifecycleKind::End => {
-            let now = Instant::now();
-            let until = now + deadline.saturating_duration_since(now) / 2;
-            let trail = context::trail_facts(
-                &config.state_dir,
-                &config.root,
-                &ids.session_id,
-                config.share_prompt,
-                until,
-            );
             return match step(
                 "session-end",
                 Command::SessionEnd {
                     session_id: ids.session_id.clone(),
-                    trail: Some(trail),
                 },
             ) {
                 Ok(_) => end_host_sessions(&session, &ids.session_id, &closed),
@@ -347,17 +315,9 @@ fn lifecycle(
         LifecycleKind::Start => (CodeAsk::default(), false),
     };
     session.count_turn(&ids);
-    let mut away_note = String::new();
     let (own_id, id_room) = own_id_line(starting, &ids.session_id);
     let room = room.saturating_sub(id_room + swarm_room);
-    let since_section = starting
-        .then(|| since_section(&step, &config.workspace_id, room, &mut away_note))
-        .flatten();
-    let room = since_section
-        .as_ref()
-        .map_or(room, |text| room.saturating_sub(text.len() + 2));
-    let (upstream, since_section, room) =
-        super::main_moved::after(since_section, config, &ids.session_id, room, upstream);
+    let (upstream, room) = super::main_moved::section(config, &ids.session_id, room, upstream);
     // The code section is looked up before the briefing, so that the files
     // this prompt points at are compared with other sessions' in it.
     let code = session.code_context(&ids, ask);
@@ -461,9 +421,8 @@ fn lifecycle(
     let deliver = briefing.is_some();
     let (context, placed) = compose_context_placed(briefing.as_ref(), code_part(), room, own)
         .map_or((None, None), |(text, placed)| (Some(text), placed));
-    targets_note.push_str(&away_note);
-    let told_since = since_section.is_some();
-    let context = joined(since_section, context);
+    let told_upstream = upstream.is_some();
+    let context = joined(upstream.as_ref().map(|up| up.text.clone()), context);
     let roster = || match &delivered {
         Some(briefing) => briefing.swarm.clone(),
         None => brief("swarm-roster", false).ok()?.swarm,
@@ -495,7 +454,7 @@ fn lifecycle(
         placed: placed.filter(|_| deliver),
         upstream,
         output,
-        coverage: if deliver || told_since || told_swarm {
+        coverage: if deliver || told_upstream || told_swarm {
             "briefed"
         } else {
             "code_briefed"
@@ -591,52 +550,6 @@ fn nothing_new(context: Option<String>, event_name: &str, note: &str) -> Reply {
     reply
 }
 
-/// The "since the last session here" section for a starting session
-/// (roadmap C10): only while the workspace has been away, with no
-/// interactive session at work since, and only when something happened.
-/// A failure to ask is noted and leaves the briefing as it would have been.
-/// The section and the separator after it fit `room`; with too little room
-/// for even its shortest form, it is left out and the note says so.
-fn since_section(
-    step: &dyn Fn(&str, Command) -> Result<Response, Failure>,
-    workspace_id: &str,
-    room: usize,
-    note: &mut String,
-) -> Option<String> {
-    let after_ms = match context::away_after_ms() {
-        Ok(after_ms) => after_ms,
-        Err(message) => {
-            note.push_str(&format!("; since-away section left out: {message}"));
-            return None;
-        }
-    };
-    let asked = Command::Recap {
-        workspace_id: workspace_id.into(),
-        tag: None,
-        since: Some(langspan_core::SinceFrom::Away { after_ms }),
-    };
-    let since = match step("since-away", asked) {
-        Ok(Response {
-            outcome: Outcome::Recap { recap },
-            ..
-        }) => recap.since?,
-        Ok(_) => {
-            note.push_str(
-                "; since-away section left out: the daemon answered with another outcome",
-            );
-            return None;
-        }
-        Err(failure) => {
-            note.push_str(&format!(
-                "; since-away section left out: {}",
-                failure_reply(failure).detail
-            ));
-            return None;
-        }
-    };
-    context::away_section(&since, workspace_id, room, note)
-}
-
 /// The LangSpan host identity an event belongs to, and the parent's
 /// LangSpan session ID for a subagent. A Claude Code subagent's events carry
 /// the parent's `session_id` and the subagent's own `agent_id`; each
@@ -689,10 +602,7 @@ fn other_sessions_ended(session: &Session<'_>, own: &str) -> String {
     {
         let result = session.call(
             wire_id("session-end-derived", &[session.source, &id]),
-            Command::SessionEnd {
-                session_id: id,
-                trail: None,
-            },
+            Command::SessionEnd { session_id: id },
         );
         ended += usize::from(result.is_ok());
     }
@@ -769,29 +679,13 @@ fn turn_event(
         return Reply::none("timeout", "hook deadline elapsed before coordination");
     }
     let session = Session::new(&config, deadline, source, parent.as_deref(), false);
-    let prompt = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref()).map(str::to_owned);
-    let transcript = match &kind {
-        TurnKind::Stop {
-            read_usage: true, ..
-        } => Some(event.transcript_path),
-        TurnKind::SubagentStop => Some(event.agent_transcript_path),
-        TurnKind::Batch { .. }
-        | TurnKind::Stop {
-            read_usage: false, ..
-        } => None,
-    }
-    .filter(|_| config.usage);
     let mut reply = match kind {
         TurnKind::Batch { calls, total } => session.batch(&own, &calls, total),
-        TurnKind::Stop { failure, .. } => session.stop(&own, failure, prompt, false),
-        TurnKind::SubagentStop => session.stop(&own, None, None, true),
+        TurnKind::Stop { failure, .. } => session.stop(&own, failure, false),
+        TurnKind::SubagentStop => session.stop(&own, None, true),
     };
     if let Some(plain) = worker.filter(|_| reply.coverage == "subagent_ended") {
         super::ended_workers::settled(&config.state_dir, &plain);
-    }
-    if let Some(transcript) = transcript.filter(|_| reply.coverage != "no_session") {
-        let recorded = session.record_usage(&own, transcript.as_deref());
-        reply.detail.push_str(&recorded);
     }
     super::swarm::observe_for_reply(
         &config.state_dir,
@@ -811,13 +705,7 @@ impl Session<'_> {
     /// may come more than once for one prompt, so each is a new request;
     /// repeating one releases nothing more. A session the coordinator never
     /// saw is not registered just to be stopped.
-    fn stop(
-        &self,
-        own: &str,
-        failure: Option<String>,
-        prompt_id: Option<String>,
-        end_session: bool,
-    ) -> Reply {
+    fn stop(&self, own: &str, failure: Option<String>, end_session: bool) -> Reply {
         let nonce = format!(
             "stop-{}-{}",
             std::process::id(),
@@ -833,7 +721,7 @@ impl Session<'_> {
             Command::SessionStop {
                 session_id: ids.session_id.clone(),
                 failure: failure.clone(),
-                prompt_id,
+                prompt_id: None,
             },
         );
         let released = match stopped {
@@ -869,7 +757,6 @@ impl Session<'_> {
             wire_id("session-end", &[self.source, &ids.operation_id]),
             Command::SessionEnd {
                 session_id: ids.session_id.clone(),
-                trail: None,
             },
         ) {
             Ok(_) => Reply::none(
@@ -944,8 +831,8 @@ impl Session<'_> {
 }
 
 /// Tell the coordinator which interface notices of `briefing` the context
-/// `text` placed showed, so a between-step watcher does not tell them
-/// again (issue #214). Returns a note for the hook's diagnostic when that
+/// `text` placed showed, so no hold tells them again (issue
+/// #214). Returns a note for the hook's diagnostic when that
 /// fails; the briefing is delivered either way, and the cost of a failure
 /// is one notice told twice.
 fn report_shown(

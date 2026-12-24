@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 
 mod formatters;
 mod git_commands;
-mod git_trouble;
 mod index_times;
 mod kept_index;
 mod parse;
@@ -23,16 +22,15 @@ mod snapshot;
 pub(crate) use formatters::GOLDEN;
 pub use formatters::{Formatting, Reach, formatters};
 pub use git_commands::{GitStep, git_steps, moves_checkout};
-pub(crate) use git_trouble::git_trouble;
 pub use parse::{
     MAX_COMMAND_BYTES, MAX_LOOKED_WORDS, MAX_TARGETS, heredoc_write, looked_at, write_targets,
 };
 pub(crate) use push_text::{PushText, push_text};
-pub(crate) use snapshot::differing;
 pub use snapshot::{
     CheckoutLeft, Entry, MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_FILES, Snapshot, changed, checkout_left,
     snapshot,
 };
+pub(crate) use snapshot::{differing, version};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -1697,20 +1695,23 @@ mod diff {
             entry.codes.push("??".into());
         }
         let both = snap(&[("new.txt", "MM", present("1"))]);
-        let given = |state: &FileState| ("new.txt".to_owned(), state.clone());
         for after in [&moved, &kept, &both] {
-            let with = |committed: Option<FileState>| {
+            let with = |same: Option<bool>| {
                 changed(
                     &before,
                     after,
                     |_| None,
-                    |_| committed.iter().map(given).collect(),
+                    |_| {
+                        same.map(|same| ("new.txt".to_owned(), same))
+                            .into_iter()
+                            .collect()
+                    },
                 )
             };
             let new = || vec!["new.txt".to_owned()];
             assert_eq!(with(None).unwrap(), (new(), new()), "not read: unknown");
-            assert_eq!(with(Some(present("1"))).unwrap(), (vec![], vec![]));
-            assert_eq!(with(Some(FileState::Missing)).unwrap(), (new(), vec![]));
+            assert_eq!(with(Some(true)).unwrap(), (vec![], vec![]));
+            assert_eq!(with(Some(false)).unwrap(), (new(), vec![]));
         }
         moved.files.clear();
         assert_eq!(

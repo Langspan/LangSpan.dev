@@ -257,7 +257,6 @@ mod tests {
             },
             Command::SessionEnd {
                 session_id: "alice".into(),
-                trail: None,
             },
             intent,
         ] {

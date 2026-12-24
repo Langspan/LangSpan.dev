@@ -29,8 +29,7 @@
 //! review `git diff`, and explain in the pull request why the log or the
 //! state changed.
 
-#[path = "../support/snapshot.rs"]
-mod snapshot;
+use crate::snapshot;
 
 use langspan_core::{Command, Event, Outcome, State, apply, decide, expiry_events};
 use serde::Deserialize;

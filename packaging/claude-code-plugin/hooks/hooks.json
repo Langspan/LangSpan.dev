@@ -35,13 +35,7 @@
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "if command -v langspan >/dev/null 2>&1; then LANGSPAN_PLUGIN=1 langspan hook claude-code; fi", "timeout": 5 },
-          {
-            "type": "command",
-            "command": "if command -v langspan >/dev/null 2>&1; then LANGSPAN_PLUGIN=1 langspan hook claude-code --mode between-steps; fi",
-            "asyncRewake": true,
-            "timeout": 1260
-          }
+          { "type": "command", "command": "if command -v langspan >/dev/null 2>&1; then LANGSPAN_PLUGIN=1 langspan hook claude-code; fi", "timeout": 5 }
         ]
       }
     ],

@@ -10,7 +10,7 @@
 //! - `create_private_directory`, `open_private_file`, `create_private_file`,
 //!   `open_no_follow` and `is_owner_only`: owner-only files and directories, the Windows
 //!   counterpart of modes 0700 and 0600.
-//! - `file_id` and `file_id_at` report a file's volume, index and hard-link count.
+//! - `file_id_at` reports a file's volume, index and hard-link count.
 //!   `volume_bytes` reports available and total space on that volume.
 //! - `Job`: a job object that ends a check's processes together, the
 //!   counterpart of a process group.
@@ -59,7 +59,7 @@ mod zone;
 #[cfg(windows)]
 pub use clock::interrupt_time_ms;
 #[cfg(windows)]
-pub use file_id::{FileId, file_id, file_id_at, volume_bytes};
+pub use file_id::{FileId, file_id_at, volume_bytes};
 #[cfg(windows)]
 pub use job::Job;
 #[cfg(windows)]

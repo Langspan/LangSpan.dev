@@ -600,7 +600,6 @@ mod tests {
                 presence: true,
                 presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
                 outline_reads: false,
-                usage: false,
                 vendor: crate::install::Vendor::Antigravity,
                 user_level: false,
                 native_grok: false,

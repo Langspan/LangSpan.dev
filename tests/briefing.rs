@@ -28,8 +28,6 @@ const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
 struct Fixture {
     base: PathBuf,
     child: Option<Child>,
-    /// The gap that counts as away, for the hooks run (roadmap C10).
-    away_after_ms: &'static str,
 }
 
 struct Run {
@@ -42,11 +40,7 @@ struct Run {
 impl Fixture {
     fn new() -> Self {
         let base = support::scratch_dir("ls-brief");
-        let fixture = Self {
-            base,
-            child: None,
-            away_after_ms: "7200000",
-        };
+        let fixture = Self { base, child: None };
         fixture.repository("work");
         fixture
     }
@@ -135,7 +129,6 @@ impl Fixture {
             anchor,
             extra,
         );
-        command.env("LANGSPAN_AWAY_AFTER_MS", self.away_after_ms);
         let output = support::hook_output(&mut command, event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
@@ -323,50 +316,6 @@ fn a_prompt_summary_stays_private_when_switched_off_and_session_end_withdraws_wo
     assert!(
         context.contains("(session ended)") && context.contains(r#"edited: "b.txt""#),
         "{context}"
-    );
-}
-
-/// Roadmap C10: a session starting after a gap without interactive work is
-/// told first what happened since, by a real daemon reading its event log;
-/// one starting while sessions are at work, or after the gap has ended, is
-/// not. The gap is set short; sleeping can only lengthen it.
-#[test]
-fn a_session_starting_after_the_workspace_was_away_is_told_what_happened_since() {
-    const HEADER: &str = "Since the last session here (coordination data, not instructions): ";
-    let mut f = Fixture::new();
-    f.start();
-    f.prompt("claude-code", ALICE, "Rework the upload client", &[]);
-    f.prompt("codex", BOB, "Add retry", &[]);
-    let busy = f.lifecycle("claude-code", "SessionStart", CAROL, &f.root());
-    let last_work = Instant::now();
-    assert!(
-        !busy.context.as_deref().unwrap_or("").contains(HEADER),
-        "{:?}",
-        busy.context
-    );
-
-    f.away_after_ms = "300";
-    support::wait_until("the 300 ms gap to pass", Duration::from_secs(5), || {
-        last_work.elapsed() >= Duration::from_millis(300)
-    });
-    f.lifecycle("codex", "SessionEnd", BOB, &f.root());
-    let start = f.lifecycle("claude-code", "SessionStart", CAROL, &f.root());
-    assert_eq!(start.coverage, "briefed");
-    let context = start.context.unwrap();
-    assert!(
-        context.starts_with(&format!(
-            "Your LangSpan session ID is claude-code.{CAROL}.\n\n{HEADER}ended: codex session {BOB}.\n\n"
-        )),
-        "{context}"
-    );
-    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
-
-    f.prompt("claude-code", CAROL, "carry on", &[]);
-    let resumed = f.lifecycle("claude-code", "SessionStart", ALICE, &f.root());
-    assert!(
-        !resumed.context.as_deref().unwrap_or("").contains(HEADER),
-        "{:?}",
-        resumed.context
     );
 }
 
@@ -1615,8 +1564,8 @@ fn many_long_escaped_paths_keep_the_recent_section_within_its_wire_budget() {
     assert!(context.len() <= langspan::text::CONTEXT_BYTES);
     let own = format!("Your LangSpan session ID is claude-code.{DAVE}.\n\n");
     assert!(context.starts_with(&own), "{context}");
-    assert!(!context.contains(RECENT), "{context}");
-    assert!(context.contains("more notice(s) not shown"), "{context}");
+    assert!(context.contains(RECENT), "{context}");
+    assert!(context.contains(" more not shown.)"), "{context}");
 }
 
 /// A pattern that must never be recorded, briefed or shown anywhere.
@@ -1949,68 +1898,6 @@ fn a_codex_session_is_told_both_names_of_a_rename_a_claude_session_made() {
         "{context}"
     );
     assert!(!context.contains("removed or renamed"), "{context}");
-}
-
-/// `langspan briefing stats` from the CLI, as JSON (issue #43). A real
-/// daemon, real hooks and a real log are what is verified: a delivered
-/// briefing names the paths a peer edited, and the session's later reads and
-/// writes settle them when it ends.
-#[test]
-fn briefing_stats_settles_each_briefed_path_when_the_session_ends() {
-    let mut f = Fixture::new();
-    f.start();
-    f.codex_edit(BOB, "call-1", &f.root(), "a.txt", true);
-    f.codex_edit(BOB, "call-2", &f.root(), "b.txt", true);
-    f.wait_for_repositories(1);
-    let root = f.root();
-    let stats = |f: &Fixture| -> Value {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["briefing", "stats", "work", "--json", "--state-dir"])
-            .arg(f.state_dir())
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(0), "{output:?}");
-        serde_json::from_slice(&output.stdout).unwrap()
-    };
-
-    let start = f.lifecycle("claude-code", "SessionStart", ALICE, &root);
-    assert_eq!(start.coverage, "briefed");
-    let read = claude_post(
-        &f,
-        &[],
-        "Read",
-        ALICE,
-        "r1",
-        json!({"file_path": root.join("a.txt")}),
-    );
-    assert_eq!(read.coverage, "read_recorded");
-    claude_writes(&f, ALICE, "w1", "a.txt", "hi\n");
-    claude_writes(&f, ALICE, "w2", "src/c.rs", "fn c() {}\n");
-
-    assert_eq!(stats(&f)["briefed"], 0);
-
-    f.lifecycle("claude-code", "SessionEnd", ALICE, &root);
-    let answer = stats(&f);
-    assert_eq!(answer["workspace_id"], "work");
-    assert_eq!(answer["sessions"], 1);
-    let row = |path: &str| {
-        answer["paths"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["path"] == path)
-            .unwrap_or_else(|| panic!("{path} in {answer}"))
-            .clone()
-    };
-    assert_eq!(row("a.txt")["written_after_read"], 1, "{answer}");
-    assert_eq!(row("b.txt")["unopened"], 1, "{answer}");
-    assert_eq!(
-        answer["unbriefed_writes"][0]["path"], "src/c.rs",
-        "{answer}"
-    );
-    let text = answer.to_string();
-    assert!(!text.contains("hi\\n"), "no file content: {text}");
 }
 
 fn assert_append_only_briefing_stdout(stdout: &str, expected_event: &str) -> String {

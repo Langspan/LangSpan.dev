@@ -1,5 +1,5 @@
 #![cfg(unix)]
-//! Recap, remembered notes and `doctor` through the real CLI, hooks and
+//! Remembered notes and `doctor` through the real CLI, hooks and
 //! daemon, including a workspace the observer cannot scan.
 
 use serde_json::{Value, json};
@@ -185,8 +185,6 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
             && line.contains(&format!("Run `git -C '{}' status`", root.display())),
         "{line}"
     );
-    let (_, recap) = w.cli(&["recap", "app"]);
-    assert!(recap.contains("The last scan failed"), "{recap}");
 
     support::git(&w.work(), &["init", "--quiet", "--initial-branch=main"]);
     support::git(&w.work(), &["add", "."]);
@@ -343,7 +341,7 @@ fn doctor_takes_a_state_directory_named_through_a_link_for_the_same_one() {
 }
 
 #[test]
-fn a_remembered_note_reaches_the_next_session_on_that_file_and_a_recap_catches_up() {
+fn a_remembered_note_reaches_the_next_session_on_that_file_until_forgotten() {
     let mut w = World::new();
     w.start();
     w.edits("alice", "a1", "src/api.rs");
@@ -382,24 +380,18 @@ fn a_remembered_note_reaches_the_next_session_on_that_file_and_a_recap_catches_u
         "{alice}"
     );
 
-    let (_, recap) = w.cli(&["recap", "app"]);
-    assert!(recap.contains("Session claude-code.alice"), "{recap}");
-    assert!(recap.contains(r#"edited ["src/api.rs"]"#), "{recap}");
-    assert!(
-        recap.contains("Remembered (note-1)") && recap.contains("Remembered (note-2)"),
-        "{recap}"
-    );
-    let (_, json) = w.cli(&["recap", "app", "--json"]);
-    let json: Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(
-        json["outcome"]["recap"]["notes"].as_array().unwrap().len(),
-        2
-    );
+    let notes = || {
+        let (_, status) = w.cli(&["status", "--json"]);
+        let status: Value = serde_json::from_str(&status).unwrap();
+        let notes = status["outcome"]["state"]["notes"]["app"].as_array();
+        let ids = notes.unwrap().iter().map(|note| note["note_id"].clone());
+        ids.collect::<Vec<_>>()
+    };
+    assert_eq!(notes(), ["note-2", "note-1"]);
 
     let (code, text) = w.cli(&["forget", "app", "note-2", "--request-id", "forget-1"]);
     assert_eq!(code, 0, "{text}");
-    let (_, recap) = w.cli(&["recap", "app"]);
-    assert!(!recap.contains("note-2"), "{recap}");
+    assert_eq!(notes(), ["note-1"]);
     let (code, _) = w.cli(&[
         "remember",
         "app",

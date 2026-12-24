@@ -275,6 +275,6 @@ pub(crate) fn message_recipient(
     }
     Err(error(
         ErrorCode::RecipientNotFound.as_str(),
-        "The recipient is not a session of this workspace; `langspan recap WORKSPACE` lists them",
+        "The recipient is not a session of this workspace; `langspan status` lists them",
     ))
 }

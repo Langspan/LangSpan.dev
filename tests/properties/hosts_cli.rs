@@ -20,11 +20,10 @@ fn config() -> ProptestConfig {
     }
 }
 
-/// Options the hook cannot run with: unknown, or with a value or partner it
-/// does not take.
+/// Options the hook cannot run with: with a value or partner it does not
+/// take.
 fn unusable() -> impl Strategy<Value = Vec<String>> {
     prop_oneof![
-        "[a-z]{3,8}".prop_map(|name| vec![format!("--no-such-{name}"), "x".into()]),
         "[a-z]{1,6}".prop_map(|text| vec!["--ttl-ms".into(), text]),
         "[a-z]{1,6}".prop_map(|text| vec!["--budget-ms".into(), text]),
         "[a-z]{1,6}".prop_map(|text| vec!["--event".into(), text]),
@@ -36,25 +35,12 @@ fn unusable() -> impl Strategy<Value = Vec<String>> {
 proptest! {
     #![proptest_config(config())]
 
-    /// Issue #288: the between-steps watcher runs in the background, where
-    /// a failing exit wakes or refuses the model, so no option it cannot
-    /// run with fails it. The same options fail a hook in the foreground.
+    /// An option a hook cannot run with fails it.
     #[test]
-    fn no_option_makes_the_background_watcher_fail(
-        bad in unusable(),
-        mode_first in any::<bool>(),
-    ) {
+    fn an_unusable_option_fails_the_hook(bad in unusable()) {
         let hook = ["hook", "claude-code"].map(str::to_owned);
-        let mode = ["--mode", "between-steps"].map(str::to_owned);
-        let exit = |words: Vec<String>| format!("{:?}", crate::hook::hook(words));
-        let watcher = if mode_first {
-            [&hook[..], &mode[..], &bad[..]].concat()
-        } else {
-            [&hook[..], &bad[..], &mode[..]].concat()
-        };
-        prop_assert_eq!(exit(watcher), format!("{:?}", ExitCode::SUCCESS));
-        let foreground = [&hook[..], &bad[..]].concat();
-        prop_assert_eq!(exit(foreground), format!("{:?}", ExitCode::FAILURE));
+        let exit = format!("{:?}", crate::hook::hook([&hook[..], &bad[..]].concat()));
+        prop_assert_eq!(exit, format!("{:?}", ExitCode::FAILURE));
     }
 
     /// Issue #941: a state directory from `LANGSPAN_STATE_DIR` alone is the

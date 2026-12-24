@@ -106,7 +106,7 @@ checking that both name the same directory (same device and inode).
 
 `workspace remove ID` is a dry run that lists what would end: sessions,
 intents, notes, pending messages and the automatic check. `workspace remove ID
---apply --request-id ID` takes the workspace out of `status`, `recap`,
+--apply --request-id ID` takes the workspace out of `status`,
 `workspace list`, briefings and the dashboard; `langspan events` keeps its
 history. A hook event from that root later registers it again, empty.
 

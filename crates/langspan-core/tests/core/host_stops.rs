@@ -397,76 +397,36 @@ fn a_peers_briefing_names_the_limited_session_once_until_it_prompts_again() {
     assert!(after.peers.iter().all(|p| p.limited.is_none()));
 }
 
+/// A stop names the prompt whose reply ended, when the host gave one: an
+/// older record without it still reads, and an unusable ID is refused.
 #[test]
-fn recap_and_today_list_the_limited_session_until_it_prompts_again() {
-    use langspan_core::{TodayQuery, TodayWindow, today};
+fn a_stop_records_the_prompt_it_ended_and_older_records_read_without_one() {
     let mut state = ready();
-    set_intent(&mut state, "alice");
-    stop(&mut state, "stop-1", "alice", Some("rate_limit"), 50);
-    let read = |state: &mut State, id: &str| match run(
-        state,
-        id,
-        Command::Recap {
-            workspace_id: "work".into(),
-            tag: None,
-            since: None,
-        },
-        100,
-    )
-    .0
-    {
-        Outcome::Recap { recap } => recap,
-        other => panic!("{other:?}"),
+    let stop = |prompt: &str| Command::SessionStop {
+        session_id: "alice".into(),
+        failure: None,
+        prompt_id: Some(prompt.into()),
     };
-    let open = |state: &State| {
-        today(
-            state,
-            &TodayQuery {
-                workspace_id: Some("work"),
-                window: TodayWindow {
-                    from_ms: 0,
-                    to_ms: 1,
-                },
-                events: &[],
-                anchor: None,
-                earlier: false,
-                retained_from_ms: None,
-                now_ms: 100,
-            },
-        )
-        .open
-    };
-    let recap = read(&mut state, "r1");
-    let alice = recap.sessions.iter().find(|s| s.session_id == "alice");
-    let alice = alice.expect("alice");
-    assert_eq!(alice.limited.as_ref().map(|l| l.at_ms), Some(50));
-    assert!(alice.intent.is_some(), "the intent stays set");
+    let (refused, events) = run(&mut state, "s1", stop("bad id"), 10);
     assert!(
-        recap
-            .sessions
-            .iter()
-            .filter(|s| s.session_id != "alice")
-            .all(|s| s.limited.is_none())
+        matches!(&refused, Outcome::Error { code, .. } if code == "invalid_request_id"),
+        "{refused:?}"
     );
-    let open_now = open(&state);
-    assert_eq!(open_now.limited.len(), 1);
-    assert_eq!(open_now.limited[0].session_id, "alice");
-
-    run(
-        &mut state,
-        "prompt-1",
-        Command::SessionPrompt {
-            session_id: "alice".into(),
-            summary: "carry on".into(),
-            line_digests: Vec::new(),
-        },
-        120,
-    );
+    assert!(events.is_empty());
+    let (_, events) = run(&mut state, "s2", stop("prompt-1"), 20);
+    let line = serde_json::to_string(&events[0]).unwrap();
+    assert!(line.ends_with(r#""prompt_id":"prompt-1"}"#), "{line}");
+    let older = line.replace(r#","prompt_id":"prompt-1""#, "");
+    let older: Event = serde_json::from_str(&older).unwrap();
     assert!(
-        read(&mut state, "r2")
-            .sessions
-            .iter()
-            .all(|s| s.limited.is_none())
+        matches!(
+            older,
+            Event::SessionStopped {
+                prompt_id: None,
+                ..
+            }
+        ),
+        "{older:?}"
     );
-    assert!(open(&state).limited.is_empty());
+    langspan_core::apply(&mut state, &older).unwrap();
 }

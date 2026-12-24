@@ -12,11 +12,10 @@ use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, IntentPart,
     InterfaceChange, LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions,
     PlanUnit, Policy, PolicyCase, PresenceKind, ProcessIdentity, Publication, RefusalKind,
-    Rewritten, ScanCoverage, SinceFrom, SourceOrigin, SymbolFindings, TestResults, ToSymbol,
-    TokenCounts, ToolIdentity, ToolResult, TrailFacts, TurnQueueing, WaitResult, WiderCheck,
-    WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
+    Rewritten, ScanCoverage, SourceOrigin, SymbolFindings, TestResults, ToSymbol, ToolIdentity,
+    ToolResult, TurnQueueing, WaitResult, WiderCheck, WrittenLines, default_path_hops, is_false,
+    is_one, is_zero_u64, one,
 };
-use crate::{GitTroubleKind, GitVerb};
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 
 #[cfg(doc)]
@@ -705,24 +704,6 @@ pub enum Command {
     ObserveHosts {
         not_installed: Vec<String>,
     },
-    /// Read-only: a bounded account of one workspace. With `tag`, only
-    /// notes carrying it are listed (roadmap E1). With `since`, the answer
-    /// also says what happened after that point of the event log, read by
-    /// the daemon's store (roadmap C10, capability `recap_since`).
-    Recap {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        tag: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        since: Option<SinceFrom>,
-    },
-    /// Read-only: the newest trails ended sessions left in one workspace
-    /// (roadmap C9), at most `limit` (1 to `MAX_TRAILS`, default 4).
-    Trails {
-        workspace_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        limit: Option<u32>,
-    },
     /// Read-only: the held notes of one workspace that hold every word of
     /// `query`, about `path` or the whole workspace when a path is given
     /// (roadmap E2). Never recorded, never counted as delivered.
@@ -732,6 +713,9 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,
         limit: u32,
+    },
+    Recap {
+        workspace_id: crate::WorkspaceId,
     },
     /// Read-only, answered from the event log: the recorded interface
     /// changes of definitions named `name`, newest first, in `path` or in
@@ -746,23 +730,13 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         before_seq: Option<u64>,
     },
-    /// Read-only, answered from the event log: what happened since
-    /// `from_ms` (wall clock, Unix milliseconds) in one workspace, or in
-    /// every workspace when none is named, and what is still open.
-    Today {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        workspace_id: Option<String>,
-        from_ms: u64,
-    },
+    /// Read-only: how many sessions work, wait or need a person, and the
+    /// refusals since `from_ms` (wall clock), in the repository at `root` or
+    /// in every workspace.
     StateSummary {
         #[serde(default)]
         root: Option<String>,
         from_ms: u64,
-    },
-    /// Read-only, answered from the event log: the Git trouble hooks saw in
-    /// one workspace's agents' shells (issue #83).
-    GitTrouble {
-        workspace_id: String,
     },
     /// Read-only, answered from the event log: the collisions of one
     /// workspace, refusals still to reconcile first (roadmap B19, capability
@@ -780,28 +754,6 @@ pub enum Command {
         collision_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session_id: Option<String>,
-    },
-    /// Read-only, answered from the event log: the coordination report of
-    /// one workspace since `from_ms` (wall clock, Unix milliseconds), per
-    /// session and per host kind.
-    Report {
-        workspace_id: String,
-        from_ms: u64,
-    },
-    /// Read-only, answered from the event log: refusals in the local days
-    /// starting at each of `days` (wall clock, Unix milliseconds), the last
-    /// being the end, once per session, kind and path set per day (H5).
-    Count {
-        days: Vec<u64>,
-    },
-    /// Read-only, answered from the event log: the token counts recorded
-    /// per session and model (issue #92), in one workspace or in every one,
-    /// since `from_ms` (wall clock, Unix milliseconds) when given.
-    Usage {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        workspace_id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        from_ms: Option<u64>,
     },
     /// Read-only: the person's status line for the directory `root`, with
     /// refusals counted from `from_ms` (wall clock, Unix milliseconds).
@@ -859,15 +811,6 @@ pub enum Command {
         changed: Vec<ObservedFile>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<String>,
-    },
-    /// One turn's token counts, read by the hook from its host's transcript
-    /// when usage is on (issue #92), recorded as `UsageRecorded`. `model`
-    /// is the last one the turn named.
-    RecordUsage {
-        session_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        model: Option<String>,
-        tokens: TokenCounts,
     },
     /// Read-only, answered from the derived index: where `name` is defined.
     /// With `detail`, each definition also carries its body digest, calls,
@@ -1019,26 +962,10 @@ pub enum Command {
         session_id: String,
         notice_ids: Vec<String>,
     },
-    /// The interface notices owed to a running session that no briefing or
-    /// earlier delivery told it, for a host's between-step mechanism
-    /// (issue #214). Records only what it tells. `stops` is the count an
-    /// earlier answer gave: once the session finished a reply since, its
-    /// turn is over and nothing is told. Never the session at work: a
-    /// waiting watcher does not count as activity. `prompt_id` is the
-    /// host's ID of the prompt the watcher started at: once that prompt's
-    /// reply finished, even before the watcher's first answer, its turn is
-    /// over.
-    BetweenSteps {
-        session_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        stops: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        prompt_id: Option<String>,
-    },
     /// The session's hook placed these interface notices of a briefing in
-    /// its context (`Briefing::interface_notice_ids`), so no between-step
-    /// watcher tells them again (issue #214). A hook reports only the ones
-    /// its rendered text showed.
+    /// its context (`Briefing::interface_notice_ids`), so no hold tells
+    /// them again (issue #214). A hook reports only the ones its rendered
+    /// text showed.
     InterfaceShown {
         session_id: String,
         notice_ids: Vec<String>,
@@ -1093,14 +1020,6 @@ pub enum Command {
         repository_id: String,
         branch_ref: Option<String>,
     },
-    /// A hook read a finished Git command's result in the session's shell
-    /// and found trouble (issue #83), recorded as `GitTroubleObserved`. The
-    /// kind and verb only: no command text or output.
-    RecordGitTrouble {
-        session_id: String,
-        kind: GitTroubleKind,
-        verb: GitVerb,
-    },
     SessionPrompt {
         session_id: String,
         summary: String,
@@ -1136,11 +1055,6 @@ pub enum Command {
     },
     SessionEnd {
         session_id: String,
-        /// What the end hook read from the line journal for the trail
-        /// (roadmap C9). Absent from an older client: the trail has no line
-        /// ranges and no uncommitted files.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        trail: Option<TrailFacts>,
     },
     /// The session finished a reply: complete what its tool calls still
     /// hold. `failure` is the host's error type (lower-case letters and

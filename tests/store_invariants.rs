@@ -44,7 +44,7 @@ use langspan::protocol::{
 };
 use langspan::store::chain::{GENESIS, link, verify};
 use langspan::store::rebuild::state_at;
-use langspan::store::{PAGE_BUDGET_BYTES, ReportReader, Store, event_fits_page};
+use langspan::store::{PAGE_BUDGET_BYTES, Store, event_fits_page};
 #[cfg(unix)]
 use langspan::{ipc::autostart, ipc::client};
 use langspan_core::{
@@ -3139,8 +3139,8 @@ fn s13_single_writer_lock_blocks_concurrent_and_repeated_second_daemons() {
     assert_eq!(boot_count(&db_path), boots_before + 1);
 }
 
-/// S13: against a live coordinator, exercising `ReportReader`, `rebuild::state_at`,
-/// `chain::verify`, and `Command::Events` with `chained_events` (which reads
+/// S13: against a live coordinator, exercising `rebuild::state_at`, `chain::verify`,
+/// and `Command::Events` with `chained_events` (which reads
 /// through `EventReader`) records no receipt and, once quiescent, writes zero
 /// bytes or rows to the coordinator's SQLite store.
 #[cfg(unix)]
@@ -3180,12 +3180,6 @@ fn s13_live_coordinator_readers_and_chained_events_write_nothing() {
     assert!(head >= 3);
     state_at(&db_path, Some(1)).expect("state_at 1");
     assert!(verify(&db_path).expect("verify").ok);
-    let mut reporter = ReportReader::open(&db_path).expect("ReportReader::open");
-    let report = reporter
-        .report("w1", 0, u64::MAX / 2)
-        .expect("ReportReader::report");
-    assert!(matches!(report, Outcome::Report { .. }));
-    drop(reporter);
 
     {
         use std::io::Write;
@@ -3232,14 +3226,6 @@ fn s13_live_coordinator_readers_and_chained_events_write_nothing() {
     state_at(&db_path, None).expect("state_at head (stopped)");
     state_at(&db_path, Some(1)).expect("state_at 1 (stopped)");
     assert!(verify(&db_path).expect("verify (stopped)").ok);
-    let mut reporter = ReportReader::open(&db_path).expect("ReportReader (stopped)");
-    assert!(matches!(
-        reporter
-            .report("w1", 0, u64::MAX / 2)
-            .expect("report (stopped)"),
-        Outcome::Report { .. }
-    ));
-    drop(reporter);
 
     let data_version_after: i64 = observer
         .pragma_query_value(None, "data_version", |r| r.get(0))
@@ -3272,7 +3258,7 @@ proptest! {
 
     /// S13 property: across generated histories (both while the writer holds
     /// the store open and after it closes), read-only readers (`state_at`,
-    /// `verify`, `ReportReader`) write zero bytes or rows, leave `data_version`
+    /// `verify`) write zero bytes or rows, leave `data_version`
     /// and file contents unchanged, and enforce `SQLITE_OPEN_READ_ONLY`.
     #[test]
     fn s13_read_only_readers_write_zero_rows_across_generated_histories(
@@ -3296,16 +3282,6 @@ proptest! {
         let (head, _) = state_at(&path, None).expect("state_at head (open)");
         let verdict = verify(&path).expect("verify (open)");
         prop_assert!(verdict.ok, "verify failed while open: {verdict:?}");
-        let mut reporter = ReportReader::open(&path).expect("ReportReader (open)");
-        let report = reporter
-            .report("w1", 0, START_WALL_MS + 365 * DAY_MS)
-            .expect("report (open)");
-        prop_assert!(
-            matches!(report, Outcome::Report { .. }),
-            "expected Report while open, got {:?}",
-            report
-        );
-        drop(reporter);
 
         let dv_open_after: i64 = observer
             .pragma_query_value(None, "data_version", |r| r.get(0))
@@ -3331,16 +3307,6 @@ proptest! {
         prop_assert_eq!(head_closed, head);
         let verdict_closed = verify(&path).expect("verify (closed)");
         prop_assert!(verdict_closed.ok);
-        let mut reporter = ReportReader::open(&path).expect("ReportReader (closed)");
-        let report_closed = reporter
-            .report("w1", 0, START_WALL_MS + 365 * DAY_MS)
-            .expect("report (closed)");
-        prop_assert!(
-            matches!(report_closed, Outcome::Report { .. }),
-            "expected Report while closed, got {:?}",
-            report_closed
-        );
-        drop(reporter);
 
         let dv_closed_after: i64 = observer
             .pragma_query_value(None, "data_version", |r| r.get(0))
@@ -3599,7 +3565,6 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
     symlink(&real_db, &sym_db).expect("symlink db");
     assert!(verify(&sym_db).is_err());
     assert!(state_at(&sym_db, None).is_err());
-    assert!(ReportReader::open(&sym_db).is_err());
 }
 
 /// S15: a running coordinator exits with status 1 and logs `daemon_stopping`

@@ -1,13 +1,12 @@
 use super::{
     Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, MAX_HELD,
     PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, Transfer,
-    WATCH_EVERY, auto_check_of, boundary_session, forward_report, forward_transfer, handle,
-    indexed_workspaces, interface_message, is_report, is_transfer, next_workspace, note_turned_on,
-    notify, observe_elsewhere, panic_for_test, rest_after, retired, scan_due, scan_timing_of,
-    stale_pass, stale_report, touched_workspace, turning_on,
+    WATCH_EVERY, auto_check_of, boundary_session, forward_transfer, handle, indexed_workspaces,
+    interface_message, is_transfer, next_workspace, note_turned_on, notify, observe_elsewhere,
+    panic_for_test, rest_after, retired, scan_due, scan_timing_of, stale_pass, stale_report,
+    touched_workspace, turning_on,
 };
 use super::{AskedToStop, Inputs, auto_check, auto_check_message};
-use crate::daemon::report_worker::ReportJob;
 use crate::daemon::subscriptions::Hub;
 use crate::time::clock::Clock;
 use langspan_core::{Command, Outcome};
@@ -25,7 +24,6 @@ pub(super) struct Parts {
     pub(super) graph_path: PathBuf,
     pub(super) directory: PathBuf,
     pub(super) transfer_sender: mpsc::SyncSender<Transfer>,
-    pub(super) report_sender: mpsc::SyncSender<ReportJob>,
     pub(super) liveness_worker: LivenessWorker,
     pub(super) workspace_reader: Reader,
     pub(super) check_sender: mpsc::SyncSender<auto_check::Message>,
@@ -266,8 +264,6 @@ impl Owner {
             let _ = job.reply.send(refused);
         } else if is_transfer(&job.request.command) {
             forward_transfer(parts.store.state(), &parts.transfer_sender, job);
-        } else if is_report(&job.request.command) {
-            forward_report(&parts.store, &parts.report_sender, job);
         } else if let Some((job, probed)) = parts.liveness_worker.dispatch(&mut parts.store, job)
             && let Some((job, inputs)) = parts.workspace_reader.dispatch(&parts.store, job)
         {

@@ -771,7 +771,7 @@ long such a change alerts at write time is in
 
 A session in another worktree is also briefed of the change once it has read
 or edited one of the files its worktree's scan listed in `elsewhere` (issue
-#881), through the same briefing and between-step delivery as a notice of its
+#881), through the same briefing as a notice of its
 own worktree. Before this, only a write that held a call to the changed name
 told it. Test:
 `a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read`.
@@ -779,7 +779,7 @@ It helps only when the change exists before the dependent file is written. The
 evidence of the live run was removed on 23 December 2026 and is in the Git
 history.
 
-A briefing or a between-step delivery can still come after the write, and a
+A briefing can still come after the write, and a
 write-time alert reaches the agent with the write it is about. So admission
 holds a host's write to a file that a notice lists (its `dependents`, or its
 `elsewhere` files of the writer's worktree) when the writing session was not
