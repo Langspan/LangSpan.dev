@@ -56,33 +56,14 @@ mkdir -p "$dir"
 if [ -x "$binary" ]; then run "$@"; fi
 
 deadline=$(($(date +%s) + limit))
-lock=$dir/build.lock
-
-only_this_waiter_removes_lock_of() {
-  mkdir "$lock/over-$1" 2>/dev/null || return 1
-  if [ "$(cat "$lock/pid" 2>/dev/null || :)" != "$1" ]; then
-    rmdir "$lock/over-$1" 2>/dev/null || :
-    return 1
-  fi
-  mv "$lock" "$lock.$$"
-  rm -rf "$lock.$$"
-}
-
-while ! mkdir "$lock" 2>/dev/null; do
-  holder=$(cat "$lock/pid" 2>/dev/null || :)
-  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-    if only_this_waiter_removes_lock_of "$holder"; then continue; fi
-  fi
-  if [ "$(date +%s)" -ge "$deadline" ]; then
-    expired "waited past its deadline for the build lock"
-  fi
-  sleep 0.05
-done
-echo $$ >"$lock/pid"
-trap 'rm -rf "$lock"' EXIT
+exec 9<"$dir"
+if ! perl -e 'alarm shift; open my $dir, "<&=", 9 or die $!; flock $dir, 2 or die $!' "$limit"; then
+  expired "waited past its deadline for the build lock"
+fi
 trap 'expired "was interrupted"' INT TERM HUP
 if [ ! -x "$binary" ]; then
   target=$dir/target
+  touch "$dir"
   (
     unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER RUSTFLAGS CARGO_ENCODED_RUSTFLAGS \
       CARGO_TARGET_DIR RUSTUP_TOOLCHAIN CARGO_INCREMENTAL
@@ -101,14 +82,14 @@ if [ ! -x "$binary" ]; then
     timer=$!
     wait "$timer"
     expired "passed its deadline"
-  ) &
+  ) 9<&- &
   watchdog=$!
   built=0
   wait "$cargo" || built=$?
   kill "$watchdog" 2>/dev/null || :
   wait "$watchdog" 2>/dev/null || :
   if [ "$built" != 0 ]; then exit "$built"; fi
-  if [ "$(fingerprint)" != "$key" ]; then
+  if [ "$(fingerprint)" != "$key" ] || [ -n "$(find "$tool/src" "$tool"/Cargo.* -type f -cnewer "$dir")" ]; then
     rm -rf "$target"
     echo "gate-checks: tools/gate-checks changed while it was built; run it again" >&2
     exit 1
@@ -118,7 +99,7 @@ if [ ! -x "$binary" ]; then
   mv -f "$temp" "$binary"
   rm -rf "$target"
 fi
-rm -rf "$lock"
-trap - EXIT INT TERM HUP
+exec 9<&-
+trap - INT TERM HUP
 find "$cache" -mindepth 1 -maxdepth 1 ! -name "$key" -mmin +60 -exec rm -rf {} + 2>/dev/null || :
 run "$@"
