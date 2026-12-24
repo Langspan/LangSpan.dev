@@ -144,6 +144,7 @@ fn relayed(mut session: Session, mut tty: File, marker: &str, ready: &Path) -> S
         b"\r\n[pty_claude_push] Answer Claude Code's prompts below; the test continues by itself after.\r\n",
     )
     .unwrap();
+    // INVARIANT: nextest gives this live test 480 s
     relay(&mut session, &mut tty, Duration::from_secs(300), |flat| {
         squeezed(flat).contains("READYTOWAIT")
     });

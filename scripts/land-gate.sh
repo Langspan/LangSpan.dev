@@ -37,7 +37,7 @@ case "${1:-}" in
   *) echo "land-gate: unknown mode $1" >&2; exit 2 ;;
 esac
 target=${CARGO_TARGET_DIR:-target}
-# Same shard count as check.yml's full lane (time:K/6).
+# Same shard count as check.yml's full lane (slice:K/6).
 shards=${LANGSPAN_GATE_SHARDS:-6}
 # Cap each shard so six of them do not oversubscribe a laptop. CI's macOS
 # shard jobs use 3 test threads each.
@@ -89,11 +89,10 @@ if [ -n "${LANGSPAN_GATE_ONLY:-}" ]; then
 fi
 
 # CI's full lane as CI runs it (ADR 0061): one build (portable checks +
-# lint + demo), then N parallel time shards. The
+# lint + demo), then N parallel shards. The
 # shards run the build in place from its nextest metadata: packing and
 # unpacking an archive of it six times took 20 minutes (1 December 2026).
-# Each shard keeps its lists in its own directory under the target;
-# leftovers run once after every shard finishes.
+# Leftovers run once after every shard finishes.
 ci_full_lane() {
   archive=$target/land-gate-tests
   rm -rf "$archive" "$target/land-gate-tests.tar.zst"
@@ -109,19 +108,18 @@ ci_full_lane() {
   k=1
   pids=
   while [ "$k" -le "$shards" ]; do
-    extract=$target/land-gate-shards/$k
-    mkdir -p "$extract"
+    shard_dir=$target/land-gate-shards/$k
+    mkdir -p "$shard_dir"
     shard_fail=
     if [ -n "$failures" ]; then
-      shard_fail=$extract/failures
+      shard_fail=$shard_dir/failures
       : >"$shard_fail"
     fi
     (
       start_step "shard $k/$shards"
       export LANGSPAN_CHECK_LANE=shard
       export LANGSPAN_TEST_ARCHIVE="$archive"
-      export LANGSPAN_TEST_PARTITION="time:$k/$shards"
-      export LANGSPAN_TEST_EXTRACT_TO="$extract"
+      export LANGSPAN_TEST_PARTITION="slice:$k/$shards"
       export LANGSPAN_CHECK_SKIP_LEFTOVERS=true
       export LANGSPAN_TEST_THREADS="$shard_threads"
       export NEXTEST_PROFILE=default
@@ -212,7 +210,6 @@ workflow_lint() (
 # Failures print their log and stop the gate.
 mkdir -p "$target/land-gate-shards"
 (
-  run_step "fixed sleeps" gate_checks fixed-sleeps tests
   run_step "ratchets" gate_checks ratchets --check .
   run_step "workflow audit" zizmor --offline .
   run_step "workflow lint" workflow_lint

@@ -1,1 +1,0 @@
-[[{"body": "Main is green again. This issue stays open until someone adds a `Prevented-by: <test path, check or PR>` line naming what now stops this class of failure. Closing it without that line reopens it. <!-- main-red-followup -->"}]]

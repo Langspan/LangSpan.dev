@@ -19,15 +19,23 @@ use turn::with_turn;
 use turn::{Run, Waiter, land_batched};
 #[cfg(unix)]
 mod folder_move;
+#[cfg(unix)]
+mod found_check;
 pub mod gate;
 mod gate_log;
 mod hold;
 #[cfg(unix)]
+mod included;
+#[cfg(unix)]
 mod line;
+#[cfg(unix)]
+mod line_keeper;
 #[cfg(unix)]
 mod own_folder;
 #[cfg(unix)]
 pub use line::line;
+#[cfg(unix)]
+pub(crate) use line_keeper::Keeper;
 mod quarantine;
 mod ready;
 mod retention;

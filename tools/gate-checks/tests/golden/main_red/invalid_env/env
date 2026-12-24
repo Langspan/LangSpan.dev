@@ -1,0 +1,7 @@
+PLATFORM=macOS
+RESULT=failure
+RUN_ID=200; rm -rf /
+REPO=o/r
+SERVER_URL=https://github.com
+SHA=c0ffee0000000000000000000000000000000003
+FAILED=cli_golden every_option_against_every_command

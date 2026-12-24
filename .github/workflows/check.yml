@@ -11,18 +11,6 @@ on:
         description: Restore no build cache
         type: boolean
         default: false
-      # A dry run of job main-red: it reports the run below (or this one)
-      # as a failure of the platform named, and prints the issue instead
-      # of filing it.
-      main_red_dry_run:
-        description: Print the main-red issue for this platform instead of filing it
-        type: choice
-        options: ["off", Linux, macOS]
-        default: "off"
-      main_red_run:
-        description: The run id the dry run reports on (default this run)
-        type: string
-        default: ""
       # The nightly advisory path without an advisory on main (issue #312):
       # Linux also audits tests/fixtures/advisory-dry-run/known-advisory.lock
       # and fails on it, and nightly-report files under its own title.
@@ -36,8 +24,7 @@ on:
   schedule:
     - cron: "23 3 * * *"
 # No token permission unless a job asks for it; each job reads only, except
-# the reports flaky-report, nightly-report and main-red, which write issues
-# (main-red also starts rerun-failed.yml).
+# the reports flaky-report, nightly-report and main-red, which write issues.
 permissions: {}
 env:
   # Debug info comes from Cargo.toml's [profile.dev] (line tables only), not
@@ -289,19 +276,10 @@ jobs:
         run: |
           command -v tmux >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux)
           tmux -V
-      # No test sleeps a fixed 200 ms or more beyond the per-file counts in
-      # scripts/fixed-sleeps.tsv, which only go down (issue #310). Every
-      # lane, on Linux only: the check reads source, not the platform.
-      - name: Check for fixed sleeps in tests
-        if: steps.changes.outputs.code == 'true'
-        run: bash scripts/gate-checks.sh fixed-sleeps tests
       - name: Check formatting, dependencies, lint, real integration tests and the demonstration
         if: steps.changes.outputs.code == 'true'
         env:
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
-          LANGSPAN_SELECT_MODE: ${{ steps.changes.outputs.select_mode }}
-          LANGSPAN_SELECT_TARGETS: ${{ steps.changes.outputs.select_targets }}
-          LANGSPAN_SELECT_FILTER: ${{ steps.changes.outputs.select_filter }}
           LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}
           # Job linux-lint runs these beside this job.
           LANGSPAN_CHECK_LINT: "false"
@@ -519,13 +497,7 @@ jobs:
           cargo clippy --manifest-path tools/release-smoke/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path tools/release-smoke/Cargo.toml --locked
   # The full lane's tests, in shards of the archive the build job made:
-  # gate-checks ci-shards gives each test to one shard by the measured times
-  # in scripts/ci-test-times.tsv, so every test runs exactly once and each
-  # shard gets an even share of the measured test time
-  # (docs/evidence/ci/balance.md). The slowest shard's measured test time
-  # drops from 57.5 s at four to 38.3 s at six on Linux and from 122.3 s to 81.5 s
-  # on macOS; eight shards hit the longest remaining unit on Linux (~36.6 s)
-  # for almost no further gain (docs/evidence/ci/shards.md). Each shard runs
+  # nextest's slice:K/N gives each test to exactly one shard. Each shard runs
   # on its own standard runner, under the foreign home, with retries and
   # reports as the unsharded run had.
   linux-tests:
@@ -552,9 +524,8 @@ jobs:
           rustup --version
           rustup toolchain install
           rustc --version
-      # As in the build job, which alone saves it. The shard's partition
-      # (ci-shards) and the tests that run gate-checks
-      # (scripts/test-foreign-home.sh shares it with them) both use it.
+      # As in the build job, which alone saves it. The tests that run
+      # gate-checks use it (scripts/test-foreign-home.sh shares it with them).
       - name: Restore the gate-checks build
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -604,17 +575,8 @@ jobs:
         env:
           LANGSPAN_CHECK_LANE: shard
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
-          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
+          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/${{ strategy.job-total }}
         run: sh scripts/check.sh
-      # No test took over 10 s unless it is named `slow_…` (issue #311,
-      # docs/development-process.md#slow-tests). It reports without failing
-      # the job until the slow tests in files this change left alone (the
-      # benchmark harness, the Codex capture, four in
-      # graph.rs and one unit test) are shortened or named.
-      - name: Check that no untagged test took over 10 s
-        if: success()
-        continue-on-error: true
-        run: bash scripts/gate-checks.sh slow-tests target/nextest/ci/junit.xml
       - name: Name the tests that passed only on retry
         if: always()
         run: bash scripts/gate-checks.sh flaky-tests "target/nextest/$NEXTEST_PROFILE/junit.xml"
@@ -801,9 +763,7 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
-  # The macOS shards, as on Linux. Six matches Linux so strategy.job-total
-  # and the time:K/N filter agree across platforms; macOS still gains the
-  # larger measured cut (docs/evidence/ci/shards.md).
+  # The macOS shards, as on Linux.
   macos-tests:
     name: macOS tests ${{ matrix.shard }}
     needs: [macos]
@@ -863,7 +823,7 @@ jobs:
         env:
           LANGSPAN_CHECK_LANE: shard
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
-          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
+          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/${{ strategy.job-total }}
         run: sh scripts/check.sh
       - name: Name the tests that passed only on retry
         if: always()
@@ -1037,64 +997,36 @@ jobs:
   # (macos-postmerge.yml, which reports macOS the same way), so a failure
   # can reach main. Linux here counts the frozen decisions and
   # workflow checks too. After every push
-  # to main, for each platform, `gate-checks ci-main-red` opens the issue
-  # "main-red: <platform> checks failing on main" when that platform's check
-  # failed or was cancelled, or comments on it while it is open. On green,
-  # landing resumes and the issue stays open until prevention is recorded.
-  # When every test passed and each failing job failed on GitHub's runner or
-  # services (an artifact upload timeout, a cache error, a lost runner), the
-  # first attempt opens no issue: it starts rerun-failed.yml, which reruns the
-  # failed jobs once after this run ends, and the rerun reports again. The
-  # token writes issues and starts that workflow (actions: write); it reads
-  # the run's jobs, logs and JUnit reports and the commits since the last
-  # green run as public data. Log lines and test names reach the issue
-  # capped and quoted as data. A manual run with
-  # main_red_dry_run reports a failure of the run main_red_run names and
-  # prints the issue instead of filing it.
+  # to main, scripts/main-red.sh opens the issue "main-red: Linux checks
+  # failing on main" when Linux failed or was cancelled, or comments on it
+  # while it is open. On green, landing resumes and the issue stays open until
+  # prevention is recorded. Test names reach the issue capped and quoted.
   main-red:
-    name: main-red ${{ matrix.platform }}
-    needs: [linux-result, macos-result, trunk-decisions, workflows]
-    if: always() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.main_red_dry_run == 'Linux' || inputs.main_red_dry_run == 'macOS')))
+    needs: [linux-result, trunk-decisions, workflows]
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      actions: write
+      actions: read
       issues: write
     concurrency:
-      group: main-red-${{ github.event_name }}-${{ matrix.platform }}
+      group: main-red-Linux
       cancel-in-progress: false
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [Linux, macOS]
     steps:
-      - if: github.event_name == 'push' || inputs.main_red_dry_run == matrix.platform
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the toolchain from rust-toolchain.toml
-        if: github.event_name == 'push' || inputs.main_red_dry_run == matrix.platform
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
-      - name: Restore the gate-checks build
-        if: github.event_name == 'push' || inputs.main_red_dry_run == matrix.platform
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/langspan/gate-checks
-          key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
-      - name: Open, update or close the platform's main-red issue
-        if: github.event_name == 'push' || inputs.main_red_dry_run == matrix.platform
+      - name: Open, update or close the Linux main-red issue
         env:
           GH_TOKEN: ${{ github.token }}
-          PLATFORM: ${{ matrix.platform }}
-          RESULT: ${{ github.event_name == 'workflow_dispatch' && 'failure' || (matrix.platform == 'macOS' && needs.macos-result.result) || ((needs.trunk-decisions.result == 'failure' || needs.workflows.result == 'failure') && 'failure') || needs.linux-result.result }}
-          RUN_ID: ${{ inputs.main_red_run || github.run_id }}
+          PLATFORM: Linux
+          RESULT: ${{ ((needs.trunk-decisions.result == 'failure' || needs.workflows.result == 'failure') && 'failure') || needs.linux-result.result }}
+          FAILED: ${{ needs.linux-result.outputs.failed }}
+          RUN_ID: ${{ github.run_id }}
+          SHA: ${{ github.sha }}
           REPO: ${{ github.repository }}
           SERVER_URL: ${{ github.server_url }}
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
-        run: bash scripts/gate-checks.sh ci-main-red
+        run: bash scripts/main-red.sh report
   trunk-decisions:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:

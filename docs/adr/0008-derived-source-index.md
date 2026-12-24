@@ -219,7 +219,7 @@ counts in `totals`:
   baseline and no notice can come from it;
 - `waiting`: its scanned content is not indexed yet;
 - `too_large`: over the index's 1 MiB bound, or over the scan's 4 MiB bound;
-- `unscanned`: left out by the scan's file, byte or time bound;
+- `unscanned`: not read yet by the scan;
 - `unsupported_languages`: other source files the scan listed, by extension,
   from a fixed list of about 40 programming-language extensions
   (documentation, data and images are not counted).
@@ -830,8 +830,9 @@ those runtime reads. [ADR 0061](0061-land-gate-matches-ci-full-lane.md)
 
 - **Dependencies.** Tree-sitter and four grammars are compiled C, linked into
   the binary. Rows are in [the dependency notes](../dependencies.md).
-- The index lags the working tree by one scan plus one indexing pass. With N
-  workspaces a scan comes round about every N × 2 s. A workspace where a
+- The index lags the working tree by one scan plus one indexing pass. How often
+  a checkout is scanned follows what a scan of it takes and whether it changed
+  (ADR 0003). A workspace where a
   session acts (a registration, a prompt, a tool call) is scanned ahead of
   that order, in the order they asked, whatever N is (issue #146). These scans
   share one allowance: after each, the next waits five times as long as it
@@ -839,10 +840,10 @@ those runtime reads. [ADR 0061](0061-land-gate-matches-ci-full-lane.md)
   busy workspace so takes about a fifth of a core, and any number of them
   about half. A turn that is due goes between two such scans, so a busy
   workspace does not take every scan.
-- The scan versions at most 4,096 files per workspace. A larger repository is
-  scanned partially (ADR 0003): changed files first, then clean ones in path
-  order. The index holds the files the scan versioned; a file a partial scan
-  left out keeps what was last indexed for it and is not reported removed.
+- The scan versions every file, over several scans in a large repository (ADR
+  0003): changed files first, then the others in path order. Until then the
+  index holds the files versioned so far; a file a partial scan left out keeps
+  what was last indexed for it and is not reported removed.
 - Impact is one level by default: files mentioning the names a file exports.
   With `--depth` it follows up to three levels of such name matches; each
   level compounds the false positives of the one before, and nothing is

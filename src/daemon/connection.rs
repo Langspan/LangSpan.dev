@@ -78,6 +78,7 @@ pub(super) async fn accept_socket(
     mut listener: Listener,
     context: Context,
 ) -> Result<(), crate::Error> {
+    crate::ipc::autostart::became_ready(&context.directory);
     loop {
         let accepted = listener.accept().await?;
         context.activity.touch();

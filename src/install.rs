@@ -26,6 +26,8 @@ use crate::fs::settings_file::{MAX_SETTINGS_BYTES, read_bytes};
 pub use crate::hosts::port::{PRESENCE_MINUTES, Presence};
 pub use crate::hosts::vendor::{HOST_TABLE, Hooks, HostRow, Vendor, display_name, quote};
 pub use plan::{plan, plan_for, plan_user_for};
+#[cfg(unix)]
+pub(crate) use settings::change_json;
 pub use settings::{
     Applied, LeftEmpty, Planner, install_at, json_bytes, json_left_empty, parse_json,
     parse_mcp_json, parse_text, read, read_mcp, read_text, write_or_remove_planned, write_planned,

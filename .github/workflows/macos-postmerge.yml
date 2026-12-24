@@ -10,7 +10,7 @@ run-name: macOS post-merge${{ inputs.sha && format(' {0}', inputs.sha) || '' }}
 # is a 40-character ancestor of origin/main and runs the full macOS suite on
 # that commit. A release publishes only when the commit it tags has a green run
 # here (scripts/green-sha.sh), and job main-red opens, updates or closes the
-# macOS main-red issue (`gate-checks ci-main-red`), which stops landings
+# macOS main-red issue (scripts/main-red.sh), which stops landings
 # while it carries the main-red label.
 on:
   push:
@@ -294,7 +294,7 @@ jobs:
         env:
           LANGSPAN_CHECK_LANE: shard
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
-          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
+          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/${{ strategy.job-total }}
         run: sh scripts/check.sh
       - name: Name the tests that passed only on retry
         if: always()
@@ -372,20 +372,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the toolchain from rust-toolchain.toml
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
       - name: Open, update or close the macOS main-red issue
         env:
           GH_TOKEN: ${{ github.token }}
           PLATFORM: macOS
           RESULT: ${{ needs.macos-result.result }}
+          FAILED: ${{ needs.macos-result.outputs.failed }}
           RUN_ID: ${{ github.run_id }}
-          WORKFLOW: macos-postmerge.yml
-          TESTED_SHA: ${{ needs.resolve.outputs.sha }}
+          SHA: ${{ needs.resolve.outputs.sha }}
           REPO: ${{ github.repository }}
           SERVER_URL: ${{ github.server_url }}
-          DRY_RUN: "false"
-        run: bash scripts/gate-checks.sh ci-main-red
+        run: bash scripts/main-red.sh report

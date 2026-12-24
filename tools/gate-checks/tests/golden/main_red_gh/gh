@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+{
+  printf gh
+  for arg in "$@"; do
+    if [ "$arg" = --jq ]; then break; fi
+    printf ' [%s]' "$arg"
+  done
+  echo
+} >>"$GOLDEN_ARGV"
+case "$1 ${2:-}" in
+  "issue create" | "issue comment")
+    if [ "${!#}" = - ]; then cat >>"$GOLDEN_BODY"; fi
+    echo "https://github.com/o/r/issues/7"
+    exit
+    ;;
+  "issue edit" | "issue reopen" | "issue close" | "label create") exit ;;
+  "api "*) name=jobs.json ;;
+  *) name=$1-$2.json ;;
+esac
+while [ "$1" != --jq ]; do shift; done
+for dir in "$GOLDEN_CASE" "$GOLDEN_STUB"; do
+  if [ -f "$dir/$name" ]; then jq -r "$2" "$dir/$name"; exit; fi
+done
+echo "gh: HTTP 404 ($name)" >&2
+exit 1

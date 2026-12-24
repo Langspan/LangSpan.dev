@@ -23,8 +23,6 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - name: Install the toolchain from rust-toolchain.toml
-        run: rustup toolchain install
       - name: Check the incident for recorded prevention
         env:
           GH_TOKEN: ${{ github.token }}
@@ -32,4 +30,4 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_LABELS: ${{ toJSON(github.event.issue.labels.*.name) }}
-        run: bash scripts/gate-checks.sh incident-guard
+        run: bash scripts/main-red.sh guard

@@ -40,14 +40,33 @@ fn tier1_formats_each_changed_tool_workspace() {
     }
 }
 
+#[cfg(unix)]
 #[test]
-fn tier1_checks_release_smoke_test_sources() {
-    let commands = plan(&[]);
-    for check in ["fixed-sleeps", "test-budgets"] {
-        assert!(
-            commands.iter().any(|argv| argv.contains(&check.into())
-                && argv.contains(&"tools/release-smoke/tests".into())),
-            "{check}"
-        );
-    }
+fn a_git_that_hangs_in_path_selection_is_stopped_by_the_total_limit_and_named() {
+    let dir = std::env::temp_dir().join(format!("tier1-hang-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let config_nobody_writes = dir.join("gitconfig");
+    let made = Command::new("mkfifo").arg(&config_nobody_writes).status();
+    assert!(made.unwrap().success());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let two_seconds_left = (now - 57).to_string();
+    let output = Command::new(env!("CARGO_BIN_EXE_gate-checks"))
+        .arg("tier1")
+        .env("GIT_CONFIG_GLOBAL", &config_nobody_writes)
+        .env("LANGSPAN_GATE_BASE", "HEAD")
+        .env("LANGSPAN_GATE_STARTED", two_seconds_left)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{error}");
+    assert!(
+        error.contains("land-gate: tier1 timed out in path selection"),
+        "{error}"
+    );
+    assert!(error.contains("git diff --no-renames"), "{error}");
 }

@@ -1204,7 +1204,7 @@ fn the_full_lane_uses_its_base_runner_when_configured_directly() {
         &[
             ("LANGSPAN_CHECK_LANE", Path::new("shard")),
             ("LANGSPAN_TEST_ARCHIVE", Path::new("archive")),
-            ("LANGSPAN_TEST_PARTITION", Path::new("time:1/6")),
+            ("LANGSPAN_TEST_PARTITION", Path::new("slice:1/6")),
             ("LANGSPAN_CHECK_SKIP_LEFTOVERS", Path::new("true")),
         ],
     );

@@ -533,6 +533,8 @@ pub enum Outcome {
         /// was read, and `coverage` is empty.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         callers: Vec<PeerCallers>,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        unchecked: u32,
     },
     /// The answer to `CheckWrite` (roadmap B26). Nothing was recorded.
     WriteCheck {

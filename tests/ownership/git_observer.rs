@@ -424,106 +424,39 @@ fn metadata_bounds_reject_the_whole_scan() {
     repo.write("one", b"12345678");
     repo.write("two", b"12345678");
     repo.commit();
-    let variants = [
-        Limits {
-            max_git_output_bytes: 8,
-            ..Limits::default()
-        },
-        Limits {
-            max_branches: 0,
-            ..Limits::default()
-        },
-    ];
-    for limits in variants {
-        let error = observer::scan_with_limits(
-            &repo.root,
-            Instant::now() + Duration::from_secs(10),
-            limits,
-        )
-        .unwrap_err();
-        assert!(error.contains("bound"), "{limits:?}: {error}");
-    }
-}
-
-fn scan_limited(repo: &Repo, limits: Limits) -> Snapshot {
-    observer::scan_with_limits(&repo.root, Instant::now() + Duration::from_secs(10), limits)
-        .unwrap()
-}
-
-/// A repository over the file-count bound,
-/// with a file over the per-file bound, scans partially and says so.
-#[test]
-fn a_repository_over_the_file_bound_scans_changed_files_first_and_reports_coverage() {
-    let repo = Repo::new();
-    for index in 0..12 {
-        repo.write(
-            &format!("f{index:02}.txt"),
-            format!("file {index}").as_bytes(),
-        );
-    }
-    repo.write("big.bin", &[7; 64]);
-    repo.commit();
     let limits = Limits {
-        max_files: 5,
-        max_file_bytes: 32,
+        max_git_output_bytes: 8,
         ..Limits::default()
     };
-    repo.write("f09.txt", b"changed");
-    repo.write("zz-new.txt", b"untracked");
-    let first = scan_limited(&repo, limits);
-    assert_eq!(first.files.len(), 5, "{:?}", first.files.keys());
-    assert!(first.files["f09.txt"].dirty);
-    assert!(first.files["zz-new.txt"].dirty);
-    assert!(!first.files.contains_key("big.bin"));
-    assert_eq!(first.coverage.too_large, 1);
-    assert_eq!(first.coverage.too_large_paths, ["big.bin"]);
-    assert_eq!(first.coverage.omitted, 8);
-    assert!(first.coverage.is_partial());
-    assert!(first.unobserved.contains("big.bin"));
-    assert_eq!(
-        changed_paths(&None, &first),
-        ["f09.txt", "zz-new.txt"],
-        "the first scan reports only what is dirty"
-    );
-
-    repo.write("f10.txt", b"changed too");
-    let second = scan_limited(&repo, limits);
-    assert!(second.files["f10.txt"].dirty);
-    let changes = observer::diff(&Some(first.clone()), &second);
-    assert_eq!(
-        changes
-            .iter()
-            .map(|change| change.path.as_str())
-            .collect::<Vec<_>>(),
-        ["f10.txt"],
-        "{changes:?}"
-    );
-    assert!(
-        changes[0].before_unknown,
-        "the previous scan did not version it"
-    );
-
-    repo.write("big.bin", &[8; 16]);
-    let third = scan_limited(&repo, limits);
-    assert!(third.files.contains_key("big.bin"));
-    assert_eq!(third.coverage.too_large, 0);
-    let changes = observer::diff(&Some(second.clone()), &third);
-    assert!(
-        changes
-            .iter()
-            .all(|change| change.path != "big.bin" || change.before_unknown),
-        "{changes:?}"
-    );
+    let error =
+        observer::scan_with_limits(&repo.root, Instant::now() + Duration::from_secs(10), limits)
+            .unwrap_err();
+    assert!(error.contains("bound"), "{error}");
 }
 
-/// The default bounds on a repository over the 4,096-file bound: exactly
-/// 4,096 files versioned, the file over 4 MiB listed as too large and the
-/// rest left out. A two-minute deadline keeps the time bound, which leaves
-/// clean files out once half of the deadline has passed, from stopping the
-/// scan first on a slow or loaded machine. The daemon's own two-second
-/// deadline is exercised in tests/ownership/repository_shapes.rs.
+/// No number of branches is too many, nor are the 5 MB Git needs to list these.
 #[test]
-fn the_default_file_bound_versions_exactly_4096_files() {
+fn every_branch_is_listed_however_many_there_are() {
+    let repo = Repo::new();
+    repo.write("one", b"1");
+    repo.commit();
+    let folder = format!("{0}/{0}/{0}", "f".repeat(230));
+    support::pack_branches(&repo.root, &folder, 6000);
+    let snapshot = observer::scan(&repo.root, Instant::now() + Duration::from_secs(120)).unwrap();
+    assert_eq!(snapshot.branches.len(), 6001);
+    let last = &snapshot.branches[5999];
+    assert_eq!(last.name, format!("{folder}/05999"));
+    assert_eq!(Some(&last.commit), snapshot.head.as_ref());
+    assert_eq!(Some(&last.tree), snapshot.head_tree.as_ref());
+}
+
+/// No number of files is too many: all are versioned but the one
+/// over 4 MiB, listed as too large. A two-minute deadline keeps the time
+/// bound, which leaves files for the next scan once half of the deadline has
+/// passed, from stopping the scan first on a slow or loaded machine. The
+/// daemon's own deadline is exercised in tests/ownership/repository_shapes.rs.
+#[test]
+fn every_file_is_versioned_however_many_there_are() {
     let repo = Repo::new();
     for index in 0..4200 {
         repo.write(
@@ -546,67 +479,10 @@ fn the_default_file_bound_versions_exactly_4096_files() {
         started.elapsed(),
         snapshot.coverage
     );
-    assert_eq!(snapshot.files.len(), 4096, "{seen}");
+    assert_eq!(snapshot.files.len(), 4200, "{seen}");
     assert_eq!(snapshot.coverage.too_large_paths, ["big.bin"], "{seen}");
-    assert_eq!(snapshot.coverage.omitted, 4201 - 4096 - 1, "{seen}");
-    assert!(snapshot.files.contains_key("d40/f4095.txt"), "{seen}");
-    assert!(!snapshot.files.contains_key("d40/f4096.txt"), "{seen}");
-}
-
-#[test]
-fn the_byte_budget_leaves_clean_files_out_before_changed_ones() {
-    let repo = Repo::new();
-    for index in 0..6 {
-        repo.write(&format!("f{index}.txt"), b"0123456789");
-    }
-    repo.commit();
-    repo.write("f5.txt", b"9876543210");
-    let snapshot = scan_limited(
-        &repo,
-        Limits {
-            max_total_bytes: 25,
-            ..Limits::default()
-        },
-    );
-    assert!(snapshot.files["f5.txt"].dirty, "{:?}", snapshot.files);
-    assert!(snapshot.files.len() < 6);
-    assert_eq!(snapshot.coverage.omitted as usize, 6 - snapshot.files.len());
-}
-
-#[test]
-fn a_partial_scan_asks_git_for_changes_without_running_repository_filters() {
-    let repo = Repo::new();
-    repo.write(".gitattributes", b"*.txt filter=probe\n");
-    for index in 0..4 {
-        repo.write(&format!("f{index}.txt"), b"before");
-    }
-    repo.commit();
-    let marker = repo.base.join("should-not-exist");
-    let script = repo.base.join("repository-program");
-    support::write_executable(
-        &script,
-        format!(
-            "#!/bin/sh\nprintf called > '{}'\nexit 1\n",
-            marker.display()
-        ),
-    );
-    for key in ["filter.probe.clean", "filter.probe.process"] {
-        git(&repo.root, &["config", key, script.to_str().unwrap()]);
-    }
-    git(&repo.root, &["config", "filter.probe.required", "true"]);
-    repo.write("f3.txt", b"after!");
-    let snapshot = scan_limited(
-        &repo,
-        Limits {
-            max_files: 2,
-            ..Limits::default()
-        },
-    );
-    assert!(snapshot.files["f3.txt"].dirty);
-    assert!(
-        !marker.exists(),
-        "observer executed repository-specified code"
-    );
+    assert_eq!(snapshot.coverage.omitted, 0, "{seen}");
+    assert!(snapshot.files.contains_key("d41/f4199.txt"), "{seen}");
 }
 
 /// A submodule is opaque.
@@ -796,4 +672,65 @@ fn stalled_git_child() {
     let error =
         observer::scan(Path::new(&root), Instant::now() + Duration::from_millis(40)).unwrap_err();
     assert!(error.contains("deadline"), "{error}");
+}
+
+/// `--attr-source` came with Git 2.41. The stand-in refuses it as older ones do.
+#[test]
+fn a_git_older_than_attr_source_is_asked_without_it() {
+    let repo = Repo::new();
+    let (bin, ran) = (repo.base.join("bin"), repo.base.join("filter-ran"));
+    fs::create_dir(&bin).unwrap();
+    let path = std::env::var_os("PATH").unwrap();
+    let real = std::env::split_paths(&path)
+        .map(|folder| folder.join("git"))
+        .find(|git| git.is_file())
+        .unwrap();
+    let script = format!(
+        "#!/bin/sh\nfor word; do case $word in --attr-source=*)\n\
+         echo refused >> '{}'; echo \"unknown option: $word\" >&2; exit 129;; esac; done\n\
+         exec '{}' \"$@\"\n",
+        repo.base.join("refused").display(),
+        real.display()
+    );
+    support::write_executable(bin.join("git"), &script);
+    let filter = bin.join("filter");
+    let script = format!("#!/bin/sh\necho ran > '{}'\nexec cat\n", ran.display());
+    support::write_executable(&filter, &script);
+    repo.write("a.rs", b"fn a() {}\n");
+    repo.write(".gitattributes", b"*.rs filter=probe\n");
+    repo.commit();
+    let filter = filter.to_str().unwrap();
+    git(&repo.root, &["config", "filter.probe.clean", filter]);
+    repo.write("a.rs", b"fn b() {}\n");
+    repo.write("new.rs", b"fn new() {}\n");
+    let paths = std::iter::once(bin).chain(std::env::split_paths(&path));
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact"])
+        .arg(fixture_name::exact(module_path!(), "older_git_child"))
+        .env("LANGSPAN_OBSERVER_TEST_ROOT", &repo.root)
+        .env("PATH", std::env::join_paths(paths).unwrap())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("test result: ok. 1 passed; 0 failed;"),
+        "{output:?}"
+    );
+    assert!(!ran.exists(), "a program of the repository ran");
+}
+
+#[test]
+#[ignore = "subprocess fixture for an older Git"]
+fn older_git_child() {
+    let Some(root) = std::env::var_os("LANGSPAN_OBSERVER_TEST_ROOT") else {
+        return;
+    };
+    let root = Path::new(&root);
+    let refused = || fs::read_to_string(root.with_file_name("refused")).unwrap();
+    let scan = || observer::scan(root, Instant::now() + Duration::from_secs(10)).unwrap();
+    let first = scan();
+    assert!(first.files["a.rs"].dirty && first.files["new.rs"].dirty);
+    let before = refused();
+    assert_eq!(scan(), first);
+    assert_eq!(refused(), before, "what Git refused was asked again");
 }

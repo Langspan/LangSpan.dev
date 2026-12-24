@@ -7,6 +7,7 @@ mod endpoint;
 mod host_worker;
 mod index_queries;
 mod index_worker;
+mod line_worker;
 mod liveness_worker;
 mod plan_query;
 mod prepare;
@@ -33,6 +34,7 @@ mod unix {
     use super::index_worker::{
         IndexJob, IndexWork, PruneJob, PruneResult, index_worker, open_index,
     };
+    use super::line_worker::start_line_worker;
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
     use super::scan_worker::{self, ScanResult};
@@ -272,10 +274,8 @@ mod unix {
         !scan_pending && (urgent_due || now >= next_scan)
     }
 
-    /// How long to rest after a scan that took `took`: fifty times as long, so
-    /// that scanning unchanged checkouts takes about 2% of one core however
-    /// many there are, and never longer than `most`. A scan that reads only
-    /// what moved takes milliseconds, and the next checkout then follows at once.
+    /// How long to rest after a scan that took `took`: `times` as long, and
+    /// never longer than `most`.
     fn rest_after(took: Duration, times: u32, most: Duration) -> Duration {
         (took * times).clamp(most / 40, most)
     }
@@ -480,9 +480,7 @@ mod unix {
         )?;
         let (scan_sender, scan_receiver) = mpsc::sync_channel(1);
         let (scan_result_sender, scan_results) = mpsc::sync_channel::<ScanResult>(1);
-        std::thread::Builder::new()
-            .name("langspan-git-reader".into())
-            .spawn(move || scan_worker::run(scan_receiver, scan_result_sender))?;
+        scan_worker::start(directory.clone(), scan_receiver, scan_result_sender)?;
         let hub = Hub::start(&directory, &store)?;
         let (index_sender, index_receiver) = mpsc::sync_channel::<IndexWork>(1);
         let index_ready = {
@@ -582,9 +580,9 @@ mod unix {
                 }
             })?;
         {
-            let sender = sender.clone();
-            let directory = directory.clone();
+            let (sender, directory) = (sender.clone(), directory.clone());
             let every = Duration::from_millis(config.host_check_ms);
+            start_line_worker(sender.clone(), directory.clone())?;
             std::thread::Builder::new()
                 .name("langspan-hosts".into())
                 .spawn(move || host_worker(sender, directory, generation, every))?;

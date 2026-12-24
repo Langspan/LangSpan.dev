@@ -46,23 +46,29 @@ impl Index {
         )
     }
 
-    pub(crate) fn has_inflight_callers(
+    pub(crate) fn inflight_callers(
         &self,
         of: &crate::ids::registration::Registration,
         names: &[String],
-    ) -> Result<bool, Failure> {
+    ) -> Result<(Vec<(String, String)>, bool), Failure> {
         if !self.indexed_as(&of.workspace_id, &of.root, of.revision)? {
-            return Ok(false);
+            return Ok((Vec::new(), false));
         }
-        self.query_one(
-            "SELECT EXISTS(SELECT 1 FROM inflight_files i
-             CROSS JOIN files f USING (workspace_id, path)
-             CROSS JOIN mentions m USING (content)
-             WHERE i.workspace_id = ?1 AND m.lines != '[]'
-             AND m.name IN (SELECT value FROM json_each(?2)))",
-            params![of.workspace_id, serde_json::to_string(names)?],
+        let scanned = self.query_one(
+            "SELECT EXISTS(SELECT 1 FROM scan_summary WHERE workspace_id = ?1)",
+            [&of.workspace_id],
             |row| row.get(0),
+        )?;
+        self.query_all(
+            "SELECT n.value, f.path FROM inflight_files i
+             CROSS JOIN files f USING (workspace_id, path) CROSS JOIN json_each(?2) n
+             WHERE i.workspace_id = ?1
+             AND EXISTS(SELECT 1 FROM mentions m WHERE m.name = n.value
+             AND m.content = f.content AND m.lines != '[]') ORDER BY f.path",
+            params![of.workspace_id, serde_json::to_string(names)?],
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
+        .map(|callers| (callers, scanned))
     }
 
     pub(crate) fn caller_candidates(

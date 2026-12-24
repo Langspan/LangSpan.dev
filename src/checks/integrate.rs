@@ -1193,6 +1193,8 @@ fn run_reading(
     Ok((ran, duration_ms, output))
 }
 
+pub(crate) const NOTED: &str = "LANGSPAN_CHECK_NOTED";
+
 /// As [`run_command`], with its combined output written to `log` instead
 /// of standard error, for `land COMMIT...` (issue #725), and `env` added to
 /// its environment.
@@ -1209,6 +1211,9 @@ pub(crate) fn run_command_logged(
     };
     let started = Instant::now();
     let (mut child, group) = spawn_group(dir, argv, env, sink()?.into(), sink()?.into())?;
+    if let Some((_, file)) = env.iter().find(|(name, _)| *name == NOTED) {
+        crate::process::group::note(&child, file)?;
+    }
     Ok(wait_bounded(&mut child, &group, started, limit, None)?)
 }
 

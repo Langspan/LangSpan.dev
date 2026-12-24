@@ -38,7 +38,9 @@ impl Index {
             |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))),
         )?;
         let retries = Retries::load(&self.connection, workspace_id, Retries::COMPARE, pass)?;
-        let kept = |p: &String| scan.dirty.contains_key(p) || scan.unobserved.contains(p);
+        let kept = |p: &String| {
+            scan.dirty.contains_key(p) || crate::git::observer::left_out(&scan.unobserved, p)
+        };
         let tx = self.connection.transaction()?;
         for path in compared.keys().filter(|p| !kept(p)) {
             delete_for_path(&tx, &["inflight_files", "inflight"], workspace_id, path)?;

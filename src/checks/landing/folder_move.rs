@@ -1,5 +1,6 @@
 use super::line::{commit_at, run, soon};
-use super::own_folder::{BASE, BEFORE, Folder, GIVEN};
+use super::own_folder::{BASE, BEFORE, Folder};
+use crate::ownership::own_folder::{GIVEN, PLAN};
 use crate::{Error, git, process::bounded::poll_until, text::test_setting};
 use std::{
     fs::{self, File},
@@ -9,7 +10,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PLAN: &str = "langspan-move";
 const INDEX: &str = "langspan-index";
 const SPARE: &str = "langspan-index-spare";
 const LEFT_GIT: Duration = Duration::from_secs(2);
@@ -51,6 +51,10 @@ impl Folder {
             return Err(git::said(&errors).into());
         }
         Ok(String::from_utf8(output)?.trim_end().to_owned())
+    }
+
+    pub(super) fn moves(&self) -> bool {
+        self.git.join(PLAN).exists()
     }
 
     fn lock(&self) -> PathBuf {

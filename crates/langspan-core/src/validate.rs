@@ -330,6 +330,7 @@ pub(crate) fn validate_coverage(coverage: &ScanCoverage) -> Result<(), CoreError
     for (paths, count) in [
         (&coverage.too_large_paths, coverage.too_large),
         (&coverage.submodule_paths, coverage.submodules),
+        (&coverage.unreadable_paths, coverage.unreadable),
     ] {
         ensure(
             paths.len() <= COVERAGE_PATHS && (paths.len() as u64) <= count,

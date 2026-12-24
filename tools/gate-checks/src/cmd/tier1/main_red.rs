@@ -1,7 +1,8 @@
-use super::proc::{Failure, capture, words};
+use super::words;
+use crate::proc::{Captured, Failure, capture, tool};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
+use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -53,15 +54,16 @@ fn failed(error: impl std::fmt::Display) -> MainRed {
     MainRed::Refused(format!("the main-red check failed ({error})."))
 }
 
-fn run(argv: Vec<String>, deadline: Instant) -> Checked<super::proc::Captured> {
-    match capture(&argv, time_left(deadline)?) {
+fn run(argv: Vec<String>, deadline: Instant) -> Checked<Captured> {
+    let mut command = Command::new(&argv[0]);
+    match capture(command.args(&argv[1..]), time_left(deadline)?) {
         Ok(out) => Ok(out),
         Err(Failure::TimedOut) => Err(took_too_long()),
         Err(Failure::Io(error)) => Err(failed(format!("{}: {error}", argv[0]))),
     }
 }
 
-fn git(deadline: Instant, args: &[&str]) -> Checked<super::proc::Captured> {
+fn git(deadline: Instant, args: &[&str]) -> Checked<Captured> {
     let mut argv = vec!["git".to_owned()];
     argv.extend(words(args));
     run(argv, deadline)
@@ -104,33 +106,14 @@ fn github_repo(remote: &str, deadline: Instant) -> Checked<String> {
     }
 }
 
-fn gh_executable() -> Checked<String> {
-    let on_path = std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
-        .unwrap_or_default();
-    let fallback = ["/opt/homebrew/bin", "/usr/local/bin"].map(std::path::PathBuf::from);
-    for dir in on_path.into_iter().chain(fallback) {
-        let candidate = dir.join("gh");
-        if executable(&candidate) {
-            return Ok(candidate.to_string_lossy().into_owned());
-        }
-    }
-    refused(
-        "gh is not installed or not on PATH, so the main-red check can't run. Install GitHub CLI, run `gh auth login`, and land again.",
-    )
-}
-
-fn executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path)
-        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-}
-
 fn gh_json(repo: &str, deadline: Instant, args: &[String], what: &str) -> Checked<Value> {
-    let mut argv = vec![gh_executable()?];
-    argv.extend(args.iter().cloned());
-    let result = match capture(&argv, time_left(deadline)?) {
+    let result = match capture(tool("gh").args(args), time_left(deadline)?) {
         Ok(out) => out,
+        Err(Failure::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            return refused(
+                "gh is not installed or not on PATH, so the main-red check can't run. Install GitHub CLI, run `gh auth login`, and land again.",
+            );
+        }
         Err(Failure::TimedOut) => {
             return refused(format!(
                 "gh didn't list {repo}'s {what} within the check's {MAIN_RED_SECONDS}s. Check the network and land again."
@@ -139,14 +122,7 @@ fn gh_json(repo: &str, deadline: Instant, args: &[String], what: &str) -> Checke
         Err(Failure::Io(error)) => return Err(failed(format!("gh: {error}"))),
     };
     if !result.status.success() {
-        let code = result.status.code().unwrap_or(-1);
-        let detail = result
-            .stderr
-            .trim()
-            .lines()
-            .last()
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("exit {code}"));
+        let detail = result.error();
         return refused(format!(
             "gh couldn't list {repo}'s {what} ({detail}). Run `gh auth status`, fix what it reports, and land again."
         ));
