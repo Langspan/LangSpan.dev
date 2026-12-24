@@ -63,6 +63,7 @@ fi
 trap 'expired "was interrupted"' INT TERM HUP
 if [ ! -x "$binary" ]; then
   target=$dir/target
+  mkdir -p "$target"
   touch "$dir"
   (
     unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER RUSTFLAGS CARGO_ENCODED_RUSTFLAGS \
