@@ -905,3 +905,42 @@ fn two_hooks_answer_once_and_neither_leaves_it_to_a_command_that_took_the_others
         assert!(text.contains(ROUTED), "{setting}: {text}");
     }
 }
+
+/// A script whose text holds `built.push(`, run on a line that also names
+/// `git`, was refused on 23 December 2026.
+#[test]
+fn a_command_that_writes_about_a_push_is_not_taken_for_one() {
+    let f = Fixture::without_hook();
+    let answer = f.shell_hook(
+        "S=/w; cat > $S/script.py <<'E'\ns=open('src/a.rs').read()\ns=s.replace('x','    built.push(name);\\n')\nopen('src/a.rs','w').write(s)\nE\npython3 $S/script.py && git grep -n name",
+    );
+    assert!(!answer.contains("\"deny\""), "{answer}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_person_at_a_terminal_is_not_held_for_an_agents_marker() {
+    let f = Fixture::new();
+    let mut command = Command::new("script");
+    f.environment(&mut command, By::Person);
+    let output = command
+        .args([
+            "-q",
+            "/dev/null",
+            "git",
+            "push",
+            "-n",
+            "origin",
+            "feat:main",
+        ])
+        .current_dir(f.work())
+        .env("CLAUDECODE", "1")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        text.contains("origin.git") && !text.contains(ROUTED),
+        "{text}"
+    );
+}

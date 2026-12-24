@@ -463,16 +463,16 @@ pub(crate) fn host_parent(source: &str) -> Option<ProcessIdentity> {
 /// What an agent's host sets for every command it runs.
 pub(crate) const MARKERS: [&str; 4] = ["CLAUDECODE", "CODEX_THREAD_ID", "GROK_AGENT", "AI_AGENT"];
 
-/// Whether an agent's host started this process, and not a person. A process
-/// that left its host still has the host's marker, and no terminal.
+/// Whether an agent's host is among this process's ancestors.
 pub(crate) fn started_by_agent() -> bool {
     let hosts = ["claude-code", "codex", "antigravity"];
     let named = |name: &str| hosts.iter().any(|host| is_host(host, name));
-    parent_named(64, named).is_some() || marked()
+    parent_named(64, named).is_some()
 }
 
-/// Whether a host's marker is set and there is no terminal. A person's program
-/// has both when an agent started it, such as an editor that pushes later.
+/// Whether a host's marker is set and there is no terminal, as in a process
+/// that left its host. A person's program has both when an agent started it,
+/// such as an editor that pushes later.
 pub(crate) fn marked() -> bool {
     use std::io::IsTerminal;
     MARKERS.iter().any(|name| std::env::var_os(name).is_some()) && !std::io::stderr().is_terminal()

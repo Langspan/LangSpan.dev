@@ -133,7 +133,7 @@ fn the_commands_wrongly_refused_on_23_december_2026_pass() {
         "cd /w && python3 - <<'E'\np='src/hook/push_route.rs'\ns=open(p).read()\nanchor=\"    /// Issue #610: `git log\"\nE\ncargo test --lib hook::push_route",
         "cd /w && cargo fmt --check && echo fmt ok\nexport GIT_AUTHOR_NAME= ; unset GIT_AUTHOR_NAME\nP=/tmp/probe\nA=\"user.name=a[bot]\"; E=\"user.email=a[bot]@example.invalid\"\ngit -c \"$A\" -c \"$E\" commit -q -F $P/m1.txt -- src/hook/push_route.rs\ngit log -2 --format='%h %an %s'; git status --short",
         "cd /w && python3 - <<'E'\np='tests/properties/hosts_push.rs'\ns=open(p).read()\ns=s.replace(\"fn push_text() ->\",\"fn pushing() ->\").replace(\"in push_text()\",\"in pushing()\")\nE\nexport GIT_CONFIG_GLOBAL=/x CARGO_TARGET_DIR=/y; cargo fmt; cargo test -j4 --lib -- push shell:: git_hook 2>&1 | grep -v \"\\.\\.\\. ok\" | tail -90; cargo test -j4 --test push_hook 2>&1 | tail -90",
-        "cat > /w/script.py <<'E'\ns=open('src/a.rs').read()\ns=s.replace('x','    built.push(name);\\n')\nopen('src/a.rs','w').write(s)\nE\npython3 /w/script.py && git grep -n name",
+        "S=/w; cat > $S/script.py <<'E'\ns=open('src/a.rs').read()\ns=s.replace('x','    built.push(name);\\n')\nopen('src/a.rs','w').write(s)\nE\npython3 $S/script.py && git grep -n name",
     ];
     round(None, &commands);
     assert!(commands.iter().all(|command| !push_text(command).pushes));
