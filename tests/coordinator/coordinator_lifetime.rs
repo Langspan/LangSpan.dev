@@ -421,7 +421,6 @@ fn a_coordinator_with_a_subscriber_attached_does_not_stop_for_idleness() {
     let subscribe = serde_json::json!({
         "version": 10,
         "request_id": "s-1",
-        "capabilities": ["subscriptions"],
         "command": {
             "op": "subscribe",
             "workspace_id": "app",

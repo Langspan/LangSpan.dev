@@ -696,8 +696,7 @@ fn impact_by_level_reaches_a_caller_of_a_caller_and_depth_one_is_unchanged() {
     assert!(plain["outcome"].get("levels").is_none(), "{plain:#}");
     assert!(plain["outcome"].get("resolution").is_none());
     let raw = w.raw(&json!({"version": 10, "request_id": "read", "command":
-        {"op": "graph_impact", "workspace_id": "app", "path": "src/a.rs", "limit": 50,
-         "blind_in_scope": true}}));
+        {"op": "graph_impact", "workspace_id": "app", "path": "src/a.rs", "limit": 50}}));
     assert_eq!(
         raw["outcome"], plain["outcome"],
         "the request without depth gets the same answer"
@@ -3827,8 +3826,7 @@ fn inflight_output_is_bound_to_the_offered_keys_and_reader() {
     );
     let wire = |id: &str, command: Value| {
         w.raw(&json!({
-            "version":langspan::protocol::PROTOCOL_VERSION,"request_id":id,
-            "capabilities":langspan::protocol::Capabilities::ALL.names(),"command":command
+            "version":langspan::protocol::PROTOCOL_VERSION,"request_id":id,"command":command
         }))
     };
     let brief = json!({"op":"brief","session_id":session,"max_peers":4,

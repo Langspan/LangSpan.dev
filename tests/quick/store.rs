@@ -1930,6 +1930,46 @@ fn assert_format_refusal(error: &str, path: &Path) {
     }
 }
 
+/// An event of a type this build does not know, or with a field it does not
+/// know, stops the open: it is never left out of the state.
+#[test]
+fn a_store_with_an_event_this_build_cannot_read_is_refused_and_keeps_it() {
+    for event in [
+        r#"{"type":"from_a_later_build","at_ms":1}"#,
+        r#"{"type":"workspace_removed","workspace_id":"workspace","later":1}"#,
+    ] {
+        let database = Database::new();
+        let path = database.path();
+        let mut store = Store::open(&path).unwrap();
+        register(&mut store);
+        drop(store);
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute(
+                "INSERT INTO events (event_json, recorded_at_ms, digest) VALUES (?1, 1, ?1)",
+                [event],
+            )
+            .unwrap();
+        let sequence = connection.last_insert_rowid();
+        let error = Store::open(&path)
+            .err()
+            .expect("the store must not open")
+            .to_string();
+        assert!(
+            error.contains(&format!("invalid persisted event at sequence {sequence}")),
+            "{error}"
+        );
+        let kept: String = connection
+            .query_row(
+                "SELECT event_json FROM events WHERE seq = ?1",
+                [sequence],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, event);
+    }
+}
+
 #[test]
 fn a_store_of_an_older_format_is_refused_untouched() {
     let database = Database::new();

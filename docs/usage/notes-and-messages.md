@@ -277,8 +277,7 @@ With `--to-symbol`, a send without a complete index scan is refused, and a name
 the index does not know is held and reaches nobody.
 
 The briefing line reads `From session alice to sessions working on
-"src/api.rs": ...`. A client that does not know the recipient (capability
-`message_paths`) sees it as a message to every session. The send result's
+"src/api.rs": ...`. The send result's
 `now_concerned` lists the other sessions that would receive it at a briefing
 now. It is empty when none is concerned yet, and absent for a message to a
 session or to everyone.

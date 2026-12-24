@@ -109,7 +109,7 @@ pub use policy::{
     DEFAULT_WAIT_MS, MAX_UNSETTLED, MAX_WAIT_MS, Policy, PolicyCase, PolicyRow, SettledOutcome,
     UnsettledRefusal, WaitResult,
 };
-pub use protocol::{CAPABILITIES, Capabilities, PROTOCOL_VERSION, Request, Response};
+pub use protocol::{PROTOCOL_VERSION, Request, Response};
 pub use rank::{
     Dependent, QUALIFIER_BYTES, RANK_CANDIDATES, RankInputs, RankReason, is_qualifier,
     rank_definitions, rank_dependents, rank_inputs, validate_rank,
@@ -155,52 +155,10 @@ pub use workspaces::{
     MAX_ENDING_SESSIONS, MAX_WORKSPACE_PAGE, WorkspaceEnding, WorkspaceKept, WorkspaceSummary,
 };
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecordedEvent {
     pub seq: u64,
     pub event: Event,
-}
-
-/// A page's event as the wire holds it. Read from a daemon's answer, an event
-/// this build cannot read (a type it lacks, or a field of a type it has that
-/// it lacks) becomes `Event::Opaque` with its type name, so a page keeps
-/// every event it was sent (issue #413). The store reads `Event` itself,
-/// which stays strict.
-impl<'de> Deserialize<'de> for RecordedEvent {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        /// Only the type name: every other field is ignored.
-        #[derive(Deserialize)]
-        struct Named {
-            #[serde(rename = "type")]
-            name: String,
-        }
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Wire {
-            Known(Box<Event>),
-            Opaque(Named),
-        }
-        /// The fields of the event's link in the log's chain, sent to a
-        /// client that names `chained_events`, are read and not kept.
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Recorded {
-            seq: u64,
-            event: Wire,
-            #[serde(default, rename = "digest")]
-            _digest: Option<String>,
-            #[serde(default, rename = "prev_digest")]
-            _prev_digest: Option<String>,
-            #[serde(default, rename = "stored")]
-            _stored: Option<String>,
-        }
-        let Recorded { seq, event, .. } = Recorded::deserialize(deserializer)?;
-        let event = match event {
-            Wire::Known(event) => *event,
-            Wire::Opaque(Named { name }) => Event::Opaque { name },
-        };
-        Ok(Self { seq, event })
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -800,14 +758,6 @@ fn decide_checked(
     }
 }
 
-/// Why an opaque event, one a client could not read, is never replayed.
-fn unreadable_event(name: &str) -> CoreError {
-    error(
-        "unreadable_event",
-        &format!("A {name} event is of a type this build cannot replay; upgrade it"),
-    )
-}
-
 /// Replay an event, rejecting invalid references or transitions before mutation.
 /// Events carry decisions rather than a clock: expiry ordering is established by
 /// the writer calling `expiry_events` before command admission and persistence.
@@ -1132,7 +1082,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::BriefingDelivered { .. } => briefing::apply_briefing_delivered(state, event)?,
         Event::Booted { generation } => boot::apply_boot(state, *generation)?,
         Event::ClockAnchored { anchor } => boot::apply_clock_anchor(state, anchor)?,
-        Event::Opaque { name } => return Err(unreadable_event(name)),
     }
     replying::apply(state, event);
     Ok(())

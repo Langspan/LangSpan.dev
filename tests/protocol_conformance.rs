@@ -15,7 +15,7 @@ mod support;
 mod json_schema;
 
 use json_schema::Schemas;
-use langspan::protocol::{CAPABILITIES, Capabilities, PROTOCOL_VERSION, Request, Response};
+use langspan::protocol::{PROTOCOL_VERSION, Request, Response};
 use langspan_core::{Command, Event, RecordedEvent, State, apply, decide, expiry_events};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -326,26 +326,7 @@ const PROTOCOL_1_EVENTS: [&str; 11] = [
     "write-refused",
 ];
 
-/// The capabilities the spec marks as not built. When a slice adds one,
-/// this fails until the spec describes it as built, with its vectors.
-const NOT_BUILT: [&str; 0] = [];
-
-#[test]
-fn the_spec_marks_as_not_built_only_what_the_coordinator_lacks() {
-    let spec = std::fs::read_to_string(protocol_dir().join("README.md")).unwrap();
-    for name in NOT_BUILT {
-        assert!(
-            !CAPABILITIES.contains(&name),
-            "the coordinator now has {name}: describe it as built in docs/protocol/README.md, add its schema and vectors, and remove it from NOT_BUILT"
-        );
-        assert!(
-            spec.contains(&format!("| `{name}` | Not built |")),
-            "docs/protocol/README.md does not mark {name} as not built"
-        );
-    }
-}
-
-/// The capabilities a table names in its first column, between the
+/// The additions a table names in its first column, between the
 /// headings `from` and `to` of `text`.
 fn table_names<'a>(text: &'a str, from: &str, to: &str) -> Vec<&'a str> {
     let start = text.find(from).unwrap_or_else(|| panic!("no {from}"));
@@ -359,19 +340,16 @@ fn table_names<'a>(text: &'a str, from: &str, to: &str) -> Vec<&'a str> {
     names
 }
 
-/// Protocol 1 is wire version 10 with the capabilities of ADR 0043's
-/// "Versioning" table: the spec's status table names the same ones, and a
-/// client that names them is granted them.
+/// Protocol 1 is wire version 10 with the additions of ADR 0043's
+/// "Versioning" table: the spec's status table names the same ones.
 #[test]
-fn protocol_1_is_wire_10_with_the_capabilities_named_alike_everywhere() {
+fn protocol_1_is_wire_10_with_the_additions_named_alike_everywhere() {
     let adr = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/adr/0043-coordination-protocol.md");
     let adr = std::fs::read_to_string(adr).unwrap();
     let spec = std::fs::read_to_string(protocol_dir().join("README.md")).unwrap();
     let protocol_1 = table_names(&adr, "### Versioning", "### Clients");
-    assert_eq!(protocol_1, ["chained_events", "subscriptions"]);
+    assert_eq!(protocol_1, ["chained", "subscribe"]);
     assert_eq!(table_names(&spec, "## Status", "## Scope"), protocol_1);
-    let named: Vec<String> = protocol_1.iter().map(|name| (*name).to_string()).collect();
-    assert_eq!(Capabilities::negotiate(Some(&named)).names(), protocol_1);
 }
 
 /// The checker fails closed: an extra field, a missing one, a wrong type,

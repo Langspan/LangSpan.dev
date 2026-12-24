@@ -1,23 +1,23 @@
-//! `subscribe` and the frames that follow it (ADR 0043, "Transport"),
-//! capability `subscriptions`. The transport answers it, not the core: a
+//! `subscribe` and the frames that follow it (ADR 0043, "Transport"). The transport answers it, not the core: a
 //! subscription decides nothing and records nothing.
 
 use langspan_core::{Event, KeyPattern};
 use serde::{Deserialize, Serialize};
 
-/// The capability a `subscribe` request must name.
-pub(crate) const SUBSCRIPTIONS: &str = "subscriptions";
-
 /// A `subscribe` request: the envelope of a `Request`, whose command the
-/// core does not know. Its client names its capabilities, `subscriptions`
-/// among them.
+/// core does not know.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SubscribeRequest {
     pub(crate) version: u16,
     pub(crate) request_id: String,
     pub(crate) command: SubscribeCommand,
-    pub(crate) capabilities: Vec<String>,
+    /// Give each event frame its link in the log's chain.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) chained: bool,
+    /// Send the intents that name a watched file, too (ADR 0047).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) intents: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -60,8 +60,8 @@ pub(crate) enum Frame {
         truncated: bool,
     },
     /// A committed event, in log order, for the subscriptions it touches,
-    /// with its digest in the event log's chain; to a stream granted
-    /// `chained_events`, also the digest it chains from and its stored JSON
+    /// with its digest in the event log's chain; to a stream with
+    /// `chained`, also the digest it chains from and its stored JSON
     /// (`store::chain::Link`).
     Event {
         subscriptions: Vec<String>,
@@ -96,7 +96,7 @@ mod tests {
 
     #[test]
     fn a_subscribe_request_reads_with_its_defaults_and_refuses_an_unknown_field() {
-        let text = r#"{"version":10,"request_id":"s-1","command":{"op":"subscribe","workspace_id":"app","session_id":"bob","keys":[{"key":{"type":"file","path":"src/a.rs"},"below":true}]},"capabilities":["subscriptions"]}"#;
+        let text = r#"{"version":10,"request_id":"s-1","command":{"op":"subscribe","workspace_id":"app","session_id":"bob","keys":[{"key":{"type":"file","path":"src/a.rs"},"below":true}]}}"#;
         let request: SubscribeRequest = serde_json::from_str(text).unwrap();
         let SubscribeCommand::Subscribe {
             dependents,

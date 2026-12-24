@@ -23,7 +23,6 @@ BlindTotals
 BranchObservation
 BranchTip
 Briefing
-CAPABILITIES
 CHECKOUT_RUN_GRACE_MS
 CLAUDE_CODE_HOST
 CODEX_HOST
@@ -37,7 +36,6 @@ CallBreak
 CallCount
 CallSite
 Callers
-Capabilities
 ChangedPath
 CheckNotice
 CheckRecord

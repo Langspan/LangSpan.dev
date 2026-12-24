@@ -53,8 +53,7 @@ What a build promises to builds before and after it.
 - **Clients.** The daemon answers protocol version 10 and no other (since 23
   December 2026; before, versions 3 to 10, each in its own shape). It sends
   every client the whole answer. A client of this build ignores fields it
-  doesn't know in responses and reads an event it doesn't know as an opaque
-  one ([ADR 0015](0015-version-tolerance.md)).
+  doesn't know in responses ([ADR 0015](0015-version-tolerance.md)).
 - **The store is forward-compatible, and backward only while readable.**
   A build opens stores of its own format, `user_version`, only. An earlier build opens a later
   build's store until the later build writes an event kind or field it lacks;
@@ -75,12 +74,12 @@ What a build promises to builds before and after it.
   key to roll back. A key is retired by first accepting and ignoring it for at
   least one release, with a line in the release notes, and only then
   rejecting it.
-- **Release notes.** A release that adds or changes a protocol capability or
+- **Release notes.** A release that adds or changes the protocol
   version, an event kind or a stored field, or the schema marker says so in
   its notes, since each limits which earlier build can read what it writes.
 
 **Amended 4 December 2026.** When the stored schema, wire version or fields,
-event kinds or capabilities change, name the compatibility impact in the
+or event kinds change, name the compatibility impact in the
 release notes. A reviewer checks what the change means for older builds.
 Revisit if an earlier binary refuses a store for a reason the notes omitted.
 

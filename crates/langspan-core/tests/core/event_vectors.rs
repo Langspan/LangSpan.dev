@@ -14,7 +14,6 @@ macro_rules! vectors {
         fn fixture(event: &Event) -> &'static str {
             match event {
                 $(Event::$variant { .. } => $file,)*
-                Event::Opaque { .. } => "opaque",
             }
         }
 

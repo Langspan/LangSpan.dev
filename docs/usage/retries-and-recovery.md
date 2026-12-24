@@ -52,14 +52,11 @@ a hook's briefing whose output was confirmed.
 ## Protocol and schema versions
 
 The current wire protocol is version 10 and the SQLite schema marker version 6. The daemon answers version 10 only, which every release since
-0.5.0 speaks. After an upgrade restart the daemon: a process of the build
-before that still runs keeps working with it, and a client whose request an
-older daemon cannot read says so and asks for the restart.
+0.5.0 speaks. After an upgrade restart the daemon: a client whose
+request a daemon of another build cannot read says so and asks for the restart.
 
-Each request names, in `capabilities`, the protocol features the client knows
-([ADR 0037](../adr/0037-protocol-capabilities.md)). The daemon sends every
-client the whole answer. A client ignores a field it does not know in a
-response, and reads an event of a type it does not know as an opaque one
+The daemon sends every client the whole answer. A client ignores a field it
+does not know in a response
 ([ADR 0015](../adr/0015-version-tolerance.md)); requests stay strict.
 
 ## Mixed versions after an upgrade

@@ -102,7 +102,6 @@ async fn handshake(
     let request = json!({
         "version": PROTOCOL_VERSION,
         "request_id": "mcp-listen",
-        "capabilities": ["push_messages"],
         "command": {"op": "listen_for_messages", "process": host},
     });
     write_line(writer, &request).await?;
@@ -228,7 +227,6 @@ mod tests {
         let sent = peer.await.unwrap();
         assert_eq!(sent["version"], PROTOCOL_VERSION);
         assert_eq!(sent["request_id"], "mcp-listen");
-        assert_eq!(sent["capabilities"], json!(["push_messages"]));
         assert_eq!(sent["command"]["op"], "listen_for_messages");
         assert_eq!(sent["command"]["process"]["pid"], 4242);
         assert_eq!(sent["command"]["process"]["start_token"], host.start_token);

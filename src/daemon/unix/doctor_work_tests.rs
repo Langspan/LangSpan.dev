@@ -27,7 +27,7 @@ fn work_with_the_index_behind_over(events: usize) -> Work {
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
-            let Ok(frame) = protocol::read_frame(&stream) else {
+            let Ok(frame) = crate::protocol::read_frame(&stream) else {
                 continue;
             };
             let request = serde_json::from_slice(&frame).unwrap();

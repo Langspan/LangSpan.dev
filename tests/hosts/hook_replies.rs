@@ -357,9 +357,6 @@ folders! {
     codex_contract => "codex-contract",
 }
 
-/// The folders of `fixtures/` that hold no host's hook events.
-const OTHER_FOLDERS: [&str; 1] = ["capabilities"];
-
 /// The goldens in `tests/golden/hook/` that are not a fixtures folder's.
 const OTHER_GOLDENS: [&str; 3] = [
     "shell-write-targets.txt",
@@ -381,12 +378,12 @@ fn every_recorded_event_has_a_golden_reply_and_no_reply_outlives_its_event() {
         names.sort();
         names
     };
-    let mut folders: Vec<&str> = FOLDERS.iter().copied().chain(OTHER_FOLDERS).collect();
+    let mut folders: Vec<&str> = FOLDERS.to_vec();
     folders.sort();
     assert_eq!(
         names(fixtures(), Path::is_dir),
         folders,
-        "add each new fixtures folder of hook events to `folders!`, any other to `OTHER_FOLDERS`"
+        "add each new fixtures folder of hook events to `folders!`"
     );
     let goldens = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/hook");
     let mut expected: Vec<String> = FOLDERS

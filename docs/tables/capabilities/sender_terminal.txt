@@ -1,1 +1,0 @@
-the `sender_source` value `terminal`, and the field on `decide` and `retract_message`: who asked without a session (24 December 2026)

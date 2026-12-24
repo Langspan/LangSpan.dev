@@ -294,10 +294,10 @@ fn ask_raw(world: &World, line: &Value) -> Value {
 
 /// ADR 0043, "The audit log", over the real socket, since what is verified
 /// is the frame a client of another implementation reads: a page asked
-/// with `chained_events` and `opaque_events` holds every event with its
+/// with `chained` holds every event with its
 /// `digest`, the `prev_digest` it chains from and the `stored` JSON hashed,
 /// so the client checks each link and the run between them without
-/// parsing an event. A client without `chained_events` is sent none of it.
+/// parsing an event. A client without `chained` is sent none of it.
 #[test]
 fn an_event_page_carries_each_events_link_in_the_chain() {
     let world = World::new();
@@ -310,17 +310,17 @@ fn an_event_page_carries_each_events_link_in_the_chain() {
         },
     );
     world.call("a", session("claude-code.alice"));
-    let page = |id: &str, after: u64, names: &[&str]| {
+    let page = |id: &str, after: u64, chained: bool| {
         ask_raw(
             &world,
-            &serde_json::json!({"version": 10, "request_id": id, "capabilities": names,
+            &serde_json::json!({"version": 10, "request_id": id, "chained": chained,
                 "command": {"op": "events", "after": after, "limit": 1000}}),
         )["outcome"]["events"]
             .as_array()
             .unwrap()
             .clone()
     };
-    let events = page("chained", 0, &["chained_events", "opaque_events"]);
+    let events = page("chained", 0, true);
     let stored =
         Connection::open_with_flags(world.store(), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let mut previous: Option<&Value> = None;
@@ -357,9 +357,9 @@ fn an_event_page_carries_each_events_link_in_the_chain() {
         events.len() >= 4,
         "booted, clock_anchored and two registrations"
     );
-    let later = page("later", 1, &["chained_events", "opaque_events"]);
+    let later = page("later", 1, true);
     assert_eq!(later[0]["prev_digest"], events[0]["digest"]);
-    for entry in page("plain", 0, &["opaque_events"]) {
+    for entry in page("plain", 0, false) {
         let fields: Vec<&String> = entry.as_object().unwrap().keys().collect();
         assert_eq!(fields, ["seq", "event"], "{entry}");
     }

@@ -528,7 +528,6 @@ fn workspace_status_findings(
                 name: "_".into(),
                 limit: 1,
                 detail: false,
-                blind_in_scope: true,
                 rank: false,
                 session_id: None,
                 renamed: false,

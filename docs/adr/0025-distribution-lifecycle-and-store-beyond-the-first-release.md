@@ -419,9 +419,8 @@ and the head in `doctor` are built
   across a restart, and compares the records it answers `status --all` with
   after each command against the replay at that sequence; a property test
   replays at random sequences against truncated copies of the log.
-- **On the wire.** ADR 0043's `chained_events` capability carries each
-  event's digest, the digest it chains from and its stored JSON in event
-  pages and subscription frames (issue #631).
+- **On the wire.** ADR 0043's `chained` pages and frames carry each
+  event's digest, the digest it chains from and its stored JSON (issue #631).
 
 ## J12 amendment (21 December 2026): an unchanged process reading is not an event
 

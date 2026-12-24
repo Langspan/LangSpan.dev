@@ -263,7 +263,6 @@ pub(crate) fn request(
                         name: (*subject).into(),
                         limit,
                         detail: options.remove("--detail").is_some(),
-                        blind_in_scope: true,
                         rank: options.remove("--rank").is_some(),
                         session_id: options.remove("--session"),
                         renamed: options.remove("--renamed").is_some(),
@@ -272,13 +271,11 @@ pub(crate) fn request(
                         workspace_id,
                         name: (*subject).into(),
                         limit,
-                        blind_in_scope: true,
                     },
                     _ => Command::GraphImpact {
                         workspace_id,
                         path: (*subject).into(),
                         limit,
-                        blind_in_scope: true,
                         depth: u32::try_from(number(&mut options, "--depth", 1)?)
                             .map_err(|_| "--depth must be between 1 and 3")?,
                     },

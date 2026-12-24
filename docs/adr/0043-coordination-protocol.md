@@ -53,8 +53,7 @@ private one:
 - The daemon listens on an owner-only Unix socket. Each connection carries
   one newline-terminated JSON request of at most 64 KiB and one answer
   (`src/protocol.rs`, `MAX_FRAME_BYTES`).
-- Wire version 10 is the only one, and a new field adds a named capability,
-  not a version (ADR 0037). Golden vectors in `fixtures/*-v10.json` pin the
+- Wire version 10 is the only one, and a new field needs no other (ADR 0037). Golden vectors in `fixtures/*-v10.json` pin the
   shapes.
 - The pure core decides and replays. `langspan_core::decide(state, command,
   request_id, now_ms)` returns the events and the outcome without changing
@@ -97,7 +96,7 @@ an editor). It covers the following:
 
 | Area | In protocol 1 |
 | --- | --- |
-| Framing and the handshake | Newline-terminated JSON frames of at most 64 KiB; `version` and `capabilities` as in ADR 0037. |
+| Framing and the handshake | Newline-terminated JSON frames of at most 64 KiB; `version` as in ADR 0037. |
 | Sessions | Registration, identity and liveness. Liveness never extends or releases a lease. |
 | The unit | [Keys](#the-unit) for symbols, line regions and files. |
 | Admission | All-or-none admission of a set of keys, leases, release and expiry, refusals with a stable code. |
@@ -107,7 +106,7 @@ an editor). It covers the following:
 | The log | The ordered, [hash-chained](#the-audit-log) event log and replay. |
 
 Everything else the daemon does stays a feature of the reference
-implementation, outside the core protocol. It keeps its own capabilities:
+implementation, outside the core protocol. It keeps its own features:
 briefings and their rendering, messages, notes, checks and landing, the source
 index and interface notices, remote awareness through Git
 ([ADR 0006](0006-remote-awareness-through-git-refs.md),
@@ -263,7 +262,7 @@ row's event JSON. `langspan events verify` names the first sequence that does
 not match, and `langspan replay --at SEQ` rebuilds the state at a sequence
 without writing to the store.
 
-In the protocol, under the capability `chained_events`, an event page and a
+In the protocol, for a request with `chained`, an event page and a
 subscription frame carry three things for each event: its `digest`, the
 `prev_digest` it chains from, and the event's stored JSON exactly as hashed.
 A client can then check two different things:
@@ -273,12 +272,10 @@ A client can then check two different things:
   event received, filtered or not.
 - **That nothing between two events is missing or changed.** This holds only
   over an unfiltered range, where each event's `prev_digest` is the digest of
-  the one before it. A subscription filters by key, and ADR 0037 filters
-  pages by the event types a client supports, so gaps are normal there. For
-  a gap from N to M, the client reads the range through an **unfiltered
-  page**: `events` after N, naming `opaque_events` as well as
-  `chained_events`, returns every event up to M, types it does not support
-  included, with the stored JSON it need not parse. The page is bounded by
+  the one before it. A subscription filters by key, so gaps are normal there. For
+  a gap from N to M, the client reads the range through a page: `events` after
+  N with `chained` returns every event up to M, with the stored JSON it need
+  not parse. The page is bounded by
   the frame size like any other, and the client checks the links across it.
 
 A filtered stream therefore shows each event's integrity, not its
@@ -286,11 +283,7 @@ continuity. Where compaction removed rows, the first event after them chains
 from the recorded digest of the last deleted row, its `prev_digest`, and the
 check resumes from it.
 
-*Amended 29 November 2026 (issue #631).* The unfiltered page was first an
-`unfiltered: true` field on `events`. ADR 0037's `opaque_events` already
-gives a client every event type on a page, so a page naming both
-capabilities is the unfiltered page, and `events` keeps its two fields. An
-event shown redacted (a check's output with a secret removed) is sent
+An event shown redacted (a check's output with a secret removed) is sent
 without its stored JSON, so the redaction holds on the wire; its own link
 cannot be checked there, the links on either side still can, and `events
 verify` checks it locally.
@@ -306,20 +299,18 @@ head digest nowhere. The daemon keeps running when the chain breaks.
 
 ### Versioning
 
-Protocol version 1 is wire version 10 plus a named set of capabilities. No
-wire version 11 is needed, because each slice adds fields, and ADR 0037 gives
-an addition a capability:
+Protocol version 1 is wire version 10 with these
+additions. No wire version 11 is needed, because each slice adds fields:
 
-| Capability | Adds | Slice |
+| Addition | Adds | Slice |
 | --- | --- | --- |
-| `subscriptions` | `subscribe`, its event, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
-| `chained_events` | `digest`, `prev_digest` and stored JSON on events in pages and frames | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
+| `subscribe` | its `subscribed`, `event` and `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
+| `chained` | `digest`, `prev_digest` and stored JSON on events in pages and frames | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
 
 The spec defines
-**protocol 1** as wire version 10 with those capabilities. A coordinator
-conforms when it grants them all and passes the suite. A breaking change, such
-as redefining a field, becomes protocol 2 and wire version 11. Withdrawing a
-capability does not: a client that names it is not granted it (ADR 0037).
+**protocol 1** as wire version 10 with those additions. A coordinator
+conforms when it answers them all and passes the suite. A breaking change, such
+as redefining a field, becomes protocol 2 and wire version 11.
 
 The mapping is built
 ([#639](https://github.com/Langspan/LangSpan.dev/issues/639)): the table
@@ -408,7 +399,7 @@ subscriptions and the loopback WebSocket (#628, #653) and the embedding API
 - **A plain HTTP service.** Request and answer over HTTP cannot carry a
   subscription's push without another mechanism. The WebSocket covers both.
 - **Wire version 11 for protocol 1.** ADR 0037 exists to avoid one version
-  per feature. Every slice here adds fields, so capabilities carry it.
+  per feature. Every slice here adds fields.
 - **Poll the event log faster instead of pushing.** A hook runs only at a
   tool call. Polling between tool calls costs work on every client for every
   idle interval and still arrives late.
@@ -425,12 +416,12 @@ subscriptions and the loopback WebSocket (#628, #653) and the embedding API
 
 ## Migration path
 
-Each slice lands in its own pull request, behind its capability, with golden
+Each slice lands in its own pull request, with golden
 vectors and tests. The slices:
 
 1. **Transport, [#628](https://github.com/Langspan/LangSpan.dev/issues/628)
    and [#653](https://github.com/Langspan/LangSpan.dev/issues/653).**
-   `subscribe`, its frames and limits, and the `subscriptions` capability,
+   `subscribe`, its frames and limits,
    served over the owner-only socket and the opt-in loopback WebSocket
    (off by default, a token per client, `Host` and `Origin` checks), with a
    threat-model update and the conformance vectors run over both
@@ -444,8 +435,8 @@ vectors and tests. The slices:
 3. **Conflict rules, [#630](https://github.com/Langspan/LangSpan.dev/issues/630).**
    The table for stale keys. Built, and withdrawn with them.
 4. **Audit log, [#91](https://github.com/Langspan/LangSpan.dev/issues/91).**
-   The chain, `events verify`, `replay --at`, and `chained_events` in pages and
-   frames, with unfiltered pages. A test verifies a filtered subscription
+   The chain, `events verify`, `replay --at`, and `chained` pages and
+   frames. A test verifies a filtered subscription
    across a gap by reading it unfiltered. It is independent of 1 to 3.
    Built: `src/store/chain.rs` and, on the wire,
    `tests/coordinator/event_log_coordinator.rs` and `tests/coordinator/subscriptions.rs`

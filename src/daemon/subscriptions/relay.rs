@@ -205,8 +205,6 @@ struct Listen {
     _version: u16,
     #[serde(rename = "request_id")]
     _request_id: String,
-    #[serde(default, rename = "capabilities")]
-    _capabilities: Option<Vec<String>>,
     command: ListenCommand,
 }
 

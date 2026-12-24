@@ -1881,7 +1881,6 @@ fn indexed(f: &Fixture, name: &str, path: &str) {
                     name: name.into(),
                     limit: 10,
                     detail: false,
-                    blind_in_scope: true,
                     rank: false,
                     session_id: None,
                     renamed: false,

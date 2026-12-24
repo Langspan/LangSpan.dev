@@ -720,10 +720,6 @@ pub enum Command {
         limit: u32,
         #[serde(default, skip_serializing_if = "is_false")]
         detail: bool,
-        /// Still read, but every answer carries
-        /// `GraphCoverage::blind_in_scope`.
-        #[serde(default, skip_serializing_if = "is_false")]
-        blind_in_scope: bool,
         /// Rank the definitions as a code briefing does and give each the
         /// files that mention its name (roadmap C2).
         #[serde(default, skip_serializing_if = "is_false")]
@@ -741,20 +737,14 @@ pub enum Command {
         workspace_id: String,
         name: String,
         limit: u32,
-        #[serde(default, skip_serializing_if = "is_false")]
-        blind_in_scope: bool,
     },
     /// Read-only: what `path` exports and which files mention those names.
     GraphImpact {
         workspace_id: String,
         path: String,
         limit: u32,
-        #[serde(default, skip_serializing_if = "is_false")]
-        blind_in_scope: bool,
         /// Levels to follow, 1 to `MAX_IMPACT_DEPTH` (roadmap D2). Above 1
-        /// the answer adds `levels`; at 1 the field is absent from the
-        /// request, which is then the one earlier builds send, and the
-        /// answer is theirs too.
+        /// the answer adds `levels`.
         #[serde(default = "one", skip_serializing_if = "is_one")]
         depth: u32,
     },
@@ -796,8 +786,8 @@ pub enum Command {
         names: Vec<String>,
         limit: u32,
         /// Rank each name's definitions and give each the files that
-        /// mention its name (roadmap C2). Without it the answer is the one
-        /// earlier builds give, in path order.
+        /// mention its name (roadmap C2). Without it the answer is in path
+        /// order.
         #[serde(default, skip_serializing_if = "is_false")]
         rank: bool,
         /// The asking session, whose own files rank first.

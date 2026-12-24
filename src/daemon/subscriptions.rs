@@ -2,7 +2,7 @@
 //! own store connection and queues matching frames in log order without
 //! blocking on connections or the state owner.
 
-use crate::protocol::{self, Capabilities, Frame, ResyncReason};
+use crate::protocol::{self, Frame, ResyncReason};
 use crate::store::{Committed, EventReader};
 use langspan_core::{ErrorCode, Event, Subscription};
 use std::{collections::BTreeMap, path::Path, sync::mpsc};
@@ -28,7 +28,8 @@ pub(super) struct Subscribe {
     pub(super) subscription: Subscription,
     pub(super) truncated: bool,
     pub(super) after_seq: Option<u64>,
-    pub(super) granted: Capabilities,
+    pub(super) chained: bool,
+    pub(super) intents: bool,
     pub(super) open: Option<Open>,
     pub(super) reply: oneshot::Sender<Result<(), Refused>>,
 }
@@ -77,7 +78,8 @@ impl Hub {
 }
 
 struct Stream {
-    granted: Capabilities,
+    chained: bool,
+    intents: bool,
     cursor: u64,
     queue: queue::Sender<Vec<u8>>,
     resync: oneshot::Sender<(u64, ResyncReason)>,
@@ -161,7 +163,8 @@ fn open(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader, sub: Subscrib
         (Some(s), _) => Ok(s),
         (None, Some((queue, resync))) => match reader.kept().map(|k| start(sub.after_seq, k)) {
             Ok(Ok(cursor)) => Ok(streams.entry(sub.connection).or_insert(Stream {
-                granted: sub.granted,
+                chained: sub.chained,
+                intents: sub.intents,
                 cursor,
                 queue,
                 resync,
@@ -237,7 +240,7 @@ fn pass(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader) -> Result<boo
     let Some(from) = streams.values().map(|s| s.cursor).min() else {
         return Ok(false);
     };
-    let chained = streams.values().any(|s| s.granted.has("chained_events"));
+    let chained = streams.values().any(|s| s.chained);
     let (events, links) = reader.page(from, PASS_EVENTS, chained)?;
     let mut ended = Vec::new();
     for Committed { seq, digest, event } in &events {
@@ -245,7 +248,7 @@ fn pass(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader) -> Result<boo
             if stream.cursor >= *seq || ended.iter().any(|(id, _)| id == connection) {
                 continue;
             }
-            let intent = if stream.granted.has("intent_frames") {
+            let intent = if stream.intents {
                 match event {
                     Event::IntentSet { intent } => Some(intent.clone()),
                     Event::IntentEnded { session_id } => {
@@ -265,9 +268,7 @@ fn pass(streams: &mut BTreeMap<u64, Stream>, reader: &EventReader) -> Result<boo
                 .map(|(id, _)| id.clone())
                 .collect();
             if !subscriptions.is_empty() {
-                let link = links
-                    .get(seq)
-                    .filter(|_| stream.granted.has("chained_events"));
+                let link = links.get(seq).filter(|_| stream.chained);
                 let frame = Frame::Event {
                     subscriptions,
                     seq: *seq,

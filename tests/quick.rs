@@ -34,8 +34,6 @@ mod hook_deadline;
 mod host_table;
 #[path = "quick/installer_regressions.rs"]
 mod installer_regressions;
-#[path = "quick/opaque_events.rs"]
-mod opaque_events;
 #[path = "quick/outcome_vectors.rs"]
 mod outcome_vectors;
 #[path = "quick/parser_properties.rs"]

@@ -440,16 +440,5 @@ fn covering_line(event: &Event) -> Option<usize> {
         Event::HostNotInstalled { .. } => 15,
         Event::HostCleared { .. } => 16,
         Event::SessionLimited { .. } => 101,
-        Event::Opaque { .. } => return None,
     })
-}
-
-#[test]
-fn opaque_event_has_no_covering_line() {
-    assert_eq!(
-        covering_line(&Event::Opaque {
-            name: "future_event".into(),
-        }),
-        None
-    );
 }

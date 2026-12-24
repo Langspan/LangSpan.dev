@@ -336,13 +336,12 @@ fn a_rejoining_member_sends_its_pane_and_name() {
 }
 
 #[test]
-fn the_state_summary_request_names_its_own_capability() {
+fn the_state_summary_request_reads() {
     let wire = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/fixtures/state-summary-request-v10.json"
     ))
     .unwrap();
     let request: Request = serde_json::from_slice(&wire).unwrap();
-    assert_eq!(request.capabilities.unwrap(), ["state_summary"]);
     assert!(matches!(request.command, Command::StateSummary { .. }));
 }

@@ -105,8 +105,7 @@ changes the rule above that the internal protocol rejects unknown fields,
 for responses only. From this build on, a client ignores the fields it does
 not know in a response, in its outcome and in the 43 objects of the core's
 `lib.rs` that only responses carry (a briefing, a recap, the graph and
-impact reads, and the like), and names `tolerant_responses` to say so
-([ADR 0037](0037-protocol-capabilities.md)). The response objects of the
+impact reads, and the like). The response objects of the
 core's other modules followed (issue #414): the dashboard, a report,
 `today`, a count, a definition's history, a recall, the workspace list, a
 write check, the recent changes a briefing carries, the status line, a
@@ -126,27 +125,12 @@ at the places its list of stored objects names; a type made strict or tolerant
 without changing that list fails it. Every request and event vector rejects a
 field added at any level.
 
-When an addition needs what:
-
-- A field added to a response-only object needs no version and no capability
-  of its own.
-- A field added to an object that is stored or sent in a request, a new event
-  type, and a request a daemon must understand each still add a capability.
-- The version changes only when a field is removed or changes meaning, or a
-  capability is withdrawn. A daemon of an earlier build refuses a request it
-  cannot read, and the client says to restart it.
-
-An event this build cannot read in a page is kept as an opaque event
-(issue #413): its type name and sequence, without its fields (events have no
-time field in common). The client's reader of a page's events, not the
-store's, makes it: a type it lacks, or a known type with a field it lacks,
-becomes `Event::Opaque`, so every event the daemon sent arrives and is
-counted, and `langspan events` shows an unknown type rather than a gap. The
-store reads `Event` strictly and never reads or replays an opaque one
-(`apply` refuses it), so a log from a newer build is still refused. The
-daemon sends every event to every client. The fields of an opaque event
-stay out of reach until the client upgrades; reading them as a JSON value
-is not built.
+A client reads an event page as strictly as the store reads its log. From 27
+November to 24 December 2026 it kept an event it could not read as an opaque
+one (issue #413). The store never did: an event it cannot read stops the open
+and is named by its sequence. Test:
+`a_store_with_an_event_this_build_cannot_read_is_refused_and_keeps_it`
+(`tests/quick/store.rs`).
 
 ## Consequences
 
@@ -156,9 +140,5 @@ is not built.
 - Receipts are larger by four columns. Settling one replays the log from
   the newest snapshot, which is slow only on that rare path.
 - A field a newer peer adds is invisible to an older one until it upgrades.
-- On the internal protocol, a client and daemon of different builds agree
-  on named capabilities, not one version per feature
-  ([ADR 0037](0037-protocol-capabilities.md)).
-- A field a later daemon adds to a response-only object is invisible to this
-  client, not an error. One it adds to a stored type still needs a
-  capability, until those readers are tolerant too.
+- A client and a daemon of different builds do not work together: the client
+  says to restart ([ADR 0037](0037-protocol-capabilities.md)).

@@ -41,7 +41,7 @@ mod unix {
     use super::workspace_reader::{Completed, Inputs, Reader};
     use crate::{checks::auto_check, fs::local};
     use crate::{
-        protocol::{self, PROTOCOL_VERSION, Request, Response},
+        protocol::{PROTOCOL_VERSION, Request, Response},
         store::{Execution, Store},
     };
     use langspan_core::{Command, ErrorCode, Outcome, Route, State};
@@ -886,7 +886,7 @@ mod unix {
         inputs: Inputs,
     ) -> Response {
         let version = request.version;
-        let granted = protocol::Capabilities::negotiate(request.capabilities.as_deref());
+        let chained = request.chained;
         let request_id = request.request_id;
         let command = request.command;
         if let Err((code, message)) = super::request_validation::validate(version, &request_id) {
@@ -1032,7 +1032,7 @@ mod unix {
                 {
                     super::repository::record(store, observation, now_ms());
                 }
-                if granted.has("chained_events") {
+                if chained {
                     chained_events(store, state_dir, &command, &mut execution.outcome);
                 }
                 if let Outcome::Workspaces { workspaces, .. } = &mut execution.outcome {
@@ -1053,8 +1053,6 @@ mod unix {
 
     mod owner;
 
-    #[cfg(test)]
-    mod capability_tests;
     #[cfg(test)]
     #[path = "../../../tests/properties/core_scan.rs"]
     mod core_properties;
