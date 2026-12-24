@@ -406,8 +406,7 @@ pub struct NameContext {
     pub mentioned_in: Vec<String>,
     /// True when more definitions or mentioning files exist than are listed.
     pub truncated: bool,
-    /// How many definitions the name has: those listed and those left out
-    /// (roadmap C2).
+    /// How many definitions the name has, listed or left out.
     pub definition_count: u32,
 }
 

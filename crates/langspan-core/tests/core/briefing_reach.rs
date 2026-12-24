@@ -328,7 +328,6 @@ fn work_in_flight_elsewhere_does_not_wait_until_the_messages_stop() {
             text: "hello".into(),
             paths: Vec::new(),
             to_paths: Vec::new(),
-            to_symbol: None,
             sender_source: None,
             now: false,
         },
