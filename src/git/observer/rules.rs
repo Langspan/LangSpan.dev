@@ -5,7 +5,11 @@ use std::{
     time::Instant,
 };
 
-type Asked = Result<Option<()>, GitError>;
+type Asked = Result<Option<Sparse>, GitError>;
+
+/// Whether a setting names a sparse checkout: Git then takes a file it has
+/// left out as present once one is there, without a word in its index.
+pub(super) type Sparse = bool;
 
 /// A link's own stamp says nothing of the file it leads to.
 pub(super) fn behind_links(paths: &[PathBuf]) -> Vec<PathBuf> {
@@ -18,7 +22,12 @@ pub(super) fn behind_links(paths: &[PathBuf]) -> Vec<PathBuf> {
 
 /// The files the configuration includes: one that is missing or empty is no
 /// origin of a setting, yet matters once it is written.
-fn included(root: &Path, deadline: Instant, limits: Limits, paths: &mut Vec<PathBuf>) -> Asked {
+fn included(
+    root: &Path,
+    deadline: Instant,
+    limits: Limits,
+    paths: &mut Vec<PathBuf>,
+) -> Result<Option<()>, GitError> {
     let arguments = [
         "config",
         "--show-origin",
@@ -88,7 +97,10 @@ pub(super) fn configuration(
             paths.push(root.join(file));
         }
     }
-    included(root, deadline, limits, paths)
+    let sparse = origins
+        .split(|byte| *byte == 0)
+        .any(|name| name == b"core.sparsecheckout");
+    Ok(included(root, deadline, limits, paths)?.map(|()| sparse))
 }
 
 /// Where Git keeps this checkout's HEAD, index and branches, and the object

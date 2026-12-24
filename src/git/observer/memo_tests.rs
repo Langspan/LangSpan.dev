@@ -3,7 +3,7 @@
 //! whether their stamps show the change.
 
 use super::*;
-use crate::git::observer::{Snapshot, scan_with_limits, scan_with_memo};
+use crate::git::observer::{Snapshot, scan_with_limits, scan_with_memo, tree::Asker};
 use std::fs;
 
 struct Repo {
@@ -475,4 +475,294 @@ fn a_scan_out_of_time_goes_on_where_it_stopped() {
         );
     }
     assert_eq!(repo.remembering(&mut memo), whole);
+}
+
+/// Git rewrites its index during a scan: what the scan read is not published,
+/// and the next look finds the same listing.
+#[test]
+fn an_edit_read_by_a_scan_that_was_dropped_is_in_the_next_one() {
+    let repo = Repo::new("dropped");
+    let mut memo = quick();
+    repo.warm(&mut memo);
+    repo.write("src/a.rs", "pub fn edited() {}\n");
+    std::thread::sleep(Duration::from_millis(15));
+    memo.begin(crate::store::wall_now_ms());
+    assert!(memo.look(&repo.root, far()).unwrap());
+    assert!(memo.read(far()).unwrap().is_some());
+    assert_eq!(repo.remembering(&mut memo), repo.fresh());
+}
+
+#[test]
+fn a_folder_walked_in_part_is_walked_again() {
+    let repo = Repo::new("half-walked");
+    for at in 0..400 {
+        repo.write(&format!("src/new/d{at}/deep/f.rs"), "fn f() {}\n");
+    }
+    let hidden = repo.base.join("new");
+    fs::rename(repo.root.join("src/new"), &hidden).unwrap();
+    let mut memo = quick();
+    repo.warm(&mut memo);
+    fs::rename(&hidden, repo.root.join("src/new")).unwrap();
+    std::thread::sleep(Duration::from_millis(15));
+    memo.begin(crate::store::wall_now_ms());
+    let refs = memo.refs.take().unwrap();
+    let mut tree = memo.tree.take().unwrap();
+    let folder = open_root(&repo.root).unwrap();
+    let mut allowed = Duration::from_millis(2);
+    loop {
+        let asker = Asker {
+            root: &repo.root,
+            folder: &folder,
+            deadline: Instant::now() + allowed,
+            limits: repo.limits,
+        };
+        if tree.refresh(&memo, &refs.listing, &asker).is_ok() {
+            break;
+        }
+        allowed += Duration::from_micros(500);
+    }
+    (memo.refs, memo.tree) = (Some(refs), Some(tree));
+    memo.relisted = true;
+    memo.candidates = None;
+    repo.warm(&mut memo);
+    repo.write("src/new/d0/deep/later.rs", "fn later() {}\n");
+    repo.write("src/new/d399/deep/later.rs", "fn later() {}\n");
+    assert_eq!(repo.remembering(&mut memo), repo.fresh());
+}
+
+#[test]
+fn a_file_written_where_a_sparse_checkout_has_none_is_seen_and_missed_again() {
+    let repo = Repo::new("sparse");
+    repo.git(&["sparse-checkout", "set", "--no-cone", "/*", "!/src/a.rs"]);
+    let mut memo = quick();
+    repo.warm(&mut memo);
+    repo.write("src/a.rs", "pub fn written() {}\n");
+    let fresh = repo.fresh();
+    assert!(fresh.files.contains_key("src/a.rs"));
+    assert_eq!(repo.remembering(&mut memo), fresh);
+    repo.warm(&mut memo);
+    fs::remove_file(repo.root.join("src/a.rs")).unwrap();
+    let fresh = repo.fresh();
+    assert!(!fresh.files.contains_key("src/a.rs"));
+    assert_eq!(repo.remembering(&mut memo), fresh);
+}
+
+/// Looking at every file takes longer than the slice for reading them.
+#[test]
+fn reading_has_its_slice_after_every_file_was_looked_at() {
+    let repo = Repo::new("wide");
+    for at in 0..4000 {
+        repo.write(&format!("wide/d{}/f{at}.rs", at % 40), "fn f() {}\n");
+    }
+    repo.git(&["add", "."]);
+    repo.commit("wide");
+    let mut memo = Memo {
+        slice: Some(Duration::from_millis(3)),
+        ..quick()
+    };
+    let scans = 5;
+    let mut left = 0;
+    for _ in 0..scans {
+        left = repo.remembering(&mut memo).coverage.omitted;
+    }
+    let read = 4005 - left;
+    assert!(read > 2 * scans, "{read} files in {scans} scans");
+    memo.files.clear();
+    memo.begin(crate::store::wall_now_ms());
+    assert!(memo.look(&repo.root, far()).unwrap());
+    let nothing = memo.read(Instant::now() + Duration::from_micros(1));
+    assert!(nothing.is_err(), "a scan that read nothing succeeded");
+}
+
+#[test]
+fn a_folder_renamed_in_case_alone_is_listed_once() {
+    let repo = Repo::new("case");
+    repo.write("Fresh/deep/f.rs", "fn f() {}\n");
+    let mut memo = quick();
+    repo.warm(&mut memo);
+    fs::rename(repo.root.join("Fresh"), repo.root.join("fresh")).unwrap();
+    assert_eq!(repo.remembering(&mut memo), repo.fresh());
+}
+
+/// Git warns when it is asked about a path in a folder that is gone.
+#[test]
+fn a_folder_taken_from_the_disk_and_then_from_the_index_is_forgotten() {
+    let repo = Repo::new("gone");
+    let mut memo = quick();
+    repo.warm(&mut memo);
+    fs::remove_dir_all(repo.root.join("src/deep")).unwrap();
+    repo.remembering(&mut memo);
+    repo.git(&["commit", "-qam", "gone"]);
+    assert_eq!(repo.remembering(&mut memo), repo.fresh());
+}
+
+/// Where the disk makes no difference between `New` and `new`, the index may
+/// hold the one and the disk the other.
+#[test]
+fn a_folder_the_index_spells_otherwise_is_not_listed_twice() {
+    let repo = Repo::new("spelling");
+    repo.write("New/a.rs", "fn a() {}\n");
+    repo.git(&["add", "."]);
+    fs::rename(repo.root.join("New"), repo.root.join("new")).unwrap();
+    let mut memo = quick();
+    repo.warm(&mut memo);
+    repo.write("new/b.rs", "fn b() {}\n");
+    assert_eq!(repo.remembering(&mut memo), repo.fresh());
+    repo.warm(&mut memo);
+    repo.git(&["rm", "-q", "--cached", "-r", "New"]);
+    assert_eq!(repo.remembering(&mut memo), repo.fresh());
+}
+
+/// An audit too long for one scan ends before the next begins; else each
+/// would start over with the same first files.
+#[test]
+fn an_audit_goes_on_until_every_file_was_read() {
+    let repo = Repo::new("audit");
+    let mut memo = quick();
+    repo.warm(&mut memo);
+    memo.slice = Some(Duration::ZERO);
+    for _ in 0..memo.files.len() {
+        memo.since = Instant::now().checked_sub(AUDIT_EVERY).unwrap();
+        repo.remembering(&mut memo);
+    }
+    assert!(memo.files.values().all(|file| file.audit == memo.audit));
+}
+
+/// Numbers that depend on the seed alone (xorshift).
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 >> 33).unwrap() % end
+    }
+
+    fn of<'a>(&mut self, among: &[&'a str]) -> &'a str {
+        among[self.below(among.len())]
+    }
+}
+
+const FOLDERS: &[&str] = &["src", "src/deep", "lib", "lib/x/y", "new", "New", "out"];
+const NAMES: &[&str] = &["a.rs", "A.rs", "b.rs", "c.rs", "n.log", "z.rs"];
+const RULES: &[&str] = &["", "*.log\n", "*.log\nout/\n", "z.rs\n", "deep/\n!a.rs\n"];
+
+/// One step of a random history; one that does not apply does nothing.
+fn random_step(repo: &Repo, dice: &mut Dice) -> String {
+    let git = |args: &[&str]| {
+        let _ = std::process::Command::new("git")
+            .args(["-c", "user.name=T", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .current_dir(&repo.root)
+            .output()
+            .unwrap();
+        format!("git {args:?}")
+    };
+    let folder = dice.of(FOLDERS);
+    let file = format!("{folder}/{}", dice.of(NAMES));
+    let (at, below) = (repo.root.join(&file), repo.root.join(folder));
+    let other = format!("{}/{}", dice.of(FOLDERS), dice.of(NAMES));
+    match dice.below(20) {
+        0..=4 => {
+            let _ = fs::create_dir_all(&below);
+            let _ = fs::write(&at, format!("fn f{}() {{}}\n", dice.below(90) + 10));
+            format!("write {file}")
+        }
+        5 | 6 => {
+            let _ = fs::rename(&at, repo.root.join(&other));
+            format!("rename {file} to {other}")
+        }
+        7 => {
+            let to = dice.of(FOLDERS);
+            let _ = fs::rename(&below, repo.root.join(to));
+            format!("rename {folder} to {to}")
+        }
+        8 | 9 => {
+            let _ = fs::remove_file(&at);
+            format!("remove {file}")
+        }
+        10 => {
+            let _ = fs::remove_dir_all(&below);
+            format!("remove {folder}")
+        }
+        11 => {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = [0o755, 0o644][dice.below(2)];
+            let _ = fs::set_permissions(&at, fs::Permissions::from_mode(mode));
+            format!("mode {mode:o} on {file}")
+        }
+        12 => {
+            let ignore = dice.of(&[".gitignore", "src/.gitignore", ".git/info/exclude"]);
+            let _ = fs::write(repo.root.join(ignore), dice.of(RULES));
+            format!("rules in {ignore}")
+        }
+        13 => git(&["add", "-A", "."]),
+        14 => git(&["commit", "-qam", "step"]),
+        15 => git(&["update-index", "-q", "--refresh"]),
+        16 => git(&["rm", "-q", "-r", "--cached", "--ignore-unmatch", folder]),
+        17 => git(&["checkout", "-q", "-f", "--", "."]),
+        18 => git(&[
+            "sparse-checkout",
+            "set",
+            "--no-cone",
+            "/*",
+            &format!("!/{file}"),
+        ]),
+        _ => git(&["sparse-checkout", "disable"]),
+    }
+}
+
+/// A scan that ends early: out of time somewhere, or dropped once it had read.
+fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
+    memo.begin(crate::store::wall_now_ms());
+    let given = Duration::from_micros(dice.below(120_000) as u64);
+    if dice.below(2) == 0 {
+        let _ = scan_with_memo(&repo.root, Instant::now() + given, repo.limits, memo);
+        return format!("scan for {given:?}");
+    }
+    if memo.look(&repo.root, far()).is_ok_and(|looked| looked) {
+        let _ = memo.read(far());
+    }
+    "drop a scan".into()
+}
+
+/// After each step of a random history, and whatever scans were cut short on
+/// the way, a remembering scan answers what a fresh one does.
+/// `LANGSPAN_SCAN_SEED` runs another history.
+#[test]
+fn a_remembering_scan_equals_a_fresh_one_through_a_random_history() {
+    let given = std::env::var("LANGSPAN_SCAN_SEED").ok();
+    let seed = given.map_or(0x5ca9_0001, |seed| seed.parse().unwrap());
+    let repo = Repo::new(&format!("history-{seed}"));
+    let mut dice = Dice(seed);
+    let mut memo = quick();
+    let mut history = Vec::new();
+    for _ in 0..40 {
+        for _ in 0..=dice.below(3) {
+            history.push(random_step(&repo, &mut dice));
+            if dice.below(3) == 0 {
+                std::thread::sleep(Duration::from_millis(12));
+            }
+            if dice.below(3) == 0 {
+                history.push(unfinished_scan(&repo, &mut memo, &mut dice));
+            }
+        }
+        let fresh = scan_with_limits(&repo.root, far(), repo.limits);
+        let remembered = repo.try_remembering(&mut memo).map_err(String::from);
+        if remembered != fresh {
+            let files = |scan: &Result<Snapshot, String>| {
+                scan.as_ref()
+                    .map(|scan| (scan.files.clone(), scan.unobserved.clone()))
+                    .map_err(Clone::clone)
+            };
+            panic!(
+                "seed {seed}, after {history:#?}\nremembered {:#?}\nfresh {:#?}",
+                files(&remembered),
+                files(&fresh)
+            );
+        }
+        history.push("-- the same".into());
+    }
+    println!("seed {seed}: {} steps", history.len());
 }

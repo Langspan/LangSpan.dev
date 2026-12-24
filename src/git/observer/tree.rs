@@ -21,7 +21,11 @@ pub(super) struct Tree {
     pub(super) directories: BTreeMap<String, Seen>,
     decisive: Watched,
     pub(super) untracked: BTreeSet<String>,
-    ask: BTreeSet<String>,
+    /// Whether this is one answer of Git, with nothing put in or taken out.
+    pub(super) whole: bool,
+    /// Whether the index spells a folder otherwise than the disk does. Git
+    /// then answers about single paths otherwise than about the whole tree.
+    pub(super) respelled: bool,
     pub(super) reported: BTreeSet<String>,
 }
 
@@ -101,8 +105,11 @@ impl Tree {
     pub(super) fn whole(memo: &Memo, asker: &Asker<'_>) -> Result<Self, GitError> {
         let mut tree = Self::default();
         let ignored = asker.ignored(&[], &mut tree.reported)?;
-        tree.walk(memo, asker, vec![String::new()], &ignored)?;
+        let mut walked = BTreeMap::new();
+        tree.walk(memo, asker, vec![String::new()], &ignored, &mut walked)?;
+        tree.directories = walked;
         asker.untracked(&[], &mut tree.untracked)?;
+        tree.whole = true;
         Ok(tree)
     }
 
@@ -110,12 +117,15 @@ impl Tree {
     /// is not ignored and holds only ignored files counts too: another file
     /// may come to it. A repository inside is walked as well, since whether
     /// Git looks there depends on that repository being whole.
+    /// The caller keeps `walked` only once Git has said what is untracked there:
+    /// a folder that is known is not asked about again.
     fn walk(
         &mut self,
         memo: &Memo,
         asker: &Asker<'_>,
         mut waiting: Vec<String>,
         ignored: &HashSet<Vec<u8>>,
+        walked: &mut BTreeMap<String, Seen>,
     ) -> Result<(), GitError> {
         while let Some(directory) = waiting.pop() {
             check_deadline(asker.deadline)?;
@@ -148,12 +158,21 @@ impl Tree {
                     }
                 }
             }
-            self.directories.insert(directory, seen);
+            walked.insert(directory, seen);
         }
         Ok(())
     }
 
+    fn distrust(&mut self, directory: &str) {
+        if let Some(seen) = self.directories.get_mut(directory) {
+            seen.trusted = false;
+        }
+    }
+
     pub(super) fn reindex(&mut self, old: &Listing, new: &Listing) -> bool {
+        if self.respelled {
+            return false;
+        }
         let decisive = |path: &str, indexed: Option<&Indexed>| {
             indexed.is_some_and(|indexed| {
                 indexed.entry.mode == Mode::Gitlink
@@ -162,9 +181,8 @@ impl Tree {
         };
         for (path, indexed) in &new.index {
             let before = old.index.get(path);
-            if before.is_none() {
-                self.untracked.remove(path);
-                self.ask.remove(path);
+            if before.is_none() && !self.untracked.remove(path) {
+                self.distrust(parent(path));
             }
             if before != Some(indexed) && (decisive(path, Some(indexed)) || decisive(path, before))
             {
@@ -176,7 +194,7 @@ impl Tree {
                 if decisive(path, Some(indexed)) {
                     return false;
                 }
-                self.ask.insert(path.clone());
+                self.distrust(parent(path));
             }
         }
         true
@@ -196,12 +214,14 @@ impl Tree {
                 (!seen.still(now)).then(|| (path.clone(), now))
             })
             .collect();
-        if moved.is_empty() && self.ask.is_empty() {
+        if moved.is_empty() {
             return Ok(Some(false));
         }
-        if moved.len() > MANY_DIRECTORIES {
+        if moved.len() > MANY_DIRECTORIES || self.respelled {
             return Ok(None);
         }
+        self.whole = false;
+        let mut ask = Vec::new();
         let (count, untracked) = (self.directories.len(), self.untracked.clone());
         let mut folders = Vec::new();
         let mut looked = Vec::new();
@@ -211,15 +231,16 @@ impl Tree {
                 self.directories
                     .retain(|path, _| *path != directory && !path.starts_with(&under));
                 self.untracked.retain(|path| !path.starts_with(&under));
-            } else if self.names(asker, listing, &directory, &mut folders)? {
+            } else if self.names(asker, listing, &directory, &mut folders, &mut ask)? {
                 looked.push((directory, memo.seen(now)));
             } else {
                 return Ok(None);
             }
         }
-        if self.ask.len() > MANY_NAMES {
+        if ask.len() > MANY_NAMES {
             return Ok(None);
         }
+        let mut walked = BTreeMap::new();
         for only in folders.chunks(NAMES_PER_CALL) {
             let only: Vec<&str> = only.iter().map(String::as_str).collect();
             let ignored = asker.ignored(&only, &mut BTreeSet::new())?;
@@ -228,13 +249,13 @@ impl Tree {
                 .filter(|path| !ignored.contains(path.as_bytes()))
                 .map(|path| (*path).to_owned())
                 .collect();
-            self.walk(memo, asker, start, &ignored)?;
+            self.walk(memo, asker, start, &ignored, &mut walked)?;
         }
-        let ask: Vec<&str> = self.ask.iter().map(String::as_str).collect();
         for only in ask.chunks(NAMES_PER_CALL) {
-            asker.untracked(only, &mut self.untracked)?;
+            let only: Vec<&str> = only.iter().map(String::as_str).collect();
+            asker.untracked(&only, &mut self.untracked)?;
         }
-        self.ask.clear();
+        self.directories.append(&mut walked);
         for (directory, seen) in looked {
             if let Some(held) = self.directories.get_mut(&directory) {
                 *held = seen;
@@ -251,6 +272,7 @@ impl Tree {
         listing: &Listing,
         directory: &str,
         folders: &mut Vec<String>,
+        ask: &mut Vec<String>,
     ) -> Result<bool, GitError> {
         let mut found = HashMap::new();
         let Ok(entries) = std::fs::read_dir(asker.root.join(directory)) else {
@@ -282,26 +304,38 @@ impl Tree {
             .range(inside(directory))
             .filter(|path| {
                 let name = path.strip_suffix('/');
-                let folder = name.is_some();
-                let name = name.unwrap_or(path);
-                parent(name) == directory && found.get(name) != Some(&folder)
+                parent(name.unwrap_or(path)) == directory
+                    && name.is_none_or(|name| found.get(name) != Some(&true))
             })
             .cloned()
             .collect();
         for path in gone {
             self.untracked.remove(&path);
         }
+        let renamed: Vec<_> = self
+            .directories
+            .range(inside(directory))
+            .map(|(path, _)| path)
+            .filter(|path| !path.is_empty() && parent(path) == directory)
+            .filter(|path| !found.contains_key(*path))
+            .map(|path| format!("{path}/"))
+            .collect();
+        for under in renamed {
+            self.directories
+                .retain(|path, _| !format!("{path}/").starts_with(&under));
+            self.untracked.retain(|path| !path.starts_with(&under));
+        }
         for (path, folder) in found {
             let known = if folder {
                 self.directories.contains_key(&path)
             } else {
-                listing.index.contains_key(&path) || self.untracked.contains(&path)
+                listing.index.contains_key(&path)
             };
             if !known {
                 if folder {
                     folders.push(path.clone());
                 }
-                self.ask.insert(path);
+                ask.push(path);
             }
         }
         Ok(true)

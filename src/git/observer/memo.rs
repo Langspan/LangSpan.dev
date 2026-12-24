@@ -8,8 +8,9 @@
 //! meanwhile shows at the next look.
 
 use super::{
-    Candidates, Content, Limits, Listing, Snapshot, Unread, observe_file, open_root,
-    rules::{behind_links, configuration, of_repository, repository},
+    Candidates, Content, Limits, Listing, Snapshot, Unread, check_deadline, observe_file,
+    open_root,
+    rules::{Sparse, behind_links, configuration, of_repository, repository},
     tree::{Asker, Tree, parent},
 };
 use crate::git::GitError;
@@ -72,6 +73,10 @@ impl Stamp {
         self.modified < limit && self.changed < limit && self.changed.0 != 0
     }
 
+    fn place(self) -> (u64, u64) {
+        (self.device, self.inode)
+    }
+
     pub(super) fn is_directory(&self) -> bool {
         rustix::fs::RawMode::try_from(self.mode)
             .is_ok_and(|mode| rustix::fs::FileType::from_raw_mode(mode).is_dir())
@@ -83,7 +88,7 @@ impl Stamp {
 #[derive(Clone, Copy)]
 pub(super) struct Seen {
     stamp: Option<Stamp>,
-    trusted: bool,
+    pub(super) trusted: bool,
 }
 
 impl Seen {
@@ -117,6 +122,7 @@ pub(super) fn never(path: &Path) -> (PathBuf, Seen) {
 struct Rules {
     identity: crate::git::Identity,
     watched: Watched,
+    sparse: Sparse,
     asked: Instant,
 }
 
@@ -142,7 +148,15 @@ pub(crate) struct Memo {
     apart: Vec<String>,
     files: HashMap<String, KeptFile>,
     published: Option<Arc<Snapshot>>,
+    /// Whether anything was listed or read since the last answer was given.
     relisted: bool,
+    /// Whether Git must be asked again although none of its files moved.
+    ask_again: bool,
+    /// Files where a sparse checkout has none, as they were when Git was last
+    /// asked about them.
+    told: HashMap<String, Stamp>,
+    /// Whether the last scan left files of this audit unread.
+    auditing: bool,
     /// The wall clock when this scan began, in milliseconds. Zero trusts no
     /// stamp.
     now_ms: u64,
@@ -166,6 +180,9 @@ impl Default for Memo {
             files: HashMap::new(),
             published: None,
             relisted: true,
+            ask_again: false,
+            told: HashMap::new(),
+            auditing: false,
             now_ms: 0,
             audit: 0,
             since: Instant::now(),
@@ -200,7 +217,7 @@ impl Memo {
     /// long ago the listing is asked afresh, and every file is read again as
     /// time allows; until then it counts as its stamp shows it.
     pub(crate) fn begin(&mut self, now_ms: u64) {
-        if self.since.elapsed() >= AUDIT_EVERY {
+        if self.since.elapsed() >= AUDIT_EVERY && !self.auditing {
             self.audit = self.audit.wrapping_add(1);
             self.since = Instant::now();
             self.rules = None;
@@ -260,14 +277,15 @@ impl Memo {
                 return Err("Git observation requires the registered physical workspace root to be the Git toplevel".into());
             }
             let mut paths = of_repository(&identity);
-            let known = configuration(&identity.root, deadline, self.limits, &mut paths)?.is_some();
+            let known = configuration(&identity.root, deadline, self.limits, &mut paths)?;
             paths.extend(behind_links(&paths));
             let mut watched = self.watch(paths);
-            watched.extend((!known).then(|| never(&identity.root)));
+            watched.extend(known.is_none().then(|| never(&identity.root)));
             self.refs = None;
             self.rules = Some(Rules {
                 identity,
                 watched,
+                sparse: known.unwrap_or(true),
                 asked: Instant::now(),
             });
         }
@@ -278,8 +296,14 @@ impl Memo {
             return Ok(false);
         }
         self.ask_tree(&identity.root, deadline)?;
-        self.list();
-        Ok(true)
+        if self.candidates.is_none() {
+            self.list();
+            if self.respelled(&identity.root)? {
+                return Ok(false);
+            }
+        }
+        self.ask_again = self.filled(&identity.root)?;
+        Ok(!self.ask_again)
     }
 
     fn ask_refs(
@@ -288,7 +312,7 @@ impl Memo {
         deadline: Instant,
     ) -> Result<bool, GitError> {
         let watched = self.refs.as_ref().and_then(|refs| refs.watched.as_ref());
-        if watched.is_some_and(unmoved) {
+        if !self.ask_again && watched.is_some_and(unmoved) {
             return Ok(true);
         }
         let watched = repository(identity, deadline).map(|mut paths| {
@@ -341,8 +365,57 @@ impl Memo {
         Ok(())
     }
 
+    fn sparse(&self) -> bool {
+        self.rules.as_ref().is_some_and(|rules| rules.sparse)
+    }
+
+    /// Whether the tree must be asked for whole, since only now a folder of the
+    /// index is found on the disk by another name.
+    fn respelled(&mut self, root: &Path) -> Result<bool, GitError> {
+        let folder = open_root(root)?;
+        let Some(tree) = &mut self.tree else {
+            return Ok(true);
+        };
+        let apart: HashSet<_> = self
+            .apart
+            .iter()
+            .filter_map(|path| stamp_below(&folder, path))
+            .filter(Stamp::is_directory)
+            .map(Stamp::place)
+            .collect();
+        tree.respelled = !apart.is_empty()
+            && tree
+                .directories
+                .values()
+                .filter_map(|seen| seen.stamp)
+                .any(|stamp| apart.contains(&stamp.place()));
+        let ask = tree.respelled && !tree.whole;
+        if ask {
+            self.tree = None;
+        }
+        Ok(ask)
+    }
+
+    /// Whether a file is where the sparse checkout had none when Git was asked.
+    fn filled(&mut self, root: &Path) -> Result<bool, GitError> {
+        let Some(refs) = self.refs.as_ref().filter(|_| self.sparse()) else {
+            return Ok(false);
+        };
+        let folder = open_root(root)?;
+        let excluded = refs.listing.index.iter();
+        let there: HashMap<_, _> = excluded
+            .filter(|(_, indexed)| indexed.skip_worktree)
+            .filter_map(|(path, _)| Some((path.clone(), stamp_below(&folder, path)?)))
+            .collect();
+        let new = there
+            .iter()
+            .any(|(path, stamp)| self.told.get(path) != Some(stamp));
+        self.told = there;
+        Ok(new)
+    }
+
     fn list(&mut self) {
-        let (None, Some(refs), Some(tree)) = (&self.candidates, &self.refs, &self.tree) else {
+        let (Some(refs), Some(tree)) = (&self.refs, &self.tree) else {
             return;
         };
         let candidates = refs.listing.candidates(&tree.untracked);
@@ -383,34 +456,38 @@ impl Memo {
             .map(|path| format!("{path}/"))
             .collect();
         if !astray.is_empty() {
-            self.files
-                .retain(|path, _| !astray.iter().any(|above| path.starts_with(above)));
+            let mut read = false;
+            self.files.retain(|path, kept| {
+                let kept_here = !astray.iter().any(|above| path.starts_with(above));
+                read |= !kept_here && matches!(kept.content, Content::Read(_));
+                kept_here
+            });
+            self.ask_again |= read && self.sparse();
         }
     }
 
     pub(super) fn read(&mut self, deadline: Instant) -> Result<Option<Snapshot>, GitError> {
-        let now = Instant::now();
-        let half = deadline.saturating_duration_since(now) / 2;
-        let until = now + self.slice.unwrap_or(half).min(half);
         let unlisted = || GitError::from("Git listing is missing; observation is incomplete");
         let folder = open_root(&self.rules.as_ref().ok_or_else(unlisted)?.identity.root)?;
         self.forget_astray(&folder);
         let candidates = self.candidates.take().ok_or_else(unlisted)?;
         let waiting = self.waiting(&folder, &candidates);
+        self.auditing = false;
         let done = if waiting.is_empty() && !self.relisted && self.published.is_some() {
             Ok(None)
         } else {
-            self.read_waiting(&folder, &candidates, waiting, until, deadline)
+            self.read_waiting(&folder, &candidates, waiting, deadline)
                 .and_then(|left| self.assemble(&candidates, &left).map(Some))
         };
         self.candidates = Some(candidates);
         done
     }
 
-    fn waiting<'a>(&self, folder: &OwnedFd, candidates: &'a Candidates) -> Vec<Waiting<'a>> {
+    fn waiting<'a>(&mut self, folder: &OwnedFd, candidates: &'a Candidates) -> Vec<Waiting<'a>> {
         let (Some(refs), Some(tree)) = (&self.refs, &self.tree) else {
             return Vec::new();
         };
+        let sparse = self.sparse();
         let mut waiting = Vec::new();
         for path in &candidates.paths {
             let indexed = refs.listing.index.contains_key(path);
@@ -418,6 +495,15 @@ impl Memo {
                 continue;
             }
             let stamp = stamp_below(folder, path);
+            if sparse
+                && stamp.is_none()
+                && let Some(kept) = self.files.get_mut(path)
+                && !matches!(kept.content, Content::Missing)
+            {
+                kept.content = Content::Missing;
+                kept.seen.trusted = false;
+                self.ask_again = true;
+            }
             let rank = match self.files.get(path) {
                 Some(kept) if !kept.seen.still(stamp) => Rank::Changed,
                 Some(KeptFile {
@@ -436,15 +522,18 @@ impl Memo {
     }
 
     /// Read `waiting` in order, and say which of them are left unread. One
-    /// file is read however late it is, so that every scan gets further.
+    /// file is read even past the slice, so that every scan gets further.
     fn read_waiting<'a>(
         &mut self,
         folder: &OwnedFd,
         candidates: &Candidates,
         waiting: Vec<Waiting<'a>>,
-        until: Instant,
         deadline: Instant,
     ) -> Result<HashSet<&'a String>, GitError> {
+        check_deadline(deadline)?;
+        let now = Instant::now();
+        let half = deadline.saturating_duration_since(now) / 2;
+        let until = now + self.slice.unwrap_or(half).min(half);
         let object_length = self.refs.as_ref().and_then(|refs| {
             let first = refs.listing.index.values().next();
             first.map(|indexed| indexed.entry.object.len()).or(refs
@@ -484,7 +573,9 @@ impl Memo {
                 }
             };
             let Some(content) = content else {
-                if file.rank != Rank::Audited {
+                if file.rank == Rank::Audited {
+                    self.auditing = true;
+                } else {
                     left.insert(file.path);
                 }
                 continue;
@@ -499,6 +590,7 @@ impl Memo {
                 audit: self.audit,
             };
             self.files.insert(file.path.clone(), kept);
+            self.relisted = true;
         }
         Ok(left)
     }
@@ -556,7 +648,7 @@ impl Memo {
     /// Whether the refs and index are still the ones this scan began with.
     /// File contents are point-in-time reads, not an atomic tree.
     pub(super) fn still(&self, deadline: Instant) -> Result<bool, GitError> {
-        let (Some(rules), Some(refs)) = (&self.rules, &self.refs) else {
+        let (Some(rules), Some(refs), false) = (&self.rules, &self.refs, self.ask_again) else {
             return Ok(false);
         };
         match &refs.watched {
