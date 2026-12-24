@@ -46,21 +46,25 @@ pub(crate) fn remote_tip(
     let local = format!("refs/langspan/land/{remote}/{onto}");
     let refspec = format!("+refs/heads/{onto}:{local}");
     let failed = |why: &str| FetchError(format!("could not fetch {onto:?} from {remote:?}: {why}"));
-    let (status, said) = git::network(
-        root,
-        &[
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "--no-auto-maintenance",
-            "--no-write-fetch-head",
-            "--refmap=",
-            remote,
-            &refspec,
-        ],
-        deadline,
-    )
-    .map_err(|e| failed(&e.to_string()))?;
+    let args = [
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-auto-maintenance",
+        "--no-write-fetch-head",
+        "--refmap=",
+        remote,
+        &refspec,
+    ];
+    let fetch = || {
+        let done = git::network_output_in_c(root, &args, deadline, 8192);
+        done.map_err(|e| failed(&e.to_string()))
+    };
+    let (mut status, _, mut said) = fetch()?;
+    let landed_meanwhile = said.contains("cannot lock ref") && said.contains("but expected");
+    if landed_meanwhile {
+        (status, _, said) = fetch()?;
+    }
     if !status.success() {
         return Err(failed(&format!("{status}. Git reported: {said}")).into());
     }

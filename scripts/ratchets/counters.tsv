@@ -1,8 +1,8 @@
 # COUNTER, WHERE, N: what is left of each counted pattern. tools/gate-checks/src/ratchets.rs reads it.
 # Lower it with `bash scripts/gate-checks.sh ratchets --tighten`.
 clock	langspan	8
-comment	rs	285
-comment	rs-doc	10883
+comment	rs	284
+comment	rs-doc	10880
 comment	sh	185
 fn	crates/langspan-core/src/briefing.rs decide_brief	210
 fn	crates/langspan-core/src/lib.rs apply	202

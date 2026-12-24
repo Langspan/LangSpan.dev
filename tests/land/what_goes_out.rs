@@ -72,3 +72,31 @@ fn a_main_deleted_during_the_check_is_not_made_again() {
     assert!(!done, "{said}");
     assert_eq!(world.hub(&["for-each-ref"]), "");
 }
+
+#[test]
+fn a_fetch_that_meets_a_landing_tries_again() {
+    let world = World::new();
+    let person = world.person();
+    let base = git(&person, &["rev-parse", "HEAD"]);
+    world.made("new.txt", "x\n");
+    git(&person, &["push", "-q", "origin", "main"]);
+    let seen = "refs/langspan/land/origin/main";
+    git(&person, &["update-ref", seen, "HEAD"]);
+    let meets = format!(
+        "#!/bin/sh\ngit-upload-pack \"$@\"; end=$?\n[ -e \"$HOME/met\" ] || git -C \"$HOME/person\" update-ref {seen} {}\ntouch \"$HOME/met\"; exit $end\n",
+        base.trim()
+    );
+    let program = world.base.join("meets");
+    support::write_executable(&program, meets);
+    let clone = world.base.join("other");
+    git(&world.base, &["clone", "-q", "hub", "other"]);
+    fs::write(clone.join("theirs.txt"), "x\n").unwrap();
+    world.commit(&clone, "theirs.txt", "theirs");
+    git(&clone, &["push", "-q", "origin", "main"]);
+    let program = program.to_str().unwrap();
+    git(&person, &["config", "remote.origin.uploadpack", program]);
+    let (done, said) = world.land(&[&world.made("mine.txt", "x\n")]);
+    assert!(world.base.join("met").exists());
+    assert!(done, "{said}");
+    assert_eq!(world.on_main(), ["mine.txt", "theirs", "new.txt", "base"]);
+}
