@@ -1754,6 +1754,13 @@ async fn stdio_decide_records_replays_lists_and_refuses_as_the_cli_does() {
         }
     );
 
+    let unsigned = json!({"request_id":"dec-2", "workspace_id":"workspace",
+        "text":"t", "paths":["src/types.ts"], "avoid":["a"]});
+    let refused = call_tool(&client, "langspan_decide", unsigned).await;
+    assert_eq!(refused.is_error, Some(true), "{refused:?}");
+    let said = format!("{refused:?}");
+    assert!(said.contains("langspan_session_register"), "{said}");
+
     let long = "x".repeat(201);
     for (bad, flags) in [
         (json!({}), vec![]),

@@ -4,7 +4,8 @@ use rmcp::schemars::{self, JsonSchema};
 use rmcp::{ErrorData, model::CallToolResult, tool, tool_router};
 use serde::Deserialize;
 
-use super::{McpAdapter, args::args_structs, frame::recall_result};
+use super::args::{OwnSession, args_structs};
+use super::{McpAdapter, frame::recall_result};
 
 args_structs! {
     struct DecisionsArgs { workspace_id: String }
@@ -65,8 +66,8 @@ args_structs! {
         /// Caller-owned retry identity. It becomes the decision's ID.
         request_id: String,
         workspace_id: String,
-        /// The recording session, if it is registered: the decision's author.
-        session_id: Option<String>,
+        /// Your own session, registered in the workspace: the decision's author.
+        session_id: OwnSession,
         /// What was decided: one line of 1 to 400 bytes.
         text: String,
         /// Workspace-relative files the decision holds, 1 to 8.
@@ -295,7 +296,7 @@ impl McpAdapter {
             args.request_id,
             Command::Decide {
                 workspace_id: args.workspace_id,
-                author: args.session_id,
+                author: Some(args.session_id.0),
                 text: args.text,
                 paths: args.paths,
                 keep: args.keep,
