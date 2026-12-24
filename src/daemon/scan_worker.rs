@@ -81,7 +81,8 @@ impl Asked {
 
     fn next(&self) -> Option<(Instant, PathBuf)> {
         let all = self.all();
-        let due = all.iter().map(|(root, answer)| (answer.due, root));
+        let waits = all.iter().filter(|(_, answer)| answer.told.is_none());
+        let due = waits.map(|(root, answer)| (answer.due, root));
         due.min().map(|(due, root)| (due, root.clone()))
     }
 

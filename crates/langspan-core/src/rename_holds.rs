@@ -97,7 +97,6 @@ pub fn live_sessions(state: &State, workspace_id: &str) -> Vec<String> {
         .collect()
 }
 
-/// The workspaces with a live session.
 pub fn live_workspaces(state: &State) -> BTreeSet<&str> {
     (state.sessions.values())
         .filter(|session| live_session(state, &session.session_id))

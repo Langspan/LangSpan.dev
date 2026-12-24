@@ -225,7 +225,7 @@ mod unix {
         }
     }
 
-    /// How often the writer starts a Git scan, and how long after a
+    /// The longest rest between two quick Git scans, and how long after a
     /// workspace's last scan a hook's urgent rescan may run (#146): 2 s and
     /// 5 s, or `LANGSPAN_TEST_SCAN_EVERY_MS` (50 to 2000 ms) with the urgent
     /// wait kept at 5/2 of it, so a test need not sit through real scan

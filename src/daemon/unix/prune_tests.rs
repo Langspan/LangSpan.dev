@@ -747,7 +747,6 @@ fn a_quiet_checkout_is_looked_at_every_thirty_seconds_and_at_once_when_asked_abo
     }
 }
 
-/// The looks begun, and answered, in `seconds` in which nobody asks.
 fn looks_unasked(h: &mut Harness, seconds: u64) -> usize {
     let mut looks = 0;
     for _ in 0..seconds * 10 {

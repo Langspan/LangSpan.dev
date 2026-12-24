@@ -194,3 +194,18 @@ fn a_look_does_not_wait_for_an_asking_that_is_held() {
     );
     fs::remove_dir_all(&base).unwrap();
 }
+
+#[test]
+fn git_is_not_asked_again_about_a_checkout_nobody_looked_at_since() {
+    let (asked, root) = (Asked::default(), Path::new("left"));
+    let answer = Answer {
+        told: None,
+        due: Instant::now(),
+    };
+    asked.all().insert(root.into(), answer);
+    assert!(asked.next().is_some());
+    asked.take(root, Some(BTreeSet::new()), Duration::ZERO);
+    assert_eq!(asked.next(), None, "its answer still waits for a look");
+    asked.all().get_mut(root).unwrap().told.take();
+    assert!(asked.next().is_some());
+}

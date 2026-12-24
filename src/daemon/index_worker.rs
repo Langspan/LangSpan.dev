@@ -36,7 +36,6 @@ pub(super) struct PruneJob {
 pub(super) enum IndexWork {
     Update(IndexJob),
     Prune(PruneJob),
-    /// The workspace is no longer looked at: nothing in it counts as current.
     Unlooked(String),
 }
 
