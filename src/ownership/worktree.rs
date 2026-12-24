@@ -5,7 +5,7 @@ pub(crate) mod push_hook {
         ENTRY, PushFile, complete, lines_to_add, push_file, runs_the_entry,
     };
 }
-pub(crate) use super::head_files::states as head_states;
+pub(crate) use super::head_files::unchanged as unchanged_since;
 pub(crate) use super::liveness::processes;
 pub(crate) use super::shell_credit::{Candidate, reformat_authors};
 use super::{liveness::live_in, uncommitted};
