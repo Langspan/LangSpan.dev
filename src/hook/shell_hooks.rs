@@ -373,15 +373,24 @@ impl Session<'_> {
         reply
     }
 
-    fn compared(&self, run: &mut crate::shell::Record) -> Result<Vec<String>, crate::Error> {
+    fn compared(
+        &self,
+        run: &mut crate::shell::Record,
+    ) -> Result<(Vec<String>, usize), crate::Error> {
         let before = run.before.as_ref().map_err(Clone::clone)?;
         let after = self.snapshot(self.deadline)?;
         let head = before.head.as_deref();
+        let at = (self.config.state_dir.as_path(), self.root);
+        let not_compared = std::cell::Cell::new(0);
         let changed = crate::shell::changed(
             before,
             &after,
-            |path| file_state(self.root, path),
-            |paths| worktree::head_states(self.root, paths, head, self.deadline),
+            |path| crate::shell::version(self.root, path),
+            |files| {
+                let same = worktree::unchanged_since(at, files, head, self.deadline);
+                not_compared.set(same.as_ref().map_or(files.len(), |_| 0));
+                same.unwrap_or_default()
+            },
         );
         if before.head != after.head {
             run.unobserved = Some("HEAD moved".into());
@@ -392,7 +401,7 @@ impl Session<'_> {
         }
         let (changed, unsure) = changed?;
         run.contested = unsure;
-        Ok(changed)
+        Ok((changed, not_compared.get()))
     }
 
     fn shell_decided(
@@ -439,7 +448,7 @@ impl Session<'_> {
                 "no workspace snapshot from before this command; nothing recorded",
             );
         };
-        let mut replaced = None;
+        let (mut replaced, mut not_compared) = (None, 0);
         let (run, kept) = match record.finished_ms {
             Some(_) if record.pending => (record, Ok(())),
             Some(_) => {
@@ -451,7 +460,8 @@ impl Session<'_> {
                 run.finished_ms = Some(crate::shell::now_ms());
                 run.finished_clock_ms = Some(crate::time::clock::now_ms());
                 match result {
-                    Ok(changed) => {
+                    Ok((changed, unknown)) => {
+                        not_compared = unknown;
                         let unsure = std::mem::take(&mut run.contested);
                         let mut running = live_runs(state_dir, self.deadline);
                         run.contested = crate::shell::contested(
@@ -571,10 +581,17 @@ impl Session<'_> {
                 (run, kept)
             }
         };
-        let reply = match self.publish_shell(ids, operation, &run) {
+        let mut reply = match self.publish_shell(ids, operation, &run) {
             Ok(reply) => super::shell_overwrite::attach(reply, replaced, context),
             Err(failure) => return unrecorded(failure, kept.err()),
         };
+        if not_compared > 0 {
+            let told = format!(
+                "LangSpan could not compare {not_compared} file(s) with the commit from before this command, so it records them as nobody's changes. Check them before you commit."
+            );
+            let note = format!("{not_compared} file(s) not compared");
+            add_alert(&mut reply, "PostToolUse", (context.then_some(told), note));
+        }
         match crate::shell::finish(state_dir, &ids.operation_id, &run) {
             Ok(()) => reply,
             Err(error) => Reply {
