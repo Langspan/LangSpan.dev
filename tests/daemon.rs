@@ -14,6 +14,8 @@ use std::{
 
 #[path = "daemon/slow_reads.rs"]
 mod slow_reads;
+#[path = "daemon/todays_build.rs"]
+mod todays_build;
 #[path = "daemon/waiting.rs"]
 mod waiting;
 #[path = "daemon/wcp.rs"]
