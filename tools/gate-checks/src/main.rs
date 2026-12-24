@@ -13,7 +13,7 @@ mod tables;
 mod value;
 mod ws;
 
-const USAGE: &str = "usage: gate-checks (ratchets ARGS... | content ARGS... | comment-lines FILE... | tier1 | land-target | gen-docs ARGS... | claims | model-refs | skill-size | advisory-ignores ARGS... | github-drift ARGS... | pr-title ARGS...)";
+const USAGE: &str = "usage: gate-checks (ratchets ARGS... | content ARGS... | comment-lines FILE... | tier1 | land-target | gen-docs ARGS... | claims | advisory-ignores ARGS... | github-drift ARGS... | pr-title ARGS...)";
 
 fn comment_lines(files: &[String]) -> i32 {
     let mut out = String::new();

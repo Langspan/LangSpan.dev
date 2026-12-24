@@ -2988,11 +2988,7 @@ fn the_suite_shares_one_policy_build_of_gate_checks_on_every_platform() {
     let support = read("tests/support/exec.rs");
     assert!(support.contains("std::env::var_os(\"LANGSPAN_GATE_CHECKS_CACHE\")"));
     assert!(support.contains(".env(\"LANGSPAN_GATE_CHECKS_CACHE\", gate_checks_cache())"));
-    for path in [
-        "tests/ci_workflows.rs",
-        "tests/support/exec.rs",
-        "src/cli/task_skills/size_tests.rs",
-    ] {
+    for path in ["tests/ci_workflows.rs", "tests/support/exec.rs"] {
         let text = read(path);
         let built_apart = text
             .matches("env!(\"CARGO_TARGET_TMPDIR\")).join(\"gate-checks\")")

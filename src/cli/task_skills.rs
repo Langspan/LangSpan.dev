@@ -206,18 +206,11 @@ pub fn tools() -> Vec<&'static str> {
 }
 
 #[cfg(test)]
-mod size_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
     /// The most one task skill may hold.
     const MAX_BYTES: usize = 4 * 1024;
-
-    pub(super) fn fits_size_limit(bytes: usize) -> bool {
-        bytes <= MAX_BYTES
-    }
 
     /// The messages the task skills quote, in double quotes.
     fn quotes() -> Vec<String> {
@@ -240,7 +233,7 @@ mod tests {
         for skill in &SKILLS {
             let text = render(skill, Path::new("/home/someone/.local/bin/langspan"));
             assert!(
-                fits_size_limit(text.len()),
+                text.len() <= MAX_BYTES,
                 "{}: {} bytes",
                 skill.name,
                 text.len()
@@ -256,6 +249,27 @@ mod tests {
                 skill.name
             );
             assert!(!skill.description.contains(['"', '\\']), "{}", skill.name);
+        }
+    }
+
+    #[test]
+    fn the_land_skill_says_when_to_quarantine_for_how_long_and_when_to_remove_it() {
+        let land = SKILLS
+            .iter()
+            .find(|skill| skill.name == "langspan-land")
+            .unwrap();
+        let text = render(land, Path::new("langspan"))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        for phrase in [
+            "Quarantine a confirmed flake",
+            "open issue",
+            "at most 14 days",
+            "`quarantine` file",
+            "drop it with the fix",
+        ] {
+            assert!(text.contains(phrase), "{phrase:?} missing from: {text}");
         }
     }
 

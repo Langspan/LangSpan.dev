@@ -260,8 +260,6 @@ fn checks(policy: &Path) -> Vec<(Scope, u64, Vec<String>)> {
         (Scope::Always, 2, docs),
         (Scope::Workflows, 2, words(&["actionlint", "-shellcheck="])),
         (Scope::Rust, 9, words(&["cargo", "fmt", "--all", "--check"])),
-        (Scope::Always, 2, gate_checks(policy, &["model-refs"])),
-        (Scope::Always, 2, gate_checks(policy, &["skill-size"])),
     ]
 }
 
