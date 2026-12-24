@@ -189,7 +189,7 @@ impl Owner {
                 .start(&parts.store, &parts.database, parts.retention_days);
         }
         self.compaction
-            .step(&mut parts.store, &parts.database, &parts.hub, idle);
+            .step(&mut parts.store, &parts.database, idle);
         parts.liveness_worker.drain_periodic(&mut parts.store, now);
         if clock.instant() >= self.next_liveness {
             parts

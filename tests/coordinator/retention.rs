@@ -1045,29 +1045,28 @@ mod daemon {
         Connection::open(&database)
             .unwrap()
             .execute_batch(
-                "PRAGMA auto_vacuum = NONE; VACUUM; CREATE TABLE filler(b);
-                 INSERT INTO filler VALUES (zeroblob(70000000)); DROP TABLE filler;
-                 PRAGMA wal_checkpoint(TRUNCATE);",
+                "CREATE TABLE filler(b); INSERT INTO filler VALUES (zeroblob(4000000));
+                 DROP TABLE filler; PRAGMA wal_checkpoint(TRUNCATE);",
             )
             .unwrap();
-        let size = || fs::metadata(&database).unwrap().len();
-        assert!(size() > 70_000_000);
-        let before = daemon.events();
+        let pages = || -> (i64, i64) {
+            let connection = Connection::open(&database).unwrap();
+            let number = |pragma| {
+                connection
+                    .pragma_query_value(None, pragma, |row| row.get(0))
+                    .unwrap()
+            };
+            (number("freelist_count"), number("page_count"))
+        };
+        let (free, all) = pages();
+        assert!(free * 2 > all, "{free} of {all} pages are free");
         daemon.start(&[]);
         support::wait_until("the file is small", Duration::from_secs(20), || {
-            size() < 7_000_000
+            let (free, all) = pages();
+            free * 5 <= all
         });
-        let root = daemon.directory.file("late");
-        fs::create_dir(&root).unwrap();
-        let root = root.to_str().unwrap();
-        let registered = daemon.cli(&["workspace", "add", "late", root, "--request-id", "late"]);
-        assert!(registered.status.success(), "{registered:?}");
         daemon.stop();
-        assert!(daemon.events() > before);
         assert!(langspan::store::chain::verify(&database).unwrap().ok);
-        daemon.start(&[]);
-        let status = daemon.cli(&["status", "--all", "--json"]);
-        assert!(String::from_utf8_lossy(&status.stdout).contains("\"late\""));
     }
 
     #[test]

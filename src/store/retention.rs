@@ -351,6 +351,9 @@ pub(super) struct Deleting {
 const SLICE_EVENTS: i64 = 256;
 /// How long one slice deletes receipts before it commits.
 const SLICE_TIME: Duration = Duration::from_millis(2);
+const INCREMENTAL: i64 = 2;
+const ONE_FREE_PAGE_IN: i64 = 5;
+const STEP_PAGES: i64 = 16;
 
 impl Deleting {
     /// Delete the next slice in `transaction`; whether nothing is left.
@@ -670,6 +673,22 @@ impl Store {
         }
         self.deleting = Some(deleting);
         Ok(None)
+    }
+
+    /// Whether more can be given back; never in a file of 0.70.0 or earlier.
+    pub(crate) fn give_space_back(&self) -> StoreResult<bool> {
+        let number = |pragma| {
+            self.connection
+                .pragma_query_value(None, pragma, |row| row.get::<_, i64>(0))
+        };
+        if number("auto_vacuum")? != INCREMENTAL
+            || number("freelist_count")? * ONE_FREE_PAGE_IN <= number("page_count")?
+        {
+            return Ok(false);
+        }
+        self.connection
+            .execute_batch(&format!("PRAGMA incremental_vacuum({STEP_PAGES})"))?;
+        Ok(true)
     }
 
     /// Write the state at the newest event as a snapshot that deletes

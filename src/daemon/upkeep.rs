@@ -1,13 +1,11 @@
 //! The store's slow upkeep, done beside the state owner so that no request
-//! waits for it: unreadable receipts, compactions, and a smaller store file.
+//! waits for it: unreadable receipts, compactions, and free space.
 
-use super::{subscriptions::Hub, unix::Job};
-use crate::fs::local;
+use super::unix::Job;
 use crate::protocol::{PROTOCOL_VERSION, Response};
 use crate::store::{
     Store, StoreResult,
     retention::{self, Plan},
-    shrink::{self, Space},
 };
 use crate::text::log_line::log_json;
 use langspan_core::{Command, ErrorCode, Outcome, validate_request_id};
@@ -16,7 +14,6 @@ use std::{
     io,
     path::{Path, PathBuf},
     thread::JoinHandle,
-    time::{Duration, Instant},
 };
 
 /// Count, once, the receipts this build cannot read, and warn when there are
@@ -55,8 +52,6 @@ enum Work {
     Idle,
     Planning(JoinHandle<WorkedOut>, Option<Box<Job>>),
     GivingBack,
-    Copying(JoinHandle<Result<(), String>>),
-    Copied(Instant),
 }
 
 impl Compaction {
@@ -93,7 +88,7 @@ impl Compaction {
         }
     }
 
-    pub(super) fn step(&mut self, store: &mut Store, database: &Path, hub: &Hub, idle: bool) {
+    pub(super) fn step(&mut self, store: &mut Store, database: &Path, idle: bool) {
         match store.compaction_step() {
             Ok(None) => {}
             Ok(Some(report)) => {
@@ -107,22 +102,7 @@ impl Compaction {
                 planned(store, worker, asked);
                 Work::GivingBack
             }
-            Work::GivingBack if idle && store.compacting().is_none() => give_back(store, database),
-            Work::Copying(worker) if worker.is_finished() => match worker.join() {
-                Ok(Ok(())) => Work::Copied(Instant::now()),
-                Ok(Err(detail)) => not_smaller(&detail),
-                Err(_) => not_smaller("the thread copying the store panicked"),
-            },
-            Work::Copied(at) if idle && Instant::now() >= at => {
-                match hub.without_reader(|| store.take_copy(database, local::move_as_store)) {
-                    Some(Ok(true)) => {
-                        log_json(&serde_json::json!({"level":"info","event":"store_made_smaller"}));
-                        Work::GivingBack
-                    }
-                    Some(Ok(false)) | None => Work::Copied(at + Duration::from_secs(1)),
-                    Some(Err(error)) => not_smaller(&error.to_string()),
-                }
-            }
+            Work::GivingBack if idle && store.compacting().is_none() => give_back(store),
             work => work,
         };
     }
@@ -168,25 +148,16 @@ fn planned(store: &mut Store, worker: JoinHandle<WorkedOut>, asked: Option<Box<J
     answer(store, asked, outcome);
 }
 
-fn give_back(store: &Store, database: &Path) -> Work {
+fn give_back(store: &Store) -> Work {
     match store.give_space_back() {
-        Ok(Space::Enough) => Work::Idle,
-        Ok(Space::More) => Work::GivingBack,
-        Ok(Space::Copy) => {
-            let database = database.to_owned();
-            let copying = std::thread::Builder::new()
-                .name("langspan-store-copy".into())
-                .spawn(move || {
-                    let copy = shrink::copy(&database, local::new_private_file)
-                        .map_err(|error| error.to_string())?;
-                    local::sync_as_store(&copy).map_err(|error| error.to_string())
-                });
-            match copying {
-                Ok(worker) => Work::Copying(worker),
-                Err(error) => not_smaller(&error.to_string()),
-            }
+        Ok(true) => Work::GivingBack,
+        Ok(false) => Work::Idle,
+        Err(error) => {
+            log_json(&serde_json::json!({
+                "level": "warn", "event": "space_not_given_back", "detail": error.to_string()
+            }));
+            Work::Idle
         }
-        Err(error) => not_smaller(&error.to_string()),
     }
 }
 
@@ -232,9 +203,4 @@ fn storage_error(error: impl std::fmt::Display) -> Outcome {
 
 fn failed(detail: &str) {
     log_json(&serde_json::json!({"level":"error","event":"compaction_failed","detail":detail}));
-}
-
-fn not_smaller(detail: &str) -> Work {
-    log_json(&serde_json::json!({"level":"warn","event":"store_not_made_smaller","detail":detail}));
-    Work::Idle
 }

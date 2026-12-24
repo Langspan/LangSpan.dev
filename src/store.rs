@@ -29,8 +29,6 @@ use std::time::{Duration, Instant};
 
 const LOG_BYTES: i64 = 64 * 1024 * 1024;
 
-const BUSY: Duration = Duration::from_millis(250);
-
 /// The scan failure recorded when a workspace's root or Git directory now
 /// names another checkout. Admission reads it back from the state.
 pub const IDENTITY_CHANGED: &str =
@@ -73,7 +71,6 @@ pub mod rebuild;
 mod replay;
 pub(crate) mod retention;
 mod scan;
-pub(crate) mod shrink;
 #[cfg(test)]
 mod sim_tests;
 #[cfg(test)]
@@ -430,23 +427,6 @@ fn encode_events_for_commit(events: &[Event]) -> StoreResult<Vec<String>> {
     Ok(encoded)
 }
 
-fn connect(path: &Path) -> StoreResult<Connection> {
-    let connection = Connection::open(path)?;
-    #[cfg(test)]
-    let connection = work::counted(connection, path);
-    connection.busy_timeout(BUSY)?;
-    connection.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
-    let journal: String =
-        connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
-    if !journal.eq_ignore_ascii_case("wal") {
-        return Err("SQLite WAL could not be enabled; use a supported file-backed database".into());
-    }
-    connection.pragma_update(None, "synchronous", "FULL")?;
-    connection.pragma_update(None, "journal_size_limit", LOG_BYTES)?;
-    connection.pragma_update(None, "foreign_keys", "ON")?;
-    Ok(connection)
-}
-
 impl Store {
     pub fn open(path: &Path) -> StoreResult<Self> {
         Self::open_with_wall_clock(path, Box::new(wall_now_ms))
@@ -477,7 +457,21 @@ impl Store {
             chain::read_untouched(path, |ro| check_existing_store(ro, path))?;
         }
 
-        let mut connection = connect(path)?;
+        let mut connection = Connection::open(path)?;
+        #[cfg(test)]
+        work::count(&mut connection, path);
+        connection.busy_timeout(Duration::from_millis(250))?;
+        connection.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
+        let journal: String =
+            connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+        if !journal.eq_ignore_ascii_case("wal") {
+            return Err(
+                "SQLite WAL could not be enabled; use a supported file-backed database".into(),
+            );
+        }
+        connection.pragma_update(None, "synchronous", "FULL")?;
+        connection.pragma_update(None, "journal_size_limit", LOG_BYTES)?;
+        connection.pragma_update(None, "foreign_keys", "ON")?;
         faults.at(FaultPoint::AfterWal)?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version == 0 {

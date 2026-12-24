@@ -5,7 +5,7 @@
 use crate::protocol::{self, Capabilities, Frame, ResyncReason};
 use crate::store::{Committed, EventReader};
 use langspan_core::{ErrorCode, Event, Subscription};
-use std::{collections::BTreeMap, path::Path, sync::mpsc, time::Duration};
+use std::{collections::BTreeMap, path::Path, sync::mpsc};
 use tokio::sync::{mpsc as queue, oneshot};
 
 pub(super) mod relay;
@@ -43,7 +43,6 @@ pub(super) struct Refused {
 enum Control {
     Subscribe(Box<Subscribe>),
     Committed,
-    Release(mpsc::Sender<()>, mpsc::Receiver<()>),
 }
 
 /// Handle to the subscription fan-out and the pushed-message relay (ADR 0048).
@@ -55,28 +54,19 @@ impl Hub {
         state_dir: &Path,
         _store: &crate::store::Store,
     ) -> Result<Self, crate::Error> {
-        let path = state_dir.join("state.sqlite3");
-        let reader = EventReader::open(&path).map_err(|e| {
+        let reader = EventReader::open(&state_dir.join("state.sqlite3")).map_err(|e| {
             format!("open the subscriptions' reader on the coordination store: {e}")
         })?;
         let (sender, controls) = mpsc::sync_channel(CONTROLS);
         std::thread::Builder::new()
             .name("langspan-subscriptions".into())
-            .spawn(move || fan_out(&controls, reader, &path))?;
+            .spawn(move || fan_out(&controls, &reader))?;
         Ok(Self(sender, relay::Relay::start()))
     }
 
     /// Signals a commit without waiting: a full queue already schedules a pass.
     pub(super) fn committed(&self) {
         let _ = self.0.try_send(Control::Committed);
-    }
-
-    pub(super) fn without_reader<T>(&self, work: impl FnOnce() -> T) -> Option<T> {
-        let (closed, wait) = mpsc::channel();
-        let (_until_dropped, opens) = mpsc::channel();
-        self.0.try_send(Control::Release(closed, opens)).ok()?;
-        wait.recv_timeout(Duration::from_millis(20)).ok()?;
-        Some(work())
     }
 
     pub(super) fn subscribe(&self, subscribe: Subscribe) -> Result<(), ()> {
@@ -94,25 +84,18 @@ struct Stream {
     subscriptions: Vec<(String, Subscription)>,
 }
 
-fn fan_out(controls: &mpsc::Receiver<Control>, mut reader: EventReader, path: &Path) {
+fn fan_out(controls: &mpsc::Receiver<Control>, reader: &EventReader) {
     let mut streams = BTreeMap::<u64, Stream>::new();
     let mut last_error = None;
     while let Ok(control) = controls.recv() {
         let mut next = Some(control);
         loop {
             while let Some(control) = next.take().or_else(|| controls.try_recv().ok()) {
-                match control {
-                    Control::Subscribe(subscribe) => open(&mut streams, &reader, *subscribe),
-                    Control::Release(closed, opens) => {
-                        reader.close();
-                        let _ = closed.send(());
-                        let _ = opens.recv();
-                        reopen(&mut reader, path);
-                    }
-                    Control::Committed => {}
+                if let Control::Subscribe(subscribe) = control {
+                    open(&mut streams, reader, *subscribe);
                 }
             }
-            match pass(&mut streams, &reader) {
+            match pass(&mut streams, reader) {
                 Ok(more) => {
                     last_error = None;
                     if !more {
@@ -127,17 +110,10 @@ fn fan_out(controls: &mpsc::Receiver<Control>, mut reader: EventReader, path: &P
                         );
                         last_error = Some(message);
                     }
-                    reopen(&mut reader, path);
                     break;
                 }
             }
         }
-    }
-}
-
-fn reopen(reader: &mut EventReader, path: &Path) {
-    if let Ok(opened) = EventReader::open(path) {
-        *reader = opened;
     }
 }
 
@@ -325,82 +301,6 @@ mod queue_full_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn a_subscriber_is_told_of_what_is_written_after_the_store_was_replaced() {
-        use crate::store::{Store, shrink};
-        use langspan_core::{Command, KeyPattern, UnitKey};
-        let directory = std::env::temp_dir().join(format!("ls-sub-copy-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-        crate::fs::local::new_private_directory(&directory).unwrap();
-        let path = directory.join("state.sqlite3");
-        drop(Store::open(&path).unwrap());
-        let older = rusqlite::Connection::open(&path).unwrap();
-        let older_file = "PRAGMA auto_vacuum = NONE; VACUUM;";
-        older.execute_batch(older_file).unwrap();
-        drop(older);
-        let mut store = Store::open(&path).unwrap();
-        let hub = Hub::start(&directory, &store).unwrap();
-        let (queue, mut lines) = queue::channel(QUEUE_FRAMES);
-        let (reply, answered) = oneshot::channel();
-        let below = KeyPattern {
-            key: UnitKey::File { path: "a".into() },
-            below: false,
-        };
-        hub.subscribe(Subscribe {
-            connection: 1,
-            request_id: "s".into(),
-            version: protocol::PROTOCOL_VERSION,
-            subscription: Subscription {
-                workspace_id: "w".into(),
-                session_id: "reader".into(),
-                keys: vec![below],
-                dependents: Vec::new(),
-            },
-            truncated: false,
-            after_seq: None,
-            granted: Capabilities::negotiate(None),
-            open: Some((queue, oneshot::channel().0)),
-            reply,
-        })
-        .unwrap();
-        assert!(answered.await.unwrap().is_ok());
-        assert!(lines.recv().await.is_some(), "the subscribed line");
-        shrink::copy(&path, crate::fs::local::new_private_file).unwrap();
-        let taken = hub.without_reader(|| {
-            store
-                .take_copy(&path, crate::fs::local::move_as_store)
-                .unwrap()
-        });
-        assert_eq!(taken, Some(true));
-        let mut run = |id: &str, command: serde_json::Value| {
-            let command: Command = serde_json::from_value(command).unwrap();
-            let done = store.execute(id, &command, &command, 1).unwrap();
-            assert!(
-                !matches!(done.outcome, langspan_core::Outcome::Error { .. }),
-                "{done:?}"
-            );
-        };
-        run(
-            "w",
-            serde_json::json!({"op": "workspace_register", "workspace_id": "w", "root": "/w"}),
-        );
-        run(
-            "s",
-            serde_json::json!({"op": "session_register", "session_id": "writer",
-            "workspace_id": "w", "parent": null, "headless": false}),
-        );
-        run(
-            "a",
-            serde_json::json!({"op": "admit", "session_id": "writer", "paths": ["a"],
-            "ttl_ms": 60000}),
-        );
-        hub.committed();
-        let line = tokio::time::timeout(Duration::from_secs(10), lines.recv()).await;
-        let line = String::from_utf8(line.unwrap().unwrap()).unwrap();
-        assert!(line.contains("lease_granted"), "{line}");
-        std::fs::remove_dir_all(&directory).unwrap();
-    }
 
     #[test]
     fn a_stream_starts_at_the_newest_event_or_after_one_the_log_still_follows() {

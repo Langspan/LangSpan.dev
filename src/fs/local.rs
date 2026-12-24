@@ -199,17 +199,6 @@ pub(crate) fn replace_file_as_store(path: &Path, bytes: &[u8]) -> io::Result<()>
     replace_file_inner(path, bytes, Sync::Store, None)
 }
 
-pub(crate) fn sync_as_store(path: &Path) -> io::Result<()> {
-    Sync::Store.apply(&OpenOptions::new().write(true).open(path)?)
-}
-
-pub(crate) fn move_as_store(from: &Path, to: &Path) -> io::Result<()> {
-    let parent = replacement_parent(to)?;
-    sync_as_store(from)?;
-    fs::rename(from, to)?;
-    sync_parent_by(parent, Sync::Store)
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sync {
     No,

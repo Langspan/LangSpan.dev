@@ -36,12 +36,6 @@ impl EventReader {
         Ok(Self { connection })
     }
 
-    pub(crate) fn close(&mut self) {
-        if let Ok(nothing) = Connection::open_in_memory() {
-            self.connection = nothing;
-        }
-    }
-
     /// Oldest kept and newest committed sequence numbers (`(0, 0)` when empty).
     pub(crate) fn kept(&self) -> StoreResult<(u64, u64)> {
         let (first, head): (i64, i64) = self.connection.query_row(

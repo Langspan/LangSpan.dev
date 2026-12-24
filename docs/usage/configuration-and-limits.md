@@ -252,7 +252,7 @@ newest snapshot and replays only the events after it.
 | `today` | The daemon start that dates the oldest event left is kept, so `today` can still place every remaining event on a day. |
 | `remote sent` | Lists every publication within the window and says from which date it is complete. |
 | Ages | Wall-clock times recorded with each event and receipt. |
-| Disk | The file gets smaller after the deletions, down to a fifth of free space. A file made by 0.70.0 or earlier is first copied, once, when at least half of it and 64 MB is free; the copy needs disk space for the rows left. |
+| Disk | The file gets smaller after the deletions, down to a fifth of free space. A file made by 0.70.0 or earlier keeps its size and reuses the freed space. |
 | Cost | The daemon goes on answering while it compacts. |
 | Snapshots that delete nothing | Checked the same way; one that differs is not written, and a `snapshot_skipped` line says why. A retry from before one is answered as before. Writing a 2.4 MB state took 13 ms on one laptop. |
 
