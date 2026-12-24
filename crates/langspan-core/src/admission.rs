@@ -969,8 +969,7 @@ fn unseen_whole_files(
         .collect()
 }
 
-/// What a stale-base refusal records: each stale file's version on disk, as
-/// what `session` was told and so its next base.
+/// A stale-base refusal tells `session` each file's version on disk: its next base.
 fn told_stale(state: &State, session: &Session, stale: &[StaleFile], now_ms: u64) -> Event {
     Event::SourceObserved {
         session_id: session.session_id.clone(),

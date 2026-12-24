@@ -510,3 +510,160 @@ fn a_piece_that_landed_under_another_commit_id_is_finished() {
     let (purged, text) = world.uninstall(true);
     assert!(purged, "{text}");
 }
+
+#[test]
+fn what_somebody_else_made_never_goes_to_main_from_an_agents_folder() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let person = world.person();
+    git(&person, &["checkout", "-q", "-b", "feature"]);
+    put(person.join("unfinished.txt"), "x\n");
+    git(&person, &["add", "."]);
+    git(&person, &["commit", "-qm", "unfinished"]);
+    let unfinished = git(&person, &["rev-parse", "HEAD"]);
+    git(&person, &["checkout", "-q", "main"]);
+    world.piece(&world.folder("first"), "first.txt");
+    world.lands("main to go on", "first.txt");
+
+    let onto = "refs/worktree/langspan/base";
+    let ways: [(&str, &[&[&str]]); 7] = [
+        ("checkout", &[&["checkout", "-q", "--detach", "feature"]]),
+        ("switch", &[&["checkout", "-q", "-b", "mine", "feature"]]),
+        (
+            "forward",
+            &[&["checkout", "-q", "feature~"], &["merge", "-q", "feature"]],
+        ),
+        (
+            "merge",
+            &[&["merge", "-q", "--no-ff", "--no-edit", "feature"]],
+        ),
+        (
+            "amend",
+            &[
+                &["checkout", "-q", "--detach", "feature"],
+                &["commit", "-q", "--amend", "-m", "theirs"],
+            ],
+        ),
+        (
+            "rebase",
+            &[
+                &["checkout", "-q", "--detach", "feature"],
+                &["rebase", "-q", onto],
+            ],
+        ),
+        ("reset", &[&["reset", "-q", "--hard", "feature"]]),
+    ];
+    for (name, way) in ways {
+        let folder = world.folder(name);
+        for step in way {
+            let (done, text) = said(world.command("git", &folder).args(*step));
+            assert!(done, "{name}: {text}");
+            assert!(!text.contains("is on the line."), "{name}: {text}");
+        }
+        let file = format!("{name}.txt");
+        put(folder.join(&file), "x\n");
+        let text = world.commit(&folder, &file, &file);
+        let named = matches!(name, "amend" | "rebase") || text.contains("is on the branch ");
+        assert!(
+            named && text.contains("you did not make it here"),
+            "{name}: {text}"
+        );
+        assert!(!text.contains("is on the line."), "{name}: {text}");
+        assert!(!world.has("unfinished.txt"), "{name}");
+        let own = git(&folder, &["rev-parse", "HEAD"]);
+        let (back, text) = world.line(&folder, &["back", own.trim()]);
+        assert!(
+            !back && text.contains("you did not make it here"),
+            "{name}: {text}"
+        );
+    }
+
+    let folder = world.base.join("checkout");
+    let text = world.line(&folder, &["follow"]).1;
+    let mut told = text.split('`').skip(1).step_by(2);
+    let picks = |step: &str| {
+        let (done, text) = said(world.command("sh", &folder).args(["-c", step]));
+        assert!(done, "{step}: {text}");
+    };
+    picks(told.next().unwrap());
+    picks(told.next().unwrap());
+    assert_eq!(told.next(), Some("langspan line follow"));
+    let (_, text) = world.line(&folder, &["follow"]);
+    assert!(text.contains("is on the line."), "{text}");
+    world.lands("the agent's own to land", "checkout.txt");
+    assert!(!world.has("unfinished.txt"));
+    picks(&format!("git cherry-pick {unfinished}"));
+    let (_, text) = world.line(&folder, &["follow"]);
+    assert!(text.contains("is on the line."), "{text}");
+    world.lands("what the person wants on main", "unfinished");
+}
+
+#[test]
+fn what_an_agent_made_in_any_way_goes_to_main() {
+    let world = World::new();
+    git(
+        &world.person(),
+        &["config", "core.logAllRefUpdates", "false"],
+    );
+    world.on();
+    let _daemon = world.coordinator();
+    let off = |folder: &Path| {
+        git(
+            folder,
+            &["config", "--worktree", "core.hooksPath", "/dev/null"],
+        )
+    };
+    let on = |folder: &Path| {
+        git(
+            folder,
+            &["config", "--worktree", "--unset", "core.hooksPath"],
+        )
+    };
+    git(
+        &world.person(),
+        &["config", "extensions.worktreeConfig", "true"],
+    );
+    let folder = world.folder("one");
+    let makes = |file: &str| {
+        put(folder.join(file), "x\n");
+        git(&folder, &["add", "."]);
+        git(&folder, &["commit", "-q", "-m", file]);
+    };
+    off(&folder);
+    git(&folder, &["checkout", "-q", "-b", "side"]);
+    makes("a.txt");
+    git(&folder, &["commit", "-q", "--amend", "-m", "amended"]);
+    git(&folder, &["checkout", "-q", "--detach", "HEAD~"]);
+    makes("b.txt");
+    git(&folder, &["rebase", "-q", "side"]);
+    git(&folder, &["checkout", "-q", "-b", "other", "HEAD~"]);
+    makes("c.txt");
+    git(&folder, &["merge", "-q", "--no-edit", "HEAD@{2}"]);
+    on(&folder);
+    let (_, text) = world.line(&folder, &["follow"]);
+    assert_eq!(text.matches("is on the line.").count(), 3, "{text}");
+    world.lands("all to land", "c.txt");
+    assert!(world.has("b.txt") && world.has("a.txt"));
+
+    let agent = world.agent(ONE);
+    let own = agent.sent_away();
+    for how in ["--mine", "--shared"] {
+        let file = format!("by{how}.txt");
+        agent.write(&own.join(&file), "x\n").unwrap();
+        let session = format!("claude-code.{ONE}");
+        let mut commit = world.command(support::langspan_executable(), &own);
+        commit.args(["commit", how, "-m", &file, "--session", &session]);
+        let (made, text) = said(commit.arg(&file));
+        assert!(made, "{text}");
+        world.lands("LangSpan's own commit to land", &file);
+    }
+
+    let log = git_dir(&folder).join("logs/HEAD");
+    off(&folder);
+    makes("d.txt");
+    fs::write(&log, "").unwrap();
+    let (given, text) = world.line(&folder, &["follow"]);
+    assert!(!given && text.contains("not in Git's log"), "{text}");
+    assert!(!world.has("d.txt") && folder.join("d.txt").exists());
+}
