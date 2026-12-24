@@ -262,3 +262,18 @@ pub enum LimitKind {
     UsageLimit,
     RateLimit,
 }
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PresenceKind {
+    Read,
+    Search,
+    Shell,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PresenceSetting {
+    pub shown: bool,
+    pub window_ms: u64,
+}

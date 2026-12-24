@@ -12,10 +12,10 @@ use crate::Example;
 use crate::messages::mail::Mail;
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor,
-    Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal,
-    PresenceSetting, RecentRefusal, ScanCoverage, ScanFailure, Session, SessionActivity, SessionId,
-    SessionLiveness, TestLearning, Turn, TurnWaiter, UncoordinatedChange, UninstalledHost,
-    UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId, WriteRun,
+    Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal, RecentRefusal,
+    ScanCoverage, ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, TestLearning,
+    Turn, TurnWaiter, UncoordinatedChange, UninstalledHost, UnsettledRefusal, Workspace,
+    WorkspaceGit, WorkspaceId, WriteRun,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -169,9 +169,8 @@ pub struct State {
     /// not told.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) uninstalled_hosts: Shared<BTreeMap<String, UninstalledHost>>,
-    /// Sessions whose presence setting is not the default, by session ID.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) presence: Shared<BTreeMap<String, PresenceSetting>>,
+    #[serde(default, skip_serializing, rename = "presence")]
+    pub(crate) _presence: Removed,
     /// Ended sessions whose uncommitted work another session took over, by
     /// the ended session's ID (issue #161). One adoption per ended session.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -372,10 +371,6 @@ impl State {
 
     pub fn check_notices(&self) -> &BTreeMap<String, Vec<CheckNotice>> {
         &self.check_notices
-    }
-
-    pub fn presence(&self) -> &BTreeMap<String, PresenceSetting> {
-        &self.presence
     }
 
     pub fn adoptions(&self) -> &BTreeMap<String, Adoption> {

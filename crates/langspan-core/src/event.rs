@@ -229,9 +229,7 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    /// Paths a session's search or shell command looked at (roadmap A13).
-    /// Paths only, never a pattern or command text. Local only: never
-    /// published. Reads are presence through `SourceObserved`.
+    /// Of a removed feature.
     PresenceObserved {
         session_id: String,
         kind: PresenceKind,
@@ -239,7 +237,7 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    /// The session's presence setting; the default removes its record.
+    /// Of a removed feature.
     PresenceSet {
         session_id: String,
         setting: PresenceSetting,

@@ -133,8 +133,6 @@ impl Command {
             | Command::ObserveWorkspaceGit { .. }
             | Command::SessionPrompt { .. }
             | Command::SetPromptTargets { .. }
-            | Command::ObservePresence { .. }
-            | Command::SetPresence { .. }
             | Command::SessionEnd { .. }
             | Command::EndDeadSession { .. }
             | Command::SessionStop { .. }

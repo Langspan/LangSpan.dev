@@ -328,15 +328,9 @@ Usage: langspan --help
                                  with their files and signatures (matched by name;
                                  the prompt is used for that local lookup only and
                                  is not stored); --code-briefing off turns this off.
-                                 Reads, a search's path and the files a shell command
-                                 reads are shown to peers as where the session is
-                                 looking (never a pattern or command text);
-                                 --presence off stops that, --presence-minutes N
-                                 (1-30, default 10) is how old a peer's is shown.
   hooks install claude-code|codex|antigravity --workspace ID --root DIR
                                  [--settings FILE] [--prompt-summary off]
-                                 [--code-briefing off] [--presence off]
-                                 [--presence-minutes N]
+                                 [--code-briefing off]
                                  [--skill] [--apply]
   hooks remove claude-code|codex|antigravity --root DIR
                [--settings FILE] [--apply]
@@ -348,7 +342,7 @@ Usage: langspan --help
                                  .agents/rules/langspan.md, which hooks remove removes
   install [--home DIR] [--hosts claude-code,codex,antigravity]
           [--grok yes|no]
-          [--prompt-summary off] [--presence off] [--presence-minutes N]
+          [--prompt-summary off]
           [--skill] [--statusline on|off]
           [--mcp-tools all|hooked] [--apply]
                                  Install the hooks once for every repository, in each

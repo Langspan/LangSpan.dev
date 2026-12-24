@@ -69,7 +69,7 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
         assert_eq!(encoded, wire(&name), "{name}");
         walked += 1;
     }
-    assert!(walked >= 73, "{walked} vectors");
+    assert!(walked >= 70, "{walked} vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its
@@ -98,9 +98,6 @@ fn an_unknown_field_in_a_request_or_a_strict_answer_is_refused() {
 adopt-request-v10.json               "op":"adopt"            ,"paths":["a.txt"]
 version-request-v10.json             "op":"version"          ,"check":true
 prompt-targets-request-v10.json      "paths":["src/http.rs"] ,"prompt":"x"
-presence-request-v10.json            "paths":["src/auth"]    ,"pattern":"x"
-presence-request-v10.json            "paths":["src/auth"]    ,"command":"x"
-presence-request-v10.json            "paths":["src/auth"]    ,"glob":"x"
 ack-message-request-v10.json         "op":"ack_message"      ,"all":true
 show-message-request-v10.json        "message_id":"msg-1"    ,"session_id":"x"
 message-status-request-v10.json      "message_id":"m-9"      ,"session_id":"x"
@@ -307,7 +304,7 @@ fn the_briefing_request_vectors_keep_their_meaning() {
 
 #[test]
 fn the_briefing_vectors_keep_their_meaning() {
-    use langspan_core::{PresenceKind, Recipient};
+    use langspan_core::Recipient;
     let plain = briefing("briefing-response-v10.json");
     assert!(plain.changed);
     assert_eq!(plain.peers[0].overlap, ["src/api.rs"]);
@@ -329,10 +326,6 @@ fn the_briefing_vectors_keep_their_meaning() {
         Recipient::NextSession { reserved_for: None }
     );
 
-    let looking = &briefing("presence-briefing-response-v10.json").peers[0].looking;
-    assert_eq!(looking[0].path, "src/auth.rs");
-    assert_eq!(looking[0].kind, PresenceKind::Read);
-    assert_eq!(looking[1].age_s, 200);
     let targeted = &briefing("target-briefing-response-v10.json").peers[0];
     assert_eq!(targeted.target_overlap, ["src/http.rs"]);
     assert!(briefing("place-told-briefing-response-v10.json").peers[0].place_told);
@@ -350,9 +343,6 @@ fn a_peers_later_fields_are_off_in_a_briefing_from_before_them() {
     let targets = r#","target_overlap":["src/http.rs"]"#;
     let targeted = peer("target-briefing-response-v10.json", targets);
     assert!(targeted.target_overlap.is_empty());
-    let looking = r#","looking":[{"path":"src/auth.rs","kind":"read","age_s":180},{"path":"src/session","kind":"search","age_s":200}]"#;
-    let present = peer("presence-briefing-response-v10.json", looking);
-    assert!(present.looking.is_empty());
     let place_told = r#","place_told":true"#;
     assert!(!peer("place-told-briefing-response-v10.json", place_told).place_told);
 }
@@ -364,22 +354,6 @@ fn the_session_request_vectors_keep_their_meaning() {
         Command::SetPromptTargets {
             session_id: "codex.bob".into(),
             paths: vec!["src/http.rs".into()],
-        }
-    );
-    assert_eq!(
-        command("presence-request-v10.json"),
-        Command::ObservePresence {
-            session_id: "claude-code.alice".into(),
-            kind: langspan_core::PresenceKind::Search,
-            paths: vec!["src/auth".into()],
-        }
-    );
-    assert_eq!(
-        command("set-presence-request-v10.json"),
-        Command::SetPresence {
-            session_id: "claude-code.alice".into(),
-            shown: false,
-            window_ms: 600_000,
         }
     );
     assert_eq!(

@@ -1,4 +1,4 @@
-//! Workspaces and sessions: registration, liveness, presence, prompts,
+//! Workspaces and sessions: registration, liveness, prompts,
 //! intents and adoption. Their record types and rules, and the
 //! `decide_checked` and `apply` arms of their commands and events, which
 //! call these functions. A workspace's later lifecycle is in `workspaces.rs`.
@@ -20,9 +20,8 @@ use crate::state::Removed;
 use crate::{
     CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, CoreError, Decision, Event, KnownVersion, Outcome,
     State, ToldNotice, activity_mut, current_session, error, is_false, is_zero_u64, kept_prompt,
-    known_session, look, normalized_workspace_links, presence_paths, presence_setting,
-    prompt_target_paths, validate_canonical_paths, validate_failure, validate_id,
-    validate_presence_setting, validate_prompt_summary, validate_request_id,
+    known_session, normalized_workspace_links, prompt_target_paths, validate_canonical_paths,
+    validate_failure, validate_id, validate_prompt_summary, validate_request_id,
     validate_session_registration, validate_summary, validate_workspace,
     validate_workspace_link_targets, workspaces, wrote_since_boundary,
 };
@@ -201,12 +200,9 @@ pub struct SessionActivity {
     /// the source index (roadmap C8). Paths only; never the prompt's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_targets: Option<PromptTargets>,
-    /// Where the session was last seen looking: files it read, the path
-    /// scope of its searches, and paths its shell commands named. Newest
-    /// first, one entry per path, at most `MAX_LOOKING` (roadmap A13). Paths
-    /// only: never a search pattern or a command's text.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub looking: Vec<LookedPath>,
+    /// Of a removed feature.
+    #[serde(default, skip_serializing)]
+    pub looking: Removed,
     /// Digests of the leading non-empty lines of the session's last prompt,
     /// at most `MAX_PROMPT_LINES`: compared with live peers' to tell prompts
     /// started from one template apart (issue #114). Never the words.
@@ -223,57 +219,6 @@ pub struct SessionActivity {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
 }
-
-/// How a session came to look at a path, for presence (roadmap A13).
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(rename_all = "snake_case")]
-pub enum PresenceKind {
-    /// The host reported a completed read of the file.
-    Read,
-    /// A search (Claude Code's or Cursor's `Grep`) scoped to this path.
-    Search,
-    /// A shell command named this existing path as an operand.
-    Shell,
-}
-
-/// One path a session looked at, and when.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct LookedPath {
-    pub path: String,
-    pub kind: PresenceKind,
-    pub at_ms: u64,
-}
-
-/// One path a peer was looking at, as a briefing shows it.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct PresencePath {
-    pub path: String,
-    pub kind: PresenceKind,
-    pub age_s: u64,
-}
-
-/// A session's own presence setting, kept only when it differs from the
-/// default (shown, `PRESENCE_WINDOW_MS`).
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct PresenceSetting {
-    /// False: this session's reads, searches and shell paths are never
-    /// shown to peers (`--presence off`).
-    pub shown: bool,
-    /// How old a peer's presence this session is still shown.
-    pub window_ms: u64,
-}
-
-/// Looked-at paths kept per session.
-pub(crate) const MAX_LOOKING: usize = 16;
-/// Looked-at paths shown per peer, and named by one presence observation.
-pub const PRESENCE_PATHS: usize = 4;
-/// Presence older than this is not shown, unless the asking session chose
-/// another window (at most `BRIEF_HORIZON_MS`).
-pub const PRESENCE_WINDOW_MS: u64 = 10 * 60 * 1000;
-/// The shortest presence window a session can choose.
-pub const MIN_PRESENCE_WINDOW_MS: u64 = 60 * 1000;
 
 /// Briefing item keys remembered per session, at most.
 pub const MAX_TOLD: usize = 256;
@@ -355,8 +300,6 @@ pub fn acting_session(command: &Command) -> Option<&str> {
         | Command::AdmitExpected { session_id, .. }
         | Command::AdmitTool { session_id, .. }
         | Command::ObserveSource { session_id, .. }
-        | Command::ObservePresence { session_id, .. }
-        | Command::SetPresence { session_id, .. }
         | Command::ConfirmMessageOutput { session_id, .. }
         | Command::AckMessage { session_id, .. }
         | Command::Handoff { session_id, .. }
@@ -736,15 +679,6 @@ pub(crate) fn left_work(
     Ok(found)
 }
 
-impl Default for PresenceSetting {
-    fn default() -> Self {
-        Self {
-            shown: true,
-            window_ms: PRESENCE_WINDOW_MS,
-        }
-    }
-}
-
 pub(crate) fn decide_workspace_register(
     state: &State,
     command: &Command,
@@ -1049,65 +983,6 @@ pub(crate) fn decide_set_prompt_targets(
     })
 }
 
-pub(crate) fn decide_observe_presence(
-    state: &State,
-    session_id: &String,
-    kind: &PresenceKind,
-    paths: &Vec<String>,
-    now_ms: u64,
-) -> Result<Decision, CoreError> {
-    current_session(state, session_id)?;
-    let paths = presence_paths(*kind, paths)?;
-    if !presence_setting(state, session_id).shown {
-        return Err(error(
-            "presence_off",
-            "This session's presence is off; nothing it looks at is recorded",
-        ));
-    }
-    Ok(Decision {
-        events: vec![Event::PresenceObserved {
-            session_id: session_id.clone(),
-            kind: *kind,
-            paths: paths.clone(),
-            at_ms: now_ms,
-            generation: state.generation,
-        }],
-        outcome: Outcome::PresenceObserved {
-            session_id: session_id.clone(),
-            paths: u32::try_from(paths.len()).unwrap_or(u32::MAX),
-        },
-    })
-}
-
-pub(crate) fn decide_set_presence(
-    state: &State,
-    session_id: &String,
-    shown: &bool,
-    window_ms: &u64,
-) -> Result<Decision, CoreError> {
-    known_session(state, session_id)?;
-    let setting = PresenceSetting {
-        shown: *shown,
-        window_ms: *window_ms,
-    };
-    validate_presence_setting(&setting)?;
-    let events = if presence_setting(state, session_id) == setting {
-        Vec::new()
-    } else {
-        vec![Event::PresenceSet {
-            session_id: session_id.clone(),
-            setting,
-        }]
-    };
-    Ok(Decision {
-        events,
-        outcome: Outcome::Presence {
-            session_id: session_id.clone(),
-            setting,
-        },
-    })
-}
-
 pub(crate) fn decide_session_end(
     state: &State,
     session_id: &String,
@@ -1309,47 +1184,6 @@ pub(crate) fn apply_prompt_targets_set(
         at_ms: *at_ms,
     });
     activity.last_ms = activity.last_ms.max(*at_ms);
-    Ok(())
-}
-
-pub(crate) fn apply_presence_observed(
-    state: &mut State,
-    session_id: &String,
-    kind: &PresenceKind,
-    paths: &Vec<String>,
-    at_ms: &u64,
-    generation: &u64,
-) -> Result<(), CoreError> {
-    current_session(state, session_id)?;
-    if presence_paths(*kind, paths)? != *paths || *generation != state.generation {
-        return Err(error(
-            "invalid_event",
-            "A presence record names sorted, unique paths in the current generation",
-        ));
-    }
-    if presence_setting(state, session_id).shown {
-        look(activity_mut(state, session_id), *kind, paths, *at_ms);
-    }
-    Ok(())
-}
-
-pub(crate) fn apply_presence_set(
-    state: &mut State,
-    session_id: &String,
-    setting: &PresenceSetting,
-) -> Result<(), CoreError> {
-    known_session(state, session_id)?;
-    validate_presence_setting(setting)?;
-    if !setting.shown
-        && let Some(activity) = state.activity.get_mut(session_id)
-    {
-        activity.looking.clear();
-    }
-    if *setting == PresenceSetting::default() {
-        state.presence.remove(session_id);
-    } else {
-        state.presence.insert(session_id.clone(), *setting);
-    }
     Ok(())
 }
 

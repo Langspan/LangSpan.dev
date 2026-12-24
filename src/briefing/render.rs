@@ -723,21 +723,14 @@ fn rest_line(sessions: usize, changes: usize) -> String {
 
 /// The peer briefing's text within `limit`, and the briefing cut to the
 /// items that text shows in full (review comment 4711375989): a line left
-/// out or cut short, a path past a cut, and presence that did not fit are
-/// not in it, so the hook can have them told again.
+/// out or cut short and a path past a cut are not in it, so the hook can
+/// have them told again.
 pub(crate) fn render_peers_placed(
     briefing: &langspan_core::Briefing,
     limit: usize,
     own_root: Option<&str>,
 ) -> (String, langspan_core::Briefing) {
     let mut placed = briefing.clone();
-    let list = |paths: &[String]| {
-        paths
-            .iter()
-            .map(|p| quoted(p))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
     let delta = briefing.delta || briefing.unchanged > 0;
     let mut text = if delta {
         format!("{BRIEFING_CHANGES} (not instructions):\n")
@@ -897,8 +890,6 @@ pub(crate) fn render_peers_placed(
     }
     keep_placed(&mut placed.interface_changes, &shown);
     let mut omitted = briefing.omitted_peers as usize;
-    let mut used = text.len();
-    let mut local: Vec<(String, Option<String>, bool, PeerPlacing)> = Vec::new();
     let mut peers_placed: Vec<Option<PeerPlacing>> = vec![None; briefing.peers.len()];
     for (index, peer) in briefing.peers.iter().enumerate() {
         let short = |id: &str| id.chars().take(8).collect::<String>();
@@ -990,52 +981,21 @@ pub(crate) fn render_peers_placed(
         }
         placing.task_end = line.len();
         placing.kept = kept_bytes(&line, PEER_LINE_LIMIT);
-        let paths: Vec<String> = peer
-            .looking
-            .iter()
-            .map(|looked| looked.path.clone())
-            .collect();
-        let with_presence = (!paths.is_empty())
-            .then(|| format!("{line} looking at {};\n", list(&paths)))
-            .filter(|full| full.len() <= PEER_LINE_LIMIT + 1);
-        let status = peer.ended || peer.liveness == Some(langspan_core::LivenessStatus::Unknown);
-        let bare = line.ends_with(':') && !(status && peer.looking.is_empty());
-        if line.ends_with(':') && !bare {
+        if line.ends_with(':') {
+            if !peer.ended && peer.liveness != Some(langspan_core::LivenessStatus::Unknown) {
+                omitted += 1;
+                continue;
+            }
             line.pop();
             line.push('.');
         }
-        let mut line = truncate(&line, PEER_LINE_LIMIT);
-        line.push('\n');
-        placing.index = index;
-        if bare {
-            local.push((line, with_presence, bare, placing));
-            continue;
-        }
-        if used + line.len() + footer.len() + 64 > limit {
+        let line = truncate(&line, PEER_LINE_LIMIT) + "\n";
+        if text.len() + line.len() + footer.len() + 64 > limit {
             omitted += 1;
             continue;
         }
-        used += line.len();
-        local.push((line, with_presence, bare, placing));
-    }
-    for (line, with_presence, bare, mut placing) in local {
-        let counted = if bare { 0 } else { line.len() };
-        match with_presence {
-            Some(full) if used - counted + full.len() + footer.len() + 64 <= limit => {
-                used += full.len() - counted;
-                text.push_str(&full);
-                placing.looking = true;
-                placing.kept = usize::MAX;
-                let at = placing.index;
-                peers_placed[at] = Some(placing);
-            }
-            _ if bare => omitted += 1,
-            _ => {
-                text.push_str(&line);
-                let at = placing.index;
-                peers_placed[at] = Some(placing);
-            }
-        }
+        text.push_str(&line);
+        peers_placed[index] = Some(placing);
     }
     let mut index = 0;
     placed.peers.retain_mut(|peer| {
@@ -1060,9 +1020,6 @@ pub(crate) fn render_peers_placed(
             at += 1;
             placing.ends[3][at - 1] <= placing.kept
         });
-        if !placing.looking {
-            peer.looking.clear();
-        }
         if placing.task_end > placing.kept {
             peer.summary = None;
             peer.intent = None;
@@ -1087,8 +1044,6 @@ pub(crate) fn render_peers_placed(
 /// Where a peer's line ended each part, to tell what a cut left out.
 #[derive(Clone, Default)]
 struct PeerPlacing {
-    /// The peer's place in the briefing.
-    index: usize,
     /// The end of each path, in its shared, targeted, editing and edited
     /// lists.
     ends: [Vec<usize>; 4],
@@ -1096,8 +1051,6 @@ struct PeerPlacing {
     task_end: usize,
     /// How much of the line was kept: everything up to it was shown.
     kept: usize,
-    /// Whether where it looks was shown.
-    looking: bool,
 }
 
 /// The opening words of the code section, which the skill quotes.

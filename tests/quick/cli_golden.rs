@@ -261,7 +261,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["install", "--hosts", "nothing"],
     &["install", "--hosts", "claude-code", "--statusline", "maybe"],
     &["install", "--mcp-tools", "some"],
-    &["install", "--presence-minutes", "99"],
     &["guidance", "--format", "html"],
     &["guidance", "install"],
     &["guidance", "install", "--root", "."],
@@ -281,7 +280,7 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["hook", "claude-code", "--event", "PreToolUse"],
     &["hook", "claude-code", "--workspace", "w"],
     &["hook", "claude-code", "--ttl-ms", "0"],
-    &["hook", "claude-code", "--presence", "maybe"],
+    &["hook", "claude-code", "--prompt-summary", "maybe"],
     &["request", "not json"],
 ];
 

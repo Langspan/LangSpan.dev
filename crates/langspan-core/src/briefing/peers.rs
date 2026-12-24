@@ -19,17 +19,10 @@ struct Work<'a> {
     recent: Vec<&'a TouchedPath>,
     intent: Option<&'a Intent>,
     targets: BTreeSet<&'a str>,
-    looking: Vec<PresencePath>,
 }
 
 impl<'a> Work<'a> {
-    fn of(
-        state: &'a State,
-        session: &'a Session,
-        editing: BTreeSet<&'a str>,
-        window_ms: u64,
-        now_ms: u64,
-    ) -> Self {
+    fn of(state: &'a State, session: &'a Session, editing: BTreeSet<&'a str>, now_ms: u64) -> Self {
         let id = &session.session_id;
         let current = |at_ms: u64| now_ms.saturating_sub(at_ms) <= BRIEF_HORIZON_MS;
         let activity = (state.activity.get(id)).filter(|a| a.generation == state.generation);
@@ -45,22 +38,6 @@ impl<'a> Work<'a> {
             .into_iter()
             .flat_map(|targets| targets.paths.iter().map(String::as_str))
             .collect();
-        let edited =
-            |path: &str| editing.contains(path) || recent.iter().any(|touch| touch.path == path);
-        let looking = running
-            .filter(|_| presence_setting(state, id).shown)
-            .into_iter()
-            .flat_map(|activity| &activity.looking)
-            .filter(|looked| {
-                now_ms.saturating_sub(looked.at_ms) <= window_ms && !edited(&looked.path)
-            })
-            .take(PRESENCE_PATHS)
-            .map(|looked| PresencePath {
-                path: looked.path.clone(),
-                kind: looked.kind,
-                age_s: now_ms.saturating_sub(looked.at_ms) / 1000,
-            })
-            .collect();
         Work {
             session,
             activity,
@@ -73,7 +50,6 @@ impl<'a> Work<'a> {
             intent: (state.intents.get(id))
                 .filter(|i| i.generation == state.generation && i.unexpired(now_ms)),
             targets,
-            looking,
         }
     }
 
@@ -85,11 +61,7 @@ impl<'a> Work<'a> {
         if self.ended() || task_known {
             return !self.editing.is_empty() || !self.recent.is_empty();
         }
-        !self.editing.is_empty()
-            || self.intent.is_some()
-            || self.fresh
-            || !self.targets.is_empty()
-            || !self.looking.is_empty()
+        !self.editing.is_empty() || self.intent.is_some() || self.fresh || !self.targets.is_empty()
     }
 
     /// The files it edits, edited or declared that are in `mine`.
@@ -152,7 +124,6 @@ impl Work<'_> {
             target_overlap: owned(&mut targeted.into_iter()),
             more_shared: 0,
             relation,
-            looking: self.looking,
             place_told: false,
         }
     }
@@ -171,11 +142,10 @@ pub(super) fn peers(
     now_ms: u64,
 ) -> Peers {
     let mut held = held_paths(state, now_ms);
-    let window_ms = presence_setting(state, &me.session_id).window_ms;
     let git = |workspace: &str| state.workspace_git.get(workspace);
     let repository = git(&me.workspace_id).map(|git| git.repository_id.as_str());
     let my_claims = held.remove(me.session_id.as_str()).unwrap_or_default();
-    let my_work = Work::of(state, me, my_claims, window_ms, now_ms);
+    let my_work = Work::of(state, me, my_claims, now_ms);
     let mut mine = own_paths(state, me, now_ms);
     mine.extend(my_work.targets.iter().map(|path| (*path).to_owned()));
     let mut found = Vec::new();
@@ -195,7 +165,7 @@ pub(super) fn peers(
             continue;
         }
         let editing = held.remove(peer.session_id.as_str()).unwrap_or_default();
-        let work = Work::of(state, peer, editing, window_ms, now_ms);
+        let work = Work::of(state, peer, editing, now_ms);
         let task_known = super::relation(me, peer) == Some(PeerRelation::Subagent);
         if !work.shows(task_known) {
             continue;
@@ -208,14 +178,10 @@ pub(super) fn peers(
             && work.recent.is_empty()
             && work.intent.is_none()
             && work.targets.is_empty();
-        let says = work
-            .activity
-            .is_some_and(|a| work.fresh && a.summary.is_some());
         let rank = (
             overlap.is_empty() && targeted.is_empty(),
             work.editing.is_empty(),
             no_work,
-            no_work && !says && !work.looking.is_empty(),
             u64::MAX - work.activity.map_or(0, SessionActivity::last_seen_ms),
             &peer.session_id,
         );

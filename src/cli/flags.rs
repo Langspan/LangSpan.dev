@@ -63,8 +63,6 @@ const INSTALL_VALUES: &[&str] = &[
     "--hosts",
     "--grok",
     "--prompt-summary",
-    "--presence",
-    "--presence-minutes",
     "--statusline",
     "--mcp-tools",
 ];
@@ -114,8 +112,6 @@ const COMMANDS: &[Flags] = &[
             "--budget-ms",
             "--prompt-summary",
             "--code-briefing",
-            "--presence",
-            "--presence-minutes",
         ],
         ..Flags::NONE
     },
@@ -145,8 +141,6 @@ const COMMANDS: &[Flags] = &[
             "--workspace",
             "--prompt-summary",
             "--code-briefing",
-            "--presence",
-            "--presence-minutes",
         ],
         apply: true,
         ..Flags::NONE
@@ -159,8 +153,6 @@ const COMMANDS: &[Flags] = &[
             "--hosts",
             "--grok",
             "--prompt-summary",
-            "--presence",
-            "--presence-minutes",
             "--statusline",
             "--mcp-tools",
             "--trust-codex-hooks",

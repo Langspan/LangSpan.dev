@@ -191,31 +191,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             (operation.mid_turn_context, background, ran),
         ),
     };
-    if matches!(operation.phase, Phase::ShellPost { ran: true, .. })
-        && config.presence
-        && answered(&reply)
-        && let Some(call) = operation.shell.as_ref()
-    {
-        let paths = shell_looked_at(&config.root, call);
-        let looked = if paths.is_empty() {
-            Ok(0)
-        } else {
-            session
-                .attach(&ids)
-                .and_then(|_| session.look(&ids, langspan_core::PresenceKind::Shell, paths))
-        };
-        match looked {
-            Ok(0) => {}
-            Ok(count) => reply.detail = format!("{}; {count} path(s) looked at", reply.detail),
-            Err(failure) => {
-                reply.detail = format!(
-                    "{}; presence not recorded: {}",
-                    reply.detail,
-                    failure_reply(failure).detail
-                )
-            }
-        }
-    }
     if let Some(Err(error)) = journaled {
         reply.detail = format!("{}; line journal: journal: {error}", reply.detail);
     }
@@ -253,10 +228,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             tool: identity.tool.clone(),
             input_digest: identity.input_digest.clone(),
             parent: operation.parent.clone(),
-            presence: super::spool::Presence {
-                shown: config.presence,
-                window_ms: config.presence_window_ms,
-            },
             report,
         };
         reply.detail = match super::spool::keep(&config.state_dir, &entry, || {
@@ -378,8 +349,6 @@ fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super
     let config = Config {
         workspace_id: entry.workspace_id.clone(),
         root: entry.root.clone(),
-        presence: entry.presence.shown,
-        presence_window_ms: entry.presence.window_ms,
         registered: false,
         ..config.clone()
     };

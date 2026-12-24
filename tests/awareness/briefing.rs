@@ -900,23 +900,6 @@ fn codex_in_a_worktree_with_its_own_install_is_coordinated_by_the_main_checkouts
     assert_ne!(start.coverage, "deferred_to_worktree");
 }
 
-/// The worktree's own install decides the presence window too: Codex runs
-/// only the main checkout's hook there, so that hook applies it.
-#[test]
-fn codex_in_a_worktree_with_its_own_install_takes_that_installs_presence_window() {
-    let mut f = Fixture::new();
-    let tree = linked_tree(&f);
-    install_hooks_with(&f, "codex", &tree, &["--presence-minutes", "1"]);
-    let root = f.root();
-    f.start();
-    let bob = f.run("codex", &root, &[], &codex_patch(BOB, "bob-1", &tree));
-    assert_eq!(bob.coverage, "admitted", "{}", bob.stdout);
-    let state = f.state();
-    let presence = &state.presence()[&format!("codex.{BOB}")];
-    assert!(presence.shown);
-    assert_eq!(presence.window_ms, 60_000);
-}
-
 /// Hosts with no retained evidence of how they load a linked worktree's
 /// project hooks (Antigravity) do not step aside: the main checkout's hook
 /// decides, as the worktree's own install would. If the host runs both,
@@ -1624,18 +1607,6 @@ fn many_long_escaped_paths_keep_the_recent_section_within_its_wire_budget() {
     assert!(context.contains(" more not shown.)"), "{context}");
 }
 
-/// A pattern that must never be recorded, briefed or shown anywhere.
-const PATTERN: &str = "zq_private_pattern_77";
-
-fn presence_repository(f: &Fixture) {
-    let root = f.root();
-    for file in ["src/auth.rs", "src/session.rs", "src/token.rs"] {
-        fs::write(root.join(file), "fn auth() {}\n").unwrap();
-    }
-    git(&root, &["add", "."]);
-    git(&root, &["commit", "--quiet", "-m", "presence"]);
-}
-
 /// What `langspan` prints for `args` against the fixture's coordinator.
 fn cli(f: &Fixture, args: &[&str]) -> String {
     let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
@@ -1647,52 +1618,6 @@ fn cli(f: &Fixture, args: &[&str]) -> String {
         .unwrap();
     assert!(output.status.success(), "{args:?}: {output:?}");
     String::from_utf8(output.stdout).unwrap()
-}
-
-/// `langspan brief SESSION --json`: a look from outside, not a delivery.
-fn brief_json(f: &Fixture, session: &str) -> String {
-    let id = format!("brief-{}", NEXT.fetch_add(1, Ordering::Relaxed));
-    cli(f, &["brief", session, "--json", "--request-id", &id])
-}
-
-#[test]
-fn a_shell_command_that_reads_files_is_presence_on_every_host() {
-    let mut f = Fixture::new();
-    presence_repository(&f);
-    f.start();
-    f.prompt("claude-code", ALICE, "Look around", &[]);
-    let command = format!("grep -n {PATTERN} src/auth.rs && cat src/token.rs missing.rs");
-    for phase in ["PreToolUse", "PostToolUse"] {
-        let event = json!({
-            "session_id": BOB, "turn_id": "turn", "transcript_path": null, "cwd": f.root(),
-            "hook_event_name": phase, "model": "example", "permission_mode": "default",
-            "tool_name": "Bash", "tool_use_id": "s1",
-            "tool_input": {"command": command},
-            "tool_response": "",
-        });
-        f.run("codex", &f.root(), &[], &event);
-    }
-    let context = f
-        .prompt("claude-code", ALICE, "carry on", &[])
-        .context
-        .unwrap();
-    assert!(
-        context.contains(r#"looking at "src/auth.rs", "src/token.rs""#),
-        "{context}"
-    );
-    let brief = brief_json(&f, &format!("claude-code.{ALICE}"));
-    assert!(brief.contains(r#""kind":"shell""#), "{brief}");
-    assert!(
-        !brief.contains("missing.rs"),
-        "only existing paths: {brief}"
-    );
-    for output in [
-        brief,
-        cli(&f, &["events", "--limit", "1000", "--json"]),
-        context,
-    ] {
-        assert!(!output.contains(PATTERN), "{output}");
-    }
 }
 
 /// Wait until every source file is indexed at its current content and the

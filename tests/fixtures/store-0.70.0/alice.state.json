@@ -87,28 +87,6 @@
         "line_digests": [
           "0c17498864db145ad211ec1155acd048"
         ],
-        "looking": [
-          {
-            "at_ms": 375043,
-            "kind": "read",
-            "path": "src/main.rs"
-          },
-          {
-            "at_ms": 374970,
-            "kind": "read",
-            "path": "src/upload.rs"
-          },
-          {
-            "at_ms": 374745,
-            "kind": "read",
-            "path": "GUIDE.md"
-          },
-          {
-            "at_ms": 374636,
-            "kind": "read",
-            "path": "NOTES.md"
-          }
-        ],
         "notices_told": [
           {
             "notice_id": "lsh1-interface-c6cbe5aa0e54a5ab633d17fc405c1aae",

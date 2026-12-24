@@ -9,10 +9,10 @@ use crate::{
     CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
     DiskObservation, FlakyTest, GraphCoverage, Intent, IntentOverlaps, InterfaceImpact,
     InterfaceNotice, Landing, Lease, Message, MessageStatus, NameContext, NameRef, Note,
-    Observation, PeerCallers, PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent,
-    ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
-    StatusRecord, StatusSummary, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit,
-    WorkspaceKept, WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
+    Observation, PeerCallers, PolicyRow, QueuedLanding, Recall, RecordedEvent, ScanSummary,
+    Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine, StatusRecord,
+    StatusSummary, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept,
+    WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -140,14 +140,6 @@ pub enum Outcome {
     PromptTargets {
         session_id: String,
         paths: Vec<String>,
-    },
-    PresenceObserved {
-        session_id: String,
-        paths: u32,
-    },
-    Presence {
-        session_id: String,
-        setting: PresenceSetting,
     },
     SessionEnded {
         session_id: String,

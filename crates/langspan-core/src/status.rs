@@ -5,10 +5,9 @@
 
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, CoreError, Intent,
-    InterfaceNotice, Landing, Lease, LeaseStatus, LivenessStatus, Message, Note, PresenceSetting,
-    ScanCoverage, ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, State,
-    TestLearning, Turn, TurnWaiter, UninstalledHost, Workspace, WorkspaceGit, error, is_zero_u64,
-    state::Shared,
+    InterfaceNotice, Landing, Lease, LeaseStatus, LivenessStatus, Message, Note, ScanCoverage,
+    ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, State, TestLearning, Turn,
+    TurnWaiter, UninstalledHost, Workspace, WorkspaceGit, error, is_zero_u64, state::Shared,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
@@ -88,7 +87,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         check_notices,
         test_learning,
         uninstalled_hosts,
-        presence,
+        _presence: _,
         adoptions,
         writes,
         replying: _,
@@ -170,7 +169,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         check_notices: keep_keys(check_notices, &shown_sessions),
         test_learning: test_learning.clone(),
         uninstalled_hosts: uninstalled_hosts.clone(),
-        presence: keep_keys(presence, &shown_sessions),
         adoptions: keep_adoptions(adoptions, &shown_sessions),
         sessions: shown_sessions,
         writes: writes.clone(),
@@ -254,7 +252,7 @@ macro_rules! activity {
 /// Parts of the view left out, in this order, while it does not fit: each
 /// session's briefing bookkeeping and the bulkiest histories first, current
 /// coordination last. Each name is the one `StatusSummary::omitted` gives.
-const TRIMS: [Trim; 23] = [
+const TRIMS: [Trim; 22] = [
     activity!("activity.inflight_told", inflight_told),
     activity!("activity.notices_told", notices_told),
     activity!("activity.line_digests", line_digests),
@@ -270,7 +268,6 @@ const TRIMS: [Trim; 23] = [
     activity!("activity.touched", touched),
     activity!("activity.alerted", alerted),
     activity!("activity.prompt_targets", prompt_targets),
-    activity!("activity.looking", looking),
     Trim {
         name: "check_notices",
         trim: |state| take(&mut state.check_notices),
@@ -419,7 +416,6 @@ fn shed_idle_sessions(
             view.session_liveness.remove(&id);
             view.activity.remove(&id);
             view.check_notices.remove(&id);
-            view.presence.remove(&id);
             summary.last_hook_age_ms.remove(&id);
             summary.omitted_sessions += 1;
         }
@@ -525,7 +521,6 @@ status_table! {
     "check_notice"     => CheckNotice { notice: CheckNotice }:         list(check_notices),
     "test_learning"    => TestLearning { learning: TestLearning }:     map(test_learning),
     "uninstalled_host" => UninstalledHost { host: UninstalledHost }:   map(uninstalled_hosts),
-    "presence"         => Presence { setting: PresenceSetting }:       map(presence),
     /// Another session took over ended session `key`'s uncommitted lines.
     "adoption"         => Adoption { adoption: Adoption }:             map(adoptions),
     /// A command run in workspace `key` that may explain a checkout change.

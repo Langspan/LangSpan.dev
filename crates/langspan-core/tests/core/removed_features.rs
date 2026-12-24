@@ -10,13 +10,15 @@ use langspan_core::{
 use serde_json::{Value, json};
 
 /// Read back whole, and change nothing.
-const GONE: [&str; 26] = [
+const GONE: [&str; 28] = [
     "conflict_table_loaded",
     "example_recorded",
     "example_retired",
     "example_shown",
     "git_trouble_observed",
     "keys_recorded",
+    "presence_observed",
+    "presence_set",
     "read_outlined",
     "remote_disabled",
     "remote_enabled",
@@ -44,7 +46,7 @@ const LEAVING: [&str; 2] = ["policy_set", "refusal_settled"];
 
 /// What a removed feature kept in a snapshot: where, one value, and whether
 /// the snapshot written next still holds it.
-fn snapshot_fields() -> [(&'static str, Value, bool); 18] {
+fn snapshot_fields() -> [(&'static str, Value, bool); 20] {
     let intent = json!([{"kind": "rename", "symbol": "send", "to": "transmit"}]);
     let trail = json!({"work": [{"session_id": "alice", "workspace_id": "work", "at_ms": 5,
         "generation": 1, "summary": "a task", "read": ["src/api.rs"], "taken_by": "dana"}]});
@@ -108,6 +110,16 @@ fn snapshot_fields() -> [(&'static str, Value, bool); 18] {
         (
             "/state/activity/alice/limited",
             json!({"kind": "rate_limit", "at_ms": 5}),
+            false,
+        ),
+        (
+            "/state/activity/alice/looking",
+            json!([{"path": "src/api.rs", "kind": "search", "at_ms": 5}]),
+            false,
+        ),
+        (
+            "/state/presence",
+            json!({"bob": {"shown": false, "window_ms": 60000}}),
             false,
         ),
         ("/state/intents/typed/parts", intent, false),

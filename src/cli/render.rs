@@ -244,21 +244,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             "Prompt targets recorded for {session_id}: {} file(s).",
             paths.len()
         ),
-        Outcome::PresenceObserved { session_id, paths } => {
-            println!("Recorded {paths} looked-at path(s) for {session_id}.")
-        }
-        Outcome::Presence {
-            session_id,
-            setting,
-        } => println!(
-            "Presence for {session_id}: {}; peers' presence shown for {} minute(s).",
-            if setting.shown {
-                "shown to peers"
-            } else {
-                "off, never shown to peers"
-            },
-            setting.window_ms / 60_000
-        ),
         Outcome::SessionEnded { session_id } => {
             println!("Session {session_id} marked ended.")
         }

@@ -12,8 +12,7 @@
 
 use crate::generators as g;
 use langspan::install::{
-    Presence, Registration, UserRegistration, Vendor, is_managed_for, managed_hooks, plan_for,
-    plan_user_for,
+    Registration, UserRegistration, Vendor, is_managed_for, managed_hooks, plan_for, plan_user_for,
 };
 use langspan_core::{Command, Event, Outcome, State, SwarmMemberState, apply, decide};
 use proptest::prelude::*;
@@ -57,7 +56,6 @@ fn project_registration(state_dir: &str) -> Registration {
         root: "/repos/work".into(),
         share_prompt: true,
         code_briefing: true,
-        presence: Presence::default(),
     }
 }
 
@@ -66,7 +64,6 @@ fn user_registration(state_dir: &str) -> UserRegistration {
         executable: "/opt/bin/langspan".into(),
         state_dir: state_dir.into(),
         share_prompt: true,
-        presence: Presence::default(),
     }
 }
 

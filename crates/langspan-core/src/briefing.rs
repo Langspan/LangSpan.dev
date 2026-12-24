@@ -20,8 +20,8 @@ use crate::{
     AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckNotice, CheckoutChange,
     CheckoutNotice, Command, CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS,
     InflightNotice, InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD,
-    MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, PresencePath, RecentChanges, Recipient,
-    Session, SessionId, StaleRead, State, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors,
+    MESSAGE_BRIEF_BYTES, Message, Note, NoticeVia, Outcome, RecentChanges, Recipient, Session,
+    SessionId, StaleRead, State, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors,
     concerned_paths, current_session, error, fingerprint_u64, in_flight_delivered, inflight_key,
     inflight_notice, inflight_told, interface_impacts, is_false, is_zero, known_versions,
     left_work, message_cost, reaches, recent, related_workspace, takes_handoff, told_notices,
@@ -77,12 +77,6 @@ pub struct PeerWork {
     /// subagent; absent for an unrelated session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relation: Option<PeerRelation>,
-    /// Where this peer was recently looking (presence, roadmap A13): at most
-    /// `PRESENCE_PATHS`, newest first, none it is editing or edited, within
-    /// the asking session's presence window. Advisory: it never holds,
-    /// refuses or delays anything.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub looking: Vec<PresencePath>,
     /// The session was told this peer's worktree and branch in this context
     /// (issue #624), so its line can name it alone. Changes only; absent: untold.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -265,10 +259,8 @@ impl FullBriefing {
         told: &BTreeSet<u64>,
         acted: &dyn Fn(&str) -> bool,
         stale_again: &dyn Fn(&StaleRead) -> bool,
-        mid_turn: bool,
-        once: bool,
     ) -> Briefing {
-        keep_changes(&mut self.0, told, acted, stale_again, mid_turn, once);
+        keep_changes(&mut self.0, told, acted, stale_again);
         self.0
     }
 }
@@ -546,22 +538,17 @@ fn checkout_key(change: &CheckoutNotice) -> u64 {
 }
 
 /// The kinds of a peer's listed paths, each with its own key.
-const PEER_LISTS: [&str; 5] = ["overlap", "target", "editing", "recent", "looking"];
+const PEER_LISTS: [&str; 4] = ["overlap", "target", "editing", "recent"];
 
 fn peer_paths<'a>(peer: &'a PeerWork, kind: &str) -> Vec<&'a str> {
     match kind {
         "overlap" => peer.overlap.iter().map(String::as_str).collect(),
         "target" => peer.target_overlap.iter().map(String::as_str).collect(),
         "editing" => peer.editing.iter().map(String::as_str).collect(),
-        "recent" => peer
+        _ => peer
             .recent
             .iter()
             .map(|recent| recent.path.as_str())
-            .collect(),
-        _ => peer
-            .looking
-            .iter()
-            .map(|looked| looked.path.as_str())
             .collect(),
     }
 }
@@ -599,26 +586,17 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
 /// `acted` says the session read or edited one of its files since it was
 /// last told: a peer's hold on a file this session works on, an interface
 /// change to names its files use, a file it read that a peer has since
-/// edited. Mid-turn, where a peer is looking is not news by itself
-/// (`once`: something delivered once is in the briefing); it waits, untold,
-/// for a briefing that has other news.
+/// edited.
 fn keep_changes(
     briefing: &mut Briefing,
     told: &BTreeSet<u64>,
     acted: &dyn Fn(&str) -> bool,
     stale_again: &dyn Fn(&StaleRead) -> bool,
-    mid_turn: bool,
-    once: bool,
 ) {
-    let mut shown = BTreeSet::new();
     let mut unchanged = 0_usize;
     let mut keep = |key: u64, safety: bool| {
         let fresh = !told.contains(&key) || safety;
-        if fresh {
-            shown.insert(key);
-        } else {
-            unchanged += 1;
-        }
+        unchanged += usize::from(!fresh);
         fresh
     };
     briefing
@@ -647,10 +625,7 @@ fn keep_changes(
         fresh
     });
     briefing.interface_notice_ids = kept_ids;
-    let mut presence = Vec::new();
-    let mut work_news = false;
     briefing.peers.retain_mut(|peer| {
-        let only_presence = presence_only(peer);
         let held: BTreeSet<String> = peer
             .overlap
             .iter()
@@ -662,13 +637,6 @@ fn keep_changes(
         let header_fresh = keep(header, false);
         let task = task_line::task_key(peer);
         let task_fresh = task.is_some_and(|key| keep(key, false));
-        if header_fresh || task_fresh {
-            if only_presence {
-                presence.extend([Some(header), task].into_iter().flatten());
-            } else {
-                work_news = true;
-            }
-        }
         let mut any = false;
         let id = peer.session_id.clone();
         let mut list = |kind: &str, path: &str| {
@@ -676,21 +644,13 @@ fn keep_changes(
             let safety =
                 matches!(kind, "overlap" | "editing") && held.contains(path) && acted(path);
             let fresh = keep(key, safety);
-            if fresh {
-                any = true;
-                if kind == "looking" {
-                    presence.push(key);
-                } else {
-                    work_news = true;
-                }
-            }
+            any |= fresh;
             fresh
         };
         peer.overlap.retain(|path| list("overlap", path));
         peer.target_overlap.retain(|path| list("target", path));
         peer.editing.retain(|path| list("editing", path));
         peer.recent.retain(|recent| list("recent", &recent.path));
-        peer.looking.retain(|looked| list("looking", &looked.path));
         if !task_fresh {
             peer.summary = None;
             peer.intent = None;
@@ -702,27 +662,6 @@ fn keep_changes(
         .retain(|task| keep(crate::ledger::task_key(task), false));
     if briefing.tasks.is_empty() {
         briefing.omitted_tasks = 0;
-    }
-    let other_news = work_news
-        || !briefing.tasks.is_empty()
-        || once
-        || !briefing.stale_reads.is_empty()
-        || !briefing.checkout_changes.is_empty()
-        || !briefing.notes.is_empty()
-        || !briefing.interface_changes.is_empty()
-        || !briefing.inflight.is_empty();
-    if mid_turn && !other_news && !presence.is_empty() {
-        for key in &presence {
-            shown.remove(key);
-        }
-        briefing.peers.retain_mut(|peer| {
-            peer.looking.clear();
-            shown.contains(&peer_key(peer))
-                || !(peer.overlap.is_empty()
-                    && peer.target_overlap.is_empty()
-                    && peer.editing.is_empty()
-                    && peer.recent.is_empty())
-        });
     }
     briefing.unchanged = u32::try_from(unchanged).unwrap_or(u32::MAX);
     briefing.delta = !told.is_empty();
@@ -761,13 +700,6 @@ fn fit(briefing: &mut Briefing, told: &BTreeSet<u64>) {
     briefing.omitted_changes += owed.iter().sum::<u32>();
     cut(&mut briefing.interface_notice_ids, BRIEF_INTERFACE_NOTICES);
     let found = briefing.peers.len();
-    if briefing.peers.iter().map(peer_bytes).sum::<usize>() > BRIEF_BYTES {
-        briefing.peers.retain_mut(|peer| {
-            let only = presence_only(peer);
-            peer.looking.clear();
-            !only
-        });
-    }
     let mut bytes = 0;
     let mut room = 0;
     for peer in &mut briefing.peers {
@@ -794,17 +726,6 @@ fn shown_anything(briefing: &Briefing) -> bool {
         || !briefing.notes.is_empty()
         || !briefing.checkout_changes.is_empty()
         || !briefing.tasks.is_empty()
-}
-
-/// A peer in a briefing only for where it looked.
-fn presence_only(peer: &PeerWork) -> bool {
-    !peer.looking.is_empty()
-        && peer.editing.is_empty()
-        && peer.recent.is_empty()
-        && peer.overlap.is_empty()
-        && peer.target_overlap.is_empty()
-        && peer.summary.is_none()
-        && peer.intent.is_none()
 }
 
 pub(crate) fn decide_brief(
@@ -939,7 +860,7 @@ pub(crate) fn decide_brief(
                         .any(|known| known.path == stale.path && known.at_ms >= since)
                 })
         };
-        let mut briefing = full.into_delta(&told, &acted, &stale_again, *mid_turn, once);
+        let mut briefing = full.into_delta(&told, &acted, &stale_again);
         fit(&mut briefing, &told);
         news = once || shown_anything(&briefing);
         briefing.changed = news;

@@ -7,7 +7,6 @@
 {"line": 18, "set": {"/generation": 2}}
 {"line": 19, "set": {"/paths": ["src/b.rs", "src/a.rs"]}}
 {"line": 19, "set": {"/generation": 2}}
-{"line": 23, "set": {"/generation": 2}}
 {"line": 97, "set": {"/adoption/from": "bob"}}
 {"line": 34, "set": {"/generation": 2}}
 {"line": 48, "set": {"/bytes": 2000000}}

@@ -11,9 +11,9 @@ use crate::HeldRename;
 use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, InterfaceChange,
     LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase,
-    PresenceKind, ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin,
-    SymbolFindings, TestResults, ToolIdentity, ToolResult, TurnQueueing, WaitResult, WiderCheck,
-    WrittenLines, is_false, is_zero_u64,
+    ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin, SymbolFindings,
+    TestResults, ToolIdentity, ToolResult, TurnQueueing, WaitResult, WiderCheck, WrittenLines,
+    is_false, is_zero_u64,
 };
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 
@@ -780,22 +780,6 @@ pub enum Command {
     SetPromptTargets {
         session_id: String,
         paths: Vec<String>,
-    },
-    /// Paths a search or shell command looked at: 1 to `PRESENCE_PATHS`
-    /// relative paths, never the pattern or the command. `kind` is `search`
-    /// or `shell`; reads arrive as `observe_source`.
-    ObservePresence {
-        session_id: String,
-        kind: PresenceKind,
-        paths: Vec<String>,
-    },
-    /// Whether peers are shown where this session looks, and how old a
-    /// peer's presence this session is shown (`window_ms`,
-    /// `MIN_PRESENCE_WINDOW_MS` to `BRIEF_HORIZON_MS`).
-    SetPresence {
-        session_id: String,
-        shown: bool,
-        window_ms: u64,
     },
     EndDeadSession {
         session_id: String,

@@ -35,8 +35,8 @@
 {"id":"read-alice","at_ms":33,"command":{"op":"observe_source","session_id":"alice","files":[{"path":"src/api.rs","state":{"type":"present","digest":"1111111111111111111111111111111111111111111111111111111111111111"}}],"origin":"read"}}
 {"event":{"type":"read_outlined","session_id":"alice","path":"src/big.rs","digest":"3333333333333333333333333333333333333333333333333333333333333333"}}
 {"id":"read-bob","at_ms":35,"command":{"op":"observe_source","session_id":"bob","files":[{"path":"src/client.rs","state":{"type":"present","digest":"5555555555555555555555555555555555555555555555555555555555555555"}}],"origin":"read"}}
-{"id":"look-bob","at_ms":35,"command":{"op":"observe_presence","session_id":"bob","kind":"search","paths":["src/api.rs"]}}
-{"id":"presence-bob","at_ms":36,"command":{"op":"set_presence","session_id":"bob","shown":true,"window_ms":120000}}
+{"event":{"type":"presence_observed","session_id":"bob","kind":"search","paths":["src/api.rs"],"at_ms":35,"generation":1}}
+{"event":{"type":"presence_set","session_id":"bob","setting":{"shown":true,"window_ms":120000}}}
 {"id":"lease-alice","at_ms":40,"command":{"op":"admit_tool","session_id":"alice","paths":["src/api.rs"],"ttl_ms":30000,"operation":{"operation_id":"op-a1","source":"test","tool":"Edit","input_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"base":[{"path":"src/api.rs","state":{"type":"present","digest":"1111111111111111111111111111111111111111111111111111111111111111"}}]}}
 {"id":"wait-bob","at_ms":45,"command":{"op":"record_wait","session_id":"bob","paths":["src/api.rs"],"holder_session_id":"alice","waited_ms":300,"result":"refused_conflict"}}
 {"id":"done-alice","at_ms":50,"command":{"op":"observe_tool","session_id":"alice","operation":{"operation_id":"op-a1","source":"test","tool":"Edit","input_digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"paths":["src/api.rs"],"result":"succeeded","lease_id":"lease-alice"}}

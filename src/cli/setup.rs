@@ -10,7 +10,7 @@ pub use repository::setup_repository;
 mod plan;
 
 use super::doctor::doctor;
-use super::options::{no_unused_options, presence, switch};
+use super::options::{no_unused_options, switch};
 use super::skill;
 use super::task_skills::{SHARED, plan_all};
 use crate::install::binary_version::VERSION;
@@ -172,7 +172,6 @@ fn project_registration(
         root: root.to_path_buf(),
         share_prompt: switch(options, "--prompt-summary")?,
         code_briefing: switch(options, "--code-briefing")?,
-        presence: presence(options)?,
     })
 }
 
@@ -186,7 +185,6 @@ fn user_hook_options(
         executable: PathBuf::new(),
         state_dir: state_dir.to_path_buf(),
         share_prompt: switch(options, "--prompt-summary")?,
-        presence: presence(options)?,
     })
 }
 

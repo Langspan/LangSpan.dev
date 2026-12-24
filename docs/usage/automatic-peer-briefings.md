@@ -193,67 +193,6 @@ with your work`. The prompting session is told in that prompt's briefing. The
 other is told once, at its next delivery point: after a tool batch on Claude
 Code, otherwise its next prompt.
 
-## Where peers are looking
-
-A session that has read and searched but not written yet is still shown: its
-peer line ends with where it is looking, for example
-`task: "Rework token refresh"; looking at "src/auth.rs", "src/session.rs";`.
-
-```mermaid
-flowchart LR
-    Reads["A Read or a<br/>shell command's operands"] -->|"paths inside the checkout,<br/>at most 4 per command"| Coord["Coordinator"]
-    Coord -->|"looked at in the last 10 minutes,<br/>not edited, room left"| Line["Peer line: looking at ..."]
-    Coord -->|"brief --json, status --json"| Json["looking list"]
-```
-
-*Figure 3. Reads, searches and shell reads record paths only; a peer's line
-shows the recent ones it is not editing, when the briefing has room.*
-
-### What is recorded
-
-| Source | Paths recorded |
-| --- | --- |
-| Claude Code `Read` | The path read. |
-| A shell command, on every host | Each operand of `cat`, `head`, `tail`, `less`, `more`, `wc`, `nl`, `ls`, `stat`, `file`, `diff`, `tree` or `du`. |
-| A shell `grep`, `egrep`, `fgrep` or `rg` | The operands after the pattern, when its options are all flags that program takes without a value. Any other option, such as `rg -E` or `grep -e`, records nothing for that command. |
-| After `cd`, `pushd`, `popd`, `source`, `.` or `eval` | Only absolute paths. |
-| Codex | Shell commands only, since Codex reports no reads. |
-
-Only paths that exist inside the checkout are kept, at most 4 per command. A
-search's pattern, glob and type, and a shell command's text, are never
-recorded.
-
-### What is shown
-
-At most 4 paths are shown per peer, newest first, within the 700-byte peer line
-and the 2,400-byte briefing. Only paths looked at in the last 10 minutes that
-the peer is not editing and has not edited are shown. A peer known only by
-where it looked is listed after every peer with work.
-
-When the briefing is full, the clause is the first thing left out: every
-peer's line, local and remote, is placed without it, and it is added only
-where room is left. A peer seen reading a path it had not been shown reading
-is news at a session start or prompt, never mid-turn after a tool call. Paths
-ageing out, or read again, are not news.
-
-Presence never holds, refuses or delays a read, search or shell call, and it
-stays on this machine.
-
-| Output | Field |
-| --- | --- |
-| Briefing JSON (`langspan brief --json`, `langspan_brief`) | Each peer's `looking` list of `{"path": "src/auth.rs", "kind": "read"\|"search"\|"shell", "age_s": 42}`. |
-| `langspan status --json` (`langspan_status`) | Each session's `looking`, with the times it was recorded. |
-
-### Turn presence off or change its age
-
-| Install option (`install` and `hooks install`) | Effect |
-| --- | --- |
-| `--presence off` | Keeps a session's reads, searches and shell paths from peers. Its reads are still recorded as versions for its own stale checks; nothing looked at while it is off is shown later. |
-| `--presence-minutes N` | How old a peer's presence that session is shown: 1 to 30, default 10. |
-
-When the coordinator is down, nothing is recorded and the host's call is
-unchanged; the session is told once that its edits are not coordinated.
-
 ## What changed recently, at session start
 
 At a session's start only, the briefing adds what changed recently in the

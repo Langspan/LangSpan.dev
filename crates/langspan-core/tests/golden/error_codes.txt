@@ -47,7 +47,6 @@ invalid_overwrites
 invalid_path
 invalid_paths
 invalid_policy
-invalid_presence
 invalid_process_identity
 invalid_query
 invalid_reason
@@ -88,7 +87,6 @@ old_root_missing
 other_workspace
 owner_grant_off
 policy_fixed
-presence_off
 process_identity_mismatch
 read_timeout
 receipt_unreadable

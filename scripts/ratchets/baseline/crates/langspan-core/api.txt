@@ -119,7 +119,6 @@ LeftWork
 LimitKind
 LineRange
 LivenessStatus
-LookedPath
 MAX_ARITY
 MAX_AUTO_CHECK_ARGS
 MAX_AUTO_CHECK_ARG_BYTES
@@ -190,7 +189,6 @@ MAX_WRITTEN_RANGES
 MESSAGE_BRIEF_BYTES
 MESSAGE_BYTES
 MESSAGE_LINE_LIMIT
-MIN_PRESENCE_WINDOW_MS
 MIN_RECENT_WINDOW_MS
 MIN_RETENTION_DAYS
 Message
@@ -209,8 +207,6 @@ Observation
 ObservedFile
 Outcome
 OverlapKind
-PRESENCE_PATHS
-PRESENCE_WINDOW_MS
 PROMOTION_CHECK
 PROTOCOL_VERSION
 PathRefusal
@@ -222,7 +218,6 @@ Policy
 PolicyCase
 PolicyRow
 PresenceKind
-PresencePath
 PresenceSetting
 ProcessIdentity
 PromptTargets

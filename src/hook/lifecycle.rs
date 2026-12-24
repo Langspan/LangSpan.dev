@@ -333,13 +333,6 @@ fn lifecycle(
         Ok(recording) => recording,
         Err(failure) => return failed(failure),
     };
-    // The default is sent here, at each session event, so that a session
-    // whose hook turned presence back on is shown again.
-    if session.default_presence()
-        && let Err(failure) = session.set_presence(&ids)
-    {
-        return failed(failure);
-    }
     session.report_liveness(&ids, start_source);
     let step = |kind: &str, command: Command| {
         session.call(wire_id(kind, &[source, &ids.operation_id]), command)

@@ -132,11 +132,10 @@ pub use swarm::*;
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
     current_session, error, is_hex_digest, known_session, normalized_paths, normalized_related_ids,
-    normalized_workspace_links, presence_paths, prompt_target_paths, validate_batch,
-    validate_branch_observation, validate_canonical_paths, validate_checkout,
-    validate_checkout_run, validate_coverage, validate_disk_observation, validate_fact_header,
-    validate_failure, validate_host_name, validate_id, validate_presence_setting,
-    validate_relative_path, validate_session_liveness, validate_session_registration,
+    normalized_workspace_links, prompt_target_paths, validate_batch, validate_branch_observation,
+    validate_canonical_paths, validate_checkout, validate_checkout_run, validate_coverage,
+    validate_disk_observation, validate_fact_header, validate_failure, validate_host_name,
+    validate_id, validate_relative_path, validate_session_liveness, validate_session_registration,
     validate_summary, validate_tool_identity, validate_workspace, validate_workspace_link_targets,
 };
 pub use workspaces::{
@@ -683,16 +682,6 @@ fn decide_checked(
         Command::SetPromptTargets { session_id, paths } => {
             sessions::decide_set_prompt_targets(state, session_id, paths, now_ms)
         }
-        Command::ObservePresence {
-            session_id,
-            kind,
-            paths,
-        } => sessions::decide_observe_presence(state, session_id, kind, paths, now_ms),
-        Command::SetPresence {
-            session_id,
-            shown,
-            window_ms,
-        } => sessions::decide_set_presence(state, session_id, shown, window_ms),
         Command::SessionStop {
             session_id,
             failure,
@@ -864,7 +853,9 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::TrailTaken { .. }
         | Event::UsageRecorded { .. }
         | Event::GitTroubleObserved { .. }
-        | Event::SessionLimited { .. } => {}
+        | Event::SessionLimited { .. }
+        | Event::PresenceObserved { .. }
+        | Event::PresenceSet { .. } => {}
         Event::CheckReported {
             session_ids,
             notice,
@@ -1032,17 +1023,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             at_ms,
             generation,
         } => sessions::apply_prompt_targets_set(state, session_id, paths, at_ms, generation)?,
-        Event::PresenceObserved {
-            session_id,
-            kind,
-            paths,
-            at_ms,
-            generation,
-        } => sessions::apply_presence_observed(state, session_id, kind, paths, at_ms, generation)?,
-        Event::PresenceSet {
-            session_id,
-            setting,
-        } => sessions::apply_presence_set(state, session_id, setting)?,
         Event::SessionEnded {
             session_id,
             ended_by,
@@ -1116,10 +1096,10 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::SourceObserved {
             session_id,
             files,
-            origin,
             at_ms,
             generation,
-        } => admission::apply_source_observed(state, session_id, files, origin, at_ms, generation)?,
+            ..
+        } => admission::apply_source_observed(state, session_id, files, at_ms, generation)?,
         Event::KeysRecorded { .. } | Event::ConflictTableLoaded { .. } => {}
         Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
             admission::apply_lease_ended(state, event, lease_id)?
