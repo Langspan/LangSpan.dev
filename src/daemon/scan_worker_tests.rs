@@ -13,7 +13,7 @@ fn repository(name: &str) -> (PathBuf, PathBuf) {
 }
 
 #[test]
-fn a_quiet_checkout_is_only_glanced_at_and_git_is_asked_again_in_a_minute() {
+fn a_quiet_checkout_is_only_glanced_at_until_git_is_asked_all_the_same() {
     let (base, root) = repository("glance");
     fs::write(root.join("a.rs"), "fn a() {}\n").unwrap();
     for arguments in [&["add", "."][..], &["commit", "-qm", "x"]] {
@@ -21,32 +21,27 @@ fn a_quiet_checkout_is_only_glanced_at_and_git_is_asked_again_in_a_minute() {
     }
     fs::write(root.join("new.rs"), "fn new() {}\n").unwrap();
     let mut kept = Kept::new(quick(base.join("index"), None));
-    let scan = |kept: &mut Kept| {
+    let scan = |kept: &mut Kept, ask| {
         std::thread::sleep(Duration::from_millis(15));
-        kept.scan(&root).unwrap()
+        kept.scan(&root, ask).unwrap()
     };
     for _ in 0..10 {
-        scan(&mut kept);
+        scan(&mut kept, false);
     }
-    let asked = kept.asked;
-    let last = scan(&mut kept);
-    assert_eq!(kept.asked, asked, "Git is not asked while nothing moves");
-
+    let last = scan(&mut kept, false);
     fs::write(root.join(".git/info/exclude"), "new.rs\n").unwrap();
     assert!(
-        Arc::ptr_eq(&scan(&mut kept), &last),
-        "no glance shows a setting"
+        Arc::ptr_eq(&scan(&mut kept, false), &last),
+        "Git was asked though nothing a glance shows had moved"
     );
-    kept.asked -= ASK_EVERY;
-    assert!(!scan(&mut kept).files.contains_key("new.rs"));
-
-    let asked = kept.asked;
     fs::write(root.join("a.rs"), "fn b() {}\n").unwrap();
+    let edited = scan(&mut kept, false);
+    assert!(edited.files["a.rs"].dirty, "an edit is seen at once");
     assert!(
-        scan(&mut kept).files["a.rs"].dirty,
-        "an edit is seen at once"
+        edited.files.contains_key("new.rs"),
+        "Git was asked about an edit"
     );
-    assert_eq!(kept.asked, asked, "Git is not asked about an edit");
+    assert!(!scan(&mut kept, true).files.contains_key("new.rs"));
     fs::remove_dir_all(&base).unwrap();
 }
 
@@ -62,21 +57,24 @@ fn a_first_map_reads_on_without_asking_git_again() {
     }
     git(&root, &["add", "."]);
     git(&root, &["commit", "-qm", "x"]);
+    fs::write(root.join("new.rs"), "fn new() {}\n").unwrap();
     let mut kept = Kept::new(quick(base.join("index"), Some(Duration::ZERO)));
-    kept.scan(&root).unwrap();
-    kept.scan(&root).unwrap();
-    let asked = kept.asked;
-    let mut left = 28;
+    kept.scan(&root, false).unwrap();
+    kept.scan(&root, false).unwrap();
+    let exclude = root.join(".git/info/exclude");
+    fs::write(&exclude, "new.rs\n").unwrap();
+    let mut left = 30;
     while left > 0 {
-        let part = kept.scan(&root).unwrap();
+        let part = kept.scan(&root, false).unwrap();
         assert!(part.coverage.omitted < left, "each scan gets further");
         left = part.coverage.omitted;
     }
-    assert_eq!(kept.asked, asked, "Git is asked for the listing once");
+    fs::write(&exclude, "").unwrap();
     let whole = observer::scan(&root, Instant::now() + PATIENCE).unwrap();
-    assert_eq!(*kept.scan(&root).unwrap(), whole);
+    let read = kept.scan(&root, false).unwrap();
+    assert_eq!(*read, whole, "Git is asked for the listing once");
 
     fs::write(root.join("f7.rs"), "fn edited() {}\n").unwrap();
-    assert!(kept.scan(&root).unwrap().files["f7.rs"].dirty);
+    assert!(kept.scan(&root, false).unwrap().files["f7.rs"].dirty);
     fs::remove_dir_all(&base).unwrap();
 }

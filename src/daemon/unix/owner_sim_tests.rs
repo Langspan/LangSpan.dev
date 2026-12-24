@@ -122,6 +122,8 @@ struct Sim {
     scan_reply_at: Option<(u64, Registration)>,
     next_liveness: u64,
     next_scan: u64,
+    next_asking: u64,
+    asks: bool,
     next_watch: u64,
     scan_pending: bool,
     scan_began: u64,
@@ -147,7 +149,12 @@ impl Sim {
             self.scan_pending = false;
             let turn = rest_after(took, 50, Duration::from_millis(self.scan_every));
             let rest = turn.max((took * 10).min(Duration::from_secs(30)));
-            self.next_scan = self.scan_began + u64::try_from(rest.as_millis()).unwrap();
+            let asking = (took * 100).max(Duration::from_secs(60));
+            let (next, rest) = match self.asks {
+                true => (&mut self.next_asking, asking),
+                false => (&mut self.next_scan, rest),
+            };
+            *next = self.scan_began + u64::try_from(rest.as_millis()).unwrap();
         }
         let due = self.owner.next_liveness;
         let flow = self.owner.step(&self.clock, job);
@@ -173,17 +180,19 @@ impl Sim {
             return flow;
         }
         let scanned = self.scan_jobs.try_recv().ok();
-        let expected = !self.scan_pending && now >= self.next_scan;
+        let asking = now >= self.next_asking;
+        let expected = !self.scan_pending && (asking || now >= self.next_scan);
         assert_eq!(
             scanned.is_some(),
             expected,
             "seed {seed}: scan at {now} ms, scheduled for {} ms",
             self.next_scan
         );
-        if let Some((of, _)) = scanned {
+        if let Some((of, (_, asks))) = scanned {
+            assert_eq!(asks, asking, "seed {seed}: at {now} ms");
+            self.asks = asks;
             self.scan_pending = true;
             self.scan_began = now;
-            self.next_scan = now + self.scan_every;
             self.scans += 1;
             self.scan_reply_at = Some((now + self.rng.below(3000), of));
         }
@@ -322,6 +331,8 @@ fn run_seed(seed: u64) -> Reach {
         scan_reply_at: None,
         next_liveness: 0,
         next_scan: 0,
+        next_asking: 60_000,
+        asks: false,
         next_watch: WATCH_EVERY.as_millis() as u64,
         scan_pending: false,
         scan_began: 0,

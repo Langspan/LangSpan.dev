@@ -179,7 +179,8 @@ impl Harness {
     }
 
     fn deliver_scan(&mut self, of: Registration, snapshot: Snapshot) {
-        self.deliver_after(crate::store::Previous::None, of, snapshot);
+        let took = Duration::from_millis(20);
+        self.deliver_after(crate::store::Previous::None, of, snapshot, took);
     }
 
     fn deliver_after(
@@ -187,13 +188,14 @@ impl Harness {
         previous: crate::store::Previous,
         of: Registration,
         snapshot: Snapshot,
+        took: Duration,
     ) {
         let scanned = scan_worker::Scanned::of(&of.root, previous, Arc::new(snapshot));
         self.scan_results
             .send(ScanResult {
                 of,
                 snapshot: scanned,
-                took: Duration::from_millis(20),
+                took,
             })
             .unwrap();
         self.step(None);
@@ -618,7 +620,7 @@ fn a_first_scan_goes_on_before_its_turn_while_it_gets_further() {
 }
 
 #[test]
-fn turns_come_as_often_as_before_until_nothing_stirs_for_two_minutes() {
+fn turns_come_more_often_in_many_checkouts_until_nothing_stirs_for_two_minutes() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
@@ -632,11 +634,12 @@ fn turns_come_as_often_as_before_until_nothing_stirs_for_two_minutes() {
             h.clock.advance(50);
             let asked = h.owner_rx.try_recv().ok();
             h.step(asked);
-            if let Ok((of, previous)) = h.scan_jobs.try_recv() {
+            if let Ok((of, (previous, _))) = h.scan_jobs.try_recv() {
                 let id = of.workspace_id.clone();
                 let edit = format!("edit {step}");
                 let text = if edits && id == "busy" { &edit } else { body };
-                h.deliver_after(previous.unwrap(), of, snapshot_of(&dirs[&id], text));
+                let took = Duration::from_millis(20);
+                h.deliver_after(previous.unwrap(), of, snapshot_of(&dirs[&id], text), took);
                 turns += 1;
             }
         }
@@ -646,8 +649,48 @@ fn turns_come_as_often_as_before_until_nothing_stirs_for_two_minutes() {
     scans(&mut h, 130, false);
     let quiet = scans(&mut h, 20, false);
     assert!(
-        stirring >= 15,
+        stirring >= 60,
         "{stirring} turns while one checkout changes"
     );
-    assert!(quiet <= 8, "{quiet} turns in quiet");
+    assert!((15..=21).contains(&quiet), "{quiet} turns in quiet");
+}
+
+/// A look at a checkout takes 8 ms here, and asking Git about it 250 ms.
+#[test]
+fn asking_git_as_a_matter_of_routine_holds_up_no_other_checkout() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids: Vec<String> = (0..20).map(|id| format!("w{id:02}")).collect();
+    let each: Vec<_> = ids.iter().map(|id| (id.as_str(), body)).collect();
+    let (mut h, dirs) = Harness::new("routine", &each);
+    let (mut looked, mut asked) = (BTreeMap::new(), BTreeMap::<String, u64>::new());
+    let mut longest = 0;
+    for now in (0..15 * 60_000).step_by(100) {
+        h.clock.advance(100);
+        let job = h.owner_rx.try_recv().ok();
+        h.step(job);
+        if let Ok((of, (previous, asks))) = h.scan_jobs.try_recv() {
+            let id = of.workspace_id.clone();
+            let text = if id == "w00" && now % 7 == 0 {
+                "edit"
+            } else {
+                body
+            };
+            if asks {
+                *asked.entry(id.clone()).or_default() += 1;
+            } else if let Some(last) = looked.insert(id.clone(), now) {
+                longest = longest.max(now - last);
+            }
+            let took = Duration::from_millis(if asks { 250 } else { 8 });
+            h.deliver_after(previous.unwrap(), of, snapshot_of(&dirs[&id], text), took);
+        }
+    }
+    assert!(longest <= 5_000, "no look at a checkout for {longest} ms");
+    assert!(
+        asked.len() == 20 && asked.values().all(|asked| *asked <= 3),
+        "{asked:?}"
+    );
 }

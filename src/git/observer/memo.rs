@@ -185,11 +185,11 @@ impl Memo {
         }
     }
 
-    /// Start a scan at `now_ms` on the wall clock. When the last audit is too
-    /// long ago the listing is asked afresh, and every file is read again as
+    /// Start a scan at `now_ms` on the wall clock. When it may `audit` and the
+    /// last audit is too long ago the listing is asked afresh, and every file is read again as
     /// time allows; until then it counts as its stamp shows it.
-    pub(crate) fn begin(&mut self, now_ms: u64) {
-        if self.since.elapsed() >= AUDIT_EVERY && !self.auditing {
+    pub(crate) fn begin(&mut self, now_ms: u64, audit: bool) {
+        if audit && self.since.elapsed() >= AUDIT_EVERY && !self.auditing {
             self.audit = self.audit.wrapping_add(1);
             self.since = Instant::now();
             self.found = None;

@@ -66,17 +66,30 @@ const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
 const LONGEST_REST: Duration = Duration::from_secs(30);
 const STIRS: Duration = Duration::from_secs(120);
 
+/// How often Git is asked about a checkout in which a glance shows nothing new,
+/// for what no glance shows, such as a setting. A session's request goes first,
+/// and all checkouts share a hundredth of a core for it, so it can take longer.
+const ASK_EVERY: Duration = Duration::from_secs(60);
+
+/// Why the last scan was made. Each kind rests for itself.
+#[derive(Clone, Copy, PartialEq)]
+enum Turn {
+    Looking,
+    Urgent,
+    Asking,
+}
+
 pub(super) struct Owner {
     parts: Parts,
     handoffs: notify::Handoffs,
     scan_pending: bool,
-    /// When the last scan began, and whether it was an urgent one.
     scan_began: Instant,
-    was_urgent: bool,
+    turn: Turn,
     graph_reader: Option<crate::graph::Index>,
     scan_every: Duration,
     urgent_after: Duration,
     next_scan: Instant,
+    next_asking: Instant,
     /// When an urgent scan may start. All checkouts share one allowance: a
     /// fifth of a core for one busy checkout, half of one for any number.
     next_urgent: Instant,
@@ -87,6 +100,7 @@ pub(super) struct Owner {
     unindexed: BTreeMap<String, IndexJob>,
     pub(super) next_liveness: Instant,
     previous_workspace: Option<String>,
+    previous_asked: Option<String>,
     previous_session: Option<String>,
     scan_errors: BTreeMap<String, String>,
     last_maintenance_error: Option<String>,
@@ -105,14 +119,18 @@ pub(super) struct Owner {
     prune_results_rx: mpsc::Receiver<PruneResult>,
 }
 
-/// Turns share a fiftieth of a core while something stirs in any checkout, or
-/// a tenth where one scan takes long, and half a percent once nothing does.
+/// While something stirs in one of `checkouts`, each gets a fiftieth of a core
+/// and all of them at most a tenth; once nothing does they share a fiftieth.
 /// A `most` shortened for a test stays the longest.
-fn rest_of_turn(took: Duration, most: Duration, stirs: bool) -> Duration {
+fn rest_of_turn(took: Duration, most: Duration, stirs: bool, checkouts: u32) -> Duration {
     if most < Duration::from_secs(2) {
         return rest_after(took, 50, most);
     }
-    let (times, least) = if stirs { (50, 10) } else { (200, 200) };
+    let (times, least) = if stirs {
+        (50 / checkouts.clamp(1, 5), 10)
+    } else {
+        (50, 50)
+    };
     rest_after(took, times, most).max((took * least).min(LONGEST_REST))
 }
 
@@ -143,17 +161,19 @@ impl Owner {
             handoffs,
             scan_pending: false,
             scan_began: next_scan,
-            was_urgent: false,
+            turn: Turn::Looking,
             graph_reader: None,
             scan_every,
             urgent_after,
             next_scan,
+            next_asking: next_scan + ASK_EVERY,
             next_urgent: next_scan,
             unread: BTreeMap::new(),
             stirred: next_scan,
             unindexed: BTreeMap::new(),
             next_liveness,
             previous_workspace: None,
+            previous_asked: None,
             previous_session: None,
             scan_errors: BTreeMap::new(),
             last_maintenance_error: None,
@@ -408,16 +428,24 @@ impl Owner {
         let goes_on =
             found.is_some_and(|found| self.goes_on(&workspace_id, found.snapshot.coverage.omitted));
         let nothing = found.is_none_or(|found| found.checked.found_nothing());
-        if self.was_urgent || !nothing {
+        if self.turn == Turn::Urgent || !nothing {
             self.stirred = self.scan_began;
         }
-        if self.was_urgent {
-            let others_wait = self.urgent.iter().any(|id| *id != workspace_id);
-            let times = if others_wait || goes_on { 2 } else { 5 };
-            self.next_urgent = self.scan_began + rest_after(took, times, self.urgent_after);
-        } else {
-            let stirs = self.scan_began.duration_since(self.stirred) < STIRS;
-            self.next_scan = self.scan_began + rest_of_turn(took, self.scan_every, stirs);
+        let checkouts = self.parts.store.state().workspaces().len().max(1) as u32;
+        match self.turn {
+            Turn::Urgent => {
+                let others_wait = self.urgent.iter().any(|id| *id != workspace_id);
+                let times = if others_wait || goes_on { 2 } else { 5 };
+                self.next_urgent = self.scan_began + rest_after(took, times, self.urgent_after);
+            }
+            Turn::Looking => {
+                let stirs = self.scan_began.duration_since(self.stirred) < STIRS;
+                let rest = rest_of_turn(took, self.scan_every, stirs, checkouts);
+                self.next_scan = self.scan_began + rest;
+            }
+            Turn::Asking => {
+                self.next_asking = self.scan_began + (ASK_EVERY / checkouts).max(took * 100);
+            }
         }
         if goes_on && !self.urgent.contains(&workspace_id) {
             self.urgent.push_back(workspace_id.clone());
@@ -496,10 +524,11 @@ impl Owner {
     fn start_scan(&mut self, clock: &impl Clock) {
         let now = clock.instant();
         let urgent_due = now >= self.next_urgent && !self.urgent.is_empty();
-        if !scan_due(now, self.next_scan, self.scan_pending, urgent_due) {
+        let asks = self.urgent.is_empty() && now >= self.next_asking;
+        if !scan_due(now, self.next_scan, self.scan_pending, urgent_due || asks) {
             return;
         }
-        let turn_waits = self.was_urgent && now >= self.next_scan;
+        let turn_waits = self.turn == Turn::Urgent && now >= self.next_scan;
         self.check_retired_workspaces();
         let state = self.parts.store.state();
         let urgent = (urgent_due && !turn_waits)
@@ -508,17 +537,22 @@ impl Owner {
                     .find_map(|id| Registration::of(state, &id).filter(|of| of.root.is_dir()))
             })
             .flatten();
-        self.was_urgent = urgent.is_some();
+        let (turn, cursor) = match (&urgent, asks) {
+            (Some(_), _) => (Turn::Urgent, &mut self.previous_workspace),
+            (None, true) => (Turn::Asking, &mut self.previous_asked),
+            (None, false) => (Turn::Looking, &mut self.previous_workspace),
+        };
+        self.turn = turn;
         let workspace = urgent.or_else(|| {
-            let (id, _) = next_workspace(state, self.previous_workspace.as_deref())?;
+            let (id, _) = next_workspace(state, cursor.as_deref())?;
             let next = Registration::of(state, &id)?;
-            self.previous_workspace = Some(next.workspace_id.clone());
+            *cursor = Some(next.workspace_id.clone());
             Some(next)
         });
         if let Some(of) = workspace {
             self.urgent.retain(|id| *id != of.workspace_id);
             let previous = self.parts.store.previous_scan(&of.workspace_id);
-            match self.parts.scan_sender.try_send((of, previous)) {
+            match self.parts.scan_sender.try_send((of, (previous, asks))) {
                 Ok(()) => {
                     self.scan_pending = true;
                 }
@@ -528,10 +562,10 @@ impl Owner {
             }
         }
         self.scan_began = clock.instant();
-        if self.was_urgent {
-            self.next_urgent = self.scan_began + self.urgent_after;
-        } else {
-            self.next_scan = self.scan_began + self.scan_every;
+        match self.turn {
+            Turn::Urgent => self.next_urgent = self.scan_began + self.urgent_after,
+            Turn::Looking => self.next_scan = self.scan_began + self.scan_every,
+            Turn::Asking => self.next_asking = self.scan_began + ASK_EVERY,
         }
     }
 

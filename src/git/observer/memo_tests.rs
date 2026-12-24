@@ -29,7 +29,7 @@ pub(crate) fn stopped_at(root: &Path, files: usize, limits: Limits) -> Snapshot 
         ..Memo::within(limits)
     };
     loop {
-        memo.begin(crate::store::wall_now_ms() + 3_600_000);
+        memo.begin(crate::store::wall_now_ms() + 3_600_000, true);
         let part = scan_with_memo(root, far(), &mut memo, true).unwrap();
         if part.files.len() == files {
             return Arc::unwrap_or_clone(part);
@@ -128,14 +128,14 @@ impl Repo {
 
     /// A scan that asks Git only when a glance shows something new.
     fn glancing(&self, memo: &mut Memo, before: Option<u64>) -> Snapshot {
-        memo.begin(crate::store::wall_now_ms());
+        memo.begin(crate::store::wall_now_ms(), true);
         let ask = memo.glance() != before;
         let scanned = scan_with_memo(&self.root, far(), memo, ask).unwrap();
         Arc::unwrap_or_clone(scanned)
     }
 
     fn try_remembering(&self, memo: &mut Memo) -> Result<Snapshot, crate::git::GitError> {
-        memo.begin(crate::store::wall_now_ms());
+        memo.begin(crate::store::wall_now_ms(), true);
         scan_with_memo(&self.root, far(), memo, true).map(Arc::unwrap_or_clone)
     }
 
@@ -889,7 +889,7 @@ fn an_edit_read_by_a_scan_that_was_dropped_is_in_the_next_one() {
     repo.warm(&mut memo);
     repo.write("src/a.rs", "pub fn edited() {}\n");
     std::thread::sleep(Duration::from_millis(15));
-    memo.begin(crate::store::wall_now_ms());
+    memo.begin(crate::store::wall_now_ms(), true);
     memo.look(&repo.root, far()).unwrap();
     assert!(memo.read(far()).unwrap().is_some());
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
@@ -967,7 +967,7 @@ fn reading_has_its_slice_after_every_file_was_looked_at() {
 fn a_scan_that_had_no_time_to_read_is_not_a_success() {
     let repo = Repo::new("no-time");
     let mut memo = repo.quick();
-    memo.begin(crate::store::wall_now_ms());
+    memo.begin(crate::store::wall_now_ms(), true);
     memo.look(&repo.root, far()).unwrap();
     let nothing = memo.read(Instant::now() + Duration::from_micros(1));
     assert!(nothing.is_err(), "a scan that read nothing succeeded");
@@ -1322,7 +1322,7 @@ fn no_repository_inside(repo: &Repo) {
 }
 
 fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
-    memo.begin(crate::store::wall_now_ms());
+    memo.begin(crate::store::wall_now_ms(), true);
     let given = Duration::from_micros(dice.below(120_000) as u64);
     let way = dice.below(5);
     if way == 0 {

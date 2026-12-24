@@ -9,7 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) type ScanJob = (Registration, StoreResult<Previous>);
+/// The last scan, and whether Git is asked even if a glance shows nothing new.
+type Given = (StoreResult<Previous>, bool);
+pub(super) type ScanJob = (Registration, Given);
 
 pub(super) struct Scanned {
     pub(super) snapshot: Arc<Snapshot>,
@@ -51,15 +53,11 @@ struct Kept {
     used: Instant,
     memo: observer::memo::Memo,
     patience: Duration,
-    asked: Instant,
     glance: Option<u64>,
 }
 
 #[cfg(unix)]
 const MEMO_FOR: Duration = Duration::from_secs(60 * 60);
-/// Git is asked after this long even when a glance shows nothing new.
-#[cfg(unix)]
-const ASK_EVERY: Duration = Duration::from_secs(60);
 const PATIENCE: Duration = Duration::from_secs(4);
 #[cfg(unix)]
 const MOST_PATIENCE: Duration = Duration::from_secs(32);
@@ -77,11 +75,11 @@ impl Memos {
         }
     }
 
-    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Arc<Snapshot>> {
+    fn scan(&mut self, root: &std::path::Path, ask: bool) -> StoreResult<Arc<Snapshot>> {
         self.kept.retain(|_, kept| kept.used.elapsed() < MEMO_FOR);
         let kept = self.kept.entry(root.to_path_buf());
         kept.or_insert_with(|| Kept::new(observer::memo::Memo::sliced(self.aside.clone(), SLICE)))
-            .scan(root)
+            .scan(root, ask)
     }
 }
 
@@ -92,20 +90,16 @@ impl Kept {
             used: Instant::now(),
             memo,
             patience: PATIENCE,
-            asked: Instant::now(),
             glance: None,
         }
     }
 
-    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Arc<Snapshot>> {
+    fn scan(&mut self, root: &std::path::Path, ask: bool) -> StoreResult<Arc<Snapshot>> {
         self.used = Instant::now();
-        self.memo.begin(crate::store::wall_now_ms());
+        self.memo.begin(crate::store::wall_now_ms(), ask);
         let deadline = Instant::now() + self.patience;
         let glance = self.memo.glance();
-        let ask = glance.is_none() || glance != self.glance || self.asked.elapsed() >= ASK_EVERY;
-        if ask {
-            self.asked = Instant::now();
-        }
+        let ask = ask || glance.is_none() || glance != self.glance;
         let scanned = observer::scan_with_memo(root, deadline, &mut self.memo, ask);
         self.glance = glance.filter(|_| scanned.is_ok());
         self.patience = match scanned {
@@ -125,7 +119,7 @@ impl Memos {
         Self
     }
 
-    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Arc<Snapshot>> {
+    fn scan(&mut self, root: &std::path::Path, _ask: bool) -> StoreResult<Arc<Snapshot>> {
         Ok(Arc::new(observer::scan(root, Instant::now() + PATIENCE)?))
     }
 }
@@ -145,11 +139,11 @@ fn run(
     results: mpsc::SyncSender<ScanResult>,
 ) {
     let mut memos = Memos::new(state);
-    for (of, previous) in jobs {
+    for (of, (previous, ask)) in jobs {
         let began = Instant::now();
         let snapshot = previous.and_then(|previous| {
             let from = now_ms();
-            let snapshot = memos.scan(&of.root)?;
+            let snapshot = memos.scan(&of.root, ask)?;
             let mut scanned = Scanned::of(&of.root, previous, snapshot)?;
             scanned.checked.scanned_from_ms = Some(from);
             Ok(scanned)
