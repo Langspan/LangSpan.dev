@@ -1416,10 +1416,8 @@ async fn stdio_activity_subscription_updates_at_most_once_an_interval() {
         .await
         .expect("round-trip after unsubscribe");
     let before = log.0.lock().expect("update log").len();
-    let quiet_until = Instant::now() + Duration::from_millis(1_500);
-    while Instant::now() < quiet_until {
-        register(n).await;
-        n += 1;
+    for quiet in 0..15 {
+        register(n + quiet).await;
         sleep(Duration::from_millis(100)).await;
     }
     assert_eq!(log.0.lock().expect("update log").len(), before);
