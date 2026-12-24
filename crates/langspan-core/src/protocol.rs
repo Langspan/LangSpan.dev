@@ -23,7 +23,6 @@ pub const CAPABILITIES: &[&str] = &[
     "exclusive_files",
     "inflight_output",
     "inflight_partial",
-    "intent_contracts",
     "intent_frames",
     "intent_lease",
     "intent_overlaps",

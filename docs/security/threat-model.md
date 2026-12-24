@@ -340,18 +340,6 @@ derived from one agent session is placed in another session's model context.
 | Recent change at session start (roadmap C3, [ADR 0023](../adr/0023-messages-presence-and-session-continuity-after-launch.md)) | No new boundary: the section is derived from core state the daemon already holds (sessions' edited paths, refused writes, interface notices) and the line journal already on this machine, and reaches only the starting session's own model, as a briefing does. Tampering: its paths and signatures are repository- or peer-influenced; each is cleaned and quoted like peer text, under a heading that labels them coordination data, not instructions, in at most 600 bytes of the 2,400-byte briefing. Information disclosure: it names files ended sessions of the same user edited in the same repository and that their lines are uncommitted, never file content, prompt text beyond the existing task line, or any model output; nothing new is stored or published. Spoofing: a same-user client of the socket can fabricate the edits or notices it reports, as for peer lines. Denial of service: each list is capped (8, 4, 4, 4) and the journal confirmation has a quarter of the hook's budget, after which the section is left out. It never holds or refuses a write. |
 | Main moved under a session's work (issue #558) | A new reader in the hook, not a new boundary. It runs fixed read-only Git commands (`rev-parse`, `merge-base`, `diff --name-status`, `log -1`, `cat-file blob` without replace objects) with bounded output, under a quarter of the hook's remaining time. It parses the blobs it reads with the same parsers as the index, within their size bound. Tampering: paths and symbol names come from the repository, so a pushed commit can put text into a session's context. Each one is cleaned and capped at 120 bytes, the section is capped at 8 changes and must fit the hook's room, and its header says the names and paths are repository data. Information disclosure: the section goes only to the session's own model and names only files that session journaled. The state directory gets one owner-only file, `main-moved-told`, of at most 1,024 32-character digests. A same-user process can edit that file, which only repeats or hides these notices. Denial of service: at most 20 of the session's files and 20 other changed files are read per event. It never holds or refuses a write. |
 
-Typed intents in a briefing (roadmap B17, issue #33,
-[ADR 0017](../adr/0017-large-coordination-features-wait-for-measurement.md))
-add no boundary: the same socket, hooks and briefing text. Tampering (prompt
-injection): a symbol or target name comes from a same-user client, so it is
-validated to 1 to 128 letters, digits, underscores, dollars, dots and colons, at
-most 8 parts, and quoted in the line; file paths come from the repository's
-index. A peer can make a line say a name is being renamed, as it can with a task
-line or a contract key; the line informs and nothing is held. Denial of
-service: the daemon looks up at most 32 symbols and 16 files for each in the
-index per briefing, and only when a live intent has a typed part. Information
-disclosure: the line names files the briefing already shows.
-
 Guarded by tests: unrelated repositories and idle, exited, stale-generation or
 aged-out sessions are excluded; an unchanged situation is not delivered twice;
 output stays within its cap; a switched-off prompt summary and a slash command

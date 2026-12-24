@@ -438,7 +438,7 @@ its state in any form, as long as it answers as this document says.
 
 ## Intent leases
 
-With the `intent_lease` capability, `intent_set` and `intent_plan` accept
+With the `intent_lease` capability, `intent_set` accepts
 an optional unsigned `ttl_ms`. The daemon records `expires_at_ms` on its
 generation's clock. At the deadline the intent stops contributing to plan
 claims, overlaps and briefings. Zero expires immediately. Setting the intent

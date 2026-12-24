@@ -35,7 +35,6 @@ invalid_graph_context
 invalid_hosts
 invalid_id
 invalid_input_digest
-invalid_key
 invalid_landing
 invalid_left
 invalid_limit

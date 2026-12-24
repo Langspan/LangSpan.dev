@@ -2,12 +2,10 @@
 pub(crate) mod blame;
 pub(crate) mod closing;
 pub(crate) mod context;
-mod contracts;
 pub(crate) mod inflight;
 mod limited;
 pub(crate) mod output;
 pub(crate) mod preview;
 pub mod recent;
 pub(crate) mod render;
-mod typed;
 pub(crate) mod worktree;

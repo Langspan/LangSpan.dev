@@ -961,8 +961,6 @@ pub(crate) fn render_peers_placed(
         if peer.same_task {
             line.push_str(" same task as yours: take a different part or agree who does it;");
         }
-        line.push_str(&super::contracts::clauses(peer));
-        line.push_str(&super::typed::clauses(peer));
         let mut placing = PeerPlacing::default();
         let push_list = |line: &mut String, label: &str, parts: Vec<String>| {
             let mut ends = Vec::new();

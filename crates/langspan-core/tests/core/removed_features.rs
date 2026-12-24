@@ -103,9 +103,9 @@ fn snapshot_fields() -> [(&'static str, Value, bool); 16] {
             json!([{"path": "src/big.rs", "digest": "3".repeat(64)}]),
             false,
         ),
-        ("/state/intents/typed/parts", intent, true),
-        ("/state/intents/typed/changes", json!(["http.api"]), true),
-        ("/state/intents/typed/reads", json!(["db.schema"]), true),
+        ("/state/intents/typed/parts", intent, false),
+        ("/state/intents/typed/changes", json!(["http.api"]), false),
+        ("/state/intents/typed/reads", json!(["db.schema"]), false),
     ]
 }
 

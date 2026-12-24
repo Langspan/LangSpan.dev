@@ -112,8 +112,7 @@ Usage: langspan --help
   session end ID [--session CALLER] --request-id ID
                                  End an idle session with no live process or lease
   session attach-pid SESSION PID  Observe an owned process incarnation (Linux, macOS)
-  intent set SESSION PATH...     Declare work; optional --ttl-ms N, --summary TEXT, --changes/--reads KEYS,
-                                 --kind rename|change_signature|remove|move --symbol NAME [--to NAME]
+  intent set SESSION PATH...     Declare work; optional --ttl-ms N, --summary TEXT
   intent end SESSION             End a work intention
   admit SESSION PATH...          Request a whole file set; --ttl-ms defaults to 5000
   complete SESSION LEASE         Complete a current admission

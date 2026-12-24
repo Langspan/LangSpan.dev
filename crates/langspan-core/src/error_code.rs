@@ -67,7 +67,6 @@ error_codes! {
     InvalidHosts = "invalid_hosts",
     InvalidId = "invalid_id",
     InvalidInputDigest = "invalid_input_digest",
-    InvalidKey = "invalid_key",
     InvalidLanding = "invalid_landing",
     InvalidLeft = "invalid_left",
     InvalidLimit = "invalid_limit",

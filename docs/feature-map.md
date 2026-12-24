@@ -152,7 +152,7 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Where you meet it:** the agent's context at session start and at each prompt, `langspan brief SESSION` (a peek that delivers nothing), `langspan intent set SESSION PATH...`
 - **Code:** `src/briefing.rs`, `src/briefing`, `crates/langspan-core/src/briefing.rs`, `src/hook/prompt.rs`
 - **Docs:** [docs/usage/automatic-peer-briefings.md](usage/automatic-peer-briefings.md)
-- **Tests:** `tests/awareness/briefing.rs`, `tests/awareness/briefing_delta.rs`, `tests/awareness/code_briefing.rs`, `tests/coordinator/typed_intents.rs`, `tests/swarm_launch/steps.rs`
+- **Tests:** `tests/awareness/briefing.rs`, `tests/awareness/briefing_delta.rs`, `tests/awareness/code_briefing.rs`, `tests/swarm_launch/steps.rs`
 - **Verify:** with two sessions in one workspace, langspan brief SESSION names the other session's files
 
 ### Held edits and refusals

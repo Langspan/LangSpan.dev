@@ -62,8 +62,6 @@ mod store_scan_integration;
 mod subscriptions;
 #[path = "coordinator/transport_conformance.rs"]
 mod transport_conformance;
-#[path = "coordinator/typed_intents.rs"]
-mod typed_intents;
 #[path = "coordinator/workspace_lifecycle.rs"]
 mod workspace_lifecycle;
 

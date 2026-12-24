@@ -9,12 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::HeldRename;
 use crate::{
-    AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, IntentPart,
-    InterfaceChange, LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions,
-    PlanUnit, Policy, PolicyCase, PresenceKind, ProcessIdentity, RefusalKind, Rewritten,
-    ScanCoverage, SourceOrigin, SymbolFindings, TestResults, ToSymbol, ToolIdentity, ToolResult,
-    TurnQueueing, WaitResult, WiderCheck, WrittenLines, default_path_hops, is_false, is_one,
-    is_zero_u64, one,
+    AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, InterfaceChange,
+    LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, PlanUnit, Policy,
+    PolicyCase, PresenceKind, ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin,
+    SymbolFindings, TestResults, ToSymbol, ToolIdentity, ToolResult, TurnQueueing, WaitResult,
+    WiderCheck, WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
 };
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 
@@ -168,22 +167,6 @@ pub enum Command {
         ttl_ms: Option<u64>,
         paths: Vec<String>,
         summary: String,
-    },
-    /// `IntentSet` that also names the contracts the work changes and
-    /// reads (capability `intent_contracts`, ADR 0047, issue #716).
-    IntentPlan {
-        session_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        ttl_ms: Option<u64>,
-        paths: Vec<String>,
-        summary: String,
-        #[serde(default)]
-        changes: Vec<String>,
-        #[serde(default)]
-        reads: Vec<String>,
-        /// Typed parts (capability `intent_contracts`, issue #33).
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        parts: Vec<IntentPart>,
     },
     IntentEnd {
         session_id: String,
@@ -1079,9 +1062,6 @@ pub enum Command {
         /// Names of anchored notes that the session's files mention, as
         /// the index found them (roadmap E1).
         mentioned: BTreeSet<String>,
-        /// The files that mention each typed intent symbol (issue #33).
-        #[serde(default)]
-        typed: crate::TypedMentions,
     },
     /// Prepared adapter input only: the receipt stores the original
     /// `Remember`. `index` is what the daemon's source index holds of

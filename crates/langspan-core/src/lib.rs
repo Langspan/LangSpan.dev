@@ -54,7 +54,6 @@ mod summary;
 pub use summary::{StateSummary, state_summary};
 mod subscription;
 mod swarm;
-mod typed_parts;
 mod validate;
 mod workspaces;
 pub use admission::*;
@@ -145,7 +144,6 @@ pub use status_line::{
 };
 pub use subscription::{KeyPattern, MAX_KEYS, MAX_SUBSCRIPTION_DEPTH, Subscription, UnitKey};
 pub use swarm::*;
-pub use typed_parts::{IntentPart, PartKind};
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
     current_session, error, is_hex_digest, known_session, normalized_paths, normalized_related_ids,
@@ -697,9 +695,7 @@ fn decide_checked(
         Command::ConfirmTold { session_id, keys } => {
             sessions::decide_confirm_told(state, session_id, keys)
         }
-        Command::IntentSet { .. } | Command::IntentPlan { .. } => {
-            intent_overlaps::decide_intent(state, command, now_ms)
-        }
+        Command::IntentSet { .. } => intent_overlaps::decide_intent(state, command, now_ms),
         Command::IntentEnd { session_id } => sessions::decide_intent_end(state, session_id),
         Command::SessionPrompt {
             session_id,

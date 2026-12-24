@@ -17,7 +17,6 @@ mod scan_worker;
 mod seen;
 mod subscriptions;
 mod symbol_message;
-mod typed_mentions;
 mod upkeep;
 mod workspace_reader;
 

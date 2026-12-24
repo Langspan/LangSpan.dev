@@ -51,7 +51,6 @@ tests/coordinator/status_history.rs	2
 tests/quick/store_invariants.rs	2
 tests/swarm_launch/stop.rs	1
 tests/swarm/tmux.rs	5
-tests/coordinator/typed_intents.rs	2
 tests/hosts/user_install.rs	4
 tests/awareness/wider_checks.rs	3
 tests/coordinator/workspace_lifecycle.rs	3

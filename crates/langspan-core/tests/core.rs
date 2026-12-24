@@ -61,8 +61,6 @@ mod host_stops;
 mod hosts;
 #[path = "core/ids.rs"]
 mod ids;
-#[path = "core/intent_contracts.rs"]
-mod intent_contracts;
 #[path = "core/intent_overlaps.rs"]
 mod intent_overlaps;
 #[path = "core/interface_counts.rs"]
@@ -133,8 +131,6 @@ mod tool_identity;
 mod tripwire;
 #[path = "core/turns.rs"]
 mod turns;
-#[path = "core/typed_intents.rs"]
-mod typed_intents;
 #[path = "core/uncoordinated.rs"]
 mod uncoordinated;
 #[path = "core/whole_file_write.rs"]

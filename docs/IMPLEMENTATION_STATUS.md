@@ -566,20 +566,6 @@ holding one group's files at the same time, had no refused admission
 ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/plan-work/README.md)); they admitted files and did not
 edit them, and no other host has run it.
 
-**Typed intents (roadmap B17, issue #33).** `intent set --kind
-rename|change_signature|remove|move --symbol NAME [--to NAME]` and the MCP
-tool's `parts` (up to 8; capability `intent_contracts`) record what a session
-plans to do to a symbol. A peer is told in its next briefing when a typed plan
-names the same symbol as its own, or when the index finds the symbol mentioned
-in a file the other session worked on, and the renamer is told of that peer;
-with no finished scan the briefing says prediction is unavailable. Informs
-only. A name match, not a resolved call; the command line takes one part. Tests:
-`tests/coordinator/typed_intents.rs` (real daemon, index and Claude Code hook) and
-`crates/langspan-core/tests/core/typed_intents.rs` (in process). One run of two
-real Claude Code sessions, one declaring the rename, had the other quote the
-plan and answer with the new name
-([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/typed-intents/README.md)); no other host has run it.
-
 Tests: four extraction cases across the languages, including hostile and
 oversized input, and two end-to-end cases with a real daemon in which files
 change on disk. No native-agent run uses the index yet, and no measurement

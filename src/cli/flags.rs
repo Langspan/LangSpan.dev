@@ -381,15 +381,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.starts_with(&["intent", "set"]),
-        values: &[
-            "--summary",
-            "--changes",
-            "--reads",
-            "--kind",
-            "--to",
-            "--ttl-ms",
-        ],
-        symbol: Repeat::Once("an intent's typed part names one symbol: give --symbol once"),
+        values: &["--summary", "--ttl-ms"],
         ..Flags::NONE
     },
     Flags {

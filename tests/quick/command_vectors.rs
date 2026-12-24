@@ -42,7 +42,6 @@ vectors! {
         ForgetTold => "forget-told-command-v10.json",
         ConfirmTold => "confirm-told-command-v10.json",
         IntentSet => "intent-set-command-v10.json",
-        IntentPlan => "intent-plan-command-v10.json",
         IntentEnd => "intent-end-command-v10.json",
         Admit => "admit-command-v10.json",
         AdmitExpected => "admit-expected-command-v10.json",

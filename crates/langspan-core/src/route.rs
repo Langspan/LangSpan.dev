@@ -95,7 +95,6 @@ impl Command {
             | Command::ForgetTold { .. }
             | Command::ConfirmTold { .. }
             | Command::IntentSet { .. }
-            | Command::IntentPlan { .. }
             | Command::IntentEnd { .. }
             | Command::Admit { .. }
             | Command::AdmitExpected { .. }

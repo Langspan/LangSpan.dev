@@ -26,7 +26,7 @@ use crate::{
     validate_session_registration, validate_summary, validate_workspace,
     validate_workspace_link_targets, workspaces, wrote_since_boundary,
 };
-use crate::{IntentPart, SessionId, TouchedPath, WorkspaceId};
+use crate::{SessionId, TouchedPath, WorkspaceId};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -98,16 +98,13 @@ pub struct Intent {
     pub generation: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at_ms: Option<u64>,
-    /// Contracts the work changes and reads (ADR 0047, issue #716); older
-    /// stored intents have neither.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub changes: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reads: Vec<String>,
-    /// Typed parts of the work: a rename, signature change, removal or move
-    /// of a named symbol (issue #33); older stored intents have none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub parts: Vec<IntentPart>,
+    /// Of removed features, like `reads` and `parts`.
+    #[serde(default, skip_serializing)]
+    pub changes: Removed,
+    #[serde(default, skip_serializing)]
+    pub reads: Removed,
+    #[serde(default, skip_serializing)]
+    pub parts: Removed,
 }
 
 impl Intent {
@@ -381,7 +378,6 @@ pub fn acting_session(command: &Command) -> Option<&str> {
         | Command::ObserveSessionLiveness { session_id, .. }
         | Command::SessionResume { session_id, .. }
         | Command::IntentSet { session_id, .. }
-        | Command::IntentPlan { session_id, .. }
         | Command::IntentEnd { session_id }
         | Command::Admit { session_id, .. }
         | Command::AdmitExpected { session_id, .. }
@@ -496,7 +492,7 @@ pub struct LeftWork {
 }
 
 /// Ended sessions one briefing names as having left work, at most.
-pub const BRIEF_LEFT_WORK: usize = 4;
+const BRIEF_LEFT_WORK: usize = 4;
 
 fn validate_line_digests(digests: &[String]) -> Result<(), CoreError> {
     if digests.len() > MAX_PROMPT_LINES

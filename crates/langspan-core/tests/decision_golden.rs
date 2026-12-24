@@ -175,7 +175,6 @@ impl From<AdapterInput> for Command {
                 inflight,
                 inflight_partial,
                 mentioned,
-                typed: Default::default(),
             },
             AdapterInput::RememberPrepared {
                 workspace_id,
@@ -381,7 +380,7 @@ cases! {
         SetPresence, SessionStop, SessionEnd, EndDeadSession, Adopt,
     ],
     "admission" => [
-        IntentSet, IntentPlan, IntentEnd, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
+        IntentSet, IntentEnd, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
         SetPolicy, ObserveSource, Observe, ObserveTool, ObserveToolBatch,
         Complete,
     ],

@@ -15,7 +15,6 @@ Authority
 AutoCheck
 BRIEF_HORIZON_MS
 BRIEF_INTERFACE_NOTICES
-BRIEF_LEFT_WORK
 BRIEF_MESSAGES
 BRIEF_PATHS
 BYTES_PER_TOKEN
@@ -117,7 +116,6 @@ InflightSymbol
 Intent
 IntentOverlap
 IntentOverlaps
-IntentPart
 InterfaceCause
 InterfaceChange
 InterfaceGrade
@@ -262,7 +260,6 @@ PRESENCE_PATHS
 PRESENCE_WINDOW_MS
 PROMOTION_CHECK
 PROTOCOL_VERSION
-PartKind
 PartialFile
 PathRefusal
 PathRegions

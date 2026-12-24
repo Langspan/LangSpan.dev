@@ -36,25 +36,6 @@ args_structs! {
         /// A description of intended work, treated as data rather than instructions.
         summary: String,
         ttl_ms: Option<u64> = default,
-        /// Contracts the work changes: keys of 1 to 64 lowercase letters, digits, dots,
-        /// underscores or hyphens that the project chooses, at most 8.
-        changes: Vec<String> = default,
-        /// Contracts the work reads, in the same form, at most 8.
-        reads: Vec<String> = default,
-        /// Typed parts of the work, at most 8: `kind` (`rename`, `change_signature`,
-        /// `remove` or `move`) of `symbol`, with `to` for a rename or move. A peer
-        /// whose plan or files meet the symbol is told. Advisory.
-        parts: Vec<IntentPartArg> = default,
-    }
-
-    /// One typed part of an intent (issue #33).
-    struct IntentPartArg {
-        /// `rename`, `change_signature`, `remove` or `move`.
-        kind: String,
-        /// The name acted on: 1 to 128 letters, digits, underscores, dollars, dots or colons.
-        symbol: String,
-        /// The new name, required for a rename; optional for a move.
-        to: Option<String> = default,
     }
 
     struct IntentEndArgs {
@@ -201,40 +182,11 @@ impl McpAdapter {
     ) -> Result<CallToolResult, ErrorData> {
         self.forward(
             args.request_id,
-            if args.changes.is_empty() && args.reads.is_empty() && args.parts.is_empty() {
-                Command::IntentSet {
-                    ttl_ms: args.ttl_ms,
-                    session_id: args.session_id,
-                    paths: args.paths,
-                    summary: args.summary,
-                }
-            } else {
-                Command::IntentPlan {
-                    ttl_ms: args.ttl_ms,
-                    session_id: args.session_id,
-                    paths: args.paths,
-                    summary: args.summary,
-                    changes: args.changes,
-                    reads: args.reads,
-                    parts: args
-                        .parts
-                        .into_iter()
-                        .map(|part| {
-                            let kind = serde_json::from_value(serde_json::Value::String(part.kind))
-                                .map_err(|_| {
-                                    ErrorData::invalid_params(
-                                        "kind is rename, change_signature, remove or move",
-                                        None,
-                                    )
-                                })?;
-                            Ok(langspan_core::IntentPart {
-                                kind,
-                                symbol: part.symbol,
-                                to: part.to,
-                            })
-                        })
-                        .collect::<Result<_, ErrorData>>()?,
-                }
+            Command::IntentSet {
+                ttl_ms: args.ttl_ms,
+                session_id: args.session_id,
+                paths: args.paths,
+                summary: args.summary,
             },
         )
         .await

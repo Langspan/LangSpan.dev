@@ -158,7 +158,6 @@ time:
 | `invalid_hosts` | No | A host name or host list is invalid. |
 | `invalid_id` | No | An ID is not 1 to 128 ASCII letters, digits, dots, underscores or hyphens. |
 | `invalid_input_digest` | No | A tool input digest is not 64 hexadecimal characters. |
-| `invalid_key` | No | A contract key is not 1 to 64 lowercase ASCII letters, digits, dots, underscores or hyphens. |
 | `invalid_landing` | No | A landing records too many commits. |
 | `invalid_left` | No | A briefing names too many sessions that left work. |
 | `invalid_limit` | No | A count, window or limit is out of its range. |

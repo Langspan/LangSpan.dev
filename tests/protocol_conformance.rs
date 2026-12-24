@@ -49,17 +49,16 @@ fn intent_lease_schema_agrees_with_the_wire() {
         panic!("expected intent fixture");
     };
     intent.expires_at_ms = Some(1500);
-    for op in ["intent_set", "intent_plan"] {
-        let mut wire = json!({"version":10,"request_id":"set","command":{
-            "op":op,"session_id":"s","paths":["a.rs"],"summary":"edit"
-        }});
-        meets("request.schema.json", &wire, op);
-        wire["command"]["ttl_ms"] = json!(1000);
-        meets("request.schema.json", &wire, op);
-        serde_json::from_value::<Request>(wire.clone()).unwrap();
-        wire["command"]["ttl_ms"] = json!("1000");
-        assert!(schemas().check("request.schema.json", &wire).is_err());
-    }
+    let op = "intent_set";
+    let mut wire = json!({"version":10,"request_id":"set","command":{
+        "op":op,"session_id":"s","paths":["a.rs"],"summary":"edit"
+    }});
+    meets("request.schema.json", &wire, op);
+    wire["command"]["ttl_ms"] = json!(1000);
+    meets("request.schema.json", &wire, op);
+    serde_json::from_value::<Request>(wire.clone()).unwrap();
+    wire["command"]["ttl_ms"] = json!("1000");
+    assert!(schemas().check("request.schema.json", &wire).is_err());
     let wire = serde_json::to_value(&response).unwrap();
     meets("response.schema.json", &wire, "intent response");
     meets(

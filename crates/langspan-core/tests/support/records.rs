@@ -7,9 +7,9 @@ use std::collections::BTreeSet;
 
 use langspan_core::{
     AnchorState, Arity, CheckReport, CheckResult, Command, Event, FileKind, FileState,
-    InflightSymbol, IntentPart, LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions,
-    Rebased, State, SymbolFindings, TestResults, ToSymbol, ToolIdentity, TurnQueueing,
-    TypedMentions, UnitKey, WrittenLines, apply, decide,
+    InflightSymbol, LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, Rebased, State,
+    SymbolFindings, TestResults, ToSymbol, ToolIdentity, TurnQueueing, UnitKey, WrittenLines,
+    apply, decide,
 };
 
 /// Decides `command`, asserts `decide` left `state` unchanged, applies its
@@ -274,9 +274,6 @@ pub struct Intent {
     pub paths: Vec<String>,
     pub summary: String,
     pub generation: u64,
-    pub changes: Vec<String>,
-    pub reads: Vec<String>,
-    pub parts: Vec<IntentPart>,
 }
 
 impl Default for Intent {
@@ -285,9 +282,6 @@ impl Default for Intent {
             paths: Vec::new(),
             summary: String::new(),
             generation: 1,
-            changes: Vec::new(),
-            reads: Vec::new(),
-            parts: Vec::new(),
         }
     }
 }
@@ -304,9 +298,6 @@ impl Intent {
             paths,
             summary,
             generation,
-            changes,
-            reads,
-            parts,
         } = self;
         langspan_core::Intent {
             expires_at_ms: None,
@@ -315,9 +306,9 @@ impl Intent {
             paths,
             summary,
             generation,
-            changes,
-            reads,
-            parts,
+            changes: Default::default(),
+            reads: Default::default(),
+            parts: Default::default(),
         }
     }
 }
@@ -554,7 +545,6 @@ pub struct BriefPrepared {
     pub inflight: Vec<InflightSymbol>,
     pub inflight_partial: bool,
     pub mentioned: BTreeSet<String>,
-    pub typed: TypedMentions,
 }
 
 #[allow(dead_code)]
@@ -574,7 +564,6 @@ impl BriefPrepared {
             inflight,
             inflight_partial,
             mentioned,
-            typed,
         } = self;
         Command::BriefPrepared {
             session_id: session.into(),
@@ -593,7 +582,6 @@ impl BriefPrepared {
             inflight,
             inflight_partial,
             mentioned,
-            typed,
         }
     }
 }
