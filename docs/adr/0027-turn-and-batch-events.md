@@ -120,6 +120,16 @@ that names an `agent_id` is refused: Codex gives a subagent's events the
 parent's session ID, so a subagent's stop must not end the parent's reply.
 Codex `SubagentStop` is not registered for the same reason.
 
+**Amended 23 December 2026.** Codex's published hook input schema lists
+`agent_id` on `PreToolUse` and `PostToolUse` as well as `SubagentStop`. A
+Codex event that names one now belongs to a session of its own below the
+parent's, as a Claude Code subagent's does, and `SubagentStop` is registered
+and ends that session alone. Codex 0.174.0 sent these fields for
+two real subagents ([`fixtures/codex-0.174.0-subagents.jsonl`](../../fixtures/codex-0.174.0-subagents.jsonl),
+16 of the session's 58 events, with paths and IDs replaced). Left out are model
+requests, MCP calls, the subagent launches and `SubagentStart`, none of which
+LangSpan registers.
+
 **Codex's first edit of a file: a snapshot instead of a read.** When a Codex
 `apply_patch` is admitted and the admission lists files with no recorded
 version (`base_unknown`), the hook records the version it gave the admission

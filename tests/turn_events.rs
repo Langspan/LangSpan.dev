@@ -611,11 +611,80 @@ fn a_codex_stop_releases_the_turns_admissions_and_session_end_ends_it() {
     assert_eq!(f.codex_replay(8..=8).coverage, "briefed");
     assert!(!f.state().activity()[CODEX_A].ended);
 
-    let mut sub = json!({"session_id": ALICE, "cwd": f.work(), "hook_event_name": "Stop",
-                         "turn_id": "t", "agent_id": "agent-1"});
-    assert_eq!(f.hook("codex", sub.clone()).coverage, "unsupported");
-    sub["hook_event_name"] = json!("SubagentStop");
-    assert_eq!(f.hook("codex", sub).coverage, "unsupported");
+    let nameless = json!({"session_id": ALICE, "cwd": f.work(), "turn_id": "t",
+                          "hook_event_name": "SubagentStop"});
+    assert_eq!(f.hook("codex", nameless).coverage, "unsupported");
+}
+
+/// Codex 0.174.0's own events for two subagents, with one edit and one
+/// command changed so that the two meet.
+#[test]
+fn codex_subagents_are_sessions_of_their_own_below_the_one_that_started_them() {
+    let cart = "TAX = 0.2\n\n\ndef total(prices):\n    subtotal = sum(prices)\n    return round(subtotal * (1 + TAX), 2)\n";
+    let f = World::files("ls-turn-sub", &[("cart.py", cart)]);
+    let f = f.committed().started(&[]);
+    let captured = |number: usize| -> Value {
+        let line = include_str!("../fixtures/codex-0.174.0-subagents.jsonl")
+            .lines()
+            .nth(number - 1)
+            .unwrap()
+            .replace("/work/demo", f.work().to_str().unwrap());
+        serde_json::from_str(&line).unwrap()
+    };
+    let with = |number: usize, input: &Value| {
+        let mut event = captured(number);
+        event["tool_input"] = input.clone();
+        f.hook("codex", event)
+    };
+    let parent = CODEX_A.to_owned();
+    let (one, two) = (
+        format!("{parent}.00000000-0000-7000-8000-00000000000b"),
+        format!("{parent}.00000000-0000-7000-8000-00000000000c"),
+    );
+
+    for number in 1..=6 {
+        let run = f.hook("codex", captured(number));
+        assert_ne!(run.coverage, "unsupported", "event {number}: {run:?}");
+    }
+    let docstring = captured(7)["tool_input"].clone();
+    let first = f.hook("codex", captured(7));
+    assert_eq!(first.coverage, "admitted", "{}", first.detail);
+    let second = with(9, &docstring);
+    assert_eq!(second.coverage, "denied", "{}", second.detail);
+    assert!(second.stdout.contains("00000000000b"), "{}", second.stdout);
+    for (own, held) in [(&one, 1), (&two, 0), (&parent, 0)] {
+        assert_eq!(f.leases(own).len(), held, "{own}");
+    }
+    let sessions = f.state().sessions().clone();
+    for own in [&one, &two] {
+        assert_eq!(sessions[own].parent.as_deref(), Some(CODEX_A));
+    }
+
+    let made = json!({"command": "printf 'made\\n' > made.txt"});
+    with(5, &made);
+    fs::write(f.work().join("made.txt"), "made\n").unwrap();
+    with(6, &made);
+    let wrote: Vec<_> = f
+        .events()
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::OperationObserved { observation } if observation.paths == ["made.txt"] => {
+                Some(observation.session_id)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(wrote, [two.clone()]);
+
+    let stop = f.hook("codex", captured(11));
+    assert_eq!(stop.coverage, "subagent_ended", "{}", stop.detail);
+    assert!(stop.stdout.is_empty(), "{}", stop.stdout);
+    let ended = |own: &String| f.state().activity().get(own).is_some_and(|a| a.ended);
+    assert!(ended(&one) && !ended(&two) && !ended(&parent));
+    let mut again = captured(9);
+    again["tool_use_id"] = json!("call-again");
+    let again = f.hook("codex", again);
+    assert_eq!(again.coverage, "admitted", "{}", again.detail);
 }
 
 #[test]

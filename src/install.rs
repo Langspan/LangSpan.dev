@@ -114,10 +114,8 @@ impl Vendor {
 
     /// Session events with no tool matcher: discovery and peer briefings,
     /// the end of a reply and of a tool batch ([ADR 0027](../docs/adr/0027-turn-and-batch-events.md)).
-    /// Codex has no StopFailure or PostToolBatch, and its SubagentStop names
-    /// a subagent whose tool events carry the parent's session ID, which this
-    /// adapter does not cover. Antigravity has no session-end event, and its
-    /// `Stop` requires a decision, so it is not registered (ADR 0035).
+    /// Codex has no StopFailure or PostToolBatch. Antigravity has no session-end
+    /// event, and its `Stop` requires a decision, so it is not registered (ADR 0035).
     fn lifecycle_events(self) -> &'static [&'static str] {
         match self {
             Self::ClaudeCode => &[
@@ -133,6 +131,7 @@ impl Vendor {
                 "SessionStart",
                 "UserPromptSubmit",
                 "Stop",
+                "SubagentStop",
                 "SessionEnd",
                 "PermissionRequest",
             ],

@@ -203,8 +203,8 @@ tests don't yet run there, so no Windows run has exercised these checks in
 Claude Code covers `Edit`/`Write`; Codex covers canonical `apply_patch` additions,
 updates, deletions and moves. A move claims source and destination in one set.
 Both hosts' `Bash` calls are covered partly, as described under "Shell
-commands" below. Shell wrappers around `apply_patch`, remote-environment selectors, unknown directives, unsupported
-paths and Codex subagent envelopes receive no coordination decision. Missing or
+commands" below. Shell wrappers around `apply_patch`, remote-environment selectors, unknown directives, and
+unsupported paths receive no coordination decision. Missing or
 unrecognized post results remain unknown. Real Codex host acceptance is not
 inferred from the source-derived fixtures.
 
@@ -480,7 +480,7 @@ Guarded by tests (`tests/turn_events.rs`, `crates/langspan-core/tests/host_stops
 only the stopping session's open tool admissions are released; a parent's
 stop leaves a running subagent's admissions open; free text is never kept as
 a failure; a stop prints nothing; an unknown session is not registered by a
-stop; Codex subagent events are refused; Claude Code edits get no snapshot.
+stop; a Codex subagent's stop ends that subagent alone; Claude Code edits get no snapshot.
 
 ## Shell commands
 

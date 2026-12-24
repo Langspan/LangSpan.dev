@@ -42,6 +42,14 @@ fn host_identity(value: Option<&str>) -> Result<String, Reply> {
     }
 }
 
+/// The session an event belongs to, with the parent of a subagent's: a
+/// subagent's events carry the parent's `session_id` and its own `agent_id`.
+fn event_session(event: &HostEvent) -> Result<(String, Option<String>), Reply> {
+    let host = host_identity(event.session_id.as_deref())?;
+    hook::own_session(SOURCE, &host, event.agent_id.as_deref())
+        .ok_or_else(|| unsupported("subagent identity is outside supported grammar"))
+}
+
 fn parse_event(
     body: &[u8],
     config: &Config,
@@ -70,12 +78,7 @@ fn parse_event(
             ));
         }
     };
-    if event.agent_id.is_some() {
-        return Err(unsupported(
-            "Codex subagent identity is not covered by this adapter",
-        ));
-    }
-    let host_session = host_identity(event.session_id.as_deref())?;
+    let id = event_session(&event)?;
     let tool_use_id = host_identity(event.tool_use_id.as_deref())?;
     let is_pre = match event.hook_event_name.as_str() {
         "PreToolUse" => true,
@@ -87,7 +90,7 @@ fn parse_event(
         }
     };
     if is_shell {
-        return parse_shell(&event, host_session, tool_use_id, is_pre, config, deadline);
+        return parse_shell(&event, id, tool_use_id, is_pre, config, deadline);
     }
     let phase = if is_pre {
         Phase::Pre
@@ -137,7 +140,7 @@ fn parse_event(
         SOURCE,
         Some(cwd),
         target.as_deref(),
-        (host_session, None),
+        id,
         crate::hook_workspace::HookDeadline::new(deadline, is_pre),
     )?;
     let paths: BTreeSet<_> = raw_paths
@@ -183,7 +186,7 @@ fn parse_event(
 /// PostToolUse fires once the process has exited; workspace changes are found by comparison.
 fn parse_shell(
     event: &HostEvent,
-    host_session: String,
+    id: (String, Option<String>),
     tool_use_id: String,
     is_pre: bool,
     config: &Config,
@@ -205,7 +208,7 @@ fn parse_shell(
         SOURCE,
         Some(cwd),
         command,
-        (host_session, None),
+        id,
         crate::hook_workspace::HookDeadline::new(deadline, is_pre),
     )?;
     let operation = hook::shell_operation(
@@ -278,13 +281,8 @@ fn shell_result(text: &str) -> hook::ShellResult {
 }
 
 fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
-    if event.agent_id.is_some() {
-        return Err(Reply::none(
-            "unsupported",
-            "Codex subagent identity is not covered by this adapter",
-        ));
-    }
     match event.hook_event_name.as_str() {
+        "SubagentStop" if event.agent_id.is_some() => Ok(TurnKind::SubagentStop),
         "Stop" => Ok(TurnKind::Stop {
             failure: None,
             read_usage: false,
@@ -298,6 +296,13 @@ fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
 
 /// Runs the Codex hook adapter with the caller's remaining deadline.
 pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply {
+    let mut reply = dispatch(input, config, deadline);
+    let settled = hook::settle_ended_workers(config, deadline);
+    reply.detail.push_str(&settled);
+    reply
+}
+
+fn dispatch(input: impl Read, config: &Config, deadline: Instant) -> Reply {
     if Instant::now() >= deadline {
         return Reply::none("timeout", "Codex hook deadline elapsed before parsing");
     }
@@ -478,7 +483,7 @@ mod tests {
             "*** Begin Patch\n*** Delete File: inside.txt\n*** Delete File: ../outside.txt\n*** End Patch"
         );
         let mut subagent = f.event(false);
-        subagent["agent_id"] = serde_json::json!("agent-example");
+        subagent["agent_id"] = serde_json::json!("");
         let mut relative_cwd = f.event(false);
         relative_cwd["cwd"] = serde_json::json!("relative");
         let mut unknown_input = f.event(false);

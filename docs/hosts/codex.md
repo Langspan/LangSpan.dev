@@ -52,7 +52,7 @@ Setup writes these files:
 
 | File | What LangSpan adds |
 | --- | --- |
-| `~/.codex/hooks.json` | Hooks for 7 events |
+| `~/.codex/hooks.json` | Hooks for 8 events |
 | `~/.codex/config.toml` | A marked `[mcp_servers.langspan]` table |
 | `~/.codex/AGENTS.md` | A marked section with the LangSpan skill |
 
@@ -70,7 +70,10 @@ Codex runs `langspan hook codex` at these events:
 | `PostToolUse` | `apply_patch`, `Bash` | Records the edit and a shell command's changes. |
 | `PermissionRequest` | | Reports a swarm member's permission request. The owner answers it in Codex. |
 | `Stop` | | Ends the holds the reply still has open, and runs the automatic check when it is on. |
+| `SubagentStop` | | Ends the subagent's own session, not its parent's. |
 | `SessionEnd` | | Ends the session and leaves its trail. |
+
+Each subagent Codex starts is a session of its own below yours, so two of them are kept apart like two agents. Two subagents of a real Codex 0.174.0 session sent these events. When a subagent calls LangSpan's MCP tools it names your session, not its own.
 
 A refused edit reaches the agent as Codex's own hook message. From a real
 Codex session on 25 November 2026
