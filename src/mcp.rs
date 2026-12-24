@@ -937,24 +937,10 @@ mod tests {
     }
 
     #[test]
-    fn descriptions_name_what_a_caller_must_do_next_and_reads_expose_no_process_binding() {
+    fn status_explains_liveness_and_reads_expose_no_process_binding() {
         let router = McpAdapter::tool_router();
-        for (name, words) in [
-            ("langspan_status", &["liveness"][..]),
-            (
-                "langspan_commit_mine",
-                &["`running`", "wait until it ends", "langspan_adopt"][..],
-            ),
-            ("langspan_my_changes", &["subagent that may still run"][..]),
-        ] {
-            let tool = router.get(name).unwrap();
-            for word in words {
-                assert!(
-                    tool.description.as_deref().unwrap().contains(word),
-                    "{name}: {word}"
-                );
-            }
-        }
+        let status = router.get("langspan_status").unwrap();
+        assert!(status.description.as_deref().unwrap().contains("liveness"));
         assert!(router.get("langspan_attach_pid").is_none());
         for name in [
             "langspan_status",

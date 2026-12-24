@@ -174,6 +174,19 @@ async fn stdio_lists_typed_tools_and_reports_an_unavailable_daemon() {
             );
         }
     }
+    for (name, words) in [
+        (
+            "langspan_commit_mine",
+            &["`running`", "wait until it ends", "langspan_adopt"][..],
+        ),
+        ("langspan_my_changes", &["subagent that may still run"][..]),
+    ] {
+        let tool = tools.iter().find(|tool| tool.name == name).expect(name);
+        let text = tool.description.as_deref().unwrap_or_default();
+        for word in words {
+            assert!(text.contains(word), "{name} does not say {word}");
+        }
+    }
     for tool in &tools {
         assert_eq!(
             tool.input_schema.get("additionalProperties"),

@@ -368,8 +368,9 @@ impl Session<'_> {
     fn compared(
         &self,
         run: &mut crate::shell::Record,
-        ran: bool,
+        (background, ran): (bool, bool),
     ) -> Result<(Vec<String>, usize), crate::Error> {
+        run.background |= background;
         if !ran {
             return Ok((Vec::new(), 0));
         }
@@ -435,8 +436,7 @@ impl Session<'_> {
         &mut self,
         ids: &Identities,
         operation: &langspan_core::ToolIdentity,
-        context: bool,
-        (background, ran): (bool, bool),
+        (context, background, ran): (bool, bool, bool),
     ) -> Reply {
         let state_dir = &self.config.state_dir;
         let Some(record) = crate::shell::load(state_dir, &ids.operation_id) else {
@@ -453,8 +453,7 @@ impl Session<'_> {
             }
             None => {
                 let mut run = record;
-                run.background |= background;
-                let result = self.compared(&mut run, ran);
+                let result = self.compared(&mut run, (background, ran));
                 run.finished_ms = Some(crate::shell::now_ms());
                 run.finished_clock_ms = Some(crate::time::clock::now_ms());
                 match result {

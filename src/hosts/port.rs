@@ -135,7 +135,6 @@ impl Reply {
         }
     }
 
-    /// The stdout that adds `context` to what the model sees at `event`.
     pub(crate) fn told(event: &str, context: &str) -> String {
         json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": context}})
             .to_string()
