@@ -261,7 +261,6 @@ rank_inputs
 recall_notes
 remember_lookups
 rename_evidence_words
-restore_status
 reversals
 session_seen_due
 shrink_status

@@ -7,7 +7,7 @@ use super::{
 use super::{AskedToStop, Inputs};
 use crate::daemon::scan_worker::{MOST_PATIENCE, PATIENCE};
 use crate::time::clock::Clock;
-use langspan_core::{Command, Outcome};
+use langspan_core::{Command, LivenessStatus, Outcome};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     path::{Path, PathBuf},
@@ -245,7 +245,7 @@ impl Owner {
             }
         }
         if watch_ticked {
-            self.check_retired_workspaces();
+            self.check_retired_workspaces(now);
         }
         self.start_scan(clock);
         self.flush_prune(clock);
@@ -362,7 +362,8 @@ impl Owner {
             self.next_urgent = ended + rest_after(took, times, self.urgent_after.max(took));
         } else {
             let stirs = self.scan_began.duration_since(self.stirred) < STIRS;
-            let checkouts = self.parts.store.state().workspaces().len();
+            let all = self.parts.store.state().workspaces().len();
+            let checkouts = all.saturating_sub(self.retired_workspaces.len());
             let rest = rest_of_turn(took, self.scan_every, stirs, checkouts);
             self.next_scan = ended + rest;
         }
@@ -437,7 +438,7 @@ impl Owner {
             }
         }
         if scan_failed {
-            self.check_retired_workspaces();
+            self.check_retired_workspaces(now);
         }
     }
 
@@ -448,7 +449,7 @@ impl Owner {
             return;
         }
         let turn_waits = self.was_urgent && now >= self.next_scan;
-        self.check_retired_workspaces();
+        self.check_retired_workspaces(clock.now_ms());
         let state = self.parts.store.state();
         let urgent = (urgent_due && !turn_waits)
             .then(|| {
@@ -508,7 +509,7 @@ impl Owner {
         }
     }
 
-    fn check_retired_workspaces(&mut self) {
+    fn check_retired_workspaces(&mut self, now: u64) {
         let workspaces = self.parts.store.state().workspaces();
         self.retired_workspaces
             .retain(|id| workspaces.contains_key(id.as_str()));
@@ -528,6 +529,46 @@ impl Owner {
             self.pending_forget.insert(id);
             self.prune_pending = true;
             self.prune_retry_at = None;
+        }
+        self.remove_own_folders_that_are_gone(now);
+    }
+
+    fn remove_own_folders_that_are_gone(&mut self, now: u64) {
+        let parts = &self.parts;
+        let folders = parts.directory.join("folders");
+        let state = parts.store.state();
+        let runs_in = |id: &str| {
+            state.session_liveness().iter().any(|(session, seen)| {
+                seen.status != LivenessStatus::Exited
+                    && (state.sessions().get(session)).is_some_and(|own| own.workspace_id == id)
+            })
+        };
+        let gone: Vec<Command> = (state.workspaces().values())
+            .filter(|one| Path::new(&one.root).starts_with(&folders))
+            .filter(|one| {
+                Path::new(&one.root).try_exists().is_ok_and(|there| !there)
+                    && !runs_in(&one.workspace_id)
+            })
+            .map(|one| Command::WorkspaceRemove {
+                workspace_id: one.workspace_id.clone(),
+                apply: true,
+            })
+            .filter(|remove| {
+                let would = langspan_core::decide(state, remove, "remove", now).outcome;
+                matches!(would, Outcome::WorkspaceRemoval { ending, .. }
+                    if ending.notes == 0 && ending.messages_pending == 0)
+            })
+            .collect();
+        for remove in gone {
+            let generation = self.parts.store.state().generation();
+            let id = crate::daemon::internal_request_id("own-folder-gone", generation, now);
+            if let Ok(Execution {
+                outcome: Outcome::WorkspaceRemoval { workspace_id, .. },
+                ..
+            }) = self.parts.store.execute(&id, &remove, &remove, now)
+            {
+                self.note_removed(&workspace_id);
+            }
         }
     }
 

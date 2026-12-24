@@ -1109,6 +1109,9 @@ mod daemon {
             &daemon.state(),
             &langspan::protocol::Request::new("busy-status", Command::Status),
         );
+        let list = daemon.cli(&["workspace", "list"]);
+        let add = ["workspace", "add", "w2", "/", "--request-id", "add-w2"];
+        let add = daemon.cli(&add);
         daemon.stop();
         let _ = compaction.wait();
         let response = answer
@@ -1127,6 +1130,16 @@ mod daemon {
             "{stderr}"
         );
         assert!(stderr.contains("\"queue_age_ms\":"), "{stderr}");
+        let said = |output: &Output| {
+            String::from_utf8_lossy(&[&*output.stdout, &output.stderr].concat()).into_owned()
+        };
+        let (list, add) = (said(&list), said(&add));
+        assert!(list.contains("coordination_unavailable"), "{list}");
+        assert!(
+            !list.contains("request ID"),
+            "a read has none to repeat: {list}"
+        );
+        assert!(add.contains("add-w2"), "{add}");
     }
 }
 

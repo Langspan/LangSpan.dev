@@ -379,7 +379,7 @@ pub(crate) fn with_checkout<T>(
     let removal = Instant::now() + Duration::from_secs(30);
     let _ = git::run_network(root, &["worktree", "remove", "--force", path], removal);
     drop(own);
-    let _ = git::run_network(root, &["worktree", "prune"], removal);
+    let _ = git::run_network(root, &["worktree", "remove", "--force", path], removal);
     result
 }
 
@@ -445,7 +445,7 @@ pub(crate) fn with_policy_checkout<T>(
     let removal = Instant::now() + Duration::from_secs(30);
     let _ = git::run_network(root, &["worktree", "remove", "--force", path], removal);
     drop(own);
-    let _ = git::run_network(root, &["worktree", "prune"], removal);
+    let _ = git::run_network(root, &["worktree", "remove", "--force", path], removal);
     result
 }
 

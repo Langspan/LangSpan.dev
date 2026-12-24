@@ -1,6 +1,6 @@
 //! Default status must show every holder when the live records fit the budget.
 use super::{NOW, base, lease, records, session, size};
-use langspan_core::{LeaseStatus, restore_status, shrink_status, status_view};
+use langspan_core::{LeaseStatus, shrink_status, status_view};
 use proptest::prelude::*;
 
 fn check_holders(holders: usize, signatures: usize, old_worktrees: usize, budget: Option<usize>) {
@@ -49,14 +49,6 @@ fn check_holders(holders: usize, signatures: usize, old_worktrees: usize, budget
     );
     assert_eq!(summary.omitted_open, 0);
     assert_eq!(view.workspaces().get("w"), essential.workspaces().get("w"));
-    restore_status(
-        &mut view,
-        &mut summary,
-        &state,
-        &["workspaces", "activity.inflight_told"],
-    );
-    assert_eq!(view.workspaces(), state.workspaces());
-    assert_eq!(view.activity(), state.activity());
 }
 
 #[test]

@@ -1,7 +1,6 @@
 //! Historical status frame regression from issue #888.
 use langspan_core::{
-    Command, Event, Outcome, State, StatusSummary, apply, decide, restore_status, shrink_status,
-    status_view,
+    Command, Event, Outcome, State, StatusSummary, apply, decide, shrink_status, status_view,
 };
 use proptest::prelude::*;
 
@@ -39,7 +38,7 @@ fn bytes(state: &State, summary: &StatusSummary) -> usize {
     serde_json::to_vec(&(state, summary)).unwrap().len()
 }
 
-fn fits_and_restores(state: &State, budget: usize) {
+fn fits_or_names_what_is_left_out(state: &State, budget: usize) {
     let (mut view, mut summary) = status_view(state, 20);
     let initially_fits = bytes(&view, &summary) <= budget;
     shrink_status(&mut view, &mut summary, |view, summary| {
@@ -52,12 +51,7 @@ fn fits_and_restores(state: &State, budget: usize) {
     if summary.omitted.iter().any(|name| name == "scan_failures") {
         assert!(!initially_fits);
         assert!(view.scan_failures().is_empty());
-        let previous_summary = summary.clone();
-        restore_status(&mut view, &mut summary, state, &[]);
-        assert!(view.scan_failures().is_empty());
-        assert_eq!(summary, previous_summary);
-        restore_status(&mut view, &mut summary, state, &["scan_failures"]);
-        assert!(!summary.omitted.iter().any(|name| name == "scan_failures"));
+        return;
     }
     assert_eq!(view.scan_failures(), state.scan_failures());
 }
@@ -65,14 +59,14 @@ fn fits_and_restores(state: &State, budget: usize) {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 128, ..ProptestConfig::default() })]
     #[test]
-    fn status_fits_and_each_scan_diagnostic_is_present_or_recoverable(
+    fn status_fits_and_each_scan_diagnostic_is_present_or_named(
         count in 0usize..33, width in 1usize..=200, symbol in prop_oneof![Just('x'), Just('λ'), Just('🦀')],
         budget in prop_oneof![1024usize..16384, Just(PAGE_BYTES)]
     ) {
         let mut state = booted();
         let detail: String = std::iter::repeat_n(symbol, width).collect();
         for index in 0..count { failed_observation(&mut state, index, &detail); }
-        fits_and_restores(&state, budget);
+        fits_or_names_what_is_left_out(&state, budget);
     }
 }
 
@@ -83,10 +77,10 @@ fn first_oversized_200_character_ascii_prefix_fits_the_production_budget() {
     for index in 0..152 {
         failed_observation(&mut state, index, &detail);
     }
-    fits_and_restores(&state, PAGE_BYTES);
+    fits_or_names_what_is_left_out(&state, PAGE_BYTES);
     failed_observation(&mut state, 152, &detail);
     assert_eq!(state.scan_failures().len(), 153);
-    fits_and_restores(&state, PAGE_BYTES);
+    fits_or_names_what_is_left_out(&state, PAGE_BYTES);
 }
 
 #[test]
@@ -95,5 +89,5 @@ fn six_short_unicode_diagnostics_fit_or_remain_recoverable() {
     for index in 0..6 {
         failed_observation(&mut state, index, &"🦀".repeat(35));
     }
-    fits_and_restores(&state, 1024);
+    fits_or_names_what_is_left_out(&state, 1024);
 }

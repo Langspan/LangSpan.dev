@@ -563,6 +563,29 @@ mod unix {
         )
     }
 
+    pub(super) fn is_question(command: &Command) -> bool {
+        use langspan_core::Route;
+        match command.route() {
+            Route::Read | Route::Index | Route::Internal => true,
+            Route::Decide => false,
+            Route::Store => matches!(
+                command,
+                Command::Events { .. }
+                    | Command::StateSummary { .. }
+                    | Command::StatusRecords { .. }
+            ),
+        }
+    }
+
+    pub(super) fn too_busy(id: String, question: bool, why: &str) -> Response {
+        let again = if question {
+            "ask again".into()
+        } else {
+            format!("send it again with the same request ID, {id:?}")
+        };
+        let text = format!("{why}; {again}");
+        error(id, 0, ErrorCode::CoordinationUnavailable, text)
+    }
     pub(super) fn error(
         id: String,
         generation: u64,

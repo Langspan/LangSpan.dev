@@ -88,8 +88,8 @@ pub use shared::live_lease;
 pub(crate) use shared::*;
 pub use state::{SnapshotRecord, State};
 pub use status::{
-    STATUS_RECENT_MS, StatusPosition, StatusRecord, StatusResume, StatusSummary, restore_status,
-    shrink_status, status_records, status_view,
+    STATUS_RECENT_MS, StatusPosition, StatusRecord, StatusResume, StatusSummary, shrink_status,
+    status_records, status_view,
 };
 pub use status_line::{
     ClockAnchor, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind, StatusLine,
