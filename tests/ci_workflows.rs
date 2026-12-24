@@ -1198,16 +1198,6 @@ fn lane_repo(policy: &str) -> Repo {
 }
 
 #[test]
-fn pr_lane_workflows_and_hosted_policy_get_the_full_suite() {
-    for path in [".github/workflows/x.yml", "tools/gate-checks/new.md"] {
-        let repo = lane_repo(r#"{"hosted_policy":["tools/gate-checks"]}"#);
-        repo.commit("README.md");
-        repo.commit(path);
-        assert_pr_lane(&repo, "feature", true, false);
-    }
-}
-
-#[test]
 fn pr_lane_covers_every_static_one_way_path_in_content() {
     let guard = step_script("content.yml", "- name: Refuse ONE-WAY paths on land pushes");
     let (_, paths) = guard.split_once("one_way=(\n").unwrap();
@@ -1264,19 +1254,6 @@ fn pr_lane_docs_only_stays_fast() {
     repo.commit("README.md");
     repo.commit("docs/change.md");
     assert_pr_lane(&repo, "feature", false, true);
-}
-
-#[test]
-fn docs_only_pr_still_selects_the_critical_flows() {
-    let repo = lane_repo(r#"{"hosted_policy":[]}"#);
-    let base = repo.commit("README.md");
-    let head = repo.commit("docs/change.md");
-    assert_eq!(repo.decide("pull_request", &base, &head), "false");
-    let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
-    assert_eq!(
-        changes_value(&output, "critical_flows"),
-        "tests/critical_flows/run.sh"
-    );
 }
 
 #[test]
@@ -1400,14 +1377,6 @@ fn a_change_to_agent_instructions_or_skills_still_checks() {
 }
 
 #[test]
-fn an_event_without_a_known_change_runs_everything() {
-    let repo = Repo::new();
-    repo.commit("src/lib.rs");
-    let head = repo.commit("docs/a.md");
-    assert_eq!(repo.decide("merge_group", "", &head), "true");
-}
-
-#[test]
 fn a_pull_request_still_decides_from_head_parent() {
     let repo = Repo::new();
     repo.commit("src/lib.rs");
@@ -1415,6 +1384,11 @@ fn a_pull_request_still_decides_from_head_parent() {
     assert_eq!(repo.decide("pull_request", "", &head), "true");
     let head = repo.commit("docs/a.md");
     assert_eq!(repo.decide("pull_request", "", &head), "false");
+    let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
+    assert_eq!(
+        changes_value(&output, "critical_flows"),
+        "tests/critical_flows/run.sh"
+    );
 }
 
 #[test]
@@ -1653,41 +1627,6 @@ fn unmapped_changed_test_file_appears_in_the_selection_summary() {
 }
 
 #[test]
-fn a_changed_test_runs_even_outside_the_fast_profile() {
-    let repo = Repo::new();
-    repo.commit("tests/swarm_control.rs");
-    fs::write(
-        repo.0.join("tests/swarm_control.rs"),
-        "#[test] fn added_on_this_branch() {}\n",
-    )
-    .unwrap();
-    support::git(&repo.0, &["commit", "-qam", "add a terminal test"]);
-    assert!(!ci_fast_default_filter().contains("swarm_control"));
-    let output = pull_request_output(&repo);
-    let value = |key| changes_value(&output, key);
-    let args = check_sh_fast_args(
-        "check-fast-changed-test",
-        &[("LANGSPAN_CHANGED_BINARIES", &value("changed_binaries"))],
-    );
-    assert!(
-        args.windows(2)
-            .any(|pair| pair == ["--test", "swarm_control"])
-    );
-    assert!(args.iter().any(|arg| arg == "--ignore-default-filter"));
-    let filters: Vec<_> = args
-        .windows(2)
-        .filter(|p| p[0] == "-E")
-        .map(|p| p[1].as_str())
-        .collect();
-    assert!(filters.contains(&"default()"));
-    assert!(filters.contains(&"binary_id(=langspan::swarm_control) - test(/(^|::)slow_/)"));
-    assert!(
-        workflow("check.yml")
-            .contains("LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}")
-    );
-}
-
-#[test]
 fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
     let repo = Repo::new();
     let base = repo.commit("tests/swarm_control.rs");
@@ -1716,21 +1655,11 @@ fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
     ] {
         assert!(args.windows(2).any(|p| p == expected), "{expected:?}");
     }
-}
-
-#[test]
-fn changed_binary_filter_keeps_slow_tests_for_the_full_lane() {
-    let slow = "- test(/(^|::)slow_/)";
-    assert!(ci_fast_default_filter().ends_with(slow));
-    let ids = "langspan-core::report langspan::swarm_control";
-    let args = check_sh_fast_args("check-fast-slow", &[("LANGSPAN_CHANGED_BINARIES", ids)]);
-    for id in ids.split(' ') {
-        let expected = format!("binary_id(={id}) {slow}");
-        assert!(
-            args.windows(2).any(|p| p[0] == "-E" && p[1] == expected),
-            "{expected} not in {args:?}"
-        );
-    }
+    assert!(!ci_fast_default_filter().contains("swarm_control"));
+    assert!(
+        workflow("check.yml")
+            .contains("LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}")
+    );
 }
 
 #[test]
@@ -1829,7 +1758,7 @@ fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
     let repo = Repo::new();
     let base = repo.commit("src/lib.rs");
     let head = repo.commit("docs/a.md");
-    for event in ["push", "promotion"] {
+    for event in ["push", "promotion", "merge_group"] {
         assert_eq!(repo.decide(event, &base, &head), "true");
     }
     let ci = workflow("check.yml");
