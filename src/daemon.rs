@@ -885,56 +885,12 @@ mod unix {
         request: Request,
         inputs: Inputs,
     ) -> Response {
-        let reads_blind = reads_blind_in_scope(&request.command);
         let acting = langspan_core::acting_session(&request.command).map(str::to_owned);
-        let mut response = answer(store, graph, state_dir, request, inputs);
+        let response = answer(store, graph, state_dir, request, inputs);
         if let Some(session_id) = acting {
             super::seen::record(store, session_id, &response.outcome, now_ms());
         }
-        if !reads_blind && let Some(coverage) = coverage_of(&mut response.outcome) {
-            coverage.blind_in_scope = 0;
-            coverage.scan_running = false;
-        }
         response
-    }
-
-    /// Whether the client asked for `GraphCoverage::blind_in_scope`. Earlier
-    /// builds read coverage with `deny_unknown_fields`; a request that does
-    /// not ask is answered in the shape they know, the field absent.
-    fn reads_blind_in_scope(command: &Command) -> bool {
-        matches!(
-            command,
-            Command::GraphBlindSpots { .. }
-                | Command::GraphPath { .. }
-                | Command::GraphMap { .. }
-                | Command::PlanWork { .. }
-                | Command::GraphSymbol {
-                    blind_in_scope: true,
-                    ..
-                }
-                | Command::GraphReferences {
-                    blind_in_scope: true,
-                    ..
-                }
-                | Command::GraphImpact {
-                    blind_in_scope: true,
-                    ..
-                }
-        )
-    }
-
-    /// The index coverage an outcome carries.
-    fn coverage_of(outcome: &mut Outcome) -> Option<&mut langspan_core::GraphCoverage> {
-        match outcome {
-            Outcome::Graph { coverage, .. }
-            | Outcome::GraphContext { coverage, .. }
-            | Outcome::CallBreaks { coverage, .. }
-            | Outcome::GraphPath { coverage, .. }
-            | Outcome::GraphMap { coverage, .. }
-            | Outcome::PlanWork { coverage, .. }
-            | Outcome::GraphBlindSpots { coverage, .. } => Some(coverage),
-            _ => None,
-        }
     }
 
     fn answer(
