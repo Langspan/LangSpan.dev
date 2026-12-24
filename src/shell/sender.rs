@@ -155,8 +155,16 @@ pub fn sign(
     if ours && sender.session.is_none() {
         return Err("request ID lsh1-notice-... is for LangSpan's own messages".into());
     }
+    let named = sender.session.is_some();
     *session = sender.session;
     *source = sender.source.map(str::to_owned);
+    let anyones = matches!(
+        request.command,
+        Command::SendMessage { .. } | Command::Remember { .. }
+    );
+    if !named && !anyones && above().is_some_and(in_tmux) {
+        return Err(IN_TMUX.into());
+    }
     Ok(())
 }
 
@@ -201,6 +209,22 @@ pub(crate) fn unnamed(message_id: &str, source: &Option<String>) -> &'static str
         Some(OWN_TERMINAL) => "the owner",
         _ => "unknown sender",
     }
+}
+
+/// An agent can open a pane, look at it and type into it as a person does.
+const IN_TMUX: &str =
+    "Inside tmux LangSpan cannot tell you from an agent. Run this in a plain terminal window.";
+
+fn in_tmux(above: &[(ProcessIdentity, String)]) -> bool {
+    above.iter().any(|(_, name)| name.starts_with("tmux"))
+}
+
+/// Whether the owner asks, at the terminal, for what only the owner may do.
+pub fn owner_asks(state_dir: &Path) -> Result<bool, crate::Error> {
+    if above().is_some_and(in_tmux) {
+        return Err(IN_TMUX.into());
+    }
+    Ok(Sender::of(state_dir, state_dir, None, "").is_ok_and(|who| who.is_owner()))
 }
 
 /// The processes above this one and those of the known sessions.
@@ -259,37 +283,8 @@ impl Around {
 
     fn person(&self) -> bool {
         let terminal = std::io::stdin().is_terminal() || std::io::stderr().is_terminal();
-        let in_tmux = self.above.iter().any(|(_, name)| name.starts_with("tmux"));
-        terminal
-            && !self.agent()
-            && std::env::var_os("STY").is_none()
-            && (!in_tmux || watched_shell_pane())
+        terminal && !self.agent() && std::env::var_os("STY").is_none() && !in_tmux(self.above)
     }
-}
-
-fn watched_shell_pane() -> bool {
-    use crate::process::bounded::{BoundedOutput, Capture, Environment, run_program};
-    let [Some(_), Some(pane)] = ["TMUX", "TMUX_PANE"].map(std::env::var_os) else {
-        return false;
-    };
-    let format = "#{session_attached}#{pane_start_command}".into();
-    let [show, print, target] = ["display-message", "-p", "-t"].map(Into::into);
-    let ask: [std::ffi::OsString; 5] = [show, print, target, pane, format];
-    let deadline = Instant::now() + crate::process::LISTING_TIMEOUT;
-    let (said, nothing) = (Capture::Prefix(4096), Capture::Prefix(0));
-    let seen = run_program(
-        "tmux",
-        &ask,
-        Environment::default(),
-        deadline,
-        said,
-        nothing,
-    );
-    let Ok(BoundedOutput::Exited { status, stdout, .. }) = seen else {
-        return false;
-    };
-    let viewers = String::from_utf8_lossy(&stdout).trim().parse::<u32>();
-    status.success() && viewers.is_ok_and(|viewers| viewers > 0)
 }
 
 /// Refuses `session` when it runs in a live process elsewhere and this one

@@ -493,8 +493,10 @@ impl Drop for TmuxServer {
     }
 }
 
+/// An agent can open a pane, look at it and type into it, so inside tmux
+/// nobody is the owner; what only the owner may do says so.
 #[test]
-fn a_pane_is_the_owners_only_with_a_viewer_and_a_shell_typed_into() {
+fn inside_tmux_nobody_is_the_owner_and_the_refusal_says_what_to_do() {
     if Process::new("tmux").arg("-V").output().is_err() {
         return;
     }
@@ -517,32 +519,40 @@ fn a_pane_is_the_owners_only_with_a_viewer_and_a_shell_typed_into() {
     let run = |args: &[&str]| {
         let done = tmux(args).output().unwrap();
         assert!(done.status.success(), "{args:?}: {done:?}");
+        String::from_utf8(done.stdout).unwrap()
     };
-    let from = |way: &str, start: &dyn Fn(&str)| {
-        let said = f.base.join(way);
-        let message = f.command(&format!("message work 'x' --request-id {way} --json"));
-        start(&format!("{message} > '{}' 2>&1", said.display()));
-        support::wait_until(way, Duration::from_secs(20), || {
-            fs::read_to_string(&said).is_ok_and(|text| text.ends_with('\n'))
-        });
-        let answer: Value = serde_json::from_slice(&fs::read(&said).unwrap()).unwrap();
-        answer["outcome"]["message"]["sender_source"].clone()
-    };
-    run(&["new-session", "-d", "-s", "person", "-x", "80", "-y", "24"]);
-    let typed = |line: &str| run(&["send-keys", "-t", "person", line, "Enter"]);
-    assert_eq!(from("nobody-watches", &typed), json!(null));
-    let viewer = support::terminal::Session::lead(&tmux(&["attach", "-t", "person"]), 24, 80);
+    run(&["new-session", "-d", "-s", "person", "-x", "200", "-y", "24"]);
+    let viewer = support::terminal::Session::lead(&tmux(&["attach", "-t", "person"]), 24, 200);
     support::wait_until("a viewer", Duration::from_secs(20), || {
-        let seen = tmux(&["list-clients", "-t", "person"]).output().unwrap();
-        !seen.stdout.is_empty()
+        !run(&["list-clients", "-t", "person"]).is_empty()
     });
-    assert_eq!(from("typed", &typed), json!("terminal"));
-    let opened = |line: &str| run(&["new-window", "-d", "-t", "person", line]);
-    assert_eq!(from("window", &opened), json!(null));
-    let blind = |line: &str| typed(&format!("env -u TMUX {line}"));
-    assert_eq!(from("blind", &blind), json!(null));
-    let screen = |line: &str| typed(&format!("STY=1.s {line}"));
-    assert_eq!(from("screen", &screen), json!(null));
+    let typed = |line: &str| run(&["send-keys", "-t", "person", line, "Enter"]);
+    let said = f.base.join("said");
+    let message = f.command("message work 'x' --request-id m --json");
+    typed(&format!("{message} > '{}' 2>&1", said.display()));
+    support::wait_until("the message", Duration::from_secs(20), || {
+        fs::read_to_string(&said).is_ok_and(|text| text.ends_with('\n'))
+    });
+    let answer: Value = serde_json::from_slice(&fs::read(&said).unwrap()).unwrap();
+    assert_eq!(answer["outcome"]["message"]["sender_source"], json!(null));
+    let refusal =
+        "Inside tmux LangSpan cannot tell you from an agent. Run this in a plain terminal window.";
+    for act in [
+        "decide work 'x' a.txt --keep alpha --request-id d",
+        "messages retract work last --request-id r",
+        "workspace remove work --apply --request-id w",
+    ] {
+        typed(&format!("clear; {}; echo ended=$?", f.command(act)));
+        let mut shown = String::new();
+        support::wait_until(act, Duration::from_secs(20), || {
+            shown = run(&["capture-pane", "-p", "-J", "-t", "person"]);
+            shown.contains("ended=1") || shown.contains("ended=0") || shown.contains("Type yes")
+        });
+        assert!(
+            shown.contains(refusal) && shown.contains("ended=1"),
+            "{act}: {shown}"
+        );
+    }
     drop(server);
     drop(viewer);
 }

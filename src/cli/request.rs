@@ -14,7 +14,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 pub(crate) mod owner_confirm {
     use langspan::protocol::{Request, Response};
-    use langspan::shell::sender::Sender;
+    use langspan::shell::sender::owner_asks;
     use langspan_core::{Command, ErrorCode, Outcome};
     use std::io::{BufRead, IsTerminal, Write};
 
@@ -26,10 +26,9 @@ pub(crate) mod owner_confirm {
         send: impl FnOnce() -> Result<Response, langspan::Error>,
     ) -> Result<Response, langspan::Error> {
         let refused = matches!(&response.outcome, Outcome::Error { code, .. } if code == ErrorCode::OwnerGrantOff.as_str());
-        let owner = || Sender::of(state_dir, state_dir, None, "").is_ok_and(|who| who.is_owner());
         if refused
             && at_terminal()
-            && owner()
+            && owner_asks(state_dir)?
             && ask(
                 &request.command,
                 words,
