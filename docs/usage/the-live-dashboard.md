@@ -1,4 +1,4 @@
-# The live dashboard
+# Status in the terminal
 
 LangSpan has no screen of its own: your agents' status bars show it, and `langspan` prints it. Scripts use `langspan status --json`.
 

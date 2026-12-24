@@ -69,7 +69,7 @@ recent lines are matched.
 ## What a refused write says
 
 Each refusal names the file, the session that changed it and the next step.
-The following replies are from a run of a development build of 0.16.2 in which two
+The following replies are from a run in which two
 Claude Code sessions, A and B, change `src/session.rs`. The hook events were
 written by hand in Claude Code's event shape; no Claude Code process ran.
 
@@ -99,13 +99,7 @@ LangSpan: a call in this write may not fit a signature that another session chan
 
 All sessions in one checkout share one Git index. A command such as
 `git add -A` would take another session's unfinished work into a commit, so
-the shell hook holds it once and names that session. An earlier terminal capture shows
-that hold, from a run of two real Claude Code sessions, as a red *Write held*
-card with a *Held* wire to the other session's edit:
-
-![Archived terminal capture: two Claude Code sessions, one lane each. The lower lane shows a read and an edit of src/session.rs and a sent message; the upper lane shows a read, the message it got and a red Write held card, with a Held wire to that edit, saying the commit would take another agent's changes.](../assets/dashboard/live/held-write.png)
-
-*The capture after the second session's `git add -A` was held ([how it was captured](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/live-view-scenes/README.md)).*
+the shell hook holds it once and names that session.
 
 In the same run, A's `git add -A` was held:
 
@@ -131,8 +125,7 @@ run either: the hook refuses it and names the landing command to run instead
 4. Ask each agent to run `langspan land` to put its commits on the integration
    branch. [Land on the integration branch](land-and-promote.md) shows what happens next.
 
-Run `langspan` to see the sessions in the
-[terminal](../usage/the-live-dashboard.md#watch-from-a-terminal).
+Run `langspan status` to see the sessions.
 
 ## Limits
 

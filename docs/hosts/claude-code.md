@@ -30,7 +30,7 @@ Setup writes these files:
 | --- | --- |
 | `~/.claude/settings.json` | Hooks for 10 events |
 | `~/.claude.json` | The MCP server `langspan` |
-| `~/.claude/skills/langspan/SKILL.md` | The LangSpan skill, with `langspan-land`, `langspan-recover`, `langspan-shared-commit` and `langspan-wcp` in sibling directories |
+| `~/.claude/skills/langspan/SKILL.md` | The LangSpan skill, with `langspan-land`, `langspan-recover` and `langspan-shared-commit` in sibling directories |
 
 To use the Claude Code plugin instead of setup, see
 [the plugin](../install.md#use-the-claude-code-plugin). With both, the plugin's
@@ -44,8 +44,8 @@ Grok sets `GROK_HOOK_EVENT` even for imported Claude Code hooks.
 LangSpan's imported hooks drain stdin and exit. Only the native entries act, and
 their sessions appear as Claude Code. Doctor reports a missing native file.
 
-LangSpan never edits `~/.grok/config.toml`. When Grok imports Claude Code
-hooks, setup and doctor warn. Import can stay on. To turn it off, add:
+When Grok imports Claude Code hooks, setup and doctor warn. Import can stay
+on. To turn it off, add this to `~/.grok/config.toml`:
 
 ```toml
 [compat.claude]
@@ -80,8 +80,7 @@ Run:
 langspan doctor
 ```
 
-Look for three `ok` lines for Claude Code. From a run of a trunk build of
-0.16.2, with the home directory shown as `~`:
+Look for three `ok` lines for Claude Code, with the home directory shown as `~`:
 
 ```text
 ok claude-code: the LangSpan skill is installed and up to date in ~/.claude/skills/langspan/SKILL.md.

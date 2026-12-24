@@ -1,6 +1,6 @@
 # Quickstart
 
-**For:** a developer who has Claude Code, Codex or the Antigravity CLI and
+**For:** a developer who has Claude Code, Codex, Grok Build or the Antigravity CLI and
 wants to see LangSpan coordinate several agents on one task, in a swarm or in
 [two sessions you open yourself](#two-sessions-you-open-yourself).
 **Covers:** installing LangSpan, connecting your agent, starting a swarm,
@@ -38,8 +38,7 @@ langspan setup
 
 It shows one plan, with the tools it found and each file it would change,
 and asks once. Nothing changes until you answer yes. It adds LangSpan's
-status line to Claude Code and Grok Build, and keeps one you already have.
-For
+status line to Claude Code and Grok Build, and keeps one you already have. For
 Codex, enable `features.hooks`; setup then shows LangSpan's Codex hooks and
 asks about them on their own.
 
