@@ -746,9 +746,22 @@ fn a_session_without_a_host_is_looked_up_once_and_at_each_start() {
             .then_some(())
             .ok_or_else(|| format!("{status:?}"))
     });
+    read("outlived-its-host", "");
     let mut next = Process::new("cat").stdin(Stdio::piped()).spawn().unwrap();
     let again = read("third", &next.id().to_string()).unwrap();
-    assert_eq!(again.process.pid, next.id(), "a found host leaves no mark");
+    assert_eq!(again.process.pid, next.id(), "a session that had a host");
+    assert_eq!(again.status, LivenessStatus::Alive);
+    f.prompt(BOB, "Fix the upload handler");
+    let adopt = Command::Adopt {
+        session_id: format!("claude-code.{BOB}"),
+        from: alice.clone(),
+        same_task: false,
+    };
+    let refused = f.call("adopt-live", adopt).outcome;
+    assert!(
+        matches!(&refused, Outcome::Error { code, .. } if code == "session_live"),
+        "{refused:?}"
+    );
     next.kill().unwrap();
     next.wait().unwrap();
 }

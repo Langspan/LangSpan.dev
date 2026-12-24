@@ -272,10 +272,10 @@ impl<'a> Session<'a> {
         Ok(recording)
     }
 
-    /// The coordinator has this session bound to a process it sees running,
-    /// and probes that process itself: a hook has nothing to add. Asked for
-    /// as a status page that starts at this session's own record.
-    fn host_is_watched(&self, ids: &Identities) -> bool {
+    /// `Some(true)`: the coordinator sees this session's process running and
+    /// probes it itself, so a hook has nothing to add. `None`: it never had
+    /// one. Asked for as a status page that starts at the session's record.
+    fn host_is_watched(&self, ids: &Identities) -> Option<bool> {
         let page = Command::StatusRecords {
             after: Some(format!("session_liveness:0+0+0:{}", ids.session_id)),
             page_bytes: Some(1024),
@@ -287,13 +287,18 @@ impl<'a> Session<'a> {
             ..
         }) = self.call(id, page)
         else {
-            return false;
+            return Some(false);
         };
-        records.iter().any(|record| {
-            matches!(record, langspan_core::StatusRecord::SessionLiveness { key, liveness }
-                if *key == ids.session_id
-                    && liveness.generation == generation
-                    && liveness.status == langspan_core::LivenessStatus::Alive)
+        records.iter().find_map(|record| match record {
+            langspan_core::StatusRecord::SessionLiveness { key, liveness }
+                if *key == ids.session_id =>
+            {
+                Some(
+                    liveness.generation == generation
+                        && liveness.status == langspan_core::LivenessStatus::Alive,
+                )
+            }
+            _ => None,
         })
     }
 
@@ -309,8 +314,11 @@ impl<'a> Session<'a> {
         let reached = self.reached.get();
         let hostless = self.config.state_dir.join("no-host");
         let mark = held_once::mark_path(&hostless, &ids.session_id);
-        let known_hostless = start_source.is_none() && std::fs::symlink_metadata(&mark).is_ok();
-        let settled = !resumed && (known_hostless || self.host_is_watched(ids));
+        let watched = (!resumed).then(|| self.host_is_watched(ids));
+        let never_had_one = watched == Some(None);
+        let known_hostless =
+            never_had_one && start_source.is_none() && std::fs::symlink_metadata(&mark).is_ok();
+        let settled = known_hostless || watched == Some(Some(true));
         if settled && reached {
             return;
         }
@@ -318,9 +326,11 @@ impl<'a> Session<'a> {
             .then(|| crate::process::host_parent(self.source))
             .flatten();
         let _ = match &looked {
-            Some(None) => held_once::mark(&hostless, slice::from_ref(&ids.session_id), ""),
+            Some(None) if never_had_one => {
+                held_once::mark(&hostless, slice::from_ref(&ids.session_id), "")
+            }
             Some(Some(_)) => std::fs::remove_file(&mark).map_err(|error| error.to_string()),
-            None => Ok(()),
+            _ => Ok(()),
         };
         let host = looked.flatten();
         let reported = match host {
