@@ -12,6 +12,7 @@ use super::doctor::doctor;
 use super::options::{no_unused_options, outline_reads, presence, switch};
 use super::skill;
 use super::task_skills::{SHARED, plan_all};
+use crate::install::binary_version::VERSION;
 use crate::install::user_install::{McpServer, detect::UserHome};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -966,6 +967,7 @@ fn plan_service(
     home: &UserHome,
     executable: &std::path::Path,
     state_dir: &std::path::Path,
+    restart: bool,
 ) -> Result<ServicePlan, crate::Error> {
     use crate::install::service::{self, Manager};
     let Some(manager) = Manager::current() else {
@@ -1005,7 +1007,7 @@ fn plan_service(
         Manager::Launchd => service::launch_agent_running_for(state_dir)? == Some(true) && matches,
         Manager::Systemd => matches && service::systemd_running(),
     };
-    if unchanged {
+    if unchanged && !restart {
         return Ok(ServicePlan::Unchanged(path));
     }
     Ok(ServicePlan::Install {
@@ -1095,13 +1097,20 @@ fn plan_and_apply(
             "Status line: `langspan statusline` in each tool that has none; one you already have is kept. Leave it out with --statusline off."
         );
     }
-    let service = plan_service(&home, &executable, &state_dir)?;
+    let earlier = earlier_coordinator(&state_dir);
+    let service = plan_service(&home, &executable, &state_dir, earlier.is_some())?;
     plan::show_service(&service, verbose);
+    if let Some(version) = &earlier {
+        println!(
+            "  The coordinator that runs now is version {version}; it is replaced by this one, version {VERSION}."
+        );
+    }
     let service_changes = matches!(service, ServicePlan::Install { .. });
-    let running = crate::ipc::client::accepts(
-        &state_dir,
-        std::time::Instant::now() + std::time::Duration::from_millis(500),
-    );
+    let running = earlier.is_none()
+        && crate::ipc::client::accepts(
+            &state_dir,
+            std::time::Instant::now() + std::time::Duration::from_millis(500),
+        );
     let set_up = files == 0 && !service_changes && running;
     let codex = super::ready::Codex::check(&home, &state_dir, &executable, codex_hooks);
     codex.show();
@@ -1150,6 +1159,9 @@ fn plan_and_apply(
     }
     crate::ipc::autostart::prepare_state_dir(&state_dir)?;
     let approved = codex.settle(digest.as_deref())?;
+    if earlier.is_some() {
+        stop_coordinator(&state_dir, true)?;
+    }
     match service {
         ServicePlan::Install {
             manager,
@@ -1182,6 +1194,18 @@ fn plan_and_apply(
     Ok(u8::from(!approved))
 }
 
+fn earlier_coordinator(state_dir: &std::path::Path) -> Option<String> {
+    use langspan_core::{Command, Outcome};
+    let asked = crate::protocol::Request::new("setup", Command::Version);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let answer = crate::ipc::client::call_until(state_dir, &asked, until).ok()?;
+    let Outcome::Version { version, .. } = answer.outcome else {
+        return None;
+    };
+    let order = crate::install::binary_version::order(&version, VERSION);
+    (order == Some(std::cmp::Ordering::Less)).then_some(version)
+}
+
 /// What `setup --hosts codex` would write and start, a line each.
 pub(super) fn codex_adds(
     home: &UserHome,
@@ -1203,6 +1227,7 @@ pub(super) fn codex_adds(
         home,
         &executable,
         state_dir,
+        false,
     )?));
     lines.push(format!(
         "LangSpan keeps its own data in {}.",
@@ -1305,8 +1330,7 @@ fn service_starts() -> std::time::Duration {
     )
 }
 
-/// Whether a host that is not `named` has LangSpan. An uninstall then leaves
-/// what every host shares: Git's push check and the start skill.
+/// An uninstall then leaves Git's push check and the start skill.
 fn others_connected(
     home: &UserHome,
     state_dir: &std::path::Path,

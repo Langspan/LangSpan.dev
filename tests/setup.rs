@@ -20,7 +20,7 @@ use serde_json::json;
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command as Process, Output, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -335,6 +335,75 @@ fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_not
     assert_eq!(line_from_end(&again, 1), ONE_CHECKOUT, "{shown}");
     assert_eq!(base.snapshot_of_setup(), before, "{shown}");
     assert_eq!(daemons_for(&base.0), coordinator, "{shown}");
+}
+
+#[test]
+fn setup_replaces_a_running_coordinator_of_an_earlier_version() {
+    use langspan::protocol::{Request, Response};
+    use langspan_core::{Command, Outcome};
+    use std::io::{BufRead, BufReader};
+    let base = Base::new();
+    let state = base.home().join(".local/state/langspan");
+    fs::create_dir_all(state.parent().unwrap()).unwrap();
+    support::private_dir(&state);
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(state.join("daemon.lock"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    let socket = state.join("daemon.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let mut earlier = Process::new("sleep").arg("60").spawn().unwrap();
+    let pid = earlier.id();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut line = String::new();
+            if BufReader::new(&stream).read_line(&mut line).unwrap_or(0) == 0 {
+                continue;
+            }
+            let asked: serde_json::Value = serde_json::from_str(&line).unwrap();
+            let answer = Response {
+                version: u16::try_from(asked["version"].as_u64().unwrap()).unwrap(),
+                request_id: asked["request_id"].as_str().unwrap().into(),
+                replayed: false,
+                generation: 0,
+                lease_valid: None,
+                outcome: Outcome::Version {
+                    version: "0.1.0".into(),
+                    pid,
+                },
+            };
+            let _ = writeln!(stream, "{}", serde_json::to_string(&answer).unwrap());
+        }
+    });
+    let ended = std::thread::spawn(move || {
+        let status = earlier.wait().unwrap();
+        let _ = fs::remove_file(socket);
+        drop(lock);
+        status
+    });
+
+    let home = base.home().to_string_lossy().into_owned();
+    let shown = text(&base.run(&["setup", "--home", &home, "--yes"], None));
+    let answer = client::call(&state, &Request::new("read", Command::Version));
+    let _ = rustix::process::kill_process(
+        rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap(),
+        rustix::process::Signal::KILL,
+    );
+    let status = ended.join().unwrap();
+    assert!(shown.contains("version 0.1.0"), "{shown}");
+    assert!(
+        std::os::unix::process::ExitStatusExt::signal(&status) == Some(15),
+        "asked to stop, not killed: {status}: {shown}"
+    );
+    let Outcome::Version { version, .. } = answer.unwrap().outcome else {
+        panic!("no version: {shown}");
+    };
+    assert_eq!(version, env!("CARGO_PKG_VERSION"), "{shown}");
 }
 
 #[test]
