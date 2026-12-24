@@ -286,7 +286,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     if operation.mid_turn_context && completed && reply.stdout.is_empty() && answered(&reply) {
         place_news(&session, &ids, &mut reply);
     }
-    followed.inspect(|said| super::own_folder::tell(&mut reply, said));
+    followed.inspect(|said| super::own_folder::tell(&mut reply, "PostToolUse", said));
     session.record_context(
         wire_id(
             "context-tool",

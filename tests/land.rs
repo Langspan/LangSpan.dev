@@ -14,5 +14,7 @@ mod line_commits;
 mod line_keeps_work;
 #[path = "land/line_writer.rs"]
 mod line_writer;
+#[path = "land/on_by_default.rs"]
+mod on_by_default;
 #[path = "land/own_folders.rs"]
 mod own_folders;

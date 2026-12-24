@@ -15,6 +15,7 @@ use super::skill;
 use super::task_skills::{SHARED, plan_all};
 use crate::install::binary_version::VERSION;
 use crate::install::user_install::{McpServer, detect::UserHome};
+use crate::ownership::own_folder;
 use std::{collections::BTreeMap, path::PathBuf};
 
 pub fn hooks(
@@ -642,6 +643,11 @@ fn user_install(
     let mut plans: Vec<FilePlan> = Vec::new();
     notes.extend(hooked_tools.then(|| unhooked_note(&vendors)).flatten());
     let registration = registration.as_ref();
+    let folders_in = state_dir.as_path();
+    let folders = match install {
+        true => mode.shows_landing().then_some(true),
+        false => Some(false),
+    };
     let hooks_remove = if install {
         RemovePolicy::Never
     } else {
@@ -663,8 +669,11 @@ fn user_install(
                 if is_grok {
                     return Ok((hooks::grok::plan(existing, registration)?, None));
                 }
-                let planned = hooks::plan_user_for(vendor, existing, registration)?;
+                let mut planned = hooks::plan_user_for(vendor, existing, registration)?;
                 if vendor == Vendor::ClaudeCode {
+                    if let Some(allowed) = folders {
+                        user_install::own_folders::plan(&mut planned, folders_in, allowed)?;
+                    }
                     user_install::plan_status_line(planned, status_line, "Claude Code")
                         .map_err(Into::into)
                 } else {
@@ -1011,10 +1020,10 @@ fn plan_and_apply(
         );
     }
     let tools = chosen_tools(options);
-    let takes_status_line = options
+    let takes_claude = options
         .get("--hosts")
-        .is_some_and(|hosts| hosts.split(',').any(|name| name.trim() == "claude-code"))
-        || options.get("--grok").is_some_and(|grok| grok == "yes");
+        .is_some_and(|hosts| hosts.split(',').any(|name| name.trim() == "claude-code"));
+    let takes_status_line = takes_claude || options.get("--grok").is_some_and(|grok| grok == "yes");
     if takes_status_line {
         options
             .entry("--statusline".into())
@@ -1036,6 +1045,9 @@ fn plan_and_apply(
             "Status line: `langspan statusline` in each tool that has none; one you already have is kept. Leave it out with --statusline off."
         );
     }
+    let by_a_person = !crate::process::may_be_an_agents();
+    let agreed = own_folder::has_agreed(&state_dir);
+    plan::show_landing(&state_dir, takes_claude, by_a_person || agreed);
     let earlier = earlier_coordinator(&state_dir);
     println!("Coordinator:\n  {}", plan::started_by(&state_dir));
     if let Some(version) = &earlier {
@@ -1044,8 +1056,10 @@ fn plan_and_apply(
         );
     }
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let set_up =
-        files == 0 && earlier.is_none() && start_for(Some(&home), &state_dir, until).is_ready();
+    let set_up = files == 0
+        && (agreed || !by_a_person)
+        && earlier.is_none()
+        && start_for(Some(&home), &state_dir, until).is_ready();
     let codex = super::ready::Codex::check(&home, &state_dir, &executable, codex_hooks);
     codex.show();
     if let Some(digest) = &digest
@@ -1093,6 +1107,9 @@ fn plan_and_apply(
     }
     let named = home.explicit().then_some(home.home.as_path());
     crate::ipc::autostart::remember_environment(&state_dir, named)?;
+    if by_a_person {
+        own_folder::agree(&state_dir)?;
+    }
     let approved = codex.settle(digest.as_deref())?;
     if earlier.is_some() {
         stop_coordinator(&state_dir, true)?;
@@ -1190,7 +1207,7 @@ fn push_hook(
     } else {
         let mut removed = hook::remove_push_entry(&hook::settings_files(explicit), apply)?;
         removed.extend(hook::remove_push_files(program.1, apply)?);
-        removed.extend(own_folders::folders_not_allowed(home, program.1, apply)?);
+        removed.extend(own_folders::landing_ends(program.1, apply)?);
         removed
     };
     for change in &changes {

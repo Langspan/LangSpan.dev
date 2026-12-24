@@ -21,12 +21,7 @@ fn gate_script(argv: &mut [String]) -> Option<&mut String> {
 /// What the policy checkout of `base` holds: `.langspan/`, the gate
 /// script's own directory (the script alone when it is at the top), and
 /// the paths `base`'s `land.json` lists under `policy`.
-fn policy_paths(
-    root: &Path,
-    base: &str,
-    argv: &[String],
-    deadline: Instant,
-) -> Result<Vec<String>, Error> {
+fn policy_paths(policy: &Policy, argv: &[String]) -> Result<Vec<String>, Error> {
     let mut paths = vec![".langspan".to_owned()];
     let mut argv = argv.to_vec();
     if let Some(script) = gate_script(&mut argv)
@@ -38,10 +33,7 @@ fn policy_paths(
             None => script.to_owned(),
         });
     }
-    let listed = Policy::read(root, base, deadline)
-        .map(|file| file.policy)
-        .unwrap_or_default();
-    for path in listed {
+    for path in &policy.policy {
         let bad = path.is_empty()
             || path.len() > 1024
             || path.starts_with('/')
@@ -58,14 +50,9 @@ fn policy_paths(
     Ok(paths)
 }
 
-fn index_tree(dir: &Path, deadline: Instant) -> Result<String, Error> {
-    let bytes = git::output(dir, &["write-tree"], deadline, 128)?;
-    Ok(String::from_utf8(bytes)?.trim().to_owned())
-}
-
 pub(super) fn run_policy(
     candidate: &Path,
-    (policy_of, base): (&str, &str),
+    (policy, policy_of, base): (&Policy, &str, &str),
     argv: &[String],
     limit: std::time::Duration,
     log: &fs::File,
@@ -75,26 +62,8 @@ pub(super) fn run_policy(
     if argv.is_empty() {
         return Err("gate policy has no command".into());
     }
-    let paths = policy_paths(candidate, policy_of, argv, deadline)?;
-    integrate::with_policy_checkout(candidate, policy_of, &paths, deadline, |policy| {
-        if integrate::rehashed_tree(policy, deadline)?.1 != index_tree(policy, deadline)?
-            || git::output(
-                policy,
-                &[
-                    "diff",
-                    "--cached",
-                    "--name-only",
-                    "--diff-filter=ACMRT",
-                    "HEAD",
-                    "--",
-                ],
-                deadline,
-                4096,
-            )
-            .map_or(true, |changed| !changed.is_empty())
-        {
-            return Err("the checked-out gate policy differs from the fetched tree".into());
-        }
+    let paths = policy_paths(policy, argv)?;
+    integrate::with_policy_files(candidate, policy_of, &paths, deadline, |policy| {
         let mut argv = argv.to_vec();
         if let Some(script) = gate_script(&mut argv)
             && Path::new(script).is_relative()
@@ -141,7 +110,8 @@ fn command(dir: &Path, args: &[&str]) -> Result<(), Error> {
 
 fn make(root: &Path, dir: &Path, commit: &str) -> Result<(), Error> {
     let path = dir.to_str().ok_or("the check's checkout is not UTF-8")?;
-    let _ = command(root, &["worktree", "remove", "--force", path]);
+    let remove = ["worktree", "remove", "--force", path];
+    let _ = git::run_with_errors(root, &remove, &[], Instant::now() + GIT_BUDGET, 8192);
     if dir.try_exists()? {
         fs::remove_dir_all(dir)?;
     }
@@ -156,35 +126,36 @@ fn reuse(root: &Path, dir: &Path, commit: &str) -> Result<(), Error> {
     if there.root != dir || there.common_dir != ours.common_dir {
         return Err("the check's checkout belongs to another repository".into());
     }
-    let settings = [
-        "rev-parse",
-        "--path-format=absolute",
-        "--git-path",
-        "config.worktree",
-    ];
-    let settings = git::output(dir, &settings, Instant::now() + GIT_BUDGET, 8192)?;
+    let there = fs::read_to_string(dir.join(".git"))?;
+    let git_dir = there
+        .trim_end()
+        .strip_prefix("gitdir: ")
+        .ok_or("no Git directory")?;
     if dir.join(".gitmodules").try_exists()?
-        || Path::new(std::str::from_utf8(&settings)?.trim_end()).try_exists()?
+        || dir.join(git_dir).join("config.worktree").try_exists()?
     {
         return Err("a check left submodules or settings of its own".into());
     }
     command(dir, &["checkout", "--quiet", "--force", "--detach", commit])?;
-    command(dir, &["clean", "-ffdxq"])?;
+    git::output(dir, &["clean", "-ffdxq"], Instant::now() + GIT_BUDGET, 8192)?;
     is_exactly(root, dir, commit)
 }
 
 fn is_exactly(root: &Path, dir: &Path, commit: &str) -> Result<(), Error> {
     let deadline = Instant::now() + GIT_BUDGET;
-    let head = git::output(dir, &["rev-parse", "HEAD"], deadline, 128)?;
     let status = [
         "status",
-        "--porcelain=v1",
+        "--porcelain=v2",
+        "--branch",
         "--ignored",
         "--untracked-files=all",
         "--ignore-submodules=none",
     ];
-    let changed = git::output(dir, &status, deadline, 8192)?;
-    if head.trim_ascii_end() != commit.as_bytes() || !changed.is_empty() {
+    let status = git::output(dir, &status, deadline, 8192)?;
+    let status = String::from_utf8_lossy(&status);
+    let (about, changed): (Vec<_>, Vec<_>) =
+        status.lines().partition(|line| line.starts_with("# "));
+    if !about.contains(&&*format!("# branch.oid {commit}")) || !changed.is_empty() {
         let root = root.display();
         return Err(format!(
             "the check's checkout of {root} is not exactly {commit}; nothing was checked"

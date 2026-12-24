@@ -24,15 +24,13 @@ pub(crate) fn remote_tip(
     deadline: Instant,
 ) -> Result<String, Error> {
     let (remote, onto) = (revision(remote)?, revision(onto)?);
-    if text(root, &["rev-parse", "--is-shallow-repository"], deadline)? != "false" {
+    let ask = ["rev-parse", "--is-shallow-repository"];
+    let place = ["--path-format=absolute", "--git-common-dir"];
+    let found = text(root, &[ask, place].concat(), deadline)?;
+    let Some(common) = found.strip_prefix("false\n") else {
         return Err("this clone is shallow; combining branches needs their history: run `git fetch --unshallow`, then try again. Nothing was fetched, combined or pushed".into());
-    }
-    let common = text(
-        root,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        deadline,
-    )?;
-    let lock = local::private_file(&Path::new(&common).join("langspan-fetch.lock"), true)?;
+    };
+    let lock = local::private_file(&Path::new(common).join("langspan-fetch.lock"), true)?;
     crate::process::bounded::poll_until(deadline, Duration::from_millis(20), || {
         match lock.try_lock() {
             Ok(()) => Ok(Some(())),
@@ -54,6 +52,7 @@ pub(crate) fn remote_tip(
             "fetch",
             "--quiet",
             "--no-tags",
+            "--no-auto-maintenance",
             "--no-write-fetch-head",
             "--refmap=",
             remote,
@@ -95,9 +94,33 @@ impl Refusal {
     }
 }
 
+/// Whether a push to `remote` goes to the one place it is fetched from, so that an accepted
+/// push says what is there.
+pub(crate) fn is_one_place(root: &Path, remote: &str, deadline: Instant) -> bool {
+    let ask = [
+        "config",
+        "-z",
+        "--name-only",
+        "--get-regexp",
+        r"^(remote|url)\..*url$|pushinsteadof$",
+    ];
+    let found = git::output(root, &ask, deadline, 64 * 1024).unwrap_or_default();
+    let found = String::from_utf8_lossy(&found);
+    let of = |name: &str| {
+        found
+            .split_terminator('\0')
+            .filter(|one| *one == name)
+            .count()
+    };
+    of(&format!("remote.{remote}.url")) == 1
+        && of(&format!("remote.{remote}.pushurl")) == 0
+        && !found.contains(".pushinsteadof")
+}
+
 /// Push `commit` to the remote's `onto` branch. Never forced: if the branch
 /// moved since `remote_tip`, the remote refuses. The owner's pre-push hooks
-/// run, as for any push of their code.
+/// run, as for any push of their code. A file with nothing but LangSpan's own is not started:
+/// macOS examines each new program file once, all in one queue, and that took up to 12 s.
 pub(crate) fn push_candidate(
     root: &Path,
     remote: &str,
@@ -107,17 +130,15 @@ pub(crate) fn push_candidate(
 ) -> Result<Option<Refusal>, Error> {
     let destination = format!("refs/heads/{}", revision(onto)?);
     let target = format!("{commit}:{destination}");
+    let no_file = if crate::ownership::worktree::push_hook::is_only_ours(root, deadline) {
+        ["-c", "core.hooksPath=/dev/null"].as_slice()
+    } else {
+        &[]
+    };
+    let push = ["push", "--porcelain", "--quiet", revision(remote)?, &target];
     let (status, out, said) = git::network_output_in_c(
         root,
-        &[
-            "-c",
-            crate::git::PUSH_CHECKED,
-            "push",
-            "--porcelain",
-            "--quiet",
-            revision(remote)?,
-            &target,
-        ],
+        &[&["-c", crate::git::PUSH_CHECKED], no_file, &push].concat(),
         deadline,
         64 * 1024,
     )?;

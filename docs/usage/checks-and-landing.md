@@ -23,6 +23,30 @@ its output: a `--token` value or a key-shaped argument is stored and shown as
 `[redacted]`, while the check's name and program stay readable. Prefer passing
 secrets through the environment, which is never recorded.
 
+## Landing by itself
+
+After the yes to `langspan setup`, landing is on in every repository where
+agents work: each agent works in a folder of its own, what it commits goes into
+one line, is checked together with what else waits, and is pushed to the main
+branch when it passes.
+
+| Command | What it does |
+| --- | --- |
+| `langspan line off` | Turns it off for this repository. It stays off after updates, restarts and another setup. |
+| `langspan line on` | Turns it on again. |
+
+Only a person can run these two, in a terminal of their own.
+
+Nothing reaches the main branch without a check. While `.langspan/land.json` is
+missing, commits wait on the line and the agent asks you once which command
+checks the project. If the repository already shows one, such as `cargo test`,
+the agent proposes it. The commit that adds the file is itself checked with the
+command it names.
+
+A repository without a remote or without a commit is left alone. If landing
+can't start for another reason, such as submodules or a signing key that is
+locked, the agent tells you once.
+
 ## Land your own commits under the repository's gate
 
 Run `langspan land COMMIT...` in the checkout, oldest first, with the commits
@@ -44,8 +68,7 @@ check once, in a committed `.langspan/land.json`:
 | `timeout_s` | Optional; default 1800, at most 3600. |
 | Any other key | Refused by name, so a mistyped `gate` never looks like no check. |
 
-Without that file, `land` looks for the check the project already has and says
-which one it uses.
+Without that file nothing lands, and `land` says which check it would propose.
 
 ```mermaid
 flowchart LR

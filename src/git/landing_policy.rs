@@ -56,16 +56,27 @@ impl Policy {
     }
 
     pub(crate) fn read(root: &Path, commit: &str, deadline: Instant) -> Result<Self, Error> {
+        Self::find(root, commit, deadline)?.ok_or_else(|| {
+            format!(
+                "{commit} has no {CONFIG_PATH}, which names the branch to land on and its check"
+            )
+            .into()
+        })
+    }
+
+    pub(crate) fn find(
+        root: &Path,
+        commit: &str,
+        deadline: Instant,
+    ) -> Result<Option<Self>, Error> {
         let spec = format!("{commit}:{CONFIG_PATH}");
         let ask = ["cat-file", "blob", &spec];
         let (status, bytes) = super::run_with_env(root, &ask, &[], deadline, CONFIG_LIMIT)?;
         if !status.success() {
-            return Err(format!(
-                "{commit} has no {CONFIG_PATH}, which names the branch to land on and its check"
-            )
-            .into());
+            return Ok(None);
         }
-        Self::parse(&bytes).map_err(|why| format!("at {commit}, {why}").into())
+        let read = Self::parse(&bytes).map_err(|why| format!("at {commit}, {why}"))?;
+        Ok(Some(read))
     }
 }
 

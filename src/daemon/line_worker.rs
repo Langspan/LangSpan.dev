@@ -2,11 +2,7 @@ use super::{
     host_worker::panic_in_thread_for_test,
     unix::{Activity, Job, ask},
 };
-use std::{
-    path::PathBuf,
-    sync::mpsc,
-    time::{Duration, Instant},
-};
+use std::{path::PathBuf, sync::mpsc, time::Duration};
 
 pub(super) fn start_line_worker(
     sender: mpsc::SyncSender<Job>,
@@ -14,6 +10,7 @@ pub(super) fn start_line_worker(
     activity: Activity,
 ) -> std::io::Result<()> {
     const EVERY: Duration = Duration::from_millis(500);
+    let bell = crate::ownership::own_folder::Bell::hang(&directory);
     let mut keeper = crate::checks::landing::Keeper::new(directory);
     let state = move || {
         let read = |command| {
@@ -30,7 +27,7 @@ pub(super) fn start_line_worker(
                 activity.touch();
             }
             keeper.clear(&state);
-            crate::process::bounded::wait_for_deadline(Instant::now() + EVERY);
+            bell.wait(EVERY);
         }
     };
     let thread = std::thread::Builder::new().name("langspan-line".into());

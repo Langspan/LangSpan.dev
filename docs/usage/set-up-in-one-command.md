@@ -43,6 +43,7 @@ The plan is about a screen long:
 | --- | --- |
 | State directory | The directory every hook, CLI and MCP client uses. |
 | Host files | For each selected host, one line per file `langspan install --skill` changes: user-level hooks, the MCP entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill). |
+| Landing | Agents work in folders of their own; what they commit goes into one line, is checked together and is pushed to the main branch when it passes. `langspan line off` turns it off in a repository. For Claude Code, `settings.json` also gets the folder they work in, under `permissions.additionalDirectories`. |
 
 If setup cannot detect a supported host, it explains how to select one with
 `--hosts`. For example, use `langspan setup --hosts antigravity` for a
@@ -68,8 +69,11 @@ remote and at least one commit; everything else works without them.
 
 ## What setup installs
 
-After a yes, setup applies the install, starts the coordinator and runs
-`langspan doctor`. Later a hook starts the coordinator when it finds none
+After a yes, setup applies the install, turns on
+[landing](checks-and-landing.md#landing-by-itself), starts the coordinator and
+runs `langspan doctor`. When an agent runs setup, landing stays off until you
+run `langspan setup` in a terminal of your own; an installation from before
+landing was part of setup is told so once. Later a hook starts the coordinator when it finds none
 ([how it starts](start-the-coordinator.md)).
 
 On Claude Code, setup also installs task skills for landing, recovery and

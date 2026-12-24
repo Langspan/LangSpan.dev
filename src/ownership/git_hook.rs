@@ -88,10 +88,11 @@ fn quote(text: &str) -> String {
 
 /// The hook `name` as shell text that takes the hook's arguments after it.
 fn hook_command(name: &str, binary: &Path, state_dir: &Path) -> String {
-    let (binary, state_dir) = (
-        quote(&binary.to_string_lossy()),
-        quote(&state_dir.to_string_lossy()),
-    );
+    let (binary, state_dir) = (binary.to_string_lossy(), state_dir.to_string_lossy());
+    quoted_command(name, &quote(&binary), &quote(&state_dir))
+}
+
+fn quoted_command(name: &str, binary: &str, state_dir: &str) -> String {
     format!(
         "langspan_hook() {{ [ -x {binary} ] || {{ echo 'langspan: the {name} check did not run (langspan is not installed there)' >&2; return 0; }}; \
          {binary} --state-dir {state_dir} git-hook run {name} \"$@\"; \
@@ -172,6 +173,29 @@ pub(crate) fn push_file(dir: &Path, until: Instant) -> PushFile {
         },
         Err(_) => PushFile::Missing,
     }
+}
+
+/// Whether the hook file is, to the last byte, what LangSpan writes, with no work for Git LFS.
+pub(crate) fn is_only_ours(dir: &Path, until: Instant) -> bool {
+    let Ok(Some((path, true))) = crate::git::hook_place(dir, PRE_PUSH, until) else {
+        return false;
+    };
+    let has_lfs = path.parent().is_none_or(|dir| dir.join("../lfs").exists());
+    !has_lfs && fs::read_to_string(&path).is_ok_and(|text| is_written_by_langspan(&text))
+}
+
+/// The two paths in it are taken from the text; all else is written again and compared.
+fn is_written_by_langspan(text: &str) -> bool {
+    let between = |before: &str, after: &str| {
+        let path = text.split_once(before)?.1.split_once(after)?.0;
+        (!path.contains(['\'', '\n'])).then(|| quote(path))
+    };
+    let binary = between("[ -x '", "' ]");
+    let paths = binary.zip(between("--state-dir '", "' git-hook run"));
+    paths.is_some_and(|(binary, state_dir)| {
+        let command = quoted_command(PRE_PUSH, &binary, &state_dir);
+        text == hook_text(PRE_PUSH, &format!("{command} {FILE}"))
+    })
 }
 
 fn runs(path: &Path) -> bool {
@@ -614,4 +638,27 @@ fn message(found: &Held) -> String {
         list.push_str("...");
     }
     format!("{head}{list}{tail}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_push_file_that_is_ours_to_the_last_byte_is_left_out() {
+        let (binary, state) = (Path::new("/a b/langspan"), Path::new("/state"));
+        let command = hook_command(PRE_PUSH, binary, state);
+        let ours = hook_text(PRE_PUSH, &format!("{command} {FILE}"));
+        assert!(is_written_by_langspan(&ours));
+        for theirs in [
+            String::new(),
+            format!("{ours}make test\n"),
+            ours.replace("#!/bin/sh\n", "#!/bin/sh\nmake test\n"),
+            ours.replace("return 1", "make test; return 1"),
+            ours.replace("/state", "/state' $(make test) '"),
+            format!("#!/bin/sh\n{MARKER}\n{}", lines_to_add(binary, state)),
+        ] {
+            assert!(!is_written_by_langspan(&theirs), "{theirs}");
+        }
+    }
 }

@@ -15,7 +15,7 @@ use std::{
 
 const ASIDE: &str = "refs/langspan/line-aside";
 const THE_ONE_BEFORE: Duration = Duration::from_secs(60 * 60);
-const LOOK: Duration = Duration::from_millis(200);
+const LOOK: Duration = Duration::from_millis(20);
 
 pub fn land_commits(
     state_dir: &Path,
@@ -32,17 +32,21 @@ pub fn land_commits(
     let place = &folder.place;
     let main = place.fetch()?;
     let waiting = place.tip().ok().filter(|_| !place.is_off());
-    let mut has_check = commits.iter().chain(&waiting).chain([&main]);
-    if !has_check.any(|at| found_check::has(&place.root, at, CONFIG_PATH)) {
+    let has_check = [&main]
+        .into_iter()
+        .chain(commits)
+        .chain(&waiting)
+        .any(|at| found_check::has(&place.root, at, CONFIG_PATH));
+    if !has_check {
         let target = (&*place.remote, &*place.onto);
         return Err(found_check::is_missing(&place.root, &main, target).into());
     }
     if place.is_off() {
-        let _lander = place.lander_after_the_one_before(say)?;
+        let (_lander, main) = place.lander_after_the_one_before(main, say)?;
         place.puts_the_line_back()?;
         let waits = place.sets_the_line_aside()?;
         let landed = folder.put_on_the_line(commits, say).and_then(|given| {
-            place.rounds(&mut false, &|| false, say)?;
+            place.rounds(main, &mut false, &|| false, say)?;
             folder.report(&given, say)
         });
         place.puts_the_line_back()?;
@@ -55,8 +59,8 @@ pub fn land_commits(
     }
     place.waiting(&main, &[], say)?;
     let given = folder.put_on_the_line(commits, say)?;
-    let _lander = place.lander_after_the_one_before(say)?;
-    place.rounds(&mut false, &|| place.is_off(), say)?;
+    let (_lander, main) = place.lander_after_the_one_before(main, say)?;
+    place.rounds(main, &mut false, &|| place.is_off(), say)?;
     if place.is_off() {
         return Err(
             "the line was switched off meanwhile: run this again to land these commits alone"
@@ -146,14 +150,20 @@ impl Folder {
 }
 
 impl Place {
-    fn lander_after_the_one_before(&self, say: &mut dyn FnMut(String)) -> Result<File, Error> {
+    /// The state of main is still known only if nobody else was landing.
+    fn lander_after_the_one_before(
+        &self,
+        main: String,
+        say: &mut dyn FnMut(String),
+    ) -> Result<(File, Option<String>), Error> {
         if let Ok(lander) = self.lander() {
-            return Ok(lander);
+            return Ok((lander, Some(main)));
         }
         say("Another landing is at work here; this one waits for it.".into());
         let free = || Ok(self.lander().ok());
-        poll_until(Instant::now() + THE_ONE_BEFORE, LOOK, free)?
-            .ok_or_else(|| "the landing before this one is still at work".into())
+        let lander = poll_until(Instant::now() + THE_ONE_BEFORE, LOOK, free)?;
+        let lander = lander.ok_or("the landing before this one is still at work")?;
+        Ok((lander, None))
     }
 
     fn swaps(&self, refs: String) -> Result<(), Error> {

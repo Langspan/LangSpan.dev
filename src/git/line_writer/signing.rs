@@ -25,9 +25,11 @@ impl Signing {
         }
     }
 
+    /// They stay from one landing to the next: macOS examines a new program file before its
+    /// first start, all in one queue.
     pub(super) fn scripts_that_never_ask(
         &self,
-        own: &Path,
+        place: &Path,
     ) -> io::Result<Vec<(&'static str, String)>> {
         let mut settings = Vec::new();
         for (name, program, usual) in [
@@ -40,10 +42,12 @@ impl Signing {
                 Some(below) => format!("\"$HOME\"/'{below}'"),
                 None => format!("'{program}'"),
             };
-            let script = own.join(name);
+            let script = place.join(name);
             let text = format!("#!/bin/sh\nexec {program} --batch --pinentry-mode error \"$@\"\n");
-            fs::write(&script, text)?;
-            fs::set_permissions(&script, fs::Permissions::from_mode(0o700))?;
+            if !fs::read_to_string(&script).is_ok_and(|there| there == text) {
+                fs::write(&script, text)?;
+                fs::set_permissions(&script, fs::Permissions::from_mode(0o700))?;
+            }
             settings.push((name, script.display().to_string()));
         }
         Ok(settings)
@@ -133,5 +137,29 @@ impl LineWriter {
             Ok((_, Some(Err(answer)))) | Err(answer) => Some(Err(format!("{answer:?}"))),
             Ok((_, None)) => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_script_is_written_again_only_for_another_program() {
+        let place = std::env::temp_dir().join(format!("ls-signs-{}", std::process::id()));
+        fs::create_dir_all(&place).unwrap();
+        let mut signing = Signing::default();
+        let mut written = |program: &str| {
+            signing.read("gpg.program", Some(program));
+            signing.scripts_that_never_ask(&place).unwrap();
+            let script = place.join("gpg.program");
+            let text = fs::read_to_string(&script).unwrap();
+            assert!(text.contains(program), "{text}");
+            script.metadata().unwrap().modified().unwrap()
+        };
+        let first = written("/bin/one");
+        assert_eq!(written("/bin/one"), first);
+        assert_ne!(written("/bin/two"), first);
+        fs::remove_dir_all(place).unwrap();
     }
 }

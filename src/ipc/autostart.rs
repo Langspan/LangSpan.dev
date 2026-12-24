@@ -112,6 +112,10 @@ fn chosen_at_setup(name: &OsString) -> bool {
     name == "PATH" || crate::hosts::HOST_DIRS.iter().any(|dir| name == *dir)
 }
 
+pub(crate) fn was_set_up(state_dir: &Path) -> bool {
+    state_dir.join(SETUP_ENVIRONMENT).exists()
+}
+
 pub(crate) fn remember_environment(
     state_dir: &Path,
     home: Option<&Path>,

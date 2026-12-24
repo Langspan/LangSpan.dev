@@ -300,6 +300,10 @@ pub(crate) fn run_with_input(
     execute(command, deadline, stdout, stderr)
 }
 
+const LOOK: Duration = Duration::from_millis(100);
+/// How long a helper that outlives its program may keep the pipes open.
+const LEFT_OPEN: Duration = Duration::from_secs(1);
+
 fn execute(
     command: &mut Command,
     deadline: Instant,
@@ -318,11 +322,25 @@ fn execute(
         let (tx, rx) = mpsc::channel();
         let stdout = read_pipe(child.stdout.take(), stdout_limit, tx.clone());
         let stderr = read_pipe(child.stderr.take(), stderr_limit, tx);
-        for _ in 0..pipes {
-            match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                Ok(read) => read?,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
+        let (mut open, mut until, mut ended) = (pipes, deadline, false);
+        while open > 0 {
+            let look = until.min(Instant::now() + LOOK);
+            match rx.recv_timeout(look.saturating_duration_since(Instant::now())) {
+                Ok(read) => {
+                    read?;
+                    open -= 1;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() >= until => {
+                    if ended {
+                        break;
+                    }
                     return Ok(BoundedOutput::TimedOut);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if !ended && child.try_wait().map_err(RunError::Wait)?.is_some() {
+                        ended = true;
+                        until = deadline.min(Instant::now() + LEFT_OPEN);
+                    }
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     return Err(RunError::Read(io::Error::other(
@@ -461,6 +479,20 @@ mod parent_watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_ends_with_its_program_though_a_helper_keeps_the_pipes() {
+        let started = Instant::now();
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "sleep 40 & echo done"]);
+        let all = Capture::Complete(64);
+        let ran = run(&mut command, started + Duration::from_secs(20), all, all).unwrap();
+        let BoundedOutput::Exited { status, stdout, .. } = ran else {
+            panic!("it waited for the helper");
+        };
+        assert!(status.success() && stdout == b"done\n", "{status:?}");
+        assert!(started.elapsed() < Duration::from_secs(15));
+    }
 
     #[test]
     fn captures_bounded_stdout_and_stderr_without_deadlocking() {

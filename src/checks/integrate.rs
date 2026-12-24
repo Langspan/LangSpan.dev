@@ -8,11 +8,10 @@
 //! checkout's own branch, index and files up to date (issue #728).
 
 mod transport;
-pub(crate) use transport::{push_candidate, remote_tip};
+pub(crate) use transport::{is_one_place, push_candidate, remote_tip};
 
 pub mod catch_up;
 mod working_tree;
-pub(crate) use working_tree::rehashed_tree;
 pub use working_tree::working_tree;
 
 use crate::git::oid::Oid;
@@ -425,11 +424,11 @@ pub(crate) fn with_checkout<T>(
     result
 }
 
-/// Run `body` in a temporary checkout of `commit` that holds only
-/// `paths` (directories or files; those `commit` lacks are skipped), so a
-/// gate that reads anything else from it fails instead of finding a whole
-/// project there (issue #1886).
-pub(crate) fn with_policy_checkout<T>(
+/// Run `body` in a temporary folder that holds only `paths` of `commit`
+/// (directories or files; those it lacks are skipped), so a gate that reads
+/// anything else from it fails instead of finding a whole project there
+/// (issue #1886).
+pub(crate) fn with_policy_files<T>(
     root: &Path,
     commit: &str,
     paths: &[String],
@@ -438,57 +437,31 @@ pub(crate) fn with_policy_checkout<T>(
 ) -> Result<T, crate::Error> {
     let own = OwnTempDir::new("policy")?;
     let dir = own.path().join("checkout");
-    let path = dir.to_str().ok_or("temporary directory is not UTF-8")?;
-    let added = git::network(
-        root,
-        &[
-            "worktree",
-            "add",
-            "--detach",
-            "--no-checkout",
-            "--quiet",
-            path,
-            commit,
-        ],
-        deadline,
-    );
-    let result = match added {
-        Ok((status, _)) if status.success() => (|| {
-            let source = format!("--source={commit}");
-            let mut args = vec!["restore", &source, "--staged", "--worktree", "--"];
-            let present = |path: &&String| {
-                let object = format!("{commit}:{path}");
-                git::output(root, &["cat-file", "-e", &object], deadline, 0).is_ok()
-            };
-            let specs: Vec<String> = paths
-                .iter()
-                .filter(present)
-                .map(|p| format!(":(literal){p}"))
-                .collect();
-            if specs.is_empty() {
-                return body(&dir);
-            }
-            args.extend(specs.iter().map(String::as_str));
-            let (status, said) = git::network(&dir, &args, deadline)?;
-            if !status.success() {
-                return Err(format!(
-                    "Git could not check the gate's policy out of {commit}. Git said: \"{said}\""
-                )
-                .into());
-            }
-            body(&dir)
-        })(),
-        Ok((_, said)) => Err(format!(
-            "Git could not create a temporary checkout of the gate's policy. Git said: \"{said}\""
+    fs::create_dir(&dir)?;
+    let mut args = vec!["ls-tree", "-z", "--name-only", "--full-tree", commit, "--"];
+    args.extend(paths.iter().map(String::as_str));
+    let there = String::from_utf8(git::output(root, &args, deadline, 128 * 1024)?)?;
+    if there.is_empty() {
+        return body(&dir);
+    }
+    let common = git::identity(root, deadline)?.common_dir;
+    let common = common
+        .to_str()
+        .ok_or("the repository's path is not UTF-8")?;
+    let (from, source) = (format!("--git-dir={common}"), format!("--source={commit}"));
+    let mut args = vec![&*from, "--work-tree=.", "--literal-pathspecs", "restore"];
+    args.extend([&*source, "--staged", "--worktree", "--"]);
+    args.extend(there.split_terminator('\0'));
+    let index = own.path().join("index");
+    let env = [("GIT_INDEX_FILE", index.as_os_str())];
+    let (status, said) = git::network_in((root, &dir), &args, &env, deadline)?;
+    if !status.success() {
+        return Err(format!(
+            "Git could not check the gate's policy out of {commit}. Git said: \"{said}\""
         )
-        .into()),
-        Err(e) => Err(e.into()),
-    };
-    let removal = Instant::now() + Duration::from_secs(30);
-    let _ = git::run_network(root, &["worktree", "remove", "--force", path], removal);
-    drop(own);
-    let _ = git::run_network(root, &["worktree", "prune"], removal);
-    result
+        .into());
+    }
+    body(&dir)
 }
 
 #[cfg(test)]

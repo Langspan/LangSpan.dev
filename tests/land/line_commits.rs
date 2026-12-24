@@ -135,7 +135,7 @@ fn while_the_line_is_off_only_the_named_commits_land() {
     assert_eq!(world.on_main(), ["one.txt", "base"]);
 
     let mut killed = world.is_checked(&world.made("two.txt", "2\n"));
-    let (on, said) = world.line(&world.person(), &["on"]);
+    let (on, said) = world.switches_on(&[]);
     assert!(!on && said.contains("a landing is at work"), "{said}");
     killed.kill().unwrap();
     killed.wait().unwrap();

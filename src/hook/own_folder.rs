@@ -18,11 +18,11 @@ pub(super) fn after(operation: &Operation, config: &Config, deadline: Instant) -
     follow_after_shell(&config.state_dir, &session, until)
 }
 
-pub(super) fn tell(reply: &mut Reply, said: &str) {
+pub(super) fn tell(reply: &mut Reply, event: &str, said: &str) {
     let mut earlier: serde_json::Value = serde_json::from_str(&reply.stdout).unwrap_or_default();
     let place = "/hookSpecificOutput/additionalContext";
     let Some(context) = earlier.pointer_mut(place) else {
-        reply.stdout = Reply::told("PostToolUse", said);
+        reply.stdout = Reply::told(event, said);
         return;
     };
     let both = format!("{said}\n{}", context.as_str().unwrap_or_default());

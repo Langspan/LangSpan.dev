@@ -426,6 +426,17 @@ pub fn network(
     network_run(cwd, args, deadline, 64 * 1024).map(|(status, _, errors)| (status, said(&errors)))
 }
 
+/// As `network` at `root`, run in `cwd` with settings of the caller's own in the environment.
+pub(crate) fn network_in(
+    (root, cwd): (&Path, &Path),
+    args: &[&str],
+    env: &[(&'static str, &std::ffi::OsStr)],
+    deadline: Instant,
+) -> Result<(std::process::ExitStatus, String), GitError> {
+    let env = [&network_env(root, deadline)?, env].concat();
+    run(cwd, args, &env, deadline, 64 * 1024).map(|(status, _, errors)| (status, said(&errors)))
+}
+
 /// As `run_network`, with Git's standard output, bounded to `limit` bytes.
 pub fn run_network_output(
     cwd: &Path,
@@ -508,6 +519,27 @@ pub fn said(errors: &[u8]) -> String {
 
 /// Whether the owner chose the SSH command Git uses in this repository.
 fn owner_ssh(cwd: &Path, deadline: Instant) -> Result<bool, GitError> {
+    type Asked = (PathBuf, Instant, bool);
+    static LAST: std::sync::Mutex<Option<Asked>> = std::sync::Mutex::new(None);
+    let place = own_checkout::identity(cwd, deadline).map(|found| found.common_dir);
+    let place = place.unwrap_or_else(|| cwd.to_owned());
+    let last = LAST.lock().ok().and_then(|last| last.clone());
+    if let Some((_, _, owners)) =
+        last.filter(|(at, asked, _)| *at == place && asked.elapsed() < SAME_SSH_FOR)
+    {
+        return Ok(owners);
+    }
+    let owners = ask_owner_ssh(cwd, deadline)?;
+    if let Ok(mut last) = LAST.lock() {
+        *last = Some((place, Instant::now(), owners));
+    }
+    Ok(owners)
+}
+
+/// One landing asks once.
+const SAME_SSH_FOR: std::time::Duration = std::time::Duration::from_secs(10);
+
+fn ask_owner_ssh(cwd: &Path, deadline: Instant) -> Result<bool, GitError> {
     if std::env::var_os("GIT_SSH_COMMAND").is_some() || std::env::var_os("GIT_SSH").is_some() {
         return Ok(true);
     }
@@ -718,6 +750,25 @@ pub(crate) fn run_locking(
     run_fed(cwd, args, env, input, (deadline, limit), locks)
 }
 
+/// `/usr/bin/git` on a Mac only starts the Git of the chosen developer tools, which
+/// doubles the time of each call.
+fn behind_apples_git() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let first = std::env::split_paths(&path)
+        .map(|dir| dir.join("git"))
+        .find(|git| git.is_file())?;
+    if first != Path::new("/usr/bin/git") || std::env::var_os("DEVELOPER_DIR").is_some() {
+        return None;
+    }
+    let tools = fs::read_link("/var/db/xcode_select_link").ok()?;
+    Some(tools.join("usr/bin/git")).filter(|git| git.is_file())
+}
+
+fn program() -> &'static Path {
+    static GIT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    GIT.get_or_init(|| behind_apples_git().unwrap_or_else(|| "git".into()))
+}
+
 fn run_fed(
     cwd: &Path,
     args: &[&str],
@@ -730,7 +781,7 @@ fn run_fed(
     if Instant::now() >= deadline {
         return Err(GitError::TimedOut);
     }
-    let mut command = Command::new("git");
+    let mut command = Command::new(program());
     command
         .args((locks == Locks::None).then_some("--no-optional-locks"))
         .arg("-C")

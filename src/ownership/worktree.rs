@@ -2,12 +2,12 @@ pub(crate) use super::commit::{Guarded, guard_hook as guard_commit};
 /// What judging a push asks of Git's `pre-push` hook.
 pub(crate) mod push_hook {
     pub(crate) use crate::ownership::git_hook::{
-        ENTRY, PushFile, complete, lines_to_add, push_file, runs_the_entry,
+        ENTRY, PushFile, complete, is_only_ours, lines_to_add, push_file, runs_the_entry,
     };
 }
 pub(crate) use super::head_files::unchanged as unchanged_since;
 pub(crate) use super::own_folder::{
-    Own, Touch, folder_for, follow_after_shell, freshen, settle as settle_folder, touched,
+    Own, Touch, folder_for, follow_after_shell, settle as settle_folder, touched, wake,
 };
 pub(crate) use super::shell_credit::{Candidate, reformat_authors};
 use super::{liveness::live_in, uncommitted};

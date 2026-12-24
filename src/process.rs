@@ -468,6 +468,12 @@ pub(crate) fn marked() -> bool {
     marker() && !std::io::stderr().is_terminal()
 }
 
+/// Whether what a person has to agree to must be refused: an agent started
+/// this, or nobody can tell who did.
+pub(crate) fn may_be_an_agents() -> bool {
+    marker() || started_by_agent() != Some(false)
+}
+
 fn parent_named(depth: usize, wanted: impl Fn(&str) -> bool) -> Option<ProcessIdentity> {
     if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
         return identify(pid.parse().ok()?).ok();

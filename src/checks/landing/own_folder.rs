@@ -311,6 +311,8 @@ impl Folder {
                     for id in self.returned()? {
                         run(&self.root, &["update-ref", "-d", &format!("{BACK}{id}")])?;
                     }
+                    // A lander may have answered the first call before the piece was there.
+                    let _ = self.place.call();
                     said.push(format!("langspan: {piece} is on the line."));
                     continue;
                 }

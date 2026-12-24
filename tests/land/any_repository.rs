@@ -5,7 +5,7 @@ use crate::{
     own_folders::{World, said},
     support::{self, git},
 };
-use std::{fs, path::PathBuf};
+use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
 
 const ONE: &str = "0a0a0a0a-1111-4111-8111-000000000001";
 const TWO: &str = "0b0b0b0b-2222-4222-8222-000000000002";
@@ -72,7 +72,7 @@ fn piece(agent: &Agent, name: &str) -> (PathBuf, String) {
 fn what_lands_is_signed_again_with_the_persons_own_key() {
     let world = World::new();
     world.key("");
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(on, "{text}");
     let _daemon = world.coordinator();
     for (session, name) in [(ONE, "a.txt"), (TWO, "b.txt")] {
@@ -91,7 +91,7 @@ fn what_lands_is_signed_again_with_the_persons_own_key() {
 fn nothing_goes_out_unsigned_unless_the_person_says_so() {
     let world = World::new();
     world.key("a passphrase");
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(!on && !world.is_on(), "{text}");
     assert!(
         text.contains("commit.gpgsign") && text.contains("line on unsigned"),
@@ -99,7 +99,7 @@ fn nothing_goes_out_unsigned_unless_the_person_says_so() {
     );
     assert!(!text.contains("passphrase for"), "it asked: {text}");
 
-    let (on, text) = world.line(&world.person(), &["on", "unsigned"]);
+    let (on, text) = world.switches_on(&["unsigned"]);
     assert!(on && text.contains("not signed"), "{text}");
     let folder = world.folder("one");
     world.set(&[("commit.gpgsign", "false")]);
@@ -113,7 +113,7 @@ fn nothing_goes_out_unsigned_unless_the_person_says_so() {
     let mut open = world.command("ssh-keygen", &world.base);
     open.args(["-q", "-p", "-P", "a passphrase", "-N", "", "-f", &key]);
     assert!(said(&mut open).0);
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(on, "{text}");
     world.piece(&folder, "b.txt");
     fs::remove_file(&key).unwrap();
@@ -141,17 +141,46 @@ fn a_key_program_that_would_ask_is_told_not_to() {
         program.clone(),
         "#!/bin/sh\necho \"$*\" >> \"$HOME/asked\"\necho 'no pinentry' >&2\nexit 2\n",
     );
+    // macOS examines a new program before its first start, and that can take long.
+    let first = world.command(&program, &world.base).output().unwrap();
+    assert_eq!(first.status.code(), Some(2));
+    fs::remove_file(world.base.join("asked")).unwrap();
     world.set(&[
         ("gpg.program", program.to_str().unwrap()),
         ("commit.gpgsign", "true"),
     ]);
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(!on && text.contains("no pinentry"), "{text}");
     let asked = fs::read_to_string(world.base.join("asked")).unwrap();
     assert!(
         asked.contains("--batch") && asked.contains("--pinentry-mode error"),
         "{asked}"
     );
+}
+
+#[test]
+fn a_piece_calls_the_lander_again_once_it_is_on_the_line() {
+    let world = World::new();
+    let program = world.base.join("gpg");
+    let lines = world.base.join("state/line");
+    // It runs while the piece is put on the line, and does what a lander does that finds nothing.
+    let text = format!(
+        "#!/bin/sh\ncat >/dev/null\necho x >> \"$HOME/signed\"\nrm -f '{}'/*/waiting\nprintf '\\n[GNUPG:] SIG_CREATED D\\n' >&2\necho signature\n",
+        lines.display()
+    );
+    support::write_executable(program.clone(), &text);
+    world.set(&[
+        ("gpg.program", program.to_str().unwrap()),
+        ("commit.gpgsign", "true"),
+    ]);
+    world.on();
+    let signed = || fs::read_to_string(world.base.join("signed")).unwrap().len();
+    let agent = world.agent(ONE);
+    let before = signed();
+    let (_, said) = piece(&agent, "a.txt");
+    assert!(said.contains("is on the line."), "{said}");
+    assert!(signed() > before + 2, "the line signs its own copy");
+    assert!(world.place().join("waiting").exists());
 }
 
 #[test]
@@ -416,7 +445,7 @@ fn files_that_worktreeinclude_names_go_along_and_nothing_else_does() {
         "#!/bin/sh\nexec sh .husky/pre-commit\n",
     );
     std::os::unix::fs::symlink("/etc/hosts", world.person().join("link")).unwrap();
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(
         on && text.contains(".husky/_") && text.contains(".worktreeinclude"),
         "{text}"
@@ -426,7 +455,7 @@ fn files_that_worktreeinclude_names_go_along_and_nothing_else_does() {
         ".worktreeinclude",
         ".env\nmine.env\nlink\nlocal/\n.husky/_/\n",
     )]);
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(on && !text.contains(".worktreeinclude"), "{text}");
     let _daemon = world.coordinator();
     let agent = world.agent(ONE);
@@ -490,7 +519,7 @@ fn a_project_with_submodules_is_told_so() {
         &[add.as_slice(), &[lib.to_str().unwrap(), "lib"]].concat(),
     );
     world.project(&[]);
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(
         !on && !world.is_on() && text.contains("submodules"),
         "{text}"
@@ -575,7 +604,7 @@ fn without_a_check_pieces_wait_until_the_person_says_which_one() {
 fn the_first_check_judges_every_piece_that_waited_for_it() {
     let world = World::new();
     world.without_settings(&[]);
-    let (on, text) = world.line(&world.person(), &["on"]);
+    let (on, text) = world.switches_on(&[]);
     assert!(on, "{text}");
     let text = text.replace('\\', "");
     for part in [".langspan/land.json", r#""onto":"main""#, r#""gate":["#] {
@@ -602,6 +631,7 @@ fn a_signing_program_that_hangs_holds_nobody_up() {
     let hangs = "#!/bin/sh\necho $$ > \"$HOME/signs\"\nexec sleep 300\n";
     support::write_prewarmed_executable(&program, hangs);
     world.set(&[("gpg.ssh.program", program.to_str().unwrap())]);
+    fs::write(world.base.join("state/landing-agreed"), "").unwrap();
     let mut on = world.command(support::langspan_executable(), &world.person());
     on.env("LANGSPAN_TEST_SIGN_LIMIT_MS", "2000");
     let (on, text) = said(on.args(["line", "on"]));
@@ -613,4 +643,28 @@ fn a_signing_program_that_hangs_holds_nobody_up() {
     if let Ok(started) = fs::read_to_string(world.base.join("signs")) {
         support::process_gone(started.trim().parse().unwrap());
     }
+}
+
+#[test]
+fn a_persons_push_hook_runs_also_when_it_calls_langspans() {
+    let world = World::new();
+    let _daemon = world.coordinator();
+    let hooks = world.person().join(".git/hooks");
+    fs::create_dir_all(&hooks).unwrap();
+    let ran = world.base.join("ran");
+    let hook = format!(
+        "#!/bin/sh\n'{}' git-hook run pre-push \"$@\" </dev/null\ntouch '{}'\n",
+        support::langspan_executable().display(),
+        ran.display()
+    );
+    let file = hooks.join("pre-push");
+    fs::write(&file, hook).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+    world.on();
+    let agent = world.agent("0d0d0d0d-4444-4444-8444-000000000004");
+    let folder = agent.sent_away();
+    fs::write(folder.join("a.txt"), "x\n").unwrap();
+    agent.commits(&folder, "a.txt");
+    world.lands("the piece to land", "a.txt");
+    assert!(ran.exists(), "the person's hook did not run");
 }
