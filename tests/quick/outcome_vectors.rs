@@ -109,7 +109,6 @@ vectors! {
     Version => "version-outcome-v10.json",
     Graph => "graph-outcome-v10.json",
     GraphContext => "graph-context-outcome-v10.json",
-    GraphInflight => "graph-inflight-outcome-v10.json",
     CallBreaks => "call-breaks-outcome-v10.json",
     InterfaceAcknowledged => "interface-acknowledged-outcome-v10.json",
     Error => "error-outcome-v10.json",

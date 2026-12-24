@@ -507,11 +507,8 @@ fn ranked_definitions(
     Ok((definitions, total))
 }
 
-/// In-flight symbols `graph inflight` reads from one worktree's index,
-/// at most.
-const INFLIGHT_PER_WORKTREE: usize = 128;
-/// In-flight symbols compared with the asking workspace's files, at most:
-/// for `graph inflight` across worktrees, and for one briefing.
+/// In-flight symbols compared with the asking workspace's files, at most,
+/// for one briefing.
 const INFLIGHT_OFFERED: usize = 256;
 
 /// A place in the in-flight rows of a repository's worktrees, ordered by
@@ -765,11 +762,11 @@ fn brief_inflight(
     let place = |at: usize| at.checked_sub(1).map(|at| rows[at].clone());
     let last = rows.last().cloned();
     let read = rows.len();
-    let (found, coverage, _) = inflight_mentioned(
+    let (found, coverage) = inflight_mentioned(
         graph,
         &of,
         workspace_id,
-        Some(concerned),
+        concerned,
         rows.clone(),
         langspan_core::INFLIGHT_CANDIDATES,
         |item| !langspan_core::inflight_told(state, session_id, item),
@@ -835,7 +832,7 @@ fn mentioned_anchors(
         let mut found = std::collections::BTreeSet::new();
         for name in lookups.keys() {
             if !graph
-                .mentioning(workspace_id, ("", name), &[], Some(concerned), 1)?
+                .mentioning(workspace_id, ("", name), &[], concerned, 1)?
                 .is_empty()
             {
                 found.insert(name.clone());
@@ -972,105 +969,6 @@ pub(super) fn prepare_anchors(
         }
         _ => Ok(command.clone()),
     }
-}
-
-/// What `graph inflight` compares: the first `INFLIGHT_PER_WORKTREE`
-/// rows of each other worktree, at most `INFLIGHT_OFFERED` in all. The
-/// flag says a limit left rows unread or more were found than are
-/// listed, so the comparison was partial (review comment 4704149471).
-#[allow(clippy::type_complexity)]
-fn listed_inflight(
-    graph: &crate::graph::Index,
-    state: &State,
-    workspace_id: &str,
-) -> Result<
-    (
-        Vec<(usize, langspan_core::InflightSymbol)>,
-        langspan_core::GraphCoverage,
-        bool,
-    ),
-    Box<dyn std::error::Error + Send + Sync>,
-> {
-    let Some(of) = Registration::of(state, workspace_id) else {
-        return Ok((Vec::new(), langspan_core::GraphCoverage::default(), false));
-    };
-    let mut offered = Vec::new();
-    let mut capped = false;
-    for (other, at) in inflight_worktrees(state, workspace_id) {
-        let (mut rows, coverage) = graph.with_coverage(&at, |graph| {
-            graph.inflight(other, INFLIGHT_PER_WORKTREE + 1)
-        })?;
-        if !coverage.scanned {
-            continue;
-        }
-        if rows.len() > INFLIGHT_PER_WORKTREE {
-            rows.truncate(INFLIGHT_PER_WORKTREE);
-            capped = true;
-        }
-        offered.extend(rows.into_iter().map(|row| (other.clone(), row)));
-        if offered.len() > INFLIGHT_OFFERED {
-            offered.truncate(INFLIGHT_OFFERED);
-            capped = true;
-            break;
-        }
-    }
-    let (found, coverage, more) = inflight_mentioned(
-        graph,
-        &of,
-        workspace_id,
-        None,
-        offered,
-        crate::graph::MAX_RESULTS as usize,
-        |_| true,
-    )?;
-    let partial = coverage.scanned && (more || capped);
-    Ok((found, coverage, partial))
-}
-
-/// `graph inflight`: what other worktrees have in flight that any of
-/// the workspace's files mention.
-pub(super) fn graph_inflight(
-    graph: Option<&crate::graph::Index>,
-    state: &State,
-    workspace_id: &str,
-) -> Result<Outcome, String> {
-    if !state.workspaces().contains_key(workspace_id) {
-        return Err("workspace is not registered".into());
-    }
-    let graph = graph.ok_or("the index is not available yet; try again shortly")?;
-    let (found, coverage, truncated) =
-        listed_inflight(graph, state, workspace_id).map_err(|error| error.to_string())?;
-    let mut inflight: Vec<langspan_core::InflightNotice> = found
-        .iter()
-        .filter_map(|(_, item)| langspan_core::inflight_notice(state, item))
-        .collect();
-    let cut = fit_items(&mut inflight, &coverage);
-    Ok(Outcome::GraphInflight {
-        inflight,
-        coverage,
-        truncated: truncated || cut,
-    })
-}
-
-/// Keep the leading `items` whose answer fits one response frame beside
-/// `rest` (the outcome's other lists and its coverage). Returns whether
-/// any was left out.
-fn fit_items<T: serde::Serialize>(items: &mut Vec<T>, rest: &impl serde::Serialize) -> bool {
-    const ROOM: usize = 1024;
-    fn size(value: &impl serde::Serialize) -> usize {
-        serde_json::to_vec(value).map_or(usize::MAX / 2, |bytes| bytes.len())
-    }
-    let mut used = ROOM + size(rest);
-    let keep = items
-        .iter()
-        .take_while(|item| {
-            used = used.saturating_add(size(*item) + 1);
-            used < MAX_FRAME_BYTES
-        })
-        .count();
-    let cut = keep < items.len();
-    items.truncate(keep);
-    cut
 }
 
 /// How long one write check may spend asking Git where other worktrees'

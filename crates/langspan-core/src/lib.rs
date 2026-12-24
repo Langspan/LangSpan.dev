@@ -786,7 +786,6 @@ fn decide_checked(
         | Command::GraphReferences { .. }
         | Command::GraphImpact { .. }
         | Command::GraphContext { .. }
-        | Command::GraphInflight { .. }
         | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),
     }
 }

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     Adoption, AutoCheck, BranchObservation, Briefing, CallBreak, CheckRecord, CheckView,
     CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
-    DiskObservation, FlakyTest, GraphCoverage, ImpactLevel, InflightNotice, Intent, IntentOverlaps,
+    DiskObservation, FlakyTest, GraphCoverage, ImpactLevel, Intent, IntentOverlaps,
     InterfaceImpact, InterfaceNotice, Landing, Lease, Message, MessageStatus, NameContext, NameRef,
     Note, Observation, PeerCallers, PolicyRow, PresenceSetting, QueuedLanding, Recall,
     RecordedEvent, Rename, ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State,
@@ -464,14 +464,6 @@ pub enum Outcome {
     GraphContext {
         matches: Vec<NameContext>,
         coverage: GraphCoverage,
-    },
-    /// What other worktrees have in flight that the workspace mentions, in
-    /// worktree, path and name order. `coverage` is the asking workspace's;
-    /// a worktree without a complete scan contributes nothing.
-    GraphInflight {
-        inflight: Vec<InflightNotice>,
-        coverage: GraphCoverage,
-        truncated: bool,
     },
     /// `ready` is false when the index has no complete scan of the
     /// workspace: nothing was checked.

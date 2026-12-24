@@ -167,7 +167,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan graph symbol WORKSPACE NAME` | Where a name is defined. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 | `langspan graph references WORKSPACE NAME` | Where a name is mentioned. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 | `langspan graph impact WORKSPACE PATH` | What a file exports and which files mention it. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
-| `langspan graph inflight WORKSPACE` | Exported names other worktrees changed and haven't committed, that this workspace mentions. | [Look up symbols](../usage/look-up-symbols-and-affected-files.md) |
 
 ## Reports
 

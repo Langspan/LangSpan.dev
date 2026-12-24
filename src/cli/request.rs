@@ -284,9 +284,6 @@ pub(crate) fn request(
                     },
                 }
             }
-            ["graph", "inflight", workspace] => Command::GraphInflight {
-                workspace_id: (*workspace).into(),
-            },
             ["collisions", workspace] => Command::Collisions {
                 workspace_id: (*workspace).into(),
                 open_only: options.remove("--open").is_some(),
@@ -417,7 +414,6 @@ pub(crate) fn request(
                 | Command::GraphSymbol { .. }
                 | Command::GraphReferences { .. }
                 | Command::GraphImpact { .. }
-                | Command::GraphInflight { .. }
                 | Command::ShowMessage { .. }
                 | Command::MessageStatus { .. }
                 | Command::Recall { .. }

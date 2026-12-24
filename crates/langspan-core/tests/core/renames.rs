@@ -6,8 +6,7 @@
 use crate::records;
 
 use langspan_core::{
-    Command, Event, InterfaceChange, Note, Outcome,
-    State, apply, decide, renamed_to,
+    Command, Event, InterfaceChange, Note, Outcome, State, apply, decide, renamed_to,
 };
 use records::Change;
 

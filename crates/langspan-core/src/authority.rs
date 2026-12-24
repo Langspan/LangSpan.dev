@@ -101,7 +101,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::GraphReferences { .. }
         | Command::GraphImpact { .. }
         | Command::GraphContext { .. }
-        | Command::GraphInflight { .. }
         | Command::CheckCalls { .. }
         | Command::AcknowledgeInterface { .. }
         | Command::InterfaceShown { .. }

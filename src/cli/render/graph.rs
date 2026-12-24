@@ -1,8 +1,6 @@
 //! The source graph.
 
-use langspan_core::{
-    GraphCoverage, ImpactLevel, InflightNotice, NameRef, RankReason, Rename, SymbolRef,
-};
+use langspan_core::{GraphCoverage, ImpactLevel, NameRef, RankReason, Rename, SymbolRef};
 
 fn index_incomplete(coverage: &GraphCoverage) -> bool {
     coverage.blind_in_scope > 0 || coverage.current_files < coverage.indexable_files
@@ -131,42 +129,6 @@ fn print_symbol_detail(symbol: &SymbolRef) {
             "  last check on this file's content: {} {} on tree {}",
             check.name, check.result, check.tree
         );
-    }
-}
-
-pub(super) fn print_graph_inflight(
-    inflight: &[InflightNotice],
-    coverage: &GraphCoverage,
-    truncated: &bool,
-) {
-    if !coverage.scanned {
-        println!("The index has no complete scan of this workspace yet.");
-    } else if inflight.is_empty() {
-        println!(
-            "No other worktree of this repository has an uncommitted signature that this workspace mentions."
-        );
-    }
-    for item in inflight {
-        let session = item
-            .session
-            .as_deref()
-            .map(|s| format!(", session {s}"))
-            .unwrap_or_default();
-        println!(
-            "{} {} in {} (worktree {}{session}, not committed): {} — mentioned in {}",
-            item.kind,
-            item.name,
-            item.path,
-            item.worktree,
-            item.signature,
-            item.mentioned_in.join(", ")
-        );
-    }
-    if *truncated {
-        println!("More results exist than the limit allows.");
-    }
-    if !inflight.is_empty() {
-        println!("Matches are by name, not resolved.");
     }
 }
 

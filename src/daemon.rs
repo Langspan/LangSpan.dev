@@ -26,7 +26,7 @@ mod unix {
     use super::connection::{Context, MAX_HELD, accept_socket};
     use super::host_worker::host_worker;
     use super::index_queries::{
-        checked_calls, graph_context, graph_inflight, graph_query, observe_elsewhere, prepare_brief,
+        checked_calls, graph_context, graph_query, observe_elsewhere, prepare_brief,
     };
     use super::index_worker::{
         IndexJob, IndexWork, PruneJob, PruneResult, index_worker, open_index,
@@ -944,10 +944,6 @@ mod unix {
                 let answer = match &command {
                     Command::CheckCalls { .. } => {
                         return checked_calls(store, graph, request_id, &command, inputs);
-                    }
-                    Command::GraphInflight { workspace_id } => {
-                        graph_inflight(graph, store.state(), workspace_id)
-                            .map_err(|message| (ErrorCode::IndexUnavailable, message))
                     }
                     Command::GraphContext { .. } => graph_context(graph, store.state(), &command),
                     Command::GraphSymbol { .. }

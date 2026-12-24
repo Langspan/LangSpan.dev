@@ -403,7 +403,7 @@ cases! {
     "graph" => [
         ObserveInterface, ObserveInterfaceDependents, InterfaceShown,
         AcknowledgeInterface, GraphSymbol, GraphReferences, GraphImpact,
-        GraphContext, GraphInflight,
+        GraphContext,
         CheckCalls,
     ],
     "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold],

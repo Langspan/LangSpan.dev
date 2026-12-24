@@ -785,12 +785,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         qualifiers: Vec<String>,
     },
-    /// Read-only: what other worktrees of the workspace's repository have
-    /// in flight that any of its indexed files mention (roadmap C7). Never
-    /// recorded.
-    GraphInflight {
-        workspace_id: String,
-    },
     /// Answered by the daemon with its source index: the calls among
     /// `calls` whose argument count does not fit a signature another live
     /// session changed, from notices not yet alerted to this session. The

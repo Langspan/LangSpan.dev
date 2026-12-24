@@ -240,9 +240,6 @@ Usage: langspan --help
                                  [--depth N]: 1 to 3 levels, each the files that
                                  mention an export of the level before
                                  All three match by name and report index coverage
-  graph inflight WORKSPACE       Exported names other worktrees of the repository
-                                 added or changed and not committed, that this
-                                 workspace's files mention or import
   collisions WORKSPACE [--open]  Refused writes and held commits still to reconcile
                                  (at most 20 open), each naming both sessions: open
                                  until the refused session's retry is admitted, expired

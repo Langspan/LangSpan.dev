@@ -446,7 +446,7 @@ pub struct InflightSymbol {
     pub renamed_from: Option<String>,
 }
 
-/// An in-flight symbol as a briefing or `graph inflight` tells it.
+/// An in-flight symbol as a briefing tells it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct InflightNotice {
     /// A confirmed-output hook returns this key only when it wrote this signature.

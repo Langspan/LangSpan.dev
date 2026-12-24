@@ -105,7 +105,6 @@ vectors! {
         GraphReferences => "graph-references-command-v10.json",
         GraphImpact => "graph-impact-command-v10.json",
         GraphContext => "graph-context-command-v10.json",
-        GraphInflight => "graph-inflight-command-v10.json",
         CheckCalls => "check-calls-command-v10.json",
         AcknowledgeInterface => "acknowledge-interface-command-v10.json",
         InterfaceShown => "interface-shown-command-v10.json",

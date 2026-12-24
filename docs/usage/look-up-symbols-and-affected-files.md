@@ -3,7 +3,7 @@
 **For:** developers and agents who need to know where a name is defined, what
 mentions it and what a change would reach, before they edit.
 **Covers:** the source index and its queries (`symbol`, `references`,
-`impact`, `inflight`), interface
+`impact`), interface
 notices and write-time break alerts.
 **Before you start:** a registered workspace and a running coordinator
 ([start the coordinator](start-the-coordinator.md)), with at least one
@@ -290,18 +290,6 @@ Each session is told once. It is told again only after a briefing that
 found every worktree scanned, so one worktree whose scan never finishes
 doesn't put the line in every briefing. `langspan doctor` names a worktree
 whose last scan failed.
-
-List what other worktrees have in flight that any file of a workspace
-mentions:
-
-```sh
-langspan graph inflight PROJECT --json
-```
-
-Each item has `path`, `worktree`, `session` (the session that last reported
-editing the file, if any), `name`, `kind`, `signature` and `mentioned_in`, at
-most 200 items in all and no more than fit one 64 KiB response; `truncated`
-says some were left out.
 
 ## Alerts when a write breaks a call
 

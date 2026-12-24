@@ -69,7 +69,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "graph symbol w name",
     "graph references w name",
     "graph impact w a.rs",
-    "graph inflight w",
     "collisions w",
     "collision resolve w c-1 --request-id r1",
     "policy w",

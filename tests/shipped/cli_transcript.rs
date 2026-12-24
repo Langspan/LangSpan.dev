@@ -286,7 +286,6 @@ cases! {
     Version => "version",
     Graph => "graph symbol",
     GraphContext => "graph context",
-    GraphInflight => "graph inflight",
     CallBreaks => "check calls",
     InterfaceAcknowledged => "acknowledge interface",
     Error => "complete, an unknown admission",
@@ -697,7 +696,6 @@ fn transcript_of_the_remaining_outcomes() {
         "plan",
         &["plan", "w", "--units", &units.display().to_string()],
     );
-    t.case("graph inflight", &["graph", "inflight", "w"]);
     support::owner_grants(&t.base.join("state"), true);
     t.request(
         "graph context",

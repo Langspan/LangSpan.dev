@@ -124,13 +124,13 @@ impl Index {
     }
 
     /// Files mentioning `name` or importing `name` or `module_name(path)`,
-    /// optionally restricted to `among`, in path order, at most `limit`.
+    /// restricted to `among`, in path order, at most `limit`.
     pub(crate) fn mentioning(
         &self,
         workspace_id: &str,
         (path, name): (&str, &str),
         imports: &[(String, String)],
-        among: Option<&BTreeSet<String>>,
+        among: &BTreeSet<String>,
         limit: usize,
     ) -> Result<Vec<String>, Failure> {
         let module = module_name(path);
@@ -143,33 +143,23 @@ impl Index {
         }
         Ok(found
             .into_iter()
-            .filter(|file| among.is_none_or(|set| set.contains(file)))
+            .filter(|file| among.contains(file))
             .take(limit)
             .collect())
     }
 
-    /// Import targets of files in `among`, or the first 20,000 across the
-    /// workspace, as `(path, target)`.
+    /// Import targets of files in `among`, as `(path, target)`.
     pub(crate) fn imports_of(
         &self,
         workspace_id: &str,
-        among: Option<&BTreeSet<String>>,
+        among: &BTreeSet<String>,
     ) -> Result<Vec<(String, String)>, Failure> {
-        match among {
-            Some(set) if set.is_empty() => Ok(Vec::new()),
-            Some(set) => self.query_all(
-                "SELECT path, target FROM imports
-                 WHERE workspace_id = ?1 AND path IN (SELECT value FROM json_each(?2))",
-                params![workspace_id, serde_json::to_string(set)?],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            ),
-            None => self.query_all(
-                "SELECT path, target FROM imports WHERE workspace_id = ?1
-                 ORDER BY path LIMIT 20000",
-                [workspace_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            ),
-        }
+        self.query_all(
+            "SELECT path, target FROM imports
+             WHERE workspace_id = ?1 AND path IN (SELECT value FROM json_each(?2))",
+            params![workspace_id, serde_json::to_string(among)?],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
     }
 
     /// Run `reads` and measure coverage from one WAL read snapshot for `of`.
