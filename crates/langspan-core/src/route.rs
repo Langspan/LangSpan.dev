@@ -80,8 +80,7 @@ impl Command {
             | Command::Policy { .. }
             | Command::Holders { .. }
             | Command::Decisions { .. }
-            | Command::Recall { .. }
-            | Command::Recap { .. } => Route::Read,
+            | Command::Recall { .. } => Route::Read,
             Command::WorkspaceRegister { .. }
             | Command::WorkspaceRegisterVerified { .. }
             | Command::WorkspaceMove { .. }

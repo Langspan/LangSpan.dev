@@ -358,7 +358,7 @@ folders! {
 }
 
 /// The folders of `fixtures/` that hold no host's hook events.
-const OTHER_FOLDERS: [&str; 4] = ["capabilities", "event-types", "requests", "wire-fields"];
+const OTHER_FOLDERS: [&str; 1] = ["capabilities"];
 
 /// The goldens in `tests/golden/hook/` that are not a fixtures folder's.
 const OTHER_GOLDENS: [&str; 3] = [

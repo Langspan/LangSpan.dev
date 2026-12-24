@@ -48,8 +48,6 @@ pub enum AgentState {
 /// One agent session of this machine.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AgentRow {
-    /// Always true: 0.70.0 reads it.
-    pub local: bool,
     /// `claude-code`, `codex`, or what the session ID names.
     pub host: String,
     /// The first characters of the host's session ID.
@@ -63,15 +61,6 @@ pub struct AgentRow {
     pub state: AgentState,
     /// Time since the session's last recorded activity in this run.
     pub active_age_ms: Option<u64>,
-    #[serde(flatten, skip_deserializing)]
-    pub unread: UnreadOfAgent,
-}
-
-/// Fields of a row that a process of 0.70.0 refuses an answer without.
-#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
-pub struct UnreadOfAgent {
-    recent: [(); 0],
-    more_files: u32,
 }
 
 /// One recorded refusal.
@@ -139,36 +128,6 @@ pub struct Dashboard {
     /// (roadmap B19). Filled by the store, from the log.
     #[serde(default, skip_serializing_if = "CollisionList::is_empty")]
     pub collisions: CollisionList,
-    #[serde(flatten, skip_deserializing)]
-    pub unread: Unread,
-}
-
-/// Fields that a process of 0.70.0 refuses the answer without. Nothing reads
-/// them, so they are sent empty: a pane that still runs then goes on.
-#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
-pub struct Unread {
-    generation: u64,
-    active_agents: u32,
-    teammates_heard: u32,
-    teammates_known: u32,
-    more_agents: u32,
-    editing: [(); 0],
-    more_editing: u32,
-    overlaps: [(); 0],
-    more_overlaps: u32,
-    interface_changes: [(); 0],
-    more_interface_changes: u32,
-    checks: [(); 0],
-    more_checks: u32,
-    landings: [(); 0],
-    more_landings: u32,
-    more_push_turns: u32,
-    messages: [(); 0],
-    more_messages: u32,
-    notes: [(); 0],
-    more_notes: u32,
-    workspaces: [(); 0],
-    more_workspaces: u32,
 }
 
 /// Bytes a string takes encoded as JSON, an upper bound.
@@ -320,7 +279,6 @@ fn agents(state: &State, now_ms: u64) -> Vec<AgentRow> {
         let state_now = local_agent_state(state, session, now_ms, !editing.is_empty());
         let (host, prefix) = host_and_prefix(id);
         AgentRow {
-            local: true,
             host,
             session: prefix,
             session_id: Some(clip(id)),
@@ -338,7 +296,6 @@ fn agents(state: &State, now_ms: u64) -> Vec<AgentRow> {
             active_age_ms: activity
                 .filter(|a| a.generation == state.generation)
                 .map(|a| now_ms.saturating_sub(a.last_seen_ms())),
-            unread: UnreadOfAgent::default(),
         }
     };
     let mut rows: Vec<AgentRow> = state.sessions.values().map(row).collect();
@@ -417,7 +374,6 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
         denials: None,
         push_turns: push_turn_rows(state, now_ms),
         collisions: CollisionList::default(),
-        unread: Unread::default(),
     }
 }
 

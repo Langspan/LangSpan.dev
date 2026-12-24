@@ -14,9 +14,6 @@
 //!
 //! `covering_line` matches every `Event` variant with no wildcard, so a new
 //! variant does not compile until it names the log line that applies it.
-//! Every type in a release's frozen list (`fixtures/event-types/` at the
-//! workspace root) must be in the log too, so a type a released store
-//! holds keeps applying.
 //!
 //! `fixtures/replay/refused.jsonl` changes one field of a log line so that
 //! `apply` must refuse it, which covers the refusals the log never takes;
@@ -311,22 +308,12 @@ fn every_event_type_is_in_the_log_at_the_line_the_match_names() {
     }
     let missing: Vec<String> = every_type()
         .into_iter()
-        .chain(frozen_types())
         .filter(|name| !log.iter().any(|event| type_of(event) == *name))
         .collect();
     assert!(
         missing.is_empty(),
         "the log applies no {missing:?}: add a command to commands.jsonl that writes it"
     );
-}
-
-/// Every event type release 0.70.0 wrote: a log that holds one still replays,
-/// so none is removed or renamed.
-fn frozen_types() -> Vec<String> {
-    include_str!("../../../../fixtures/event-types/0.70.0.txt")
-        .lines()
-        .map(str::to_string)
-        .collect()
 }
 
 /// One line of `refused.jsonl`.

@@ -273,7 +273,6 @@ cases! {
     CheckoutRunObserved => "observe checkout run",
     UncoordinatedObserved => "observe uncoordinated",
     Recall => "recall",
-    Recap => "recap request",
     History => "graph history",
     StateSummary => "state summary request",
     Collisions => "collisions request",
@@ -1040,11 +1039,6 @@ fn transcript_of_the_remaining_outcomes() {
     t.case(
         "state summary request",
         &["request", r#"{"version":10,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0},"capabilities":["state_summary"]}"#],
-    );
-    t.request(
-        "recap request",
-        "read",
-        json!({"op": "recap", "workspace_id": "w2"}),
     );
     t.request(
         "collisions request",

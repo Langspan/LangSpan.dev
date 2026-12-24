@@ -302,7 +302,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
             "workspace_id": "work", "sessions_here": 3,
             "refusals_today": 1, "coordinator": "running",
             "summary": {"active":3,"waiting":0,"needs_human":0,"total":3,"settled":1,"snoozed":0,
-            "refusals_today":1,"collisions_avoided_today":0,"shipped_today":0,"broken_builds_today":0},
+            "refusals_today":1},
         })
     );
     assert!(!fixture.line().contains("a.txt"));
