@@ -35,13 +35,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "test_output"
-path = "fuzz_targets/test_output.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "codex_patch"
 path = "fuzz_targets/codex_patch.rs"
 test = false

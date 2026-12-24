@@ -21,8 +21,7 @@ use std::{
 
 #[cfg(test)]
 use crate::fs::settings_file::{MAX_SETTINGS_BYTES, read_bytes};
-pub use crate::hosts::port::{PRESENCE_MINUTES, Presence};
-pub use crate::hosts::vendor::{HOST_TABLE, Hooks, HostRow, Vendor, display_name, quote};
+pub use crate::hosts::vendor::{HOST_TABLE, HostRow, Vendor, display_name, quote};
 pub use plan::{plan, plan_for, plan_user_for};
 pub(crate) use settings::change_json;
 pub use settings::{
@@ -37,9 +36,8 @@ pub const EVENTS: [&str; 3] = ["PreToolUse", "PostToolUse", "PostToolUseFailure"
 /// literal and compared before and after ([ADR 0011](../docs/adr/0011-shell-writes.md)).
 pub const MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash";
 /// After the tool ran, a completed Read is also reported, so the version a
-/// session saw can be compared when it later edits the file, and a Read or
-/// Grep shows peers where the session is looking (roadmap A13).
-pub const POST_MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash|Read|Grep";
+/// session saw can be compared when it later edits the file.
+pub const POST_MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash|Read";
 pub const CODEX_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
 pub const CODEX_MATCHER: &str = "^(apply_patch|Bash)$";
 /// Antigravity's tool hooks (<https://antigravity.google/docs/hooks/>), matched
@@ -277,22 +275,6 @@ pub struct Registration {
     pub share_prompt: bool,
     /// False adds `--code-briefing off` to the installed command.
     pub code_briefing: bool,
-    /// Where this session looks is shown to peers; false adds `--presence
-    /// off`, and a window other than the default adds `--presence-minutes`.
-    pub presence: Presence,
-}
-
-impl Presence {
-    fn words(self) -> Vec<String> {
-        let mut words = Vec::new();
-        if !self.shown {
-            words.extend(["--presence".into(), "off".into()]);
-        }
-        if let Some(minutes) = self.minutes {
-            words.extend(["--presence-minutes".into(), minutes.to_string()]);
-        }
-        words
-    }
 }
 
 /// Whether two paths name the same directory: compared in canonical form,
@@ -438,7 +420,6 @@ impl Registration {
         if !self.code_briefing {
             words.extend(["--code-briefing".into(), "off".into()]);
         }
-        words.extend(self.presence.words());
         words.join(" ")
     }
 }
@@ -481,7 +462,6 @@ pub struct UserRegistration {
     pub executable: PathBuf,
     pub state_dir: PathBuf,
     pub share_prompt: bool,
-    pub presence: Presence,
 }
 
 impl UserRegistration {
@@ -509,7 +489,6 @@ impl UserRegistration {
         if !self.share_prompt {
             words.extend(["--prompt-summary".into(), "off".into()]);
         }
-        words.extend(self.presence.words());
         words.join(" ")
     }
 }
@@ -553,12 +532,10 @@ pub(crate) fn parse_user_hook_naming(
         executable: words[0].clone().into(),
         state_dir,
         share_prompt: true,
-        presence: Presence::default(),
     };
     let fixed = parsed.body(vendor, event.as_deref(), named);
     let options = Options::after(&fixed, body)?;
     parsed.share_prompt = !options.say("--prompt-summary", "off");
-    parsed.presence = options.presence();
     Some((parsed, named))
 }
 
@@ -579,14 +556,6 @@ impl<'a> Options<'a> {
 
     fn say(&self, option: &str, value: &str) -> bool {
         self.0.windows(2).any(|pair| pair == [option, value])
-    }
-
-    fn presence(&self) -> Presence {
-        let minutes = self.0.windows(2).find(|p| p[0] == "--presence-minutes");
-        Presence {
-            shown: !self.say("--presence", "off"),
-            minutes: minutes.and_then(|p| Presence::minutes(p[1]).ok().flatten()),
-        }
     }
 }
 
@@ -621,8 +590,7 @@ fn entries_of(group: &Value) -> Vec<&Value> {
 /// An option in `ours` that no install of this version writes, as one from
 /// another version or a hand can leave it.
 pub fn unwritten_option(settings: &Value, ours: impl Fn(&Value) -> bool) -> Option<String> {
-    let written = "--event --state-dir --workspace --root --prompt-summary --code-briefing \
-                   --presence --presence-minutes";
+    let written = "--event --state-dir --workspace --root --prompt-summary --code-briefing";
     managed_hooks(settings, ours)
         .iter()
         .filter_map(|hook| words(hook["command"].as_str()?))
@@ -761,12 +729,10 @@ pub fn parse_project_hook(vendor: Vendor, hook: &Value) -> Option<Registration> 
         root: words[8].clone().into(),
         share_prompt: true,
         code_briefing: true,
-        presence: Presence::default(),
     };
     let options = Options::after(&parsed.command_body(vendor, event.as_deref()), body)?;
     parsed.share_prompt = !options.say("--prompt-summary", "off");
     parsed.code_briefing = !options.say("--code-briefing", "off");
-    parsed.presence = options.presence();
     let ours = marked
         || vendor == Vendor::ClaudeCode
             && Path::new(&words[0]).file_name().and_then(|n| n.to_str()) == Some("langspan");
@@ -856,7 +822,6 @@ mod tests {
             executable: PathBuf::from("/opt/bin/langspan"),
             state_dir: state_dir.to_path_buf(),
             share_prompt: false,
-            presence: Presence::default(),
         };
         for vendor in [Vendor::ClaudeCode, Vendor::Codex] {
             let event = Some(vendor.hook_events()[0]);
@@ -913,7 +878,6 @@ mod tests {
             root: root.into(),
             share_prompt: true,
             code_briefing: true,
-            presence: Presence::default(),
         }
     }
 
@@ -1107,18 +1071,6 @@ mod tests {
     }
 
     #[test]
-    fn remove_restores_the_original_settings() {
-        let original: Value = serde_json::from_str(
-            r#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/x/guard.sh"}]}]},"model":"x"}"#,
-        )
-        .unwrap();
-        let installed = plan(Some(original.clone()), Some(&registration("/r"))).unwrap();
-        assert_eq!(plan(Some(installed), None).unwrap(), original);
-        let fresh = plan(None, Some(&registration("/r"))).unwrap();
-        assert_eq!(plan(Some(fresh), None).unwrap(), json!({}));
-    }
-
-    #[test]
     fn only_langspan_hook_commands_are_recognised() {
         let ours = json!({"type": "command", "command": registration("/it's here").command()});
         assert!(is_managed(&ours));
@@ -1153,54 +1105,7 @@ mod tests {
             executable: executable.into(),
             state_dir: "/home/u/.local/state/langspan".into(),
             share_prompt: true,
-            presence: Presence::default(),
         }
-    }
-
-    #[test]
-    fn user_install_keeps_unrelated_hooks_and_order_and_round_trips() {
-        let original: Value = serde_json::from_str(
-            r#"{"theme":"dark","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/x/guard.sh"}]}],"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]},"model":"m"}"#,
-        )
-        .unwrap();
-        for vendor in [Vendor::ClaudeCode, Vendor::Codex] {
-            let once = plan_user_for(
-                vendor,
-                Some(original.clone()),
-                Some(&user("/opt/bin/langspan")),
-            )
-            .unwrap();
-            let keys: Vec<_> = once.as_object().unwrap().keys().cloned().collect();
-            assert_eq!(keys, ["theme", "hooks", "model"]);
-            assert_eq!(
-                once["hooks"]["PreToolUse"][0],
-                original["hooks"]["PreToolUse"][0]
-            );
-            assert_eq!(once["hooks"]["Stop"][0], original["hooks"]["Stop"][0]);
-            let ours = managed_hooks(&once, |hook| is_user_managed_for(vendor, hook));
-            assert_eq!(ours.len(), vendor.hook_events().len());
-            let command = ours[0]["command"].as_str().unwrap();
-            assert!(
-                !command.contains("--workspace") && !command.contains("--root"),
-                "{command}"
-            );
-            assert!(managed_hooks(&once, |hook| is_managed_for(vendor, hook)).is_empty());
-            let twice = plan_user_for(vendor, Some(once.clone()), Some(&user("/opt/bin/langspan")))
-                .unwrap();
-            assert_eq!(once, twice, "reinstalling replaces rather than duplicates");
-            let moved =
-                plan_user_for(vendor, Some(once.clone()), Some(&user("/new/langspan"))).unwrap();
-            assert_eq!(
-                managed_hooks(&moved, |hook| is_user_managed_for(vendor, hook)).len(),
-                ours.len()
-            );
-            assert_eq!(plan_user_for(vendor, Some(moved), None).unwrap(), original);
-        }
-        let fresh = plan_user_for(Vendor::Codex, None, Some(&user("/opt/bin/langspan"))).unwrap();
-        assert_eq!(
-            plan_user_for(Vendor::Codex, Some(fresh), None).unwrap(),
-            json!({})
-        );
     }
 
     #[test]
@@ -1233,33 +1138,12 @@ mod tests {
             share_prompt: false,
             ..user("/opt/it's/langspan")
         };
-        let unseen = UserRegistration {
-            share_prompt: false,
-            presence: Presence {
-                shown: false,
-                minutes: Some(3),
-            },
-            ..user("/opt/bin/langspan")
-        };
-        let window = UserRegistration {
-            presence: Presence {
-                shown: true,
-                minutes: Some(30),
-            },
-            ..user("/opt/bin/langspan")
-        };
-        assert!(
-            unseen
-                .command_for(Vendor::ClaudeCode)
-                .contains("--prompt-summary off --presence off --presence-minutes 3 #")
-        );
-        for registration in [user("/opt/bin/langspan"), private, unseen, window] {
+        for registration in [user("/opt/bin/langspan"), private] {
             for vendor in [Vendor::ClaudeCode, Vendor::Codex] {
                 let hook = json!({"type": "command", "command": registration.command_for(vendor)});
                 let parsed = parse_user_hook(vendor, &hook).unwrap();
                 assert_eq!(parsed.executable, registration.executable);
                 assert_eq!(parsed.share_prompt, registration.share_prompt);
-                assert_eq!(parsed.presence, registration.presence);
                 let other = if vendor == Vendor::Codex {
                     Vendor::ClaudeCode
                 } else {
@@ -1274,9 +1158,6 @@ mod tests {
             "--from-another-version",
             "--ttl-ms 1",
             "--presence-minutes 3 --presence off",
-            "--presence-minutes 31",
-            "--presence on",
-            "--presence off --presence off",
         ] {
             let command = format!("{body} {options} # langspan-managed:claude-code:user:v1");
             assert!(
@@ -1457,7 +1338,6 @@ mod tests {
             root: "/work/repo".into(),
             share_prompt: true,
             code_briefing: true,
-            presence: Presence::default(),
         };
         for vendor in Vendor::ALL {
             let ours = |hook: &Value| is_managed_for(vendor, hook);

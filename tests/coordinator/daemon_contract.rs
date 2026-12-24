@@ -364,6 +364,47 @@ fn prepare_move_refuses_each_root_it_cannot_verify_and_changes_nothing() {
             "{root} switch={switch}: {outcome:?}"
         );
     }
+    let clone = |name: &str| {
+        let root = daemon.base.join(name);
+        let from = ["clone", "--quiet", old.to_str().unwrap()];
+        let status = Process::new("git").args(from).arg(&root).status();
+        assert!(status.unwrap().success());
+        fs::canonicalize(root).unwrap()
+    };
+    let switch = |id: &str, root: &Path| {
+        let command = Command::WorkspaceMove {
+            workspace_id: "app".into(),
+            root: text(root),
+            switch: true,
+        };
+        daemon.call(id, command)
+    };
+    let taken = clone("taken");
+    let register = Command::WorkspaceRegister {
+        workspace_id: "taken".into(),
+        root: text(&taken),
+    };
+    daemon.call("register-taken", register);
+    assert_eq!(
+        error_code(&switch("to-taken", &taken)),
+        "workspace_conflict"
+    );
+    let root_of_app = || {
+        let list = Command::WorkspaceList { after: None };
+        let Outcome::Workspaces { workspaces, .. } = daemon.call("list", list) else {
+            panic!("no workspaces")
+        };
+        let app = workspaces.iter().find(|w| w.workspace_id == "app");
+        app.unwrap().root.clone()
+    };
+    assert_eq!(root_of_app(), text(&old), "nothing changed");
+    let second = clone("second");
+    for (id, root) in [("switch-away", &second), ("switch-back", &old)] {
+        let outcome = switch(id, root);
+        let switched = matches!(outcome, Outcome::WorkspaceMoved { .. });
+        assert!(switched, "{outcome:?}");
+        assert_eq!(root_of_app(), text(root));
+    }
     let moved = daemon.base.join("moved");
     fs::rename(&old, &moved).unwrap();
     let to = |switch| Command::WorkspaceMove {

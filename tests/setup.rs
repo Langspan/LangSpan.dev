@@ -12,11 +12,15 @@ use langspan::ipc::client;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{BufRead, Write},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    io::{BufRead, BufReader, Write},
+    os::unix::{
+        fs::{OpenOptionsExt, PermissionsExt},
+        net::{UnixListener, UnixStream},
+    },
     path::{Path, PathBuf},
     process::{Command as Process, Output, Stdio},
     sync::atomic::{AtomicU64, Ordering},
+    thread::JoinHandle,
     time::{Duration, Instant},
 };
 
@@ -427,7 +431,7 @@ fn setup_refuses_a_state_directory_too_long_for_the_socket_and_changes_nothing()
 fn setup_refuses_apply_and_json() {
     let base = Base::new();
     let home = base.home().to_string_lossy().into_owned();
-    for extra in ["--apply", "--json", "--skill"] {
+    for extra in ["--apply", "--json"] {
         let output = base.run(&["setup", "--home", &home, extra], None);
         assert!(!output.status.success(), "{extra}: {}", text(&output));
     }
@@ -563,6 +567,121 @@ fn an_edit_after_a_second_kill_is_checked_and_a_failed_start_is_not_repeated() {
     assert!(next.contains("started_recently"), "{next}");
 }
 
+fn ending(
+    state_dir: &Path,
+    mut serve: impl FnMut(&[u8]) -> Option<String> + Send + 'static,
+) -> JoinHandle<()> {
+    let socket = state_dir.join("daemon.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    std::thread::spawn(move || {
+        loop {
+            let mut request = Vec::new();
+            let mut client = BufReader::new(listener.accept().unwrap().0);
+            client.read_until(b'\n', &mut request).unwrap();
+            if request.is_empty() {
+                continue;
+            }
+            let Some(answer) = serve(&request) else {
+                return;
+            };
+            client.get_mut().write_all(answer.as_bytes()).unwrap();
+        }
+    })
+}
+
+#[test]
+fn a_command_that_meets_an_ending_coordinator_starts_the_next_one() {
+    let base = Base::new();
+    let state_dir = base.state_dir();
+    langspan::ipc::autostart::prepare_state_dir(&state_dir).unwrap();
+    let socket = state_dir.join("daemon.sock");
+    let ended = ending(&state_dir, move |_| {
+        fs::remove_file(&socket).unwrap();
+        None
+    });
+    let status = base.run(&["status"], None);
+    assert!(status.status.success(), "{}", text(&status));
+    ended.join().unwrap();
+    assert_eq!(daemons_for(&base.0).len(), 1);
+}
+
+#[test]
+fn a_write_stored_just_before_the_coordinator_ended_is_not_done_twice() {
+    let base = Base::new();
+    let root = base.0.join("repo");
+    fs::create_dir_all(&root).unwrap();
+    support::git(&root, &["init", "--quiet"]);
+    let register = ["workspace", "add", "work", &root.to_string_lossy()];
+    let register = [&register[..], &["--request-id", "add"]].concat();
+    let registered = base.run(&register, None);
+    assert!(registered.status.success(), "{}", text(&registered));
+    let state_dir = base.state_dir();
+    let (socket, aside) = (state_dir.join("daemon.sock"), state_dir.join("aside.sock"));
+    fs::rename(&socket, &aside).unwrap();
+    let ended = ending(&state_dir, move |request| {
+        let mut coordinator = UnixStream::connect(&aside).unwrap();
+        coordinator.write_all(request).unwrap();
+        let mut answer = String::new();
+        BufReader::new(coordinator).read_line(&mut answer).unwrap();
+        if !answer.contains("message_sent") {
+            return Some(answer);
+        }
+        fs::rename(&aside, &socket).unwrap();
+        None
+    });
+    let message = json!({"op": "send_message", "workspace_id": "work", "text": "hello",
+        "from": null, "to": null, "paths": []});
+    let request = json!({"version": 10, "request_id": "m1", "command": message}).to_string();
+    let sent = base.run(&["request", &request, "--json"], None);
+    assert!(sent.status.success(), "{}", text(&sent));
+    ended.join().unwrap();
+    assert!(text(&sent).contains("\"replayed\":true"), "{}", text(&sent));
+    let events = text(&base.run(&["events", "--json"], None));
+    assert_eq!(events.matches("message_sent").count(), 1, "{events}");
+}
+
+#[test]
+fn a_start_under_way_is_waited_for_and_one_that_ended_is_not() {
+    use langspan::ipc::autostart::{Outcome, ensure};
+    let base = Base::new();
+    let start = |state: &str, program: &Path, wait| {
+        let home = base.home();
+        let until = Instant::now() + Duration::from_millis(wait);
+        ensure(&base.0.join(state), program, Some(&home), until)
+    };
+    let slow = base.0.join("slow.sh");
+    let begins = format!(
+        "#!/bin/sh\n[ \"$1\" != daemon ] || sleep 1\nexec {} \"$@\"\n",
+        env!("CARGO_BIN_EXE_langspan")
+    );
+    support::write_executable(&slow, &begins);
+    let checked_by_macos = Process::new(&slow).arg("--version").output().unwrap();
+    assert!(checked_by_macos.status.success());
+    let first = start("slow", &slow, 100);
+    assert!(
+        matches!(first, Outcome::Started { ready: false, .. }),
+        "{first:?}"
+    );
+    assert_eq!(start("slow", &slow, 20_000), Outcome::Running);
+    assert_eq!(daemons_for(&base.0).len(), 1);
+
+    let broken = Path::new("/usr/bin/false");
+    let Outcome::Started { pid, ready: false } = start("broken", broken, 100) else {
+        panic!("nothing was started");
+    };
+    let pid = rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap();
+    support::wait_until("the start to end", Duration::from_secs(10), || {
+        rustix::process::test_kill_process(pid).is_err()
+    });
+    let asked = Instant::now();
+    assert_eq!(
+        start("broken", broken, 20_000),
+        Outcome::Skipped("started_recently")
+    );
+    assert!(asked.elapsed() < Duration::from_secs(5));
+}
+
 #[test]
 fn a_start_waits_only_as_long_as_another_process_holds_the_lock() {
     let base = Base::new();
@@ -652,26 +771,13 @@ fn a_hook_starts_the_coordinator_with_the_search_path_of_setup_and_never_from_in
 /// request, then is gone without an answer.
 #[test]
 fn an_edit_that_meets_an_ending_coordinator_is_checked_by_the_next_one() {
-    use std::io::Read;
-    use std::os::unix::fs::PermissionsExt;
     let base = Base::new();
     let root = base.0.canonicalize().unwrap();
     support::git(&root, &["init", "--quiet"]);
     fs::write(root.join("a.txt"), "one\n").unwrap();
     let state_dir = root.join("state");
     langspan::ipc::autostart::prepare_state_dir(&state_dir).unwrap();
-    let socket = state_dir.join("daemon.sock");
-    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
-    let ending = std::thread::spawn(move || {
-        loop {
-            let mut asked = [0; 1];
-            let (mut client, _) = listener.accept().unwrap();
-            if client.read(&mut asked).unwrap() == 1 {
-                return;
-            }
-        }
-    });
+    let ending = ending(&state_dir, |_| None);
     let said = run_hook(&root, &state_dir, 4000, &root.join("bin")).1;
     ending.join().unwrap();
     assert!(said.contains("coordinator_started"), "{said}");
@@ -884,12 +990,12 @@ fn mcp_with_a_tool_list_starts_a_coordinator_and_a_refused_one_does_not() {
             .stdin(Stdio::null());
         command.output().unwrap()
     };
-    let refused = mcp(&["--tools", "hooked"]);
+    let refused = mcp(&["--tools"]);
     assert!(!refused.status.success(), "{}", text(&refused));
     assert!(!state_dir.join("daemon.log").exists());
     assert!(daemons_for(&base.0).is_empty());
 
-    let served = mcp(&["--tools", "hooked", "--host", "claude-code"]);
+    let served = mcp(&[]);
     assert!(
         text(&served).contains("\"event\":\"coordinator_started\""),
         "{}",

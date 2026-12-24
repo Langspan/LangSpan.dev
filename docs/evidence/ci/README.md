@@ -130,6 +130,3 @@ minutes, run one after the other, on every pull request push (#305).
 - **Cache.** Linux meets the criterion. macOS needs the save problem above
   found and fixed. Start with the save step's log on a push to main, and
   check whether `scripts/ci-cache-size.sh` stops the save.
-- **Release gate.** Still to do: a real release run showing the
-  demonstration on all four targets before publish, and again from the
-  downloaded archives. Only a release can show that.

@@ -266,30 +266,6 @@ type InflightAt = (String, crate::graph::InflightRow);
 static BRIEF_WINDOWS: std::sync::Mutex<std::collections::BTreeMap<String, InflightAt>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
-/// The sessions already told that a worktree's index had no complete scan
-/// (issue #1890): one unfinished worktree had put the same line in every
-/// briefing for hours, which taught agents to skip the whole block.
-static PARTIAL_TOLD: std::sync::Mutex<std::collections::BTreeSet<String>> =
-    std::sync::Mutex::new(std::collections::BTreeSet::new());
-
-/// Whether `session`'s briefing says the index is partial: only the first
-/// time it is, and again only after a briefing that found every worktree
-/// scanned. Sessions not in `live` are forgotten.
-fn say_partial(
-    told: &mut std::collections::BTreeSet<String>,
-    live: impl Fn(&str) -> bool,
-    session: &str,
-    partial: bool,
-) -> bool {
-    told.retain(|told| live(told));
-    if partial {
-        told.insert(session.to_owned())
-    } else {
-        told.remove(session);
-        false
-    }
-}
-
 /// The other worktrees of `workspace_id`'s repository whose index has a
 /// complete scan, in workspace order, with their registrations.
 fn inflight_worktrees<'a>(state: &'a State, workspace_id: &str) -> Vec<(&'a String, Registration)> {
@@ -423,18 +399,16 @@ pub(super) fn observe_elsewhere(
 }
 
 /// Up to `budget` in-flight rows of other worktrees after `after`, in
-/// order, whether they run to the last row, and whether a worktree it
-/// came to had no complete scan, so its rows could not be read.
-#[allow(clippy::type_complexity)]
+/// order, and whether they run to the last row. A worktree without a
+/// complete scan has none.
 fn inflight_after(
     graph: &crate::graph::Index,
     state: &State,
     workspace_id: &str,
     after: Option<&InflightAt>,
     budget: usize,
-) -> Result<(Vec<InflightAt>, bool, bool), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<(Vec<InflightAt>, bool), Box<dyn std::error::Error + Send + Sync>> {
     let mut rows = Vec::new();
-    let mut unscanned = false;
     for (other, at) in inflight_worktrees(state, workspace_id) {
         if after.is_some_and(|(from, _)| other < from) {
             continue;
@@ -444,16 +418,15 @@ fn inflight_after(
         let (read, coverage) =
             graph.with_coverage(&at, |graph| graph.inflight_after(other, from, left + 1))?;
         if !coverage.scanned {
-            unscanned = true;
             continue;
         }
         let cut = read.len() > left;
         rows.extend(read.into_iter().take(left).map(|row| (other.clone(), row)));
         if cut {
-            return Ok((rows, false, unscanned));
+            return Ok((rows, false));
         }
     }
-    Ok((rows, true, unscanned))
+    Ok((rows, true))
 }
 
 /// What other worktrees have in flight (roadmap C7) that the session's
@@ -463,47 +436,40 @@ fn inflight_after(
 /// the first item offered, or after the last row read when none was, so
 /// an item not told this time is read again first, and rows past it are
 /// reached once what precedes them is told or not mentioned.
-///
-/// The flag says the index had no complete scan of the session's
-/// workspace or of another worktree it came to, so what is in flight
-/// there could not be compared (issue #262): the briefing says so
-/// rather than nothing.
-#[allow(clippy::type_complexity)]
 fn brief_inflight(
     graph: &crate::graph::Index,
     state: &State,
     session_id: &str,
     workspace_id: &str,
     concerned: &std::collections::BTreeSet<String>,
-) -> Result<(Vec<langspan_core::InflightSymbol>, bool), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<Vec<langspan_core::InflightSymbol>, Box<dyn std::error::Error + Send + Sync>> {
     let Some(of) = Registration::of(state, workspace_id) else {
-        return Ok((Vec::new(), false));
+        return Ok(Vec::new());
     };
     if inflight_worktrees(state, workspace_id).is_empty() {
-        return Ok((Vec::new(), false));
+        return Ok(Vec::new());
     }
     let mut windows = BRIEF_WINDOWS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     windows.retain(|session, _| state.sessions().contains_key(session));
     let from = windows.get(session_id).cloned();
-    let (mut rows, end, mut unscanned) =
+    let (mut rows, end) =
         inflight_after(graph, state, workspace_id, from.as_ref(), INFLIGHT_OFFERED)?;
     if let Some(from) = from.as_ref().filter(|_| end) {
-        let (first, _, before) = inflight_after(
+        let (first, _) = inflight_after(
             graph,
             state,
             workspace_id,
             None,
             INFLIGHT_OFFERED - rows.len(),
         )?;
-        unscanned |= before;
         rows.extend(first.into_iter().take_while(|row| row <= from));
     }
     let place = |at: usize| at.checked_sub(1).map(|at| rows[at].clone());
     let last = rows.last().cloned();
     let read = rows.len();
-    let (found, coverage) = inflight_mentioned(
+    let (found, _) = inflight_mentioned(
         graph,
         &of,
         workspace_id,
@@ -522,34 +488,7 @@ fn brief_inflight(
         Some(next) => windows.insert(session_id.to_owned(), next),
         None => windows.remove(session_id),
     };
-    let say = say_partial(
-        &mut PARTIAL_TOLD
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-        |told| state.sessions().contains_key(told),
-        session_id,
-        unscanned || !coverage.scanned,
-    );
-    Ok((found.into_iter().map(|(_, item)| item).collect(), say))
-}
-
-#[cfg(test)]
-#[test]
-fn the_partial_index_line_is_said_once_until_a_full_scan_clears_it() {
-    let mut told = std::collections::BTreeSet::new();
-    let live = |session: &str| session != "gone";
-    let said: Vec<bool> = [true, true, true, false, true, true]
-        .into_iter()
-        .map(|partial| say_partial(&mut told, live, "s1", partial))
-        .collect();
-    assert_eq!(said, [true, false, false, false, true, false]);
-    assert!(
-        say_partial(&mut told, live, "s2", true),
-        "each session is told once"
-    );
-    told.insert("gone".into());
-    say_partial(&mut told, live, "s1", true);
-    assert!(!told.contains("gone"), "an ended session is forgotten");
+    Ok(found.into_iter().map(|(_, item)| item).collect())
 }
 
 mod brief;

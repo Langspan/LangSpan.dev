@@ -3,7 +3,7 @@
 **For:** developers and agents who leave notes, decisions and messages for
 other sessions.
 **Covers:** notes and standing decisions, notes about a definition,
-`recall`, messages and handoffs (sending, showing, status and withdrawal).
+`recall`, messages and handoffs (sending and showing).
 **Before you start:** a running coordinator
 ([start the coordinator](start-the-coordinator.md)) and the workspace and
 sessions from the

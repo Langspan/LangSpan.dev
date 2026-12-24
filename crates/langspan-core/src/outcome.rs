@@ -8,10 +8,10 @@ use crate::{
     Adoption, BranchObservation, Briefing, CallBreak, CheckRecord, CheckView, CheckoutChange,
     CheckoutRun, CompactionReport, Conflict, ContextUse, DiskObservation, GraphCoverage, Intent,
     IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, Message, NameContext,
-    NameRef, Note, Observation, PeerCallers, PolicyRow, PresenceSetting, QueuedLanding, Recall,
-    RecordedEvent, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
-    StatusRecord, StatusSummary, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit,
-    WorkspaceKept, WorkspaceSummary, WrittenLines, is_zero, is_zero_u64,
+    NameRef, Note, Observation, PeerCallers, PolicyRow, QueuedLanding, Recall, RecordedEvent,
+    Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine, StatusRecord,
+    StatusSummary, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept,
+    WorkspaceSummary, WrittenLines, is_zero, is_zero_u64,
 };
 
 use crate::RecordedDecision;
@@ -134,14 +134,6 @@ pub enum Outcome {
     PromptTargets {
         session_id: String,
         paths: Vec<String>,
-    },
-    PresenceObserved {
-        session_id: String,
-        paths: u32,
-    },
-    Presence {
-        session_id: String,
-        setting: PresenceSetting,
     },
     SessionEnded {
         session_id: String,

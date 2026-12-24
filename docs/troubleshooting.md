@@ -93,7 +93,7 @@ a host reads its hooks when a session starts.
 ### The skill is out of date
 
 ```text
-FIX claude-code: the LangSpan skill in ~/.claude/skills/langspan/SKILL.md differs from this version's; run `langspan install --skill --hosts claude-code --apply` to replace it.
+FIX claude-code: the LangSpan skill in ~/.claude/skills/langspan/SKILL.md differs from this version's; run `langspan install --hosts claude-code --apply` to replace it.
 ```
 
 **Cause:** the skill was installed by another version, or edited by hand.
@@ -199,7 +199,7 @@ owner_grant_off: "this command changes the policy every session's admission meet
 ```
 
 **Cause:** the command changes what every session meets, or deletes
-records, such as `policy set` or `compact`. An agent mustn't do that by
+records, such as `policy set` or `workspace remove`. An agent mustn't do that by
 itself.
 
 **Fix:** if you mean it, run the command at your own terminal. `langspan` asks

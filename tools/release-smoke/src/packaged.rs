@@ -725,18 +725,18 @@ impl Smoke {
         self.step("tarball-contents", |smoke| smoke.check_tarball())?;
         self.step("npm-install", |smoke| smoke.install())?;
         self.step("version", |smoke| smoke.version())?;
-        self.step("startup-time", |smoke| {
-            smoke.timed("--version", STARTUP_LIMIT, options.fixed_time)
-        })?;
         self.step("daemon", Smoke::start_daemon)?;
         self.step("doctor", |smoke| smoke.doctor())?;
         self.step("init", |smoke| smoke.init())?;
         self.step("land", |smoke| smoke.land())?;
         self.step("replay", |smoke| smoke.replay())?;
+        self.step("two-sessions", |smoke| smoke.two_sessions())?;
+        self.step("startup-time", |smoke| {
+            smoke.timed("--version", STARTUP_LIMIT, options.fixed_time)
+        })?;
         self.step("replay-time", |smoke| {
             smoke.timed("replay", REPLAY_LIMIT, options.fixed_time)
         })?;
-        self.step("two-sessions", |smoke| smoke.two_sessions())?;
         Ok(())
     }
 }

@@ -337,7 +337,6 @@ fn work_in_flight_elsewhere_does_not_wait_until_the_messages_stop() {
         deliver: true,
         mid_turn: true,
         recent: false,
-        recent_window_ms: None,
         mcp: false,
         changes_only: true,
         confirm: false,
@@ -354,7 +353,6 @@ fn work_in_flight_elsewhere_does_not_wait_until_the_messages_stop() {
             mentioned_in: vec!["src/mine.rs".into()],
             renamed_from: None,
         }],
-        inflight_partial: false,
         mentioned: BTreeSet::new(),
     };
     let Outcome::Briefing { briefing } = ok(run(&mut state, "b1", brief, 3_000)) else {

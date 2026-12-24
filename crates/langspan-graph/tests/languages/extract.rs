@@ -1415,6 +1415,10 @@ fn kotlin_definitions_of_each_kind_with_lines_signatures_and_references() {
         "#,
     );
     let place = graph.symbols.iter().find(|s| s.name == "place").unwrap();
+    assert_eq!(
+        Language::for_path("build.gradle.kts"),
+        Some(Language::Kotlin)
+    );
     assert!(place.block.is_some());
     assert!(refers(&graph, "Base") && refers(&graph, "total") && refers(&graph, "Cart"));
     assert!(!refers(&graph, "helper") && !refers(&graph, "orders") && !refers(&graph, "inner"));

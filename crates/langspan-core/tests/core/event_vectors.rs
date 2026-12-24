@@ -46,8 +46,6 @@ vectors! {
     WorkspaceGitObserved => "workspace-git-observed-event-v10.json",
     SessionPrompted => "session-prompted-event-v10.json",
     PromptTargetsSet => "prompt-targets-set-event-v10.json",
-    PresenceObserved => "presence-observed-event-v10.json",
-    PresenceSet => "presence-set-event-v10.json",
     SessionEnded => "session-ended-event-v10.json",
     SessionAdopted => "session-adopted-event-v10.json",
     SessionStopped => "session-stopped-event-v10.json",

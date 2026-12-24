@@ -46,8 +46,6 @@ vectors! {
     WorkspaceGit => "workspace-git-outcome-v10.json",
     SessionPrompted => "session-prompted-outcome-v10.json",
     PromptTargets => "prompt-targets-outcome-v10.json",
-    PresenceObserved => "presence-observed-outcome-v10.json",
-    Presence => "presence-outcome-v10.json",
     SessionEnded => "session-ended-outcome-v10.json",
     Adopted => "adopted-outcome-v10.json",
     SessionStopped => "session-stopped-outcome-v10.json",

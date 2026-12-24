@@ -83,7 +83,7 @@ tests in `tests/awareness/graph.rs`, the slowest at 16.6 / 17.7, and under tests
   committed 50,000 events: 8.2 in the fast lane.
 - `graph::review_regressions::failing_head_blobs_beyond_the_pass_budget_do_not_starve_a_later_file`
   wrote about 100 MiB to Git: 6.3 / 29.4.
-- `capture_codex`, `status_history`, `hook_replies`, `retention` and
+- `status_history`, `hook_replies`, `retention` and
   `binary_versions` each build their state through hundreds or thousands of
   process starts or socket requests: 9 to 24 s each.
 
@@ -93,14 +93,9 @@ size the input from it. On an Apple M-series laptop under the `ci-fast`
 profile they took 5.6, 4.4, 1.6 and 5.9 s before and each under 0.2 s
 after.
 
-#459 changed how the other five build their state; each still calls the
+#459 changed how the other four build their state; each still calls the
 coordinator, the CLI or the hook it checks:
 
-- `capture_codex` writes its 1,001 earlier sessions to the store before the
-  daemon starts. The stand-in Codex registers each turn's sessions through
-  one `langspan mcp`, 16 calls at a time, not one `session start` each. With
-  IDs near the 128-byte limit, 240 registrations (not 450) still fill more
-  than one page of `langspan events`.
 - The two `status_history` tests make the bounded view leave out
   `landings` and `workspace_git` with sessions written to the store, in place of 800 sessions registered over the socket.
 - `binary_versions` reads the real copied binary once, then replaces it
@@ -111,17 +106,11 @@ coordinator, the CLI or the hook it checks:
   copied state would change the pinned replies. It runs four fixtures at a
   time.
 
-With the five files run together on an Apple M-series laptop (debug, default
+With these files and a Codex capture test, since removed, run together on an Apple M-series laptop (debug, default
 profile), the six tests #459 names took 27.2, 23.3, 23.8, 7.8, 4.4 and
 21.6 s before and 4.3, 1.6, 1.9, 2.0, 0.8 and 3.1 s after (in the order
 capture, the two status tests, Codex replies, retention, versions); the
 five files took 28.8 s before and 5.1 s after.
-
-### Process starts where an in-process check would do (#458)
-
-`cli_golden::every_option_against_every_command_matches_the_table` starts
-the binary 6,156 times: 12.4 / 62.9, and 20.0 in the fast lane. It is the
-slowest test on macOS.
 
 ### Slow for a stated reason (keep)
 

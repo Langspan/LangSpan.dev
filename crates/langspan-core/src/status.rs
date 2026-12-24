@@ -5,9 +5,9 @@
 
 use crate::{
     Adoption, CheckRecord, CheckoutChange, CheckoutRun, CoreError, Intent, InterfaceNotice,
-    Landing, Lease, LeaseStatus, LivenessStatus, Message, Note, PresenceSetting, ScanCoverage,
-    ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, State, Turn, TurnWaiter,
-    UninstalledHost, Workspace, WorkspaceGit, error, is_zero_u64, state::Shared,
+    Landing, Lease, LeaseStatus, LivenessStatus, Message, Note, ScanCoverage, ScanFailure, Session,
+    SessionActivity, SessionId, SessionLiveness, State, Turn, TurnWaiter, UninstalledHost,
+    Workspace, WorkspaceGit, error, is_zero_u64, state::Shared,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
@@ -79,12 +79,10 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         checkout_runs,
         uncoordinated,
         uninstalled_hosts,
-        presence,
         adoptions,
         replying: _,
         clock_anchor: _,
         refusals: _,
-        path_refusals: _,
         workspace_revisions: _,
         conflict_waits: _,
         unsettled: _,
@@ -148,7 +146,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         checkout_runs: checkout_runs.clone(),
         uncoordinated: uncoordinated.clone(),
         uninstalled_hosts: uninstalled_hosts.clone(),
-        presence: keep_keys(presence, &shown_sessions),
         adoptions: keep_adoptions(adoptions, &shown_sessions),
         sessions: shown_sessions,
         ..State::default()
@@ -221,7 +218,7 @@ macro_rules! activity {
 /// Parts of the view left out, in this order, while it does not fit: each
 /// session's briefing bookkeeping and the bulkiest histories first, current
 /// coordination last. Each name is the one `StatusSummary::omitted` gives.
-const TRIMS: [Trim; 20] = [
+const TRIMS: [Trim; 19] = [
     activity!("activity.inflight_told", inflight_told),
     activity!("activity.notices_told", notices_told),
     activity!("activity.line_digests", line_digests),
@@ -236,7 +233,6 @@ const TRIMS: [Trim; 20] = [
     activity!("activity.touched", touched),
     activity!("activity.alerted", alerted),
     activity!("activity.prompt_targets", prompt_targets),
-    activity!("activity.looking", looking),
     Trim {
         name: "adoptions",
         trim: |state| take(&mut state.adoptions),
@@ -353,7 +349,6 @@ fn shed_idle_sessions(
             view.intents.remove(&id);
             view.session_liveness.remove(&id);
             view.activity.remove(&id);
-            view.presence.remove(&id);
             summary.last_hook_age_ms.remove(&id);
             summary.omitted_sessions += 1;
         }
@@ -456,7 +451,6 @@ status_table! {
     "scan_coverage"    => ScanCoverage { coverage: ScanCoverage }:     map(scan_coverage),
     "checkout"         => Checkout { change: CheckoutChange }:         list(checkouts),
     "uninstalled_host" => UninstalledHost { host: UninstalledHost }:   map(uninstalled_hosts),
-    "presence"         => Presence { setting: PresenceSetting }:       map(presence),
     /// Another session took over ended session `key`'s uncommitted lines.
     "adoption"         => Adoption { adoption: Adoption }:             map(adoptions),
     /// A command run in workspace `key` that may explain a checkout change.

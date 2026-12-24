@@ -194,10 +194,7 @@ fn doctor_in_a_renamed_checkout_says_how_to_move_its_workspace() {
     assert_eq!(code, Some(1), "{text}");
     let first = text.lines().next().unwrap();
     assert!(first.starts_with("FIX "), "{text}");
-    let command = format!(
-        "langspan workspace move 'app' '{}' --request-id ",
-        new.display()
-    );
+    let command = format!("`langspan workspace move 'app' '{}'`", new.display());
     assert!(first.contains(&command), "{first}");
 
     let plain = old.with_file_name("plain");
@@ -207,10 +204,7 @@ fn doctor_in_a_renamed_checkout_says_how_to_move_its_workspace() {
     support::git(&plain, &["init", "--quiet"]);
     let (code, text) = f.doctor_in(&plain);
     assert_eq!(code, Some(1), "{text}");
-    let command = format!(
-        "langspan workspace move ID '{}' --request-id ",
-        plain.display()
-    );
+    let command = format!("`langspan workspace move ID '{}'`", plain.display());
     let first = text.lines().next().unwrap();
     assert!(
         first.contains(&command),

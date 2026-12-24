@@ -65,9 +65,8 @@ pub(super) fn perhaps_renamed(
     Some((
         false,
         format!(
-            "{} has no workspace, and {which} could not be found. If it was moved or renamed to here, run `langspan workspace move {id} {to} --request-id move-{}`.",
-            folder.display(),
-            crate::time::clock::now_ms()
+            "{} has no workspace, and {which} could not be found. If it was moved or renamed to here, run `langspan workspace move {id} {to}`.",
+            folder.display()
         ),
     ))
 }

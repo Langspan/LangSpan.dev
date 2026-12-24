@@ -20,11 +20,11 @@ use crate::{
     AnchorState, BRIEF_INTERFACE_NOTICES, BRIEF_MESSAGES, CheckoutChange, CheckoutNotice, Command,
     CoreError, Decision, Event, INFLIGHT_CANDIDATES, INFLIGHT_MENTIONS, InflightNotice,
     InflightSymbol, InterfaceImpact, LeftWork, LivenessStatus, MAX_TOLD, MESSAGE_BRIEF_BYTES,
-    Message, Note, NoticeVia, Outcome, PresencePath, RecentChanges, Recipient, Session, SessionId,
-    StaleRead, State, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths,
-    current_session, error, fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice,
-    inflight_told, interface_impacts, is_false, is_zero, known_versions, left_work, message_cost,
-    reaches, recent, related_workspace, takes_handoff, told_notices, uncoordinated_owed,
+    Message, Note, NoticeVia, Outcome, Recipient, Session, SessionId, StaleRead, State,
+    UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors, concerned_paths, current_session,
+    error, fingerprint_u64, in_flight_delivered, inflight_key, inflight_notice, inflight_told,
+    interface_impacts, is_false, is_zero, known_versions, left_work, message_cost, reaches,
+    related_workspace, takes_handoff, told_notices, uncoordinated_owed,
 };
 
 /// A briefing outcome stays well inside one 64 KiB transport frame.
@@ -36,11 +36,21 @@ const BRIEF_CHECKOUTS: usize = 2;
 pub const BRIEF_PATHS: usize = 8;
 /// Activity older than this, within one generation, is left out of briefings.
 pub const BRIEF_HORIZON_MS: u64 = 30 * 60 * 1000;
+pub const RECENT_WINDOW_MS: u64 = 4 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecentPath {
     pub path: String,
     pub age_ms: u64,
+}
+
+/// Files changed by sessions a briefing no longer shows.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RecentChanges {
+    /// This session's own files first, then newest first.
+    pub paths: Vec<RecentPath>,
+    /// Files changed and not named.
+    pub others: u32,
 }
 
 /// One other session's relevant work, as shown to the asking session.
@@ -76,12 +86,6 @@ pub struct PeerWork {
     /// subagent; absent for an unrelated session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relation: Option<PeerRelation>,
-    /// Where this peer was recently looking (presence, roadmap A13): at most
-    /// `PRESENCE_PATHS`, newest first, none it is editing or edited, within
-    /// the asking session's presence window. Advisory: it never holds,
-    /// refuses or delays anything.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub looking: Vec<PresencePath>,
     /// The session was told this peer's worktree and branch in this context
     /// (issue #624), so its line can name it alone. Changes only; absent: untold.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -158,12 +162,6 @@ pub struct Briefing {
     /// Changes owed to this session that a later briefing tells.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub omitted_changes: u32,
-    /// The source index has not finished a first scan of this session's
-    /// workspace or of another worktree of its repository, so `inflight`
-    /// may leave out work in flight there (issue #262). Not part of the
-    /// signature: it is said beside news, and is not news by itself.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub inflight_partial: bool,
     /// Remembered notes about the workspace or about files this session
     /// works on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -190,8 +188,8 @@ pub struct Briefing {
     /// `BRIEF_LEFT_WORK`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_work: Vec<LeftWork>,
-    /// What changed recently in the repository, only in a briefing asked
-    /// for at session start (roadmap C3). Never part of the signature.
+    /// What sessions no longer shown changed in the last four hours, only
+    /// in a briefing asked for at session start. Never news by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recent: Option<RecentChanges>,
 }
@@ -233,10 +231,11 @@ fn stale_reads(state: &State, me: &Session, now_ms: u64) -> Vec<StaleRead> {
 
 struct BriefInputs<'a> {
     inflight: &'a [InflightSymbol],
-    inflight_partial: bool,
     mentioned: &'a BTreeSet<String>,
     defer_messages: bool,
     left: &'a [String],
+    /// Asked for at a start: whether every file is named or only this session's.
+    recent: Option<bool>,
 }
 
 struct FullBriefing(Briefing);
@@ -251,10 +250,8 @@ impl FullBriefing {
         told: &BTreeSet<u64>,
         acted: &dyn Fn(&str) -> bool,
         stale_again: &dyn Fn(&StaleRead) -> bool,
-        mid_turn: bool,
-        once: bool,
     ) -> Briefing {
-        keep_changes(&mut self.0, told, acted, stale_again, mid_turn, once);
+        keep_changes(&mut self.0, told, acted, stale_again);
         self.0
     }
 }
@@ -275,18 +272,17 @@ fn brief(
 ) -> Result<(FullBriefing, Vec<String>), CoreError> {
     let BriefInputs {
         inflight,
-        inflight_partial,
         mentioned,
         defer_messages,
         left,
+        recent,
     } = inputs;
     let me = current_session(state, session_id)?;
-    let peers::Peers {
-        named: peers,
-        omitted,
-    } = peers::peers(state, me, max_peers, changes_only, now_ms);
+    let found = peers::peers(state, me, max_peers, changes_only, now_ms);
     let stale_reads = stale_reads(state, me, now_ms);
     let concerned = concerned_paths(state, me, now_ms);
+    let recent =
+        recent.and_then(|every| peers::recent(state, &found.gone, &concerned, every, now_ms));
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
         interface_impacts(state, me, &concerned, &[], now_ms)
             .filter(|(id, _)| {
@@ -394,23 +390,22 @@ fn brief(
         FullBriefing(Briefing {
             session_id: session_id.into(),
             changed: false,
-            omitted_peers: omitted,
+            omitted_peers: found.omitted,
             unchanged: 0,
             delta: false,
-            peers,
+            peers: found.named,
             stale_reads,
             interface_changes,
             interface_notice_ids: notice_ids,
             omitted_changes: u32::try_from(owed.len() - inflight_notices.len()).unwrap_or(u32::MAX),
             inflight: inflight_notices,
-            inflight_partial,
             notes,
             messages,
             more_messages,
             checkout_changes,
             uncoordinated,
             left_work,
-            recent: None,
+            recent,
         }),
         inflight_keys,
     ))
@@ -521,22 +516,17 @@ fn checkout_key(change: &CheckoutNotice) -> u64 {
 }
 
 /// The kinds of a peer's listed paths, each with its own key.
-const PEER_LISTS: [&str; 5] = ["overlap", "target", "editing", "recent", "looking"];
+const PEER_LISTS: [&str; 4] = ["overlap", "target", "editing", "recent"];
 
 fn peer_paths<'a>(peer: &'a PeerWork, kind: &str) -> Vec<&'a str> {
     match kind {
         "overlap" => peer.overlap.iter().map(String::as_str).collect(),
         "target" => peer.target_overlap.iter().map(String::as_str).collect(),
         "editing" => peer.editing.iter().map(String::as_str).collect(),
-        "recent" => peer
+        _ => peer
             .recent
             .iter()
             .map(|recent| recent.path.as_str())
-            .collect(),
-        _ => peer
-            .looking
-            .iter()
-            .map(|looked| looked.path.as_str())
             .collect(),
     }
 }
@@ -570,26 +560,17 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
 /// `acted` says the session read or edited one of its files since it was
 /// last told: a peer's hold on a file this session works on, an interface
 /// change to names its files use, a file it read that a peer has since
-/// edited. Mid-turn, where a peer is looking is not news by itself
-/// (`once`: something delivered once is in the briefing); it waits, untold,
-/// for a briefing that has other news.
+/// edited.
 fn keep_changes(
     briefing: &mut Briefing,
     told: &BTreeSet<u64>,
     acted: &dyn Fn(&str) -> bool,
     stale_again: &dyn Fn(&StaleRead) -> bool,
-    mid_turn: bool,
-    once: bool,
 ) {
-    let mut shown = BTreeSet::new();
     let mut unchanged = 0_usize;
     let mut keep = |key: u64, safety: bool| {
         let fresh = !told.contains(&key) || safety;
-        if fresh {
-            shown.insert(key);
-        } else {
-            unchanged += 1;
-        }
+        unchanged += usize::from(!fresh);
         fresh
     };
     briefing
@@ -615,10 +596,7 @@ fn keep_changes(
         fresh
     });
     briefing.interface_notice_ids = kept_ids;
-    let mut presence = Vec::new();
-    let mut work_news = false;
     briefing.peers.retain_mut(|peer| {
-        let only_presence = presence_only(peer);
         let held: BTreeSet<String> = peer
             .overlap
             .iter()
@@ -630,13 +608,6 @@ fn keep_changes(
         let header_fresh = keep(header, false);
         let task = task_line::task_key(peer);
         let task_fresh = task.is_some_and(|key| keep(key, false));
-        if header_fresh || task_fresh {
-            if only_presence {
-                presence.extend([Some(header), task].into_iter().flatten());
-            } else {
-                work_news = true;
-            }
-        }
         let mut any = false;
         let id = peer.session_id.clone();
         let mut list = |kind: &str, path: &str| {
@@ -644,57 +615,41 @@ fn keep_changes(
             let safety =
                 matches!(kind, "overlap" | "editing") && held.contains(path) && acted(path);
             let fresh = keep(key, safety);
-            if fresh {
-                any = true;
-                if kind == "looking" {
-                    presence.push(key);
-                } else {
-                    work_news = true;
-                }
-            }
+            any |= fresh;
             fresh
         };
         peer.overlap.retain(|path| list("overlap", path));
         peer.target_overlap.retain(|path| list("target", path));
         peer.editing.retain(|path| list("editing", path));
         peer.recent.retain(|recent| list("recent", &recent.path));
-        peer.looking.retain(|looked| list("looking", &looked.path));
         if !task_fresh {
             peer.summary = None;
             peer.intent = None;
         }
         header_fresh || task_fresh || any
     });
-    let other_news = work_news
-        || once
-        || !briefing.stale_reads.is_empty()
-        || !briefing.checkout_changes.is_empty()
-        || !briefing.notes.is_empty()
-        || !briefing.interface_changes.is_empty()
-        || !briefing.inflight.is_empty();
-    if mid_turn && !other_news && !presence.is_empty() {
-        for key in &presence {
-            shown.remove(key);
-        }
-        briefing.peers.retain_mut(|peer| {
-            peer.looking.clear();
-            shown.contains(&peer_key(peer))
-                || !(peer.overlap.is_empty()
-                    && peer.target_overlap.is_empty()
-                    && peer.editing.is_empty()
-                    && peer.recent.is_empty())
-        });
-    }
     briefing.unchanged = u32::try_from(unchanged).unwrap_or(u32::MAX);
     briefing.delta = !told.is_empty();
+}
+
+/// Encoded JSON string length of `value`, quotes and escapes included.
+fn json_len(value: &str) -> usize {
+    2 + value
+        .chars()
+        .map(|c| match c {
+            '"' | '\\' | '\u{8}' | '\u{c}' | '\n' | '\r' | '\t' => 2,
+            c if c < ' ' => 6,
+            c => c.len_utf8(),
+        })
+        .sum::<usize>()
 }
 
 fn peer_bytes(peer: &PeerWork) -> usize {
     let texts = [&peer.summary, &peer.intent, &peer.branch_ref];
     let texts = texts.into_iter().flatten().chain([&peer.workspace_root]);
     let paths = (PEER_LISTS.iter()).flat_map(|kind| peer_paths(peer, kind));
-    256 + texts.map(|text| recent::json_len(text)).sum::<usize>()
-        + paths.map(|path| recent::json_len(path) + 32).sum::<usize>()
+    256 + texts.map(|text| json_len(text)).sum::<usize>()
+        + paths.map(|path| json_len(path) + 32).sum::<usize>()
 }
 
 fn cut<T>(list: &mut Vec<T>, limit: usize) -> u32 {
@@ -722,13 +677,6 @@ fn fit(briefing: &mut Briefing, told: &BTreeSet<u64>) {
     briefing.omitted_changes += owed.iter().sum::<u32>();
     cut(&mut briefing.interface_notice_ids, BRIEF_INTERFACE_NOTICES);
     let found = briefing.peers.len();
-    if briefing.peers.iter().map(peer_bytes).sum::<usize>() > BRIEF_BYTES {
-        briefing.peers.retain_mut(|peer| {
-            let only = presence_only(peer);
-            peer.looking.clear();
-            !only
-        });
-    }
     let mut bytes = 0;
     let mut room = 0;
     for peer in &mut briefing.peers {
@@ -756,17 +704,6 @@ fn shown_anything(briefing: &Briefing) -> bool {
         || !briefing.checkout_changes.is_empty()
 }
 
-/// A peer in a briefing only for where it looked.
-fn presence_only(peer: &PeerWork) -> bool {
-    !peer.looking.is_empty()
-        && peer.editing.is_empty()
-        && peer.recent.is_empty()
-        && peer.overlap.is_empty()
-        && peer.target_overlap.is_empty()
-        && peer.summary.is_none()
-        && peer.intent.is_none()
-}
-
 pub(crate) fn decide_brief(
     state: &State,
     command: &Command,
@@ -779,7 +716,6 @@ pub(crate) fn decide_brief(
         mid_turn,
         left,
         recent,
-        recent_window_ms,
         mcp,
         changes_only,
         ..
@@ -791,7 +727,6 @@ pub(crate) fn decide_brief(
         mid_turn,
         left,
         recent,
-        recent_window_ms,
         mcp,
         changes_only,
         ..
@@ -811,12 +746,10 @@ pub(crate) fn decide_brief(
             "What changed recently is told at a session's start, never mid-turn; leave out recent",
         ));
     }
-    let window = recent::window(*recent_window_ms)?;
     let none = BTreeSet::new();
-    let (inflight, inflight_partial, mentioned) = match command {
+    let (inflight, mentioned) = match command {
         Command::BriefPrepared {
             inflight,
-            inflight_partial,
             mentioned,
             ..
         } => {
@@ -826,9 +759,9 @@ pub(crate) fn decide_brief(
                     "A briefing is offered at most 32 in-flight symbols",
                 ));
             }
-            (inflight.as_slice(), *inflight_partial, mentioned)
+            (inflight.as_slice(), mentioned)
         }
-        _ => (&[][..], false, &none),
+        _ => (&[][..], &none),
     };
     let defer_messages = matches!(
         command,
@@ -837,7 +770,7 @@ pub(crate) fn decide_brief(
             ..
         }
     );
-    let (mut full, inflight_keys) = brief(
+    let (full, inflight_keys) = brief(
         state,
         session_id,
         *max_peers,
@@ -846,15 +779,12 @@ pub(crate) fn decide_brief(
         now_ms,
         BriefInputs {
             inflight,
-            inflight_partial,
             mentioned,
             defer_messages,
             left,
+            recent: recent.then_some(!*deliver),
         },
     )?;
-    if *recent {
-        delivery::fill_start(state, &mut full.0, window, now_ms)?;
-    }
     let once = delivery::has_pending_items(&full.0);
     let activity = state
         .activity
@@ -899,7 +829,7 @@ pub(crate) fn decide_brief(
                         .any(|known| known.path == stale.path && known.at_ms >= since)
                 })
         };
-        let mut briefing = full.into_delta(&told, &acted, &stale_again, *mid_turn, once);
+        let mut briefing = full.into_delta(&told, &acted, &stale_again);
         fit(&mut briefing, &told);
         news = once || shown_anything(&briefing);
         briefing.changed = news;

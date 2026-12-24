@@ -54,7 +54,7 @@ impl InUse {
                     return None;
                 }
                 Some(format!(
-                    "{host} hooks in {} register workspace {id}, which the coordinator has bound to {}{}, so it refuses every session there (workspace_conflict) and none is briefed, admitted or counted. If this checkout replaced that one, run `langspan workspace move {id} {} --request-id move-{}`; otherwise reinstall these hooks with a workspace ID of their own.",
+                    "{host} hooks in {} register workspace {id}, which the coordinator has bound to {}{}, so it refuses every session there (workspace_conflict) and none is briefed, admitted or counted. If this checkout replaced that one, run `langspan workspace move {id} {}`; otherwise reinstall these hooks with a workspace ID of their own.",
                     root.display(),
                     bound.display(),
                     if bound.is_dir() {
@@ -62,8 +62,7 @@ impl InUse {
                     } else {
                         ", which no longer exists"
                     },
-                    root.display(),
-                    crate::time::clock::now_ms()
+                    root.display()
                 ))
             })
             .collect()
@@ -127,10 +126,7 @@ mod tests {
             ),
             format!("bound to {}, which no longer exists", old.display()),
             "workspace_conflict".into(),
-            format!(
-                "`langspan workspace move shared {} --request-id ",
-                new.display()
-            ),
+            format!("`langspan workspace move shared {}`", new.display()),
         ] {
             assert!(text.contains(&part), "{part:?} in {text}");
         }

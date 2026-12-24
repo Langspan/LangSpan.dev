@@ -294,10 +294,13 @@ pub fn run_command(dir: &Path, argv: &[String], limit: Duration) -> Result<(Ran,
         let shared = std::io::stderr().as_fd().try_clone_to_owned();
         shared.map_err(|e| format!("cannot show the check's output: {e}"))
     };
+    let signals = crate::process::exit_signals::ExitSignals::install()
+        .map_err(|e| format!("cannot handle termination: {e}"))?;
     let started = Instant::now();
     let (mut child, group) =
         spawn_group(dir, argv, &[], sink()?.into(), sink()?.into()).map_err(|e| e.to_string())?;
-    wait_bounded(&mut child, &group, started, limit).map_err(|e| e.to_string())
+    let over = || started.elapsed() >= limit || signals.requested();
+    wait_bounded(&mut child, &group, started, over).map_err(|e| e.to_string())
 }
 
 pub(crate) const NOTED: &str = "LANGSPAN_CHECK_NOTED";
@@ -321,7 +324,7 @@ pub(crate) fn run_command_logged(
     if let Some((_, file)) = env.iter().find(|(name, _)| *name == NOTED) {
         crate::process::group::note(&child, file)?;
     }
-    Ok(wait_bounded(&mut child, &group, started, limit)?.0)
+    Ok(wait_bounded(&mut child, &group, started, || started.elapsed() >= limit)?.0)
 }
 
 /// Wait for `child` until `limit` has passed since `started`, then stop
@@ -331,12 +334,12 @@ fn wait_bounded(
     child: &mut Child,
     group: &ProcessGroup,
     started: Instant,
-    limit: Duration,
+    over: impl Fn() -> bool,
 ) -> std::io::Result<(Ran, u64)> {
     let ran = loop {
         match child.try_wait()? {
             Some(status) => break status.code().map(Ran::Exited).unwrap_or(Ran::Unfinished),
-            None if started.elapsed() >= limit => {
+            None if over() => {
                 let _ = child.kill();
                 let _ = child.wait();
                 break Ran::Unfinished;
