@@ -293,10 +293,10 @@ fn claude_conflict_denies_the_whole_codex_patch_and_unrelated_work_proceeds() {
 }
 
 /// An admission names at most 64 regions. A patch with more is not let
-/// through without one: the files past the limit are held whole.
+/// through without one: the files past the limit are held whole, so another
+/// session's hold on a line the patch does not touch is in its way.
 #[test]
-fn a_patch_of_65_regions_is_refused_for_a_file_another_session_holds() {
-    let mut f = Fixture::new();
+fn a_patch_of_65_regions_holds_the_files_past_the_limit_whole() {
     let numbered = |count: usize| -> String { (0..count * 20).map(|n| format!("{n}\n")).collect() };
     let update = |path: &str, count: usize| -> String {
         let hunks = (0..count).map(|hunk| {
@@ -305,25 +305,36 @@ fn a_patch_of_65_regions_is_refused_for_a_file_another_session_holds() {
         });
         format!("*** Update File: {path}\n{}", hunks.collect::<String>())
     };
-    for (path, count) in [("many.txt", 60), ("other.txt", 5)] {
-        fs::write(f.root().join(path), numbered(count)).unwrap();
-    }
-    f.start();
-    let mut holder = f.claude("holder", "other.txt");
-    holder["tool_input"]["old_string"] = json!("\n50\n");
-    holder["tool_input"]["new_string"] = json!("\n50 theirs\n");
-    assert_eq!(f.hook("claude-code", &holder).0["coverage"], "admitted");
-
     let (many, other) = (update("many.txt", 60), update("other.txt", 5));
     let body = format!("*** Begin Patch\n{many}{other}*** End Patch");
-    let (result, stdout) = f.hook("codex", &f.codex("PreToolUse", "patch", &body));
-    assert_eq!(result["coverage"], "denied", "{result}");
-    assert!(stdout.contains(CLAUDE_SESSION), "{stdout}");
-    assert!(stdout.contains("other.txt"), "{stdout}");
-
-    let body = format!("*** Begin Patch\n{many}*** End Patch");
-    let (result, _) = f.hook("codex", &f.codex("PreToolUse", "alone", &body));
-    assert_eq!(result["coverage"], "admitted", "{result}");
+    for held in [true, false] {
+        let mut f = Fixture::new();
+        for (path, count) in [("many.txt", 60), ("other.txt", 5)] {
+            fs::write(f.root().join(path), numbered(count)).unwrap();
+        }
+        f.start();
+        if held {
+            let mut holder = f.claude("holder", "other.txt");
+            holder["tool_input"]["old_string"] = json!("\n60\n");
+            holder["tool_input"]["new_string"] = json!("\n60 theirs\n");
+            assert_eq!(f.hook("claude-code", &holder).0["coverage"], "admitted");
+        }
+        let (result, stdout) = f.hook("codex", &f.codex("PreToolUse", "patch", &body));
+        if held {
+            assert_eq!(result["coverage"], "denied", "{result}");
+            assert!(stdout.contains(CLAUDE_SESSION), "{stdout}");
+            assert!(stdout.contains("other.txt"), "{stdout}");
+            continue;
+        }
+        assert_eq!(result["coverage"], "admitted", "{result}");
+        let state = client::full_state(&f.state_dir()).unwrap();
+        let lease = state.leases().values().next().unwrap();
+        assert_eq!(lease.paths, ["many.txt", "other.txt"]);
+        let located: Vec<_> = (lease.regions.iter())
+            .map(|file| (file.path.as_str(), file.regions.len()))
+            .collect();
+        assert_eq!(located, [("many.txt", 60)], "other.txt is held whole");
+    }
 }
 
 #[test]

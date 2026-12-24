@@ -144,54 +144,63 @@ mod tests {
         format!("claude-code.s{n:04}")
     }
 
+    /// Add the three records of session `key` to `state`.
+    fn add(state: &mut State, key: &str, workspace_id: &str, exited: bool, ended: bool) {
+        let session_id = || key.to_owned();
+        let session = Session {
+            session_id: session_id(),
+            last_contact_wall_ms: 0,
+            contact_origin_ms: None,
+            workspace_id: workspace_id.into(),
+            generation: 1,
+            parent: None,
+            headless: false,
+        };
+        let liveness = SessionLiveness {
+            session_id: session_id(),
+            process: ProcessIdentity {
+                pid: 1,
+                start_token: "start".into(),
+            },
+            status: if exited {
+                LivenessStatus::Exited
+            } else {
+                LivenessStatus::Alive
+            },
+            observed_at_ms: 0,
+            generation: 1,
+        };
+        let activity = SessionActivity {
+            session_id: session_id(),
+            ended,
+            ..SessionActivity::default()
+        };
+        let key = session_id;
+        for record in [
+            StatusRecord::Session {
+                key: key(),
+                session,
+            },
+            StatusRecord::SessionLiveness {
+                key: key(),
+                liveness,
+            },
+            StatusRecord::Activity {
+                key: key(),
+                activity,
+            },
+        ] {
+            record.apply(state).unwrap();
+        }
+    }
+
     /// 1,000 sessions of `HERE`: every third has ended, every fifth has
     /// exited, and every seventh is another workspace's.
     fn thousand() -> State {
         let mut state = State::default();
         for n in 0..1000 {
-            let key = id(n);
-            let records = [
-                StatusRecord::Session {
-                    key: key.clone(),
-                    session: Session {
-                        session_id: key.clone(),
-                        last_contact_wall_ms: 0,
-                        contact_origin_ms: None,
-                        workspace_id: if n % 7 == 0 { "other" } else { HERE }.into(),
-                        generation: 1,
-                        parent: None,
-                        headless: false,
-                    },
-                },
-                StatusRecord::SessionLiveness {
-                    key: key.clone(),
-                    liveness: SessionLiveness {
-                        session_id: key.clone(),
-                        process: ProcessIdentity {
-                            pid: 1,
-                            start_token: "start".into(),
-                        },
-                        status: if n % 5 == 0 {
-                            LivenessStatus::Exited
-                        } else {
-                            LivenessStatus::Alive
-                        },
-                        observed_at_ms: 0,
-                        generation: 1,
-                    },
-                },
-                StatusRecord::Activity {
-                    key: key.clone(),
-                    activity: SessionActivity {
-                        session_id: key.clone(),
-                        ended: n % 3 == 0,
-                        ..SessionActivity::default()
-                    },
-                },
-            ];
-            for record in records {
-                record.apply(&mut state).unwrap();
-            }
+            let workspace = if n % 7 == 0 { "other" } else { HERE };
+            add(&mut state, &id(n), workspace, n % 5 == 0, n % 3 == 0);
         }
         state
     }
@@ -264,6 +273,73 @@ mod tests {
             assert_eq!(live.not_known_ended(unasked), Some(unasked));
             let asked = std::panic::catch_unwind(|| live.has(unasked));
             assert_eq!(asked.ok(), (!cfg!(debug_assertions)).then_some(true));
+        }
+    }
+
+    /// Every record comes in two parts, as one too large for a page does,
+    /// and the names hold the character that separates a cursor's fields.
+    #[test]
+    fn a_record_in_parts_is_joined_and_a_colon_in_a_name_is_part_of_it() {
+        let mut state = State::default();
+        let (ended, live, exited) = ("claude-code.a:1", "claude-code.a:2", "claude-code.a:2:3");
+        add(&mut state, ended, HERE, false, true);
+        add(&mut state, live, HERE, false, false);
+        add(&mut state, exited, HERE, true, false);
+        let names = BTreeSet::from([ended, live, exited]);
+        let read = records_of(&names, |command| {
+            let Command::StatusRecords { after, .. } = command else {
+                panic!("{command:?}");
+            };
+            let (resume, mut rest) = status_records(&state, after.as_deref()).unwrap();
+            let (at, record) = rest.next().unwrap();
+            let text = serde_json::to_string(&record).unwrap();
+            let offset = resume.map_or(0, |(_, point)| point.offset);
+            let half = text.len() / 2;
+            let (end, last) = if offset == 0 {
+                (half, false)
+            } else {
+                (text.len(), true)
+            };
+            let after = last.then(|| rest.next().map(|_| at.after()));
+            Ok(Outcome::StatusRecords {
+                records: vec![StatusRecord::Part {
+                    text: text[offset..end].into(),
+                    offset: offset as u64,
+                    last,
+                }],
+                next: after.unwrap_or_else(|| Some(at.within(half, 1))),
+            })
+        });
+        let judged = judged(&names, &read.unwrap(), HERE);
+        let answers = [ended, live, exited].map(|name| judged.has(name));
+        assert_eq!(answers, [false, true, false]);
+    }
+
+    /// A question that fails, whichever it is, gives no answer at all: a
+    /// guard must not read it as nobody being live.
+    #[test]
+    fn a_question_that_fails_is_an_error_and_not_an_empty_answer() {
+        let empty = || Outcome::StatusRecords {
+            records: Vec::new(),
+            next: Some("lease:0:x".into()),
+        };
+        for failing in 1..=3 {
+            for refused in [false, true] {
+                let mut questions = 0;
+                let read = records_of(&BTreeSet::from(["claude-code.a"]), |_| {
+                    questions += 1;
+                    match (questions == failing, refused) {
+                        (false, _) => Ok(empty()),
+                        (true, false) => Err(ClientError::Unavailable("gone".into())),
+                        (true, true) => Ok(Outcome::Error {
+                            code: "internal".into(),
+                            message: "no".into(),
+                        }),
+                    }
+                });
+                assert!(read.is_err(), "question {failing}, refused: {refused}");
+                assert_eq!(questions, failing);
+            }
         }
     }
 }
