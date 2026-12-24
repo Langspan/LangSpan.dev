@@ -1,5 +1,4 @@
 //! Text for people: cleaned, quoted and cut peer text, and ages.
-pub(crate) mod limited;
 pub(crate) mod log_line;
 pub mod redact;
 pub(crate) mod signature;

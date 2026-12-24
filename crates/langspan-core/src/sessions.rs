@@ -151,8 +151,8 @@ pub struct SessionActivity {
     /// it may have changed any.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub wrote_symbols: BTreeMap<String, BTreeSet<String>>,
-    /// File versions this session last read or wrote, newest first, at most
-    /// `MAX_KNOWN`. A path that falls off the end is unknown again.
+    /// File versions this session last read or wrote, newest first: all of
+    /// the last half hour, and `SPARE_KNOWN`. Any other path is unknown again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub known: Vec<KnownVersion>,
     /// A removed signature: read past, not kept.
@@ -215,40 +215,13 @@ pub struct SessionActivity {
     /// Of a removed feature.
     #[serde(default, skip_serializing)]
     pub outlined: Removed,
-    /// The last reply ended on a usage or rate limit (issue #93); the
-    /// session's next prompt clears it. Its intent stays set.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limited: Option<Limited>,
+    /// Of a removed feature.
+    #[serde(default, skip_serializing)]
+    pub limited: Removed,
     /// The host's error type when the last reply ended on one; the next
     /// reply and the next prompt clear it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
-}
-
-/// Which limit stopped a session (issue #93).
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum LimitKind {
-    /// The plan's usage allowance ran out.
-    UsageLimit,
-    /// The host's error type for a rate or usage limit (`rate_limit`).
-    RateLimit,
-}
-
-/// A session's reply ended on a limit; its next prompt clears the mark.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct Limited {
-    pub kind: LimitKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resets_at_ms: Option<u64>,
-    pub at_ms: u64,
-}
-
-/// The host error types that mean a limit (Claude Code's `StopFailure`
-/// `rate_limit`; every other type, such as `server_error`, is not one).
-pub(crate) fn limit_kind(failure: &str) -> Option<LimitKind> {
-    (failure == "rate_limit").then_some(LimitKind::RateLimit)
 }
 
 /// How a session came to look at a path, for presence (roadmap A13).
@@ -1198,15 +1171,6 @@ pub(crate) fn decide_session_stop(
         generation: state.generation,
         prompt_id: prompt_id.clone(),
     });
-    if let Some(kind) = failure.as_deref().and_then(limit_kind) {
-        events.push(Event::SessionLimited {
-            session_id: session_id.clone(),
-            kind,
-            resets_at_ms: None,
-            at_ms: now_ms,
-            generation: state.generation,
-        });
-    }
     Ok(Decision {
         events,
         outcome: Outcome::SessionStopped {
@@ -1313,7 +1277,6 @@ pub(crate) fn apply_session_prompted(
     activity.summary = Some(summary.clone());
     activity.line_digests = line_digests.clone();
     activity.last_ms = activity.last_ms.max(*at_ms);
-    activity.limited = None;
     activity.failed = None;
     Ok(())
 }

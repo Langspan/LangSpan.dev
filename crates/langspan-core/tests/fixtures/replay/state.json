@@ -129,11 +129,7 @@
           }
         ],
         "last_hook_ms": 11,
-        "last_ms": 70,
-        "limited": {
-          "at_ms": 70,
-          "kind": "rate_limit"
-        },
+        "last_ms": 0,
         "session_id": "bob"
       },
       "codex.0198c0de-0000-7000-8000-000000000001": {

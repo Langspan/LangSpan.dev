@@ -384,8 +384,8 @@ read mention. It reaches a session at its next hook call:
 | Host | Next hook call while a turn runs |
 | --- | --- |
 | Claude Code | A completed read, edit or shell command (`PostToolUse`), and the end of each batch of tool calls (`PostToolBatch`). |
-| Grok Build | A completed read, edit or shell command. |
-| Codex | The next completed patch ([mid-turn delivery](../evidence/codex-mid-turn/README.md)). |
+| Grok Build | Any tool call, a failed one too. |
+| Codex | The next completed patch. After a shell command, waiting messages only ([mid-turn delivery](../evidence/codex-mid-turn/README.md)). |
 | Antigravity | The next invocation or tool call ([ADR 0035](../adr/0035-antigravity-adapter.md)). |
 
 A notice that comes after the last tool call of a turn waits for the next

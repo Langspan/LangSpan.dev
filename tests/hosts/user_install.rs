@@ -1005,6 +1005,40 @@ fn an_install_with_outline_reads_lets_every_read_go_and_loses_the_option() {
 }
 
 #[test]
+fn an_mcp_entry_with_the_removed_push_option_is_replaced() {
+    let home = Home::new();
+    home.claude_and_codex();
+    home.ok(&["install", "--apply"]);
+    let installed = home.claude_json();
+    let mut old = installed.clone();
+    let args = old["mcpServers"]["langspan"]["args"]
+        .as_array_mut()
+        .unwrap();
+    args.extend([json!("--accept-push"), json!("on")]);
+    let write = || home.write(".claude.json", &serde_json::to_string_pretty(&old).unwrap());
+    let path = write();
+
+    let doctor = String::from_utf8(home.langspan(&["doctor"]).stdout).unwrap();
+    assert!(
+        doctor.contains("has an option this version does not take"),
+        "{doctor}"
+    );
+    let plan = String::from_utf8(home.langspan(&["setup"]).stdout).unwrap();
+    let line = format!(
+        "{} would be changed. It gets LangSpan's tools",
+        path.display()
+    );
+    assert!(plan.contains(&line), "{plan}");
+    assert_eq!(home.claude_json(), old, "the plan alone changes nothing");
+
+    home.ok(&["install", "--apply"]);
+    assert_eq!(home.claude_json(), installed);
+    write();
+    home.ok(&["uninstall", "--apply"]);
+    assert_eq!(home.claude_json()["mcpServers"]["langspan"], Value::Null);
+}
+
+#[test]
 fn a_user_install_registers_the_end_of_reply_events_and_doctor_names_any_left_out() {
     let home = Home::new();
     home.claude_and_codex();

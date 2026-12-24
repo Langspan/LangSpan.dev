@@ -198,7 +198,7 @@ of its folders each one works in.
 flowchart LR
     Send["langspan message<br/>or MCP send"] -->|"pending"| Coord["Coordinator"]
     Coord -->|"next session-start<br/>or prompt hook"| Recipient["Recipient's context"]
-    Coord -->|"Claude Code: after a<br/>completed tool call"| Recipient
+    Coord -->|"during a turn: after<br/>the next tool call"| Recipient
 ```
 
 *Figure 3. A message waits in the coordinator until the recipient's next hook
@@ -241,8 +241,9 @@ macOS user and can imitate you or another session on purpose.
 
 ### When it arrives
 
-Messages arrive through the next session-start or prompt hook; Claude Code can
-also receive them after a completed tool call during a turn. An idle session
+Messages arrive through the next session-start or prompt hook, and during a
+turn after the next tool call: of any kind on Claude Code and Grok Build, a
+shell command or a completed patch on Codex. An idle session
 is not awakened.
 
 A handoff waits for the next other session's start, prompt or delivered MCP
@@ -384,7 +385,7 @@ flowchart LR
 tells each session that already received it to disregard it.*
 
 Each session that already received it is told once, at its next briefing
-(start, prompt, or for Claude Code after a completed tool call):
+(start, prompt, or after a tool call):
 `- From LangSpan: "Session alice withdrew its message 'net.rs changes shape.': disregard it."`
 It quotes at most 120 bytes, and `...` after them when the text is longer.
 Quotation marks in the text become spaces, so nothing in it can read as

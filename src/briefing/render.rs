@@ -5,7 +5,8 @@ mod placement;
 use crate::shell::sender::unnamed;
 use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
 pub(crate) use crate::text::session_label;
-use crate::text::{age, clean, kept_bytes, limited::text as limited_text, quoted, truncate};
+use crate::text::{age, clean, kept_bytes, quoted, truncate};
+pub(crate) use placement::messages_of;
 use placement::{keep_placed, none_placed};
 use serde_json::Value;
 
@@ -879,10 +880,7 @@ pub(crate) fn render_peers_placed(
         } else if peer.liveness == Some(langspan_core::LivenessStatus::Unknown) {
             line.push_str(" (process no longer confirmed running)");
         }
-        line.push_str(&format!("{}:", limited_text(peer.limited.as_ref())));
-        if peer.same_task {
-            line.push_str(" same task as yours: take a different part or agree who does it;");
-        }
+        line.push(':');
         let mut placing = PeerPlacing::default();
         let push_list = |line: &mut String, label: &str, parts: Vec<String>| {
             let mut ends = Vec::new();
@@ -937,7 +935,7 @@ pub(crate) fn render_peers_placed(
         let with_presence = (!paths.is_empty())
             .then(|| format!("{line} looking at {};\n", list(&paths)))
             .filter(|full| full.len() <= PEER_LINE_LIMIT + 1);
-        let status = super::limited::status_only(peer);
+        let status = peer.ended || peer.liveness == Some(langspan_core::LivenessStatus::Unknown);
         let bare = line.ends_with(':') && !(status && peer.looking.is_empty());
         if line.ends_with(':') && !bare {
             line.pop();

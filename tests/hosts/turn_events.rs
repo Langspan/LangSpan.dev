@@ -13,8 +13,8 @@
 use crate::support;
 use support::{HookRun, World};
 
-use langspan::{ipc::client, protocol::Request};
-use langspan_core::{Command, Event, LeaseStatus, State};
+use langspan::ipc::client;
+use langspan_core::{Event, LeaseStatus, State};
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt};
 
@@ -1103,7 +1103,7 @@ fn a_claude_edit_of_an_unread_file_is_not_given_a_snapshot() {
 }
 
 #[test]
-fn a_background_tasks_notification_ends_the_limit_and_keeps_the_task() {
+fn a_background_tasks_notification_keeps_the_task() {
     let f = Fixture::in_a_plain_directory();
     let prompt = |text: &str| {
         let event = json!({"session_id": ALICE, "cwd": f.work(),
@@ -1111,69 +1111,11 @@ fn a_background_tasks_notification_ends_the_limit_and_keeps_the_task() {
         f.hook("claude-code", event)
     };
     prompt("Fix the upload retry");
-    let mut stop = f.captured("stop-failure", ALICE);
-    stop["error"] = json!("rate_limit");
-    f.hook("claude-code", stop);
-    assert!(f.state().activity()[&claude(ALICE)].limited.is_some());
+    f.hook("claude-code", f.captured("stop-failure", ALICE));
     prompt("<task-notification>\n<task-id>b1</task-id>\n</task-notification>");
     let state = f.state();
     let alice = &state.activity()[&claude(ALICE)];
-    assert!(alice.limited.is_none(), "{alice:?}");
     assert_eq!(alice.summary.as_deref(), Some("Fix the upload retry"));
-}
-
-#[test]
-fn a_rate_limit_stop_failure_is_told_to_a_peer_once_and_another_type_is_not() {
-    let f = Fixture::in_a_plain_directory();
-    f.claude_tool(ALICE, None, "PreToolUse", "call-a", "a.txt");
-    let intent = Request::new(
-        "intent",
-        Command::IntentSet {
-            ttl_ms: None,
-            session_id: claude(ALICE),
-            paths: vec!["a.txt".into()],
-            summary: "Rename upload fields".into(),
-        },
-    );
-    client::call(&f.state_dir(), &intent).unwrap();
-    let limited = |f: &Fixture| {
-        f.events()
-            .iter()
-            .filter(|event| matches!(event, Event::SessionLimited { .. }))
-            .count()
-    };
-    let mut other = f.captured("stop-failure", ALICE);
-    other["error"] = json!("server_error");
-    f.hook("claude-code", other);
-    assert_eq!(limited(&f), 0, "another error type records none");
-
-    let mut stop = f.captured("stop-failure", ALICE);
-    stop["error"] = json!("rate_limit");
-    assert_eq!(f.hook("claude-code", stop).coverage, "stopped");
-    assert_eq!(limited(&f), 1);
-    let at_edit = f.claude_tool(BOB, None, "PreToolUse", "call-b", "a.txt");
-
-    let prompt = |f: &Fixture, session: &str| {
-        let run = f.hook(
-            "claude-code",
-            json!({"session_id": session, "cwd": f.work(),
-                   "hook_event_name": "UserPromptSubmit", "prompt": "continue"}),
-        );
-        format!("[{}: {}] {}", run.coverage, run.detail, run.stdout)
-    };
-    let told = format!("{} {}", at_edit.stdout, prompt(&f, BOB));
-    assert_eq!(told.matches("stopped on a rate limit").count(), 1, "{told}");
-    assert!(
-        !prompt(&f, BOB).contains("stopped on a rate limit"),
-        "told once"
-    );
-    prompt(&f, ALICE);
-    let state = f.state();
-    assert!(state.activity().values().all(|a| a.limited.is_none()));
-    assert!(
-        state.intents().contains_key(&claude(ALICE)),
-        "the intent stays set"
-    );
 }
 
 #[test]

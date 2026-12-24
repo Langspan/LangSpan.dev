@@ -161,6 +161,7 @@ pub struct ScanFailure {
 /// shown.
 pub const UNCOORDINATED_LINE_LIMIT: usize = 700;
 
+pub const SPARE_KNOWN: usize = 128;
 /// Checkout changes kept per workspace once no briefing can name them.
 const SPARE_CHECKOUTS: usize = 4;
 

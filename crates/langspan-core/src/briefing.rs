@@ -6,12 +6,12 @@
 
 mod delivery;
 mod peers;
-mod same_task;
+mod task_line;
 
 pub(crate) use delivery::apply_briefing_delivered;
 
 use std::borrow::Borrow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -24,14 +24,13 @@ use crate::{
     Session, SessionId, StaleRead, State, UNCOORDINATED_LINE_LIMIT, UncoordinatedNotice, anchors,
     concerned_paths, current_session, error, fingerprint_u64, in_flight_delivered, inflight_key,
     inflight_notice, inflight_told, interface_impacts, is_false, is_zero, known_versions,
-    last_peer_edit, left_work, message_cost, reaches, recent, related_workspace, takes_handoff,
-    told_notices, uncoordinated_owed,
+    left_work, message_cost, reaches, recent, related_workspace, takes_handoff, told_notices,
+    uncoordinated_owed,
 };
 
 /// A briefing outcome stays well inside one 64 KiB transport frame.
 const BRIEF_BYTES: usize = 40 * 1024;
 
-pub const MAX_KNOWN: usize = 128;
 const MAX_BRIEF_PEERS: u32 = 16;
 /// Moves of the checkout one briefing tells.
 const BRIEF_CHECKOUTS: usize = 2;
@@ -74,12 +73,6 @@ pub struct PeerWork {
     /// lists them.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub more_shared: u32,
-    /// This peer's last prompt points at a file the asking session's prompt
-    /// points at or holds, or the other way round: the same task, by those
-    /// records alone (issue #537). Told once; never for a subagent's line to
-    /// its parent. Advisory: it never holds a write.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub same_task: bool,
     /// How this peer is related to the asking session through a host
     /// subagent; absent for an unrelated session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -94,10 +87,6 @@ pub struct PeerWork {
     /// (issue #624), so its line can name it alone. Changes only; absent: untold.
     #[serde(default, skip_serializing_if = "is_false")]
     pub place_told: bool,
-    /// This peer's last reply ended on a usage or rate limit (issue #93) and
-    /// it has not prompted since. Its intent stays set; nothing is held.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limited: Option<crate::sessions::Limited>,
 }
 
 /// A peer that belongs to the same host conversation as the asking session.
@@ -216,6 +205,37 @@ pub(crate) fn smallest_id_first(id: &str) -> core::cmp::Reverse<&str> {
     core::cmp::Reverse(id)
 }
 
+fn stale_reads(state: &State, me: &Session, now_ms: u64) -> Vec<StaleRead> {
+    let read: BTreeMap<&str, u64> = (known_versions(state, &me.session_id).iter())
+        .map(|version| (version.path.as_str(), version.at_ms))
+        .collect();
+    let oldest = read.values().copied().min().unwrap_or(u64::MAX);
+    let mut last: BTreeMap<&str, (u64, core::cmp::Reverse<&str>)> = BTreeMap::new();
+    for peer in state.activity.values() {
+        let here = (state.sessions.get(&peer.session_id))
+            .is_some_and(|session| session.workspace_id == me.workspace_id);
+        if !here || peer.session_id == me.session_id || peer.generation != state.generation {
+            continue;
+        }
+        for touch in peer.touched.iter().filter(|touch| touch.at_ms >= oldest) {
+            if (read.get(touch.path.as_str())).is_some_and(|read_ms| touch.at_ms >= *read_ms) {
+                let edit = (touch.at_ms, smallest_id_first(&peer.session_id));
+                let held = last.entry(&touch.path).or_insert(edit);
+                *held = edit.max(*held);
+            }
+        }
+    }
+    let mut stale: Vec<StaleRead> = (last.into_iter())
+        .map(|(path, (at_ms, core::cmp::Reverse(peer)))| StaleRead {
+            path: path.to_owned(),
+            session_id: peer.to_owned(),
+            age_ms: now_ms.saturating_sub(at_ms),
+        })
+        .collect();
+    stale.sort_by_key(|stale| stale.age_ms);
+    stale
+}
+
 struct BriefInputs<'a> {
     inflight: &'a [InflightSymbol],
     inflight_partial: bool,
@@ -270,24 +290,7 @@ fn brief(
         named: peers,
         omitted,
     } = peers::peers(state, me, max_peers, changes_only, now_ms);
-    let mut stale_reads: Vec<StaleRead> = known_versions(state, session_id)
-        .iter()
-        .filter_map(|version| {
-            let (peer, at_ms) = last_peer_edit(
-                state,
-                &crate::SessionId::from(session_id),
-                &crate::WorkspaceId::from(me.workspace_id.as_str()),
-                &version.path,
-                version.at_ms,
-            )?;
-            Some(StaleRead {
-                path: version.path.clone(),
-                session_id: peer.to_owned(),
-                age_ms: now_ms.saturating_sub(at_ms),
-            })
-        })
-        .collect();
-    stale_reads.sort_by(|a, b| (a.age_ms, &a.path).cmp(&(b.age_ms, &b.path)));
+    let stale_reads = stale_reads(state, me, now_ms);
     let concerned = concerned_paths(state, me, now_ms);
     let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) =
         interface_impacts(state, me, &concerned, &[], now_ms)
@@ -450,14 +453,7 @@ fn peer_key(peer: &PeerWork) -> u64 {
         &peer.session_id,
         &peer.workspace_root,
         branch.unwrap_or(""),
-        // Equal to the old key for a peer that is not limited.
-        &format!(
-            "{}{}",
-            if peer.ended { "ended" } else { "" },
-            peer.limited
-                .as_ref()
-                .map_or(String::new(), |limited| format!("limited{}", limited.at_ms))
-        ),
+        if peer.ended { "ended" } else { "" },
         if peer.liveness == Some(LivenessStatus::Unknown) {
             "unknown"
         } else {
@@ -480,10 +476,6 @@ fn peer_item_key(session: &(impl Borrow<str> + ?Sized), kind: &str, path: &str) 
 
 fn peer_path_key(peer: &PeerWork, kind: &str, path: &str) -> u64 {
     peer_item_key(&peer.session_id, kind, path)
-}
-
-fn same_task_key(peer: &PeerWork) -> u64 {
-    same_task::key(&peer.session_id)
 }
 
 fn stale_key(stale: &StaleRead) -> u64 {
@@ -574,10 +566,7 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
     for peer in &briefing.peers {
         keys.push(peer_key(peer));
         keys.push(place_key(peer));
-        keys.extend(same_task::task_key(peer));
-        if peer.same_task {
-            keys.push(same_task_key(peer));
-        }
+        keys.extend(task_line::task_key(peer));
         for kind in PEER_LISTS {
             keys.extend(
                 peer_paths(peer, kind)
@@ -651,7 +640,7 @@ fn keep_changes(
         peer.place_told = told.contains(&place_key(peer));
         let header = peer_key(peer);
         let header_fresh = keep(header, false);
-        let task = same_task::task_key(peer);
+        let task = task_line::task_key(peer);
         let task_fresh = task.is_some_and(|key| keep(key, false));
         if header_fresh || task_fresh {
             if only_presence {
@@ -660,9 +649,7 @@ fn keep_changes(
                 work_news = true;
             }
         }
-        peer.same_task = peer.same_task && keep(same_task_key(peer), false);
-        work_news |= peer.same_task;
-        let mut any = peer.same_task;
+        let mut any = false;
         let id = peer.session_id.clone();
         let mut list = |kind: &str, path: &str| {
             let key = item_key(&["peer", &id, kind, path]);
@@ -684,7 +671,7 @@ fn keep_changes(
         peer.editing.retain(|path| list("editing", path));
         peer.recent.retain(|recent| list("recent", &recent.path));
         peer.looking.retain(|looked| list("looking", &looked.path));
-        if !task_fresh && !peer.same_task {
+        if !task_fresh {
             peer.summary = None;
             peer.intent = None;
         }
@@ -788,7 +775,6 @@ fn presence_only(peer: &PeerWork) -> bool {
         && peer.recent.is_empty()
         && peer.overlap.is_empty()
         && peer.target_overlap.is_empty()
-        && !peer.same_task
         && peer.summary.is_none()
         && peer.intent.is_none()
 }
@@ -890,7 +876,7 @@ pub(crate) fn decide_brief(
         .map(|activity| activity.told.iter().copied().collect())
         .unwrap_or_default();
     let keys: BTreeSet<u64> =
-        same_task::keep_told(state, now_ms, session_id, &told, briefing_keys(&full.0))
+        task_line::keep_told(state, now_ms, session_id, &told, briefing_keys(&full.0))
             .into_iter()
             .collect();
     let news;
