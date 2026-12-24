@@ -39,7 +39,7 @@ const GONE: [&str; 25] = [
 ];
 
 /// Of features to be removed: read back whole, and still applied.
-const LEAVING: [&str; 3] = ["collision_resolved", "policy_set", "refusal_settled"];
+const LEAVING: [&str; 2] = ["policy_set", "refusal_settled"];
 
 /// What a removed feature kept in a snapshot: where, one value, and whether
 /// the snapshot written next still holds it.

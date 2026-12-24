@@ -9,7 +9,6 @@ check_reported
 checkout_changed
 checkout_run_observed
 clock_anchored
-collision_resolved
 conflict_table_loaded
 context_added
 decided

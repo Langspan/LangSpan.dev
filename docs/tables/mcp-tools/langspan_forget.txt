@@ -1,1 +1,0 @@
-Remove a remembered note or a standing decision by ID

@@ -55,8 +55,6 @@ and a check that shows it working.
 
 ## [Status in the terminal](usage/the-live-dashboard.md)
 
-## [Collisions to reconcile](usage/collisions.md)
-
 ## [Start a swarm](usage/start-a-swarm.md)
 
 ## [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md)

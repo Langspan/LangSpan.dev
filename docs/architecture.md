@@ -49,7 +49,7 @@ namespace may depend on lower layers.
 | application | `ownership` | `journal`, `lines`, `reformat`, `formatter`, `adopt`, `commit` |
 | | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
 | | `briefing` | the briefing and its render: `recent` |
-| | `person` | `collisions`, `diagnostics`, `notify`, `status_line` |
+| | `person` | `diagnostics`, `notify`, `status_line` |
 | | `hook_workspace` | installed workspace resolution and its deadline |
 | | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `antigravity`, `spool`, `wait` |
 | | `swarm` | the swarm launcher |

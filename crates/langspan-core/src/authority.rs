@@ -91,8 +91,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::Recap { .. }
         | Command::History { .. }
         | Command::StateSummary { .. }
-        | Command::Collisions { .. }
-        | Command::CollisionResolve { .. }
         | Command::StatusLine { .. }
         | Command::RecordRefusal { .. }
         | Command::Policy { .. }

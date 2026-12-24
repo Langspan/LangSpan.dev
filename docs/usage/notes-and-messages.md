@@ -45,7 +45,6 @@ must not come back (`--avoid`).
 | `decisions` | Lists them with the session that recorded each and when. |
 | `forget` | Removes one by its ID. |
 | Effect | The pre-tool write hook holds once a write by any session that adds an avoid line to a named file or removes a keep line from one (coverage `denied_decision`); the retry is admitted. A file no decision names is never held, and with the coordinator down the hook gives no decision. |
-| MCP | `langspan_decide` and `langspan_decisions` do the same as `decide` and `decisions`; `langspan_forget` removes one. |
 
 ```sh
 langspan decide demo "The field is upload_id, not uploadId." src/types.ts --avoid "  uploadId: string," --session alice --request-id dec-1
@@ -131,7 +130,7 @@ it names.
 
 An anchored note reaches sessions working on the definition's file or the
 note's files, and sessions whose files mention the name (a name lookup, as
-`langspan_references`). It is not told to every session, even without a path.
+`graph references`). It is not told to every session, even without a path.
 Its briefing line names the definition and its state:
 
 ```text
@@ -149,16 +148,12 @@ never instructions; the hook cleans and quotes them.
 lower-case letters, digits and `-`; anything else is refused with
 `invalid_tag` before anything is recorded.
 
-| Surface | Fields |
-| --- | --- |
-| MCP `langspan_remember` | `symbol`, `tags` and `tripwire`. |
-
 Notes stay on this machine. Notes
 written before anchors are plain notes, read as unanchored.
 
 ### Tripwires
 
-`--tripwire` (MCP `langspan_remember` with `tripwire: true`) marks a note as a
+`--tripwire` marks a note as a
 tripwire. It carries the tag `tripwire` (one of the 4), and it is told in the
 tool result of another session's first write of a file it names, once per
 session, instead of at a prompt or after a read.
@@ -200,12 +195,6 @@ than were returned, which also happens when the answer would pass 28 KiB.
 A recall is a read: it records nothing, delivers nothing and does not change
 any briefing. Forgotten notes are not found.
 
-The MCP tool `langspan_recall` takes `workspace_id`, `query` and optional
-`path` and `limit`, and puts a label before the notes saying their text is
-data, not instructions. Its result carries the answer twice, once as escaped
-JSON text, so it can return fewer notes than the CLI (with `truncated: true`)
-to keep the whole reply within one 64 KiB frame.
-
 ## Messages and handoffs
 
 `message` addresses a registered session in the same workspace. Without
@@ -245,7 +234,7 @@ pushes.*
 | Any other program without `--from`: no terminal, `screen`, an agent whose session is not known, a variable that an agent's tool sets (such as `CLAUDECODE`), or running programs that cannot be listed | "unknown sender", never the owner. | Not stated. |
 | MCP | The session the call must give. | `"mcp"` |
 
-`remember`, `decide`, `messages retract`, `collision resolve`, `session end`,
+`remember`, `decide`, `messages retract`, `session end`,
 `commit --mine`, `commit --shared`, `adopt` and `land` find their session the
 same way, with `--session` in place of `--from` where that is the command's
 flag. `decide` and `messages retract` need a session or the owner's terminal;
@@ -360,7 +349,7 @@ Delivered means LangSpan recorded an acknowledgement. Whether the model read it 
 ```
 
 `langspan messages status WORKSPACE MESSAGE|last [--from SESSION] [--json]`
-(MCP `langspan_message_status`, with `session_id` for `last`) is read-only.
+is read-only.
 `last` is the newest message SESSION sent, or the owner's without `--from`.
 
 The JSON answer has `state`, up to 64 `recipients`, then `more_recipients`:

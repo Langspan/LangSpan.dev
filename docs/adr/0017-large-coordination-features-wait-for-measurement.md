@@ -25,16 +25,15 @@ often.
 | B16 | `claim`: the next free number in a sequence (migrations, ADRs) | None | Built on 26 November 2026 as `reserve` ([ADR 0044](0044-reserved-numbers.md)). Removed on 24 December 2026 (0.71.0) |
 | B17 | Typed intents (rename, add a parameter) with conflict prediction | `intent set` on paths with a summary | Built from issue #33 as typed parts of an intent, then removed on 24 December 2026 (0.71.0): 2 of 316 calls used them, and a peer is told of a rename or a changed signature when it is written |
 | B18 | `plan_work`: work units split into independent groups, checked live | `plan WORKSPACE --units FILE` and MCP `langspan_plan_work`: groups by shared files and by a one-hop mention in the source index, with the files a live admission or intent holds; read-only ([usage](../usage/look-up-symbols-and-affected-files.md#split-planned-work-into-groups)) | Met on 28 November 2026: [ADR 0047](0047-coordinating-planned-work.md) measured 356 holds of ready tasks for a file overlap in two days of scripted scheduling |
-| B19 | A queue of collided work to reconcile | [Collisions](../feature-map.md#collisions), added since the original decision | Extend the queue when measured collisions justify it |
+| B19 | A queue of collided work to reconcile | `langspan swarm view` names each open refusal, held commit and landing that did not combine. The `collisions` and `collision resolve` commands were removed on 24 December 2026 | Extend the queue when measured collisions justify it |
 | B20 | Typed refactor operations over definitions and call sites, and recipes | Removed on 23 December 2026: `refactor rename`, `add-parameter`, `move`, their recipes and the MCP tool `langspan_refactor`, built 28 and 29 November 2026 ([issue #36](https://github.com/Langspan/LangSpan.dev/issues/36), evidence in the Git history), had no recorded use | A run shows agents repeatedly breaking callers in a rename that their own edit tools could not do |
 | C5 | Briefings that learn from hits and misses per repository | Fixed bounds and relevance rules ([ADR 0004](0004-automatic-peer-briefing.md)) | Hit and miss rates are measured |
 | C11 | Worked examples from finished, tested tasks | Removed on 23 December 2026: examples kept at a passing check, their offer in briefings, `langspan example` and the MCP tool `langspan_examples`, built 28 and 29 November 2026 ([issue #48](https://github.com/Langspan/LangSpan.dev/issues/48), evidence in the Git history), were not shown to save steps to a first correct edit. Their three event types are still read from an earlier log and change nothing | A run shows that an offered example saves work |
 
-**Amended 4 December 2026.** Collisions now lists refused writes and held commits
+**Amended 4 December 2026.** The swarm view lists refused writes and held commits
 that need reconciliation (B19). An admitted retry settles the matching refusal.
 Keep the original threshold for extending the queue. Revisit if the matching retry
 leaves a collision open or measured demand exceeds what the view can show.
-[Collisions](../feature-map.md#collisions)
 
 ## Consequences
 

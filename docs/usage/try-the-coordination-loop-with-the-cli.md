@@ -144,5 +144,4 @@ The second `admit` of `src/lib.rs` exits with code 2 and reports a conflict,
 ## Next steps
 
 - [Set up in one command](set-up-in-one-command.md)
-- [Collisions](collisions.md)
 - [Retries and recovery](retries-and-recovery.md)

@@ -31,7 +31,7 @@ A status says how far a feature has gone:
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 9 | 9 | 0 | 0 |
-| [Agent coordination](#agent-coordination) | 7 | 7 | 0 | 0 |
+| [Agent coordination](#agent-coordination) | 6 | 6 | 0 | 0 |
 | [Swarms](#swarms) | 3 | 2 | 0 | 1 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 7 | 7 | 0 | 0 |
@@ -116,7 +116,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Where you meet it:** `langspan doctor`, the last step of `langspan setup`
 - **Code:** `src/cli/doctor.rs`, `src/cli/doctor`
 - **Docs:** [docs/troubleshooting.md](troubleshooting.md)
-- **Tests:** `tests/quick/doctor_library.rs`, `tests/coordinator/doctor_stale_copy.rs`, `tests/hosts/mcp_doctor.rs`
+- **Tests:** `tests/quick/doctor_library.rs`, `tests/coordinator/doctor_stale_copy.rs`
 - **Verify:** langspan doctor; exit 0 when every line is ok
 
 ### Demo refusal
@@ -167,17 +167,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Tests:** `tests/coordinator/coordination_policy.rs`, `tests/hosts/stale_source.rs`, `tests/ownership/line_ownership.rs`
 - **Verify:** langspan demo; or two sessions: admit one path from the first, then the second's admit of it is refused
 
-### Collisions
-
-`collisions`: Refused writes and held commits still to reconcile, each naming both sessions, until the refused session's retry is admitted.
-
-- **Status:** released
-- **Where you meet it:** `langspan collisions WORKSPACE`, `langspan collision resolve WORKSPACE ID`
-- **Code:** `src/person/collisions.rs`, `crates/langspan-core/src/collisions.rs`
-- **Docs:** [docs/usage/collisions.md](usage/collisions.md)
-- **Tests:** `tests/ownership/line_ownership.rs`, `tests/land/landing.rs`
-- **Verify:** after a refusal, langspan collisions WORKSPACE --open lists it with both sessions
-
 ### Interface-break alerts
 
 `interface-alerts`: When a peer changes a function's signature, renames or removes it, sessions whose files mention it are told at write time or at their next prompt.
@@ -216,7 +205,7 @@ Get related work to each agent before its next affected decision, and stop confl
 `code-index`: Where a name is defined and mentioned, what a file's change affects, the call paths between names, and how to split planned work so it shares nothing.
 
 - **Status:** released
-- **Where you meet it:** `langspan graph symbol|references|impact|path|map|history|inflight|blind-spots|export|import`, `langspan plan WORKSPACE --units FILE.json`, MCP `langspan_symbol`, `langspan_impact`
+- **Where you meet it:** `langspan graph symbol|references|impact|path|map|history|inflight|blind-spots|export|import`, `langspan plan WORKSPACE --units FILE.json`
 - **Code:** `src/graph.rs`, `src/graph`, `crates/langspan-graph`, `crates/langspan-core/src/plan.rs`
 - **Docs:** [docs/usage/look-up-symbols-and-affected-files.md](usage/look-up-symbols-and-affected-files.md)
 - **Tests:** `tests/awareness/graph.rs`, `tests/awareness/graph_golden.rs`, `tests/awareness/graph_arrival.rs`
@@ -323,7 +312,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 `combined-check`: Combine branches onto the remote's target outside your checkout and run a command on that exact result.
 
 - **Status:** released
-- **Where you meet it:** `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`, MCP `langspan_integrate_check`
+- **Where you meet it:** `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`
 - **Code:** `src/checks/integrate.rs`, `src/checks/integrate/pick.rs`
 - **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
 - **Tests:** `tests/land/landing.rs`

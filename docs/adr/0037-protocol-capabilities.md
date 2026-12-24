@@ -43,8 +43,6 @@ gen-docs`).
 | `build_errors` | a check notice's `errors`, and the `errors` of `record_check`'s report (issue #703) |
 | `chained_events` | an event page's `digest`, `prev_digest` and `stored` on each event (ADR 0043, "The audit log"; issue #631) |
 | `checkout_clock` | the optional `finished_clock_ms` on a local checkout run report, which preserves the finish time across a delayed request (issue #1112) |
-| `collision_resolve` | the `collision_resolve` command, which marks an open collision resolved by hand, its `collision_resolved` outcome, and the `collision_resolved` event; `collisions` items carry `resolved_by` (roadmap B19) |
-| `collisions` | the `collisions` command and its `collisions` outcome: the refused writes and held commits of a workspace still to reconcile, derived from the event log (roadmap B19) |
 | `confirmed_briefings` | `brief`'s `confirm`; the `confirm_told` command and its `told_confirmed` outcome (issue #531) |
 | `delta_briefings` | a briefing's `delta`: the session was told something earlier, so the fixed explanations are left off (issue #871) |
 | `exclusive_files` | the optional `exclusive_files` field on `admit_tool`, leases and conflict holders, which reserves each file for the duration of a tool write |
