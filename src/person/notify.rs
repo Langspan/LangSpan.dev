@@ -538,7 +538,7 @@ pub fn handoff_notice(state: &State, message: &Message, waited: Duration) -> Not
     let from = message
         .from
         .as_deref()
-        .map_or_else(|| "the owner".to_owned(), session);
+        .map_or_else(|| "unknown sender".to_owned(), session);
     let about = if message.paths.is_empty() {
         String::new()
     } else {

@@ -265,6 +265,7 @@ fn a_withdrawn_message_is_shown_as_withdrawn() {
             workspace_id: "work".into(),
             from: Some(alice.into()),
             message_id: Some("h1".into()),
+            sender_source: None,
         },
         100,
     );

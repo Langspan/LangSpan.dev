@@ -311,6 +311,7 @@ fn a_retraction_frees_no_slot_and_the_quota_survives_a_restart() {
             workspace_id: "work".into(),
             from: Some(ALICE.into()),
             message_id: Some("m7".into()),
+            sender_source: None,
         },
         200,
     ));
@@ -671,6 +672,7 @@ fn retract(workspace: &str, from: &str, id: &str) -> Command {
         workspace_id: workspace.into(),
         from: Some(from.into()),
         message_id: Some(id.into()),
+        sender_source: None,
     }
 }
 

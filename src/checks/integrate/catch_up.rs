@@ -641,9 +641,8 @@ fn update_index(root: &Path, changes: &[Change], deadline: Instant) -> Result<()
 const TOLD_PATHS: usize = 10;
 
 /// Tell each session that wrote a file `caught` merged into, or whose edit
-/// holds the round back, what happened to it, as a message from the owner
-/// through the coordinator. Returns the sessions told; a session the
-/// coordinator refused is named in the error, after the others were told.
+/// holds the round back, what happened to it. Returns the sessions told; a
+/// session the coordinator refused is named in the error, after the others were told.
 pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<String>, crate::Error> {
     let deadline = Instant::now() + Duration::from_secs(10);
     let (branch, upstream, commit, paths, moved) = match caught {
@@ -711,22 +710,8 @@ pub fn tell(state_dir: &Path, root: &Path, caught: &CaughtUp) -> Result<Vec<Stri
                 "langspan catch-up could not bring {branch} up to date with {upstream}: {upstream}'s change to {names} conflicts with your uncommitted edit, so nothing was changed. See it with `git diff HEAD {commit} -- <file>` and make your edit fit it; the checkout stays behind until then."
             )
         };
-        let id = crate::ids::wire_id("catch-up-told", &[&text, session]);
-        let request = crate::protocol::Request::new(
-            id,
-            langspan_core::Command::SendMessage {
-                workspace_id: workspace_id.clone(),
-                from: None,
-                to: Some(session.to_owned()),
-                text,
-                paths,
-                to_paths: Vec::new(),
-                to_symbol: None,
-                remote: false,
-                sender_source: None,
-                now: false,
-            },
-        );
+        let (fields, to) = ([text.as_str(), session], (workspace_id.as_str(), session));
+        let request = crate::shell::sender::notice(("catch-up", &fields), to, text.clone(), paths);
         match crate::ipc::client::call_until(state_dir, &request, deadline).map(|r| r.outcome) {
             Ok(langspan_core::Outcome::MessageSent { .. }) => told.push(session.to_owned()),
             Ok(langspan_core::Outcome::Error { message, .. }) => {

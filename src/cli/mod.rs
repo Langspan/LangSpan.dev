@@ -33,6 +33,9 @@ pub fn ask(
     id: String,
     command: Command,
 ) -> Result<Outcome, crate::Error> {
+    if let Some(session) = langspan_core::acting_session(&command) {
+        crate::shell::sender::not_another(state_dir, session)?;
+    }
     crate::checks::landing::ask(state_dir, id, command).map(|response| response.outcome)
 }
 

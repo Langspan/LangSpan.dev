@@ -3,10 +3,11 @@
 use crate::records;
 
 use langspan_core::{
-    Command, Event, MAX_MESSAGES, MESSAGE_BYTES, Message, Outcome, RETRACTED_TEXT_BYTES, Recipient,
-    State, apply, decide,
+    Command, Event, MAX_MESSAGES, MESSAGE_BYTES, Message, OWN_TERMINAL, Outcome,
+    RETRACTED_TEXT_BYTES, Recipient, State, apply, decide,
 };
 use records::{Brief, SendMessage};
+use serde_json::json;
 
 /// Decide and apply, keeping every persisted event for the replay check.
 fn run(state: &mut State, log: &mut Vec<Event>, id: &str, command: Command) -> Outcome {
@@ -597,7 +598,61 @@ mod retraction {
             workspace_id: workspace.into(),
             from: from.map(str::to_owned),
             message_id: message.map(str::to_owned),
+            sender_source: from.is_none().then(|| OWN_TERMINAL.into()),
         }
+    }
+
+    /// A program of 0.70.0 sends no source. Its message is kept as from
+    /// nobody known; what only the owner may do is refused in words.
+    #[test]
+    fn without_a_session_only_the_owners_terminal_stands_for_the_owner() {
+        let (mut state, mut log) = ready();
+        let source = |state: &State| {
+            state.messages()["work"]
+                .last()
+                .unwrap()
+                .sender_source
+                .clone()
+        };
+        run(&mut state, &mut log, "m1", send(None, None, "old", &[]));
+        assert_eq!(source(&state), None);
+        let decide = json!({"op": "decide", "workspace_id": "work", "author": null,
+            "text": "t", "paths": ["a.rs"], "avoid": ["x"]});
+        let withdraw = json!({"op": "retract_message", "workspace_id": "work",
+            "from": null, "message_id": "m1"});
+        let forged = json!({"op": "send_message", "workspace_id": "work", "from": "alice",
+            "to": null, "text": "t", "paths": [], "sender_source": OWN_TERMINAL});
+        for (n, (mut old, code)) in [
+            (decide, "sender_unknown"),
+            (withdraw, "sender_unknown"),
+            (forged, "invalid_message"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let command: Command = serde_json::from_value(old.clone()).unwrap();
+            let refused = run(&mut state, &mut log, &format!("old-{n}"), command);
+            assert_eq!(error_code(refused), code, "{old}");
+            old["sender_source"] = json!(OWN_TERMINAL);
+            if let Some(from) = old.get_mut("from") {
+                *from = json!(null);
+            }
+            let command: Command = serde_json::from_value(old.clone()).unwrap();
+            let done = run(&mut state, &mut log, &format!("new-{n}"), command);
+            assert!(!matches!(done, Outcome::Error { .. }), "{old}: {done:?}");
+        }
+        assert_eq!(source(&state).as_deref(), Some(OWN_TERMINAL));
+
+        run(
+            &mut state,
+            &mut log,
+            "notice",
+            send(None, None, "from LangSpan", &[]),
+        );
+        let last = langspan_core::status_message_id(&state, "work", None, None).unwrap();
+        assert_eq!(last, "new-2", "the owner's newest");
+        let (id, _, _) = retracted(run(&mut state, &mut log, "r", retract("work", None, None)));
+        assert_eq!(id, "new-2");
     }
 
     /// `(message_id, withdrawn_unread, told_to_disregard)`.
@@ -731,6 +786,20 @@ mod retraction {
     }
 
     #[test]
+    fn a_reader_is_told_who_withdrew_a_message() {
+        let (mut state, mut log) = ready();
+        for (id, by) in [("m1", Some("alice")), ("m2", None)] {
+            let message = send(Some("alice"), Some("bob"), id, &[]);
+            run(&mut state, &mut log, id, message);
+            told(&mut state, &mut log, "bob", &format!("b-{id}"));
+            let withdraw = retract("work", by, Some(id));
+            run(&mut state, &mut log, &format!("r-{id}"), withdraw);
+            let notice = state.retracted_notices()["bob"].last().unwrap();
+            assert_eq!(notice.from.as_deref(), by, "{id}");
+        }
+    }
+
+    #[test]
     fn last_withdraws_the_senders_newest_message_and_no_other() {
         let (mut state, mut log) = ready();
         for (id, from) in [("m1", "alice"), ("m2", "alice"), ("m3", "bob")] {
@@ -762,7 +831,11 @@ mod retraction {
             error_code(run(&mut state, &mut log, "r3", retract("work", None, None))),
             "unknown_message"
         );
-        run(&mut state, &mut log, "m4", send(None, None, "owner", &[]));
+        let mut owner = send(None, None, "owner", &[]);
+        if let Command::SendMessage { sender_source, .. } = &mut owner {
+            *sender_source = Some(OWN_TERMINAL.into());
+        }
+        run(&mut state, &mut log, "m4", owner);
         let (id, _, _) = retracted(run(&mut state, &mut log, "r4", retract("work", None, None)));
         assert_eq!(id, "m4");
     }

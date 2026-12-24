@@ -70,6 +70,23 @@ pub enum Recipient {
     },
 }
 
+/// The `sender_source` of the owner's own terminal. Nothing else is the owner.
+pub const OWN_TERMINAL: &str = "terminal";
+
+/// Refuses what neither a session nor the owner's terminal asks for.
+pub(crate) fn someone_asks(
+    session: &Option<String>,
+    source: &Option<String>,
+) -> Result<(), CoreError> {
+    if session.is_some() || source.as_deref() == Some(OWN_TERMINAL) {
+        return Ok(());
+    }
+    Err(error(
+        "sender_unknown",
+        "Name your own session: `session_id` in MCP, `--session` or, for a message, `--from` on the command line; `langspan status` lists them. Without one, only the owner can do this, in a terminal of their own",
+    ))
+}
+
 /// A short line from one session, or from the owner, to other sessions of
 /// the same workspace. Held until each recipient has acknowledged it; the
 /// event log keeps the history. Its text is data, never instructions.
@@ -78,7 +95,7 @@ pub enum Recipient {
 pub struct Message {
     pub message_id: String,
     pub workspace_id: String,
-    /// The sending session; `None` for the owner.
+    /// The sending session, when one sent it.
     pub from: Option<String>,
     pub to: Recipient,
     pub text: String,
@@ -98,8 +115,8 @@ pub struct Message {
     pub remote: bool,
     /// Where `from` came from: `shell_hook` (the session whose shell tool
     /// ran the command), `given` (typed by hand) or `mcp` (the caller's
-    /// own claim). Absent for the owner and in a record from before issue
-    /// #64. Not authentication (ADR 0009).
+    /// own claim), or `OWN_TERMINAL` for the owner. Absent when unknown.
+    /// Not authentication (ADR 0009).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sender_source: Option<String>,
 }
@@ -111,7 +128,7 @@ pub struct Message {
 pub struct RetractedMessage {
     pub message_id: String,
     pub workspace_id: String,
-    /// The message's sender; `None` for the owner.
+    /// The sender who withdrew it; `None` for the owner.
     pub from: Option<String>,
     /// The first `RETRACTED_TEXT_BYTES` of its text, cut at a character
     /// boundary.
@@ -127,8 +144,9 @@ pub struct RetractedMessage {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ShownMessage {
     pub message_id: String,
-    /// The sending session; `None` for the owner.
     pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_source: Option<String>,
     pub to: Recipient,
     pub text: String,
     pub paths: Vec<String>,
@@ -142,6 +160,7 @@ impl From<Message> for ShownMessage {
         Self {
             message_id: message.message_id,
             from: message.from,
+            sender_source: message.sender_source,
             to: message.to,
             text: message.text,
             paths: message.paths,
@@ -201,8 +220,9 @@ pub const DELIVERED_MEANS: &str =
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MessageStatus {
     pub message_id: String,
-    /// The sending session; `None` for the owner.
     pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_source: Option<String>,
     pub to: Recipient,
     /// Since it was sent, on this daemon's clock; `None` when that is not
     /// known (sent before the daemon last started, or the record is gone).
@@ -404,6 +424,7 @@ pub fn message_status(
     Some(MessageStatus {
         message_id: message.message_id,
         from: message.from,
+        sender_source: message.sender_source.clone(),
         to: message.to,
         sent_age_ms: sent.and_then(|sent| age(sent.at_ms, sent.generation)),
         state: message_state,
@@ -514,6 +535,9 @@ fn sent_message<'a>(
             .find(|message| message.message_id == id),
         None => list(&state.message_history)
             .iter()
+            .filter(|message| {
+                message.from.is_some() || message.sender_source.as_deref() == Some(OWN_TERMINAL)
+            })
             .find(|message| message.from.as_deref() == from),
     }
 }
@@ -521,10 +545,12 @@ fn sent_message<'a>(
 pub(crate) fn retract(
     state: &State,
     workspace_id: &str,
-    from: Option<&str>,
-    message_id: Option<&str>,
+    (from, source): (&Option<String>, &Option<String>),
+    message_id: &Option<String>,
 ) -> Result<Decision, CoreError> {
     validate_known_workspace(state, workspace_id)?;
+    someone_asks(from, source)?;
+    let (from, message_id) = (from.as_deref(), message_id.as_deref());
     if let Some(id) = message_id {
         validate_request_id(id)?;
     }
@@ -533,7 +559,7 @@ pub(crate) fn retract(
     {
         return Err(error(
             "sender_not_in_workspace",
-            "The withdrawing session belongs to another workspace; withdraw from the session that sent it, or leave out the sender to withdraw as the owner",
+            "The withdrawing session belongs to another workspace; name the session of this one that sent the message",
         ));
     }
     let Some(message) = sent_message(state, workspace_id, from, message_id) else {
@@ -679,12 +705,14 @@ pub(crate) fn decide_send_message(
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     validate_known_workspace(state, workspace_id)?;
+    let owner = sender_source.as_deref() == Some(OWN_TERMINAL);
     if let Some(source) = sender_source
+        && !(owner && from.is_none())
         && !["shell_hook", "given", "mcp"].contains(&source.as_str())
     {
         return Err(error(
             "invalid_message",
-            "The sender source is shell_hook, given or mcp",
+            "The sender source is shell_hook, given or mcp, or terminal without a session",
         ));
     }
     if (!to_paths.is_empty() || to_symbol.is_some())
@@ -700,7 +728,7 @@ pub(crate) fn decide_send_message(
     {
         return Err(error(
             "sender_not_in_workspace",
-            "The sending session belongs to another workspace; send from a session of this one, or leave out the sender to send as the owner",
+            "The sending session belongs to another workspace; send from a session of this one; `langspan session start` registers one",
         ));
     }
     let to = match to {
@@ -751,7 +779,7 @@ pub(crate) fn decide_send_message(
         text,
         paths,
         remote,
-        from.as_ref().and(sender_source.clone()),
+        (sender_source.clone()).filter(|_| owner || from.is_some()),
     )
 }
 
@@ -1125,7 +1153,7 @@ pub(crate) fn apply_message_retracted(
         let notice = RetractedMessage {
             message_id: message_id.clone(),
             workspace_id: workspace_id.clone(),
-            from: withdrawn.from.clone(),
+            from: by.as_ref().and(withdrawn.from),
             text,
             cut,
         };

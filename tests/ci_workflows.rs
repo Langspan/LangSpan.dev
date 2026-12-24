@@ -2666,6 +2666,30 @@ fn the_shard_stage_refuses_to_run_without_its_shard_and_checks_what_nextest_sele
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn the_suite_does_not_follow_the_git_variables_of_the_hook_that_runs_it() {
+    let dir = temp_dir("foreign-home-git-variables");
+    let cargo = dir.join("cargo");
+    support::write_executable(&cargo, "#!/bin/sh\nenv >\"$SEEN\"\nexit 1\n");
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap());
+    let out = Command::new("sh")
+        .arg(root().join("scripts/test-foreign-home.sh"))
+        .current_dir(&dir)
+        .env("PATH", path)
+        .env("SEEN", dir.join("seen"))
+        .env("GIT_DIR", dir.join("a-persons-repository"))
+        .env("GIT_PREFIX", "")
+        .env("GIT_EDITOR", "true")
+        .output()
+        .unwrap();
+    let seen = fs::read_to_string(dir.join("seen"));
+    let _ = fs::remove_dir_all(&dir);
+    let seen = seen.unwrap_or_else(|e| panic!("cargo was not started: {e}: {out:?}"));
+    let followed: Vec<_> = seen.lines().filter(|l| l.starts_with("GIT_")).collect();
+    assert!(followed.is_empty(), "{followed:?}");
+}
+
 /// Runs `gate-checks ci-shards` with `args`; returns (success, stdout, stderr).
 /// It is a child process because CI runs it as one, from the shell.
 fn ci_shards(args: &[&std::ffi::OsStr]) -> (bool, String, String) {

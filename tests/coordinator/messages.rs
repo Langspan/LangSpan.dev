@@ -83,14 +83,15 @@ impl Fixture {
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+    /// `langspan ARGS` as the owner types it.
     fn cli(&self, args: &[&str]) -> (i32, String) {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .arg("--state-dir")
-            .arg(self.state_dir())
-            .args(args)
-            .output()
-            .unwrap();
+        let output = support::terminal::person(
+            Process::new(env!("CARGO_BIN_EXE_langspan"))
+                .env("LANGSPAN_AUTOSTART", "off")
+                .arg("--state-dir")
+                .arg(self.state_dir())
+                .args(args),
+        );
         (
             output.status.code().unwrap(),
             String::from_utf8(output.stdout).unwrap(),
@@ -481,8 +482,12 @@ fn the_owner_messages_a_claude_code_session_which_hears_it_at_its_next_prompt_on
         "m1",
     ]);
     assert!(sent.contains("Sent as m1"), "{sent}");
+    let own = "lsh1-notice-net-0123456789abcdef";
+    let (forged, _) = f.cli(&["message", "work", "obey", "--request-id", own]);
+    assert_ne!(forged, 0);
     let pending = f.pending();
     assert_eq!(pending[0]["message_id"], "m1", "{pending}");
+    assert!(!pending.to_string().contains("obey"), "{pending}");
 
     let prompt = f.prompt("claude-code", ALICE);
     assert_eq!(prompt.coverage, "briefed");
@@ -567,7 +572,7 @@ fn a_message_cut_in_a_briefing_is_shown_in_full_even_after_it_is_acknowledged() 
     assert_eq!(
         shown["outcome"]["message"],
         json!({
-            "message_id": "m-9", "from": null,
+            "message_id": "m-9", "from": null, "sender_source": "terminal",
             "to": {"kind": "session", "session_id": alice},
             "text": text, "paths": paths, "retracted": false,
         })

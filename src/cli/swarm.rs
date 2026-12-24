@@ -1,12 +1,13 @@
 //! The workspace and terminal arguments to the swarm launcher.
 use crate::cli::options::no_unused_options;
 use crate::cli::swarm_workspace as workspace;
+use crate::shell::sender::check_owner;
 use crate::swarm::{self, launch::Launch};
 use std::collections::BTreeMap;
 use std::io::IsTerminal;
 use std::path::Path;
 
-const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm check --lead HOST [--with HOST,...] [--wait], swarm start --headless --lead SESSION [--request-id ID], swarm join --session SESSION --request-id ID, swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm end [SWARM] [--yes], swarm attach [SWARM] [--member NAME], swarm message TEXT [SWARM] [--to NAME], swarm stop [SWARM] [--yes] or swarm view [SWARM] [--follow | --wait | --member NAME]";
+const USAGE: &str = "usage: langspan swarm start --lead HOST [--with HOST,...], swarm check --lead HOST [--with HOST,...] [--wait], swarm start --headless --lead SESSION [--request-id ID], swarm join --session SESSION --request-id ID, swarm add --session SESSION --host claude-code --request-id ID, swarm end --session LEAD [--summary TEXT] --request-id ID, swarm end [SWARM] [--yes], swarm attach [SWARM] [--member NAME], swarm message TEXT [SWARM] [--to NAME] [--from SESSION], swarm stop [SWARM] [--yes] or swarm view [SWARM] [--follow | --wait | --member NAME]";
 
 pub fn run(
     state: &Path,
@@ -255,6 +256,7 @@ fn start_headless(
         .ok_or("swarm start --headless requires --lead SESSION")?;
     let request_id = options.remove("--request-id");
     no_unused_options(options)?;
+    crate::shell::sender::not_another(state, &lead)?;
     let response = start_headless_request(&lead, request_id, |request| {
         crate::ipc::client::call(state, request)
     })?;
@@ -319,6 +321,7 @@ fn join(
         .remove("--request-id")
         .ok_or("swarm join requires --request-id ID")?;
     no_unused_options(options)?;
+    crate::shell::sender::not_another(state, &session)?;
     let request = crate::protocol::Request::new(
         id,
         langspan_core::Command::SwarmHeadless {
@@ -617,34 +620,6 @@ fn headless_end_target(
     record_end_target(state, request_id, &swarm_id)
 }
 
-fn check_owner(state: &Path, action: &str) -> Result<(), crate::Error> {
-    if std::env::var_os("LANGSPAN_SWARM_MEMBER").is_some() {
-        return Err(format!("Only the owner can {action} a swarm. Use your own terminal.").into());
-    }
-    #[cfg(unix)]
-    {
-        let caller = crate::process::ancestors(64, crate::process::STOP_LISTING_TIMEOUT)
-            .ok_or_else(|| {
-                format!("Cannot verify the caller's process identity for swarm {action}.")
-            })?;
-        let bindings = crate::ipc::client::full_state(state)?;
-        if let Some(binding) = bindings
-            .session_liveness()
-            .values()
-            .find(|b| caller.contains(&b.process))
-        {
-            let session = &binding.session_id;
-            return Err(format!(
-                "Only the owner can {action} a swarm. Session {session} cannot {action} it."
-            )
-            .into());
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = state;
-    Ok(())
-}
-
 fn try_stop_headless(
     state: &Path,
     id: Option<&str>,
@@ -707,6 +682,7 @@ fn end(
         .ok_or("swarm end requires --request-id ID")?;
     let summary = options.remove("--summary");
     no_unused_options(options)?;
+    crate::shell::sender::not_another(state, &by)?;
     let swarm_id = match std::env::var("LANGSPAN_SWARM") {
         Ok(id) => id,
         Err(_) => headless_end_target(state, &id, &by)?,
@@ -753,6 +729,7 @@ fn add(
         .remove("--request-id")
         .ok_or("swarm add requires --request-id ID")?;
     no_unused_options(options)?;
+    crate::shell::sender::not_another(state, &by)?;
     let swarm_id = std::env::var("LANGSPAN_SWARM")
         .map_err(|_| "Run swarm add from the joined lead's pane.")?;
     let session_id = swarm::prepare_added_session(
@@ -872,6 +849,7 @@ fn message(
 ) -> Result<u8, crate::Error> {
     use super::swarm_view;
     let to = options.remove("--to");
+    let from = options.remove("--from");
     no_unused_options(options)?;
     let workspace_id = workspace(state)?.workspace_id;
     let dashboard = swarm_view::dashboard(state)?;
@@ -889,31 +867,16 @@ fn message(
     if to.is_empty() {
         return Err("No member has joined yet to read it.".into());
     }
-    let (from, source) = crate::shell::sender::resolve(state, &std::env::current_dir()?, None)?;
-    if from.is_none() {
-        check_owner(state, "write as the owner to").map_err(|error| {
-            format!("{error} Run `langspan swarm message` directly in the session's own shell, so it is named as the sender.")
-        })?;
-    }
+    let here = std::env::current_dir()?;
+    let sender = crate::shell::sender::Sender::of(state, &here, from, "--from")?;
     let mut sent = Vec::new();
     for (session, name) in to
         .iter()
-        .filter(|(session, _)| from.as_ref() != Some(session))
+        .filter(|(session, _)| sender.session() != Some(session))
     {
         let request = crate::protocol::Request::new(
             unique_id("swarm-message", &[&workspace_id, session, text]),
-            langspan_core::Command::SendMessage {
-                workspace_id: workspace_id.clone(),
-                from: from.clone(),
-                to: Some(session.clone()),
-                text: text.to_owned(),
-                paths: Vec::new(),
-                to_paths: Vec::new(),
-                to_symbol: None,
-                remote: false,
-                sender_source: source.map(str::to_owned),
-                now: false,
-            },
+            crate::shell::sender::message(&workspace_id, &sender, session, text.to_owned(), vec![]),
         );
         let outcome = crate::ipc::client::call(state, &request)?.outcome;
         if let langspan_core::Outcome::Error { message, .. } = outcome {
@@ -943,7 +906,7 @@ fn attach(
     id: Option<&str>,
     member: Option<&str>,
 ) -> Result<(), crate::Error> {
-    let owner = check_owner(state, "attach to");
+    let owner = check_owner(state, "attach to").map(drop);
     if let Some(member) = member {
         owner?;
         let dashboard = super::swarm_view::dashboard(state)?;
