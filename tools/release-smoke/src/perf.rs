@@ -1,6 +1,5 @@
 use crate::packaged::{QUICK, copy, write};
 use crate::sandbox::Sandbox;
-use crate::summary::Perf;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,6 +10,14 @@ pub const METRICS: &[&str] = &["startup", "gate-checks", "replay"];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ceiling {
     pub metric: String,
+    pub ceiling_ms: Option<u128>,
+    pub enforced: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Perf {
+    pub metric: String,
+    pub measured_ms: u128,
     pub ceiling_ms: Option<u128>,
     pub enforced: bool,
 }
