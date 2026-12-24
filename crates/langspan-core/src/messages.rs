@@ -70,6 +70,10 @@ pub enum Recipient {
         paths: Vec<String>,
         at_ms: u64,
         generation: u64,
+        /// Read from an earlier build's log and not kept: the name the files
+        /// were found by.
+        #[serde(default, skip_serializing)]
+        symbol: Removed,
     },
 }
 
@@ -537,6 +541,7 @@ pub(crate) fn decide_send_message(
             paths: normalized_paths(to_paths)?,
             at_ms: now_ms,
             generation: state.generation,
+            symbol: Removed,
         },
         Some(to) => {
             validate_id(to, "session ID")?;
