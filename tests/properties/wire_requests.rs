@@ -17,7 +17,6 @@ const SEEDS: [&str; 15] = [
     include_str!("../../fixtures/admit-overwrites-request-v10.json"),
     include_str!("../../fixtures/brief-request-v10.json"),
     include_str!("../../fixtures/version-request-v10.json"),
-    include_str!("../../fixtures/between-steps-request-v10.json"),
 ];
 
 fn framed(seed: &str) -> Vec<u8> {

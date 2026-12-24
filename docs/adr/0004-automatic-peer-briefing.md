@@ -445,16 +445,12 @@ core does with an eight-hour gap.
 - The briefing reaches the model at session start, at each prompt and, for
   Claude Code, after each completed tool call when it changed. A Codex
   session learns of mid-turn work at its next prompt.
-- On Claude Code an interface notice can also reach a session between its
-  steps, with no hook call of its own ([ADR 0002](0002-claude-code-adapter.md),
-  issue #214). A briefing placed in context records the interface notices it
-  showed (`interface_notices_told`, `via: briefing`): a hook reports the ones
-  its capped text holds (`interface_shown`), so a notice the cap left out is
-  still told between steps, and `langspan_brief` records all it returns. One
-  told between steps
-  is left out of every later briefing, so no notice is told twice through the
-  two paths. A notice a briefing told can still appear in a later briefing
-  that is delivered because something else in it changed, as before.
+- A briefing placed in context records the interface notices it showed
+  (`interface_notices_told`, `via: briefing`): a hook reports the ones its
+  capped text holds (`interface_shown`), so a notice the cap left out still
+  holds a write, and `langspan_brief` records all it returns. A notice a
+  briefing told can still appear in a later briefing that is delivered
+  because something else in it changed (issue #214).
 - A new workspace's repository is recorded as it registers. Waiting for its
   first complete scan (nominally within N × 2 s for N workspaces, longer under
   load) let a session take its first turns with no briefing of a worktree peer

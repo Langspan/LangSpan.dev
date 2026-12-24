@@ -137,7 +137,6 @@ vectors! {
     GraphBlindSpots => "graph-blind-spots-outcome-v10.json",
     InterfaceAcknowledged => "interface-acknowledged-outcome-v10.json",
     ReadOutline => "read-outline-outcome-v10.json",
-    BetweenSteps => "between-steps-outcome-v10.json",
     Error => "error-outcome-v10.json",
 }
 

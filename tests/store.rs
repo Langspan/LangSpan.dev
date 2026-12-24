@@ -2122,7 +2122,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "show_message",
         "message_status",
         "session_seen",
-        "between_steps",
         "observe_note_anchors",
     ];
     for (index, (op, command)) in commands.iter().enumerate() {

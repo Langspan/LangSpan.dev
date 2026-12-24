@@ -153,8 +153,7 @@
           "at_ms": 70,
           "kind": "rate_limit"
         },
-        "session_id": "bob",
-        "stops": 1
+        "session_id": "bob"
       },
       "claude-code.restart": {
         "edits_observed_unadmitted": 0,

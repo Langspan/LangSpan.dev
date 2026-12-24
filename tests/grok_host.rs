@@ -91,14 +91,14 @@ impl Home {
         serde_json::from_slice(&bytes).unwrap()
     }
 
-    fn prompt_command(&self, path: &str, watcher: bool) -> String {
+    fn prompt_command(&self, path: &str) -> String {
         let settings = self.settings(path);
         let hook = settings["hooks"]["UserPromptSubmit"]
             .as_array()
             .unwrap()
             .iter()
             .flat_map(|group| group["hooks"].as_array().unwrap())
-            .find(|hook| (hook["asyncRewake"] == true) == watcher)
+            .next()
             .unwrap();
         hook["command"].as_str().unwrap().to_owned()
     }
@@ -312,7 +312,7 @@ fn approving_grok_alone_leaves_unchecked_claude_settings_unchanged() {
 }
 
 #[test]
-fn grok_native_hook_groups_round_trip_without_the_claude_watcher_or_post_tool_batch() {
+fn grok_native_hook_groups_round_trip_without_post_tool_batch() {
     let h = Home::with_grok();
     h.cli(&["install", "--apply"]);
     let mut expected = h.settings(CLAUDE)["hooks"].clone();
@@ -321,24 +321,11 @@ fn grok_native_hook_groups_round_trip_without_the_claude_watcher_or_post_tool_ba
         .unwrap()
         .remove("PostToolBatch")
         .unwrap();
-    let watcher = h.prompt_command(CLAUDE, true);
-    assert!(watcher.contains("--mode between-steps"));
-
-    for groups in expected.as_object_mut().unwrap().values_mut() {
-        for group in groups.as_array_mut().unwrap() {
-            group["hooks"]
-                .as_array_mut()
-                .unwrap()
-                .retain(|hook| hook["asyncRewake"] != true);
-        }
-    }
     let mut native = h.settings(NATIVE);
     for groups in native["hooks"].as_object_mut().unwrap().values_mut() {
         for group in groups.as_array_mut().unwrap() {
             for hook in group["hooks"].as_array_mut().unwrap() {
-                assert!(hook.get("asyncRewake").is_none());
                 let command = hook["command"].as_str().unwrap();
-                assert!(!command.contains("--mode between-steps"));
                 let body = command.strip_suffix(GROK_MARK).expect("native marker");
                 let (before, after) = body.split_once(" --caller grok").expect("native caller");
                 assert!(after.is_empty() || after.starts_with(' '));
@@ -495,39 +482,41 @@ fn prompt_count(events: &[RecordedEvent], session: &str) -> usize {
     }).count()
 }
 
+/// An earlier build's settings start its watcher beside each prompt until the
+/// next install: in Claude Code, and in Grok, which imports them.
 #[test]
-fn watcher_exits_at_once_under_grok_hook_event_env_contract() {
+fn an_earlier_builds_watcher_entry_ends_without_a_word_and_an_install_removes_it() {
     let h = Home::with_grok();
     let (_daemon, repo) = h.start();
-    let session = "watcher";
-    let sync = h.prompt_command(CLAUDE, false);
-    let result = h.prompt(&sync, &repo, session, false).wait_with_output();
-    assert!(result.status.success(), "{result:?}");
-    assert_eq!(prompt_count(&h.events(), session), 1);
-    let command = h.prompt_command(CLAUDE, true);
-    let limit = Duration::from_secs(2);
-    let mut plain = h.prompt(&command, &repo, session, false);
-    support::holds_for("interactive Claude watcher stays running", limit, || {
-        plain.child().try_wait().unwrap().is_none()
-    });
-    plain.stop();
-    let mut grok = h.prompt(&command, &repo, session, true);
-    support::wait_until("imported watcher to exit inside Grok", limit, || {
-        grok.child().try_wait().unwrap().is_some()
-    });
-    let result = grok.wait_with_output();
-    assert_eq!(result.status.code(), Some(0));
-    assert!(
-        result.stdout.is_empty() && result.stderr.is_empty(),
-        "{result:?}"
-    );
+    let mut settings = h.settings(CLAUDE);
+    let installed = settings.clone();
+    let hook = h.prompt_command(CLAUDE);
+    let command = hook.replace(CLAUDE_MARK, &format!(" --mode between-steps{CLAUDE_MARK}"));
+    assert_ne!(command, hook);
+    settings["hooks"]["UserPromptSubmit"][0]["hooks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type": "command", "command": command, "asyncRewake": true, "timeout": 1260}));
+    fs::write(h.home.join(CLAUDE), settings.to_string()).unwrap();
+    let before = h.events().len();
+    for grok in [false, true] {
+        let result = h.prompt(&command, &repo, "old", grok).wait_with_output();
+        assert_eq!(result.status.code(), Some(0), "{result:?}");
+        assert!(
+            result.stdout.is_empty() && result.stderr.is_empty(),
+            "{result:?}"
+        );
+    }
+    assert_eq!(h.events().len(), before, "it asks the coordinator nothing");
+    h.cli(&["install", "--apply"]);
+    assert_eq!(h.settings(CLAUDE), installed);
 }
 
 #[test]
 fn imported_and_native_hooks_record_exactly_one_grok_prompt() {
     let h = Home::with_grok();
     let (_daemon, repo) = h.start();
-    let imported = h.prompt_command(CLAUDE, false);
+    let imported = h.prompt_command(CLAUDE);
     let before = h.events();
 
     let ignored = h
@@ -541,7 +530,7 @@ fn imported_and_native_hooks_record_exactly_one_grok_prompt() {
     );
     assert!(ignored.stdout.is_empty(), "{ignored:?}");
 
-    let native = h.prompt_command(NATIVE, false);
+    let native = h.prompt_command(NATIVE);
     let result = h.prompt(&native, &repo, "shared", true).wait_with_output();
     assert!(result.status.success(), "{result:?}");
     assert_eq!(prompt_count(&h.events(), "shared"), 1);
@@ -577,7 +566,7 @@ fn exported_grok_hook_event_warns_in_doctor() {
 fn imported_grok_command_accepts_a_large_prompt() {
     let h = Home::with_grok();
     h.cli(&["install", "--apply"]);
-    let command = h.prompt_command(CLAUDE, false);
+    let command = h.prompt_command(CLAUDE);
     let mut child = support::Owned::spawn(
         h.process("/bin/sh")
             .args(["-c", &format!("exec {command}")])

@@ -469,8 +469,7 @@ platform release commitments and the license remain outside this local slice.
 
 Codex has no between-step delivery (issue #214). Its hooks run at a session's
 start, a prompt, a tool call and a reply's end, so an interface notice reaches
-a Codex session at its next hook call. The Claude Code watcher is described in
-[ADR 0002](0002-claude-code-adapter.md).
+a Codex session at its next hook call.
 
 ## Codex mid-turn context on a completed patch
 

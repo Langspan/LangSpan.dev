@@ -176,7 +176,6 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 | `swarm/ID/launch.json`, `swarm/panes/KEY` | Refused | None to meet |
 | `swarm/calls/ID` | Ignored | Refused |
 | `swarm/choice.json` | Ignored | None to meet |
-| `watchers/SESSION/turn` | None to meet | Refused |
 | `rename-continuations/…`, `rename-receipts/…`, `waited-refused/…`, `setup-connections/…` | Skipped | Skipped |
 | `config.json` | Refused, naming the key to remove | None to meet |
 | `prices.json` | Hand-edited: the parse error, with the newer-build advice added | Same |

@@ -156,7 +156,6 @@ impl Command {
             | Command::RecordWait { .. }
             | Command::RecordUsage { .. }
             | Command::AcknowledgeInterface { .. }
-            | Command::BetweenSteps { .. }
             | Command::InterfaceShown { .. }
             | Command::OutlineRead { .. }
             | Command::Complete { .. }
