@@ -367,7 +367,7 @@ pub(crate) const BATCH_SSH: &str = "ssh -o BatchMode=yes";
 /// What Git runs when it would ask a person for a username or password: a
 /// command that fails, so Git gives up at once. Credential helpers are asked
 /// before it and still answer.
-const NO_ASKPASS: &str = "/usr/bin/false";
+pub(crate) const NO_ASKPASS: &str = "/usr/bin/false";
 
 /// As `run_with_env`, for commands that talk to a remote. A server may print
 /// progress or notices on standard error when nothing is wrong, so only the

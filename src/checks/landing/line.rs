@@ -33,6 +33,7 @@ const TIMES_A_FAILED_ROUND: u32 = 5;
 const STOPPED: [i32; 2] = [128 + 9, 128 + 15];
 pub(super) const LAND_AS_LONG_AS: [&str; 3] = ["line", "land", "waiting"];
 const CHECK: &str = "check.process";
+const UNSIGNED: &str = "unsigned";
 const LISTED: usize = 64 << 20;
 
 pub(super) struct Place {
@@ -55,7 +56,8 @@ pub(super) fn soon() -> Instant {
 }
 
 pub(super) fn run(at: &Path, args: &[&str]) -> Result<String, Error> {
-    let (status, output, errors) = git::run_with_errors(at, args, &[], soon(), LISTED)?;
+    let plain = [&["-c", "log.showSignature=false"], args].concat();
+    let (status, output, errors) = git::run_with_errors(at, &plain, &[], soon(), LISTED)?;
     if !status.success() {
         let what = args.first().copied().unwrap_or_default();
         return Err(format!("git {what} failed: {}", git::said(&errors)).into());
@@ -112,6 +114,27 @@ impl Place {
             was_on: own.join(ON).exists(),
             own,
         })
+    }
+
+    fn signs(&self, unsigned: bool) -> Result<&'static str, Error> {
+        let note = self.own.join(UNSIGNED);
+        let tried = self.turn()?.writer.unsigned(false).try_to_sign();
+        match tried {
+            None => {}
+            Some(Ok(())) if !unsigned => {}
+            Some(_) if unsigned => {
+                std::fs::write(note, "")?;
+                return Ok("\nWhat goes to main through the line is not signed, as you asked.");
+            }
+            Some(tried) => {
+                let why = tried.err().unwrap_or_default();
+                return Err(format!("your commits are signed (commit.gpgsign), and LangSpan could not sign one without asking you: {why}. Load the key into its agent and try again. Or run `langspan line on unsigned`: what goes to main through the line is then not signed.").into());
+            }
+        }
+        if note.exists() {
+            std::fs::remove_file(note)?;
+        }
+        Ok("")
     }
 
     fn waits_for(&self, main: &str) -> Result<String, Error> {
@@ -171,6 +194,7 @@ impl Place {
     pub(super) fn turn(&self) -> Result<Turn, Error> {
         let lock = self.lock()?;
         let writer = LineWriter::open(&self.root, &self.main, &self.own.join("writer"))?;
+        let writer = writer.unsigned(self.own.join(UNSIGNED).exists());
         Ok(Turn {
             writer,
             _lock: lock,
@@ -332,13 +356,14 @@ pub fn line(
     form: &[&str],
     say: &mut dyn FnMut(String),
 ) -> Result<u8, Error> {
-    if let ["on" | "off"] = form
+    if let ["on" | "off", ..] = form
         && (crate::process::marker() || crate::process::started_by_agent() != Some(false))
     {
         return Err("Only the owner can switch the line on or off. An agent started this. Use your own terminal.".into());
     }
     match form {
-        ["on"] => say(on(state_dir, cwd)?),
+        ["on"] => say(on(state_dir, cwd, false)?),
+        ["on", "unsigned"] => say(on(state_dir, cwd, true)?),
         ["off"] => say(off(state_dir, cwd)?),
         ["folder", path] => say(make(state_dir, cwd, path.as_ref(), None)?),
         ["folder", path, session] => say(make(state_dir, cwd, path.as_ref(), Some(session))?),
@@ -354,7 +379,7 @@ pub fn line(
         ["land", "watch"] => land(&Place::at(state_dir, cwd)?, Until::Stopped, say)?,
         _ => {
             return Err(
-                "usage: langspan line on | off | folder PATH | follow | back COMMIT | land [watch]"
+                "usage: langspan line on [unsigned] | off | folder PATH | follow | back COMMIT | land [watch]"
                     .into(),
             );
         }
@@ -362,13 +387,14 @@ pub fn line(
     Ok(0)
 }
 
-fn on(state_dir: &Path, cwd: &Path) -> Result<String, Error> {
+fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
     let place = Place::with(state_dir, cwd, |_, root| from_head(root))?;
     if !place.root.join(".git").is_dir() {
         return Err("run this in the repository's main checkout".into());
     }
     place.fetch()?;
     place.leaves_nothing_behind()?;
+    let signs = place.signs(unsigned)?;
     set_hook(state_dir, &place.root)?;
     let root = place.root.to_str().ok_or("the path is not UTF-8")?;
     let folders = folders_of(&place.state_dir, &place.root, &place.own);
@@ -397,7 +423,7 @@ fn on(state_dir: &Path, cwd: &Path) -> Result<String, Error> {
         format!("for {days} days")
     });
     Ok(format!(
-        "On for {root}: agents work in folders of their own, and what they commit is checked and goes to {}. `langspan line off` ends it.\nFiles that Git ignores stay in {folders} {how_long} after a session ends (`retention_days`); caches and node_modules go at once.{allowed}",
+        "On for {root}: agents work in folders of their own, and what they commit is checked and goes to {}. `langspan line off` ends it.\nFiles that Git ignores stay in {folders} {how_long} after a session ends (`retention_days`); caches and node_modules go at once.{signs}{allowed}",
         place.onto
     ))
 }

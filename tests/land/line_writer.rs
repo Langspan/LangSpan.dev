@@ -1008,9 +1008,9 @@ fn hooks_and_gpg_do_not_run_and_a_signature_is_not_left_out() {
     assert!(is_landed(&writer.finish(piece(&one))));
     let text = repo.run(&["cat-file", "commit", &other]) + "\n";
     let signed = repo.object(&text.replacen("\n\n", &format!("\n{signature}\n\n"), 1));
-    let answer = writer.finish(piece(&signed));
-    assert!(matches!(&answer, Answer::Refused(why) if why.contains("signs its commits")));
     assert!(!ran.exists(), "a program of the settings ran");
+    let answer = writer.finish(piece(&signed));
+    assert!(matches!(&answer, Answer::NotNow(why) if why.contains("could not be signed")));
 }
 
 #[test]
