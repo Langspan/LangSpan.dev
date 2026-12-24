@@ -7,9 +7,8 @@
 //! tried a connection would fail or hang. A control first proves the
 //! sandbox blocks a loopback connection a plain process can make.
 //!
-//! Not run here: `dashboard`, `websocket` and `remote`, which exist to serve
-//! on loopback or reach a Git remote, and `land`, `ship` and `catch-up`,
-//! which push or fetch.
+//! Not run here: `remote`, which exists to reach a Git remote, and `land`,
+//! `ship` and `catch-up`, which push or fetch.
 
 use crate::support;
 

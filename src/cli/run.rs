@@ -6,7 +6,6 @@ use crate::help::HELP;
 use crate::land::{integrate, landing_queue, ship};
 use crate::local::{
     adopt, conformance, demo, events_verify, git, notify, replay, status_line, status_mine,
-    websocket,
 };
 use crate::request::request;
 use crate::serve::{daemon, mcp};
@@ -245,9 +244,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         ["conformance", form @ ..] => return conformance(form, &command, &options, json),
         ["notify", action] if command.is_empty() => {
             return notify(&state_dir, action, &mut options, json);
-        }
-        ["websocket", action @ ("token" | "revoke"), name] if command.is_empty() => {
-            return websocket(&state_dir, action, name, &options, json);
         }
         ["commit" | "git-hook", ..] => return git(&state_dir, &words, apply, &mut options, json),
         ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),

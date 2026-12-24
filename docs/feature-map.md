@@ -480,13 +480,13 @@ For tool builders and audits: the MCP server, the protocol and the event log eve
 
 ### Protocol and conformance
 
-`protocol`: Send a raw request envelope, replay the scenario vectors against any coordinator, or connect over the opt-in loopback WebSocket.
+`protocol`: Send a raw request envelope, or replay the scenario vectors against any coordinator.
 
 - **Status:** released
-- **Where you meet it:** `langspan request JSON`, `langspan conformance run VECTORS -- ADAPTER`, `langspan websocket token|revoke NAME`
+- **Where you meet it:** `langspan request JSON`, `langspan conformance run VECTORS -- ADAPTER`
 - **Code:** `src/protocol.rs`, `src/protocol`, `src/cli/conformance.rs`, `src/cli/request.rs`
 - **Docs:** [docs/protocol/README.md](protocol/README.md)
-- **Tests:** `tests/quick/protocol.rs`, `tests/protocol_conformance.rs`, `tests/coordinator/conformance_suite.rs`, `tests/quick/websocket.rs`, `docs/protocol/vectors`
+- **Tests:** `tests/quick/protocol.rs`, `tests/protocol_conformance.rs`, `tests/coordinator/conformance_suite.rs`, `docs/protocol/vectors`
 - **Verify:** langspan conformance run docs/protocol/vectors -- langspan conformance adapter reports every vector passed
 
 <!-- end generated -->

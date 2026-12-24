@@ -1,11 +1,10 @@
 //! The protocol 1 scenario vectors (`docs/protocol/vectors/`, issue #631)
-//! sent over both transports (issues #628 and #653): each vector's requests
-//! go to a coordinator of their own over the owner-only socket, and to
-//! another over the loopback WebSocket. Every reply must meet the response
+//! sent over the owner-only socket (issue #628), each vector's requests to a
+//! coordinator of their own. Every reply must meet the response
 //! schema and be the vector's reply, and the log must gain the vector's
 //! events. A live coordinator reads the clock, so times are compared for
 //! presence, not value.
-//! Real sockets and real processes: the transports are what is verified.
+//! Real sockets and real processes: the transport is what is verified.
 #![cfg(unix)]
 
 use crate::json_schema;
@@ -13,7 +12,7 @@ use crate::transports;
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use transports::{BOTH, Client, Coordinator, Transport, config_for, request};
+use transports::{Client, Coordinator, request};
 
 fn protocol_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/protocol")
@@ -60,10 +59,10 @@ fn events_after(coordinator: &Coordinator, after: u64) -> (Vec<Value>, u64) {
     (recorded.iter().map(|r| r["event"].clone()).collect(), last)
 }
 
-/// Sends `vector`'s requests over `transport`, and compares each reply and
+/// Sends `vector`'s requests, and compares each reply and
 /// the events the log gained with the vector's.
-fn replay(name: &str, vector: &Value, transport: Transport) {
-    let coordinator = Coordinator::start(config_for(transport));
+fn replay(name: &str, vector: &Value) {
+    let coordinator = Coordinator::start(json!({}));
     let (boot, booted) = events_after(&coordinator, 0);
     assert_eq!(
         boot[0], vector["log"][0]["event"],
@@ -72,7 +71,6 @@ fn replay(name: &str, vector: &Value, transport: Transport) {
     let root = coordinator.base.join("checkout");
     std::fs::create_dir_all(&root).unwrap();
     let root = std::fs::canonicalize(root).unwrap();
-    let mut client = Client::open(&coordinator, transport);
     let schemas = json_schema::Schemas::at(&protocol_dir().join("schema"));
     let steps = vector["steps"].as_array().unwrap();
     let logged = |step: &Value| {
@@ -80,7 +78,7 @@ fn replay(name: &str, vector: &Value, transport: Transport) {
         log.iter().map(|r| r["event"].clone()).collect::<Vec<_>>()
     };
     for (index, step) in steps.iter().enumerate() {
-        let what = format!("{name} step {} over {transport:?}", index + 1);
+        let what = format!("{name} step {}", index + 1);
         if logged(step)
             .iter()
             .any(|event| event["type"] == "lease_expired")
@@ -91,9 +89,7 @@ fn replay(name: &str, vector: &Value, transport: Transport) {
         if request["command"]["root"].is_string() {
             request["command"]["root"] = root.to_string_lossy().into_owned().into();
         }
-        if matches!(transport, Transport::Socket) {
-            client = Client::open(&coordinator, transport);
-        }
+        let mut client = Client::open(&coordinator);
         client.send(&request);
         let mut reply = client.frame();
         if let Err(why) = schemas.check("response.schema.json", &reply) {
@@ -116,7 +112,7 @@ fn replay(name: &str, vector: &Value, transport: Transport) {
     assert_eq!(
         timeless(gained.into()),
         timeless(expected.into()),
-        "{name}: the log over {transport:?}"
+        "{name}: the log"
     );
 }
 
@@ -145,7 +141,7 @@ fn the_golden_subscription_frames_meet_the_schema() {
 }
 
 #[test]
-fn every_scenario_vector_is_answered_and_logged_exactly_over_both_transports() {
+fn every_scenario_vector_is_answered_and_logged_exactly() {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(protocol_dir().join("vectors"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -156,8 +152,6 @@ fn every_scenario_vector_is_answered_and_logged_exactly_over_both_transports() {
     for path in paths {
         let vector: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let name = path.file_name().unwrap().to_string_lossy();
-        for transport in BOTH {
-            replay(&name, &vector, transport);
-        }
+        replay(&name, &vector);
     }
 }

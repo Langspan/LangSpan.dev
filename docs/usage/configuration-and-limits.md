@@ -2,8 +2,8 @@
 
 **For:** owners who tune a coordinator, and anyone who wants to know a limit.
 **Covers:** `config.json` and its ranges, message and request limits, the
-commands that need an owner grant, subscriptions and the loopback WebSocket,
-retention and compaction, and checking and replaying the event log.
+commands that need an owner grant, subscriptions, retention and compaction, and
+checking and replaying the event log.
 **Before you start:** a state directory
 ([start the coordinator](start-the-coordinator.md)); most settings are read
 when the coordinator starts.
@@ -45,6 +45,7 @@ read again at use. A value out of range stops the start.*
 | `notify_hourly_limit` | 1–60 | For desktop notices. |
 | `notify`, `notify_sound` | on or off | Read again at each notice, as are the two notice limits. |
 | `dispatch` | on or off | `langspan dispatch` was removed and this build ignores the key. A loop still running from an older version reads it before each pass, so `false` still stops new starts. After upgrading, end such a loop: find it with `pgrep -fl "langspan.*dispatch run"` and `kill` its process ID. Agents it already started go on until they finish or you stop them. [`langspan swarm start`](start-a-swarm.md) runs several agents at once. |
+| `websocket` | An address | The loopback WebSocket was removed and this build ignores the key: no port is opened. Delete the key, and `websocket-clients.json` beside it, which held its clients' token digests. `langspan doctor` names the key while it is there. |
 
 An older build refuses to start with a `config.json` that has keys it does not
 know:
@@ -158,7 +159,7 @@ isn't what grants the command: writing the state directory is
 | Never refused | Turning a grant off (`check auto --off`, `remote disable`) and every other command; the coordinator's own compaction under `retention_days` doesn't need the setting. |
 | Older builds | A build before this setting refuses to start with a `config.json` that has `owner_grants`. |
 
-## Subscriptions and the loopback WebSocket
+## Subscriptions
 
 A client that holds a connection can subscribe to keys and be pushed each peer
 change as it is committed, instead of asking at each hook
@@ -172,38 +173,6 @@ first request is `subscribe` stays open.
 | Queue | 256 frames; a client that falls behind is sent one `resync` frame and closed, and reads the rest with `events --after`. |
 | Idle client | A client that stops reading for the I/O timeout is closed. |
 | Reconnect | A client that names the last event it has and is at most 4,096 events behind is sent the events it missed; further behind, it reads `events --after` first. |
-
-A browser or another tool that cannot open a Unix socket can use the same
-frames over a WebSocket on loopback. It is off unless `config.json` has:
-
-```json
-{"websocket":{"address":"127.0.0.1:7341","origins":["http://localhost:5173"]}}
-```
-
-```mermaid
-flowchart LR
-    Page["Browser page"] -->|"origin listed, token offered"| Ws["127.0.0.1 WebSocket"]
-    Ws -->|"same frames"| Daemon["Coordinator"]
-    Other["Other origin or no token"] -->|"refused"| Ws
-```
-
-*Figure 3. The WebSocket accepts only a listed origin with a client token.*
-
-| Setting | Rule |
-| --- | --- |
-| `address` | Must be loopback (`127.0.0.1` or `[::1]`; port 0 picks a free one, logged as `websocket_ready`); any other address keeps the coordinator from starting. |
-| `origins` | Lists, exactly, the browser origins allowed (at most 16); a browser page from any other origin is refused. |
-| Tokens | At most 32 clients have tokens; only their SHA-256 digests are kept, in `websocket-clients.json` in the state directory. |
-| Subprotocols | The client offers `langspan.v1` and `langspan.token.TOKEN`. |
-| When read | The `websocket` setting when the coordinator starts; tokens at each connection. |
-| Older builds | A build before it refuses to start with a `config.json` that has `websocket`. |
-
-Each client needs its own token:
-
-```sh
-langspan websocket token web    # prints the token once; run again to replace it
-langspan websocket revoke web   # stops it at once
-```
 
 ## Retention
 
@@ -227,7 +196,7 @@ flowchart LR
     Snap -->|"differs from held state"| Stop["snapshot_mismatch, deletes nothing"]
 ```
 
-*Figure 4. Compaction deletes only after the snapshot checks out against the
+*Figure 3. Compaction deletes only after the snapshot checks out against the
 state the daemon holds.*
 
 `compact` (default 90 days, 7–3650) is a dry run: it deletes nothing and

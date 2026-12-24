@@ -24,7 +24,7 @@ grants them all:
 
 | Capability | Status | What it adds | Slice |
 | --- | --- | --- | --- |
-| `subscriptions` | Built, over the socket and the opt-in WebSocket | [`subscribe`](#subscriptions), its `subscribed` and `event` frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628), [#653](https://github.com/Langspan/LangSpan.dev/issues/653) |
+| `subscriptions` | Built | [`subscribe`](#subscriptions), its `subscribed` and `event` frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
 | `chained_events` | Built, on event pages and subscription frames | [The chain](#the-chain): `digest`, `prev_digest` and `stored` on each event | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
 
 This document specifies every frame of protocol 1, with schemas and, for the
@@ -55,39 +55,16 @@ MUST NOT depend on them.
 
 ## Transport
 
-The transport is a Unix domain stream socket, and, when the owner turns it
-on, a WebSocket on loopback. Both carry the same frames.
+The transport is a Unix domain stream socket.
 
 - The coordinator MUST create the socket with mode `0600` inside a directory
   of mode `0700`, both owned by the user it runs as.
 - The coordinator MUST refuse a connection whose peer runs as another user.
-- The coordinator MUST NOT listen on a network address other than the
-  WebSocket below.
+- The coordinator MUST NOT listen on a network address.
 - A socket connection carries exactly one request and one response, unless
   its request is [`subscribe`](#subscriptions). The client writes one
   request frame. The coordinator writes one response frame and closes the
   connection.
-
-**The WebSocket** (RFC 6455) is for a browser or another tool that cannot
-open a Unix socket. It adds no command and grants nothing the socket does
-not.
-
-- A coordinator MUST NOT listen on it unless its owner configured it, and
-  MUST NOT listen on any address that is not loopback (`127.0.0.0/8` or
-  `::1`). The reference refuses to start with such an address.
-- A client offers the subprotocols `langspan.v1` and `langspan.token.TOKEN`,
-  where `TOKEN` is a client token the owner issued. The coordinator answers
-  `langspan.v1`.
-- The coordinator MUST refuse the handshake, before it reads any frame,
-  when the `Host` header does not name the address the client connected to
-  (or `localhost` with that port), when an `Origin` header is not one the
-  owner listed, or when the token is missing, unknown or revoked. The
-  reference answers 421, 403 and 401.
-- Each text message is one frame, without the newline. A client MUST mask
-  its frames and MUST NOT fragment them; a message is at most 65,536 bytes.
-  The coordinator answers pings and closes on any other frame.
-- A WebSocket connection is held: it carries any number of requests, each
-  answered in order, and the frames of its subscriptions.
 
 A frame is one JSON object (RFC 8259) encoded as UTF-8 and followed by one
 newline byte (`0x0A`). A frame is at most 65,536 bytes including that newline.
@@ -484,8 +461,7 @@ Capability `subscriptions`
 | `dependents` | OPTIONAL, 0 to 2: also watch each file that depends on the keys' files through the source index, up to that many edges. |
 | `after_seq` | OPTIONAL, on a connection's first subscription only: the last `seq` the client has. Without it the stream starts at the newest event. A coordinator refuses one (`invalid_subscription`) that is past its newest event, that it no longer keeps every event after, or that is further behind than it sends again; the reference sends at most 4,096 events again. |
 
-A socket connection whose first request is `subscribe` is held, as every
-WebSocket connection is: it then carries further requests, `subscribe`
+A connection whose first request is `subscribe` is held: it then carries further requests, `subscribe`
 among them, until the client closes it. A coordinator allows at most 64
 subscriptions on one connection and MAY bound its held connections; the
 reference holds at most 64, apart from the connections that carry one
@@ -625,9 +601,8 @@ The reference suite replays each vector through the wire decoder and the
 decision core in process, as the store applies them, and checks every
 request, outcome and event against the schemas. `tests/coordinator/transport_conformance.rs`
 sends each vector's requests to a running reference coordinator over the
-socket and over the WebSocket, checks every reply against the response
-schema, and requires the two transports to answer each step alike; a running
-coordinator reads its own clock, so that suite compares times by presence.
+socket and checks every reply against the vector's and the response schema; a
+running coordinator reads its own clock, so that suite compares times by presence.
 Neither covers the `events` command against the vectors; the daemon's own
 tests (`tests/coordinator/daemon_contract.rs`) cover it through a real socket.
 [The conformance suite](#conformance-suite) replays the vectors against any
@@ -698,7 +673,7 @@ coordinator written in Python from this document
 registration and liveness only: it passes `sessions.json` and fails
 `admission.json` at the first `admit`.
 
-The suite does not open the socket or the WebSocket, and so checks none of
+The suite does not open the socket, and so checks none of
 [Transport](#transport), nor [subscriptions](#subscriptions) and the
 `events` command.
 

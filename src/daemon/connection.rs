@@ -1,16 +1,13 @@
 //! One client connection, on the owner-only local endpoint (a Unix socket,
-//! or a named pipe on Windows: `endpoint`) or the WebSocket (ADR 0043,
-//! "Transport"). A socket connection carries one request and its
-//! answer, as every hook sends. One whose request is `subscribe`, and
-//! every WebSocket connection, is held: it carries requests, their
-//! answers and the frames pushed to its subscriptions until the client
-//! closes it.
+//! or a named pipe on Windows: `endpoint`; ADR 0043, "Transport"). A
+//! connection carries one request and its answer, as every hook sends. One
+//! whose request is `subscribe` is held: it carries requests, their answers
+//! and the frames pushed to its subscriptions until the client closes it.
 
 use super::endpoint::{EndpointReader, EndpointWriter, Listener};
 use super::index_worker::{TRANSFER_WAIT, is_transfer};
 use super::subscriptions::{Hub, Open, QUEUE_FRAMES, Subscribe, resync_line};
 use super::unix::{Activity, Config, Job, error, relayed, unsupported_version};
-use super::websocket;
 use crate::protocol::{
     self, Capabilities, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SUBSCRIPTIONS,
     SubscribeCommand, SubscribeRequest,
@@ -35,7 +32,7 @@ use tokio::{
     time::timeout,
 };
 
-/// Held connections, on either listener. Each holds one of these instead
+/// Held connections. Each holds one of these instead
 /// of a request slot, so subscribers never crowd out the hooks; `held` in
 /// `Context` starts with this many.
 pub(super) const MAX_HELD: usize = 64;
@@ -160,8 +157,7 @@ async fn serve_socket(
             let _ = timeout(io_timeout, writer.write_all(&full)).await;
             return;
         };
-        let frames = (Reader::Socket(reader), Writer::Socket(writer));
-        hold(frames, held, Some(first), context).await;
+        hold((reader, writer), held, first, context).await;
         return;
     }
     if let Ok(bytes) = &read
@@ -465,69 +461,19 @@ async fn chain_links(
     read.await?
 }
 
-/// A frame read from a held connection.
-pub(super) enum Incoming {
-    Text(Vec<u8>),
-    Ping(Vec<u8>),
-    Closed,
-}
-
-/// A frame for a held connection: one line, or a WebSocket pong.
-pub(super) enum Outgoing {
-    Text(Vec<u8>),
-    Pong(Vec<u8>),
-}
-
-pub(super) enum Reader {
-    Socket(BufReader<EndpointReader>),
-    Web(websocket::Reader),
-}
-
-impl Reader {
-    async fn next(&mut self) -> io::Result<Incoming> {
-        match self {
-            Self::Socket(reader) => Ok(read_line(reader)
-                .await?
-                .map_or(Incoming::Closed, Incoming::Text)),
-            Self::Web(reader) => reader.next().await,
-        }
-    }
-}
-
-pub(super) enum Writer {
-    Socket(EndpointWriter),
-    Web(websocket::Sender),
-}
-
-impl Writer {
-    async fn send(&mut self, frame: &Outgoing) -> io::Result<()> {
-        match (self, frame) {
-            (Self::Socket(writer), Outgoing::Text(line)) => writer.write_all(line).await,
-            (Self::Socket(_), Outgoing::Pong(_)) => Ok(()),
-            (Self::Web(writer), frame) => writer.send(frame).await,
-        }
-    }
-
-    async fn close(&mut self) {
-        if let Self::Web(writer) = self {
-            writer.close().await;
-        }
-    }
-}
-
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 
 /// Serves a held connection until the client closes it, a write misses
 /// the I/O timeout or the fan-out ends its stream with a resync.
 pub(super) async fn hold(
-    (mut reader, mut writer): (Reader, Writer),
+    (mut reader, mut writer): (BufReader<EndpointReader>, EndpointWriter),
     _held: OwnedSemaphorePermit,
-    first: Option<Vec<u8>>,
+    first: Vec<u8>,
     context: &Context,
 ) {
     let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
     let io_timeout = Duration::from_millis(context.config.io_timeout_ms);
-    let (answers, mut answered) = queue::channel::<Outgoing>(4);
+    let (answers, mut answered) = queue::channel::<Vec<u8>>(4);
     let (frames, mut queued) = queue::channel::<Vec<u8>>(QUEUE_FRAMES);
     let (resync, resynced) = oneshot::channel();
     let mut stream = Stream {
@@ -536,26 +482,8 @@ pub(super) async fn hold(
         subscriptions: 0,
     };
     let read = async {
-        let mut next = first;
+        let mut bytes = first;
         loop {
-            let bytes = match next.take() {
-                Some(bytes) => bytes,
-                None => match reader.next().await {
-                    Ok(Incoming::Text(bytes)) => bytes,
-                    Ok(Incoming::Ping(payload)) => {
-                        if answers.send(Outgoing::Pong(payload)).await.is_err() {
-                            break;
-                        }
-                        continue;
-                    }
-                    Ok(Incoming::Closed) => break,
-                    Err(e) => {
-                        let line = answer(Err(ReadFailure::Frame(e)), context).await;
-                        let _ = answers.send(Outgoing::Text(line)).await;
-                        break;
-                    }
-                },
-            };
             context.activity.touch();
             let line = if is_subscribe(&bytes) {
                 subscribe(&bytes, &mut stream, context).await
@@ -563,10 +491,19 @@ pub(super) async fn hold(
                 Some(answer(Ok(bytes), context).await)
             };
             if let Some(line) = line
-                && answers.send(Outgoing::Text(line)).await.is_err()
+                && answers.send(line).await.is_err()
             {
                 break;
             }
+            bytes = match read_line(&mut reader).await {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => break,
+                Err(e) => {
+                    let line = answer(Err(ReadFailure::Frame(e)), context).await;
+                    let _ = answers.send(line).await;
+                    break;
+                }
+            };
         }
     };
     let write = async {
@@ -575,21 +512,24 @@ pub(super) async fn hold(
                 biased;
                 Some(frame) = answered.recv() => frame,
                 line = queued.recv() => match line {
-                    Some(line) => Outgoing::Text(line),
+                    Some(line) => line,
                     None => break,
                 },
             };
             // A write cut off by the timeout may have left part of a frame,
             // so nothing more is written: the client resumes from the last
             // `seq` it read, as after a restart.
-            if !matches!(timeout(io_timeout, writer.send(&frame)).await, Ok(Ok(()))) {
+            if !matches!(
+                timeout(io_timeout, writer.write_all(&frame)).await,
+                Ok(Ok(()))
+            ) {
                 return;
             }
             context.activity.touch();
         }
         if let Ok((last_seq, reason)) = resynced.await {
             let line = resync_line(last_seq, reason);
-            let _ = timeout(io_timeout, writer.send(&Outgoing::Text(line))).await;
+            let _ = timeout(io_timeout, writer.write_all(&line)).await;
         }
     };
     let read_ended = tokio::select! {
@@ -597,11 +537,13 @@ pub(super) async fn hold(
         () = write => false,
     };
     while read_ended && let Ok(frame) = answered.try_recv() {
-        if !matches!(timeout(io_timeout, writer.send(&frame)).await, Ok(Ok(()))) {
+        if !matches!(
+            timeout(io_timeout, writer.write_all(&frame)).await,
+            Ok(Ok(()))
+        ) {
             break;
         }
     }
-    let _ = timeout(io_timeout, writer.close()).await;
 }
 
 /// A held connection's part in its subscriptions: the queue and resync

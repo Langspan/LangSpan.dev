@@ -18,7 +18,7 @@ been written down since this index was added.
 | Windows state files and directories | [Windows state files and directories](#windows-state-files-and-directories) | 2026-11-29: the ACL checks and `create_private_file`, by `crates/langspan-windows/src/owner_only.rs` on `windows-2025`; `src/fs/local.rs`'s Windows arm by a cross-target `cargo check` only (issue #757). |
 | A Windows client → the coordinator's named pipe | [The Windows named pipe](#the-windows-named-pipe) | 2026-11-29: the owner-only DACL, the first-instance rule, the refused SYSTEM server and the deadline, by `crates/langspan-windows/src/pipe.rs` on `windows-2025` (run 46264923719). No run with a second user account. |
 | An embedding host | [The embedding API](#the-embedding-api) | Not recorded. |
-| Subscriptions, and a browser or tool → the loopback WebSocket | [Subscriptions and the loopback WebSocket](#subscriptions-and-the-loopback-websocket) | 2026-11-28: push, resume, the resync, the connection and subscription limits, the refused address and each handshake check, against a real coordinator over real sockets and TCP, by `tests/coordinator/subscriptions.rs` and `tests/quick/websocket.rs` (issues #628, #653). No browser run is retained. |
+| Subscriptions | [Subscriptions](#subscriptions) | 2026-11-28: push, resume, the resync and the connection and subscription limits, against a real coordinator over real sockets, by `tests/coordinator/subscriptions.rs` (issue #628). |
 | The conformance suite → an adapter it starts | [The conformance suite and its adapter](#the-conformance-suite-and-its-adapter) | 2026-11-29: the line and vector bounds, the deadline and the kill, against real adapter processes, by `tests/coordinator/conformance_suite.rs` (issue #631). |
 | Persisted store → replay | [Data and boundaries](#data-and-boundaries), [Retention](#retention) | 2026-11-27: schema marker, against `src/store.rs`; the same test holds it. |
 | Native host → hooks and installed settings | [Native adapters and installation](#native-adapters-and-installation) to [A linked worktree's own install](#a-linked-worktrees-own-install), [Antigravity](#antigravity) | 2026-11-25: real-host runs of Codex 0.171.0 ([evidence](../evidence/codex-real-host/README.md)) and Antigravity 1.5.14 ([ADR 0035](../adr/0035-antigravity-adapter.md#evidence)), issue #110. |
@@ -1387,7 +1387,7 @@ never acted on; nothing reaches agents, and nothing is held or refused.
 | Tampering | An edited, deleted, inserted or unchained row before the head is named by sequence. A same-user process can rewrite every later digest, or delete the newest rows, without a break; only a head written down elsewhere shows that. A compaction's gap records the digest of the kept row it followed, so deleting that row later breaks the chain; the gap records themselves are outside the chain, and a process that edits them as well goes unnoticed for the rows before the gap. Rows without a digest after the last chained row are reported as `unchained`, not as a break, because the coordinator chains them after an upgrade; a row appended that way is chained like the rest, as a rewrite of the newest rows already could be. The chain detects; it does not prevent. |
 | Repudiation | The chain makes the log's history checkable against a recorded head. It names no author: it is not a signature. |
 | Denial of service | `verify` reads the whole log once, in its own process, on a read-only connection that never blocks the daemon's writes (WAL). Opening the store reads only its newest row. The upgrade chains the whole log once, after the coordinator listens, 512 rows per transaction between requests (issue #700), so a request waits for one batch at most; the daily compaction waits until it is done. A page or a subscription asked with `chained_events` (issue #631) reads its rows' links on the same kind of read-only connection, off the state owner's thread; the page holds fewer events, budgeted for the larger frame, so it stays within the frame limit. |
-| Information disclosure | `chained_events` sends each event's stored JSON over the owner-only socket and WebSocket, to the same user who could read the store. An event the page shows redacted (a check's output with a secret removed, written by an earlier build) is sent without its stored JSON, so the wire never carries what redaction hid; its digests still go, and `events verify` checks it locally. |
+| Information disclosure | `chained_events` sends each event's stored JSON over the owner-only socket, to the same user who could read the store. An event the page shows redacted (a check's output with a secret removed, written by an earlier build) is sent without its stored JSON, so the wire never carries what redaction hid; its digests still go, and `events verify` checks it locally. |
 
 
 ## The embedding API
@@ -1400,18 +1400,13 @@ everything, so an embedding is a separate coordinator, never a client of
 this one. [The embedding guide](../protocol/embedding.md) states the rules a
 host keeps.
 
-## Subscriptions and the loopback WebSocket
+## Subscriptions
 
-[ADR 0043](../adr/0043-coordination-protocol.md#transport), issues #628 and
-#653. A `subscribe` request keeps its socket connection open, and the
+[ADR 0043](../adr/0043-coordination-protocol.md#transport), issue #628.
+A `subscribe` request keeps its socket connection open, and the
 coordinator pushes each committed event that touches a subscribed key. The
 fan-out reads committed rows on a read-only store connection of its own, off
-the state owner's thread. The same frames are served over an opt-in loopback
-WebSocket, LangSpan's second TCP listener after the dashboard. Both reach the
-same operations as a socket request; the WebSocket's caller is checked by a
-token per client instead of the socket peer's user.
-
-**Subscriptions on either transport.**
+the state owner's thread. LangSpan opens no TCP listener.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
@@ -1419,21 +1414,8 @@ token per client instead of the socket peer's user.
 | Tampering | A subscription records nothing and decides nothing: it cannot change state, and its requests are parsed into typed structures with unknown fields refused. A frame carries an event exactly as an event page shows it, after the same redaction of check output. Each event frame carries its chain `digest`, which a client can check against `events verify`. |
 | Repudiation | Subscribing is not recorded, as reads are not. The events a client was pushed are in the log under their `seq`. |
 | Information disclosure | A subscriber sees the admissions, reported writes and disk changes of the keys it names, by any session of the workspace it names: what `events --after` already shows the same caller. An event type the client did not name a capability for is left out. Symbol names, paths and session IDs in a frame are repository and peer text: data, never instructions. |
-| Denial of service | The coordinator holds at most 64 open connections, apart from the request slots the hooks use, so subscribers never take a hook's slot. A connection carries at most 64 subscriptions of at most 64 keys, and dependents through the source index stop at 2 edges and 256 files within 1 second. Its queue holds at most 256 frames; when it fills, the client is sent one `resync` and closed, and when a write misses the I/O timeout, it is closed. The fan-out never waits on a connection: a full queue ends that client, not the pass, and a decision never waits on the fan-out. One thread reads the log for every subscriber, so a resume is refused when it is more than 4,096 events behind, and no client makes the others wait for a longer read. A request frame is at most 64 KiB on either transport. |
+| Denial of service | The coordinator holds at most 64 open connections, apart from the request slots the hooks use, so subscribers never take a hook's slot. A connection carries at most 64 subscriptions of at most 64 keys, and dependents through the source index stop at 2 edges and 256 files within 1 second. Its queue holds at most 256 frames; when it fills, the client is sent one `resync` and closed, and when a write misses the I/O timeout, it is closed. The fan-out never waits on a connection: a full queue ends that client, not the pass, and a decision never waits on the fan-out. One thread reads the log for every subscriber, so a resume is refused when it is more than 4,096 events behind, and no client makes the others wait for a longer read. A request frame is at most 64 KiB. |
 | Elevation of privilege | An open subscription is not liveness: it neither extends nor releases a lease. Requests on a held connection go through the same checks as a request on its own connection, owner grants included. |
-
-**The WebSocket listener.** Off unless `config.json` has `websocket` with an
-`address`; `origins` lists the browser origins allowed.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | Each client has its own 256-bit token from `/dev/urandom` (`BCryptGenRandom` on Windows), issued by `langspan websocket token NAME`, printed once and kept only as its SHA-256 digest in `websocket-clients.json`, owner-only in the state directory. The client offers it as the subprotocol `langspan.token.TOKEN`, because a browser can set no other header; every digest is compared in constant time. The file is read at each handshake, so `langspan websocket revoke NAME` stops a token at once; a file that is not owner-only, or does not read, refuses every handshake (500). Anyone who learns a token can connect until it is revoked: it is printed to the owner's terminal, and a browser client holds it as the page that uses it does. |
-| Spoofing (DNS rebinding, other origins) | Checked before a frame is read, `Host` first: it must name the address the connection arrived at, or `localhost` with its port (421), with the dashboard's own check. An `Origin`, which every browser sends, must be one listed in `websocket.origins` exactly (403); a page on any other origin, `null` included, is refused even with a valid token. A client that is not a browser sends no `Origin` and still needs a token. |
-| Tampering | Frames are parsed into the same typed requests as the socket's. A client frame must be masked and unfragmented, with no extension bits; a binary, fragmented or oversized frame ends the connection. The server sends text frames, pongs and a close only. |
-| Repudiation | A refused handshake is logged to stderr with its status and reason, never the token. Connections are otherwise not recorded, as socket connections are not. |
-| Information disclosure | Loopback only: the coordinator refuses to start with any other address, `0.0.0.0` and `::` included, so nothing off the machine can connect. Plain `ws://` on loopback; another user of the machine can connect to the port, but needs a token, which only the owner's files and terminal hold. What a client can read is what a socket client can. |
-| Denial of service | The 64-connection limit counts each WebSocket connection from its accept, before the handshake, which must arrive within the I/O timeout and within 8 KiB. A message is at most 64 KiB. At most 32 client tokens. |
-| Elevation of privilege | It adds no command and grants nothing the socket does not. Owner-grant commands still need `"owner_grants": true`, read again for each one. A token issued for one client is not tied to an origin: the `Host` and `Origin` checks, not the token, keep other web pages out. |
 
 ### Replay and the head in `doctor`
 

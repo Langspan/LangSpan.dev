@@ -212,7 +212,6 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | `langspan remote disable WORKSPACE` | Stops publishing and removes the published ref. | [Share context](../usage/share-context-through-a-git-remote.md) |
 | `langspan remote outbox WORKSPACE` | Shows exactly what is, or would be, published. | [What leaves your machine](what-leaves-your-machine.md) |
 | `langspan remote sent WORKSPACE` | Every publication that left the machine, newest first. | [What leaves your machine](what-leaves-your-machine.md) |
-| `langspan websocket token NAME` | A token for the opt-in loopback WebSocket; `revoke` withdraws it. | [Coordination protocol](../protocol/README.md) |
 
 ## Records and protocol
 

@@ -41,7 +41,7 @@ except (subprocess.CalledProcessError, ValueError, KeyError, TypeError):
     sys.exit(0)
 one_way = [
     *paths, ".github", ".langspan", "SECURITY.md", "src/security",
-    "crates/langspan-core/src/authority.rs", "src/daemon/websocket",
+    "crates/langspan-core/src/authority.rs",
     "crates/langspan-windows/src/acl.rs", "crates/langspan-windows/src/token.rs",
     "crates/langspan-windows/src/owner_only.rs", "src/swarm/codex_sandbox.rs",
     "src/install/settings.rs", "src/fs/settings_file.rs",

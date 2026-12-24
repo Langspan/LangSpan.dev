@@ -36,7 +36,6 @@
 use crate::support;
 
 #[cfg(unix)]
-use langspan::daemon::issue_token;
 use langspan::daemon::{coordinator_wire_id, internal_request_id};
 use langspan::protocol::{
     CAPABILITIES, Capabilities, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response, encode,
@@ -3521,27 +3520,28 @@ fn s15_all_state_dir_and_file_permission_masks_and_symlinks_refused() {
         );
     }
 
-    let tok_dir = scratch.root.join("tokens");
-    autostart::prepare_state_dir(&tok_dir).expect("prepare tok dir");
-    let tok_file = tok_dir.join("websocket-clients.json");
-    symlink(&outside, &tok_file).expect("symlink tokens");
-    assert!(issue_token(&tok_dir, "web").is_err());
+    let config_dir = scratch.root.join("config");
+    autostart::prepare_state_dir(&config_dir).expect("prepare config dir");
+    let config = config_dir.join("config.json");
+    let write = || langspan::person::notify::configure(&config_dir, true, None);
+    symlink(&outside, &config).expect("symlink config");
+    assert!(write().is_err());
     assert_eq!(fs::read(&outside).expect("outside"), b"untouched");
-    fs::remove_file(&tok_file).expect("rm link");
-    issue_token(&tok_dir, "web").expect("issue token");
+    fs::remove_file(&config).expect("rm link");
+    write().expect("write config");
     assert_eq!(
-        fs::symlink_metadata(&tok_file)
-            .expect("tok meta")
+        fs::symlink_metadata(&config)
+            .expect("config meta")
             .permissions()
             .mode()
             & 0o777,
         0o600
     );
     for bad_mode in [0o644_u32, 0o700] {
-        fs::set_permissions(&tok_file, fs::Permissions::from_mode(bad_mode)).expect("chmod tok");
+        fs::set_permissions(&config, fs::Permissions::from_mode(bad_mode)).expect("chmod config");
         assert!(
-            issue_token(&tok_dir, "web2").is_err(),
-            "issue_token must refuse mode {bad_mode:04o}"
+            write().is_err(),
+            "a config.json of mode {bad_mode:04o} must be refused"
         );
     }
 

@@ -590,7 +590,7 @@ impl Handoffs {
 const CONFIG_LIMIT: u64 = 8192;
 
 /// `config.json` in `state_dir` as a JSON object; empty when there is none.
-fn read_config(
+pub(crate) fn read_config(
     state_dir: &Path,
 ) -> Result<serde_json::Map<String, serde_json::Value>, crate::Error> {
     let Some(bytes) = crate::fs::local::read_private(&state_dir.join("config.json"), CONFIG_LIMIT)?

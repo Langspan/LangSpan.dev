@@ -21,6 +21,14 @@ a vector or a new transport changes the trust boundary.
 [Protocol and conformance](../feature-map.md#protocol-and-conformance)
 [Event log](../feature-map.md#event-log)
 
+**Amended 23 December 2026, transport.** The opt-in loopback WebSocket is
+removed: the socket is the only transport, and LangSpan opens no TCP listener.
+It was for a browser client, off by default, and both of its clients (the
+dashboard page and the live view) are gone. With it went its listener, its
+framing and handshake, `langspan websocket token|revoke`, the client tokens and
+their file. A `config.json` that still has `websocket` loads, and `doctor` names
+the key. What this record says of the WebSocket below is history.
+
 **Amended 23 December 2026.** Versioned keys (`versioned_keys`) and the conflict
 table (`composition_table`), which decided only their stale writes, are withdrawn.
 No client ever sent a key: of 5,091 tool admissions in the store of the machine

@@ -185,13 +185,7 @@ pub(crate) fn findings(
         }
     };
     let verify_deadline = index_pending.then(|| std::time::Instant::now() + chain_time);
-    if let Some((ok, text)) = event_log_finding(state_dir, verify_deadline) {
-        note(ok, text);
-    }
-    if let Some((ok, text)) = store_writers_finding(state_dir) {
-        note(ok, text);
-    }
-    if let Some((ok, text)) = source_index_finding(state_dir) {
+    for (ok, text) in state_dir_findings(state_dir, verify_deadline) {
         note(ok, text);
     }
     if let Some(root) = root {
@@ -653,6 +647,52 @@ fn source_index_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
     } else {
         (true, format!("Source index: {size} on disk."))
     })
+}
+
+/// What `doctor` reads from the files of the state directory itself.
+fn state_dir_findings(
+    state_dir: &std::path::Path,
+    deadline: Option<std::time::Instant>,
+) -> impl Iterator<Item = (bool, String)> {
+    [
+        event_log_finding(state_dir, deadline),
+        store_writers_finding(state_dir),
+        source_index_finding(state_dir),
+        removed_settings_finding(state_dir),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+/// Says which keys of `config.json` belong to removed features: this build
+/// reads past them, so what they once turned on is off.
+fn removed_settings_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
+    let config = crate::person::notify::read_config(state_dir).ok()?;
+    let removed = ["dispatch", "websocket"].map(|key| config.contains_key(key).then_some(key));
+    let removed: Vec<&str> = removed.into_iter().flatten().collect();
+    (!removed.is_empty()).then(|| {
+        let shown = state_dir.join("config.json");
+        let text = format!(
+            "{} still has `{}`, for a removed feature. It does nothing now; delete it.",
+            shown.display(),
+            removed.join("` and `")
+        );
+        (true, text)
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn a_setting_of_a_removed_feature_is_named_and_a_current_one_is_not() {
+    let state = std::env::temp_dir().join(format!("ls-doctor-removed-{}", std::process::id()));
+    let finding = |text: &str| {
+        crate::fs::local::replace_private(&state, "config.json", text.as_bytes()).unwrap();
+        removed_settings_finding(&state)
+    };
+    assert_eq!(finding(r#"{"owner_grants":false}"#), None);
+    let (ok, text) = finding(r#"{"websocket":{"address":"127.0.0.1:0"}}"#).unwrap();
+    assert!(ok && text.contains("still has `websocket`"), "{text}");
+    std::fs::remove_dir_all(state).unwrap();
 }
 
 /// What `doctor` says about the store's writer versions and compatibility floor, read-only.

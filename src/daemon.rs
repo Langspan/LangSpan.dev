@@ -21,10 +21,8 @@ mod typed_mentions;
 #[cfg(unix)]
 mod upkeep;
 mod wcp;
-mod websocket;
 mod workspace_reader;
 pub use wcp::serve_stdio as serve_wcp_stdio;
-pub use websocket::tokens::{issue_token, revoke_token};
 
 /// The state owner and its workers. (Named before the coordinator ran on
 /// Windows too, where its endpoint is a named pipe: `endpoint`.)
@@ -106,8 +104,9 @@ mod unix {
         /// accepted, so a file written for it loads, and never read.
         #[serde(rename = "dispatch")]
         _dispatch: serde::de::IgnoredAny,
-        /// The opt-in loopback WebSocket (issue #653): off unless set.
-        websocket: Option<super::websocket::Settings>,
+        /// The address of the removed loopback WebSocket: accepted likewise.
+        #[serde(rename = "websocket")]
+        _websocket: serde::de::IgnoredAny,
     }
     impl Default for Config {
         fn default() -> Self {
@@ -130,7 +129,7 @@ mod unix {
                 outline_min_bytes: OUTLINE_MIN_BYTES,
                 owner_grants: false,
                 _dispatch: serde::de::IgnoredAny,
-                websocket: None,
+                _websocket: serde::de::IgnoredAny,
             }
         }
     }
@@ -187,9 +186,6 @@ mod unix {
                     "config limits: io_timeout_ms/request_timeout_ms 100..5000, max_clients 1..128, remote_pass_ms 200..600000, auto_check_debounce_ms 50..60000, flaky_rerun_max_s 0..3600, notify_kind_interval_ms 1000..86400000, notify_hourly_limit 1..60, notify_handoff_after_ms 1000..86400000, host_check_ms 100..86400000, recent_window_ms 60000..86400000, outline_min_lines 1..1000000, outline_min_bytes 1..1048576, retention_days 7..3650"
                         .into(),
                 );
-            }
-            if let Some(websocket) = &result.websocket {
-                websocket.check()?;
             }
             Ok(result)
         }
@@ -698,11 +694,7 @@ mod unix {
                 .name("langspan-hosts".into())
                 .spawn(move || host_worker(sender, directory, generation, every))?;
         }
-        let websocket = super::websocket::bind(config.websocket.clone()).await?;
         let context = Context::new(sender, config, directory, hub, (slots, held), activity);
-        if let Some(websocket) = websocket {
-            websocket.serve(&context);
-        }
         super::upkeep::count_unreadable_receipts(database.clone())?;
         crate::text::log_line::log_json(
             &serde_json::json!({"level":"info","event":"daemon_ready","generation":generation,"ms":starting.elapsed().as_millis() as u64}),
@@ -1349,11 +1341,15 @@ pub use unix::run;
 #[cfg(all(test, unix))]
 mod config_tests {
     #[test]
-    fn a_config_that_still_switches_dispatch_loads_with_its_other_keys() {
-        let state = std::env::temp_dir().join(format!("ls-config-dispatch-{}", std::process::id()));
+    fn a_config_that_still_names_a_removed_feature_loads_with_its_other_keys() {
+        let state = std::env::temp_dir().join(format!("ls-config-removed-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&state);
-        for on in [true, false] {
-            let text = format!(r#"{{"dispatch":{on},"owner_grants":true}}"#);
+        for removed in [
+            r#""dispatch":true"#,
+            r#""dispatch":false"#,
+            r#""websocket":{"address":"127.0.0.1:7341","origins":["http://localhost:5173"]}"#,
+        ] {
+            let text = format!(r#"{{{removed},"owner_grants":true}}"#);
             crate::fs::local::replace_private(&state, "config.json", text.as_bytes()).unwrap();
             assert!(super::unix::Config::read(&state).unwrap().owner_grants);
         }
