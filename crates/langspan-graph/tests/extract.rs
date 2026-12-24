@@ -1572,19 +1572,19 @@ pub(crate) mod inner {}
     assert_eq!(
         found,
         [
-            ("open", true, true),
-            ("inside", true, false),
-            ("parent", true, false),
-            ("scoped", true, false),
-            ("hidden", false, false),
-            ("Fast", true, false),
-            ("Mode", true, false),
-            ("Kind", true, true),
-            ("Slow", true, true),
-            ("total", true, true),
-            ("audit", true, false),
-            ("CAP", true, false),
-            ("inner", true, false),
+            ("open", true),
+            ("inside", true),
+            ("parent", true),
+            ("scoped", true),
+            ("hidden", false),
+            ("Fast", true),
+            ("Mode", true),
+            ("Kind", true),
+            ("Slow", true),
+            ("total", true),
+            ("audit", true),
+            ("CAP", true),
+            ("inner", true),
         ]
     );
 }
