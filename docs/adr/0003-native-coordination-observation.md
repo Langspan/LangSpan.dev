@@ -315,7 +315,9 @@ there at all.
   last known, so a change made meanwhile is found when it is read. One that no
   scan versioned yet is treated like a first baseline: reported only if it is
   dirty, with its earlier version unknown. The source index keeps such paths as they were
-  indexed and does not report their exports as removed.
+  indexed and does not report their exports as removed. Files a scan had no time
+  for when it saw a branch switch count to that switch, and are not told as edits
+  nobody reported once they are read.
 - **Limits.** Until a first pass has read a clean file, a change that leaves it
   clean (a checkout that rewrites thousands of files) is not seen in it. Tests:
   `src/git/observer/memo_tests.rs` (a remembering scan equals a fresh one after

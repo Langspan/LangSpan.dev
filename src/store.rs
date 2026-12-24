@@ -358,6 +358,8 @@ pub struct Store {
     /// summary, newer than the stored one only in its time.
     rescans: std::collections::HashMap<String, String>,
     scans: std::collections::HashMap<String, baseline::Previous>,
+    /// The files no scan got to since a switch of the checkout they are in.
+    behind: std::collections::HashMap<String, std::collections::BTreeSet<String>>,
     /// The daily compaction, while it is applied.
     deleting: Option<retention::Deleting>,
     /// The digest the next event chains from, or the rows still to chain
@@ -497,6 +499,7 @@ impl Store {
             compaction_gate: configured_gate(path, "LANGSPAN_TEST_COMPACT_GATE", "compacting"),
             rescans: Default::default(),
             scans: Default::default(),
+            behind: Default::default(),
             deleting: None,
             head,
         };
@@ -798,6 +801,7 @@ impl Store {
             {
                 self.rescans.remove(workspace_id.as_str());
                 self.scans.remove(workspace_id.as_str());
+                self.behind.remove(workspace_id.as_str());
                 transaction.execute(
                     "DELETE FROM git_snapshots WHERE workspace_id = ?1",
                     [workspace_id],

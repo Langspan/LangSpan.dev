@@ -5,7 +5,7 @@ use super::{
     baseline::{Previous, VerifiedBaseline},
     paging,
 };
-use crate::git::observer::{FileKind, FileVersion, Snapshot, repository_id};
+use crate::git::observer::{FileKind, FileVersion, Snapshot, Unread, repository_id};
 use langspan_core::{
     Command, Event, FileState, ObservedFile, Outcome, ScanCoverage, ScanSummary,
     UncoordinatedChange, decide,
@@ -67,7 +67,12 @@ impl Store {
         let head_moved = previous
             .as_ref()
             .is_some_and(|old| old.head != snapshot.head);
-        let (mut restored, mut unexplained) = (0usize, false);
+        let mut left = known_but_unread(previous.as_deref(), snapshot);
+        let to_come = (left.len() as u64).saturating_sub(snapshot.coverage.unreadable);
+        let behind = self.behind.get(workspace_id).cloned().unwrap_or_default();
+        let unknown = |path: &String| !self.known_by_session(workspace_id, path, None);
+        let mut unexplained = head_moved && to_come > 0 && left.iter().any(unknown);
+        let mut restored = 0usize;
         for change in changes {
             if change.before.as_ref().is_some_and(|b| b.dirty)
                 && change.after.as_ref().is_some_and(|a| !a.dirty)
@@ -79,7 +84,7 @@ impl Store {
                 .transpose()?;
             let after = observed_file_state(change.after.as_ref())?;
             unexplained = unexplained
-                || head_moved && !self.version_known_by_session(workspace_id, &change.path, &after);
+                || head_moved && !self.known_by_session(workspace_id, &change.path, Some(&after));
             if before.as_ref().is_some_and(|b| *b != after) {
                 content_changes.push(ObservedFile {
                     path: change.path.clone(),
@@ -130,10 +135,13 @@ impl Store {
                 to_branch: to_branch.clone(),
                 from_head: old.head.clone(),
                 to_head: snapshot.head.clone(),
-                files: file_changes,
+                files: file_changes.saturating_add(u32::try_from(to_come).unwrap_or(u32::MAX)),
             });
             checkout_changed = true;
+        } else {
+            left.retain(|path| behind.contains(path));
         }
+        content_changes.retain(|file| !behind.contains(&file.path));
         if !checkout_changed && !content_changes.is_empty() {
             commands.push(Command::ObserveUncoordinated {
                 workspace_id: workspace_id.into(),
@@ -170,6 +178,7 @@ impl Store {
                 .then(|| bound_scan_coverage(workspace_id, snapshot.coverage.clone())),
         };
         let summary = serde_json::to_string(&summary)?;
+        self.behind.insert(workspace_id.into(), left);
         let going_on = checked.same || snapshot.coverage.omitted > 0;
         if events.is_empty() && !checked.respelled && previous.is_some() && going_on {
             self.rescans.insert(workspace_id.into(), summary);
@@ -236,7 +245,7 @@ impl Store {
         Ok(row.map_or(Previous::None, |row| Previous::Stored { row, parts }))
     }
 
-    fn version_known_by_session(&self, workspace_id: &str, path: &str, after: &FileState) -> bool {
+    fn known_by_session(&self, workspace_id: &str, path: &str, after: Option<&FileState>) -> bool {
         self.state.activity().iter().any(|(session, activity)| {
             self.state
                 .sessions()
@@ -245,9 +254,16 @@ impl Store {
                 && activity
                     .known
                     .iter()
-                    .any(|v| v.path == path && v.state == *after)
+                    .any(|v| v.path == path && after.is_none_or(|after| v.state == *after))
         })
     }
+}
+
+fn known_but_unread(old: Option<&Snapshot>, new: &Snapshot) -> BTreeSet<String> {
+    let unread = new.unread.iter();
+    let unread = unread.filter(|(_, why)| **why == Unread::Omitted);
+    let known = unread.filter(|(path, _)| old.is_some_and(|old| old.files.contains_key(*path)));
+    known.map(|(path, _)| path.clone()).collect()
 }
 
 fn branch_ref(name: &Option<String>) -> Option<String> {
@@ -598,6 +614,73 @@ mod tests {
         assert_eq!(named, &["tools/inside"]);
         drop(store);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn four(head: char, files: [(char, bool); 4], unread: &[usize]) -> Snapshot {
+        let mut scan = Snapshot {
+            root: "/scan-test-ws".into(),
+            common_dir: "/scan-test-ws/.git".into(),
+            head: Some(head.to_string().repeat(40)),
+            head_tree: Some(head.to_string().repeat(40)),
+            branch: Some("main".into()),
+            ..Snapshot::default()
+        };
+        for (index, (digest, dirty)) in files.into_iter().enumerate() {
+            let path = format!("f{index}.rs");
+            if unread.contains(&index) {
+                scan.coverage.omitted += 1;
+                scan.unobserved.insert(path.clone());
+                let why = crate::git::observer::Unread::Omitted;
+                scan.unread.insert(path, why);
+                continue;
+            }
+            let version = FileVersion {
+                digest: Some(digest.to_string().repeat(64)),
+                kind: ObsFileKind::Regular,
+                dirty,
+                conflicted: false,
+            };
+            scan.files.insert(path, version);
+        }
+        scan
+    }
+
+    #[test]
+    fn what_a_look_did_not_get_to_after_a_branch_switch_belongs_to_the_switch() {
+        for (name, unread) in [("some", &[2, 3][..]), ("none", &[0, 1, 2, 3])] {
+            let (dir, mut store) = test_store(&format!("switch-{name}"));
+            let old = [('a', false); 4];
+            let new = [('b', false); 4];
+            store.record_scan("w1", &four('1', old, &[]), 1).unwrap();
+            store.record_scan("w1", &four('2', new, unread), 2).unwrap();
+            let told = |store: &Store| {
+                let by_hand = store.state().uncoordinated().get("w1");
+                let by_hand = by_hand
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|change| &change.files);
+                let checkouts = store.state().checkouts().get("w1");
+                let checkouts = checkouts.into_iter().flatten().map(|change| change.files);
+                (
+                    checkouts.collect::<Vec<_>>(),
+                    by_hand.map(|file| file.path.clone()).collect::<Vec<_>>(),
+                )
+            };
+            let mut seen = vec![told(&store)];
+            for (at, unread) in [(3, &[3][..]), (4, &[])] {
+                store
+                    .record_scan("w1", &four('2', new, unread), at)
+                    .unwrap();
+                seen.push(told(&store));
+            }
+            assert_eq!(seen, vec![(vec![4], Vec::new()); 3], "{name}");
+            let mut edited = new;
+            edited[3] = ('c', true);
+            store.record_scan("w1", &four('2', edited, &[]), 5).unwrap();
+            assert_eq!(told(&store), (vec![4], vec!["f3.rs".into()]), "{name}");
+            drop(store);
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     #[test]
