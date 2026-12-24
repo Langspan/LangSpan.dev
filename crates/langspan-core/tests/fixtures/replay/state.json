@@ -1000,27 +1000,6 @@
       "work": 3
     }
   },
-  "units": {
-    "bases": {},
-    "clock": 1,
-    "records": {
-      "work": [
-        {
-          "author": "bob",
-          "hash": "1111111111111111111111111111111111111111111111111111111111111111",
-          "key": {
-            "path": "src/api.rs",
-            "symbol": [
-              "parse"
-            ],
-            "type": "symbol"
-          },
-          "kind": "body_edit",
-          "version": 1
-        }
-      ]
-    }
-  },
   "witnessed_hosts": {
     "alice": {
       "pid": 4,

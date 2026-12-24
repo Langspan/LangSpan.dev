@@ -8,7 +8,7 @@ run-name: macOS post-merge${{ inputs.sha && format(' {0}', inputs.sha) || '' }}
 # run. On schedule, tests main HEAD and skips when main HEAD already has a
 # completed run. On workflow_dispatch with a `sha` input, validates that `sha`
 # is a 40-character ancestor of origin/main and runs the full macOS suite on
-# that commit. A release publishes only when its parent commit has a green run
+# that commit. A release publishes only when the commit it tags has a green run
 # here (scripts/green-sha.sh), and job main-red opens, updates or closes the
 # macOS main-red issue (`gate-checks ci-main-red`), which stops landings
 # while it carries the main-red label.
@@ -192,6 +192,7 @@ jobs:
       - name: Check formatting, dependencies, lint, real integration tests and the demonstration
         env:
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
+          LANGSPAN_CHECK_LINT: "false"
           LANGSPAN_CHECK_PORTABLE: "false"
         run: sh scripts/check.sh
       - name: Put the test runner beside the test archive
@@ -206,9 +207,41 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+  macos-lint:
+    name: macOS lint
+    needs: [resolve]
+    if: needs.resolve.outputs.run == 'true'
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - run: rustup toolchain install
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-macos-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-macos-${{ hashFiles('rust-toolchain.toml') }}-
+      - env:
+          LANGSPAN_CHECK_LANE: lint
+          LANGSPAN_CHECK_PORTABLE: "false"
+        run: |
+          sh scripts/check.sh
+          bash scripts/gate-checks.sh --binary
+          tar -cf "$RUNNER_TEMP/gate-checks.tar" -C "$HOME/Library/Caches/langspan" gate-checks
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-checks-macos
+          path: ${{ runner.temp }}/gate-checks.tar
+          retention-days: 1
   macos-tests:
     name: macOS tests ${{ matrix.shard }}
-    needs: [resolve, macos]
+    needs: [resolve, macos, macos-lint]
     if: needs.resolve.outputs.run == 'true'
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 15
@@ -232,10 +265,13 @@ jobs:
           rustc --version
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: tests-macos
+          pattern: "*-macos"
+          merge-multiple: true
           path: ${{ runner.temp }}
-      - name: Put the test runner on PATH
+      - name: Put the test runner on PATH and gate-checks in its cache
         run: |
+          mkdir -p "$HOME/Library/Caches/langspan"
+          tar -xf "$RUNNER_TEMP/gate-checks.tar" -C "$HOME/Library/Caches/langspan"
           chmod 0755 "$RUNNER_TEMP/cargo-nextest"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Install Go for the real go test check
@@ -273,7 +309,7 @@ jobs:
           retention-days: 14
   macos-result:
     name: macOS
-    needs: [resolve, macos, macos-tests]
+    needs: [resolve, macos, macos-lint, macos-tests]
     if: always() && needs.resolve.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -304,6 +340,7 @@ jobs:
           EVENT: push
           CODE: "true"
           BUILD: ${{ needs.macos.result }}
+          LINT: ${{ needs.macos-lint.result }}
           TESTS: ${{ needs.macos-tests.result }}
         run: bash scripts/ci-shard-results.sh "$RUNNER_TEMP/junit"
       - name: Record the completed main commit

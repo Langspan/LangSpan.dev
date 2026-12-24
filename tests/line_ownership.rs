@@ -191,6 +191,28 @@ impl Fixture {
             "no entry aged"
         );
     }
+    /// The one journal entry again for `count` sessions nobody knows.
+    fn forge_newer_writers(&self, count: u64) {
+        let below = |dir: PathBuf, name: &str| {
+            let mut paths = fs::read_dir(&dir).unwrap().map(|item| item.unwrap().path());
+            paths
+                .find(|path| path.file_name().unwrap().to_str().unwrap().contains(name))
+                .unwrap_or_else(|| panic!("no {name} in {}", dir.display()))
+        };
+        let dir = below(self.base.join("state/journal"), "journal-by-path");
+        let dir = below(dir, "journal-path");
+        let kept = below(dir.clone(), "journal-entry");
+        let entry: Value = serde_json::from_slice(&fs::read(&kept).unwrap()).unwrap();
+        for n in 1..=count {
+            let mut newer = entry.clone();
+            newer["session_id"] = json!(claude_session(&format!("ended-{n}")));
+            newer["at_ms"] = json!(entry["at_ms"].as_u64().unwrap() + n);
+            newer["lines"] = Value::Null;
+            let copy = dir.join(format!("journal-entry-forged-{n}"));
+            fs::copy(&kept, &copy).unwrap();
+            fs::write(&copy, serde_json::to_vec(&newer).unwrap()).unwrap();
+        }
+    }
     /// A complete Claude Code tool call: its pre-tool decision, and when it
     /// is admitted, the host's write and the post-tool report.
     fn claude(
@@ -561,6 +583,17 @@ fn lines_of_an_ended_session_refuse_nothing() {
     assert!(!ended.coverage.starts_with("denied"), "{ended:?}");
     let run = f.shell("codex", BOB, "printf 'bob\\n' > a.txt");
     assert_eq!(run.coverage, "admitted", "{run:?}");
+}
+
+#[test]
+fn lines_of_a_live_session_are_protected_behind_65_newer_ended_ones() {
+    let f = Fixture::new();
+    assert_eq!(f.edit(ALICE, "line 3", "alice 3").coverage, "admitted");
+    f.forge_newer_writers(65);
+    let run = f.shell("codex", BOB, "printf 'bob\\n' > a.txt");
+    assert_eq!(run.coverage, "denied_unread", "{run:?}");
+    let reason = run.reason.unwrap();
+    assert!(reason.contains(&claude_session(ALICE)), "{reason}");
 }
 
 /// A shell write whose snapshot is incomplete gives no decision, never a

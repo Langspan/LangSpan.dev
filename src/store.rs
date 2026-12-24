@@ -71,8 +71,6 @@ pub mod rebuild;
 mod replay;
 pub(crate) mod retention;
 mod scan;
-mod semantic;
-pub(crate) use semantic::SemanticFacts;
 #[cfg(test)]
 mod sim_tests;
 #[cfg(test)]
@@ -305,21 +303,6 @@ fn release(version: &str) -> Option<[u64; 3]> {
     parts.next().is_none().then_some(numbers)
 }
 
-/// The events that start `generation`: `booted`, the SHA-256 of the conflict
-/// table that decides its stale writes (ADR 0043), and its clock anchor. The
-/// coordinator does not start with a table it cannot check.
-fn boot_events(generation: u64, anchor: ClockAnchor) -> StoreResult<[Event; 3]> {
-    langspan_core::ConflictTable::shipped()?;
-    let table = crate::ids::sha256::digest(langspan_core::CONFLICT_TABLE.as_bytes());
-    Ok([
-        Event::Booted { generation },
-        Event::ConflictTableLoaded {
-            sha256: crate::ids::sha256::hex(&table),
-        },
-        Event::ClockAnchored { anchor },
-    ])
-}
-
 pub type StoreResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// A response's `lease_valid`: for an outcome that names a lease, whether
@@ -349,9 +332,6 @@ pub struct Execution {
 }
 
 pub struct Store {
-    pub(crate) semantic_facts: Option<Box<dyn SemanticFacts>>,
-    pub(crate) semantic_blocking: bool,
-    semantic_claims: langspan_core::SemanticClaims,
     connection: Connection,
     state: Arc<State>,
     /// The sequence through which a compaction removed events
@@ -507,9 +487,6 @@ impl Store {
             .checked_add(1)
             .ok_or("authority generation exhausted; refusing to reuse a generation")?;
         let mut store = Self {
-            semantic_facts: Default::default(),
-            semantic_blocking: false,
-            semantic_claims: Default::default(),
             connection,
             state: Arc::new(state),
             compacted_seq,
@@ -530,7 +507,13 @@ impl Store {
             wall_ms: (store.wall_ms)(),
         };
         faults.at(FaultPoint::BeforeBoot)?;
-        store.commit(&boot_events(generation, anchor)?, None)?;
+        store.commit(
+            &[
+                Event::Booted { generation },
+                Event::ClockAnchored { anchor },
+            ],
+            None,
+        )?;
         Ok(store)
     }
 
@@ -645,22 +628,11 @@ impl Store {
         }
         let outcome = match original.route() {
             Route::Read => {
-                match self.decide_admission(prepared, request_id, now_ms).outcome {
+                match langspan_core::decide(&self.state, prepared, request_id, now_ms).outcome {
                     Outcome::Status {
                         mut state,
                         summary: Some(mut summary),
                     } => {
-                        let deadline = Instant::now() + Duration::from_millis(50);
-                        for id in state.workspaces().keys() {
-                            summary.semantic_status.insert(
-                                id.as_str().to_owned(),
-                                if self.built_index(id.as_str(), deadline).is_some() {
-                                    langspan_core::SemanticStatus::Warm
-                                } else {
-                                    langspan_core::SemanticStatus::Cold
-                                },
-                            );
-                        }
                         shrink_status(&mut state, &mut summary, |state, summary| {
                             fits(&(state, summary), PAGE_BUDGET_BYTES)
                         });
@@ -687,7 +659,7 @@ impl Store {
             }
             Route::Store => self.stored(original, prepared, request_id, now_ms)?,
             Route::Decide | Route::Index | Route::Internal => {
-                let decision = self.decide_admission(prepared, request_id, now_ms);
+                let decision = langspan_core::decide(&self.state, prepared, request_id, now_ms);
                 if !keeps_no_receipt(original, &decision)
                     && let Err(error) = self.commit_receipted(
                         &decision.events,
@@ -710,9 +682,6 @@ impl Store {
                         ));
                     }
                     return Err(error);
-                }
-                if self.semantic_blocking {
-                    self.record_grant(prepared, &decision.outcome);
                 }
                 decision.outcome
             }
@@ -889,9 +858,6 @@ impl Store {
         }
         transaction.commit()?;
         self.state = next_state;
-        if self.semantic_blocking {
-            self.semantic_claims.extend(events);
-        }
         if let Some(head) = head {
             self.head = chain::Head::Chained(head);
         }

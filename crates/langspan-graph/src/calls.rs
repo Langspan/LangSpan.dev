@@ -134,7 +134,6 @@ pub(crate) fn enclosing_hidden(
 
 pub(crate) fn push_import(graph: &mut FileGraph, target: &str, node: Node) {
     graph.imports.push(Reference {
-        end_line: end_line(node),
         name: one_line(target, SIGNATURE_BYTES),
         line: line(node),
     });
@@ -156,7 +155,6 @@ pub(crate) fn make_symbol(
         end_line: end_line(whole),
         signature,
         exported,
-        public: exported,
         bytes: start.start_byte()..whole.end_byte(),
         block: block
             .filter(|_| matches!(kind, SymbolKind::Function | SymbolKind::Method))

@@ -13,11 +13,10 @@ use crate::{
     Adoption, AnchorState, AutoCheck, BranchObservation, CheckNotice, CheckRecord, CheckoutChange,
     CheckoutRun, ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, KeptTests,
     Landing, LandingAttempt, Lease, LeftQueue, LimitKind, Message, Note, NoteAnchor, NoticeVia,
-    Observation, ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RecordedKey,
-    RefusalKind, RemoteLink, RemotePeer, Reservation, ScanCoverage, ScanFailure, Session,
-    SessionLiveness, SettledOutcome, SourceOrigin, Stamp, TestResults, Trail, Turn, TurnWaiter,
-    UncoordinatedChange, UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile,
-    is_false,
+    Observation, ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RefusalKind,
+    RemoteLink, RemotePeer, Reservation, ScanCoverage, ScanFailure, Session, SessionLiveness,
+    SettledOutcome, SourceOrigin, Stamp, TestResults, Trail, Turn, TurnWaiter, UncoordinatedChange,
+    UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile, is_false,
 };
 
 /// A definition by its name, file and signature, as the index gave them.
@@ -60,8 +59,8 @@ pub enum Event {
     Booted {
         generation: u64,
     },
-    /// The conflict table a generation decides stale writes by (ADR 0043),
-    /// committed with `booted`, so a replay knows which rules decided it.
+    /// The rules a generation of an earlier build decided stale writes by, a
+    /// removed feature. It changes nothing.
     ConflictTableLoaded {
         /// SHA-256 of the table's bytes, in lowercase hexadecimal.
         sha256: String,
@@ -369,16 +368,13 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    /// Key versions and hashes (ADR 0043, "The unit"): from `session_id`'s
-    /// report, an admission of keys first seen, or with `refused`, what a
-    /// refusal found and told the session, which becomes its base.
-    /// Capability `versioned_keys`.
+    /// What versioned keys, a removed feature, logged. It changes nothing.
     KeysRecorded {
         workspace_id: String,
         session_id: String,
         #[serde(default, skip_serializing_if = "is_false")]
         refused: bool,
-        keys: Vec<RecordedKey>,
+        keys: Vec<crate::RecordedKey>,
     },
     RemoteEnabled {
         link: RemoteLink,

@@ -104,7 +104,6 @@ impl Command {
             | Command::AdmitExpected { .. }
             | Command::AdmitTool { .. }
             | Command::ObserveSource { .. }
-            | Command::ReportKeys { .. }
             | Command::RemoteEnable { .. }
             | Command::RemoteDisable { .. }
             | Command::RemotePublished { .. }

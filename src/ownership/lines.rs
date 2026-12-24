@@ -276,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn writers_are_bounded_newest_first() {
+    fn every_writer_is_found_newest_first() {
         let names: Vec<String> = (0..=MAX_WRITTEN).map(|i| format!("w{i:03}")).collect();
         let entries: Vec<Entry> = names
             .iter()
@@ -284,12 +284,8 @@ mod tests {
             .map(|(i, name)| entry(name, NOW - 100_000 + i as u64, None))
             .collect();
         let found = check(&entries, "bob", None);
-        assert_eq!(found.len(), MAX_WRITTEN);
-        assert_eq!(found[0].session_id, names[MAX_WRITTEN], "newest first");
-        assert!(
-            !found.iter().any(|e| e.session_id == names[0]),
-            "oldest dropped"
-        );
+        let found: Vec<&String> = found.iter().map(|written| &written.session_id).collect();
+        assert_eq!(found, names.iter().rev().collect::<Vec<_>>());
     }
 
     #[test]

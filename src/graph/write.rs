@@ -19,8 +19,6 @@ const PAGE_BYTES: i64 = 8192;
 const CACHE_KIB: i64 = 32 * 1024;
 const MANY_FILES: usize = 100;
 
-/// The `retries` stage, under an empty path, of a workspace with a committed pass.
-pub(super) const BUILT: &str = "built";
 /// Every per-workspace table except `roots`.
 pub(super) const WORKSPACE_TABLES: &[&str] = &[
     "files",
@@ -214,9 +212,6 @@ impl Index {
         )?;
         // Columns added without a schema bump (roadmaps B10, C7, D7).
         for (table, column, kind) in [
-            ("symbols", "public", "INTEGER"),
-            ("symbols", "root_item", "INTEGER"),
-            ("imports", "end_line", "INTEGER"),
             ("baselines", "block_digest", "TEXT"),
             ("baselines", "line", "INTEGER"),
             ("baselines", "end_line", "INTEGER"),
@@ -260,16 +255,9 @@ impl Index {
                     clear_baseline.execute([&workspace_id, &path])?;
                 }
             }
-            tx.execute("DELETE FROM retries WHERE stage = ?1", [BUILT])?;
             tx.execute("DELETE FROM extractor", [])?;
             tx.execute("INSERT INTO extractor (revision) VALUES (?1)", [EXTRACTOR])?;
         }
-        tx.execute(
-            "INSERT OR IGNORE INTO retries
-             SELECT workspace_id, '', ?1, '', 0, 0 FROM roots r WHERE EXISTS (
-                 SELECT 1 FROM files f WHERE f.workspace_id = r.workspace_id AND digest IS NOT NULL)",
-            [BUILT],
-        )?;
         tx.commit()?;
         Ok(Self {
             connection,
@@ -344,7 +332,6 @@ impl Index {
                     end_line: r.get::<_, Option<u32>>(5)?.unwrap_or(0),
                     signature: r.get(2)?,
                     exported: true,
-                    public: false,
                     bytes: 0..0,
                     block: None,
                     block_digest: r.get(3)?,
@@ -856,18 +843,11 @@ impl Index {
             }
         }
         if apply {
-            mark_built(&tx, ws)?;
             tx.commit()?;
             self.checkpoint_after_batch();
         }
         Ok(counts)
     }
-}
-
-pub(super) fn mark_built(tx: &Connection, workspace_id: &str) -> Result<(), Failure> {
-    tx.prepare_cached("INSERT OR IGNORE INTO retries VALUES (?1, '', ?2, '', 0, 0)")?
-        .execute([workspace_id, BUILT])?;
-    Ok(())
 }
 
 /// For each call, in the same order, the name of the innermost definition
@@ -938,8 +918,8 @@ pub(super) fn write_file(
         .execute(params![workspace_id, path])?;
     }
     let mut insert = tx.prepare_cached(
-        "INSERT INTO symbols(workspace_id,path,name,kind,line,end_line,signature,exported,body_digest,public,root_item)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        "INSERT INTO symbols(workspace_id,path,name,kind,line,end_line,signature,exported,body_digest)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?;
     for (symbol, body) in graph.symbols.iter().zip(&file.bodies) {
         insert.execute(params![
@@ -951,9 +931,7 @@ pub(super) fn write_file(
             symbol.end_line,
             symbol.signature,
             symbol.exported,
-            body,
-            symbol.public,
-            file.language != Language::Rust || graph.rust_root_items.contains(&symbol.bytes.start)
+            body
         ])?;
     }
     let mut insert = tx.prepare_cached("INSERT INTO calls VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
@@ -971,15 +949,11 @@ pub(super) fn write_file(
     for reference in &graph.references {
         insert.execute(params![workspace_id, path, reference.name, reference.line])?;
     }
-    let mut insert = tx.prepare_cached("INSERT INTO imports VALUES (?1, ?2, ?3, ?4, ?5)")?;
+    let mut insert = tx.prepare_cached(
+        "INSERT INTO imports(workspace_id,path,target,line) VALUES (?1, ?2, ?3, ?4)",
+    )?;
     for import in &graph.imports {
-        insert.execute(params![
-            workspace_id,
-            path,
-            import.name,
-            import.line,
-            import.end_line
-        ])?;
+        insert.execute(params![workspace_id, path, import.name, import.line])?;
     }
     tx.prepare_cached(
         "UPDATE files SET digest = ?3, partial = ?4, oversize_digest = NULL,

@@ -7,9 +7,9 @@ use std::collections::BTreeSet;
 
 use langspan_core::{
     AnchorState, Arity, CheckReport, CheckResult, Command, Event, FileKind, FileState,
-    InflightSymbol, IntentPart, KeyedWrite, LeaseStatus, NoteAnchor, ObservedFile, Outcome,
-    PathRegions, Rebased, RemoteWork, State, SymbolFindings, TestResults, ToSymbol, ToolIdentity,
-    TurnQueueing, TypedMentions, UnitKey, WrittenLines, apply, decide,
+    InflightSymbol, IntentPart, LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions,
+    Rebased, RemoteWork, State, SymbolFindings, TestResults, ToSymbol, ToolIdentity, TurnQueueing,
+    TypedMentions, UnitKey, WrittenLines, apply, decide,
 };
 
 /// Decides `command`, asserts `decide` left `state` unchanged, applies its
@@ -696,7 +696,6 @@ pub struct AdmitTool {
     pub regions: Vec<PathRegions>,
     pub overwrites: Vec<WrittenLines>,
     pub whole_file: Vec<String>,
-    pub keys: Vec<KeyedWrite>,
     pub called: Vec<String>,
 }
 
@@ -715,7 +714,6 @@ impl AdmitTool {
             regions,
             overwrites,
             whole_file,
-            keys,
             called,
         } = self;
         Command::AdmitTool {
@@ -727,7 +725,6 @@ impl AdmitTool {
             regions,
             overwrites,
             whole_file,
-            keys,
             called,
             exclusive_files: false,
             revalidated_from: Vec::new(),

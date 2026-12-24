@@ -18,7 +18,6 @@ pub const CAPABILITIES: &[&str] = &[
     "checkout_clock",
     "collision_resolve",
     "collisions",
-    "composition_table",
     "confirmed_briefings",
     "delta_briefings",
     "exclusive_files",
@@ -48,7 +47,6 @@ pub const CAPABILITIES: &[&str] = &[
     "renames",
     "reservations",
     "same_task",
-    "semantic_status",
     "sender_source",
     "session_limits",
     "session_resume",
@@ -66,7 +64,6 @@ pub const CAPABILITIES: &[&str] = &[
     "task_ledger",
     "tolerant_responses",
     "unreadable_waits",
-    "versioned_keys",
     "withheld_events",
 ];
 

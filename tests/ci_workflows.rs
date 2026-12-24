@@ -397,10 +397,15 @@ fn workflow_write_scopes(text: &str) -> BTreeSet<String> {
 #[test]
 fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() {
     const REPORT: &str = "Only the nightly or flake report job writes issues. It checks out nothing and runs no repository code.";
-    const EXCEPTIONS: [(&str, &[&str], &str); 7] = [
+    const EXCEPTIONS: [(&str, &[&str], &str); 8] = [
         ("dst-nightly.yml", &["issues"], REPORT),
         ("fuzz.yml", &["issues"], REPORT),
         ("load.yml", &["issues"], REPORT),
+        (
+            "windows.yml",
+            &["issues"],
+            "Only the job that reports a Windows break on main writes issues. It checks out nothing and runs no repository code.",
+        ),
         (
             "codeql.yml",
             &["security-events"],
@@ -542,13 +547,13 @@ fn the_release_has_one_uncached_build() {
 #[test]
 fn release_smoke_is_linted_tested_and_audited() {
     let text = workflow("check.yml");
-    let lint = job(&text, "linux-lint");
+    let lint = job(&text, "linux-gate-checks");
     for command in [
         "cargo fmt --manifest-path tools/release-smoke/Cargo.toml --all -- --check",
         "cargo clippy --manifest-path tools/release-smoke/Cargo.toml --all-targets --locked -- -D warnings",
         "cargo test --manifest-path tools/release-smoke/Cargo.toml --locked",
     ] {
-        assert!(lint.contains(command), "linux-lint lacks {command}");
+        assert!(lint.contains(command), "linux-gate-checks lacks {command}");
     }
     let e2e = job(&text, "release-smoke");
     assert!(e2e.contains("platform: [Linux, macOS]"), "{e2e}");
@@ -722,17 +727,22 @@ case "$2" in
   *"/actions/workflows/"*) json='{"total_count":1}' ;;
   *"artifacts?name=macos-postmerge-"*) json='{"artifacts":[{"expired":false,"workflow_run":{"id":42}}]}' ;;
   *"/actions/runs/42") json=$STUB_MACOS ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 printf '%s\n' "$json" | jq -r "$4"
 "##;
 
+fn green_macos_run(branch: &str, event: &str) -> String {
+    serde_json::json!({
+        "path": ".github/workflows/macos-postmerge.yml", "head_repository": {"full_name": "o/r"},
+        "head_branch": branch, "event": event, "status": "completed", "conclusion": "success"
+    })
+    .to_string()
+}
+
 fn green_sha(red: &str, fail: &str, branch: &str, event: &str) -> (bool, String, String) {
     let bin = temp_dir("green-sha");
     support::write_prewarmed_executable(bin.join("gh"), FAKE_GH_GREEN);
-    let macos = serde_json::json!({
-        "path": ".github/workflows/macos-postmerge.yml", "head_repository": {"full_name": "o/r"},
-        "head_branch": branch, "event": event, "status": "completed", "conclusion": "success"
-    });
     let out = Command::new("bash")
         .arg(root().join("scripts/green-sha.sh"))
         .arg("0123456789abcdef0123456789abcdef01234567")
@@ -740,7 +750,7 @@ fn green_sha(red: &str, fail: &str, branch: &str, event: &str) -> (bool, String,
         .env("GH_REPO", "o/r")
         .env("STUB_RED", red)
         .env("STUB_FAIL", fail)
-        .env("STUB_MACOS", macos.to_string())
+        .env("STUB_MACOS", green_macos_run(branch, event))
         .output()
         .unwrap();
     let _ = fs::remove_dir_all(&bin);
@@ -798,7 +808,7 @@ fn npm_publish_skips_the_release_event_of_a_pre_release() {
 }
 
 #[test]
-fn release_publishes_latest_only_when_the_release_parent_is_green_on_every_platform() {
+fn release_publishes_latest_only_when_the_tagged_commit_is_green_on_every_platform() {
     let text = workflow("release.yml");
     let publish = job(&text, "publish");
     assert!(
@@ -810,10 +820,10 @@ fn release_publishes_latest_only_when_the_release_parent_is_green_on_every_platf
     let green = job(&text, "platforms-green");
     for part in [
         "needs.release-please.outputs.release_created == 'true'",
-        "fetch-depth: 2",
-        "parent=$(git rev-parse --verify HEAD^1)",
-        "green=$(bash scripts/green-sha.sh \"$parent\")",
-        "gh workflow run macos-postmerge.yml --ref main -f sha=\"$parent\"",
+        "TAG: ${{ needs.release-please.outputs.tag }}",
+        "sha=$(gh api \"repos/$GH_REPO/commits/tags/$TAG\" --jq .sha)",
+        "green=$(bash scripts/green-sha.sh \"$sha\")",
+        "gh workflow run macos-postmerge.yml --ref main -f sha=\"$sha\"",
         "[ \"$green\" = true ] ||",
     ] {
         assert!(
@@ -827,15 +837,15 @@ fn release_publishes_latest_only_when_the_release_parent_is_green_on_every_platf
         .map(|(body, _)| body)
         .unwrap_or_else(|| panic!("platforms-green has no poll loop: {green}"));
     for part in [
-        "green=$(bash scripts/green-sha.sh \"$parent\")",
+        "green=$(bash scripts/green-sha.sh \"$sha\")",
         "for workflow in check.yml windows.yml; do",
-        "runs?event=push&branch=main&head_sha=$parent&per_page=1",
+        "runs?event=push&branch=main&head_sha=$sha&per_page=1",
         "select(.status == \"completed\" and .conclusion == \"cancelled\")",
         "gh run rerun \"$cancelled\"",
-        "actions/artifacts?name=macos-postmerge-$parent",
-        "select(.display_title == \\\"macOS post-merge $parent\\\" and .conclusion != \\\"cancelled\\\")",
+        "actions/artifacts?name=macos-postmerge-$sha",
+        "select(.display_title == \\\"macOS post-merge $sha\\\" and .conclusion != \\\"cancelled\\\")",
         "if [ \"$tested\" -eq 0 ] && [ \"$live\" -eq 0 ]; then",
-        "gh workflow run macos-postmerge.yml --ref main -f sha=\"$parent\"",
+        "gh workflow run macos-postmerge.yml --ref main -f sha=\"$sha\"",
     ] {
         assert!(
             poll.contains(part),
@@ -846,7 +856,7 @@ fn release_publishes_latest_only_when_the_release_parent_is_green_on_every_platf
         workflow("macos-postmerge.yml").contains(
             "\nrun-name: macOS post-merge${{ inputs.sha && format(' {0}', inputs.sha) || '' }}\n"
         ),
-        "platforms-green finds the parent's macOS run by its title"
+        "platforms-green finds the commit's macOS run by its title"
     );
     let writes: Vec<&str> = green
         .lines()
@@ -858,6 +868,92 @@ fn release_publishes_latest_only_when_the_release_parent_is_green_on_every_platf
         [
             "actions: write # read the check runs, rerun a cancelled one and dispatch macos-postmerge.yml"
         ]
+    );
+}
+
+const FAKE_GH_WITH_A_TAG: &str = r#"#!/bin/sh
+echo "$*" >> "$STUB_DIR/calls"
+for filter; do :; done
+case "$*" in
+  "api repos/o/r/commits/tags/v1.2.3 --jq .sha") echo "$RELEASED"; exit ;;
+  "workflow run "*) exit ;;
+  *"$RELEASED"*) if [ "$(wc -l < "$STUB_DIR/waits")" -lt "$GREEN_AFTER" ]; then
+    echo '{"total_count":0,"artifacts":[],"workflow_runs":['"$RUN"']}' | jq -r "$filter"; exit
+  fi ;;
+esac
+exec gh-green "$@"
+"#;
+
+#[test]
+fn a_release_waits_for_a_green_run_of_the_tagged_commit_and_fails_at_the_limit() {
+    let repo = Repo::new();
+    let parent = repo.commit("README.md");
+    let released = repo.commit("src/lib.rs");
+    let bin = repo.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    for (name, script) in [
+        ("gh", FAKE_GH_WITH_A_TAG),
+        ("gh-green", FAKE_GH_GREEN),
+        ("sleep", "#!/bin/sh\necho >> \"$STUB_DIR/waits\"\n"),
+        ("seq", "#!/bin/sh\necho 0 1 2 3\n"),
+    ] {
+        support::write_prewarmed_executable(bin.join(name), script);
+    }
+    let macos = green_macos_run("main", "schedule");
+    let header = "      - name: Require the release candidate green on every platform\n";
+    let run = |tag: &str, green_after: &str, latest: &str| {
+        fs::write(bin.join("calls"), "").unwrap();
+        fs::write(bin.join("waits"), "").unwrap();
+        let out = Command::new("bash")
+            .args(["-c", &step_script("release.yml", header)])
+            .current_dir(root())
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("STUB_DIR", &bin)
+            .env("STUB_MACOS", &macos)
+            .env("GITHUB_STEP_SUMMARY", bin.join("summary"))
+            .env("GH_REPO", "o/r")
+            .env("TAG", tag)
+            .env("RELEASED", &released)
+            .env("GREEN_AFTER", green_after)
+            .env("RUN", latest)
+            .output()
+            .unwrap();
+        let read = |name: &str| fs::read_to_string(bin.join(name)).unwrap();
+        (out, read("waits").lines().count(), read("calls"))
+    };
+
+    let (out, waits, calls) = run("v1.2.3", "2", "");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(waits, 2, "publish waits for the released commit's own runs");
+    assert!(!calls.contains(&parent), "{calls}");
+
+    let (out, waits, calls) = run("v1.2.3", "9", "");
+    assert_eq!((out.status.code(), waits), (Some(1), 3), "{out:?}");
+    let dispatch = format!("workflow run macos-postmerge.yml --ref main -f sha={released}");
+    assert!(calls.contains(&dispatch), "{calls}");
+
+    let failed = |at: &str| {
+        format!(
+            r#"{{"status":"completed","conclusion":"failure","updated_at":"{at}T00:00:00Z","html_url":"https://runs/5"}}"#
+        )
+    };
+    let (out, waits, _) = run("v1.2.3", "2", &failed("2026-01-01"));
+    assert_eq!((out.status.code(), waits), (Some(1), 0), "{out:?}");
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.contains("check.yml failed on") && stderr.contains("https://runs/5"),
+        "{stderr}"
+    );
+    let (out, waits, _) = run("v1.2.3", "2", &failed("2999-01-01"));
+    assert!(
+        out.status.success() && waits == 2,
+        "a fresh failure may still be rerun: {out:?}"
+    );
+
+    let (out, _, _) = run("v9.9.9", "0", "");
+    assert!(
+        !out.status.success(),
+        "a tag without a commit proves nothing: {out:?}"
     );
 }
 
@@ -994,10 +1090,7 @@ fn windows_never_gates_merge_or_promote() {
         .nth(1)
         .and_then(|rest| rest.split("\npermissions:").next())
         .expect("windows.yml has no top-level `on:` block");
-    assert!(
-        !on.contains("merge_group"),
-        "windows.yml must not run on merge_group"
-    );
+    assert_eq!(on, "  push:\n    branches: [main]\n  workflow_dispatch:");
     let desired = read(".github/desired-settings.json");
     for context in ["Windows", "langspan-windows on Windows"] {
         assert!(
@@ -1948,9 +2041,11 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
         let result = job(&text, id);
         let needs = match lint {
             Some(lint) => {
-                let line = format!("          LINT: ${{{{ needs.{lint}.result }}}}\n");
+                let line = format!(
+                    "          LINT: ${{{{ needs.{lint}.result }}}} ${{{{ needs.linux-gate-checks.result }}}}\n"
+                );
                 assert!(result.contains(&line), "{id} lacks {line}");
-                format!("{build}, {lint}, {tests}")
+                format!("{build}, {lint}, linux-gate-checks, {tests}")
             }
             None => {
                 assert!(!result.contains("LINT:"), "{result}");
@@ -2068,7 +2163,7 @@ fn a_platform_check_passes_only_when_its_build_and_every_shard_passed() {
             let (passed, _, stderr) = with_lint(event, "true", tests, lint);
             assert!(!passed, "{event} with lint '{lint}'");
             assert!(
-                stderr.contains(&format!("the lint job ended with '{lint}'")),
+                stderr.contains(&format!("the lint or gate-checks job ended with '{lint}'")),
                 "{stderr}"
             );
         }
@@ -2158,6 +2253,7 @@ fn a_platform_check_passes_with_a_notice_only_when_a_newer_head_superseded_its_c
     for (build, lint, tests) in [
         ("cancelled", "success", "skipped"),
         ("success", "cancelled", "skipped"),
+        ("success", "success cancelled", "skipped"),
         ("cancelled", "cancelled", "cancelled"),
     ] {
         let (passed, text) = check("pull_request", build, lint, tests, &newer);
@@ -2171,6 +2267,9 @@ fn a_platform_check_passes_with_a_notice_only_when_a_newer_head_superseded_its_c
         ("pull_request", "cancelled", "success", run_head.as_str()),
         ("pull_request", "failure", "cancelled", newer.as_str()),
         ("pull_request", "cancelled", "failure", newer.as_str()),
+        ("pull_request", "success", "failure cancelled", &newer),
+        ("pull_request", "success", "cancelled failure", &newer),
+        ("pull_request", "success", "success ", &newer),
         ("pull_request", "cancelled", "success", ""),
         ("pull_request", "cancelled", "success", "not-a-commit"),
         ("promotion", "cancelled", "success", newer.as_str()),
@@ -2184,6 +2283,8 @@ fn a_platform_check_passes_with_a_notice_only_when_a_newer_head_superseded_its_c
         );
         assert!(!text.contains("superseded"), "{text}");
     }
+    let (passed, text) = check("push", "success", "success success", "success", "");
+    assert!(passed, "lint and gate-checks both passed: {text}");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -2291,6 +2392,10 @@ fn a_pull_request_runs_the_fast_lane_and_a_main_push_every_test() {
     let fast = profile(&config, "ci-fast");
     assert!(fast.contains("inherits = \"ci\""), "{fast}");
     assert!(fast.contains("default-filter = "), "{fast}");
+    let read_versions = "versions_in_docs npm_package claude_plugin binary_versions writing_style";
+    for name in read_versions.split(' ') {
+        assert!(fast.contains(&format!("(langspan::{name})")), "{name}");
+    }
     for name in ["default", "ci"] {
         assert!(
             !profile(&config, name).contains("default-filter"),
@@ -2970,7 +3075,9 @@ fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
         let restore = job
             .split("uses: actions/cache/restore@")
             .skip(1)
-            .find(|restore| !restore.contains(GATE_CHECKS_CACHE_KEY))
+            .find(|restore| {
+                restore.contains("restore-keys: ${{ steps.keys.outputs.build-prefix }}")
+            })
             .unwrap_or_else(|| panic!("{id} restores no build cache"));
         for part in [
             "BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n",
@@ -3024,13 +3131,13 @@ fn cargo_audit_has_its_own_cache_and_the_build_cache_paths_stay_put() {
         ),
         "CACHE_PATHS changed; change it in a pull request of its own"
     );
-    let job = job(&text, "linux");
+    let job = job(&text, "linux-lint");
     let restore = job
         .split("- name: Restore cargo-audit\n")
         .nth(1)
-        .expect("linux doesn't restore cargo-audit");
+        .expect("linux-lint doesn't restore cargo-audit");
     for part in [
-        "AUDIT_PREFIX: cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-\n",
+        "AUDIT_PREFIX: cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-linux-\n",
         "AUDIT_HASH: ${{ hashFiles('scripts/install-ci-tools.sh') }}\n",
         "echo \"audit-prefix=$AUDIT_PREFIX\"\n",
         "echo \"audit=$AUDIT_PREFIX$AUDIT_HASH\"\n",
@@ -3049,12 +3156,12 @@ fn cargo_audit_has_its_own_cache_and_the_build_cache_paths_stay_put() {
     }
     assert!(
         restore.contains("- name: Install the dependency policy"),
-        "linux restores cargo-audit after installing it"
+        "linux-lint restores cargo-audit after installing it"
     );
     let save = job
         .split("- name: Save cargo-audit\n")
         .nth(1)
-        .expect("linux doesn't save cargo-audit");
+        .expect("linux-lint doesn't save cargo-audit");
     assert!(save.starts_with(
         "        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}\n"
     ), "cargo-audit could be saved off trusted pushes, or not after a failed test");
@@ -3227,8 +3334,8 @@ fn a_cold_run_on_main_saves_under_keys_the_skipped_restores_did_not_name() {
         "a save reads a key from a restore that a cold run skips"
     );
     for (id, kinds) in [
-        ("linux", &["build", "audit"][..]),
-        ("linux-lint", &["build"][..]),
+        ("linux", &["build"][..]),
+        ("linux-lint", &["build", "audit"][..]),
         ("macos", &["build"][..]),
     ] {
         let job = job(&text, id);
@@ -3280,7 +3387,7 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
     assert!(macos.contains(
         "\n          LANGSPAN_CHECK_PORTABLE: \"false\"\n        run: sh scripts/check.sh\n"
     ));
-    assert!(!job(&text, "linux").contains("LANGSPAN_CHECK_PORTABLE"));
+    assert!(!job(&text, "linux-lint").contains("LANGSPAN_CHECK_PORTABLE"));
     let check = read("scripts/check.sh");
     let portable: Vec<&str> = check
         .split("if [ \"$portable\" = true ]; then\n")
@@ -3288,6 +3395,8 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
         .map(|block| &block[..block.find("\nfi\n").expect("the block ends")])
         .collect();
     let skipped = portable.join("\n");
+    let lint_ends = check.find("if [ \"$lane\" = lint ]; then\n  leftovers\n");
+    assert!(check.find("cargo doc --workspace") < lint_ends);
     for command in [
         "cargo fmt --all -- --check",
         "cargo deny --locked check",
@@ -3341,7 +3450,7 @@ fn check_sh_refuses_an_unknown_lint_setting_or_a_lint_lane_with_lint_off() {
     );
     assert_eq!(code, Some(2), "{stderr}");
     assert!(
-        stderr.contains("the lint lane runs only lint, which LANGSPAN_CHECK_LINT=false skips"),
+        stderr.contains("the lint lane runs lint, which LANGSPAN_CHECK_LINT=false skips"),
         "{stderr}"
     );
 }
@@ -3412,13 +3521,13 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
         "\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n",
         "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}\n",
         "        run: bash scripts/ci-changes.sh\n",
-        "      - name: Check lint\n        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n        run: sh scripts/check.sh\n",
+        "      - name: Check formatting, dependencies, lint and the docs\n        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n          LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}\n        run: sh scripts/check.sh\n",
     ] {
         assert!(lint.contains(line), "linux-lint lacks {line}");
     }
     assert!(!lint.contains("env.FAST_LANE != 'true'"), "{lint}");
     assert!(job(&text, "linux").contains(
-        "\n          LANGSPAN_CHECK_LINT: \"false\"\n        run: sh scripts/check.sh\n"
+        "\n          LANGSPAN_CHECK_LINT: \"false\"\n          LANGSPAN_CHECK_PORTABLE: \"false\"\n        run: sh scripts/check.sh\n"
     ));
     assert!(!job(&text, "macos").contains("LANGSPAN_CHECK_LINT"));
 }
@@ -3438,7 +3547,7 @@ fn every_linux_job_that_runs_gate_checks_restores_one_build_that_only_a_main_pus
         let all = steps(&job(&text, id));
         let restore = all
             .iter()
-            .position(|step| step.contains("- name: Restore the gate-checks build\n"))
+            .position(|step| step.contains("name: Restore the gate-checks build\n"))
             .unwrap_or_else(|| panic!("{id} does not restore the gate-checks build"));
         let step = &all[restore];
         assert!(
@@ -3536,11 +3645,11 @@ fn the_suite_shares_one_policy_build_of_gate_checks_on_every_platform() {
 #[test]
 fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outside_the_workspace() {
     let text = workflow("check.yml");
-    let lint = job(&text, "linux-lint");
+    let lint = job(&text, "linux-gate-checks");
     let step = steps(&lint)
         .into_iter()
         .find(|step| step.contains("- name: Check tools/gate-checks\n"))
-        .expect("linux-lint has a Check tools/gate-checks step");
+        .expect("linux-gate-checks has a Check tools/gate-checks step");
     for line in [
         "if: steps.changes.outputs.code == 'true'\n",
         "CARGO_TARGET_DIR: ${{ runner.temp }}/gate-checks\n",
@@ -3555,6 +3664,8 @@ fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outsi
             "the gate-checks step lacks {line}:\n{step}"
         );
     }
+    let tool = read("tools/gate-checks/Cargo.toml");
+    assert!(tool.contains("\n[profile.dev.package.\"*\"]\nopt-level = 1\n"));
     assert!(
         !step.contains("cargo test --manifest-path tools/gate-checks"),
         "cargo test runs the gate-checks test binaries one after another:\n{step}"
@@ -3564,7 +3675,7 @@ fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outsi
         .position(|step| {
             step.contains("bash scripts/install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-nextest\n")
         })
-        .expect("linux-lint installs cargo-nextest");
+        .expect("linux-gate-checks installs cargo-nextest");
     let runs = steps(&lint)
         .into_iter()
         .position(|step| step.contains("- name: Check tools/gate-checks\n"))
@@ -3694,7 +3805,7 @@ fn the_build_cache_holds_dependencies_and_is_keyed_by_platform_toolchain_and_loc
     let lockfile = "${{ hashFiles('Cargo.lock') }}";
     for (name, keys) in [
         ("check.yml", 4),
-        ("macos-postmerge.yml", 1),
+        ("macos-postmerge.yml", 2),
         ("dst-nightly.yml", 2),
     ] {
         let text = workflow(name);
@@ -3808,6 +3919,11 @@ fn cache_size(paths: &str, limit_mb: &str) -> (String, String) {
 
 #[test]
 fn the_build_cache_is_saved_only_within_its_size_limit() {
+    let text = workflow("check.yml");
+    assert!(text.contains("\n  CACHE_LIMIT_MB: 3072\n"));
+    assert!(read("scripts/ci-cache-prune.sh").contains("\"$target/doc\""));
+    assert!(job(&text, "linux").contains("cached: ${{ steps.cache.outputs.cache-hit }}\n"));
+    assert!(job(&text, "linux-result").contains("needs.linux.outputs.cached != 'true'\n"));
     let dir = temp_dir("cache-tree");
     fs::create_dir_all(dir.join("target/debug")).unwrap();
     fs::write(dir.join("target/debug/big"), vec![7u8; 3 * 1024 * 1024]).unwrap();
@@ -4835,7 +4951,7 @@ fn an_advisory_dry_run_fails_linux_on_a_known_advisory_and_reports_apart() {
     );
     let setting = "LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}\n";
     assert_eq!(text.matches("LANGSPAN_ADVISORY_DRY_RUN").count(), 1);
-    assert!(job(&text, "linux").contains(&format!("          {setting}")));
+    assert!(job(&text, "linux-lint").contains(&format!("          {setting}")));
 
     let check = read("scripts/check.sh");
     let real = "  cargo audit --deny warnings $audit_flags\n";
@@ -5755,11 +5871,19 @@ fn macos_postmerge_runs_on_main_every_30_minutes_skips_tested_head_and_reports_m
     let macos = job(&text, "macos");
     assert!(macos.contains("ref: ${{ needs.resolve.outputs.sha }}"));
     assert!(macos.contains("actions/cache/restore@"));
+    assert!(macos.contains("LANGSPAN_CHECK_LINT: \"false\"\n"));
+    let lint = job(&text, "macos-lint");
+    assert!(lint.contains("ref: ${{ needs.resolve.outputs.sha }}"));
+    assert!(lint.contains("LANGSPAN_CHECK_LANE: lint\n"));
+    assert!(lint.contains("name: gate-checks-macos\n"));
     let shards = job(&text, "macos-tests");
+    assert!(shards.contains("needs: [resolve, macos, macos-lint]\n"));
+    assert!(shards.contains("pattern: \"*-macos\"\n"));
     assert!(shards.contains("shard: [1, 2, 3, 4, 5, 6]"));
     assert!(shards.contains("ref: ${{ needs.resolve.outputs.sha }}"));
     let result = job(&text, "macos-result");
     assert!(result.contains("bash scripts/ci-shard-results.sh \"$RUNNER_TEMP/junit\""));
+    assert!(result.contains("LINT: ${{ needs.macos-lint.result }}\n"));
     let marker = steps(&result)
         .into_iter()
         .find(|step| step.starts_with("- name: Keep the completed main marker\n"))
@@ -5797,7 +5921,62 @@ fn macos_postmerge_runs_on_main_every_30_minutes_skips_tested_head_and_reports_m
         .collect::<Vec<_>>()
         .join("\n");
     assert!(!windows_code.contains("trunk-red"));
-    assert!(!windows_code.contains("issues: write"));
+    let red = job(&windows, "main-red");
+    assert!(red.contains("needs.crate.result != 'success' && github.ref == "));
+    assert!(red.contains("TITLE: \"main-red: Windows checks failing on main\"\n"));
+    assert!(!red.contains("--label"), "a Windows break stops no landing");
+    assert!(red.contains("gh issue create"));
+    assert!(
+        !red.contains("actions/checkout"),
+        "the job that writes issues runs no repository code"
+    );
+    let crate_job = job(&windows, "crate");
+    assert!(
+        crate_job.contains("\n    permissions:\n      contents: read\n    steps:\n"),
+        "{crate_job}"
+    );
+    assert!(!crate_job.contains(": write"), "{crate_job}");
+    assert_eq!(windows_code.matches(": write").count(), 1, "{windows_code}");
+}
+
+#[test]
+fn a_windows_break_is_reported_on_our_issue_and_never_on_another_with_the_phrase() {
+    let dir = temp_dir("windows-red");
+    let gh = r#"#!/bin/sh
+echo "$*" >> "$CALLS"
+case "$1 $2" in "issue list") for filter; do :; done; echo "$ISSUES" | jq -r "$filter" ;; esac
+"#;
+    support::write_prewarmed_executable(dir.join("gh"), gh);
+    let ours = "main-red: Windows checks failing on main";
+    let theirs = format!(r#"{{"number":7,"title":"Re: {ours}"}}"#);
+    let own = format!(r#"{{"number":9,"title":"{ours}"}}"#);
+    for (issues, wanted) in [
+        (format!("[{theirs},{own}]"), "issue comment 9 --body"),
+        (
+            format!("[{theirs}]"),
+            "issue create --title main-red: Windows",
+        ),
+    ] {
+        let calls = dir.join("calls");
+        let _ = fs::remove_file(&calls);
+        let out = Command::new("bash")
+            .args(["-c", &step_script("windows.yml", "  main-red:\n")])
+            .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+            .env("CALLS", &calls)
+            .env("ISSUES", &issues)
+            .env("TITLE", ours)
+            .env("BODY", "broken")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let calls = fs::read_to_string(&calls).unwrap();
+        assert!(calls.lines().last().unwrap().starts_with(wanted), "{calls}");
+        assert!(
+            calls.starts_with("issue list --app github-actions --state open "),
+            "{calls}"
+        );
+    }
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

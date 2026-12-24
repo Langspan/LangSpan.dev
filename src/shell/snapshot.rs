@@ -305,47 +305,46 @@ pub fn checkout_left(
     })
 }
 
-/// The files whose content differs between two snapshots of one workspace.
-///
-/// - Listed in both: their content versions are compared.
-/// - Listed only before: the file is now as in `HEAD`, and `current` (the
-///   file on disk now) is compared with the version before.
-/// - Listed only after: it was as in `HEAD` before. It changed when Git says
-///   the file on disk now differs from `HEAD`: untracked, or one status
-///   column clean. When both columns changed the index moved too, and
-///   whether the file differs from `HEAD` is not known.
-///
-/// A moved `HEAD` changes what "as in `HEAD`" means, so the set is unknown.
+/// The files whose content differs between two snapshots of one workspace,
+/// and those of them the command may not have changed. One listed only before
+/// is compared as it is now, one listed only after with `committed`, the
+/// files asked for in the `HEAD` of before, unless Git tells that it changed.
 pub fn changed(
     before: &Snapshot,
     after: &Snapshot,
     current: impl Fn(&str) -> Option<FileState>,
-) -> Result<Vec<String>, String> {
-    if before.head != after.head {
-        return Err("HEAD moved during the command".into());
-    }
+    committed: impl Fn(&[&str]) -> BTreeMap<String, FileState>,
+) -> Result<(Vec<String>, Vec<String>), String> {
+    let stayed = before.head == after.head;
+    let told = |entry: &Entry| match entry.codes.as_slice() {
+        [code] => stayed && (code == "??" || code.starts_with(' ') || code.ends_with(' ')),
+        _ => false,
+    };
+    let new = after
+        .files
+        .iter()
+        .filter(|(path, entry)| !before.files.contains_key(*path) && !told(entry));
+    let committed = committed(&new.map(|(path, _)| path.as_str()).collect::<Vec<_>>());
     let paths: BTreeSet<&String> = before.files.keys().chain(after.files.keys()).collect();
-    let mut changed = Vec::new();
+    let (mut changed, mut unsure) = (Vec::new(), Vec::new());
     for path in paths {
-        let differs = match (before.files.get(path), after.files.get(path)) {
-            (Some(old), Some(new)) => old.state != new.state,
-            (Some(old), None) => current(path).ok_or(UNVERSIONED)? != old.state,
-            (None, Some(new)) => match new.codes.as_slice() {
-                [code] if code == "??" || code.starts_with(' ') || code.ends_with(' ') => true,
-                _ => {
-                    return Err(
-                        "Git's index changed for a file during the command, so whether its content changed is not known"
-                            .into(),
-                    );
-                }
+        let (differs, sure) = match (before.files.get(path), after.files.get(path)) {
+            (Some(old), Some(new)) => (old.state != new.state, true),
+            (Some(old), None) => (current(path).ok_or(UNVERSIONED)? != old.state, stayed),
+            (None, Some(new)) => match committed.get(path) {
+                Some(old) => (*old != new.state, true),
+                None => (true, told(new)),
             },
-            (None, None) => false,
+            (None, None) => (false, true),
         };
         if differs {
             changed.push(path.clone());
         }
+        if differs && !sure {
+            unsure.push(path.clone());
+        }
     }
-    Ok(changed)
+    Ok((changed, unsure))
 }
 
 #[cfg(test)]

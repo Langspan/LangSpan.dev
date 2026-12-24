@@ -17,7 +17,7 @@ prints the table in effect, `--json` prints it as rows, and the MCP tool
 | Case | Policy | Configurable |
 | --- | --- | --- |
 | `advisory`: briefings, peer notices, interface notices, break alerts, remote awareness | Advisory: informs, never holds a write | No |
-| `conflict`: another session holds the file, an overlapping region or an exported symbol the file directly imports and uses | `refuse` (default) or `wait` | Yes, and the wait's bound |
+| `conflict`: another session holds the file or an overlapping region | `refuse` (default) or `wait` | Yes, and the wait's bound |
 | `stale_base`: the file changed after this session last read it | Refuse | No |
 | `unread_lines`: the edit would change lines another live session wrote, unread | Refuse | No |
 | `commit_held`: a commit would take another live session's changes | Refuse | No |

@@ -506,14 +506,18 @@ fn an_incomplete_snapshot_records_nothing_and_decides_nothing() {
 }
 
 #[test]
-fn a_command_that_moves_head_is_not_attributed() {
+fn a_command_that_moves_head_is_judged_by_what_it_left_uncommitted() {
     let f = Fixture::new();
-    let command = "printf x > b.txt && git add b.txt && git -c user.name=T -c user.email=t@example.invalid commit -q -m b";
-    let (pre, post) = f.bash_call(ALICE, "alice-1", command);
+    let commit = "git -c user.name=T -c user.email=t@example.invalid commit -q -m b";
+    let command = format!("printf x > b.txt && git add b.txt && {commit}");
+    let (pre, post) = f.bash_call(ALICE, "alice-1", &command);
     assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
-    let post = post.unwrap();
-    assert_eq!(post.coverage, "shell_unobserved", "{post:?}");
-    assert!(post.detail.contains("HEAD moved"), "{}", post.detail);
+    assert_eq!(post.unwrap().coverage, "shell_unchanged");
+    let command = format!("printf y > b.txt && git add b.txt && {commit} && printf z > c.txt");
+    let post = f.bash_call(ALICE, "alice-2", &command).1.unwrap();
+    assert_eq!(post.coverage, "shell_observed", "{post:?}");
+    let context = f.prompt(BOB).unwrap_or_default();
+    assert!(context.contains("c.txt"), "{context}");
 }
 
 #[test]
@@ -888,6 +892,42 @@ fn a_background_command_seen_ended_stops_contesting_runs_that_start_after() {
     assert_eq!(credited(&f, CAROL), ["gen3.txt*"]);
 }
 
+/// Register `count` sessions beside `session`: more than one status view holds.
+fn crowd(f: &Fixture, session: &str, count: usize) {
+    use langspan::{ipc::client, protocol::Request};
+    use langspan_core::{Command, LivenessStatus, Outcome, ProcessIdentity};
+    let state_dir = f.base.join("state");
+    let mut n = 0;
+    let mut ask = |command| {
+        n += 1;
+        let request = Request::new(format!("crowd-{n}"), command);
+        client::call(&state_dir, &request).unwrap().outcome
+    };
+    let Outcome::Status { state, .. } = ask(Command::Status) else {
+        panic!("no status");
+    };
+    let beside = state.sessions().get(&format!("claude-code.{session}"));
+    let workspace_id = beside.unwrap().workspace_id.clone();
+    for n in 0..count {
+        let session_id = format!("claude-code.crowd-{n:04}");
+        ask(Command::SessionRegister {
+            session_id: session_id.clone(),
+            workspace_id: workspace_id.clone(),
+            parent: None,
+            headless: false,
+        });
+        let process = ProcessIdentity {
+            pid: 1,
+            start_token: "crowd".into(),
+        };
+        ask(Command::ObserveSessionLiveness {
+            session_id,
+            process,
+            status: LivenessStatus::Alive,
+        });
+    }
+}
+
 /// Issue #1903: a lead's background launch of an agent lasts as long as
 /// the agent, and contested every file the agent's or a parallel agent's
 /// own commands wrote. A live launch with a registered session's process
@@ -949,6 +989,9 @@ fn a_background_launch_of_a_registered_agent_contests_only_what_it_names() {
     let (_, carol) = f.bash_call(CAROL, "carol-1", &unnamed(2));
     assert_eq!(carol.unwrap().coverage, "shell_observed");
     assert_eq!(credited(&f, CAROL), ["agent2.txt*"]);
+    crowd(&f, BOB, 400);
+    let (_, carol) = f.bash_call(CAROL, "carol-crowd", &unnamed(4));
+    assert_eq!(carol.unwrap().coverage, "shell_observed");
     // With its agent gone and the launch still running, the launch may
     // write anything again.
     Process::new("kill")

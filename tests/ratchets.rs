@@ -1263,7 +1263,7 @@ fn in_a_release_build(source: &str) -> String {
     kept
 }
 
-const TEST_SETTINGS_A_RELEASE_STILL_READS: [&str; 16] = [
+const TEST_SETTINGS_A_RELEASE_STILL_READS: [&str; 15] = [
     "CHECK_MINE_TREE",
     "COMMIT_STEP_MS",
     "COMPACT_GATE",
@@ -1275,7 +1275,6 @@ const TEST_SETTINGS_A_RELEASE_STILL_READS: [&str; 16] = [
     "MANUAL_LIVENESS",
     "PUSH_BUDGET_MS",
     "SCAN_EVERY_MS",
-    "SEMANTIC_BLOCKING_OFF",
     "SYMBOL_BUDGET_MS",
     "TURN_TTL_MS",
     "WATCH_GRACE_MS",

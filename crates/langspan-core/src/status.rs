@@ -23,10 +23,7 @@ pub const STATUS_RECENT_MS: u64 = 60 * 60 * 1000;
 /// What the bounded status view left out, so that a reader can tell a quiet
 /// coordinator from a trimmed answer.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct StatusSummary {
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub semantic_status: BTreeMap<String, crate::SemanticStatus>,
     /// Admissions no longer open (completed, expired or invalidated), per
     /// session. They are not listed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -112,7 +109,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         write_runs: _,
         conflict_waits: _,
         unsettled: _,
-        units: _,
     } = state;
     let mut summary = StatusSummary::default();
     let mut open = BTreeMap::new();
@@ -362,13 +358,6 @@ pub fn shrink_status(
 ) {
     if fits(view, summary) {
         return;
-    }
-    if !summary.semantic_status.is_empty() {
-        summary.semantic_status.clear();
-        summary.omitted.push("semantic_status".into());
-        if fits(view, summary) {
-            return;
-        }
     }
     for part in &TRIMS {
         if (part.trim)(view) {
