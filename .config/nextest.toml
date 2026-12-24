@@ -9,11 +9,22 @@
 # The local landing gate and the release proof (scripts/land-gate.sh) set
 # none: there a test runs once, and a flaky one fails the landing.
 nextest-version = { required = "0.9.152" }
-experimental = ["wrapper-scripts"]
+experimental = ["setup-scripts", "wrapper-scripts"]
+
+# No test reads the Git settings of the person or the machine: a hook or a
+# signing key set there would decide the result, and LangSpan's own push
+# check would enter each test's repository in the person's live data.
+[scripts.setup.no-git-settings]
+command = ["sh", "-c", 'printf "GIT_CONFIG_GLOBAL=/dev/null\nGIT_CONFIG_NOSYSTEM=1\n" >> "$NEXTEST_ENV"']
 
 [scripts.wrapper.doc-reads]
 command = ["sh", "-c", 'exec bash "${LANGSPAN_GATE_POLICY:-.}/scripts/gate-checks.sh" doc-read-set "$@"', "doc-reads"]
 target-runner = "within-wrapper"
+
+[[profile.default.scripts]]
+platform = "cfg(unix)"
+filter = "all()"
+setup = "no-git-settings"
 
 [[profile.default.scripts]]
 platform = { host = 'cfg(target_os = "macos")' }
