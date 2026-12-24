@@ -302,7 +302,7 @@ Any failure is a note in the diagnostic, never a decision.
   several same-named definitions has no single new signature, so it does
   not alert either (test
   `a_second_same_named_definition_coming_or_going_is_not_a_changed_signature_at_the_write`
-  in `tests/break_alerts.rs`).
+  in `tests/awareness/break_alerts.rs`).
 - A notice attributed to no session (the file was changed outside any
   reported edit) does not alert, nor does an uncommitted one whose session
   ended. A committed, unmerged change of another worktree alerts after its
@@ -384,11 +384,11 @@ known, a same-count change can be checked as exactly as a count is now.
 Recorded in [the roadmap](../roadmap.md), row B10, whose renames and removals
 are built; this part is not. The test
 `a_signature_change_that_keeps_the_count_is_not_told_at_the_write` in
-`tests/break_alerts.rs` holds the current behavior.
+`tests/awareness/break_alerts.rs` holds the current behavior.
 
 ## Tests
 
-`tests/break_alerts.rs` drives the real daemon, observer, indexer and hook
+`tests/awareness/break_alerts.rs` drives the real daemon, observer, indexer and hook
 executable in a temporary Git repository: a peer's Rust signature change is
 alerted at another session's `Write` with both counts, signatures, file, line
 and peer; a call with the new count gets nothing; the same notice is not
@@ -414,7 +414,7 @@ counts for every indexed language, `crates/langspan-core/tests/core/call_breaks.
 the fit rule and the bounds, and `src/regions/breaks.rs` placing replacements and
 hunks, refusing a replacement whose result would pass the parser's bound,
 and checking a multiline call when only its argument line is written.
-For roadmap B10, `tests/break_alerts.rs` also has a Python rename recorded as
+For roadmap B10, `tests/awareness/break_alerts.rs` also has a Python rename recorded as
 `renamed` with its new name, whose old-name call gets one line naming the new
 name and file while a call of the new name gets nothing, once per session
 (`a_call_to_a_peers_renamed_function_is_told_the_new_name_once`); a Rust rename
@@ -433,7 +433,7 @@ type pairs never linked; `crates/langspan-core/tests/core/renames.rs`
 the shape of a `renamed` change; `src/graph.rs` a rename through a real index
 pass and an index from before body digests; and `src/regions/breaks.rs` the rename and
 removal lines and their bounds.
-For issue #194, `tests/graph.rs` has two sessions in two worktrees of one
+For issue #194, `tests/awareness/graph.rs` has two sessions in two worktrees of one
 repository: Alice renames `parse_config` in a linked worktree and saves, and
 Bob's `Write` in the main checkout that calls `parse_config` gets the alert
 naming the rename and the worktree, once

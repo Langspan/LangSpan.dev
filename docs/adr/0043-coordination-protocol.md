@@ -424,8 +424,8 @@ vectors and tests. The slices:
    threat-model update and the conformance vectors run over both
    transports. Done when a subscribed session receives a peer's change
    without polling, in an integration test with two real sessions. Built:
-   `tests/subscriptions.rs`, `tests/websocket.rs` and
-   `tests/transport_conformance.rs`.
+   `tests/coordinator/subscriptions.rs`, `tests/quick/websocket.rs` and
+   `tests/coordinator/transport_conformance.rs`.
 2. **The unit, [#629](https://github.com/Langspan/LangSpan.dev/issues/629).**
    Per-key versions and hashes. Built in the coordinator, never sent by a
    client, withdrawn on 23 December 2026.
@@ -436,7 +436,7 @@ vectors and tests. The slices:
    frames, with unfiltered pages. A test verifies a filtered subscription
    across a gap by reading it unfiltered. It is independent of 1 to 3.
    Built: `src/store/chain.rs` and, on the wire,
-   `tests/event_log_coordinator.rs` and `tests/subscriptions.rs`
+   `tests/coordinator/event_log_coordinator.rs` and `tests/coordinator/subscriptions.rs`
    (issue #631).
 5. **Spec and conformance, [#631](https://github.com/Langspan/LangSpan.dev/issues/631).**
    The normative spec, a JSON Schema per frame, scenario vectors from
@@ -445,7 +445,7 @@ vectors and tests. The slices:
    `docs/protocol/`, `tests/protocol_conformance.rs`, and
    `langspan conformance run`, which replays the vectors against a
    coordinator behind an adapter that takes the log and each request's time
-   (`tests/conformance_suite.rs`: the reference, and a second coordinator
+   (`tests/coordinator/conformance_suite.rs`: the reference, and a second coordinator
    written from the spec).
 6. **Reach, [#632](https://github.com/Langspan/LangSpan.dev/issues/632).** The
    embedding API, with the suite in its CI.

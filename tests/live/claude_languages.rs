@@ -9,7 +9,7 @@
 //! suite:
 //!
 //! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_languages --run-ignored only --no-capture
+//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only --no-capture claude_languages::
 //! ```
 //!
 //! `DIR` is the agent's own sign-in folder. Both sessions run with
@@ -22,8 +22,7 @@
 use serde_json::Value;
 use std::{fs, path::Path, process::Command, time::Duration};
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use support::git;
 

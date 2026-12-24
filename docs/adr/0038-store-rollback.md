@@ -41,7 +41,7 @@ open coordination store: this store was last written by LangSpan 0.6.0 and holds
 
 Without a newer build named, the error is the existing one naming the
 sequence that failed: the store is damaged, not newer. No event is appended
-and nothing is reset in either case. Tests (`tests/store.rs`):
+and nothing is reset in either case. Tests (`tests/quick/store.rs`):
 `an_earlier_build_refuses_a_newer_store_with_one_line_naming_the_build_needed`
 (a recorded 99.1.0 and an event kind this build has no variant for),
 `the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one`,

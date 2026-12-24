@@ -142,7 +142,7 @@ and response vector must encode to its own bytes.
 - Withdrawing a capability needs no version bump: a client that asks for it is
   granted the rest. A request it withdraws is another matter: a client that
   outlives the update may rest a guard on the answer, so
-  `REFUSED_OF_0_70_0` in `tests/protocol.rs` names each request of the last
+  `REFUSED_OF_0_70_0` in `tests/quick/protocol.rs` names each request of the last
   release that is refused on purpose, and `recap` is still answered with the
   live sessions for one release, as the state summary still carries three
   counts of removed features, always 0, which 0.70.0 needs to read it. `briefing_outcomes`, `git_trouble`,

@@ -119,7 +119,7 @@ under the gate the repository declares in `.langspan/land.json`.**
   fails safe when ignored: without `quarantine` no flaky test is excused,
   and the promotion keys only change what `promote` does. Releases up to
   0.56.0 still refuse a key they don't know. Tests:
-  `tests/land_gate/land_json.rs`.
+  `tests/land/land_gate/land_json.rs`.
 - **Read from the integration branch.** `onto` and `remote` are read from
   the checkout's `HEAD` commit. The gate is read from the integration branch
   as fetched, never from the commits being landed, so a commit can't change

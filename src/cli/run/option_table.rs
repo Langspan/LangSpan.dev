@@ -1,7 +1,7 @@
 //! The option table: each command form in the help, every option the parser
 //! knows, and what every command line of the two must show, whatever its
 //! wording. Test code, shared by the binary's in-process check
-//! (`run/option_matrix.rs`) and `tests/cli_golden.rs`, which runs a sample
+//! (`run/option_matrix.rs`) and `tests/quick/cli_golden.rs`, which runs a sample
 //! of it through the binary (issue #458). The rules, not the messages, are
 //! the contract: a wording change changes nothing here, and a new command
 //! or option adds one line to its list.

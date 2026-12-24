@@ -2,7 +2,7 @@
 //! "Transport"): the committed events that touch one of its keys, made by
 //! another session of its workspace. The transport decides when a frame
 //! goes out; this decides which events it carries. Capability
-//! `subscriptions`. Tested in `tests/subscriptions.rs`.
+//! `subscriptions`. Tested in `tests/coordinator/subscriptions.rs`.
 
 use std::fmt;
 

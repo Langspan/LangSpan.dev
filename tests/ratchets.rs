@@ -1400,6 +1400,54 @@ fn names_its_file(program: &str, folder: &str, file: &str) -> bool {
     format!("\n{program}").contains(&line)
 }
 
+const JOINED: [&str; 9] = [
+    "awareness",
+    "coordinator",
+    "hosts",
+    "land",
+    "live",
+    "ownership",
+    "quick",
+    "shipped",
+    "swarm",
+];
+
+const ALONE: [&str; 15] = [
+    "adr_numbers",
+    "ci_workflows",
+    "claims",
+    "demo",
+    "engineering_knowledge",
+    "formal_model_sources",
+    "install_script",
+    "protocol_conformance",
+    "ratchets",
+    "readme_and_agent_docs",
+    "setup",
+    "swarm_launch",
+    "tool_count_in_docs",
+    "versions_in_docs",
+    "windows_coordinator",
+];
+
+#[test]
+fn a_new_test_file_joins_a_program_that_exists() {
+    let mut found: Vec<String> = fs::read_dir("tests")
+        .unwrap()
+        .filter_map(|entry| {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            name.strip_suffix(".rs").map(str::to_owned)
+        })
+        .collect();
+    found.sort();
+    let mut known = [&JOINED[..], &ALONE].concat();
+    known.sort_unstable();
+    assert_eq!(
+        found, known,
+        "each program in tests/ links the whole library again: put a new file in the folder of the program on its subject, and name it there"
+    );
+}
+
 #[test]
 fn every_file_of_a_joined_test_program_is_a_module_of_it() {
     let program = "#[path = \"core/a.rs\"]\nmod a;\n// #[path = \"core/b.rs\"]\nmod b;\n";
@@ -1413,6 +1461,11 @@ fn every_file_of_a_joined_test_program_is_a_module_of_it() {
         "crates/langspan-graph/tests/languages",
     ] {
         test_sources(Path::new(tests), &mut files);
+    }
+    for folder in JOINED {
+        let entries = fs::read_dir(Path::new("tests").join(folder)).unwrap();
+        let direct = entries.map(|entry| entry.unwrap().path());
+        files.extend(direct.filter(|path| path.extension().is_some_and(|ext| ext == "rs")));
     }
     files.extend(
         ["event_vectors.rs", "tolerant_responses.rs"]

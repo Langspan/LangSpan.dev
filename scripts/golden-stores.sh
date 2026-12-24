@@ -12,7 +12,7 @@ Usage: bash scripts/golden-stores.sh VERSION [BINARY]
   RELEASE_REF  env override for the commit to build instead of tag vVERSION
 
 Writes tests/fixtures/store-VERSION/alice.sqlite3 and bob.sqlite3 without
-overwriting existing directories. Then run tests/golden_stores.rs with
+overwriting existing directories. Then run tests/quick/golden_stores.rs with
 LANGSPAN_UPDATE_GOLDEN=1 and review the generated <store>.state.json files.
 EOF
 }

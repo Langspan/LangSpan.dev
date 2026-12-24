@@ -4,7 +4,7 @@
 //! times. The commands read `HOME`, the state directory, the working
 //! directory and stdin, which a test cannot set within its own process,
 //! so this test starts itself once per command with those set, and that
-//! process runs each of the command's lines in turn. `tests/cli_golden.rs`
+//! process runs each of the command's lines in turn. `tests/quick/cli_golden.rs`
 //! runs a sample of the table through the binary, which checks that `main`
 //! wires this dispatch.
 

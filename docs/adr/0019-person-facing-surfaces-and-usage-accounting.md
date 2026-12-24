@@ -161,7 +161,7 @@ needed and every host is covered:
   key it does not know.
 
 Tests: `src/person/notify.rs` (limits on an injected clock, body length, path
-and session shortening, notifier arguments) and `tests/notify.rs` (a real
+and session shortening, notifier arguments) and `tests/coordinator/notify.rs` (a real
 daemon and hook executables with a stand-in notifier first on the daemon's
 `PATH` that records its arguments: none started with notices off, exactly
 one per refusal and the second dropped, a sound only when switched on, a
@@ -461,8 +461,8 @@ landing and a failed check, activity in the last two hours, a restart and a
 reboot in the gap, the gap ending, a point older than the events read,
 inherited times, the range of the setting, the list bounds and the cut),
 `src/since.rs` (the section's byte bound at every limit, quoting, the full
-form), `tests/briefing.rs` (a real daemon and real `SessionStart` events)
-and `tests/protocol.rs` (the capability's vectors in
+form), `tests/awareness/briefing.rs` (a real daemon and real `SessionStart` events)
+and `tests/quick/protocol.rs` (the capability's vectors in
 `fixtures/recap-since-response-v10.json`). Not yet run on a host after an
 overnight gap.
 

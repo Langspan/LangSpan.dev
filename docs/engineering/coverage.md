@@ -12,27 +12,27 @@ it, for the reason its definition gives.
 
 | ID | Principle | Skills | Acceptance criterion runs in |
 | --- | --- | --- | --- |
-| UX-001 | [Coyote time](../engineering-standard.md#engineering-and-product-principles) | invariants-and-concurrency, terminal-design, usability-research, web-design-engineering | test: `tests/spool.rs` |
+| UX-001 | [Coyote time](../engineering-standard.md#engineering-and-product-principles) | invariants-and-concurrency, terminal-design, usability-research, web-design-engineering | test: `tests/hosts/spool.rs` |
 | UX-002 | [Hitstop](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | review |
 | UX-003 | [Impact frame](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | review |
-| UX-004 | [Perceived latency](../engineering-standard.md#engineering-and-product-principles) | performance-engineering, terminal-design, usability-research, web-design-engineering | test: `tests/hot_path_bench/bench.rs` |
-| UX-005 | [Optimistic UI](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | test: `tests/landing.rs` |
-| UX-006 | [Graceful degradation](../engineering-standard.md#engineering-and-product-principles) | invariants-and-concurrency, terminal-design, usability-research, web-design-engineering | test: `tests/spool.rs` |
+| UX-004 | [Perceived latency](../engineering-standard.md#engineering-and-product-principles) | performance-engineering, terminal-design, usability-research, web-design-engineering | test: `tests/coordinator/hot_path_bench/bench.rs` |
+| UX-005 | [Optimistic UI](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | test: `tests/land/landing.rs` |
+| UX-006 | [Graceful degradation](../engineering-standard.md#engineering-and-product-principles) | invariants-and-concurrency, terminal-design, usability-research, web-design-engineering | test: `tests/hosts/spool.rs` |
 | UX-007 | [Progressive disclosure](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | test: `tests/setup/guide.rs` |
 | UX-008 | [Information scent](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | review |
-| SYS-001 | [Liveness](../engineering-standard.md#engineering-and-product-principles) | delivery-engineering, invariants-and-concurrency, multi-agent-scaling | test: `tests/landing.rs` |
-| SYS-002 | [Deadlock freedom](../engineering-standard.md#engineering-and-product-principles) | delivery-engineering, invariants-and-concurrency, multi-agent-scaling | test: `tests/landing.rs` |
-| SYS-003 | [Linearizability](../engineering-standard.md#engineering-and-product-principles) | invariants-and-concurrency | test: `tests/messages/output.rs` |
+| SYS-001 | [Liveness](../engineering-standard.md#engineering-and-product-principles) | delivery-engineering, invariants-and-concurrency, multi-agent-scaling | test: `tests/land/landing.rs` |
+| SYS-002 | [Deadlock freedom](../engineering-standard.md#engineering-and-product-principles) | delivery-engineering, invariants-and-concurrency, multi-agent-scaling | test: `tests/land/landing.rs` |
+| SYS-003 | [Linearizability](../engineering-standard.md#engineering-and-product-principles) | invariants-and-concurrency | test: `tests/coordinator/messages/output.rs` |
 | VER-001 | [Vacuous truth](../engineering-standard.md#engineering-and-product-principles) | defect-diagnosis, delivery-engineering, engineering-review, invariants-and-concurrency, product-value-research, test-integrity | test: `tests/ci_workflows.rs` |
 | EXE-001 | [Ambitious objectives](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, performance-engineering | review |
-| EXE-002 | [Hill climbing](../engineering-standard.md#ambitious-goals-and-empirical-verification) | performance-engineering | test: `tests/hot_path_bench/bench.rs` |
+| EXE-002 | [Hill climbing](../engineering-standard.md#ambitious-goals-and-empirical-verification) | performance-engineering | test: `tests/coordinator/hot_path_bench/bench.rs` |
 | EXE-003 | [Empirical verification](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, backlog-refinement, defect-diagnosis, performance-engineering, product-value-research | review |
 | EXE-004 | [Research persistence](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency, performance-engineering | review |
 | EXE-005 | [Adversarial verification](../engineering-standard.md#ambitious-goals-and-empirical-verification) | defect-diagnosis, product-value-research | review |
-| EXE-006 | [Architectural leverage](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, performance-engineering | test: `tests/hot_path_bench/bench.rs` |
-| EXE-007 | [Constraint preservation](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, behavioral-equivalence, performance-engineering | test: `tests/protocol.rs` |
+| EXE-006 | [Architectural leverage](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, performance-engineering | test: `tests/coordinator/hot_path_bench/bench.rs` |
+| EXE-007 | [Constraint preservation](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, behavioral-equivalence, performance-engineering | test: `tests/quick/protocol.rs` |
 | EXE-008 | [Historical regression mining](../engineering-standard.md#ambitious-goals-and-empirical-verification) | regression-elimination | review |
-| EXE-009 | [Invariant discovery](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency | test: `crates/langspan-core/tests/core/properties.rs`, `tests/parser_properties.rs` |
+| EXE-009 | [Invariant discovery](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency | test: `crates/langspan-core/tests/core/properties.rs`, `tests/quick/parser_properties.rs` |
 | EXE-010 | [Constructive research assumptions](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency | review |
 | EXE-011 | [First-principles investigation](../engineering-standard.md#ambitious-goals-and-empirical-verification) | defect-diagnosis, performance-engineering, regression-elimination | review |
 | EXE-012 | [Permanent defense](../engineering-standard.md#every-failure-leaves-a-permanent-defense) | compounding, regression-elimination | review |
@@ -40,11 +40,11 @@ it, for the reason its definition gives.
 | VER-002 | [Independent test oracle](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, defect-diagnosis, engineering-review, multi-agent-scaling, performance-engineering, product-value-research, test-integrity | review |
 | VER-003 | [Characterization testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, product-value-research | test: `crates/langspan-core/tests/core/replay.rs` |
 | VER-004 | [Differential testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, product-value-research | test: `crates/langspan-core/tests/decision_golden.rs` |
-| VER-005 | [Property-based testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, invariants-and-concurrency, product-value-research, regression-elimination | test: `tests/parser_properties.rs` |
+| VER-005 | [Property-based testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, invariants-and-concurrency, product-value-research, regression-elimination | test: `tests/quick/parser_properties.rs` |
 | VER-006 | [Mutation testing](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, invariants-and-concurrency, product-value-research, regression-elimination, test-integrity | review |
 | VER-007 | [Test integrity](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, delivery-engineering, engineering-review, invariants-and-concurrency, multi-agent-scaling, product-value-research, regression-elimination, test-integrity | review |
 | VER-008 | [Oracle independence](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, invariants-and-concurrency, product-value-research, regression-elimination, test-integrity | review |
-| VER-009 | [Continuous regression detection](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, performance-engineering, product-value-research | test: `tests/store_invariants.rs` |
+| VER-009 | [Continuous regression detection](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review, performance-engineering, product-value-research | test: `tests/quick/store_invariants.rs` |
 | VER-010 | [Disposable implementations](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, engineering-review | review |
 | VER-011 | [Protected acceptance criteria](../engineering-standard.md#verification-integrity) | architectural-simplification, behavioral-equivalence, delivery-engineering, engineering-review, multi-agent-scaling, regression-elimination, test-integrity | review |
 | VER-012 | [Lossless failure summary](../engineering-standard.md#verification-integrity) | engineering-review, test-integrity | review |
@@ -56,14 +56,14 @@ it, for the reason its definition gives.
 | DES-006 | [Spatial continuity](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
 | DES-007 | [Object permanence](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
 | DES-008 | [Immediate press feedback](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
-| DES-009 | [Motion accessibility](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | test: `tests/redteam_cli.rs` |
+| DES-009 | [Motion accessibility](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | test: `tests/coordinator/redteam_cli.rs` |
 | DES-010 | [Targeted transitions](../engineering-standard.md#interaction-design) | web-design-engineering | review |
 | DES-011 | [Contextual exceptions](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
 | DES-012 | [Design vocabulary](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
 | DES-013 | [Comparative prototyping](../engineering-standard.md#interaction-design) | terminal-design, usability-research, web-design-engineering | review |
 | DES-014 | [Representative performance](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
 | DES-015 | [Mobile interaction integrity](../engineering-standard.md#interaction-design) | web-design-engineering | review |
-| DES-016 | [Adversarial UI testing](../engineering-standard.md#interaction-design) | terminal-design, usability-research, web-design-engineering | test: `tests/redteam_cli.rs` |
+| DES-016 | [Adversarial UI testing](../engineering-standard.md#interaction-design) | terminal-design, usability-research, web-design-engineering | test: `tests/coordinator/redteam_cli.rs` |
 | DES-017 | [Independent design review](../engineering-standard.md#interaction-design) | usability-research, web-design-engineering | review |
 | DES-018 | [Human creative judgment](../engineering-standard.md#interaction-design) | usability-research, web-design-engineering | review |
 | DES-019 | [Before, after and why](../engineering-standard.md#interaction-design) | usability-research, web-design-engineering | review |
@@ -88,9 +88,9 @@ it, for the reason its definition gives.
 | PAR-001 | [Useful parallelism](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review |
 | PAR-002 | [Critical path](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review |
 | PAR-003 | [Role separation](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review |
-| PAR-004 | [Externalized shared state](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/swarm_control.rs` |
-| PAR-005 | [Contention-aware coordination](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/landing.rs` |
-| PAR-006 | [Isolation and integration](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/landing.rs` |
+| PAR-004 | [Externalized shared state](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/swarm/swarm_control.rs` |
+| PAR-005 | [Contention-aware coordination](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/land/landing.rs` |
+| PAR-006 | [Isolation and integration](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | test: `tests/land/landing.rs` |
 | PAR-007 | [Partitioned diagnosis](../engineering-standard.md#multi-agent-execution) | defect-diagnosis, multi-agent-scaling | review |
 | PAR-008 | [Adaptive decomposition](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review |
 | PAR-009 | [Checker-driven completion](../engineering-standard.md#multi-agent-execution) | multi-agent-scaling | review |
@@ -109,7 +109,7 @@ it, for the reason its definition gives.
 | ORG-006 | [Code over comments](../engineering-standard.md#organic-engineering) | engineering-review, regression-elimination, software-architecture | test: `tests/ratchets.rs` |
 | ORG-007 | [Actionable diagnostics](../engineering-standard.md#organic-engineering) | engineering-review, regression-elimination | review |
 | ORG-008 | [Review by evidence](../engineering-standard.md#organic-engineering) | engineering-review | review |
-| ORG-009 | [Runtime verification](../engineering-standard.md#organic-engineering) | engineering-review | test: `tests/tmux.rs` |
+| ORG-009 | [Runtime verification](../engineering-standard.md#organic-engineering) | engineering-review | test: `tests/swarm/tmux.rs` |
 | ORG-010 | [Feature map](../engineering-standard.md#organic-engineering) | usability-research | test: `tests/tool_count_in_docs.rs` |
 | ORG-011 | [Executable knowledge](../engineering-standard.md#organic-engineering) | test-integrity | test: `tests/engineering_knowledge.rs` |
 | ORG-012 | [Formal models for key flows](../engineering-standard.md#organic-engineering) | invariants-and-concurrency | review |

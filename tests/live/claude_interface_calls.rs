@@ -11,7 +11,7 @@
 //! suite:
 //!
 //! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_interface_calls --run-ignored only --no-capture
+//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only --no-capture claude_interface_calls::
 //! ```
 //!
 //! `DIR` is the agent's own sign-in folder. Only named tools are allowed; no
@@ -27,8 +27,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 const PEER: &str = "00000000-0000-4000-8000-000000000917";
 const API: &str = "pub fn resize(width: u32) -> u32 {\n    width\n}\n";

@@ -22,7 +22,7 @@ in the order it sent them. The coordinator's record of the same run is
 Between turns 1 and 2 the script wrote `notes.txt` through `langspan hook
 claude-code` as a peer session; before turn 3 it started a CLI session that
 held `notes.txt`. Those calls are LangSpan's own, not Codex's, and are not in
-this file. `tests/turn_events.rs` makes them where the script did.
+this file. `tests/hosts/turn_events.rs` makes them where the script did.
 
 What the events show beyond the documentation:
 

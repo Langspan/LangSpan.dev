@@ -277,16 +277,16 @@ there at all.
   watched: a change that leaves it clean (a checkout that rewrites thousands
   of files) is seen only for the files that were versioned. Which clean
   files are versioned can differ from one scan to the next, as the changed
-  set and the time taken change. Tests: `tests/git_observer.rs`
+  set and the time taken change. Tests: `tests/ownership/git_observer.rs`
   (`a_repository_over_the_file_bound_scans_changed_files_first_and_reports_coverage`,
   `the_byte_budget_leaves_clean_files_out_before_changed_ones`,
   `a_partial_scan_asks_git_for_changes_without_running_repository_filters`,
   `a_submodule_is_recorded_as_present_and_never_read_into`,
   `a_sparse_checkout_scans_without_reporting_files_outside_it_as_deleted`,
   `a_scan_during_a_conflicted_merge_or_rebase_completes_and_marks_the_conflicts`),
-  `tests/store_scan_integration.rs`
+  `tests/coordinator/store_scan_integration.rs`
   (`a_partial_scan_is_recorded_with_its_coverage_and_omissions_are_not_deletions`)
-  and, through the real daemon with its own bounds, `tests/repository_shapes.rs`
+  and, through the real daemon with its own bounds, `tests/ownership/repository_shapes.rs`
   (`a_repository_over_the_scan_bounds_is_scanned_partially_and_says_so`: 4,202
   files and a 5 MiB file).
 
@@ -306,9 +306,9 @@ disk, so after a checkout the refusal names nobody; it still comes once per
 file and change (ADR 0005). Tests:
 `a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file`
 and `a_merge_conflict_is_scanned_and_an_edit_from_an_old_read_is_refused_once`
-in `tests/repository_shapes.rs`, through the real hook executable,
+in `tests/ownership/repository_shapes.rs`, through the real hook executable,
 `stash_and_reset_hard_are_checkout_changes_and_a_commit_is_not` in
-`tests/store_scan_integration.rs`, and
+`tests/coordinator/store_scan_integration.rs`, and
 `a_file_changed_after_a_peers_edit_is_refused_once_without_naming_the_peer` in
 `crates/langspan-core/tests/core/source_versions.rs`.
 
@@ -357,7 +357,7 @@ attribution by timing and the command line, not proof: a change someone else
 makes while the command runs is taken as the command's. Stale refusals (ADR
 0005) are unchanged. Tests:
 `a_sessions_own_merge_is_not_briefed_to_it_and_is_named_to_the_others` in
-`tests/repository_shapes.rs`, with two sessions in one checkout and one
+`tests/ownership/repository_shapes.rs`, with two sessions in one checkout and one
 merging through its shell tool, and `crates/langspan-core/tests/core/checkout_runs.rs`.
 
 #### Changes no hook reported, with a Codex session registered
@@ -403,11 +403,11 @@ by the scan, quoted and bounded like every briefing line. Tests:
 `crates/langspan-core/tests/core/uncoordinated.rs` (decision, once-per-session
 delivery, horizon, validation and wire vector),
 `a_real_change_no_session_reported_names_the_registered_codex_session` in
-`tests/store_scan_integration.rs` (a real Git checkout and SQLite store),
+`tests/coordinator/store_scan_integration.rs` (a real Git checkout and SQLite store),
 `a_change_no_hook_reported_is_told_once_naming_the_registered_codex_session`
-in `tests/briefing.rs` (a real daemon, its background scan and the real hook
+in `tests/awareness/briefing.rs` (a real daemon, its background scan and the real hook
 executable) and `codex_hook_install_names_the_resolved_root_to_start_codex_in`
-in `tests/cli.rs`. A real Codex run resumed under an aliased path, showing the
+in `tests/quick/cli.rs`. A real Codex run resumed under an aliased path, showing the
 warning, is pending.
 
 The owner commits individual `DiskObserved` and `BranchObserved` events with the

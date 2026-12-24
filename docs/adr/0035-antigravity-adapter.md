@@ -299,7 +299,7 @@ In that run, the first `run_command` of a turn sometimes failed with
 Antigravity's own terminal sandbox error inside the confined profile. The
 error came from Antigravity, not LangSpan, and Antigravity's retry worked.
 
-`tests/antigravity.rs` replays the captured 1.5.14 events through the real
+`tests/hosts/antigravity.rs` replays the captured 1.5.14 events through the real
 hook executable, a real daemon and real Git: an `edit_file` is allowed,
 admitted and completed; an `edit_file` and a `run_command` write of a held
 file are refused with the conflict; a `read_file`, an outside change and an

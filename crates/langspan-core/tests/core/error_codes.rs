@@ -5,7 +5,7 @@
 use langspan_core::ErrorCode;
 
 /// Temporary refusals the core decides for a stored command, so the store
-/// keeps them as the request's receipt (`tests/store.rs` checks the replay
+/// keeps them as the request's receipt (`tests/quick/store.rs` checks the replay
 /// for `workspace_busy`).
 const RECORDED: &[&str] = &["session_live", "workspace_busy", "workspace_in_use"];
 

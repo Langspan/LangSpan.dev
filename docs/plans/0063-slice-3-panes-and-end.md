@@ -172,7 +172,7 @@ Add to [the threat model's "Starting a swarm"](../security/threat-model.md#start
 
 - No protocol version bump. The `swarms` capability grows: `SwarmAdd`, `SwarmEnd`, the `Opened` and `Unstarted` steps, `SwarmAttach`'s two optional fields and the `SwarmMemberRebound` and `SwarmEnded` events. A capability's meaning can grow before its first release; `swarms` has not been released.
 - New fields are `#[serde(default)]` so events slice 2 wrote still replay. `SwarmReservation` has `deny_unknown_fields`, so an earlier build stops on the new events, as the compatibility policy says.
-- Each new `Command` gets a vector in `tests/command_vectors.rs`, a case in `crates/langspan-core/tests/decision_golden.rs` with golden decisions in `crates/langspan-core/tests/golden/decisions/swarm.golden`, and `authority` classes. The frozen decision check admits the new commands and keeps the old ones' decisions exactly ([engineering practice](../engineering.md)).
+- Each new `Command` gets a vector in `tests/quick/command_vectors.rs`, a case in `crates/langspan-core/tests/decision_golden.rs` with golden decisions in `crates/langspan-core/tests/golden/decisions/swarm.golden`, and `authority` classes. The frozen decision check admits the new commands and keeps the old ones' decisions exactly ([engineering practice](../engineering.md)).
 
 ## 3. Pull requests, WIP limits and parallelism
 
