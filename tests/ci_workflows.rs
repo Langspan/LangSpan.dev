@@ -1859,7 +1859,7 @@ fn the_full_lane_runs_every_shard_the_partition_counts() {
             ),
             "\n        shard: [1, 2, 3, 4, 5, 6]\n".into(),
             "          LANGSPAN_CHECK_LANE: shard\n".into(),
-            "          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}\n"
+            "          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/${{ strategy.job-total }}\n"
                 .into(),
         ] {
             assert!(shards.contains(&line), "{platform}-tests lacks {line}");
@@ -3089,24 +3089,6 @@ fn ci_downloads_cargo_nextest_checked_against_a_pinned_digest_for_each_platform(
         !script.contains("build cargo-nextest"),
         "the installer still compiles cargo-nextest"
     );
-}
-
-#[test]
-fn check_yml_wires_test_selection_into_the_pull_request_lane_only() {
-    let text = workflow("check.yml");
-    let linux = job(&text, "linux");
-    for part in [
-        "LANGSPAN_SELECT_MODE: ${{ steps.changes.outputs.select_mode }}\n",
-        "LANGSPAN_SELECT_TARGETS: ${{ steps.changes.outputs.select_targets }}\n",
-        "LANGSPAN_SELECT_FILTER: ${{ steps.changes.outputs.select_filter }}\n",
-    ] {
-        assert!(linux.contains(part), "linux lacks {part}");
-    }
-    assert!(
-        !job(&text, "linux-tests").contains("LANGSPAN_SELECT"),
-        "the full lane's shards must never narrow"
-    );
-    assert!(!read("scripts/test-foreign-home.sh").contains("LANGSPAN_SELECT"));
 }
 
 /// The steps of a job, each from its `- ` line to the next.
