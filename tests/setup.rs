@@ -646,6 +646,55 @@ fn an_edit_that_meets_an_ending_coordinator_is_checked_by_the_next_one() {
 }
 
 #[test]
+fn an_edit_whose_coordinator_is_killed_after_it_registered_is_checked_by_the_next_one() {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::{fs::PermissionsExt, net::UnixListener, net::UnixStream};
+    let base = Base::new();
+    let root = base.0.canonicalize().unwrap();
+    let repo = root.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    support::git(&repo, &["init", "--quiet"]);
+    fs::write(repo.join("a.txt"), "a\n").unwrap();
+    let state_dir = root.join("state");
+    let hook = || run_hook(&root, &state_dir, 4000, &root.join("bin")).1;
+    let said = hook();
+    assert!(said.contains(r#""coverage":"admitted""#), "{said}");
+    let [daemon] = daemons_for(&root)[..] else {
+        panic!("one coordinator");
+    };
+    let (socket, real) = (state_dir.join("daemon.sock"), state_dir.join("real.sock"));
+    fs::rename(&socket, &real).unwrap();
+    let relay = UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let frame = |stream: &UnixStream| {
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        line
+    };
+    let killing = std::thread::spawn(move || {
+        loop {
+            let (mut client, _) = relay.accept().unwrap();
+            let asked = frame(&client);
+            if asked.contains(r#""op":"admit_tool""#) {
+                let pid = rustix::process::Pid::from_raw(daemon).unwrap();
+                rustix::process::kill_process(pid, rustix::process::Signal::KILL).unwrap();
+                fs::remove_file(&socket).unwrap();
+                return;
+            }
+            if !asked.is_empty() {
+                let mut coordinator = UnixStream::connect(&real).unwrap();
+                coordinator.write_all(asked.as_bytes()).unwrap();
+                client.write_all(frame(&coordinator).as_bytes()).unwrap();
+            }
+        }
+    });
+    let said = hook();
+    killing.join().unwrap();
+    assert!(said.contains("coordinator_started"), "{said}");
+    assert!(said.contains(r#""coverage":"admitted""#), "{said}");
+}
+
+#[test]
 fn a_coordinator_keeps_none_of_the_files_of_the_hook_that_started_it() {
     let base = Base::new();
     let mut hook = base.command(&["status"], None);
