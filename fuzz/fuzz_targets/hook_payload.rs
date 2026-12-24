@@ -56,8 +56,6 @@ fn config(vendor: Vendor, native_grok: bool) -> Config {
         budget: Duration::from_millis(50),
         share_prompt: false,
         code_briefing: false,
-        presence: false,
-        presence_window_ms: 0,
         native_grok,
         registered: false,
         ..Config::new(

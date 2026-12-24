@@ -40,7 +40,6 @@ mod status;
 mod status_line;
 mod summary;
 pub use summary::{StateSummary, state_summary};
-mod subscription;
 mod validate;
 mod workspaces;
 pub use admission::*;
@@ -80,7 +79,9 @@ pub use rank::{
 pub use recall::{
     RECALL_LIMIT, RECALL_QUERY_BYTES, RECALL_WORDS, Recall, RecalledNote, recall as recall_notes,
 };
-pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
+pub use rename_holds::{
+    HeldRename, MAX_RENAMED, PeerCallers, live_sessions, live_workspaces, validate_renamed,
+};
 pub use retention::*;
 pub use route::Route;
 pub(crate) use sessions::activity::*;
@@ -89,14 +90,13 @@ pub use shared::live_lease;
 pub(crate) use shared::*;
 pub use state::{SnapshotRecord, State};
 pub use status::{
-    STATUS_RECENT_MS, StatusPosition, StatusRecord, StatusResume, StatusSummary, restore_status,
-    shrink_status, status_records, status_view,
+    STATUS_RECENT_MS, StatusPosition, StatusRecord, StatusResume, StatusSummary, shrink_status,
+    status_records, status_view,
 };
 pub use status_line::{
-    ClockAnchor, MAX_REFUSALS, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind,
-    StatusLine, status_line,
+    ClockAnchor, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind, StatusLine,
+    status_line,
 };
-pub use subscription::{KeyPattern, MAX_KEYS, Subscription, UnitKey};
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
     current_session, error, is_hex_digest, known_session, normalized_paths, normalized_related_ids,
@@ -493,12 +493,12 @@ fn decide_checked(
             path,
             changes,
             dependents,
+            unwatched,
         } => notices::decide_observe_interface(
             state,
             workspace_id,
             path,
-            changes,
-            dependents,
+            (changes, dependents, *unwatched),
             request_id,
             now_ms,
         ),

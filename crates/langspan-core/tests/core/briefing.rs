@@ -1708,6 +1708,7 @@ fn an_interface_change_to_a_name_a_file_written_long_ago_uses_is_told() {
                 "fn save(x: &Item, sync: bool)",
             )],
             dependents: vec!["src/api.rs".into()],
+            unwatched: false,
         },
         later + 1,
     ));

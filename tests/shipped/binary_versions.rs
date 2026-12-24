@@ -80,7 +80,7 @@ impl Fixture {
         );
         let deadline = Instant::now() + support::DAEMON_START_HANG;
         while !self.state_dir().join("daemon.sock").exists()
-            || langspan::ipc::client::status_from(&self.state_dir(), &[]).is_err()
+            || langspan::ipc::client::full_state(&self.state_dir()).is_err()
         {
             assert!(Instant::now() < deadline, "daemon did not become ready");
             std::thread::sleep(Duration::from_millis(10));
@@ -434,10 +434,12 @@ fn doctor_says_when_a_hook_binary_records_no_version() {
     assert!(installed.status.success(), "{installed:?}");
     fixture.start();
     let mut bytes = fs::read(&keg).unwrap();
-    let at = bytes
-        .windows(PREFIX.len())
-        .position(|window| window == PREFIX)
-        .unwrap();
+    let mut after = &bytes[..];
+    while !bytes[..bytes.len() - after.len()].ends_with(PREFIX) {
+        let passed = std::io::BufRead::skip_until(&mut after, b'=').unwrap();
+        assert!(passed > 0, "this build records no version");
+    }
+    let at = bytes.len() - after.len() - PREFIX.len();
     bytes[at] = b'L';
     support::write_new_executable(&keg, bytes);
     let (code, findings) = fixture.doctor(&root);

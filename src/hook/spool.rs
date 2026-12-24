@@ -168,22 +168,21 @@ fn write_entry(path: &Path, entry: &Entry) -> Result<(), crate::Error> {
 }
 
 /// Every entry that reads back, oldest first. A file that does not (another
-/// format, over its bound, not owner-only, misnamed) is removed: it can never
-/// be sent. Temporary files older than a minute are left-overs of a run that
+/// format, over its bound, not owner-only, misnamed) is removed, and counted in
+/// the log: it can never be sent. Temporary files older than a minute are left-overs of a run that
 /// died between writing and renaming.
 fn entries(state_dir: &Path) -> Vec<Kept> {
     let Ok(listing) = fs::read_dir(directory(state_dir)) else {
         return Vec::new();
     };
     let mut kept = Vec::new();
+    let mut unread = 0;
     for item in listing.filter_map(Result::ok).take(4 * MAX_ENTRIES) {
         let path = item.path();
         match path.extension().and_then(|e| e.to_str()) {
             Some("json") => match read_entry(&path) {
                 Some((entry, bytes)) => kept.push(Kept { path, bytes, entry }),
-                None => {
-                    let _ = fs::remove_file(&path);
-                }
+                None => unread += usize::from(fs::remove_file(&path).is_ok()),
             },
             Some(ext)
                 if ext.starts_with("tmp-")
@@ -198,6 +197,11 @@ fn entries(state_dir: &Path) -> Vec<Kept> {
             }
             _ => {}
         }
+    }
+    if unread > 0 {
+        crate::text::log_line::log_json(
+            &serde_json::json!({"event":"kept_reports_not_read","count":unread}),
+        );
     }
     kept.sort_by(|a, b| {
         (a.entry.created_wall_ms, &a.entry.request_id)

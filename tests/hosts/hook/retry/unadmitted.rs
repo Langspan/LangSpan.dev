@@ -29,18 +29,16 @@ fn status_excludes_the_edit_admitted_when_reader_capacity_returns() {
     support::private_dir(&proxy);
     let pre = f.event("PreToolUse", ALICE, "edit", "a.txt");
     let mut saw_busy = false;
-    with_full_reader(&f, |release| {
+    behind_a_held_check(&f, |release| {
         with_reader(
             &proxy,
             |request| {
-                let reply = client::call(&f.state_dir(), request).unwrap();
-                if matches!(request.command, Command::WorkspaceRegister { .. })
-                    && reply.outcome == busy(request).outcome
-                {
+                if matches!(request.command, Command::WorkspaceRegister { .. }) && !saw_busy {
                     saw_busy = true;
                     release();
+                    return Some(busy(request));
                 }
-                Some(reply)
+                Some(client::call(&f.state_dir(), request).unwrap())
             },
             || {
                 let run = f.hook_at(&pre, &proxy, BUDGET_MS, false);
@@ -58,7 +56,7 @@ fn status_counts_the_edit_once_after_the_busy_reader_deadline() {
     let mut f = Fixture::new();
     start_with_reader_gate(&mut f);
     let pre = f.event("PreToolUse", ALICE, "edit", "a.txt");
-    with_full_reader(&f, |release| {
+    behind_a_held_check(&f, |release| {
         let start = Instant::now();
         let run = f.hook_at(&pre, &f.state_dir(), BUDGET_MS, false);
         let elapsed = start.elapsed();

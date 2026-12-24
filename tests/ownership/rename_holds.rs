@@ -238,6 +238,24 @@ fn a_worktree_without_a_complete_scan_is_reported_as_not_checked() {
     );
 }
 
+#[test]
+fn a_worktree_nobody_works_in_is_looked_at_before_a_rename_goes_through() {
+    let mut w = Fixture::new();
+    uncommitted_caller(&w, "src/main.rs", "mod config;\n");
+    let index = w.base.join("state/graph.sqlite3");
+    support::wait_for("the coordinator to index the worktree", WAIT, || {
+        let index = rusqlite::Connection::open(&index).unwrap();
+        let row = "SELECT path FROM inflight_files WHERE path = 'src/main.rs'";
+        (index.query_row(row, [], |row| row.get::<_, String>(0))).map_err(|e| e.to_string())
+    });
+    w.restart();
+    fs::write(w.root("tree").join("src/main.rs"), CALLER).unwrap();
+    let removed = "pub fn other_name(x: u32) -> u32 { x }\n";
+    let run = w.write("app", "after", "remove", "src/config.rs", removed);
+    assert_eq!(run.coverage, "held_rename", "{}", run.detail);
+    assert!(run.reason().contains("src/main.rs"), "{}", run.reason());
+}
+
 fn with_live_caller(caller: &str, text: &str, check: impl FnOnce(&Fixture)) {
     let w = Fixture::new();
     uncommitted_caller(&w, caller, text);

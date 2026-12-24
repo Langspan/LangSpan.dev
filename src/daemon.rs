@@ -15,26 +15,25 @@ mod request_id;
 mod request_validation;
 mod scan_worker;
 mod seen;
-mod subscriptions;
 mod upkeep;
 mod workspace_reader;
 
 /// The state owner and its workers.
 mod unix {
     use super::Registration;
-    use super::connection::{Context, MAX_HELD, accept_socket};
+    use super::connection::{Context, accept_socket};
     use super::host_worker::host_worker;
     use super::index_queries::{
-        checked_calls, graph_context, graph_query, observe_elsewhere, prepare_brief,
+        checked_calls, graph_context, graph_query, inflight_worktrees, observe_elsewhere,
+        prepare_brief,
     };
     use super::index_worker::{
         IndexJob, IndexWork, PruneJob, PruneResult, index_worker, open_index,
     };
-    use super::line_worker::start_line_worker;
+    use super::line_worker::start_line_workers;
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
     use super::scan_worker::{self, ScanResult};
-    use super::subscriptions::Hub;
     use super::workspace_reader::{Completed, Inputs, Reader};
     use crate::fs::local;
     use crate::{
@@ -50,14 +49,13 @@ mod unix {
         sync::{Arc, mpsc},
         time::{Duration, Instant},
     };
-    use tokio::sync::{Semaphore, oneshot};
+    use tokio::sync::oneshot;
 
     #[derive(Debug, Clone, Deserialize)]
     #[serde(default, deny_unknown_fields)]
     pub(super) struct Config {
         pub(super) io_timeout_ms: u64,
         pub(super) request_timeout_ms: u64,
-        max_clients: usize,
         /// The daemon compacts the event log when it starts and once a day,
         /// keeping this many days (ADR 0025, J7).
         retention_days: u32,
@@ -73,7 +71,6 @@ mod unix {
             Self {
                 io_timeout_ms: 2000,
                 request_timeout_ms: 4000,
-                max_clients: 32,
                 retention_days: langspan_core::MIN_RETENTION_DAYS,
                 host_check_ms: 3_600_000,
                 owner_grants: false,
@@ -111,13 +108,12 @@ mod unix {
             };
             if !(100..=5000).contains(&result.io_timeout_ms)
                 || !(100..=5000).contains(&result.request_timeout_ms)
-                || !(1..=128).contains(&result.max_clients)
                 || !(100..=86_400_000).contains(&result.host_check_ms)
                 || !(langspan_core::MIN_RETENTION_DAYS..=langspan_core::MAX_RETENTION_DAYS)
                     .contains(&result.retention_days)
             {
                 return Err(
-                    "config limits: io_timeout_ms/request_timeout_ms 100..5000, max_clients 1..128, host_check_ms 100..86400000, retention_days 7..3650"
+                    "config limits: io_timeout_ms/request_timeout_ms 100..5000, host_check_ms 100..86400000, retention_days 7..3650"
                         .into(),
                 );
             }
@@ -204,7 +200,7 @@ mod unix {
         }
     }
 
-    /// How often the writer starts a Git scan, and how long after a
+    /// The longest rest between two quick Git scans, and how long after a
     /// workspace's last scan a hook's urgent rescan may run (#146): 2 s and
     /// 5 s, or `LANGSPAN_TEST_SCAN_EVERY_MS` (50 to 2000 ms) with the urgent
     /// wait kept at 5/2 of it, so a test need not sit through real scan
@@ -292,6 +288,17 @@ mod unix {
             });
         }
         Ok(asked)
+    }
+
+    /// Each connection is an open file, and launchd starts a process with 256.
+    fn allow_open_files() {
+        use rustix::process::{Resource, getrlimit, setrlimit};
+        let mut files = getrlimit(Resource::Nofile);
+        let most = files.maximum.map_or(10_240, |most| most.min(10_240));
+        if files.current.is_some_and(|now| now < most) {
+            files.current = Some(most);
+            let _ = setrlimit(Resource::Nofile, files);
+        }
     }
 
     /// Makes a panic on any of the coordinator's threads end the process
@@ -386,12 +393,14 @@ mod unix {
             StateAnchor::of(&directory).map_err(|e| format!("read the state directory: {e}"))?;
         let idle_limit = idle_limit();
         let activity = Activity::new();
+        let is_landing = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let lock = open_private(&directory.join("daemon.lock"))?;
         crate::ipc::autostart::take(&lock, starting + Duration::from_millis(100))
             .map_err(|error| format!("another daemon may own this state directory: {error}"))?;
         let config =
             Config::read(&directory).map_err(|e| format!("read daemon configuration: {e}"))?;
         let asked_to_stop = stop_on_signal()?;
+        allow_open_files();
         open_private(&directory.join("state.sqlite3"))?;
         let graph_path = directory.join("graph.sqlite3");
         open_private(&graph_path)?;
@@ -406,7 +415,7 @@ mod unix {
         let generation = store.state().generation();
         let listener = super::endpoint::Listener::bind(&directory)?;
         stop_on_panic(directory.clone());
-        let (sender, receiver) = mpsc::sync_channel::<Job>(config.max_clients);
+        let (sender, receiver) = mpsc::channel::<Job>();
         let workspace_reader = Reader::start(directory.clone(), sender.clone())?;
         let liveness_worker = LivenessWorker::start(
             sender.clone(),
@@ -415,7 +424,6 @@ mod unix {
         let (scan_sender, scan_receiver) = mpsc::sync_channel(1);
         let (scan_result_sender, scan_results) = mpsc::sync_channel::<ScanResult>(1);
         scan_worker::start(directory.clone(), scan_receiver, scan_result_sender)?;
-        let hub = Hub::start(&directory, &store)?;
         let (index_sender, index_receiver) = mpsc::sync_channel::<IndexWork>(1);
         let index_ready = {
             let sender = sender.clone();
@@ -426,12 +434,10 @@ mod unix {
                 .spawn(move || index_worker(index_receiver, sender, index, generation))?;
             index_ready
         };
-        let slots = Arc::new(Semaphore::new(config.max_clients));
         let owner_directory = directory.clone();
-        let held = Arc::new(Semaphore::new(MAX_HELD));
-        let (owner_slots, owner_held) = (slots.clone(), held.clone());
-        let (owner_activity, owner_hub) = (activity.clone(), hub.clone());
-        let max_clients = config.max_clients;
+        let connected = Arc::new(());
+        let clients = Arc::downgrade(&connected);
+        let owner_activity = activity.clone();
         struct OwnerGuard {
             _lock: std::fs::File,
             _index_ready: super::index_worker::IndexSchemaReady,
@@ -447,17 +453,15 @@ mod unix {
             directory: owner_directory,
             liveness_worker,
             workspace_reader,
-            hub: owner_hub,
             scan_sender,
             scan_results,
             index_sender,
             asked_to_stop,
             anchor,
             idle_limit,
-            slots: owner_slots,
-            held: owner_held,
-            max_clients,
+            clients,
             activity: owner_activity,
+            is_landing: is_landing.clone(),
             retention_days,
         };
         std::thread::Builder::new()
@@ -486,22 +490,27 @@ mod unix {
         {
             let (sender, directory) = (sender.clone(), directory.clone());
             let every = Duration::from_millis(config.host_check_ms);
-            start_line_worker(sender.clone(), directory.clone(), activity.clone())?;
+            start_line_workers(sender.clone(), directory.clone(), is_landing)?;
             std::thread::Builder::new()
                 .name("langspan-hosts".into())
                 .spawn(move || host_worker(sender, directory, generation, every))?;
         }
-        let context = Context::new(sender, config, directory, hub, (slots, held), activity);
+        let context = Context {
+            sender,
+            config,
+            directory,
+            activity,
+        };
         super::upkeep::count_unreadable_receipts(database.clone())?;
         crate::text::log_line::log_json(
             &serde_json::json!({"level":"info","event":"daemon_ready","generation":generation,"ms":starting.elapsed().as_millis() as u64}),
         );
-        accept_socket(listener, context).await
+        accept_socket(listener, context, connected).await
     }
 
     /// Ask the single state owner, exactly as a socket client would.
     pub(super) fn ask(
-        sender: &mpsc::SyncSender<Job>,
+        sender: &mpsc::Sender<Job>,
         request_id: String,
         command: Command,
     ) -> Option<Outcome> {
@@ -511,14 +520,14 @@ mod unix {
     /// Ask the state owner to record what a worker learned during the
     /// registration `of`: refused if the workspace is no longer in it.
     pub(super) fn ask_as(
-        sender: &mpsc::SyncSender<Job>,
+        sender: &mpsc::Sender<Job>,
         of: Option<Registration>,
         request_id: String,
         command: Command,
     ) -> Option<Outcome> {
         let (reply, receive) = oneshot::channel();
         sender
-            .try_send(Job {
+            .send(Job {
                 request: Request::new(request_id, command),
                 reply,
                 of,
@@ -557,6 +566,29 @@ mod unix {
         )
     }
 
+    pub(super) fn is_question(command: &Command) -> bool {
+        use langspan_core::Route;
+        match command.route() {
+            Route::Read | Route::Index | Route::Internal => true,
+            Route::Decide => false,
+            Route::Store => matches!(
+                command,
+                Command::Events { .. }
+                    | Command::StateSummary { .. }
+                    | Command::StatusRecords { .. }
+            ),
+        }
+    }
+
+    pub(super) fn too_busy(id: String, question: bool, why: &str) -> Response {
+        let again = if question {
+            "ask again".into()
+        } else {
+            format!("send it again with the same request ID, {id:?}")
+        };
+        let text = format!("{why}; {again}");
+        error(id, 0, ErrorCode::CoordinationUnavailable, text)
+    }
     pub(super) fn error(
         id: String,
         generation: u64,
@@ -593,28 +625,49 @@ mod unix {
         crate::time::clock::now_ms()
     }
 
-    /// The workspace a request is about, when it is one where a session is
-    /// acting: a registration, an edit, a prompt.
-    fn touched_workspace(state: &State, command: &Command) -> Option<String> {
+    /// The checkouts a request is about, and whether a session acts there: a
+    /// registration, an edit, a prompt. A renamed name is about every worktree
+    /// of the repository, and being alive about none.
+    fn touched_workspaces(state: &State, command: &Command) -> (Vec<String>, bool) {
+        let of_session = |id: &str| {
+            let session = state.sessions().get(id);
+            session.map(|session| session.workspace_id.clone())
+        };
         match command {
             Command::WorkspaceRegister { workspace_id, .. }
-            | Command::WorkspaceMove { workspace_id, .. } => Some(workspace_id.clone()),
+            | Command::WorkspaceMove { workspace_id, .. } => (vec![workspace_id.clone()], true),
+            Command::SessionRegister { workspace_id, .. }
+            | Command::GraphReferences { workspace_id, .. }
+            | Command::GraphContext { workspace_id, .. } => (vec![workspace_id.clone()], false),
             Command::AdmitTool { session_id, .. }
             | Command::ObserveTool { session_id, .. }
-            | Command::SessionPrompt { session_id, .. } => state
-                .sessions()
-                .get(session_id)
-                .map(|session| session.workspace_id.clone()),
-            _ => None,
+            | Command::SessionPrompt { session_id, .. } => {
+                (of_session(session_id).into_iter().collect(), true)
+            }
+            Command::CheckCalls {
+                session_id,
+                renamed,
+                ..
+            } if !renamed.is_empty() => {
+                let own = of_session(session_id).unwrap_or_default();
+                let others = inflight_worktrees(state, &own).into_iter();
+                (others.map(|(other, _)| other.clone()).collect(), false)
+            }
+            Command::ObserveSessionLiveness { .. } => (Vec::new(), false),
+            _ => {
+                let acting = langspan_core::acting_session(command);
+                (acting.and_then(of_session).into_iter().collect(), false)
+            }
         }
     }
 
     /// The next workspace after `after`, in ID order and wrapping around,
-    /// whose root is a directory now. One whose root is missing, such as a
+    /// that has a live session and whose root is a directory now. One whose root is missing, such as a
     /// removed worktree or one on an unmounted volume, is not scanned until
     /// it is back.
     pub(super) fn next_workspace(state: &State, after: Option<&str>) -> Option<(String, PathBuf)> {
         use std::ops::Bound::{Excluded, Unbounded};
+        let live = langspan_core::live_workspaces(state);
         let later = after.into_iter().flat_map(|cursor| {
             state
                 .workspaces()
@@ -622,7 +675,9 @@ mod unix {
         });
         later
             .chain(state.workspaces())
-            .find(|(_, workspace)| Path::new(&workspace.root).is_dir())
+            .find(|(id, workspace)| {
+                live.contains(id.as_str()) && Path::new(&workspace.root).is_dir()
+            })
             .map(|(id, workspace)| (id.to_string(), PathBuf::from(&workspace.root)))
     }
 

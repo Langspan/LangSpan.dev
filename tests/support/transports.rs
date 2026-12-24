@@ -202,27 +202,6 @@ pub fn request(id: &str, command: Value) -> Value {
     json!({"version":10,"request_id":id,"command":command})
 }
 
-/// A `subscribe` request naming the `subscriptions` capability.
-pub fn subscribe(
-    id: &str,
-    workspace: &str,
-    session: &str,
-    keys: Value,
-    after_seq: Option<u64>,
-) -> Value {
-    let mut command =
-        json!({"op":"subscribe","workspace_id":workspace,"session_id":session,"keys":keys});
-    if let Some(after) = after_seq {
-        command["after_seq"] = after.into();
-    }
-    json!({"version":10,"request_id":id,"command":command})
-}
-
-/// A file key with every key below it.
-pub fn whole(path: &str) -> Value {
-    json!([{"key":{"type":"file","path":path},"below":true}])
-}
-
 /// A client holding one connection open.
 pub struct Client(pub BufReader<UnixStream>);
 

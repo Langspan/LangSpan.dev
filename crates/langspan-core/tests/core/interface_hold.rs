@@ -62,6 +62,7 @@ fn change(
                 .of(name, "function", "signature_changed"),
             ],
             dependents,
+            unwatched: false,
         },
         now,
     );
@@ -207,11 +208,7 @@ fn a_write_calling_a_changed_name_is_held_before_any_scan_lists_its_file() {
     let (outcome, _) = write(&mut state, "retry", ("s1", &paths, &calls(&["save"])), 50);
     assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
 
-    for called in [
-        vec![String::new()],
-        vec!["f".to_owned(); 65],
-        vec!["a\nb".to_owned()],
-    ] {
+    for called in [vec![String::new()], vec!["a\nb".to_owned()]] {
         let (outcome, _) = write(&mut state, "bad", ("s2", &paths, &called), 60);
         assert!(
             matches!(&outcome, Outcome::Error { code, .. } if code == "invalid_called"),
@@ -265,6 +262,7 @@ fn a_change_told_in_flight_holds_no_write() {
                 .of("save", "function", "signature_changed"),
             ],
             dependents: Vec::new(),
+            unwatched: false,
         },
         20,
     );

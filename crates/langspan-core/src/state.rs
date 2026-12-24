@@ -112,8 +112,7 @@ pub struct State {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) checkouts: Shared<BTreeMap<String, Vec<CheckoutChange>>>,
     /// Sessions' shell runs that moved the checkout, per workspace, newest
-    /// first: the newest `MAX_CHECKOUT_RUNS`, and any older run that
-    /// explains a held checkout change .
+    /// first: those that explain a held change or may still explain one.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) checkout_runs: Shared<BTreeMap<String, Vec<CheckoutRun>>>,
     /// Uncoordinated changes per workspace, newest first, at most

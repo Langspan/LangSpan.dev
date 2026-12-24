@@ -123,13 +123,15 @@ pub(super) fn start(connection: &Connection) -> StoreResult<String> {
     Ok(tail(&gaps(connection)?, u64::try_from(seq)?, digest))
 }
 
+pub(crate) fn read_links(path: &Path, first: u64, last: u64) -> StoreResult<BTreeMap<u64, Link>> {
+    read_only(path, |store| {
+        links(&*store.unchecked_transaction()?, first, last)
+    })
+}
+
 /// The link of each row from `first` to `last`, each chaining from the row
 /// before it, or from a gap a compaction left.
-pub(crate) fn links(
-    connection: &Connection,
-    first: u64,
-    last: u64,
-) -> StoreResult<BTreeMap<u64, Link>> {
+fn links(connection: &Connection, first: u64, last: u64) -> StoreResult<BTreeMap<u64, Link>> {
     let (first, last) = (
         i64::try_from(first).unwrap_or(i64::MAX),
         i64::try_from(last).unwrap_or(i64::MAX),

@@ -10,7 +10,7 @@ use crate::{
     },
     ownership::own_folder::{
         ENDED, FOLLOWED, GIVEN, HOOK, HOOK_IS_SET_IN, NO_HOOK_IN_OLD_GIT, SENT, SESSION, head_log,
-        outside_git, retention_days,
+        made_for, outside_git, retention_days,
     },
 };
 use std::{
@@ -86,19 +86,27 @@ pub(super) fn make(
     let path = std::path::absolute(path)?;
     let name = path.to_str().ok_or("the folder's path is not UTF-8")?;
     let tip = place.tip()?;
+    let persons = persons(&place.root)?;
+    let deleted = made_for(&persons).find(|(_, folder, _)| *folder == path);
+    let sent = deleted.and_then(|(git, ..)| fs::read_to_string(git.join(SENT)).ok());
     let (status, said) = git::network(
         &place.root,
-        &["worktree", "add", "--quiet", "--detach", name, &tip],
+        &[
+            "worktree", "add", "--force", "--quiet", "--detach", name, &tip,
+        ],
         soon(),
     )?;
     if !status.success() {
         return Err(format!("Git could not make the folder: {said}").into());
     }
-    copy_included(&persons(&place.root)?, &path)?;
+    copy_included(&persons, &path)?;
     run(&path, &["update-ref", BASE, &tip])?;
     let folder = Folder::at(state_dir, &path)?;
     if let Some(session) = session {
         folder.note(SESSION, session)?;
+    }
+    if let Some(sent) = sent {
+        folder.note(SENT, sent.trim_end())?;
     }
     folder.note(GIVEN, &tip)?;
     Ok(format!(
@@ -141,14 +149,17 @@ pub(super) fn settle(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
 
 pub(super) fn clear(state_dir: &Path, path: &Path) -> Result<bool, Error> {
     let folder = Folder::at(state_dir, path)?;
+    if folder.place.is_called() {
+        return Ok(false);
+    }
+    for cache in outside_git(path)?.0 {
+        fs::remove_dir_all(cache)?;
+    }
     let _lock = folder.place.lock()?;
     if folder.place.is_called() {
         return Ok(false);
     }
-    let (caches, others) = outside_git(path)?;
-    for cache in caches {
-        fs::remove_dir_all(cache)?;
-    }
+    let (_, others) = outside_git(path)?;
     if !folder.is_done()? || others && !folder.is_over(retention_days(state_dir))? {
         return Ok(false);
     }

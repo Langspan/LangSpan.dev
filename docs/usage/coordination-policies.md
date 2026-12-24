@@ -44,6 +44,7 @@ to admission.*
 | What triggers it | A Claude Code or Codex write that renames or removes an exported name, while another worktree of the repository has uncommitted files that mention it. Deleting a file with Codex's `*** Delete File:` removes every name in it. |
 | The reply | "LangSpan: rename held once.", with diagnostic coverage `held_rename`. It names the worktree, its live sessions and the files, matched by name. It suggests keeping the old name as a forwarding alias calling the new one until those callers move. |
 | How often | Once per session, file and name. The marks are under `STATE/rename-held/` and are removed after a day. |
+| What it can miss | A worktree without a live session is not watched, so a rename has it looked at first, and the write waits for that within the hook's own time. If the look does not finish in time, the write goes on and the diagnostic says that the worktree was "not checked". Uncommitted files saved there within 30 seconds after its last look can be missed. |
 | No callers, or no answer | When there are no such callers, or the index or coordinator cannot answer, the write goes on to admission as usual, with a note in the diagnostic. |
 
 If your agent starts a new session on each run, repeat the identical write in

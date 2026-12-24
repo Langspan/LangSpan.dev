@@ -27,10 +27,15 @@ impl World {
 
 impl World {
     pub(crate) fn coordinator(&self) -> Owned {
+        self.coordinator_that_ends_after("0")
+    }
+
+    fn coordinator_that_ends_after(&self, idle_ms: &str) -> Owned {
         let state = self.base.join("state");
         let mut command = self.command(support::langspan_executable(), &self.base);
         let command = command
             .env("LANGSPAN_TEST_CLEAR_FOLDERS_MS", "500")
+            .env("LANGSPAN_TEST_IDLE_EXIT_MS", idle_ms)
             .env("LANGSPAN_TEST_CLOCK_AHEAD", self.base.join("clock-ahead"))
             .arg("daemon")
             .stdout(Stdio::null());
@@ -43,6 +48,17 @@ impl World {
     pub(crate) fn on(&self) {
         let (on, text) = self.line(&self.person(), &["on"]);
         assert!(on, "{text}");
+    }
+
+    fn ends_after(&self, what: &str, is_done: impl Fn(&str) -> bool) {
+        let mut daemon = self.coordinator_that_ends_after("100");
+        support::wait_until(what, LIMIT, || is_done(&self.lander_said()));
+        support::wait_until("the coordinator to end", LIMIT, || {
+            daemon.child().try_wait().unwrap().is_some()
+        });
+        let log = fs::read_to_string(self.base.join("daemon.stderr")).unwrap();
+        assert!(log.contains(r#""reason":"idle""#), "{log}");
+        assert!(!self.place().join("waiting").exists());
     }
 
     pub(crate) fn lands(&self, what: &str, piece: &str) {
@@ -99,6 +115,65 @@ fn a_killed_coordinator_or_lander_is_followed_by_the_next_one() {
             .any(|line| line.path().join("waiting").exists())
     };
     support::wait_until("the lander to end", LIMIT, || !waiting());
+}
+
+#[test]
+fn the_coordinator_may_end_once_every_piece_landed() {
+    let world = World::new();
+    world.on();
+    world.piece(&world.folder("one"), "a.txt");
+    world.ends_after("the piece to land", |_| world.on_main().len() == 2);
+}
+
+#[test]
+fn the_coordinator_may_end_once_the_last_piece_was_refused() {
+    let world = World::new();
+    world.on();
+    world.during("[ ! -e a.txt ] || exit 1\n");
+    world.piece(&world.folder("one"), "a.txt");
+    world.ends_after("the piece to be taken out", |said| {
+        said.contains("is taken out")
+    });
+}
+
+#[test]
+fn the_coordinator_may_end_while_only_the_person_can_let_a_piece_land() {
+    let world = World::new();
+    support::write_executable(
+        world.base.join("hub/hooks/pre-receive"),
+        "#!/bin/sh\necho 'GH006: Protected branch update failed' >&2\nexit 1\n",
+    );
+    world.on();
+    world.piece(&world.folder("one"), "a.txt");
+    world.ends_after("the lander to ask", |said| {
+        said.contains("takes no pushes from here")
+    });
+}
+
+#[test]
+fn landing_goes_on_while_a_folder_is_being_cleared() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let agent = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
+    let folder = agent.sent_away();
+    let place = world.place();
+    support::wait_until("the first lander to end", LIMIT, || {
+        let lander = fs::File::open(place.join("land.lock")).unwrap();
+        !place.join("waiting").exists() && lander.try_lock().is_ok()
+    });
+    let held = fs::File::open(place.join("lock")).unwrap();
+    held.lock().unwrap();
+    agent.event("SessionEnd", &world.person(), "", &json!({}));
+    let git_dir = git(&folder, &["rev-parse", "--absolute-git-dir"]);
+    let ended = Path::new(git_dir.trim()).join("langspan-ended");
+    support::wait_until("the clearing to begin", LIMIT, || ended.exists());
+    fs::remove_file(place.join("land.lock")).unwrap();
+    fs::write(place.join("waiting"), "").unwrap();
+    support::wait_until("the next lander to begin", LIMIT, || {
+        place.join("land.lock").exists()
+    });
+    drop(held);
 }
 
 #[test]
@@ -432,6 +507,51 @@ fn two_sessions_that_know_nothing_land_the_good_pieces_and_hear_of_the_bad_one()
     assert!(whole, "{text}");
     two.write(&theirs.join("bad.txt"), "repaired\n").unwrap();
     two.commits(&theirs, "bad.txt");
+    world.lands("the repaired piece to land", "bad.txt");
+}
+
+#[test]
+fn pieces_of_a_folder_deleted_by_hand_still_land_and_the_author_still_hears() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let one = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
+    let mine = one.sent_away();
+    world.during("while [ ! -f \"$HOME/go\" ]; do sleep 0.1; done\n");
+    for (file, text) in [("bad.txt", "BROKEN\n"), ("good.txt", "good\n")] {
+        one.write(&mine.join(file), text).unwrap();
+        assert!(one.commits(&mine, file).contains("is on the line."));
+    }
+    let entries = || {
+        let mut list = world.command(support::langspan_executable(), &world.base);
+        let (listed, text) = said(list.args(["workspace", "list"]));
+        assert!(listed, "{text}");
+        text
+    };
+    let name = mine.to_str().unwrap();
+    assert!(entries().contains(name));
+    fs::remove_dir_all(&mine).unwrap();
+    support::wait_for("the entry of the folder to go", LIMIT, || {
+        let left = entries();
+        (!left.contains(name)).then_some(()).ok_or(left)
+    });
+    git(&world.person(), &["gc", "-q", "--prune=now"]);
+    fs::write(world.base.join("go"), "").unwrap();
+
+    world.lands("the good piece to land", "good.txt");
+    assert_eq!(world.on_main(), ["good.txt", "base"]);
+    let mut told = String::new();
+    support::wait_for("the author to hear", LIMIT, || {
+        told += &one.next_call(&world.person());
+        let heard = told.contains("bad.txt") && told.contains("fails the check");
+        (heard.then_some(())).ok_or_else(|| format!("{told}\n{}", world.lander_said()))
+    });
+    let back = told.split("line back ").nth(1).unwrap();
+    let again = one.sent_away();
+    let (whole, text) = world.line(&again, &["back", back.split('`').next().unwrap()]);
+    assert!(whole, "{text}");
+    one.write(&again.join("bad.txt"), "repaired\n").unwrap();
+    one.commits(&again, "bad.txt");
     world.lands("the repaired piece to land", "bad.txt");
 }
 

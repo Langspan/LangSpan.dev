@@ -26,6 +26,9 @@ a vector or a new transport changes the trust boundary.
 Python coordinator are removed; `tests/protocol_conformance.rs` still replays
 every vector against the reference.
 
+**Amended 24 December 2026, subscriptions.** `subscribe` is removed: nothing used it. A client
+reads `events --after`.
+
 **Amended 23 December 2026, transport.** The opt-in loopback WebSocket is
 removed: the socket is the only transport, and LangSpan opens no TCP listener.
 It was for a browser client, off by default, and both of its clients (the
@@ -142,8 +145,8 @@ The delivery rules:
   the gap through `events --after` first.
 - **Bounded.** A connection that subscribed is held open and carries at
   most 64 subscriptions, with one queue of at most 256 frames. The daemon
-  holds at most 64 such connections, apart from the request slots the hooks
-  use, so subscribers never crowd out a hook. When a queue fills, the daemon
+  holds at most 64 such connections; other connections are not counted, so
+  subscribers never crowd out a hook. When a queue fills, the daemon
   writes one `resync` frame with the last `seq` it sent and closes the
   connection. The client then reads the gap through `events --after`. Every
   write to a subscriber has the daemon's I/O timeout. A subscriber that
@@ -303,7 +306,7 @@ additions. No wire version 11 is needed, because each slice adds fields:
 
 | Addition | Adds | Slice |
 | --- | --- | --- |
-| `subscribe` | its `subscribed`, `event` and `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
+| ~~`subscribe`~~, removed | its `subscribed`, `event` and `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
 | `chained` | `digest`, `prev_digest` and stored JSON on events in pages and frames | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
 
 The spec defines

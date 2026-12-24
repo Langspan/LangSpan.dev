@@ -8,7 +8,7 @@
 //! [ADR 0029]: ../../docs/adr/0029-break-alerts-at-write-time.md
 
 use crate::regions::{Hunk, HunkLine, Replacement};
-use langspan_core::{Arity, CallBreak, CallSite, MAX_CALL_SITES};
+use langspan_core::{Arity, CallBreak, CallSite};
 use langspan_graph::Language;
 use std::collections::BTreeSet;
 
@@ -143,12 +143,11 @@ fn line_of(text: &str, offset: usize) -> u32 {
 }
 
 /// Calls with a known argument count in `content` of `path`, filtered to
-/// `lines` when given, at most `room`.
+/// `lines` when given.
 pub(crate) fn call_sites(
     path: &str,
     content: &str,
     lines: Option<&BTreeSet<u32>>,
-    room: usize,
 ) -> Vec<CallSite> {
     let Some(language) = Language::for_path(path) else {
         return Vec::new();
@@ -170,7 +169,6 @@ pub(crate) fn call_sites(
                 member: call.member,
             })
         })
-        .take(room.min(MAX_CALL_SITES))
         .collect()
 }
 
@@ -363,7 +361,7 @@ mod tests {
         let file =
             "fn main() {\n    resize(\n        1,\n    );\n    other(\n        2,\n    );\n}\n";
         let lines = BTreeSet::from([3]);
-        let calls = call_sites("src/main.rs", file, Some(&lines), 64);
+        let calls = call_sites("src/main.rs", file, Some(&lines));
         let names: Vec<_> = calls.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["resize"]);
         assert_eq!(calls[0].line, 2);

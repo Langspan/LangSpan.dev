@@ -5,7 +5,7 @@ use crate::process::ProcessTable;
 use crate::time::clock::Clock;
 use langspan_core::{LivenessStatus, ProcessIdentity};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -15,7 +15,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tokio::sync::{Semaphore, oneshot};
+use tokio::sync::oneshot;
 
 pub(super) struct ManualClock {
     base: Instant,
@@ -64,6 +64,23 @@ pub(super) struct Harness {
     worker: Option<std::thread::JoinHandle<()>>,
 }
 
+fn begins(session_id: &str, workspace_id: &str) -> Command {
+    Command::SessionRegister {
+        session_id: session_id.into(),
+        workspace_id: workspace_id.into(),
+        parent: None,
+        headless: false,
+    }
+}
+
+fn asks_about(workspace_id: &str) -> Command {
+    Command::GraphReferences {
+        workspace_id: workspace_id.into(),
+        name: "one_fn".into(),
+        limit: 9,
+    }
+}
+
 impl Harness {
     pub(super) fn new(tag: &str, workspaces: &[(&str, &str)]) -> (Self, BTreeMap<String, PathBuf>) {
         let root = std::env::temp_dir().join(format!("ls-p-{tag}-{}", std::process::id()));
@@ -77,20 +94,24 @@ impl Harness {
             let ws_dir = directory.join(id);
             fs::create_dir_all(ws_dir.join("src")).unwrap();
             fs::write(ws_dir.join("src/lib.rs"), body).unwrap();
+            let named = id.replace('/', "-");
             let register = Command::WorkspaceRegister {
-                workspace_id: (*id).into(),
+                workspace_id: named.clone(),
                 root: ws_dir.display().to_string(),
             };
             let exec = store
                 .execute(&format!("ws-{index}"), &register, &register, 1)
                 .unwrap();
             assert!(!matches!(exec.outcome, Outcome::Error { .. }), "{id}");
+            let begins = begins(&format!("in-{named}"), &named);
+            let exec = store.execute(&format!("in-{named}"), &begins, &begins, now_ms());
+            assert!(!matches!(exec.unwrap().outcome, Outcome::Error { .. }));
             dirs.insert((*id).to_owned(), ws_dir);
         }
         let generation = store.state().generation();
         let graph_path = directory.join("graph.sqlite3");
         let (index, _ready) = open_index(&graph_path);
-        let (owner_tx, owner_rx) = mpsc::sync_channel::<Job>(64);
+        let (owner_tx, owner_rx) = mpsc::channel::<Job>();
         let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
         let (scan_results, scan_results_rx) = mpsc::sync_channel(1);
         let (index_sender, index_rx) = mpsc::sync_channel(1);
@@ -99,9 +120,7 @@ impl Harness {
             index_worker(index_rx, worker_tx, index, generation);
         });
         let clock = ManualClock::new();
-        let max_clients = 8;
         let parts = Parts {
-            hub: Hub::start(&directory, &store).unwrap(),
             liveness_worker: LivenessWorker::start(owner_tx.clone(), Arc::new(AliveTable)).unwrap(),
             workspace_reader: Reader::start(directory.clone(), owner_tx.clone()).unwrap(),
             store,
@@ -114,10 +133,9 @@ impl Harness {
             asked_to_stop: AskedToStop::default(),
             anchor: StateAnchor::of(&anchor_path).unwrap(),
             idle_limit: None,
-            slots: Arc::new(Semaphore::new(max_clients)),
-            held: Arc::new(Semaphore::new(MAX_HELD)),
-            max_clients,
+            clients: Default::default(),
             activity: Activity::new(),
+            is_landing: Arc::default(),
             retention_days: langspan_core::MIN_RETENTION_DAYS,
         };
         let owner = Owner::start(parts, &clock);
@@ -216,7 +234,7 @@ impl Harness {
 impl Drop for Harness {
     fn drop(&mut self) {
         self.owner.take();
-        self.owner_rx = mpsc::sync_channel(1).1;
+        self.owner_rx = mpsc::channel().1;
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -568,6 +586,42 @@ impl Harness {
 }
 
 #[test]
+fn first_maps_never_rest_however_long_a_look_takes() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids = ["large", "two", "three", "four"];
+    let (mut h, dirs) = Harness::new("no-rest", &ids.map(|id| (id, body)));
+    for id in ids {
+        h.request(&format!("asks-{id}"), asks_about(id));
+        if id != "large" {
+            let ends = Command::SessionEnd {
+                session_id: format!("in-{id}"),
+            };
+            h.request(&format!("ends-{id}"), ends);
+        }
+    }
+    let (mut mapped, mut rested, mut left) = (BTreeSet::new(), 0, 3);
+    while mapped.len() < ids.len() {
+        let (rest, of) = h.next_job();
+        rested += rest;
+        let id = of.workspace_id.clone();
+        let mut snapshot = snapshot_of(&dirs[&id], body);
+        if id == "large" && left > 0 {
+            left -= 1;
+            snapshot.coverage.omitted = left;
+        }
+        if snapshot.coverage.omitted == 0 {
+            mapped.insert(id);
+        }
+        h.end(of, 4_000, Ok(snapshot));
+    }
+    assert!(rested <= 500, "first maps waited {rested} ms for nothing");
+}
+
+#[test]
 fn looks_of_many_seconds_leave_time_for_everything_else() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
@@ -590,10 +644,10 @@ fn looks_of_many_seconds_leave_time_for_everything_else() {
     };
     for took in [6_000, 15_000] {
         let reading = share(&mut h, 600, took, true);
-        share(&mut h, 150, 20, false);
+        share(&mut h, 600, 20, false);
         let quiet = share(&mut h, 3_000, took, false);
         assert!(
-            reading <= 75 && quiet <= 5,
+            reading >= 90 && quiet <= 10,
             "looks of {took} ms took {reading} % while a map is read and {quiet} % in quiet"
         );
     }
@@ -641,7 +695,7 @@ fn a_session_that_asked_for_a_look_gets_it_after_one_that_ran_out_of_time() {
 }
 
 #[test]
-fn turns_come_more_often_in_many_checkouts_until_nothing_stirs_for_two_minutes() {
+fn turns_come_often_while_something_stirs_and_each_checkout_has_one_in_thirty_seconds_after() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
@@ -672,5 +726,252 @@ fn turns_come_more_often_in_many_checkouts_until_nothing_stirs_for_two_minutes()
         stirring >= 60,
         "{stirring} turns while one checkout changes"
     );
-    assert!((15..=21).contains(&quiet), "{quiet} turns in quiet");
+    assert!((2..=3).contains(&quiet), "{quiet} turns in quiet");
+}
+
+#[test]
+fn a_quiet_checkout_is_looked_at_every_thirty_seconds_and_at_once_when_asked_about() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let (mut h, _) = Harness::new("quiet", &[("work", body)]);
+    let rests = |h: &mut Harness, took: u64, looks: usize| -> Vec<u64> {
+        let look = |_| {
+            let (rested, of) = h.next_job();
+            h.end(of, took, Err("nothing new"));
+            rested
+        };
+        (0..looks).map(look).collect()
+    };
+    rests(&mut h, 60, 200);
+    for took in [60, 170, 4_100] {
+        rests(&mut h, took, 1);
+        let rested = rests(&mut h, took, 1)[0];
+        assert!(
+            (25_000..=40_000).contains(&rested),
+            "a rest of {rested} ms after a look of {took} ms"
+        );
+    }
+    let asks = [
+        Command::SessionStop {
+            session_id: "in-work".into(),
+            failure: None,
+            prompt_id: None,
+        },
+        asks_about("work"),
+    ];
+    for (n, ask) in asks.into_iter().enumerate() {
+        rests(&mut h, 60, 200);
+        h.clock.advance(10_000);
+        h.request(&format!("asks-{n}"), ask);
+        let waited = rests(&mut h, 60, 1)[0];
+        assert!(waited <= 200, "{waited} ms until the look asked for, {n}");
+    }
+}
+
+fn looks_unasked(h: &mut Harness, seconds: u64) -> usize {
+    let mut looks = 0;
+    for _ in 0..seconds * 10 {
+        h.clock.advance(100);
+        h.step(None);
+        if let Ok((of, _)) = h.scan_jobs.try_recv() {
+            h.end(of, 60, Err("nothing new"));
+            looks += 1;
+        }
+    }
+    looks
+}
+
+#[test]
+fn checkouts_without_a_session_are_not_looked_at_and_say_so_until_they_are_asked_about() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids: Vec<String> = (0..20).map(|n| format!("w{n:02}")).collect();
+    let registered: Vec<_> = ids.iter().map(|id| (id.as_str(), body)).collect();
+    let (mut h, dirs) = Harness::new("nobody", &registered);
+    let (_, of) = h.next_job();
+    assert_eq!(of.workspace_id, "w00");
+    h.end(of, 60, Ok(snapshot_of(&dirs["w00"], body)));
+    h.wait_indexed("w00");
+    for id in &ids {
+        let ends = Command::SessionEnd {
+            session_id: format!("in-{id}"),
+        };
+        h.request(&format!("ends-{id}"), ends);
+    }
+    assert_eq!(looks_unasked(&mut h, 600), 0, "looks nobody asked for");
+    let mut current = Vec::new();
+    for round in 0..2 {
+        let Outcome::Graph { coverage, .. } =
+            h.request(&format!("asks-{round}"), asks_about("w00"))
+        else {
+            panic!("no answer");
+        };
+        current.push((coverage.current_files, coverage.scan_running));
+        if round == 0 {
+            let (waited, of) = h.next_job();
+            assert!(waited <= 200 && of.workspace_id == "w00", "{waited} ms");
+            h.end(of, 60, Ok(snapshot_of(&dirs["w00"], body)));
+            h.wait_indexed("w00");
+        }
+    }
+    assert_eq!(current, [(0, true), (1, false)]);
+}
+
+#[test]
+fn every_checkout_asked_about_has_its_look_however_many_wait() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let body = "pub fn one_fn() -> u32 { 1 }\n";
+    let ids: Vec<String> = (0..70).map(|n| format!("w{n:02}")).collect();
+    let registered: Vec<_> = ids.iter().map(|id| (id.as_str(), body)).collect();
+    let (mut h, _) = Harness::new("many", &registered);
+    for id in &ids {
+        let ends = Command::SessionEnd {
+            session_id: format!("in-{id}"),
+        };
+        h.request(&format!("ends-{id}"), ends);
+    }
+    looks_unasked(&mut h, 600);
+    for id in &ids {
+        h.request(&format!("asks-{id}"), asks_about(id));
+    }
+    assert_eq!(looks_unasked(&mut h, 60), ids.len());
+}
+
+#[test]
+fn what_changed_while_nobody_watched_is_laid_to_no_session() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let (mut h, dirs) = Harness::new("nobody-saw", &[("work", "pub fn one_fn() {}\n")]);
+    let look = |h: &mut Harness, body: &str, edits: Option<&str>| {
+        fs::write(dirs["work"].join("src/lib.rs"), body).unwrap();
+        let (_, of) = h.next_job();
+        let previous = h.owner.as_ref().unwrap().parts.store.previous_scan("work");
+        let mut snapshot = snapshot_of(&dirs["work"], body);
+        snapshot.files.get_mut("src/lib.rs").unwrap().dirty = true;
+        h.deliver_after(previous.unwrap(), of, snapshot);
+        let store = &mut h.owner.as_mut().unwrap().parts.store;
+        let suspects = store.state().uncoordinated().len();
+        if let Some(session) = edits {
+            let id = crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes()));
+            let admit = Command::Admit {
+                session_id: session.into(),
+                paths: vec!["src/lib.rs".into()],
+                ttl_ms: 60_000,
+            };
+            let admitted = store.execute(&id, &admit, &admit, now_ms()).unwrap();
+            let admitted = admitted.outcome;
+            assert!(!matches!(admitted, Outcome::Error { .. }), "{admitted:?}");
+        }
+        h.wait_indexed("work");
+        let notices = h.owner.as_ref().unwrap().parts.store.state();
+        let notices = notices.interface_notices().get("work");
+        let last = notices.and_then(|notices| notices.first());
+        (suspects, last.map(|notice| notice.by_session.clone()))
+    };
+    assert_eq!(look(&mut h, "pub fn one_fn() {}\n", None), (0, None));
+    let ends = Command::SessionEnd {
+        session_id: "in-work".into(),
+    };
+    h.request("ends", ends);
+    looks_unasked(&mut h, 60);
+    h.request("begins", begins("codex.new", "work"));
+    let by_hand = look(&mut h, "pub fn one_fn(x: u32) {}\n", Some("codex.new"));
+    assert_eq!(by_hand, (0, Some(None)));
+    let watched = look(&mut h, "pub fn one_fn(x: u64) {}\n", Some("codex.new"));
+    assert_eq!(watched, (0, Some(Some("codex.new".into()))));
+}
+
+fn in_runtime(test: impl FnOnce()) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    test();
+}
+
+#[test]
+fn an_agents_own_folder_takes_its_workspace_along_unless_it_runs_or_left_notes() {
+    in_runtime(|| {
+        let body = "pub fn one() {}\n";
+        let ids = ["theirs", "folders/app/a", "folders/app/b", "folders/app/c"];
+        let (mut h, dirs) = Harness::new("own", &ids.map(|id| (id, body)));
+        let session = |id: &str, workspace: &str| Command::SessionRegister {
+            session_id: id.into(),
+            workspace_id: workspace.into(),
+            parent: None,
+            headless: false,
+        };
+        h.request("agent-b", session("agent-b", "folders-app-b"));
+        let note = Command::Remember {
+            workspace_id: "folders-app-b".into(),
+            author: Some("agent-b".into()),
+            text: "the port is 4000".into(),
+            paths: Vec::new(),
+            symbol: None,
+            tags: Vec::new(),
+        };
+        let noted = h.request("note", note);
+        assert!(!matches!(noted, Outcome::Error { .. }), "{noted:?}");
+        h.request("agent-c", session("agent-c", "folders-app-c"));
+        let alive = Command::ObserveSessionLiveness {
+            session_id: "agent-c".into(),
+            process: ProcessIdentity {
+                pid: 7,
+                start_token: "t".into(),
+            },
+            status: LivenessStatus::Alive,
+        };
+        let seen = h.request("alive", alive);
+        assert!(!matches!(seen, Outcome::Error { .. }), "{seen:?}");
+        for dir in dirs.values() {
+            fs::remove_dir_all(dir).unwrap();
+        }
+        fs::remove_dir_all(h.root.join("folders")).unwrap();
+        h.clock.advance(WATCH_EVERY.as_millis() as u64 + 10);
+        h.step(None);
+        let state = h.owner.as_ref().unwrap().parts.store.state();
+        let left: Vec<&str> = state.workspaces().keys().map(|id| id.as_str()).collect();
+        assert_eq!(left, ["folders-app-b", "folders-app-c", "theirs"]);
+    });
+}
+
+#[test]
+fn folders_that_are_gone_do_not_make_the_others_be_scanned_more() {
+    in_runtime(|| {
+        let ids = ["here", "g1", "g2", "g3", "g4", "g5"];
+        let body = "pub fn one() {}\n";
+        let (mut h, dirs) = Harness::new("rest", &ids.map(|id| (id, body)));
+        for id in &ids[1..] {
+            fs::remove_dir_all(&dirs[*id]).unwrap();
+        }
+        h.step(None);
+        assert_eq!(h.scan_jobs.try_iter().count(), 1);
+        let of = Registration {
+            workspace_id: "here".into(),
+            root: dirs["here"].clone(),
+            revision: 0,
+        };
+        h.deliver_scan(of, snapshot_of(&dirs["here"], body));
+        h.clock.advance(500);
+        h.step(None);
+        assert_eq!(
+            h.scan_jobs.try_iter().count(),
+            0,
+            "20 ms of work, 980 ms of rest"
+        );
+        h.clock.advance(600);
+        h.step(None);
+        assert_eq!(h.scan_jobs.try_iter().count(), 1);
+    });
 }

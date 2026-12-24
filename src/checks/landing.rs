@@ -21,7 +21,7 @@ pub use commits::land_commits;
 #[cfg(unix)]
 pub use line::line;
 #[cfg(unix)]
-pub(crate) use line_keeper::Keeper;
+pub(crate) use line_keeper::{Clearer, Keeper};
 
 use crate::{
     ipc::client,
@@ -30,7 +30,7 @@ use crate::{
 use langspan_core::{Command, Outcome};
 use std::{
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const GIT_BUDGET: Duration = Duration::from_secs(120);
@@ -50,7 +50,8 @@ pub(crate) fn ask(
 
 /// The registered root of `workspace`.
 pub fn workspace_root(state_dir: &Path, workspace: &str) -> Result<PathBuf, crate::Error> {
-    let (state, _) = client::status_from(state_dir, &["workspaces"])?;
+    let ask = client::asking(state_dir, Instant::now() + Duration::from_secs(5));
+    let state = client::records_of(&["workspace"], &[workspace].into(), ask)?;
     state
         .workspaces()
         .get(workspace)

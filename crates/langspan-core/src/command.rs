@@ -206,7 +206,7 @@ pub enum Command {
         /// on disk, is refused once as `stale_base`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         whole_file: Vec<String>,
-        /// The names the written text calls, at most `MAX_CALL_SITES`. A
+        /// The names the written text calls. A
         /// write calling a name that another session's interface notice
         /// changed is held as a write to a listed file is, before any scan
         /// lists the file (issue #917).
@@ -299,6 +299,8 @@ pub enum Command {
         path: String,
         changes: Vec<InterfaceChange>,
         dependents: Vec<String>,
+        #[serde(default, skip_serializing_if = "crate::shared::is_false")]
+        unwatched: bool,
     },
     /// Files of `workspace_id` that the index finds mention a name changed
     /// by the notice `notice_id` of `notice_workspace_id`, another worktree
