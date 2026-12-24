@@ -13,10 +13,10 @@ const CONTENTS_DEFINING_NAME: &str =
 pub(super) const MENTIONING_BY_NAME: &str = "SELECT f.path FROM mentions m
      CROSS JOIN files f INDEXED BY files_by_content
      ON f.content = m.content AND f.workspace_id = ?1
-     WHERE m.name = ?2 AND m.lines != '[]' LIMIT ?3";
+     WHERE m.name = ?2 LIMIT ?3";
 pub(super) const MENTIONING_BY_FILE: &str = "SELECT f.path FROM files f
      CROSS JOIN mentions m ON m.name = ?2 AND m.content = f.content
-     WHERE f.workspace_id = ?1 AND m.lines != '[]' LIMIT ?3";
+     WHERE f.workspace_id = ?1 LIMIT ?3";
 
 const SYMBOL: &str = "path, name, kind, line, end_line, signature, exported, digest";
 
@@ -68,7 +68,7 @@ impl Index {
              CROSS JOIN files f USING (workspace_id, path) CROSS JOIN json_each(?2) n
              WHERE i.workspace_id = ?1
              AND EXISTS(SELECT 1 FROM mentions m WHERE m.name = n.value
-             AND m.content = f.content AND m.lines != '[]') ORDER BY f.path",
+             AND m.content = f.content) ORDER BY f.path",
             params![of.workspace_id, serde_json::to_string(names)?],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -88,7 +88,7 @@ impl Index {
             "SELECT f.path, f.digest FROM json_each(?3) d CROSS JOIN files f
              WHERE f.workspace_id = ?1 AND f.path = d.value
              AND EXISTS (SELECT 1 FROM mentions m WHERE m.name = ?2
-                         AND m.content = f.content AND m.lines != '[]') ORDER BY f.path",
+                         AND m.content = f.content) ORDER BY f.path",
             params![workspace_id, name, among],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
