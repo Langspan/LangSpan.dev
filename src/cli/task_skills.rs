@@ -24,7 +24,7 @@ pub struct TaskSkill {
     pub body: &'static str,
 }
 
-pub const SKILLS: [TaskSkill; 4] = [
+pub const SKILLS: [TaskSkill; 3] = [
     TaskSkill {
         name: "langspan-land",
         description: "Use when asked to land commits on the configured integration branch, land named branches on an explicit target, inspect the push queue, or cancel a waiting landing in a LangSpan workspace.",
@@ -39,11 +39,6 @@ pub const SKILLS: [TaskSkill; 4] = [
         name: "langspan-shared-commit",
         description: "Use when a commit is held by LangSpan or other sessions have uncommitted changes in the same checkout: commit only your own lines and never unstage others' work.",
         body: include_str!("task_skills/shared-commit.md"),
-    },
-    TaskSkill {
-        name: "langspan-wcp",
-        description: "Coordinate a shared workspace through the WCP profile of the LangSpan MCP server.",
-        body: include_str!("task_skills/wcp.md"),
     },
 ];
 
@@ -158,6 +153,13 @@ fn plan_file(skill: &TaskSkill, path: PathBuf, install: bool) -> Result<Plan, cr
     })
 }
 
+/// A skill earlier versions installed: every install takes its file away.
+const RETIRED: TaskSkill = TaskSkill {
+    name: "langspan-wcp",
+    description: "",
+    body: "",
+};
+
 /// Every task skill's plan under Claude Code's configuration directory `dir`.
 pub(crate) fn plan_all(
     dir: &Path,
@@ -165,7 +167,9 @@ pub(crate) fn plan_all(
 ) -> Result<Vec<(&'static TaskSkill, Plan)>, crate::Error> {
     SKILLS
         .iter()
-        .map(|skill| {
+        .map(|skill| (skill, install))
+        .chain([(&RETIRED, false)])
+        .map(|(skill, install)| {
             let path = dir.join("skills").join(skill.name).join("SKILL.md");
             Ok((skill, plan_file(skill, path, install)?))
         })

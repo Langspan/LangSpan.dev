@@ -1270,6 +1270,3 @@ fn named_stop_reports_the_unknown_run_in_the_current_workspace() {
 #[cfg(unix)]
 #[path = "cli_transcript/headless_swarm.rs"]
 mod headless_swarm;
-#[cfg(unix)]
-#[path = "cli_transcript/wcp_verbs.rs"]
-mod wcp_verbs;

@@ -70,10 +70,6 @@ mod subscriptions;
 mod transport_conformance;
 #[path = "coordinator/typed_intents.rs"]
 mod typed_intents;
-#[path = "coordinator/wcp_conformance.rs"]
-mod wcp_conformance;
-#[path = "coordinator/wcp_jsonrpc.rs"]
-mod wcp_jsonrpc;
 #[path = "coordinator/workspace_lifecycle.rs"]
 mod workspace_lifecycle;
 

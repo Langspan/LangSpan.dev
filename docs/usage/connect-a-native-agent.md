@@ -455,7 +455,6 @@ Each fits in 4 KiB.
 | `langspan-land` | Check, land, read the queue when the push turn is busy, cancel a waiting landing. |
 | `langspan-recover` | After a coordinator restart: reattach the session, refresh the intent, read what peers did. |
 | `langspan-shared-commit` | When a commit is held, commit only your own lines. |
-| `langspan-wcp` | Register, read workspace activity, coordinate file edits and leave a handoff through MCP. |
 
 The dry run lists each file and its size. They are whole files marked as
 LangSpan's: a `SKILL.md` of the same name that LangSpan did not write stops the

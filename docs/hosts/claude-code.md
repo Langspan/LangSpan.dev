@@ -30,7 +30,7 @@ Setup writes these files:
 | --- | --- |
 | `~/.claude/settings.json` | Hooks for 10 events |
 | `~/.claude.json` | The MCP server `langspan` |
-| `~/.claude/skills/langspan/SKILL.md` | The LangSpan skill, with `langspan-land`, `langspan-recover`, `langspan-shared-commit` and `langspan-wcp` in sibling directories |
+| `~/.claude/skills/langspan/SKILL.md` | The LangSpan skill, with `langspan-land`, `langspan-recover` and `langspan-shared-commit` in sibling directories |
 
 To use the Claude Code plugin instead of setup, see
 [the plugin](../install.md#use-the-claude-code-plugin). With both, the plugin's

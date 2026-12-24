@@ -103,10 +103,6 @@ impl McpAdapter {
     /// leave them out.
     fn instructions(&self) -> String {
         let mut text = INSTRUCTIONS.to_owned();
-        if self.list == ToolList::Wcp {
-            text.push('\n');
-            text.push_str(include_str!("cli/task_skills/wcp.md"));
-        }
         if let ToolList::Hooked { host } = &self.list {
             text.push_str(&format!(
                 " While {host}'s hooks report here, the tool list leaves out {}: the hooks call them, and each still answers when called by name. After {} minutes without a hook event, every tool is listed again.",
@@ -406,7 +402,7 @@ impl ServerHandler for McpAdapter {
             .enable_resources()
             .enable_resources_subscribe();
         let mut capabilities = match self.list {
-            ToolList::All | ToolList::Nothing | ToolList::Wcp => tools.build(),
+            ToolList::All | ToolList::Nothing => tools.build(),
             ToolList::Hooked { .. } => tools.enable_tool_list_changed().build(),
         };
         channel::declare(&mut capabilities, self.accept_push);

@@ -7,30 +7,6 @@
       "summary": "Install LangSpan, connect your agents' harnesses and confirm that coordination works.",
       "features": [
         {
-          "id": "wcp-cli",
-          "name": "WCP sessions, leases and gate receipts",
-          "status": "released",
-          "summary": "Inspect sessions, claim and release paths, and read the checks recorded for a commit tree.",
-          "where": ["`langspan session list` and `langspan session show`", "`langspan claim` and `langspan release`", "`langspan gate status`"],
-          "commands": ["claim", "release", "gate"],
-          "modules": ["src/cli/wcp.rs", "src/cli/request.rs"],
-          "docs": ["docs/reference/cli.md#wcp-commands"],
-          "tests": ["tests/shipped/cli_transcript/wcp_verbs.rs"],
-          "verify": "cargo nextest run --test shipped -E 'test(wcp_verbs::)'"
-        },
-        {
-          "id": "wcp-discovery",
-          "name": "WCP discovery",
-          "status": "on trunk",
-          "summary": "Negotiate the coordinator's protocol version and discover its capabilities.",
-          "where": ["`langspan wcp` on stdio", "`wcp/initialize` over local IPC"],
-          "commands": ["wcp"],
-          "modules": ["src/daemon/wcp.rs", "src/daemon/wcp/dispatch.rs", "src/daemon/wcp/listen.rs", "src/protocol/wcp.rs"],
-          "docs": ["docs/wcp.md#conformance"],
-          "tests": ["tests/coordinator/daemon/wcp.rs", "tests/coordinator/wcp_jsonrpc.rs"],
-          "verify": "cargo nextest run --test coordinator -E 'test(/^daemon::wcp::/)'"
-        },
-        {
           "id": "install-a-release",
           "name": "Install a release",
           "status": "released",
@@ -497,7 +473,7 @@
           "name": "MCP server",
           "status": "released",
           "summary": "LangSpan's tools over MCP on stdin and stdout, for any agent that speaks it.",
-          "where": ["`langspan mcp`", "`langspan mcp --tools wcp`", "the MCP server `langspan` that `install` registers"],
+          "where": ["`langspan mcp`", "the MCP server `langspan` that `install` registers"],
           "commands": ["mcp"],
           "modules": ["src/mcp.rs", "src/mcp"],
           "docs": ["docs/usage/mcp.md"],

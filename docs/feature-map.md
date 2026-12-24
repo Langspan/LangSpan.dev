@@ -30,7 +30,7 @@ A status says how far a feature has gone:
 
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
-| [Getting started](#getting-started) | 11 | 10 | 1 | 0 |
+| [Getting started](#getting-started) | 9 | 9 | 0 | 0 |
 | [Agent coordination](#agent-coordination) | 11 | 11 | 0 | 0 |
 | [Swarms](#swarms) | 5 | 2 | 0 | 3 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
@@ -41,28 +41,6 @@ A status says how far a feature has gone:
 ## Getting started
 
 Install LangSpan, connect your agents' harnesses and confirm that coordination works.
-
-### WCP sessions, leases and gate receipts
-
-`wcp-cli`: Inspect sessions, claim and release paths, and read the checks recorded for a commit tree.
-
-- **Status:** released
-- **Where you meet it:** `langspan session list` and `langspan session show`, `langspan claim` and `langspan release`, `langspan gate status`
-- **Code:** `src/cli/wcp.rs`, `src/cli/request.rs`
-- **Docs:** [docs/reference/cli.md#wcp-commands](reference/cli.md#wcp-commands)
-- **Tests:** `tests/shipped/cli_transcript/wcp_verbs.rs`
-- **Verify:** cargo nextest run --test shipped -E 'test(wcp_verbs::)'
-
-### WCP discovery
-
-`wcp-discovery`: Negotiate the coordinator's protocol version and discover its capabilities.
-
-- **Status:** on trunk
-- **Where you meet it:** `langspan wcp` on stdio, `wcp/initialize` over local IPC
-- **Code:** `src/daemon/wcp.rs`, `src/daemon/wcp/dispatch.rs`, `src/daemon/wcp/listen.rs`, `src/protocol/wcp.rs`
-- **Docs:** [docs/wcp.md#conformance](wcp.md#conformance)
-- **Tests:** `tests/coordinator/daemon/wcp.rs`, `tests/coordinator/wcp_jsonrpc.rs`
-- **Verify:** cargo nextest run --test coordinator -E 'test(/^daemon::wcp::/)'
 
 ### Install a release
 
@@ -461,7 +439,7 @@ For tool builders and audits: the MCP server, the protocol and the event log eve
 `mcp`: LangSpan's tools over MCP on stdin and stdout, for any agent that speaks it.
 
 - **Status:** released
-- **Where you meet it:** `langspan mcp`, `langspan mcp --tools wcp`, the MCP server `langspan` that `install` registers
+- **Where you meet it:** `langspan mcp`, the MCP server `langspan` that `install` registers
 - **Code:** `src/mcp.rs`, `src/mcp`
 - **Docs:** [docs/usage/mcp.md](usage/mcp.md)
 - **Tests:** `tests/hosts/mcp.rs`, `tests/shipped/mcp_frame.rs`, `tests/hosts/mcp_hooked.rs`

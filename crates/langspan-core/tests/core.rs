@@ -145,8 +145,6 @@ mod turns;
 mod typed_intents;
 #[path = "core/uncoordinated.rs"]
 mod uncoordinated;
-#[path = "core/wcp_schema.rs"]
-mod wcp_schema;
 #[path = "core/whole_file_write.rs"]
 mod whole_file_write;
 #[path = "core/wider_checks.rs"]

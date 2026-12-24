@@ -20,9 +20,7 @@ mod symbol_message;
 mod typed_mentions;
 #[cfg(unix)]
 mod upkeep;
-mod wcp;
 mod workspace_reader;
-pub use wcp::serve_stdio as serve_wcp_stdio;
 
 /// The state owner and its workers. (Named before the coordinator ran on
 /// Windows too, where its endpoint is a named pipe: `endpoint`.)

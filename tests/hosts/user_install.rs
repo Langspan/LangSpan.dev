@@ -1298,7 +1298,10 @@ fn the_task_skills_are_listed_written_owner_only_and_removed_without_touching_ot
         "<!-- langspan-managed:task-skill:v1 -->\nold\n",
     )
     .unwrap();
+    let mark = "<!-- langspan-managed:task-skill:v1 -->\nold\n";
+    let retired = home.write(".claude/skills/langspan-wcp/SKILL.md", mark);
     home.ok(&["install", "--skill", "--hosts", "claude-code", "--apply"]);
+    assert!(!retired.exists(), "the skill of a removed feature goes");
     assert_eq!(
         fs::read_to_string(file("langspan-land")).unwrap(),
         task_skills::render(&SKILLS[0])

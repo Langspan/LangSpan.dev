@@ -31,15 +31,13 @@ Usage: langspan --help
                                  with a coordinator of the demo's own. Removes
                                  everything it made
   daemon                         Run the local coordinator in the foreground
-  mcp [--tools all|wcp|hooked] [--host claude-code|codex] [--accept-push on]
+  mcp [--tools all|hooked] [--host claude-code|codex] [--accept-push on]
                                  Serve MCP over stdin/stdout using the coordinator.
-                                 --tools wcp lists the workspace coordination tools.
                                  --tools hooked leaves the four tools the hooks call
                                  out of the list while that host's hooks report here;
                                  each still answers when called. --accept-push on lets
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
-  wcp                            Negotiate WCP over stdio with the running coordinator
   swarm start --lead HOST [--with HOST,...] [--goal TEXT]
                                  Start up to four agents in tmux panes in this
                                  workspace. Choose claude-code, codex, antigravity or grok per pane.
@@ -108,12 +106,6 @@ Usage: langspan --help
                                  events stay. Refused while a session
                                  holds an admission there, a landing holds or waits
                                  for its push turn, or remote sharing is on
-  session list [--json]          List sessions, generation and live lease counts
-  session show ID [--json]       Show the session, its leases and intent
-  claim PATH... --session ID --request-id ID [--ttl-ms N] [--shared]
-                                 Request an exclusive lease. Shared claims are refused.
-  release PATH... --session ID   Complete each matching lease, including its other paths
-  gate status [OID] [--root DIR] Read check receipts for a commit tree (default HEAD)
   session start ID WORKSPACE [--headless]
                                  Register or reattach a logical session; --headless
                                  marks it headless for headless swarms and handoffs

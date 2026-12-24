@@ -1436,7 +1436,7 @@ fn a_pull_request_still_decides_from_head_parent() {
 fn a_diff_touching_task_skills_selects_the_setup_binary() {
     for path in [
         "src/cli/task_skills.rs",
-        "src/cli/task_skills/wcp.md",
+        "src/cli/task_skills/land.md",
         "src/skill.md",
         "src/cli/skill.rs",
         "src/cli/setup/plan.rs",

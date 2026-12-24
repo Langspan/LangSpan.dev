@@ -57,8 +57,6 @@ mod subscription;
 mod swarm;
 mod typed_parts;
 mod validate;
-pub mod wcp;
-pub use wcp::wcp_discovery;
 mod workspaces;
 mod write_check;
 pub use admission::*;

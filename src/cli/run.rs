@@ -16,9 +16,6 @@ use langspan::install::user_install::detect::UserHome;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-#[path = "wcp.rs"]
-mod wcp;
-
 fn run_doctor(
     state_dir: &std::path::Path,
     rest: &[&str],
@@ -283,15 +280,8 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         );
     }
     match words.as_slice() {
-        words
-            if let Some(code) =
-                wcp::run(&state_dir, words, command.is_empty(), &mut options, json)? =>
-        {
-            Ok(code)
-        }
         ["swarm", rest @ ..] => langspan::cli::swarm(&state_dir, rest, &mut options, json),
         ["daemon"] => daemon(state_dir, &options).await,
-        ["wcp"] => crate::serve::wcp(state_dir, &options).await,
         ["mcp"] => mcp(state_dir, options).await,
         _ => request(state_dir, words, options, symbols, tags, apply, json),
     }

@@ -1139,7 +1139,6 @@ fn page_set(root: &Path) -> BTreeSet<String> {
         "docs/install.md",
         "docs/quickstart.md",
         "docs/common-tasks.md",
-        "docs/wcp.md",
         "SECURITY.md",
     ]
     .into_iter()

@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read};
 
 mod subscribe;
-pub(crate) mod wcp;
 pub(crate) use subscribe::{
     Frame, ResyncReason, SUBSCRIPTIONS, SubscribeCommand, SubscribeRequest,
 };

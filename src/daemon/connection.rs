@@ -142,12 +142,6 @@ async fn serve_socket(
         Err(_) => Err(ReadFailure::Timeout),
     };
     if let Ok(bytes) = &read
-        && crate::protocol::wcp::is_frame(bytes)
-    {
-        super::wcp::serve_socket(reader, writer, permit, bytes.clone(), context).await;
-        return;
-    }
-    if let Ok(bytes) = &read
         && is_subscribe(bytes)
     {
         drop(permit);

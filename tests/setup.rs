@@ -230,7 +230,6 @@ fn setup_verbose_shows_each_file_once_in_full() {
         "langspan-land",
         "langspan-recover",
         "langspan-shared-commit",
-        "langspan-wcp",
     ];
     for name in expected_task_skills {
         let heading = format!("skills/{name}/SKILL.md would become (");
