@@ -790,7 +790,10 @@ pub fn user_install(
             task_skills.extend(plan_all(&home.files(vendor).config_dir, program)?);
         }
     }
-    let kept = !install && !every_host && others_connected(&home, &state_dir, &vendors);
+    let grok_stays = (grok.as_deref().map(hooks::grok::hooks_path))
+        .is_some_and(|hooks| hooks.is_file() && plans.iter().all(|plan| plan.path != hooks));
+    let kept =
+        !install && !every_host && (grok_stays || others_connected(&home, &state_dir, &vendors));
     if shared || !(install || kept) {
         task_skills.extend(plan_all(&home.home.join(SHARED), program)?);
     }
