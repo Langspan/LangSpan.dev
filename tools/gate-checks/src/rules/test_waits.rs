@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub const FIX: &str = "Wait on the real signal with support::wait_for(...) for 5 s or more, or mark a deliberate short wait with `// INVARIANT: why`";
+pub const PROGRAM_FIX: &str = "A busy machine holds up any program's start for 10 s and more, so such a test fails with nothing wrong. Check the time the product records, or step a clock; to see that a program ends at all, use `wait_with_output`: nextest ends a test that hangs";
 const NEXTEST: &str = ".config/nextest.toml";
 const DIRS: [&str; 3] = [
     "tests",
@@ -15,12 +16,14 @@ const DIRS: [&str; 3] = [
 ];
 const FIXED_SLEEP_NS: u128 = 200_000_000;
 const SHORT_NS: u128 = 5_000_000_000;
+const PROGRAM_NS: u128 = 30_000_000_000;
 
 #[derive(Default)]
 struct Found {
     fixed: BTreeSet<usize>,
     short: BTreeSet<usize>,
     long: BTreeSet<usize>,
+    program: BTreeSet<usize>,
 }
 
 fn nanos(unit: &str, digits: &str) -> u128 {
@@ -134,6 +137,9 @@ fn scan(raw: &str, kill_ns: u128) -> Found {
             continue;
         }
         let args = call_args(&code, whole.end() - 1);
+        let ends = args
+            .iter()
+            .any(|&(start, end)| code[start..end].contains("try_wait("));
         for (index, (start, end)) in args.into_iter().enumerate() {
             let arg = &code[start..end];
             if (&call[2] == "settles" && index != 2)
@@ -143,6 +149,9 @@ fn scan(raw: &str, kill_ns: u128) -> Found {
             }
             for (at, _, ns) in durations(arg) {
                 let line = line_at(start + at);
+                if ends && ns < PROGRAM_NS {
+                    found.program.insert(line);
+                }
                 if ns < SHORT_NS && !explained(line) && !explained(line_at(whole.end())) {
                     found.short.insert(line);
                 }
@@ -153,6 +162,10 @@ fn scan(raw: &str, kill_ns: u128) -> Found {
     for (start, _, ns) in durations(&code) {
         let from = code[..start].rfind([';', '{', '}']).map_or(0, |at| at + 1);
         let (before, line) = (&code[from..start], line_at(start));
+        let timed = re!(r"\bassert!\([\s\S]*(?:\belapsed(?:\(\))?|\btook)\s*<=?\s*(?:\w+::)*\z");
+        if ns < PROGRAM_NS && timed.is_match(before) {
+            found.program.insert(line);
+        }
         if explained(line_at(from + before.len() - before.trim_start().len())) || explained(line) {
             continue;
         }
@@ -220,6 +233,12 @@ pub fn count(root: &str, counts: &mut Counts) -> Result<Vec<String>, String> {
             "tests",
             &path,
             &found.short.into_iter().collect::<Vec<_>>(),
+        );
+        counts.add(
+            "program-time",
+            "tests",
+            &path,
+            &found.program.into_iter().collect::<Vec<_>>(),
         );
         refused.extend(found.fixed.iter().map(|line| format!(
             "{path}:{line}: a fixed sleep of 200 ms or more; wait on the condition with tests/support/waits.rs"

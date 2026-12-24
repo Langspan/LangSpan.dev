@@ -26,7 +26,7 @@ const fn rule(what: &'static str, label: &'static str, floor: usize, fix: &'stat
     }
 }
 
-const RULES: [Rule; 13] = [
+const RULES: [Rule; 14] = [
     rule("lines", "production lines", 1500, "Split the file"),
     rule("fn", "lines in one function", 150, "Split the function"),
     rule(
@@ -60,6 +60,12 @@ const RULES: [Rule; 13] = [
         "raw sleeps or waits shorter than 5 s",
         0,
         test_waits::FIX,
+    ),
+    rule(
+        "program-time",
+        "limits under 30 s on a program's whole run",
+        0,
+        test_waits::PROGRAM_FIX,
     ),
     rule("process", "direct process starts", 0, patterns::PROCESS),
     rule(

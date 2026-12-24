@@ -26,6 +26,7 @@ index	langspan-core	5
 index	langspan-graph	2
 lines	crates/langspan-core/src/checks.rs	1783
 process	langspan	1
+program-time	tests	23
 pub	langspan	511
 pub	langspan-core	499
 pub	langspan-graph	28

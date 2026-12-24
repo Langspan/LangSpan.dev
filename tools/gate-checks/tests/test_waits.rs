@@ -100,6 +100,17 @@ fn short_sleeps_and_waits_count_against_the_files_row() {
 }
 
 #[test]
+fn a_limit_on_a_programs_whole_run_is_refused() {
+    let tree = Tree::new("program");
+    tree.write(
+        "tests/a.rs",
+        "fn a() {\n    support::wait_until(\"end\", Duration::from_secs(10), || {\n        child.try_wait().unwrap().is_some()\n    });\n    assert!(started.elapsed() < Duration::from_secs(9), \"slow\");\n    assert!(\n        run.elapsed\n            < std::time::Duration::from_secs(6)\n    );\n    assert!(took >= Duration::from_secs(6));\n    support::wait_until(\"end\", Duration::from_secs(30), || child.try_wait().is_ok());\n    support::wait_until(\"file\", Duration::from_secs(10), || path.exists());\n}\n",
+    );
+    let refused = "tests/a.rs:2, tests/a.rs:5, tests/a.rs:8: tests: 3 limits under 30 s on a program's whole run, 0 allowed";
+    assert_eq!(tree.failures(), [refused]);
+}
+
+#[test]
 fn long_waits_quiet_periods_helpers_and_explained_waits_pass() {
     let tree = Tree::new("clean");
     tree.write(
