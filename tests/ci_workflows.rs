@@ -6759,6 +6759,43 @@ fn macos_postmerge_runs_on_main_every_30_minutes_skips_tested_head_and_reports_m
 }
 
 #[test]
+fn a_windows_break_is_reported_on_our_issue_and_never_on_another_with_the_phrase() {
+    let dir = temp_dir("windows-red");
+    let gh = r#"#!/bin/sh
+echo "$*" >> "$CALLS"
+case "$1 $2" in "issue list") for filter; do :; done; echo "$ISSUES" | jq -r "$filter" ;; esac
+"#;
+    support::write_prewarmed_executable(dir.join("gh"), gh);
+    let ours = "main-red: Windows checks failing on main";
+    let theirs = format!(r#"{{"number":7,"title":"Re: {ours}"}}"#);
+    let own = format!(r#"{{"number":9,"title":"{ours}"}}"#);
+    for (issues, wanted) in [
+        (format!("[{theirs},{own}]"), "issue comment 9 --body"),
+        (
+            format!("[{theirs}]"),
+            "issue create --title main-red: Windows",
+        ),
+    ] {
+        let calls = dir.join("calls");
+        let _ = fs::remove_file(&calls);
+        let out = Command::new("bash")
+            .args(["-c", &step_script("windows.yml", "  main-red:\n")])
+            .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+            .env("CALLS", &calls)
+            .env("ISSUES", &issues)
+            .env("TITLE", ours)
+            .env("BODY", "broken")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let calls = fs::read_to_string(&calls).unwrap();
+        assert!(calls.lines().last().unwrap().starts_with(wanted), "{calls}");
+        assert!(calls.starts_with("issue list --state open "), "{calls}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn every_main_push_dispatches_macos_postmerge_on_its_commit_and_next_cuts_when_it_passes() {
     let text = workflow("macos-postmerge.yml");
     assert!(

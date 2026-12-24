@@ -67,5 +67,6 @@ jobs:
           TITLE: "main-red: Windows checks failing on main"
           BODY: "Windows failed at ${{ github.sha }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. No release publishes until it is green."
         run: |
-          number=$(gh issue list --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
+          number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
           if [ -n "$number" ]; then gh issue comment "$number" --body "$BODY"; else gh issue create --title "$TITLE" --body "$BODY"; fi
