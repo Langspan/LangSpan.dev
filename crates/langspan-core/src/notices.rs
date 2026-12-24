@@ -456,15 +456,11 @@ pub const MAX_CALL_SITES: usize = 64;
 pub const MAX_CALL_BREAKS: usize = 8;
 /// Notices remembered as alerted per session.
 const MAX_ALERTED: usize = 64;
-/// Notices remembered as told per session, by a briefing or between steps
+/// Notices remembered as told per session, by a briefing or a hold
 /// (issue #214). A briefing tells at most `BRIEF_INTERFACE_NOTICES` at once.
 const MAX_TOLD_NOTICES: usize = 64;
-/// Interface notices one briefing or one between-step delivery tells.
+/// Interface notices one briefing tells.
 pub const BRIEF_INTERFACE_NOTICES: usize = 4;
-/// Prompts remembered per session as finished, for between-step watchers
-/// (issue #214). A watcher lives within one turn, so a few suffice.
-pub const MAX_STOPPED_PROMPTS: usize = 8;
-
 /// How an interface notice reached a session's context (issue #214).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -472,8 +468,8 @@ pub enum NoticeVia {
     /// In a briefing at a session's start, a prompt, after a tool call or
     /// from `langspan_brief`.
     Briefing,
-    /// While the session's turn ran, through a host's documented
-    /// between-step mechanism, with no hook call of the session's own.
+    /// Removed: how an earlier build told a session while its turn ran. A
+    /// stored event or snapshot still names it.
     BetweenSteps,
     /// In the refusal of a write to a file that mentions a changed name,
     /// before the write (issue #881; capability `interface_held`).
@@ -818,8 +814,6 @@ fn validate_alerted(notice_ids: &[String]) -> Result<(), CoreError> {
     notice_ids.iter().try_for_each(|id| validate_request_id(id))
 }
 
-/// The notices one briefing or one between-step delivery told: 1 to
-/// `BRIEF_INTERFACE_NOTICES` valid IDs (issue #214).
 fn validate_outlined(path: &str, digest: &str) -> Result<(), CoreError> {
     validate_relative_path(path)?;
     if !is_hex_digest(digest, 64) {
@@ -1261,57 +1255,6 @@ pub(crate) fn decide_outline_read(
             outline: Some(Vec::new()),
             definitions: 0,
             skipped: None,
-        },
-    })
-}
-
-pub(crate) fn decide_between_steps(
-    state: &State,
-    session_id: &String,
-    stops: &Option<u64>,
-    prompt_id: &Option<String>,
-    now_ms: u64,
-) -> Result<Decision, CoreError> {
-    let me = known_session(state, session_id)?;
-    if let Some(prompt_id) = prompt_id {
-        validate_request_id(prompt_id)?;
-    }
-    let activity = state
-        .activity
-        .get(session_id)
-        .filter(|activity| activity.generation == state.generation);
-    let now_stops = activity.map_or(0, |activity| activity.stops);
-    let open = me.generation == state.generation
-        && !activity.is_some_and(|activity| activity.ended)
-        && !prompt_id.as_ref().is_some_and(|prompt| {
-            activity.is_some_and(|activity| activity.stopped_prompts.contains(prompt))
-        })
-        && stops.is_none_or(|stops| stops == now_stops);
-    let (notice_ids, interface_changes): (Vec<String>, Vec<InterfaceImpact>) = if open {
-        let concerned = concerned_paths(state, me, now_ms);
-        interface_impacts(state, me, &concerned, &[], now_ms)
-            .filter(|(id, _)| !told_of(state, session_id, id))
-            .take(BRIEF_INTERFACE_NOTICES)
-            .unzip()
-    } else {
-        (Vec::new(), Vec::new())
-    };
-    let events = if notice_ids.is_empty() {
-        Vec::new()
-    } else {
-        vec![Event::InterfaceNoticesTold {
-            session_id: session_id.clone(),
-            notice_ids,
-            via: NoticeVia::BetweenSteps,
-        }]
-    };
-    Ok(Decision {
-        events,
-        outcome: Outcome::BetweenSteps {
-            session_id: session_id.clone(),
-            open,
-            stops: now_stops,
-            interface_changes,
         },
     })
 }

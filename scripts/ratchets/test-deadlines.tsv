@@ -5,7 +5,6 @@
 tests/anchored_notes.rs	4
 tests/antigravity.rs	1
 tests/auto_checks.rs	12
-tests/between_steps.rs	4
 tests/binary_versions.rs	1
 tests/break_alerts.rs	5
 tests/briefing.rs	5

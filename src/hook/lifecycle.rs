@@ -55,22 +55,6 @@ pub(crate) fn lifecycle_event(
 ) -> Option<Reply> {
     let source = vendor.name();
     let event: LifecycleEvent = serde_json::from_slice(body).ok()?;
-    if let Some(prompt) = vendor.watcher_event()
-        && event.agent_id.is_none()
-        && let Some(host) = event.session_id.as_deref().filter(|s| valid_host_id(s))
-    {
-        let opened = event.hook_event_name == prompt;
-        if opened
-            || matches!(
-                event.hook_event_name.as_str(),
-                "Stop" | "StopFailure" | "SessionEnd"
-            )
-        {
-            let id = prompt_event_id(event.prompt_id.as_deref().or(event.turn_id.as_deref()));
-            let _ =
-                crate::hook::between_steps::watch_turn::record(&config.state_dir, host, opened, id);
-        }
-    }
     let kind = match event.hook_event_name.as_str() {
         "SessionStart" => LifecycleKind::Start,
         "UserPromptSubmit" => LifecycleKind::Prompt {
@@ -769,7 +753,6 @@ fn turn_event(
         return Reply::none("timeout", "hook deadline elapsed before coordination");
     }
     let session = Session::new(&config, deadline, source, parent.as_deref(), false);
-    let prompt = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref()).map(str::to_owned);
     let transcript = match &kind {
         TurnKind::Stop {
             read_usage: true, ..
@@ -783,8 +766,8 @@ fn turn_event(
     .filter(|_| config.usage);
     let mut reply = match kind {
         TurnKind::Batch { calls, total } => session.batch(&own, &calls, total),
-        TurnKind::Stop { failure, .. } => session.stop(&own, failure, prompt, false),
-        TurnKind::SubagentStop => session.stop(&own, None, None, true),
+        TurnKind::Stop { failure, .. } => session.stop(&own, failure, false),
+        TurnKind::SubagentStop => session.stop(&own, None, true),
     };
     if let Some(plain) = worker.filter(|_| reply.coverage == "subagent_ended") {
         super::ended_workers::settled(&config.state_dir, &plain);
@@ -811,13 +794,7 @@ impl Session<'_> {
     /// may come more than once for one prompt, so each is a new request;
     /// repeating one releases nothing more. A session the coordinator never
     /// saw is not registered just to be stopped.
-    fn stop(
-        &self,
-        own: &str,
-        failure: Option<String>,
-        prompt_id: Option<String>,
-        end_session: bool,
-    ) -> Reply {
+    fn stop(&self, own: &str, failure: Option<String>, end_session: bool) -> Reply {
         let nonce = format!(
             "stop-{}-{}",
             std::process::id(),
@@ -833,7 +810,7 @@ impl Session<'_> {
             Command::SessionStop {
                 session_id: ids.session_id.clone(),
                 failure: failure.clone(),
-                prompt_id,
+                prompt_id: None,
             },
         );
         let released = match stopped {
@@ -944,8 +921,8 @@ impl Session<'_> {
 }
 
 /// Tell the coordinator which interface notices of `briefing` the context
-/// `text` placed showed, so a between-step watcher does not tell them
-/// again (issue #214). Returns a note for the hook's diagnostic when that
+/// `text` placed showed, so no hold tells them again (issue
+/// #214). Returns a note for the hook's diagnostic when that
 /// fails; the briefing is delivered either way, and the cost of a failure
 /// is one notice told twice.
 fn report_shown(

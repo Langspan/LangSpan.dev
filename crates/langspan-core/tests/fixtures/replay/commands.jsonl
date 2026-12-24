@@ -7,7 +7,8 @@
 #
 # The store records these two as it opens. The other {"event"} lines need
 # what only the daemon prepares: the source index's in-flight symbols
-# (inflight_delivered) and its definitions (note_anchor_changed).
+# (inflight_delivered) and its definitions (note_anchor_changed), or are of
+# a feature that was removed.
 {"event":{"type":"booted","generation":1}}
 {"event":{"type":"clock_anchored","anchor":{"generation":1,"clock_ms":0,"wall_ms":1795000000000}}}
 #
@@ -55,7 +56,7 @@
 {"id":"iface-deps","at_ms":81,"command":{"op":"observe_interface_dependents","notice_workspace_id":"work","notice_id":"iface","workspace_id":"tree","paths":["src/caller.rs"]}}
 {"id":"alerted-erin","at_ms":82,"command":{"op":"acknowledge_interface","session_id":"erin","notice_ids":["iface"]}}
 {"id":"shown-erin","at_ms":83,"command":{"op":"interface_shown","session_id":"erin","notice_ids":["iface"]}}
-{"id":"steps-bob","at_ms":84,"command":{"op":"between_steps","session_id":"bob"}}
+{"event":{"type":"interface_notices_told","session_id":"bob","notice_ids":["iface"],"via":"between_steps"}}
 #
 # Briefings, context and messages.
 {"id":"brief-bob","at_ms":90,"command":{"op":"brief","session_id":"bob","max_peers":4,"deliver":true}}

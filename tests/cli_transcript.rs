@@ -322,7 +322,6 @@ cases! {
     GraphBlindSpots => "graph blind-spots",
     InterfaceAcknowledged => "acknowledge interface",
     ReadOutline => "outline read",
-    BetweenSteps => "between steps",
     Error => "complete, an unknown admission",
 }
 
@@ -1031,11 +1030,6 @@ fn transcript_of_the_remaining_outcomes() {
         "acknowledge interface",
         "r-f3",
         json!({"op": "acknowledge_interface", "session_id": "s2", "notice_ids": [notice_id]}),
-    );
-    t.request(
-        "between steps",
-        "r-f4",
-        json!({"op": "between_steps", "session_id": "s2", "stops": 0}),
     );
     t.request(
         "observe note anchors",

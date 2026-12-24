@@ -200,8 +200,7 @@ impl Fixture {
             "no entry aged"
         );
     }
-    /// The one line journal entry kept, once more for each of `count`
-    /// sessions the coordinator does not know, in lines not known.
+    /// The one journal entry again for `count` sessions nobody knows.
     fn forge_newer_writers(&self, count: u64) {
         let below = |dir: PathBuf, name: &str| {
             let mut paths = fs::read_dir(&dir).unwrap().map(|item| item.unwrap().path());
@@ -595,8 +594,6 @@ fn lines_of_an_ended_session_refuse_nothing() {
     assert_eq!(run.coverage, "admitted", "{run:?}");
 }
 
-/// An admission names at most 64 writers: ended ones, however recent and
-/// however many, do not take the place of a live one.
 #[test]
 fn lines_of_a_live_session_are_protected_behind_65_newer_ended_ones() {
     let f = Fixture::new();

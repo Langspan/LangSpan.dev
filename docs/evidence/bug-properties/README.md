@@ -89,7 +89,6 @@ Most entries use that mutation alone. For #97, #118, #687 and #888 the same test
 | #247 | 4a8c2b4d | — | None | GitHub workflow configuration. |
 | #262 | 70aac18e | A briefing's partial in-flight flag never changes what counts as news. | Property test | `core_bugs::inflight_partial_never_changes_what_counts_as_news`. Fails without the fix (mutation: `inflight_partial` folded into the briefing signature). |
 | #265 | 43e00acb | Bounded findings are a prefix of the unbounded list, and the count of the rest is exact. | Property test | `definitions::properties::bounded_findings_are_a_prefix_of_the_unbounded_list_and_more_is_exact`. Fails without the fix (mutations: `keep` omits counting past `MAX_SYMBOL_FINDINGS`; `compare` omits byte-cap drops from `more`). |
-| #288 | 54a2d0d2 | The between-steps watcher exits 0 or 2 whatever its input. | Needs a process | The hook process. |
 | #303 | 6bdc370d | — | None | A flaky harness test's own fix. |
 | #329 | f427bfd2 | A panic on any coordinator thread ends the process. | Needs a process | A coordinator with an injected panic. |
 | #331 | 9b84f231 | A page is the same, every event whole and in order, whatever the client names. | Property test | `answers::a_page_is_whole_whatever_the_client_names`. The filtering this bug was in was removed with protocol versions 3 to 9 (ADR 0037). |
@@ -99,7 +98,6 @@ Most entries use that mutation alone. For #97, #118, #687 and #888 the same test
 | #518 | 2968eb15 | — | None | Release process helper in `tests/protocol.rs`. |
 | #524 | 2b15f068 | — | None | A CI Python script. |
 | #531 | b70394a0 | A briefing item counts as told only after the agent confirms receipt. | Property test | `core_bugs::briefing_items_count_as_told_only_after_confirm_told`. Fails without the fix (mutation: `Brief { confirm: true }` records newly shown keys as told before `ConfirmTold`). |
-| #534 | 7d72abf1 | A between-steps hook outside the CLI entry point returns at once. | Property test | `hosts::between_steps_watcher_returns_at_once_outside_cli_entrypoint`. Fails without the fix (mutation: `foreground` returns `None`). |
 | #548 | 963a2475 | — | None | Coverage baseline rows. |
 | #560 | a4a8b09a | — | None | Coverage tests. |
 | #565 | 2b15f068 | — | None | A CI Python script and workflow. |

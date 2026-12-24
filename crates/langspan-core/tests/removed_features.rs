@@ -1,7 +1,9 @@
 //! A log or snapshot that holds what a removed feature recorded still loads
 //! and is read back whole, and what it recorded changes nothing.
 
-use langspan_core::{Event, Outcome, SnapshotRecord, State, apply, decide};
+use langspan_core::{
+    Event, NoticeVia, Outcome, SessionActivity, SnapshotRecord, State, apply, decide,
+};
 use serde_json::{Value, json};
 
 #[test]
@@ -40,6 +42,25 @@ fn a_snapshot_with_a_removed_feature_loads_without_it() {
         json!({"app": {"setting": {"host": "claude-code"}, "starts": [{"at_ms": 1}]}});
     let state: State = serde_json::from_value(snapshot).unwrap();
     assert_eq!(serde_json::to_value(&state).unwrap(), clean);
+}
+
+/// The between-steps watcher: the notices it told and the replies it counted
+/// are in stored logs and snapshots.
+#[test]
+fn what_the_removed_watcher_recorded_still_reads() {
+    let line = r#"{"type":"interface_notices_told","session_id":"alice","notice_ids":["n1"],"via":"between_steps"}"#;
+    let event: Event = serde_json::from_str(line).unwrap();
+    assert_eq!(serde_json::to_string(&event).unwrap(), line);
+
+    let told = json!([{"notice_id": "n1", "via": "between_steps"}]);
+    let mut stored =
+        json!({"session_id": "alice", "generation": 1, "last_ms": 5, "notices_told": told});
+    let clean = stored.clone();
+    stored["stops"] = json!(3);
+    stored["stopped_prompts"] = json!(["prompt-2", "prompt-1"]);
+    let activity: SessionActivity = serde_json::from_value(stored).unwrap();
+    assert_eq!(activity.notices_told[0].via, NoticeVia::BetweenSteps);
+    assert_eq!(serde_json::to_value(&activity).unwrap(), clean);
 }
 
 /// `renamed_to` and `rebased_over`, which versioned keys left on a lease.

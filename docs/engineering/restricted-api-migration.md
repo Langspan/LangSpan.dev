@@ -42,7 +42,6 @@ Keep a deadline when it sets a retry budget, caps polling, throttles a failing l
 | `src/auto_check.rs` | 3 keep | The check worker waits for registered runs to drain on cancellation, retries the same report request on a busy queue, and observes child exit, cancellation or deadline. |
 | `src/cli/conformance.rs` | 1 keep | The replay adapter observes child exit after closing stdin, within the finish deadline. |
 | `src/hook/admit.rs` | 1 keep | Hook admission checks the holders again within its wait budget. |
-| `src/hook/between_steps.rs` | 2 keep | The watcher backs off on coordinator failure and polls for a notice or closed turn within the watch limit. Preserve retry identity after transport failure. |
 | `src/daemon/endpoint.rs` | 1 keep | The local listener throttles another accept attempt after a failure. |
 | `src/daemon/websocket.rs` | 1 keep | The WebSocket listener backs off after a failed TCP accept. |
 | `src/mcp/channel.rs` | 1 keep | The MCP push listener backs off before reconnecting. |

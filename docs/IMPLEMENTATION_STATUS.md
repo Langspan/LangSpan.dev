@@ -48,7 +48,7 @@ recorded the four-live refusal. [Attempt 5 evidence](https://github.com/Langspan
 
 **CI.** `.github/workflows/check.yml` runs a pull request's fast lane on
 Linux, the full Linux suite in six shards on `main`, and both Linux and macOS
-in six shards on release pull requests and every night; the nightly run also builds and runs the release binary
+in six shards on one-way pull requests and every night; the nightly run also builds and runs the release binary
 ([`scripts/check.sh`](../scripts/check.sh)). `.github/workflows/macos-postmerge.yml`
 runs the six macOS shards after merge on `main` pushes, once per burst of landings, on a 30-minute schedule and
 on manual dispatch (with an optional `sha` input for an ancestor of
@@ -324,12 +324,6 @@ Fixed on `main` since the validation:
   than the turn's deadline that keeps the turn and lands, and a landing
   killed during its gate whose turn the next landing takes over. Pending:
   retiring the dogfood script, and a run from a real host.
-- Issue #534: the between-step watcher no longer holds a headless Claude
-  Code turn. In a pilot run (#172), Claude Code 2.1.332 ran it in the
-  foreground under `claude -p` and both agents' turns waited 1,170 s; the
-  watcher now exits 0 at once unless `CLAUDE_CODE_ENTRYPOINT` is `cli`
-  ([ADR 0002](adr/0002-claude-code-adapter.md)). Tested with the real hook
-  binary against a real coordinator (`tests/between_steps.rs`); the live
 - Issue #728: `langspan catch-up` brings a shared checkout's branch up to
   date with its integration branch file by file: files nobody edits take the
   new version, edited ones get the incoming change merged into their working

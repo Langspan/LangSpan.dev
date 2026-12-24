@@ -14,7 +14,7 @@ The baseline is trunk `151484f3`. Trunk still had the same source paths at `6145
 ## Unambiguous move plan
 
 1. Move `src/usage/report.rs` to `src/person/usage_report.rs`. The table reads an outcome and the owner's prices. It has no transcript-reading responsibility. Keep the existing `usage::print` entry used by `cli/render.rs`. The new module is crate-private. [Usage surfaces and accounting](../adr/0019-person-facing-surfaces-and-usage-accounting.md)
-2. Move `src/hook_workspace/watch_turn.rs` to `src/between_steps/watch_turn.rs`. The hook records a prompt or stop. The watcher takes the polling lock and reads the boundary. Both callers now name the watcher. Workspace resolution keeps its deadline and registration logic. [Watcher lifetime](../usage/automatic-peer-briefings.md#when-the-watcher-exits)
+2. Move `src/hook_workspace/watch_turn.rs` to `src/between_steps/watch_turn.rs`. The hook records a prompt or stop. The watcher takes the polling lock and reads the boundary. Both callers now name the watcher. Workspace resolution keeps its deadline and registration logic. The watcher was removed on 23 December 2026.
 
 Each implementation moved byte for byte. Each has its own dependency node. Planting `use crate::mcp::serve;` in each implementation produced a cycle failure before and after the move. The usage table's public-item baseline followed the file. The watcher role permits the hook and watcher to reach the turn marker. Nine focused tests passed, including the CLI price-file case and all five watcher lifetime cases. [Usage command test](../../tests/usage_hook.rs) · [Watcher lifetime tests](../../tests/between_steps/lifetime.rs)
 

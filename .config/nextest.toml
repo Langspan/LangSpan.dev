@@ -56,7 +56,7 @@ slow-timeout = { period = "120s", terminate-after = 11 }
 # start or to answer; each waits up to 330 s. They run only when asked for
 # (`--run-ignored only` with LANGSPAN_LIVE_CLAUDE=1 or LANGSPAN_LIVE_ANTIGRAVITY=1).
 [[profile.default.overrides]]
-filter = "binary(=claude_push) | binary(=claude_between_steps) | binary(=claude_plan_work) | binary(=antigravity_whole_file_write)"
+filter = "binary(=claude_push) | binary(=claude_plan_work) | binary(=antigravity_whole_file_write)"
 slow-timeout = { period = "120s", terminate-after = 4 }
 
 # `gate-checks test-budgets tests` (run by Tier 1 and tests/ratchets.rs)
@@ -93,6 +93,9 @@ default-filter = """
 | binary_id(langspan::readme_and_agent_docs) | binary_id(langspan::engineering_knowledge)
 | binary_id(langspan::claims) | binary_id(langspan::ratchets)
 | binary_id(langspan::tool_count_in_docs)
+| binary_id(langspan::versions_in_docs) | binary_id(langspan::npm_package)
+| binary_id(langspan::claude_plugin) | binary_id(langspan::binary_versions)
+| binary_id(langspan::writing_style)
 | binary_id(langspan::cli_golden) | binary_id(langspan::cli_transcript))
 - test(/(^|::)slow_/)
 """
