@@ -633,6 +633,7 @@ fn a_move_or_removal_drops_the_old_checkouts_uncoordinated_changes() {
                         path: "src/upload.rs".into(),
                         state: present('a'),
                     }],
+                    more: 0,
                     at_ms: 3,
                     generation: 1,
                     delivered: Vec::new(),

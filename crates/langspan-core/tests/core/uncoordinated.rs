@@ -291,9 +291,6 @@ fn invalid_observations_are_rejected_without_events_and_events_replay() {
         vec![],
         vec![file("../escape", "a")],
         vec![file("src/a.rs", "a"), file("src/a.rs", "b")],
-        (0..=langspan_core::MAX_UNCOORDINATED_OBSERVED)
-            .map(|n| file(&format!("src/{n}.rs"), "a"))
-            .collect(),
     ] {
         let command = Command::ObserveUncoordinated {
             workspace_id: "work".into(),

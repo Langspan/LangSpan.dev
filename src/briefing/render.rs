@@ -68,9 +68,16 @@ pub(crate) fn uncoordinated_text(change: &langspan_core::UncoordinatedNotice) ->
         .map(|session| session_label(session))
         .collect();
     let paths: Vec<String> = change.paths.iter().map(|path| quoted(path)).collect();
+    let (files, named) = match change.more {
+        0 => ("Files".into(), String::new()),
+        more => (
+            format!("{} files", paths.len() as u64 + more),
+            format!(" ({} of them)", paths.len()),
+        ),
+    };
     truncate(
         &format!(
-            "{UNCOORDINATED} Files in this checkout changed {} and no session reported the edit. {} may be running without LangSpan's hooks: Codex trusts a project's hooks only at the exact path they were trusted at, so a session resumed under another path for the same directory (a symbolic link, or /private/tmp for /tmp on macOS) runs none of them. A hand edit looks the same. Read these files again before changing them: {}",
+            "{UNCOORDINATED} {files} in this checkout changed {} and no session reported the edit. {} may be running without LangSpan's hooks: Codex trusts a project's hooks only at the exact path they were trusted at, so a session resumed under another path for the same directory (a symbolic link, or /private/tmp for /tmp on macOS) runs none of them. A hand edit looks the same. Read these files again before changing them{named}: {}",
             age(change.age_ms),
             sessions.join(" or "),
             paths.join(", ")

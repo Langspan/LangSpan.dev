@@ -564,6 +564,7 @@ fn presence_uncoordinated_changes_and_the_recent_section_all_count_and_show() {
     only_uncoordinated.uncoordinated = vec![UncoordinatedNotice {
         sessions: vec!["codex.c".into()],
         paths: vec!["src/a.rs".into()],
+        more: 0,
         age_ms: 1_000,
     }];
     assert!(has_peer_content(&only_uncoordinated));
@@ -581,6 +582,20 @@ fn presence_uncoordinated_changes_and_the_recent_section_all_count_and_show() {
     assert!(peer_line < section, "{text}");
     assert!(text.contains("src/store.rs"), "{text}");
     assert!(text.len() <= BRIEFING_LIMIT, "{}", text.len());
+}
+
+#[test]
+fn a_change_of_more_files_than_are_named_says_how_many_there_are() {
+    let mut many = briefing(Vec::new());
+    many.uncoordinated = vec![langspan_core::UncoordinatedNotice {
+        sessions: vec!["codex.c".into()],
+        paths: (0..8).map(|n| format!("src/{n}.rs")).collect(),
+        more: 4_992,
+        age_ms: 1_000,
+    }];
+    let text = render_briefing(&many);
+    assert!(text.contains("5000 files in this checkout"), "{text}");
+    assert!(text.contains("(8 of them): \"src/0.rs\""), "{text}");
 }
 
 /// Both sides of a merge: an ended session's left work (issue #161) and
@@ -1246,6 +1261,7 @@ fn an_uncoordinated_change_and_the_messages_chosen_beside_it_are_all_shown() {
     full.uncoordinated = vec![UncoordinatedNotice {
         sessions: vec![format!("codex.{}", "c".repeat(122)); 2],
         paths: vec![format!("src/{}", "\"".repeat(200)); 8],
+        more: 0,
         age_ms: 1_000,
     }];
     let text = render_briefing(&full);

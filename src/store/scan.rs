@@ -7,8 +7,8 @@ use super::{
 };
 use crate::git::observer::{FileKind, FileVersion, Snapshot, repository_id};
 use langspan_core::{
-    Command, Event, FileState, MAX_UNCOORDINATED_OBSERVED, ObservedFile, Outcome, ScanCoverage,
-    ScanSummary, UncoordinatedChange, decide,
+    Command, Event, FileState, ObservedFile, Outcome, ScanCoverage, ScanSummary,
+    UncoordinatedChange, decide,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -64,7 +64,10 @@ impl Store {
         let file_changes = u32::try_from(changes.len()).unwrap_or(u32::MAX);
         let mut commands = Vec::new();
         let mut content_changes = Vec::new();
-        let (mut restored, mut unexplained) = (0usize, 0usize);
+        let head_moved = previous
+            .as_ref()
+            .is_some_and(|old| old.head != snapshot.head);
+        let (mut restored, mut unexplained) = (0usize, false);
         for change in changes {
             if change.before.as_ref().is_some_and(|b| b.dirty)
                 && change.after.as_ref().is_some_and(|a| !a.dirty)
@@ -75,12 +78,9 @@ impl Store {
                 .then(|| observed_file_state(change.before.as_ref()))
                 .transpose()?;
             let after = observed_file_state(change.after.as_ref())?;
-            if !self.version_known_by_session(workspace_id, &change.path, &after) {
-                unexplained += 1;
-            }
-            if before.as_ref().is_some_and(|b| *b != after)
-                && content_changes.len() < MAX_UNCOORDINATED_OBSERVED
-            {
+            unexplained = unexplained
+                || head_moved && !self.version_known_by_session(workspace_id, &change.path, &after);
+            if before.as_ref().is_some_and(|b| *b != after) {
                 content_changes.push(ObservedFile {
                     path: change.path.clone(),
                     state: after.clone(),
@@ -119,22 +119,20 @@ impl Store {
         let facts = commands.len();
         let to_branch = branch_ref(&snapshot.branch);
         let mut checkout_changed = false;
-        if let Some(old) = &previous {
-            let head_moved = old.head != snapshot.head;
-            if old.branch != snapshot.branch
-                || head_moved && unexplained > 0
-                || !head_moved && restored >= CHECKOUT_RESTORED_FILES
-            {
-                commands.push(Command::ObserveCheckout {
-                    workspace_id: workspace_id.into(),
-                    from_branch: branch_ref(&old.branch),
-                    to_branch: to_branch.clone(),
-                    from_head: old.head.clone(),
-                    to_head: snapshot.head.clone(),
-                    files: file_changes,
-                });
-                checkout_changed = true;
-            }
+        if let Some(old) = &previous
+            && (old.branch != snapshot.branch
+                || unexplained
+                || !head_moved && restored >= CHECKOUT_RESTORED_FILES)
+        {
+            commands.push(Command::ObserveCheckout {
+                workspace_id: workspace_id.into(),
+                from_branch: branch_ref(&old.branch),
+                to_branch: to_branch.clone(),
+                from_head: old.head.clone(),
+                to_head: snapshot.head.clone(),
+                files: file_changes,
+            });
+            checkout_changed = true;
         }
         if !checkout_changed && !content_changes.is_empty() {
             commands.push(Command::ObserveUncoordinated {
@@ -324,6 +322,7 @@ fn split_uncoordinated_change(change: UncoordinatedChange) -> StoreResult<Vec<Ev
         workspace_id,
         sessions,
         files,
+        more,
         at_ms,
         generation,
         delivered,
@@ -334,6 +333,7 @@ fn split_uncoordinated_change(change: UncoordinatedChange) -> StoreResult<Vec<Ev
             workspace_id: workspace_id.clone(),
             sessions: sessions.clone(),
             files: chunk_files,
+            more: if part == 1 { more } else { 0 },
             at_ms,
             generation,
             delivered: delivered.clone(),
@@ -563,6 +563,45 @@ mod tests {
     }
 
     #[test]
+    fn any_number_of_files_changed_by_hand_is_recorded_and_told_with_its_count() {
+        for count in [1, 8, 9, 65, 300, 5000] {
+            let (dir, mut store) = test_store(&format!("by-hand-{count}"));
+            let scan = |digest: char| Snapshot {
+                root: "/scan-test-ws".into(),
+                common_dir: "/scan-test-ws/.git".into(),
+                files: (0..count)
+                    .map(|index| {
+                        let version = FileVersion {
+                            digest: Some(digest.to_string().repeat(64)),
+                            kind: ObsFileKind::Regular,
+                            dirty: true,
+                            conflicted: false,
+                        };
+                        (format!("f{index:04}.rs"), version)
+                    })
+                    .collect(),
+                ..Snapshot::default()
+            };
+            store.record_scan("w1", &scan('a'), 1).expect("baseline");
+            let recorded = store.record_scan("w1", &scan('b'), 2);
+            assert_eq!(recorded.map_err(|e| e.to_string()), Ok(count), "{count}");
+            let told = &store.state().uncoordinated()["w1"];
+            let told: Vec<_> = told
+                .iter()
+                .map(|change| serde_json::to_value(change).unwrap())
+                .collect();
+            assert_eq!(told.len(), 1, "{count}");
+            assert_eq!(told[0]["files"].as_array().unwrap().len(), count.min(8));
+            let more = told[0]["more"].as_u64().unwrap_or(0);
+            assert_eq!(more, count.saturating_sub(8) as u64);
+            assert!(told[0].to_string().len() < 2048, "{count}");
+            assert_eq!(store.record_scan("w1", &scan('b'), 3).unwrap(), 0);
+            drop(store);
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
     fn a_large_scan_outlives_a_restart_and_goes_with_its_workspace() {
         let (dir, mut store) = test_store("large");
         let version = |digest: usize| FileVersion {
@@ -668,6 +707,7 @@ mod tests {
                         },
                     })
                     .collect(),
+                more: 0,
                 at_ms: 2,
                 generation: store.state().generation(),
                 delivered: Vec::new(),
