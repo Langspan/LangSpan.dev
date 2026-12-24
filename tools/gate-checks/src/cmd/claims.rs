@@ -1,4 +1,4 @@
-use super::gen_docs::pytext::{Failure, read, splitlines};
+use crate::py::{read_text, splitlines};
 use regex::Regex;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -10,8 +10,8 @@ static FIGURE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("pattern")
 });
 
-fn problems(root: &Path) -> Result<Vec<String>, Failure> {
-    let readme = read(root, "README.md")?;
+fn problems(root: &Path) -> Result<Vec<String>, String> {
+    let readme = read_text(&root.join("README.md"))?;
     Ok(splitlines(&readme)
         .into_iter()
         .filter(|line| !line.contains("img.shields.io"))
@@ -29,10 +29,7 @@ pub fn main(args: &[String]) -> i32 {
     let root = Path::new(args.first().map_or(".", String::as_str));
     match problems(root) {
         Err(problem) => {
-            eprintln!(
-                "claims: cannot read README.md ({}: {})",
-                problem.kind, problem.message
-            );
+            eprintln!("claims: cannot read README.md ({problem})");
             2
         }
         Ok(found) => {
