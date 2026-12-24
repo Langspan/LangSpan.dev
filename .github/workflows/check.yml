@@ -456,9 +456,9 @@ jobs:
           cargo fmt --manifest-path tools/gate-checks/Cargo.toml --all -- --check
           cargo clippy --manifest-path tools/gate-checks/Cargo.toml --all-targets --locked -- -D warnings
           cargo nextest run --manifest-path tools/gate-checks/Cargo.toml --locked
-      # tools/release-smoke, the packaged, upgrade and perf checks next.yml
-      # runs on each @next cut, is a workspace of its own too. Its fast
-      # tests run here; release-smoke below runs its end-to-end tests.
+      # tools/release-smoke, the packaged, upgrade and perf checks release.yml
+      # runs on each release, is a workspace of its own too. Its fast tests
+      # run here; release-smoke below runs its end-to-end tests.
       - name: Check tools/release-smoke
         if: steps.changes.outputs.code == 'true'
         env:
@@ -881,10 +881,10 @@ jobs:
   # build of langspan, on Linux and macOS: an intact package installs and
   # runs, a broken one fails where it should, the golden store upgrades and
   # the perf ceilings hold. A release build takes minutes, so they run on
-  # main, nightly and on a manual run; next.yml runs
-  # the same commands on every @next cut before it publishes. Not a required
-  # check, and nightly-report does not wait for it: a failure shows in the
-  # run, and next.yml's own smoke job blocks the cut.
+  # main, nightly and on a manual run; release.yml runs the same commands on
+  # every release before it publishes. Not a required check, and
+  # nightly-report does not wait for it: a failure shows in the run, and
+  # release.yml's own smoke job stops the release.
   release-smoke:
     name: release-smoke ${{ matrix.platform }}
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')

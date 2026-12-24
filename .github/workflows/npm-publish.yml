@@ -23,8 +23,7 @@ name: npm publish
 # npm's trusted publisher for it is bound to that environment, so a run on
 # any other ref gets no publish credential. A release event runs on its tag
 # and is refused there; dispatch a republish on main, since the job checks
-# out the tag it is given. The release event of a pre-release (each @next
-# that next.yml cuts) skips the job, so it neither runs nor fails.
+# out the tag it is given. The release event of a pre-release skips the job.
 on:
   release:
     types: [published]
