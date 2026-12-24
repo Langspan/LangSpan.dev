@@ -140,7 +140,7 @@ esac
             support::write_new_executable(
                 dir.join("langspan"),
                 format!(
-                    "#!/bin/sh\necho \"$*\" >> \"$HOME/ran\"\necho {stem}\nif [ \"${{CHECK_GUIDE_INPUT:-}}\" = 1 ]; then read -r reply; echo \"guide received $reply\"; fi\n"
+                    "#!/bin/sh\necho \"$*\" >> \"$HOME/ran\"\necho {stem}\nif [ \"${{CHECK_GUIDE_INPUT:-}}\" = 1 ]; then read -r reply; echo \"guide received $reply\"; fi\nexit \"${{SETUP_STATUS:-0}}\"\n"
                 ),
             );
             fs::write(dir.join("LICENSE"), "licence\n").unwrap();
@@ -198,6 +198,25 @@ esac
             .env("FAKE_OS", os)
             .env("FAKE_ARCH", arch);
         command
+    }
+
+    /// As a person pastes it: the script arrives on standard input.
+    fn run_yes(&self, version: &str, setup_status: &str) -> Output {
+        let path = format!("{}:/usr/bin:/bin", self.base.join("stubs").display());
+        let own = self.command("Linux", "x86_64", &[], &path);
+        let mut piped = Command::new("/bin/sh");
+        piped
+            .args(["-c", "cat \"$1\" | /bin/sh -s -- --yes $2", "sh"])
+            .arg(repo("scripts/install.sh"))
+            .arg(version)
+            .env_clear()
+            .envs(
+                own.get_envs()
+                    .filter_map(|(name, value)| Some((name, value?))),
+            )
+            .env("CHECK_GUIDE_INPUT", "1")
+            .env("SETUP_STATUS", setup_status);
+        piped.output().unwrap()
     }
 
     fn gh_calls(&self) -> Vec<String> {
@@ -317,6 +336,44 @@ fn installs_a_pinned_version_with_or_without_its_v() {
         );
         assert!(stdout.contains("1. Choose your agents: langspan setup\n"));
     }
+}
+
+/// The line for a post: pasting it is the yes, so it first says what it does.
+#[test]
+fn with_yes_it_says_what_it_will_do_and_sets_up_without_a_question() {
+    for (version, stem) in [("", "langspan-v9.9.9"), ("v9.9.8", "langspan-v9.9.8")] {
+        let fixture = Fixture::new(&format!("yes-{stem}"));
+        let output = fixture.run_yes(version, "0");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stdout}{stderr}");
+        assert!(fixture.installed().contains(stem), "{stdout}");
+        let (says, _) = stdout.split_once("Downloaded").expect("it installs");
+        for fact in [
+            "~/.local/bin",
+            "Claude Code, Codex, Grok Build and Antigravity",
+            "a login service, and a status line",
+            "Codex asks you itself",
+            "~/.local/bin/langspan uninstall --apply",
+        ] {
+            assert!(says.contains(fact), "{fact:?} is not said first: {stdout}");
+        }
+        let ran = fs::read_to_string(fixture.base.join("home/ran")).unwrap();
+        assert_eq!(ran, "setup --yes\n");
+        assert!(stdout.contains("guide received \n"), "no input: {stdout}");
+        assert!(stdout.ends_with("start a swarm on GOAL\n"), "{stdout}");
+        assert!(!stdout.contains("export PATH"), "{stdout}");
+    }
+}
+
+#[test]
+fn with_yes_a_setup_that_fails_is_said_and_fails_the_install() {
+    let fixture = Fixture::new("yes-fails");
+    let output = fixture.run_yes("", "1");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("installed, but not set up"), "{stderr}");
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("start a swarm"));
 }
 
 #[test]

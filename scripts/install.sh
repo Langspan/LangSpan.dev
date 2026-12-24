@@ -5,11 +5,12 @@ usage() {
 	cat <<'EOF'
 Installs the langspan binary from a LangSpan release into ~/.local/bin.
 
-Usage: sh install.sh [VERSION]
+Usage: sh install.sh [--yes] [VERSION]
 
 With no argument it installs the latest release; with a version such as v0.4.0
 it installs that release after verifying SHA256SUMS over HTTPS. Needs no root
 and edits no shell startup file. Set LANGSPAN_NO_SETUP=1 for an install only.
+With --yes it also sets LangSpan up, without a question.
 EOF
 }
 
@@ -90,6 +91,11 @@ sha256_of() {
 	fi
 }
 
+yes=
+if [ "${1:-}" = --yes ]; then
+	yes=1
+	shift
+fi
 if [ "$#" -gt 1 ]; then
 	fail "expected at most one argument, a version such as v0.4.0; got $#."
 fi
@@ -114,6 +120,16 @@ for tool in uname curl awk tar mktemp dirname; do
 	need "$tool"
 done
 target=$(detect_target)
+if [ -n "$yes" ]; then
+	cat <<'EOF'
+This installs LangSpan in ~/.local/bin and connects it to every supported
+coding tool it finds: Claude Code, Codex, Grok Build and Antigravity get its
+hooks, its tools and its skills. It adds a login service, and a status line
+where there is none. Codex asks you itself before it runs the hooks.
+To undo it: ~/.local/bin/langspan uninstall --apply
+
+EOF
+fi
 tmp=$(mktemp -d)
 
 download "$base/SHA256SUMS" "$tmp/SHA256SUMS" 65536
@@ -207,6 +223,15 @@ printf 'Downloaded %s/%s\n' "$base" "$archive"
 printf 'SHA-256 matches SHA256SUMS: %s\n' "$actual"
 printf 'Provenance %s\n' "$provenance"
 printf 'Installed %s to %s/langspan\n\n' "$stem" "$bin_dir"
+if [ -n "$yes" ]; then
+	cleanup
+	tmp=
+	"$bin_dir/langspan" setup --yes </dev/null ||
+		fail "LangSpan is installed, but not set up; the lines above say why." \
+			"To try again, run ~/.local/bin/langspan setup"
+	printf '\nNow say to your coding tool: start a swarm on GOAL\n'
+	exit 0
+fi
 first=$(command -v langspan 2>/dev/null || true)
 here=$(CDPATH='' cd -- "$bin_dir" && pwd -P)
 there=
