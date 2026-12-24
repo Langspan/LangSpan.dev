@@ -7,28 +7,16 @@
       "summary": "Install LangSpan, connect your agents' harnesses and confirm that coordination works.",
       "features": [
         {
-          "id": "wcp-cli",
-          "name": "WCP sessions, leases and gate receipts",
+          "id": "session-and-lease-commands",
+          "name": "Sessions, leases and gate receipts",
           "status": "released",
           "summary": "Inspect sessions, claim and release paths, and read the checks recorded for a commit tree.",
           "where": ["`langspan session list` and `langspan session show`", "`langspan claim` and `langspan release`", "`langspan gate status`"],
           "commands": ["claim", "release", "gate"],
           "modules": ["src/cli/wcp.rs", "src/cli/request.rs"],
-          "docs": ["docs/reference/cli.md#wcp-commands"],
+          "docs": ["docs/reference/cli.md#sessions-leases-and-gate-receipts"],
           "tests": ["tests/shipped/cli_transcript/wcp_verbs.rs"],
           "verify": "cargo nextest run --test shipped -E 'test(wcp_verbs::)'"
-        },
-        {
-          "id": "wcp-discovery",
-          "name": "WCP discovery",
-          "status": "on trunk",
-          "summary": "Negotiate the coordinator's protocol version and discover its capabilities.",
-          "where": ["`langspan wcp` on stdio", "`wcp/initialize` over local IPC"],
-          "commands": ["wcp"],
-          "modules": ["src/daemon/wcp.rs", "src/daemon/wcp/dispatch.rs", "src/daemon/wcp/listen.rs", "src/protocol/wcp.rs"],
-          "docs": ["docs/wcp.md#conformance"],
-          "tests": ["tests/coordinator/daemon/wcp.rs", "tests/coordinator/wcp_jsonrpc.rs"],
-          "verify": "cargo nextest run --test coordinator -E 'test(/^daemon::wcp::/)'"
         },
         {
           "id": "install-a-release",
@@ -241,18 +229,6 @@
           "verify": "langspan reserve SESSION adr --request-id ID prints a number above every one given out"
         },
         {
-          "id": "remote-sharing",
-          "name": "Teammates on other machines",
-          "status": "released",
-          "summary": "Publish this workspace's work summary to teammates through the Git remote and receive theirs, without pushing source.",
-          "where": ["`langspan remote enable|disable|outbox|sent WORKSPACE`", "teammates in briefings"],
-          "commands": ["remote"],
-          "modules": ["src/git/remote.rs", "crates/langspan-core/src/remote.rs"],
-          "docs": ["docs/usage/share-context-through-a-git-remote.md"],
-          "tests": ["tests/land/remote.rs", "tests/land/remote_backoff.rs"],
-          "verify": "langspan remote outbox WORKSPACE shows exactly what would be published"
-        },
-        {
           "id": "code-index",
           "name": "Code index lookups",
           "status": "released",
@@ -263,18 +239,6 @@
           "docs": ["docs/usage/look-up-symbols-and-affected-files.md"],
           "tests": ["tests/awareness/graph.rs", "tests/awareness/graph_golden.rs", "tests/awareness/graph_arrival.rs"],
           "verify": "langspan graph symbol WORKSPACE NAME names its file and line, with index coverage"
-        },
-        {
-          "id": "desktop-notices",
-          "name": "Desktop notices",
-          "status": "released",
-          "summary": "A desktop notice for a refusal, a failed automatic check or a handoff nobody took up; off by default.",
-          "where": ["`langspan notify on|off|status`"],
-          "commands": ["notify"],
-          "modules": ["src/person/notify.rs"],
-          "docs": ["docs/usage/desktop-notices.md"],
-          "tests": ["tests/coordinator/notify.rs"],
-          "verify": "langspan notify status says whether notices and sound are on"
         }
       ]
     },
@@ -287,7 +251,7 @@
           "name": "Start a swarm",
           "status": "released",
           "issue": 1146,
-          "summary": "Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.",
+          "summary": "Start a lead and up to three other agents in tmux panes. Choose the tool for each role, watch the swarm and stop it.",
           "where": ["`langspan swarm start --lead claude-code [--with ...] [--goal TEXT]`", "`langspan swarm start --headless --lead SESSION`", "`langspan swarm join --session SESSION --request-id ID`", "`langspan swarm attach [SWARM]` (goes to the waiting agent)", "Claude Code `/clear` in a member pane", "`langspan swarm stop`", "`langspan swarm end [SWARM]`", "`langspan swarm view [SWARM] [--follow]`"],
           "commands": ["swarm"],
           "modules": ["src/swarm.rs", "src/cli/swarm.rs", "src/tmux.rs", "src/cli/swarm_view.rs", "crates/langspan-core/src/swarm.rs", "crates/langspan-core/src/swarm/headless.rs"],
@@ -307,32 +271,6 @@
           "docs": ["docs/usage/start-a-swarm.md", "docs/reference/cli.md#swarms-and-their-tasks"],
           "tests": ["tests/swarm/swarm_control.rs", "tests/swarm/swarm_hook.rs"],
           "verify": "inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S"
-        },
-        {
-          "id": "swarm-lifecycle",
-          "name": "Add agents, leave and reattach",
-          "status": "proposed",
-          "issue": 1151,
-          "summary": "Let the lead add agents, let you leave and reattach to a swarm, and end a run.",
-          "where": [],
-          "commands": [],
-          "modules": [],
-          "docs": ["docs/adr/0063-start-a-crew-from-langspan.md"],
-          "tests": [],
-          "verify": ""
-        },
-        {
-          "id": "swarm-harnesses",
-          "name": "Codex and Antigravity as swarm agents",
-          "status": "proposed",
-          "issue": 1152,
-          "summary": "Offer Codex and agy as swarm agents beside Claude Code.",
-          "where": [],
-          "commands": [],
-          "modules": [],
-          "docs": ["docs/adr/0063-start-a-crew-from-langspan.md"],
-          "tests": [],
-          "verify": ""
         },
         {
           "id": "swarm-run-limits",
@@ -398,7 +336,7 @@
         {
           "id": "check-mine",
           "name": "Check your own lines",
-          "status": "on trunk",
+          "status": "released",
           "summary": "Run a command against HEAD plus only this session's uncommitted lines, in a temporary tree, and leave the shared checkout untouched.",
           "where": ["`langspan check --mine [--session ID] [--root DIR] -- COMMAND...`"],
           "commands": ["check"],
@@ -497,7 +435,7 @@
           "name": "MCP server",
           "status": "released",
           "summary": "LangSpan's tools over MCP on stdin and stdout, for any agent that speaks it.",
-          "where": ["`langspan mcp`", "`langspan mcp --tools wcp`", "the MCP server `langspan` that `install` registers"],
+          "where": ["`langspan mcp`", "the MCP server `langspan` that `install` registers"],
           "commands": ["mcp"],
           "modules": ["src/mcp.rs", "src/mcp"],
           "docs": ["docs/usage/mcp.md"],
@@ -518,15 +456,15 @@
         },
         {
           "id": "protocol",
-          "name": "Protocol and conformance",
+          "name": "Protocol",
           "status": "released",
-          "summary": "Send a raw request envelope, replay the scenario vectors against any coordinator, or connect over the opt-in loopback WebSocket.",
-          "where": ["`langspan request JSON`", "`langspan conformance run VECTORS -- ADAPTER`", "`langspan websocket token|revoke NAME`"],
-          "commands": ["request", "conformance", "websocket"],
-          "modules": ["src/protocol.rs", "src/protocol", "src/cli/conformance.rs", "src/cli/request.rs"],
+          "summary": "Send a raw request envelope over the coordinator's local socket.",
+          "where": ["`langspan request JSON`"],
+          "commands": ["request"],
+          "modules": ["src/protocol.rs", "src/protocol", "src/cli/request.rs"],
           "docs": ["docs/protocol/README.md"],
-          "tests": ["tests/quick/protocol.rs", "tests/protocol_conformance.rs", "tests/coordinator/conformance_suite.rs", "tests/quick/websocket.rs", "docs/protocol/vectors"],
-          "verify": "langspan conformance run docs/protocol/vectors -- langspan conformance adapter reports every vector passed"
+          "tests": ["tests/quick/protocol.rs", "tests/protocol_conformance.rs", "docs/protocol/vectors"],
+          "verify": "cargo nextest run --locked --test protocol_conformance"
         }
       ]
     }
