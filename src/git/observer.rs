@@ -98,9 +98,8 @@ pub struct Change {
 pub struct Limits {
     /// A larger file is listed as too large and not read.
     pub max_file_bytes: usize,
-    /// The most of an answer of Git that does not list files.
+    /// The most of an answer of Git that lists neither files nor branches.
     pub max_git_output_bytes: usize,
-    pub max_branches: usize,
 }
 
 impl Default for Limits {
@@ -108,7 +107,6 @@ impl Default for Limits {
         Self {
             max_file_bytes: 4 * 1024 * 1024,
             max_git_output_bytes: 4 * 1024 * 1024,
-            max_branches: 1024,
         }
     }
 }
@@ -565,18 +563,15 @@ struct Listing {
     status: status::Status,
 }
 
-fn branches(
-    root: &Path,
-    within: (Instant, Limits),
-) -> Result<Vec<BranchRecord>, crate::git::GitError> {
+fn branches(root: &Path, deadline: Instant) -> Result<Vec<BranchRecord>, crate::git::GitError> {
     let arguments = [
         "for-each-ref",
         "--sort=refname",
         "--format=%(refname)%00%(objectname)%00%(tree)%00",
         "refs/heads/",
     ];
-    let listed = git_output(root, &arguments, within)?;
-    Ok(parse_branches(&listed, within.1.max_branches)?)
+    let listed = crate::git::output(root, &raw(&arguments), deadline, usize::MAX)?;
+    Ok(parse_branches(&listed)?)
 }
 
 fn head_tree(
@@ -747,7 +742,7 @@ fn index(
     Ok(entries)
 }
 
-fn parse_branches(bytes: &[u8], limit: usize) -> Result<Vec<BranchRecord>, String> {
+fn parse_branches(bytes: &[u8]) -> Result<Vec<BranchRecord>, String> {
     let mut branches = Vec::new();
     if !bytes.is_empty() && bytes.last() != Some(&b'\n') {
         return Err("Git branch enumeration is incomplete".into());
@@ -777,9 +772,6 @@ fn parse_branches(bytes: &[u8], limit: usize) -> Result<Vec<BranchRecord>, Strin
             commit: commit.into(),
             tree: tree.into(),
         });
-        if branches.len() > limit {
-            return Err("Git branch-count bound exceeded; observation is incomplete".into());
-        }
     }
     Ok(branches)
 }

@@ -704,8 +704,7 @@ by a rest of fifty to two hundred times what the scan took, at most 30 s; a
 checkout that changed is scanned again sooner. This is a configured schedule,
 not a measured global freshness bound. A scan looks at every file and reads
 those that moved, for at most half a second; it is partial, and records its
-coverage, until every file is read (ADR 0003). It reads at most 4 MiB per file
-and permits 1,024 local branches, over which it fails.
+coverage, until every file is read (ADR 0003). It reads at most 4 MiB per file.
 
 Liveness maintenance visits at most 64 process bindings per one-second pass and
 rotates through larger sets. Unchanged non-exited samples are coalesced for

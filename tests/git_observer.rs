@@ -425,25 +425,30 @@ fn metadata_bounds_reject_the_whole_scan() {
     repo.write("one", b"12345678");
     repo.write("two", b"12345678");
     repo.commit();
-    let variants = [
-        Limits {
-            max_git_output_bytes: 8,
-            ..Limits::default()
-        },
-        Limits {
-            max_branches: 0,
-            ..Limits::default()
-        },
-    ];
-    for limits in variants {
-        let error = observer::scan_with_limits(
-            &repo.root,
-            Instant::now() + Duration::from_secs(10),
-            limits,
-        )
-        .unwrap_err();
-        assert!(error.contains("bound"), "{limits:?}: {error}");
-    }
+    let limits = Limits {
+        max_git_output_bytes: 8,
+        ..Limits::default()
+    };
+    let error =
+        observer::scan_with_limits(&repo.root, Instant::now() + Duration::from_secs(10), limits)
+            .unwrap_err();
+    assert!(error.contains("bound"), "{error}");
+}
+
+/// No number of branches is too many, nor are the 5 MB Git needs to list these.
+#[test]
+fn every_branch_is_listed_however_many_there_are() {
+    let repo = Repo::new();
+    repo.write("one", b"1");
+    repo.commit();
+    let folder = format!("{0}/{0}/{0}", "f".repeat(230));
+    support::pack_branches(&repo.root, &folder, 6000);
+    let snapshot = observer::scan(&repo.root, Instant::now() + Duration::from_secs(120)).unwrap();
+    assert_eq!(snapshot.branches.len(), 6001);
+    let last = &snapshot.branches[5999];
+    assert_eq!(last.name, format!("{folder}/05999"));
+    assert_eq!(Some(&last.commit), snapshot.head.as_ref());
+    assert_eq!(Some(&last.tree), snapshot.head_tree.as_ref());
 }
 
 /// No number of files is too many: all are versioned but the one

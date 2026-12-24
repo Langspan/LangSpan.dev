@@ -5,7 +5,7 @@ use super::{
     baseline::{Previous, VerifiedBaseline},
     paging,
 };
-use crate::git::observer::{FileKind, FileVersion, Limits, Snapshot, repository_id};
+use crate::git::observer::{FileKind, FileVersion, Snapshot, repository_id};
 use langspan_core::{
     Command, Event, FileState, MAX_UNCOORDINATED_OBSERVED, ObservedFile, Outcome, ScanCoverage,
     ScanSummary, UncoordinatedChange, decide,
@@ -194,9 +194,6 @@ impl Store {
         snapshot: &Snapshot,
         now_ms: u64,
     ) -> StoreResult<Branches> {
-        if snapshot.branches.len() > Limits::default().max_branches {
-            return Err("complete scan exceeds the persistence bounds".into());
-        }
         let branches = observed_branches(snapshot);
         if branches.len() != snapshot.branches.len() + 1 {
             return Err("Git snapshot contains duplicate branch identities".into());

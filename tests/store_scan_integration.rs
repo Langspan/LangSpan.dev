@@ -586,3 +586,37 @@ fn a_commit_of_a_session_edit_no_scan_saw_is_not_a_checkout_change() {
     store.record_scan("work", &fixture.scan(), 5).unwrap();
     assert_eq!(store.state().checkouts().get("work").map(Vec::len), Some(1));
 }
+
+/// A scan of more branches than once were allowed is recorded, and the next
+/// one tells only of the branch that is gone.
+#[test]
+fn a_repository_of_1100_branches_is_recorded() {
+    let fixture = Fixture::new();
+    fixture.write("one.txt", b"1");
+    fixture.commit();
+    support::pack_branches(&fixture.root, "team", 1100);
+    let mut store = fixture.store();
+    store.record_scan("work", &fixture.scan(), 1).unwrap();
+    let (_, summary) = changes(&mut store, 0);
+    assert_eq!(summary.unwrap().branch_count, 1101);
+    let last = event_rows(&fixture.connection()).last().unwrap().0 as u64;
+
+    git(
+        &fixture.root,
+        &["update-ref", "-d", "refs/heads/team/00700"],
+    );
+    store.record_scan("work", &fixture.scan(), 2).unwrap();
+    let (events, summary) = changes(&mut store, last);
+    assert_eq!(summary.unwrap().branch_count, 1100);
+    let gone: Vec<_> = events
+        .iter()
+        .filter_map(|record| match &record.event {
+            Event::BranchObserved { observation } => Some((
+                observation.branch_ref.as_str(),
+                observation.head_oid.as_ref(),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(gone, [("refs/heads/team/00700", None)]);
+}

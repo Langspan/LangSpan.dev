@@ -224,9 +224,9 @@ missing required local data fails the scan instead.
 It hashes regular-file bytes and symlink target text without following symlinks
 outside the workspace. It retains file kind as well as digest, so a same-digest
 regular-file/symlink transition remains a change. Incomplete reads, warnings,
-metadata that keeps moving, more than 1,024 local branches or 4 MiB from Git in
-an answer other than a list of files fail the scan; they do not manufacture
-deletions or replace the last complete view.
+metadata that keeps moving or more than 4 MiB from Git in an answer that lists
+neither files nor branches fail the scan; they do not manufacture deletions or
+replace the last complete view.
 
 #### A scan asks only about what moved
 

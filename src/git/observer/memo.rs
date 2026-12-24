@@ -243,7 +243,7 @@ impl Memo {
         if !known {
             self.asker.kept = None;
         }
-        let branches = branches(root, within)?;
+        let branches = branches(root, deadline)?;
         let (status, changed) = self.asker.ask(place, &index, deadline)?;
         let listing = Listing {
             head_tree: head_tree(root, status.head.as_ref(), &branches, within)?,
