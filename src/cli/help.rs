@@ -547,9 +547,7 @@ Usage: langspan --help
                                  so --event NAME is required for it alone).
                                  Reads one event on stdin. Use claude-code with
                                  --caller grok for Grok Build. Shell commands are covered partly
-                                 (ADR 0011). `hook gemini-cli` is refused: Gemini CLI
-                                 support was removed, and the refusal names the files
-                                 to clean by hand.
+                                 (ADR 0011).
                                  Without --workspace and --root (the user-level form),
                                  the repository is the Git toplevel of the event's cwd;
                                  outside a repository, or where a project-level LangSpan
@@ -618,8 +616,7 @@ Usage: langspan --help
                                  Remove only what install and setup wrote, the skill
                                  and the coordinator's login service included, and
                                  stop the coordinator. The state directory stays
-                                 unless --purge. --hosts gemini-cli is refused and
-                                 names the Gemini CLI files to clean by hand
+                                 unless --purge
 
 A hook or `mcp` that finds no coordinator, where no login service is installed for
 its state directory, starts `langspan daemon` in the background and logs it to
