@@ -2,7 +2,7 @@ use super::*;
 
 const FILE: &str = "src/config.rs";
 
-fn with_warning(check: impl FnOnce(&World, &str, HookRun)) {
+fn with_warning(check: impl FnOnce(&Fixture, &str, HookRun)) {
     with_indexed_caller("src/main.rs", CALLER, |w| {
         let text = CONFIG.replace("parse_config", "load_config");
         let held = w.write("app", "first", "original", FILE, &text);
@@ -238,7 +238,7 @@ fn continuation_checks_line_ownership() {
 
 #[test]
 fn repositories_on_one_daemon_each_require_a_warning() {
-    let w = World::new();
+    let w = Fixture::new();
     let other = w.root("other");
     let path = other.to_str().unwrap();
     git(&w.root("app"), &["clone", "--quiet", ".", path]);

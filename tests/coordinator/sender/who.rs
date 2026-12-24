@@ -2,7 +2,7 @@
 //! the owner only from a terminal of their own, and anyone else as unknown.
 
 use super::*;
-use std::io::Read;
+use std::{io::Read, time::Duration};
 
 const STEP: &str = "with your session ID";
 
@@ -87,7 +87,7 @@ impl Fixture {
         let hook = format!(
             "'{}' hook claude-code --state-dir '{}' --workspace work --root '{}' --budget-ms 4000 < '{}' > /dev/null; exit $?",
             env!("CARGO_BIN_EXE_langspan"),
-            self.state().display(),
+            self.state_dir().display(),
             self.work().display(),
             file.display()
         );
@@ -198,7 +198,10 @@ fn an_agent_in_each_tool_and_its_subagents_are_named_without_naming_themselves()
             "{send} && {}",
             f.command(&format!("messages retract work last --request-id r-{n}"))
         );
-        f.host_event_of(host, f.recorded(event, &both));
+        let mut words = host.split(' ');
+        let vendor = words.next().unwrap();
+        let options: Vec<_> = words.collect();
+        f.hook_with(vendor, &options, f.recorded(event, &both));
         let message = sent(&f.shell(&send));
         let from = message["from"].as_str().unwrap();
         let without_its_workspace = from.split(".w").next().unwrap();
@@ -208,7 +211,7 @@ fn an_agent_in_each_tool_and_its_subagents_are_named_without_naming_themselves()
             "messages retract work last --request-id r-{n} --json"
         )));
         assert!(withdrawn.status.success(), "{session}: {withdrawn:?}");
-        let ended = f.state().join("shell");
+        let ended = f.state_dir().join("shell");
         fs::remove_dir_all(ended).unwrap();
     }
 }
@@ -216,7 +219,7 @@ fn an_agent_in_each_tool_and_its_subagents_are_named_without_naming_themselves()
 #[test]
 fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
     let f = Fixture::new();
-    f.attach(&id(BOB), f.child.id());
+    f.attach(&id(BOB), f.daemon_pid());
     let head = String::from_utf8(f.shell("git rev-parse HEAD").stdout).unwrap();
     let end = format!("session end {} --request-id e", id(BOB));
     let land = format!("land {}", head.trim());
@@ -277,7 +280,7 @@ fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
 #[test]
 fn only_a_person_in_a_terminal_is_the_owner_also_beside_running_agents() {
     let f = Fixture::new();
-    f.attach(&id(ALICE), f.child.id());
+    f.attach(&id(ALICE), f.daemon_pid());
     let committing = f.command("commit --mine -m 'hers'");
     let _hers = f.running(ALICE, &committing);
     let decide = "decide work 'keep it' a.txt --keep alpha --request-id";
@@ -343,7 +346,7 @@ fn only_a_person_in_a_terminal_is_the_owner_also_beside_running_agents() {
 #[test]
 fn an_mcp_call_cannot_claim_another_live_session() {
     let f = Fixture::new();
-    f.attach(&id(BOB), f.child.id());
+    f.attach(&id(BOB), f.daemon_pid());
     let call = |n: u32, tool: &str, session: &str, mut arguments: Value| {
         arguments["session_id"] = json!(session);
         json!({"jsonrpc": "2.0", "id": n, "method": "tools/call",
@@ -411,7 +414,7 @@ fn what_an_agent_leaves_in_the_environment_is_never_the_owner() {
 #[test]
 fn raw_requests_pass_the_same_gate() {
     let f = Fixture::new();
-    f.attach(&id(BOB), f.child.id());
+    f.attach(&id(BOB), f.daemon_pid());
     let end = json!({"version": 10, "request_id": "e", "command": {
         "op": "swarm_end", "swarm_id": "s", "by": null, "confirmed": true}});
     let end = f.command(&format!("request '{end}'"));
@@ -464,7 +467,7 @@ fn a_refusal_names_only_live_sessions_of_this_workspace_and_process() {
         format!(
             "echo '{event}' | '{}' hook claude-code --state-dir '{}' --workspace work --root '{}' --budget-ms 4000",
             env!("CARGO_BIN_EXE_langspan"),
-            f.state().display(),
+            f.state_dir().display(),
             f.work().display()
         )
     };

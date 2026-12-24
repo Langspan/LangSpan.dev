@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use std::io::Write;
 
 /// Runs one `langspan hook VENDOR --state-dir STATE --workspace WORKSPACE

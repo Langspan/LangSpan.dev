@@ -516,42 +516,24 @@ fn adopting_a_live_session_is_refused_and_changes_nothing() {
     assert_eq!(owners(&alices), vec![pair("a.txt", "mine")]);
 }
 
-#[tokio::test]
-async fn the_mcp_tool_adopts_an_ended_sessions_work_and_a_retry_is_safe() {
-    use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
+#[test]
+fn the_mcp_tool_adopts_an_ended_sessions_work_and_a_retry_is_safe() {
     let f = Fixture::new();
     f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     f.lifecycle(ALICE, "SessionEnd", None);
     f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
-    command
-        .env("LANGSPAN_AUTOSTART", "off")
-        .arg("mcp")
-        .arg("--state-dir")
-        .arg(f.state())
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null");
-    let client = ().serve(TokioChildProcess::new(command).unwrap()).await.unwrap();
+    let mcp = support::Mcp::of(&f.state());
     for (attempt, result, paths) in [
         ("adopt-1", "adopted", json!(["a.txt"])),
         ("adopt-2", "already_adopted", json!([])),
     ] {
-        let request = CallToolRequestParams::new("langspan_adopt").with_arguments(
-            json!({"request_id": attempt, "session_id": id(BOB), "from": id(ALICE)})
-                .as_object()
-                .unwrap()
-                .clone(),
+        let value = mcp.answer(
+            "langspan_adopt",
+            json!({"request_id": attempt, "session_id": id(BOB), "from": id(ALICE)}),
         );
-        let reply = tokio::time::timeout(Duration::from_secs(60), client.call_tool(request))
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(reply.is_error, Some(false), "{reply:?}");
-        let value = reply.structured_content.unwrap();
         assert_eq!(value["result"], result, "{value}");
         assert_eq!(value["paths"], paths, "{value}");
     }
-    client.cancel().await.unwrap();
     let mine = f.status_mine(BOB, "bob-2");
     assert_eq!(
         owners(&mine),

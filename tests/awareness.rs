@@ -1,4 +1,3 @@
-#[allow(dead_code)]
 mod support;
 
 #[path = "awareness/auto_checks.rs"]

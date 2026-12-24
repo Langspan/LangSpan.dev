@@ -1,15 +1,15 @@
 use super::*;
 
 impl Fixture {
-    fn seen_call(&self, session: &str, call: &str, command: &str) -> Run {
-        let pre = self.bash(session, "PreToolUse", call, command);
-        assert_eq!(pre.reason, None, "{pre:?}");
+    fn seen_call(&self, session: &str, call: &str, command: &str) -> HookRun {
+        let pre = self.claude_bash(session, "PreToolUse", call, command);
+        assert_eq!(pre.decision(), None, "{pre:?}");
         git(
             &self.work(),
             &["config", "alias.sh", &format!("!{command}")],
         );
         git(&self.work(), &["sh"]);
-        self.bash(session, "PostToolUse", call, command)
+        self.claude_bash(session, "PostToolUse", call, command)
     }
 
     fn write_as_a_person(&self, file: &str, line: &str) {
@@ -24,13 +24,16 @@ fn a_command_that_moved_head_holds_nothing_it_did_not_change() {
     let work = f.work();
     git(&work, &["branch", "side"]);
     let commit = "git commit -qm b b.txt shared.txt";
-    f.edit(ALICE, "alice", "a.txt", "alpha", "alpha, by Alice");
-    f.edit(BOB, "bob", "b.txt", "beta", "beta, by Bob");
+    f.claude_edits(ALICE, "alice", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(BOB, "bob", "b.txt", "beta", "beta, by Bob");
     f.write_as_a_person("shared.txt", "by hand\n");
     let merge = "git merge -qm m $(git commit-tree -p side -m s side^{tree})";
     for (call, command) in [("commit", "git commit -qm a a.txt"), ("merge", merge)] {
         let post = f.seen_call(ALICE, call, command);
-        assert_eq!(f.bash(BOB, "PreToolUse", call, commit).reason, None);
+        assert_eq!(
+            f.claude_bash(BOB, "PreToolUse", call, commit).decision(),
+            None
+        );
         assert_eq!(post.coverage, "shell_unchanged", "{post:?}");
     }
     assert!(f.subjects().starts_with("m\n"), "{}", f.subjects());
@@ -39,16 +42,17 @@ fn a_command_that_moved_head_holds_nothing_it_did_not_change() {
 #[test]
 fn what_a_command_that_moved_head_left_uncommitted_is_its_sessions() {
     let f = Fixture::new();
-    f.edit(ALICE, "alice", "a.txt", "alpha", "alpha, by Alice");
-    f.edit(BOB, "bob", "b.txt", "beta", "beta, by Bob");
+    f.claude_edits(ALICE, "alice", "a.txt", "alpha", "alpha, by Alice");
+    f.claude_edits(BOB, "bob", "b.txt", "beta", "beta, by Bob");
     let back = "git commit -qm a a.txt && echo one >> shared.txt && git reset -q --soft HEAD~1";
     let more = "git commit -qm a a.txt && echo two >> shared.txt";
     for (call, command) in [("back", back), ("more", more)] {
         let post = f.seen_call(ALICE, call, command);
         assert_eq!(post.coverage, "shell_observed", "{post:?}");
         assert!(post.detail.starts_with("1 changed file"), "{post:?}");
-        let reason = f.bash(BOB, "PreToolUse", call, "git add -A").reason;
-        let reason = reason.expect("held");
+        let reason = f
+            .claude_bash(BOB, "PreToolUse", call, "git add -A")
+            .reason();
         assert!(reason.contains("\"shared.txt\" (line"), "{reason}");
     }
 }
@@ -62,22 +66,22 @@ fn what_another_wrote_and_committed_during_a_command_is_not_credited_to_it() {
         let f = Fixture::new();
         let commit = "make check && git commit -qam x";
         if !by_a_person {
-            f.bash(ALICE, "PreToolUse", "alice", commit);
+            f.claude_bash(ALICE, "PreToolUse", "alice", commit);
         }
         if !taken_back {
             f.write_as_a_person("a.txt", "one\n");
         }
-        let pre = f.bash(BOB, "PreToolUse", "bob", BUILD);
+        let pre = f.claude_bash(BOB, "PreToolUse", "bob", BUILD);
         assert_eq!(pre.coverage, "shell_observing", "{pre:?}");
         f.write_as_a_person("a.txt", "two\n");
         git(&f.work(), &["commit", "-qam", "x"]);
         if !by_a_person {
-            f.bash(ALICE, "PostToolUse", "alice", commit);
+            f.claude_bash(ALICE, "PostToolUse", "alice", commit);
         }
         if taken_back {
             git(&f.work(), &["reset", "-q", "--soft", "HEAD~1"]);
         }
-        let post = f.bash(BOB, "PostToolUse", "bob", BUILD);
+        let post = f.claude_bash(BOB, "PostToolUse", "bob", BUILD);
         let (credited, _) = post.detail.split_once(", because").unwrap_or_default();
         (post.coverage, credited.to_owned())
     });
@@ -95,10 +99,10 @@ fn the_git_processes_after_a_moved_head_do_not_grow_with_the_files() {
         git(&f.work(), &["add", "."]);
         git(&f.work(), &["commit", "-qm", "many"]);
         let command = "git reset --soft HEAD~1";
-        f.bash(ALICE, "PreToolUse", "back", command);
+        f.claude_bash(ALICE, "PreToolUse", "back", command);
         git(&f.work(), &["reset", "-q", "--soft", "HEAD~1"]);
         let trace = f.base.join("trace");
-        let mut hook = support::hook_command(&f.state(), "claude-code", "work", &f.work(), &[]);
+        let mut hook = support::hook_command(&f.state_dir(), "claude-code", "work", &f.work(), &[]);
         let event = json!({
             "session_id": ALICE, "cwd": f.work(), "hook_event_name": "PostToolUse",
             "tool_name": "Bash", "tool_use_id": "back", "tool_input": {"command": command},
@@ -202,6 +206,6 @@ fn the_agent_is_told_how_many_files_git_could_not_compare() {
     git(&f.work(), &["config", "filter.no.required", "true"]);
     let post = f.seen_call(ALICE, "back", "git reset -q --soft HEAD~1");
     assert_eq!(post.coverage, "contested", "{post:?}");
-    let told = post.context.unwrap_or_default();
+    let told = post.told();
     assert!(told.contains("could not compare 2 file(s)"), "{told:?}");
 }

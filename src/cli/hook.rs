@@ -23,17 +23,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         )),
         _ => None,
     };
-    // An earlier build's settings still start its watcher until the next
-    // `install --apply` takes the entry out: it ends at once, without a word.
-    if host == Some(Vendor::ClaudeCode)
-        && input
-            .windows(2)
-            .any(|pair| pair[0] == "--mode" && pair[1] == "between-steps")
-    {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
-        let _ = langspan::hook::read_stdin_until(deadline);
-        return ExitCode::SUCCESS;
-    }
     if let Some(fallback) = fallback {
         let default = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {

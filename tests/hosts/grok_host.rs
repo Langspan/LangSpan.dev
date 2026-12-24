@@ -501,40 +501,6 @@ fn prompt_count(events: &[RecordedEvent], attributed: &str) -> usize {
     }).count()
 }
 
-/// An earlier build's settings start its watcher beside each prompt until the
-/// next install: in Claude Code, and in Grok, which imports them.
-#[test]
-fn an_earlier_builds_watcher_entry_ends_without_a_word_and_an_install_removes_it() {
-    let h = Home::with_grok();
-    let (_daemon, repo) = h.start();
-    let mut settings = h.settings(CLAUDE);
-    let installed = settings.clone();
-    let hook = h.prompt_command(CLAUDE);
-    let command = hook.replace(CLAUDE_MARK, &format!(" --mode between-steps{CLAUDE_MARK}"));
-    assert_ne!(command, hook);
-    settings["hooks"]["UserPromptSubmit"][0]["hooks"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"type": "command", "command": command, "asyncRewake": true, "timeout": 1260}));
-    fs::write(h.home.join(CLAUDE), settings.to_string()).unwrap();
-    let before = h.events().len();
-    let unreadable = command.replace(
-        CLAUDE_MARK,
-        &format!(" --no-such x --ttl-ms soon{CLAUDE_MARK}"),
-    );
-    for (command, grok) in [(&command, false), (&command, true), (&unreadable, false)] {
-        let result = h.prompt(command, &repo, "old", grok).wait_with_output();
-        assert_eq!(result.status.code(), Some(0), "{result:?}");
-        assert!(
-            result.stdout.is_empty() && result.stderr.is_empty(),
-            "{result:?}"
-        );
-    }
-    assert_eq!(h.events().len(), before, "it asks the coordinator nothing");
-    h.cli(&["install", "--apply"]);
-    assert_eq!(h.settings(CLAUDE), installed);
-}
-
 #[test]
 fn imported_and_native_hooks_record_exactly_one_grok_prompt() {
     let h = Home::with_grok();
