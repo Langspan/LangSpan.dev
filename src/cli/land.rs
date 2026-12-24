@@ -1212,3 +1212,14 @@ fn realign(root: &std::path::Path, landing: &langspan_core::Landing) -> Option<S
         )),
     }
 }
+
+#[cfg(unix)]
+pub(crate) fn line(
+    state_dir: &std::path::Path,
+    form: &[&str],
+    options: &BTreeMap<String, String>,
+) -> Result<u8, langspan::Error> {
+    no_unused_options(options)?;
+    let here = std::env::current_dir()?;
+    langspan::checks::landing::line(state_dir, &here, form, &mut |said| println!("{said}"))
+}

@@ -391,9 +391,11 @@ fn a_hung_notifier_is_killed_at_the_deadline_and_the_daemon_keeps_answering() {
         .parse()
         .unwrap();
     assert!(support::running(pid));
-    let asked = Instant::now();
     client::call(&fixture.state(), &status()).unwrap();
-    assert!(asked.elapsed() < Duration::from_secs(1));
+    assert!(
+        support::running(pid),
+        "answered only once the notifier was gone"
+    );
     let deadline = Instant::now() + Duration::from_secs(10);
     while support::running(pid) {
         assert!(Instant::now() < deadline, "the notifier was never killed");

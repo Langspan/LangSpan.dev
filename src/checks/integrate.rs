@@ -128,9 +128,7 @@ impl Drop for OwnTempDir {
     }
 }
 
-/// The most changed paths named in a reason; the rest are counted.
 const MAX_CHANGED_SHOWN: usize = 20;
-/// The most characters of one named path.
 const MAX_CHANGED_PATH: usize = 256;
 
 /// One file that differs between two trees of a checkout. The path is
@@ -138,15 +136,12 @@ const MAX_CHANGED_PATH: usize = 256;
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Changed {
     pub path: String,
-    /// `added`, `modified`, `deleted` or `type_changed`.
     pub change: &'static str,
     /// The checkout's index does not track it: a file the command created
     /// that is neither committed nor ignored.
     pub untracked: bool,
 }
 
-/// The files that differ from tree `from` to tree `to`, as the checkout at
-/// `dir` has them: at most `MAX_CHANGED_SHOWN`, with the total count.
 pub(crate) fn changed_files(
     dir: &Path,
     from: &str,
@@ -222,8 +217,6 @@ pub struct Merged {
     pub notes: crate::checks::rewrite::Notes,
 }
 
-/// How branches are combined (roadmap F5). The default merges each branch
-/// unchanged.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Shape {
     /// Replay each branch's commits onto the result so far instead of
@@ -235,7 +228,6 @@ pub struct Shape {
     pub adapt_renames: bool,
 }
 
-/// A rename that had already landed, followed while combining `branch`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Rename {
     pub branch: String,
@@ -243,17 +235,11 @@ pub struct Rename {
     pub to: String,
 }
 
-/// Paths reported per conflict, at most.
 const CONFLICT_PATHS: usize = 64;
-/// Files whose conflicting hunks are shown, at most.
 const CONFLICT_FILES: usize = 8;
-/// Hunks shown per file, at most.
 const CONFLICT_HUNKS: usize = 4;
-/// Lines shown of each side of a hunk, at most.
 const CONFLICT_LINES: usize = 6;
-/// Characters shown of one line, at most.
 const CONFLICT_LINE_CHARS: usize = 200;
-/// A conflicted file larger than this is named, not read.
 const CONFLICT_FILE_BYTES: usize = 1024 * 1024;
 
 /// One side of a conflicting hunk, as repository text: data, not
@@ -286,7 +272,6 @@ pub struct ConflictFile {
     /// `modify/delete`.
     pub kinds: Vec<String>,
     pub hunks: Vec<Hunk>,
-    /// Conflicting hunks in this file that are not shown.
     pub more_hunks: u32,
     /// Why no hunk could be shown, when none could: a binary file, a large
     /// one, or a conflict about the file rather than its lines.
@@ -332,26 +317,10 @@ impl Combination {
     }
 }
 
-/// Git settings every combination uses, whatever the owner's configuration:
-/// the result, and so the evidence for it, does not depend on them. Renames
-/// are followed, bounded: inexact renames are looked for among at most 1000
-/// files on each side (exact renames are always found). Conflicts are
-/// marked in the plain two-sided style that `hunks` reads.
-const COMBINE_CONFIG: [&str; 8] = [
-    "-c",
-    "merge.renames=true",
-    "-c",
-    "merge.conflictStyle=merge",
-    "-c",
-    "merge.renameLimit=1000",
-    "-c",
-    "diff.renameLimit=1000",
-];
-
 /// Combine `branches` onto `onto` in order, entirely inside the object
 /// database. A branch already contained is skipped, a branch that contains
 /// the result so far fast-forwards, anything else is a true merge, with
-/// renames followed (see `COMBINE_CONFIG`); a merge that changes nothing
+/// renames followed (see `git::MERGE_SETTINGS`); a merge that changes nothing
 /// is kept only under a later change, for its history. With
 /// `shape.rebase`, a branch is replayed instead of merged (see `replay`). Identifier renames the target made since a
 /// branch started are looked for in every diverged branch (see
@@ -544,7 +513,7 @@ fn raw_merge_tree(
     max_bytes: usize,
     deadline: Instant,
 ) -> Result<Option<TreeMerge>, crate::Error> {
-    let mut args = COMBINE_CONFIG.to_vec();
+    let mut args = git::MERGE_SETTINGS.to_vec();
     args.extend(["merge-tree", "--write-tree", "--name-only", "-z"]);
     args.extend_from_slice(extra);
     args.extend(sides);
@@ -570,7 +539,6 @@ fn raw_merge_tree(
     }
 }
 
-/// The largest listing [`upstream_wins`] reads from Git.
 const SIDE_WINS_LISTING: usize = 4 * 1024 * 1024;
 
 /// The merge of `theirs`, the incoming upstream, into `head` where it wins
@@ -816,7 +784,6 @@ fn replay(
     Ok(Ok(tip))
 }
 
-/// The renames between the merge base and `ours` of files `theirs` changed.
 fn renames_followed(
     root: &Path,
     ours: &str,
@@ -826,7 +793,7 @@ fn renames_followed(
 ) -> Result<Vec<Rename>, String> {
     let base = oid(text(root, &["merge-base", ours, theirs], deadline)?)?;
     let diff = |extra: &[&str], to: &str| -> Result<Vec<String>, String> {
-        let mut all = COMBINE_CONFIG.to_vec();
+        let mut all = git::MERGE_SETTINGS.to_vec();
         all.extend(["diff", "--no-ext-diff", "--no-textconv", "-z"]);
         all.extend_from_slice(extra);
         all.extend([base.as_str(), to]);
@@ -911,7 +878,6 @@ fn read_blob(
     )?))
 }
 
-/// The conflicting hunks of `path` in the conflicted `tree`.
 fn conflict_file(
     root: &Path,
     tree: &str,
@@ -961,8 +927,6 @@ fn conflict_file(
     Ok(file)
 }
 
-/// One line of repository text as it is shown: no control characters, at
-/// most `CONFLICT_LINE_CHARS` characters.
 fn shown(line: &str) -> String {
     line.chars()
         .take(CONFLICT_LINE_CHARS)
@@ -979,7 +943,6 @@ fn shown(line: &str) -> String {
 /// One `-U0` diff hunk: `(side start, side count, resolved start, resolved count)`.
 type DiffHunk = (u32, u32, u32, u32);
 
-/// The side's line for line `n` of a resolved file.
 fn map_line(hunks: &[DiffHunk], n: u32) -> u32 {
     let mut shift = 0_i64;
     for &(old, old_count, new, new_count) in hunks {
