@@ -214,23 +214,18 @@ fn a_rename_is_held_only_for_callers_uncommitted_now() {
                 Since::Removed => fs::remove_dir_all(&root).unwrap(),
             }
         }
-        let by = soon();
-        loop {
-            let named: BTreeSet<(String, String)> =
-                peer_callers(&state, &index, "main", &["parse_config".to_owned()])
-                    .unwrap()
-                    .into_iter()
-                    .flat_map(|callers| {
-                        let worktree = callers.worktree;
-                        callers.paths.into_iter().map(move |path| (worktree.clone(), path))
-                    })
-                    .collect();
-            prop_assert!(named.is_subset(&expected), "{since:?}: {named:?}");
-            if named == expected {
-                break;
-            }
-            prop_assert!(Instant::now() < by, "{since:?}: {named:?}, not {expected:?}");
-        }
+        let found = peer_callers(&state, &index, "main", &["parse_config".to_owned()], soon()).unwrap();
+        prop_assert_eq!(found.unchecked, 0);
+        prop_assert!(found.callers.iter().all(|callers| !callers.unconfirmed));
+        let named: BTreeSet<(String, String)> = found
+            .callers
+            .into_iter()
+            .flat_map(|callers| {
+                let worktree = callers.worktree;
+                callers.paths.into_iter().map(move |path| (worktree.clone(), path))
+            })
+            .collect();
+        prop_assert_eq!(named, expected, "{:?}", since);
     });
 }
 

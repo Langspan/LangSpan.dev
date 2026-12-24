@@ -18,6 +18,10 @@ pub struct PeerCallers {
     pub sessions: Vec<String>,
     /// At most `NOTICE_DEPENDENTS`, in path order.
     pub paths: Vec<String>,
+    /// As the index had them: Git did not confirm in time that they are
+    /// still uncommitted.
+    #[serde(default, skip_serializing_if = "crate::shared::is_false")]
+    pub unconfirmed: bool,
 }
 
 /// Names one write check asks about as renamed or removed, at most.

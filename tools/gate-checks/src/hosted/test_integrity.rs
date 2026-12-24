@@ -297,6 +297,10 @@ fn write_file(path: &str, text: &str) -> Result<(), String> {
 
 fn diff(io: &mut Io, args: &DiffArgs) -> i32 {
     let start = Instant::now();
+    let _own_index = match git::OwnIndex::copied_from_the_checkout() {
+        Ok(own) => own,
+        Err(e) => return io.crash(&e),
+    };
     let since = match git::git(&["merge-base", &args.base, "HEAD"]) {
         Ok(s) => py::strip(&s).to_string(),
         Err(e) => return io.crash(&e),
