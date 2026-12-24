@@ -490,7 +490,7 @@ impl Index {
             pass: 0,
             before_digest,
             digest,
-            dependents: self.dependents(workspace_id, Some(path), &names)?,
+            dependents: self.dependents(workspace_id, path, &names)?,
             changes,
         }))
     }
@@ -577,7 +577,7 @@ impl Index {
                 })
                 .collect()
         } else {
-            self.symbols_in(workspace_id, from, u32::MAX)?
+            self.symbols_in(workspace_id, from)?
                 .into_iter()
                 .filter(|s| {
                     !s.exported
@@ -617,7 +617,7 @@ impl Index {
             path: to.into(),
             pass: 0,
             dependents: if exports {
-                self.dependents(workspace_id, Some(from), &names)?
+                self.dependents(workspace_id, from, &names)?
             } else {
                 Vec::new()
             },

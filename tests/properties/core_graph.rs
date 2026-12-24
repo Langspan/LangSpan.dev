@@ -126,9 +126,7 @@ fn answers(index: &Index, workspace: &str) -> Vec<String> {
         ));
         all.push(format!(
             "{:?}",
-            index
-                .dependents(workspace, Some("a.rs"), &[name, "f0"])
-                .unwrap()
+            index.dependents(workspace, "a.rs", &[name, "f0"]).unwrap()
         ));
         all.push(format!(
             "{:?}",

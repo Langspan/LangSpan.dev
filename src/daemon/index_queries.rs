@@ -359,7 +359,7 @@ pub(super) fn observe_elsewhere(
                 .map(|change| change.name.as_str())
                 .collect();
             let paths: Vec<String> = graph
-                .dependents(workspace_id, Some(&notice.path), &names)?
+                .dependents(workspace_id, &notice.path, &names)?
                 .into_iter()
                 .filter(|path| {
                     !notice
