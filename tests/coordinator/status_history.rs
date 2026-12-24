@@ -374,10 +374,6 @@ fn status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_thr
     assert_eq!(code, 0, "{json}");
     assert!(!json.contains("edit-00-0000"));
 
-    let dashboard = f.call("read", Command::Dashboard);
-    assert!(matches!(dashboard.outcome, Outcome::Dashboard { .. }));
-    assert!(frame_bytes(&dashboard) < MAX_FRAME_BYTES);
-
     let mut whole = State::default();
     let mut after = None;
     let mut pages = 0;

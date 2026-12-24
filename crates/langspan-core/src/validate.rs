@@ -665,3 +665,18 @@ pub(crate) fn error(code: &str, message: &str) -> CoreError {
         message: message.into(),
     }
 }
+
+impl crate::AttemptResult {
+    /// Sorted, deduplicated valid conflict paths, capped at `MAX_CONFLICT_PATHS`.
+    pub fn not_combinable(paths: &[String]) -> Self {
+        let mut paths: Vec<String> = paths
+            .iter()
+            .filter(|p| validate_relative_path(p).is_ok())
+            .cloned()
+            .collect();
+        paths.sort();
+        paths.dedup();
+        paths.truncate(MAX_CONFLICT_PATHS);
+        Self::NotCombinable { paths }
+    }
+}

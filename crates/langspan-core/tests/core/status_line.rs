@@ -643,13 +643,13 @@ fn summary_scopes_sessions_and_refusals_to_linked_worktrees() {
         (Some("/repos/other"), 1),
         (Some("/outside"), 0),
     ] {
-        let summary = state_summary(&state, root, WALL_AT_ZERO, &Default::default(), 10);
+        let summary = state_summary(&state, root, WALL_AT_ZERO, 10);
         assert_eq!(
             (summary.total, summary.refusals_today),
             (count, count),
             "{root:?}"
         );
-        let later = state_summary(&state, root, WALL_AT_ZERO + 11, &Default::default(), 10);
+        let later = state_summary(&state, root, WALL_AT_ZERO + 11, 10);
         assert_eq!(later.refusals_today, 0, "{root:?}");
     }
 }

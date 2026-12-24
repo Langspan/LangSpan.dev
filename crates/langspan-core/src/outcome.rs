@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Adoption, AutoCheck, BlindSpots, BranchObservation, Briefing, CallBreak, CheckRecord,
-    CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
+    CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse,
     DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
     IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, MapArea, MapEdge, Message,
     MessageStatus, NameContext, NameRef, Note, Observation, PeerCallers, PlanEdge, PlanLive,
@@ -399,9 +399,6 @@ pub enum Outcome {
     },
     WaitRecorded {
         session_id: String,
-    },
-    Dashboard {
-        dashboard: Dashboard,
     },
     /// The answer to `Command::Version`.
     Version {

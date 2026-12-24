@@ -518,7 +518,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::WaitRecorded { session_id } => {
             println!("Wait recorded for session {session_id}.")
         }
-        Outcome::Dashboard { dashboard } => println!("{}", serde_json::to_string(dashboard)?),
         Outcome::Version { version, pid } => {
             println!("Coordinator version {version}, process {pid}.")
         }

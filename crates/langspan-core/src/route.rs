@@ -66,7 +66,6 @@ impl Command {
             Command::WorkspaceRemove { apply: false, .. } => Route::Read,
             Command::WorkspaceRemove { apply: true, .. } => Route::Decide,
             Command::Status
-            | Command::Dashboard
             | Command::StatusLine { .. }
             | Command::CheckStatus { .. }
             | Command::FlakyTests { .. }

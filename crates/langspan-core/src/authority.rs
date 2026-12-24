@@ -116,7 +116,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::NoteAnchorsPrepared { .. }
         | Command::Status
         | Command::StatusRecords { .. }
-        | Command::Dashboard
         | Command::Version
         | Command::Events { .. }
         | Command::Changes { .. } => Authority::Coordination,

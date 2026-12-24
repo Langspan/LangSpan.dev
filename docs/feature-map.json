@@ -64,7 +64,7 @@
           "modules": ["crates/langspan-core/src/summary.rs", "src/store/reads.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#read-it-from-a-script"],
           "tests": ["crates/langspan-core/tests/core/state_summary.rs", "tests/hosts/status_line.rs"],
-          "verify": "cargo nextest run -p langspan-core --test core -E 'test(summary_partitions_local_dashboard_sessions)'"
+          "verify": "cargo nextest run -p langspan-core --test core -E 'test(every_session_of_this_run_is_counted_once)'"
         },
         {
           "id": "status-line",

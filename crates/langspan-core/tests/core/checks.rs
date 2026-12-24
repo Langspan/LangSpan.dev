@@ -1,7 +1,9 @@
 //! A check result is evidence about one exact tree and nothing else.
 use crate::records;
 
-use langspan_core::{Applicability, CheckResult, Command, FileState, Outcome, State, decide};
+use langspan_core::{
+    Applicability, AttemptResult, CheckResult, Command, FileState, Outcome, State, decide,
+};
 use records::{RecordCheck, run};
 
 fn oid(c: char) -> String {
@@ -413,4 +415,19 @@ fn the_newest_promotion_verdict_outlives_every_other_check() {
     let kept = ids(&state);
     assert_eq!(kept.last().map(String::as_str), Some("green"), "{kept:?}");
     assert!(!kept.contains(&"red".into()) && kept.len() == MAX_CHECKS);
+}
+
+#[test]
+fn conflicting_paths_are_valid_file_keys_sorted_unique_and_bounded() {
+    let many: Vec<String> = (0..69)
+        .map(|n| format!("f{n:03}.rs"))
+        .chain(["../up.rs".into(), "a\\b.rs".into(), "f000.rs".into()])
+        .collect();
+    let AttemptResult::NotCombinable { paths } = AttemptResult::not_combinable(&many) else {
+        panic!("not_combinable");
+    };
+    assert_eq!(paths.len(), 64);
+    assert_eq!(paths[0], "f000.rs");
+    assert!(paths.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(paths.iter().all(|path| path.starts_with('f')));
 }

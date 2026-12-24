@@ -418,7 +418,7 @@ mod ipc {
             )
             .unwrap();
             let peer = std::thread::spawn(move || drop(listener.accept().unwrap()));
-            let request = crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
+            let request = crate::protocol::Request::new("read", langspan_core::Command::Version);
             let error = call(&dir, &request).unwrap_err();
             peer.join().unwrap();
             std::fs::remove_dir_all(&dir).unwrap();
@@ -430,7 +430,7 @@ mod ipc {
 
         #[test]
         fn a_past_deadline_is_timed_out_before_anything_is_sent() {
-            let request = crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
+            let request = crate::protocol::Request::new("read", langspan_core::Command::Version);
             let error =
                 call_until(Path::new("/nonexistent"), &request, Instant::now()).unwrap_err();
             assert!(matches!(error, ClientError::TimedOut(_)), "{error:?}");
@@ -519,7 +519,7 @@ mod ipc {
 
         #[test]
         fn a_state_directory_without_a_daemon_is_unavailable() {
-            let request = crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
+            let request = crate::protocol::Request::new("read", langspan_core::Command::Version);
             let error = call(Path::new("/nonexistent/langspan-state"), &request).unwrap_err();
             assert!(matches!(error, ClientError::Unavailable(_)), "{error:?}");
             assert!(
@@ -552,7 +552,7 @@ mod ipc {
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 listener.accept().is_ok()
             });
-            let request = Request::new("read", langspan_core::Command::Dashboard);
+            let request = Request::new("read", langspan_core::Command::Version);
             let result = call(&dir, &request).map_err(|error| error.to_string());
             let asked_again = peer.join().unwrap();
             std::fs::remove_dir_all(&dir).unwrap();
@@ -629,7 +629,7 @@ mod ipc {
                 assert!(!asked_again, "{name} asked again");
                 let error = result.unwrap_err();
                 for part in [
-                    "cannot read the request \"dashboard\"",
+                    "cannot read the request \"version\"",
                     concat!(
                         "version ",
                         env!("CARGO_PKG_VERSION"),

@@ -1508,7 +1508,6 @@ fn a_check_command_recorded_before_redaction_is_redacted_when_shown() {
     let shown = [
         serde_json::to_string(&execute(&mut store, "read", status, 2)).unwrap(),
         serde_json::to_string(&execute(&mut store, "read", events, 2)).unwrap(),
-        serde_json::to_string(&execute(&mut store, "read", Command::Dashboard, 2)).unwrap(),
         serde_json::to_string(&replayed.outcome).unwrap(),
     ];
     for shown in &shown {
@@ -1631,7 +1630,6 @@ fn store_records_and_replays_each_command_by_its_route() {
     ));
     let unrecorded = [
         "status",
-        "dashboard",
         "status_line",
         "state_summary",
         "check_status",

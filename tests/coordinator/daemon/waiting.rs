@@ -58,11 +58,12 @@ fn register(f: &Fixture, id: &str) {
 fn edit(f: &Fixture, id: &str, session: &str) -> Outcome {
     f.call(
         id,
-        Command::Admit {
-            session_id: session.into(),
-            paths: vec!["api.rs".into()],
-            ttl_ms: 60_000,
-        },
+        serde_json::from_value(serde_json::json!({
+            "op": "admit_tool", "session_id": session, "paths": ["api.rs"], "ttl_ms": 60_000,
+            "operation": {"operation_id": id, "source": "test", "tool": "Write",
+                          "input_digest": "a".repeat(64)},
+        }))
+        .unwrap(),
     )
     .outcome
 }
@@ -137,9 +138,9 @@ fn the_status_line_counts_a_waiting_agent_as_not_working() {
 }
 
 #[test]
-fn every_waiting_session_counts_past_the_page_of_refusals() {
+fn every_waiting_session_counts() {
     let (f, ..) = occupied();
-    let blocked = langspan_core::DASHBOARD_ITEMS / 2 + 1;
+    let blocked = 11;
     assert!(matches!(edit(&f, "held", HOLDER), Outcome::Admitted { .. }));
     for n in 0..blocked {
         let id = format!("waiter-{n}");

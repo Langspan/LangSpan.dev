@@ -269,7 +269,6 @@ cases! {
     Policy => "policy",
     Holders => "holders",
     WaitRecorded => "record wait",
-    Dashboard => "dashboard",
     Version => "version",
     Graph => "graph symbol",
     GraphContext => "graph context",
@@ -668,7 +667,7 @@ fn transcript_of_the_coordination_commands() {
 }
 
 /// Graph queries, checks and landing turns, interface notices, the scan's
-/// and hosts' observations, remote awareness and the dashboard (issue #325).
+/// and hosts' observationsand remote awareness (issue #325).
 // Unix only: it waits for the Git observer's source-graph scan, which runs on Unix only.
 #[cfg(unix)]
 #[test]
@@ -906,5 +905,4 @@ fn transcript_of_the_remaining_outcomes() {
         "state summary request",
         &["request", r#"{"version":10,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0},"capabilities":["state_summary"]}"#],
     );
-    t.request("dashboard", "read", json!({"op": "dashboard"}));
 }

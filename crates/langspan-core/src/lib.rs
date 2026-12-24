@@ -13,9 +13,7 @@ mod boot;
 mod briefing;
 mod checks;
 mod classes;
-mod collisions;
 mod command;
-mod dashboard;
 mod decisions;
 mod error_code;
 mod event;
@@ -65,14 +63,7 @@ pub use checks::*;
 pub use classes::{
     FailureClass, KeptTests, MAX_FIXED_NAMED, MAX_WRITE_RUNS, MAX_WRITERS_NAMED, WriteRun,
 };
-pub use collisions::{
-    COLLISION_EXPIRY_MS, COLLISIONS_OPEN, Collision, CollisionKind, CollisionQuery, collisions,
-};
 pub use command::Command;
-pub use dashboard::{
-    AgentRow, AgentState, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DENIAL_WINDOW, Dashboard,
-    DenialRecord, DenialRow, Denials, dashboard_denials,
-};
 pub use decisions::{
     DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,
     StandingDecision, reversals, validate_standing_decision,
@@ -733,12 +724,6 @@ fn decide_checked(
         Command::Brief { .. } | Command::BriefPrepared { .. } => {
             briefing::decide_brief(state, command, now_ms)
         }
-        Command::Dashboard => Ok(Decision {
-            events: Vec::new(),
-            outcome: Outcome::Dashboard {
-                dashboard: dashboard::dashboard(state, now_ms),
-            },
-        }),
         Command::Status => {
             let (state, summary) = status_view(state, now_ms);
             let summary = Some(summary);

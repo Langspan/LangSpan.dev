@@ -29,14 +29,10 @@ mod changes;
 mod checkout_runs;
 #[path = "core/checks.rs"]
 mod checks;
-#[path = "core/collisions.rs"]
-mod collisions;
 #[path = "core/coordination.rs"]
 mod coordination;
 #[path = "core/coordination_policy.rs"]
 mod coordination_policy;
-#[path = "core/dashboard.rs"]
-mod dashboard;
 #[path = "core/disk_observation.rs"]
 mod disk_observation;
 #[path = "core/elsewhere.rs"]

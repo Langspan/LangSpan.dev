@@ -482,7 +482,7 @@ pub enum AttemptResult {
     NotReady {},
     /// The check ran on this attempt's tree and did not pass.
     CheckFailed {},
-    /// `paths`: the files that conflicted (`collisions.rs` bounds them).
+    /// `paths`: the files that conflicted, at most `MAX_CONFLICT_PATHS`.
     NotCombinable {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         paths: Vec<String>,

@@ -408,7 +408,7 @@ cases! {
     "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold],
     "hosts" => [ObserveHosts],
     "projections" => [
-        Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact,
+        Status, StatusLine, StatusRecords, Version, Events, Changes, Compact,
         History,
     ],
 }

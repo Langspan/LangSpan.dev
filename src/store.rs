@@ -57,7 +57,6 @@ pub const HISTORY_BUDGET_BYTES: usize = 28 * 1024;
 mod sql;
 mod baseline;
 pub mod chain;
-mod collisions;
 mod event_reader;
 pub(crate) mod faults;
 mod fit;
@@ -269,7 +268,6 @@ fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> Stor
         [build_version],
     )?;
     transaction.execute_batch(GENERATION_MARKER_INDEX)?;
-    transaction.execute_batch(collisions::COLLISION_INDEX)?;
     transaction.execute_batch(HISTORY_INDEX)?;
     transaction.execute_batch(FORGOTTEN_INDEX)?;
     transaction.execute_batch(RETRACTED_INDEX)?;
@@ -614,11 +612,6 @@ impl Store {
                             state,
                             summary: Some(summary),
                         }
-                    }
-                    Outcome::Dashboard { mut dashboard } => {
-                        dashboard.denials = Some(self.denials(now_ms)?);
-                        dashboard.collisions = self.collisions()?;
-                        Outcome::Dashboard { dashboard }
                     }
                     Outcome::Workspaces { workspaces, next } => workspace_page(workspaces, next),
                     // Within the daemon's frame. The MCP result carries the

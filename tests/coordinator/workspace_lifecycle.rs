@@ -25,7 +25,7 @@ const BOB_LATER: &str = "00000000-0000-4000-8000-0000000000b2";
 const NOTE: &str = "upload keeps its retry budget";
 
 #[test]
-fn a_moved_checkouts_prompt_reaches_the_dashboard_after_the_binding_moves() {
+fn a_moved_checkouts_session_counts_after_the_binding_moves() {
     let mut home = Home::new();
     let old = home.repo("before");
     home.start();
@@ -48,13 +48,16 @@ fn a_moved_checkouts_prompt_reaches_the_dashboard_after_the_binding_moves() {
         serde_json::from_str::<Value>(diagnostic.lines().last().unwrap()).unwrap()
     };
     let active = || {
-        let request =
-            langspan::protocol::Request::new("dashboard-read", langspan_core::Command::Dashboard);
-        let response = langspan::ipc::client::call(&home.state_dir(), &request).unwrap();
-        let langspan_core::Outcome::Dashboard { dashboard } = response.outcome else {
-            panic!("unexpected dashboard response")
+        let command = langspan_core::Command::StateSummary {
+            root: None,
+            from_ms: 0,
         };
-        dashboard.agents.len()
+        let request = langspan::protocol::Request::new("summary", command);
+        let response = langspan::ipc::client::call(&home.state_dir(), &request).unwrap();
+        let langspan_core::Outcome::StateSummary { summary, .. } = response.outcome else {
+            panic!("no summary: {response:?}")
+        };
+        summary.active
     };
     let refused = prompt();
     assert!(

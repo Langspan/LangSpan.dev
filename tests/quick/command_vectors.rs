@@ -117,7 +117,6 @@ vectors! {
         Adopt => "adopt-command-v10.json",
         Status => "status-command-v10.json",
         StatusRecords => "status-records-command-v10.json",
-        Dashboard => "dashboard-command-v10.json",
         Version => "version-command-v10.json",
         Events => "events-command-v10.json",
         Changes => "changes-command-v10.json",
@@ -197,9 +196,10 @@ fn recorded_route(op: &str) -> Route {
         | "message_status"
         | "retract_message"
         | "confirm_message_output" => Route::Store,
-        "status" | "dashboard" | "status_line" | "check_status" | "flaky_tests"
-        | "landing_readiness" | "turn_queue" | "workspace_list" | "policy" | "holders"
-        | "recall" | "decisions" => Route::Read,
+        "status" | "status_line" | "check_status" | "flaky_tests" | "landing_readiness"
+        | "turn_queue" | "workspace_list" | "policy" | "holders" | "recall" | "decisions" => {
+            Route::Read
+        }
         "workspace_remove" => Route::Read,
         "plan_work" => Route::Index,
         _ => Route::Decide,

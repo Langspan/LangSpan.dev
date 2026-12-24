@@ -95,7 +95,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Code:** `crates/langspan-core/src/summary.rs`, `src/store/reads.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#read-it-from-a-script](usage/the-live-dashboard.md#read-it-from-a-script)
 - **Tests:** `crates/langspan-core/tests/core/state_summary.rs`, `tests/hosts/status_line.rs`
-- **Verify:** cargo nextest run -p langspan-core --test core -E 'test(summary_partitions_local_dashboard_sessions)'
+- **Verify:** cargo nextest run -p langspan-core --test core -E 'test(every_session_of_this_run_is_counted_once)'
 
 ### Status line
 

@@ -100,7 +100,6 @@ vectors! {
     Policy => "policy-outcome-v10.json",
     Holders => "holders-outcome-v10.json",
     WaitRecorded => "wait-recorded-outcome-v10.json",
-    Dashboard => "dashboard-outcome-v10.json",
     Version => "version-outcome-v10.json",
     Graph => "graph-outcome-v10.json",
     GraphContext => "graph-context-outcome-v10.json",

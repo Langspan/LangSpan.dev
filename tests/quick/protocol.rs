@@ -709,13 +709,13 @@ fn typed_contract_rejects_unknown_fields() {
     );
     assert!(
         serde_json::from_str::<Request>(
-            r#"{"version":10,"request_id":"r","command":{"op":"dashboard","all":true}}"#
+            r#"{"version":10,"request_id":"r","command":{"op":"status","all":true}}"#
         )
         .is_err()
     );
     assert!(
         serde_json::from_str::<Request>(
-            r#"{"version":10,"request_id":"r","command":{"op":"dashboard"}}"#
+            r#"{"version":10,"request_id":"r","command":{"op":"status"}}"#
         )
         .is_ok()
     );
