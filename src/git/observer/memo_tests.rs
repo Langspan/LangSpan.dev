@@ -95,6 +95,13 @@ impl Repo {
         }
     }
 
+    /// Git trusts nothing of a folder as young as the copy.
+    fn settle_in_copy(&self, memo: &mut Memo) {
+        std::thread::sleep(Duration::from_millis(2100));
+        self.warm(memo);
+        assert!(memo.asker.kept.is_some());
+    }
+
     fn fresh(&self) -> Snapshot {
         scan_with_limits(&self.root, far(), self.limits).unwrap()
     }
@@ -405,7 +412,7 @@ fn a_branch_that_names_another_ref_moves_with_it() {
 fn a_hard_link_to_a_remembered_file_is_still_refused() {
     let repo = Repo::new("hard-link");
     let mut memo = repo.quick();
-    repo.warm(&mut memo);
+    repo.settle_in_copy(&mut memo);
     fs::hard_link(repo.root.join("src/a.rs"), repo.base.join("other-name")).unwrap();
     let error = repo.try_remembering(&mut memo).unwrap_err().to_string();
     assert!(error.contains("hard-linked"), "{error}");
@@ -780,6 +787,38 @@ fn an_untracked_repository_inside_is_left_out_and_named() {
     let changes = crate::git::observer::diff(&Some(before), &fresh);
     let changed: Vec<_> = changes.iter().map(|change| &*change.path).collect();
     assert_eq!(changed, ["src/a.rs"], "its files are not gone");
+}
+
+#[test]
+fn a_repository_that_comes_where_git_lists_no_file_is_named() {
+    let repo = Repo::new("inside-bare");
+    repo.write(".gitignore", "*.log\n");
+    repo.write("ignored/f.log", "f\n");
+    fs::create_dir(repo.root.join("bare")).unwrap();
+    repo.commit("rules");
+    let mut memo = repo.quick();
+    repo.settle_in_copy(&mut memo);
+    for folder in ["bare", "ignored"] {
+        repo.git(&["init", "-q", folder]);
+        assert_eq!(repo.remembering(&mut memo), repo.fresh(), "{folder}");
+    }
+}
+
+#[test]
+fn tracked_files_that_return_to_a_repository_inside_are_seen() {
+    let repo = Repo::new("inside-tracked");
+    repo.write("sub/f.rs", "fn f() {}\n");
+    repo.git(&["add", "sub"]);
+    repo.commit("sub");
+    repo.git(&["init", "-q", "sub"]);
+    repo.git(&["rm", "-q", "--cached", "sub/f.rs"]);
+    let mut memo = repo.quick();
+    repo.settle_in_copy(&mut memo);
+    repo.git(&["reset", "-q"]);
+    repo.write("sub/new.rs", "fn new() {}\n");
+    let fresh = repo.fresh();
+    assert!(fresh.files.contains_key("sub/new.rs"));
+    assert_eq!(repo.remembering(&mut memo), fresh);
 }
 
 /// Numbers that depend on the seed alone (xorshift).

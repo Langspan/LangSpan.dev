@@ -168,7 +168,11 @@ fn ask(
     let mut arguments = raw(&["-c", &cache, "-c", threads, empty]);
     arguments.extend(STATUS.split_whitespace());
     let (index, locks) = copy.unwrap_or((&place.index, Locks::None));
-    let env: [(&str, &OsStr); 1] = [("GIT_INDEX_FILE", index.as_os_str())];
+    let mut env = vec![("GIT_INDEX_FILE", index.as_os_str())];
+    let noted = index.with_extension("noted");
+    if copy.is_some() {
+        env.push(("GIT_TRACE2_PERF", noted.as_os_str()));
+    }
     let mut status = Status::default();
     crate::git::records(
         &place.identity.root,
@@ -180,6 +184,27 @@ fn ask(
         |record| status.note(record),
     )?;
     Ok(status)
+}
+
+/// Whether Git read no folder again, and whether it names every file whose
+/// stamp moved. Its cache is wrong about a folder that became a repository.
+fn noted(copy: &Path, status: &Status, index: &Index, put: &[String]) -> Option<(bool, bool)> {
+    let file = copy.with_extension("noted");
+    let text = fs::read_to_string(&file).ok()?;
+    fs::remove_file(&file).ok()?;
+    let number = |name| {
+        let mut lines = text.lines().rev();
+        lines.find_map(|line| line.rsplit_once(name)?.1.trim().parse::<usize>().ok())
+    };
+    let there = |path: &&String| {
+        status.reported.get(*path) != Some(&true)
+            && index.get(*path).is_some_and(|entry| !entry.conflicted)
+    };
+    let named: BTreeSet<_> = status.reported.keys().chain(put).filter(there).collect();
+    Some((
+        number("opendir:")? == 0,
+        number("sum_scan:")? <= named.len(),
+    ))
 }
 
 /// The paths `then` and `now` do not hold the same, unless a copy cannot be
@@ -246,13 +271,15 @@ impl Asker {
         held = held.filter(|kept| file(&path) == Some(kept.file));
         let changed = held.as_ref().and_then(|held| moved(&held.index, index));
         if let Some([]) = changed.as_deref()
-            && let Some(mut held) = held.take_if(|held| held.made.elapsed() < RENEW)
+            && let Some(kept) = held.as_mut().filter(|held| held.made.elapsed() < RENEW)
         {
             let status = ask(place, Some((&path, Locks::None)), within).ok()?;
-            (file(&path) == Some(held.file)).then_some(())?;
-            held.index = index.clone();
-            self.kept = Some(held);
-            return Some((status, changed));
+            (file(&path) == Some(kept.file)).then_some(())?;
+            if noted(&path, &status, index, &[]) == Some((true, true)) {
+                kept.index = index.clone();
+                self.kept = held;
+                return Some((status, changed));
+            }
         }
         #[cfg(test)]
         {
@@ -275,14 +302,16 @@ impl Asker {
             let assumed = assumed.map(|(path, _)| format!("{path}\0"));
             (&["--no-assume-unchanged", "--stdin"], assumed.collect())
         };
-        if !input.is_empty() {
-            let arguments = [raw(&["update-index", "-z"]), options.to_vec()].concat();
-            let copy = making.index();
-            let env: [(&str, &OsStr); 1] = [("GIT_INDEX_FILE", copy.as_os_str())];
-            let ran = crate::git::run_with_input(root, &arguments, &env, input, within.0, 0);
-            ran.ok().filter(|(status, _)| status.success())?;
-        }
-        let status = ask(place, Some((&making.index(), Locks::Optional)), within).ok()?;
+        let without = "-c core.untrackedCache=false update-index --no-untracked-cache -z";
+        let without: Vec<_> = without.split(' ').collect();
+        let copy = making.index();
+        let env: [(&str, &OsStr); 1] = [("GIT_INDEX_FILE", copy.as_os_str())];
+        let arguments = [raw(&without), options.to_vec()].concat();
+        let ran = crate::git::run_with_input(root, &arguments, &env, input, within.0, 0);
+        ran.ok().filter(|(status, _)| status.success())?;
+        let status = ask(place, Some((&copy, Locks::Optional)), within).ok()?;
+        let put = changed.as_deref().unwrap_or_default();
+        let all_named = noted(&copy, &status, index, put).is_some_and(|(_, named)| named);
         if making.publish(&path, Some(place.object_length / 2)) {
             self.kept = Some(Kept {
                 file: file(&path)?,
@@ -293,6 +322,6 @@ impl Asker {
             let made = Instant::now();
             self.kept = held.map(|held| Kept { made, ..held });
         }
-        Some((status, changed))
+        Some((status, changed.filter(|_| all_named)))
     }
 }
