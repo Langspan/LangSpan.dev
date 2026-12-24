@@ -44,6 +44,12 @@ fn main() -> ExitCode {
         error_line("arguments must be valid UTF-8", std::env::args_os().skip(1)).log();
         return ExitCode::FAILURE;
     };
+    #[cfg(debug_assertions)]
+    if let Some(copy) = tested_copy() {
+        let built = env!("CARGO_MANIFEST_DIR");
+        error_line(&format!("this program was built from {built}, and the tests of {copy} started it: give each copy of the project a build folder of its own"), &input).log();
+        return ExitCode::FAILURE;
+    }
     if input.first().map(String::as_str) == Some("hook") {
         return hook::hook(input);
     }
@@ -68,6 +74,17 @@ fn main() -> ExitCode {
 
 /// A command's error for stderr: plain text for a person at a terminal,
 /// one JSON line for a program or with --json (issue #291).
+/// The other copy of this project whose tests started this program, when both
+/// are here. Cargo names the one it tests to every program below it.
+#[cfg(debug_assertions)]
+fn tested_copy() -> Option<String> {
+    let named = |name: &str| std::env::var(name).ok();
+    let built = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let same = named("CARGO_PKG_NAME").is_some_and(|name| name == env!("CARGO_PKG_NAME"));
+    let tested = named("CARGO_MANIFEST_DIR").filter(|_| same)?;
+    (std::path::Path::new(&tested) != built && built.exists()).then_some(tested)
+}
+
 fn error_line(message: &str, input: impl IntoIterator<Item = impl AsRef<OsStr>>) -> ErrorLine {
     use std::io::IsTerminal;
     error_text(
