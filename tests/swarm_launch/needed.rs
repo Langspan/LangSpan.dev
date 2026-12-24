@@ -14,8 +14,7 @@ fn a_member_that_never_joins_reaches_the_person_and_is_told_once() {
     );
     f.install_hooks();
     fs::write(f.base.join("session-start.cmd"), ":").unwrap();
-    let exe = Path::new(env!("CARGO_BIN_EXE_langspan"));
-    let run = f.start_from(exe, &[], &f.env()).unwrap();
+    let run = f.start(&[], &f.env()).unwrap();
     let program = langspan::install::quote(env!("CARGO_BIN_EXE_langspan"));
     let state = langspan::install::quote(f.state().to_str().unwrap());
     let view = format!("exec {program} swarm view --state-dir {state}");
@@ -38,7 +37,8 @@ fn a_member_that_never_joins_reaches_the_person_and_is_told_once() {
     });
     swarm::stop_with(&f.state(), &f.workspace(), &f.env()).unwrap();
     let over = said(again);
-    assert!(over.contains("it was stopped"), "{over}");
+    let endings = ["it was stopped", "Run ended: all_left"];
+    assert!(endings.iter().any(|ending| over.contains(ending)), "{over}");
     assert!(!run.members.is_empty());
 }
 

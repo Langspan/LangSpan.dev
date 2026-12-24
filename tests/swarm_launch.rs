@@ -330,21 +330,12 @@ done
     }
 
     fn start(&self, with: &[String], env: &Env) -> Result<Launched, langspan::Error> {
-        self.start_from(&self.quick_langspan(), with, env)
-    }
-
-    fn start_from(
-        &self,
-        exe: &Path,
-        with: &[String],
-        env: &Env,
-    ) -> Result<Launched, langspan::Error> {
         let (root, state, workspace) = (self.root(), self.state(), self.workspace());
         let request = StartRequest {
             state_dir: &state,
             workspace_id: &workspace,
             root: &root,
-            exe,
+            exe: &self.quick_langspan(),
             lead: "claude-code",
             with,
             size: (200, 50),
