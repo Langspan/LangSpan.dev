@@ -54,6 +54,7 @@ impl Coordinator {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
+            .env("LANGSPAN_TEST_CLOCK_AHEAD", base.join("clock-ahead"))
             .args(["daemon", "--state-dir"])
             .arg(super::support::socket_fits(&state))
             .stdout(Stdio::null())
@@ -103,6 +104,11 @@ impl Coordinator {
     pub fn start(config: Value) -> Self {
         Self::try_start(config)
             .unwrap_or_else(|stderr| panic!("the coordinator did not start: {stderr}"))
+    }
+
+    /// Moves the coordinator's clock to `ms` ahead of the machine's.
+    pub fn set_clock_ahead(&self, ms: u64) {
+        std::fs::write(self.base.join("clock-ahead"), ms.to_string()).unwrap();
     }
 
     pub fn socket_path(&self) -> PathBuf {
