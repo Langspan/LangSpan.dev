@@ -134,7 +134,7 @@ expect "after reading again it is admitted" admitted "${r%%$'\t'*}"
 hook alice claude-code "$(claude_event alice claude-1 PostToolUse Write c4 src/upload.rs)" >/dev/null
 
 step "5. A shared interface changes; the session whose file calls it is told"
-until_seen "the source index covers the checkout" 'function upload' cli alice graph symbol app upload
+until_seen "the source index covers the checkout" 'function upload' cli alice graph references app upload
 claude_edit alice claude-1 c5 src/main.rs 'mod upload;
 fn main() {
     upload::upload("b.txt");
@@ -183,7 +183,7 @@ step "8. A coordinator restarts"
 kill "$PID_bob"; wait "$PID_bob" 2>/dev/null || true
 r=$(hook bob codex "$(codex_event bob codex-9 PreToolUse y3 NOTES.md)")
 expect "with no coordinator the hook gives no decision and the host proceeds" unavailable "${r%%$'\t'*}"
-[ -z "${r#*$'\t'}" ] || fail "a hook printed something while the coordinator was down"
+expect "and the agent hears that its edits are not coordinated" 'LangSpan is not answering' "$r"
 start bob
 out=$(cli bob doctor || true)
 expect "after restart, earlier sessions are reported as not coordinated until they act" 'from before it restarted' "$out"
