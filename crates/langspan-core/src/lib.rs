@@ -35,7 +35,6 @@ mod policy;
 mod protocol;
 mod push;
 pub use push::{Delivery, PushReason};
-mod ledger;
 mod rank;
 mod recall;
 mod recent;
@@ -53,7 +52,6 @@ mod status_line;
 mod summary;
 pub use summary::{StateSummary, state_summary};
 mod subscription;
-mod swarm;
 mod validate;
 mod workspaces;
 pub use admission::*;
@@ -93,7 +91,6 @@ pub use history::{
 pub use ids::{SessionId, WorkspaceId};
 pub use inflight_budget::inflight_cost;
 pub use intent_overlaps::{IntentOverlap, IntentOverlaps, MAX_INTENT_OVERLAPS, OverlapKind};
-pub use ledger::{LedgerTask, TaskAction, TaskState};
 pub use message_symbol::ToSymbol;
 pub(crate) use messages::reach::*;
 pub use messages::*;
@@ -142,7 +139,6 @@ pub use status_line::{
     StatusLine, status_line,
 };
 pub use subscription::{KeyPattern, MAX_KEYS, MAX_SUBSCRIPTION_DEPTH, Subscription, UnitKey};
-pub use swarm::*;
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
     current_session, error, is_hex_digest, known_session, normalized_paths, normalized_related_ids,
@@ -397,18 +393,6 @@ fn decide_checked(
         Command::AutoCheckDisable { workspace_id } => {
             checks::decide_auto_check_disable(state, workspace_id)
         }
-        Command::TaskAdd { .. } | Command::TaskList { .. } | Command::TaskUpdate { .. } => {
-            ledger::decide_task(state, command, now_ms)
-        }
-        Command::SwarmEnd { .. }
-        | Command::SwarmAdd { .. }
-        | Command::SwarmHeadless { .. }
-        | Command::SwarmStart { .. }
-        | Command::SwarmGet { .. }
-        | Command::ObserveSwarm { .. }
-        | Command::SwarmAttach { .. }
-        | Command::SwarmStop { .. }
-        | Command::ObserveSessionWaiting { .. } => swarm::decide_swarm(state, command, now_ms),
         Command::CheckStatus {
             workspace_id,
             tree_oid,
@@ -860,21 +844,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::AutoCheckDisabled { workspace_id } => {
             checks::apply_auto_check_disabled(state, workspace_id)?
         }
-        Event::TaskAdded { .. } | Event::TaskChanged { .. } => ledger::apply_task(state, event)?,
-        Event::SwarmMemberRequested { .. }
-        | Event::SwarmMemberUnstarted { .. }
-        | Event::HeadlessMemberJoined { .. }
-        | Event::SwarmStarted { .. }
-        | Event::SwarmMemberStarted { .. }
-        | Event::SwarmJoinObserved { .. }
-        | Event::SwarmMemberJoined { .. }
-        | Event::SwarmMemberRebound { .. }
-        | Event::SwarmOpened { .. }
-        | Event::SwarmEnded { .. }
-        | Event::SwarmMemberExited { .. }
-        | Event::SwarmPaneClosed { .. }
-        | Event::SwarmStopped { .. }
-        | Event::SessionWaitingObserved { .. } => swarm::apply_swarm(state, event)?,
         Event::WakeEnabled { .. }
         | Event::WakeDisabled { .. }
         | Event::WakeStarted { .. }
@@ -1209,7 +1178,6 @@ pub fn expiry_events(state: &State, now_ms: u64) -> Vec<Event> {
                     },
                 }),
         )
-        .chain(swarm::expired_requests(state, now_ms))
         .chain(sessions::lifecycle::idle_session_ends(state, now_ms))
         .collect()
 }

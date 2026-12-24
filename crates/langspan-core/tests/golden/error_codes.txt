@@ -6,7 +6,6 @@ coordination_unavailable
 different_repository
 different_task
 event_too_large
-host_not_offered
 index_unavailable
 internal
 invalid_adoption
@@ -60,10 +59,8 @@ invalid_root
 invalid_session
 invalid_subscription
 invalid_summary
-invalid_swarm
 invalid_symbol
 invalid_tag
-invalid_task
 invalid_test_name
 invalid_test_results
 invalid_told
@@ -81,8 +78,6 @@ not_checkout_top
 not_holder
 not_queued
 not_sender
-not_swarm_lead
-not_swarm_member
 old_root_exists
 old_root_missing
 other_workspace
@@ -103,7 +98,6 @@ session_conflict
 session_ended
 session_live
 session_not_found
-session_replaced
 snapshot_mismatch
 stale_lease
 stale_liveness_observation

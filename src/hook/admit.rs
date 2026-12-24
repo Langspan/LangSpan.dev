@@ -127,7 +127,6 @@ impl Session<'_> {
                     overwrites: overwrites.clone(),
                     whole_file: whole_file.clone(),
                     called: called.clone(),
-                    git_ignored: None,
                 },
             )
         };
@@ -151,7 +150,7 @@ impl Session<'_> {
         };
         let (base, regions, _, _, unsure) = located;
         let mut reply = match admitted.and_then(|r| self.check_replayed_write(r, ids, &keys)) {
-            Err(failure) => replaced_write(&failure).unwrap_or_else(|| failure_reply(failure)),
+            Err(failure) => failure_reply(failure),
             Ok(response) => match response.outcome {
                 Outcome::Admitted { lease } if response.lease_valid == Some(true) => {
                     let mut detail = if lease.base_unknown.is_empty() {
@@ -489,8 +488,7 @@ impl Session<'_> {
                 // A failed poll cannot establish that a known writer finished.
                 Err(_) if native_write => break,
                 Err(failure) => {
-                    let mut reply =
-                        replaced_write(&failure).unwrap_or_else(|| failure_reply(failure));
+                    let mut reply = failure_reply(failure);
                     reply.detail = format!(
                         "{} after waiting {} ms for the holder",
                         reply.detail,
@@ -783,15 +781,6 @@ pub(super) fn add_alert(reply: &mut Reply, event: &str, (context, note): (Option
     reply.stdout = Reply::told(event, &context);
 }
 
-fn replaced_write(failure: &Failure) -> Option<Reply> {
-    let Failure::Rejected(detail) = failure else {
-        return None;
-    };
-    let (code, reason) = detail.split_once(": ")?;
-    (code == ErrorCode::SessionReplaced.as_str())
-        .then(|| Reply::deny("denied_replaced", (reason, ""), reason))
-}
-
 /// The distinct call names a write puts in its files.
 fn called_names(calls: &Result<Vec<langspan_core::CallSite>, String>) -> Vec<String> {
     let mut called: Vec<String> = calls.iter().flatten().map(|c| c.name.clone()).collect();
@@ -860,16 +849,6 @@ fn unrecorded(out: &mut impl std::io::Write, coverage: &str, detail: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_replaced_sessions_write_sends_the_host_a_denial() {
-        let failure = Failure::Rejected("session_replaced: worker restarted".into());
-        let reply = replaced_write(&failure).unwrap();
-        let output: Value = serde_json::from_str(&reply.stdout).expect("host decision JSON");
-        let decision = &output["hookSpecificOutput"];
-        assert_eq!(decision["hookEventName"], "PreToolUse");
-        assert_eq!(decision["permissionDecision"], "deny");
-    }
 
     #[test]
     fn a_wait_unrecorded_record_reaches_stderr_in_one_write() {

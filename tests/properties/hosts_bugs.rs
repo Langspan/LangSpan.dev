@@ -353,7 +353,6 @@ proptest! {
                         called: Vec::new(),
                         exclusive_files: false,
                         revalidated_from: Vec::new(),
-                        git_ignored: None,
                     });
                     let current = disk[file];
                     if current.is_none() || current == given.get(&file).copied() {

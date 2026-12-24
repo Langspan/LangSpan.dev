@@ -138,8 +138,6 @@ pub fn briefing_concern(
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Briefing {
     pub session_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub swarm: Option<crate::SwarmBrief>,
     /// False when the same peers and paths were already delivered.
     pub changed: bool,
     pub peers: Vec<PeerWork>,
@@ -214,13 +212,6 @@ pub struct Briefing {
     /// for at session start (roadmap C3). Never part of the signature.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recent: Option<RecentChanges>,
-    /// Tasks in this member's running swarm: owned unfinished tasks, plus open
-    /// tasks when starting or rejoining (ADR 0063 item 9).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tasks: Vec<crate::LedgerTask>,
-    /// Swarm tasks left out by the per-briefing cap.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub omitted_tasks: u32,
 }
 
 pub(crate) fn smallest_id_first(id: &str) -> core::cmp::Reverse<&str> {
@@ -654,7 +645,6 @@ fn brief(
     for stale in &stale_reads {
         signature.push_str(&format!("stale|{}|{}\n", stale.path, stale.session_id));
     }
-    let (tasks, omitted_tasks) = crate::ledger::brief_tasks_signed(state, me, &mut signature);
     for peer in peers.iter().filter(|peer| !presence_only(peer)) {
         signature.push_str(&peer.session_id);
         for part in [&peer.editing, &peer.overlap] {
@@ -693,7 +683,6 @@ fn brief(
     let left_work = left_work(state, session_id, left)?;
     Ok((
         FullBriefing(Briefing {
-            swarm: crate::swarm::brief(state, me),
             session_id: session_id.into(),
             changed: false,
             omitted_peers: u32::try_from(total - peers.len()).unwrap_or(u32::MAX),
@@ -721,8 +710,6 @@ fn brief(
                 .into_iter()
                 .collect(),
             recent: None,
-            tasks,
-            omitted_tasks,
         }),
         signature,
         inflight_keys,
@@ -884,9 +871,6 @@ fn peer_paths<'a>(peer: &'a PeerWork, kind: &str) -> Vec<&'a str> {
 /// names the keys of the items it could not place to `Command::ForgetTold`.
 pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
     let mut keys = Vec::new();
-    if let Some(swarm) = &briefing.swarm {
-        keys.extend(swarm.notices.iter().map(|(key, _)| *key));
-    }
     keys.extend(briefing.stale_reads.iter().map(stale_key));
     keys.extend(briefing.checkout_changes.iter().map(checkout_key));
     keys.extend(briefing.notes.iter().map(note_key));
@@ -906,7 +890,6 @@ pub fn briefing_keys(briefing: &Briefing) -> Vec<u64> {
             );
         }
     }
-    keys.extend(briefing.tasks.iter().map(crate::ledger::task_key));
     keys
 }
 
@@ -944,9 +927,6 @@ fn keep_changes(
         .checkout_changes
         .retain(|change| keep(checkout_key(change), false));
     briefing.notes.retain(|note| keep(note_key(note), false));
-    if let Some(swarm) = &mut briefing.swarm {
-        swarm.notices.retain(|(key, _)| keep(*key, false));
-    }
     // Each notice's ID goes with its change, so the hook's report of what it
     // showed names the right one (issue #269).
     let mut ids = briefing.interface_notice_ids.clone().into_iter();
@@ -1015,14 +995,7 @@ fn keep_changes(
         }
         header_fresh || task_fresh || any
     });
-    briefing
-        .tasks
-        .retain(|task| keep(crate::ledger::task_key(task), false));
-    if briefing.tasks.is_empty() {
-        briefing.omitted_tasks = 0;
-    }
     let other_news = work_news
-        || !briefing.tasks.is_empty()
         || once
         || !briefing.stale_reads.is_empty()
         || !briefing.checkout_changes.is_empty()
@@ -1056,7 +1029,6 @@ fn shown_anything(briefing: &Briefing) -> bool {
         || !briefing.inflight.is_empty()
         || !briefing.notes.is_empty()
         || !briefing.checkout_changes.is_empty()
-        || !briefing.tasks.is_empty()
 }
 
 /// Bytes in the presence part of a briefing signature: with the work
@@ -1278,7 +1250,7 @@ pub(crate) fn decide_brief(
         (briefing, next, changed)
     } else {
         let mut briefing = full.into_full();
-        briefing.changed = differs || once || (*recent && !briefing.tasks.is_empty());
+        briefing.changed = differs || once;
         (briefing, keys.into_iter().take(MAX_TOLD).collect(), true)
     };
     let told_next = match command {

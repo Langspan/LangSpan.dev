@@ -68,7 +68,6 @@ pub(crate) fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
                 holder_session_id.as_ref(),
                 *waited_ms,
             )?;
-            crate::swarm::wait_notice(state, event);
             Ok(())
         }
         _ => Ok(()),

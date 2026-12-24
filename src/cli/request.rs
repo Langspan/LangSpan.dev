@@ -12,9 +12,6 @@ use langspan::{
 use langspan_core::{Command, Outcome};
 use std::{collections::BTreeMap, path::PathBuf};
 
-#[path = "task.rs"]
-mod task;
-
 pub(crate) mod owner_confirm {
     use langspan::protocol::{Request, Response};
     use langspan::shell::sender::Sender;
@@ -180,7 +177,6 @@ pub(crate) fn request(
         serde_json::from_str::<Request>(body)?
     } else {
         let command = match words.as_slice() {
-            ["task", rest @ ..] => task::command(rest, &mut options)?,
             ["workspace", "add", id, root] => Command::WorkspaceRegister {
                 workspace_id: (*id).into(),
                 root: (*root).into(),
@@ -454,7 +450,6 @@ pub(crate) fn request(
                 | Command::History { .. }
                 | Command::Policy { .. }
                 | Command::WorkspaceList { .. }
-                | Command::TaskList { .. }
                 | Command::WorkspaceRemove { apply: false, .. }
         );
         let request_id = request_id(&mut options, optional_id)?;
@@ -512,7 +507,7 @@ pub(crate) fn request(
         Outcome::Error { .. } => 1,
         Outcome::Conflict { .. } => 2,
         Outcome::StaleBase { .. } | Outcome::UnreadLines { .. } => 4,
-        Outcome::InterfaceHeld { .. } | Outcome::LeadWrite { .. } => 4,
+        Outcome::InterfaceHeld { .. } => 4,
         Outcome::Admitted { .. } if response.lease_valid != Some(true) => 3,
         _ => 0,
     })

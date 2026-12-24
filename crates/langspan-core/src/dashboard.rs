@@ -115,10 +115,6 @@ pub struct PushTurnRow {
 /// The whole answer. Every list is bounded.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Dashboard {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub swarms: Vec<crate::SwarmView>,
-    #[serde(default, skip_serializing_if = "crate::is_zero")]
-    pub more_swarms: u32,
     pub agents: Vec<AgentRow>,
     /// Filled by the store; absent if it was not read.
     pub denials: Option<Denials>,
@@ -360,10 +356,7 @@ fn push_turn_rows(state: &State, now_ms: u64) -> Vec<PushTurnRow> {
 }
 
 pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
-    let (swarms, more_swarms) = crate::swarm::views(state, now_ms);
     Dashboard {
-        swarms,
-        more_swarms,
         agents: bounded(
             agents(state, now_ms),
             DASHBOARD_AGENTS,

@@ -670,7 +670,6 @@ struct AdmitArgs<'a> {
     called: &'a [String],
     whole_file: &'a [String],
     exclusive_files: bool,
-    git_ignored: Option<&'a [String]>,
 }
 
 fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
@@ -711,7 +710,6 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
             whole_file,
             exclusive_files,
             revalidated_from,
-            git_ignored,
         } => {
             validate_tool_identity(operation)?;
             ensure(
@@ -719,13 +717,6 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
                     && called.iter().all(|name| crate::call_name(name)),
                 "invalid_called",
                 "An admission names at most 64 called names, each of 1 to 128 bytes without control characters",
-            )?;
-            ensure(
-                git_ignored
-                    .as_ref()
-                    .is_none_or(|ignored| ignored.len() <= paths.len()),
-                "invalid_git_ignored",
-                "An admission's git_ignored names no more paths than it requests",
             )?;
             Ok(AdmitArgs {
                 session_id,
@@ -739,7 +730,6 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
                 whole_file,
                 exclusive_files: *exclusive_files,
                 revalidated_from,
-                git_ignored: git_ignored.as_deref(),
                 ..Default::default()
             })
         }
@@ -862,7 +852,6 @@ pub(crate) fn decide_admit(
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     let args = parse_admit(command)?;
-    crate::swarm::check_replaced(state, args.session_id)?;
     let session = current_session(state, args.session_id)?;
     let paths = normalized_paths(args.paths)?;
     let expected = normalized_files(args.expected)?;
@@ -885,12 +874,6 @@ pub(crate) fn decide_admit(
         "lease_id_reused",
         "This lease ID already exists; replay the original request through storage or use a new request ID",
     )?;
-    if let Some(outcome) = crate::swarm::lead_write(state, session, &paths, args.git_ignored) {
-        return Ok(Decision {
-            events: Vec::new(),
-            outcome,
-        });
-    }
     let tool_call = args.operation.is_some();
     let holders = holders_of(
         state,
@@ -1142,7 +1125,6 @@ pub(crate) fn decide_holders(
     regions: &Vec<PathRegions>,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    crate::swarm::check_replaced(state, session_id)?;
     let session = current_session(state, session_id)?;
     let paths = normalized_paths(paths)?;
     let base = normalized_files(base)?;
@@ -1247,7 +1229,6 @@ pub(crate) fn apply_lease_granted(state: &mut State, lease: &Lease) -> Result<()
     if let Some(operation) = &lease.operation {
         validate_tool_identity(operation)?;
     }
-    crate::swarm::check_replaced(state, &lease.session_id)?;
     let session = current_session(state, &lease.session_id)?;
     ensure(
         lease.workspace_id == session.workspace_id

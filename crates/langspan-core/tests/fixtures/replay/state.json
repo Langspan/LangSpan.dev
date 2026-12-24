@@ -149,13 +149,6 @@
         },
         "session_id": "bob"
       },
-      "claude-code.restart": {
-        "edits_observed_unadmitted": 0,
-        "ended": true,
-        "generation": 2,
-        "last_ms": 0,
-        "session_id": "claude-code.restart"
-      },
       "codex.0198c0de-0000-7000-8000-000000000001": {
         "briefed": "2dfeca274ee17b00+0000000000000000000400000000080400200000000000",
         "edits_observed_unadmitted": 0,
@@ -486,9 +479,6 @@
         "window_ms": 120000
       }
     },
-    "replaced_sessions": {
-      "claude-code.swarm3": "work"
-    },
     "scan_coverage": {
       "work": {
         "omitted": 0,
@@ -535,18 +525,6 @@
         "session_id": "bob",
         "workspace_id": "work"
       },
-      "claude-code.restart": {
-        "generation": 2,
-        "last_contact_wall_ms": 1795000160414,
-        "session_id": "claude-code.restart",
-        "workspace_id": "work"
-      },
-      "claude-code.swarm1": {
-        "generation": 2,
-        "last_contact_wall_ms": 1795000160402,
-        "session_id": "claude-code.swarm1",
-        "workspace_id": "work"
-      },
       "codex.0198c0de-0000-7000-8000-000000000001": {
         "generation": 1,
         "last_contact_wall_ms": 1795000000020,
@@ -577,174 +555,6 @@
         "headless": true,
         "last_contact_wall_ms": 1795000160130,
         "session_id": "woken",
-        "workspace_id": "work"
-      }
-    },
-    "swarms": {
-      "h1": {
-        "headless": true,
-        "members": [
-          {
-            "host": "codex",
-            "lead": true,
-            "name": "codex.worker",
-            "session_id": "codex.worker",
-            "state": "joined"
-          }
-        ],
-        "started": {
-          "at_ms": 60421,
-          "generation": 2
-        },
-        "stopped": false,
-        "swarm_id": "h1",
-        "workspace_id": "work"
-      },
-      "s1": {
-        "claim_history_by_task": {
-          "t1": {
-            "epoch": 1,
-            "last_claimer": "claude-code.swarm1"
-          }
-        },
-        "ended": {
-          "at": {
-            "at_ms": 60405,
-            "generation": 2
-          },
-          "reason": "all_left"
-        },
-        "ledger": [
-          {
-            "evidence": null,
-            "owner": "claude-code.swarm1",
-            "reason": null,
-            "state": "claimed",
-            "task_id": "t1",
-            "title": "Check the parser"
-          }
-        ],
-        "members": [
-          {
-            "host": "claude-code",
-            "lead": true,
-            "name": "claude-1",
-            "pane": {
-              "pane_id": "%1",
-              "pid": 123,
-              "started": {
-                "at_ms": 60401,
-                "generation": 2
-              },
-              "started_wall_ms": 1795000160401
-            },
-            "session_id": "claude-code.swarm1",
-            "state": "exited"
-          }
-        ],
-        "started": {
-          "at_ms": 60400,
-          "generation": 2
-        },
-        "stopped": true,
-        "swarm_id": "s1",
-        "workspace_id": "work"
-      },
-      "s2": {
-        "ended": {
-          "at": {
-            "at_ms": 60411,
-            "generation": 2
-          },
-          "reason": "server_gone"
-        },
-        "members": [
-          {
-            "exit_reason": "server_gone",
-            "host": "claude-code",
-            "lead": true,
-            "name": "claude-1",
-            "session_id": "claude-code.swarm2",
-            "state": "exited"
-          }
-        ],
-        "started": {
-          "at_ms": 60409,
-          "generation": 2
-        },
-        "stopped": false,
-        "swarm_id": "s2",
-        "terminal": {
-          "control_pane": "%0",
-          "socket_path": "/tmp/tmux-501/demo",
-          "target": {
-            "kind": "enclosing",
-            "session_id": "$2"
-          },
-          "window_id": "@3"
-        },
-        "workspace_id": "work"
-      },
-      "s3": {
-        "ended": {
-          "at": {
-            "at_ms": 60418,
-            "generation": 2
-          },
-          "reason": "all_left"
-        },
-        "members": [
-          {
-            "exit_reason": "pane_closed",
-            "host": "claude-code",
-            "joined": {
-              "at": {
-                "at_ms": 60415,
-                "generation": 2
-              },
-              "event": "SessionStart"
-            },
-            "lead": true,
-            "name": "claude-1",
-            "pane": {
-              "pane_id": "%3",
-              "pid": 123,
-              "started": {
-                "at_ms": 60413,
-                "generation": 2
-              },
-              "started_wall_ms": 1795000160413
-            },
-            "session_id": "claude-code.restart",
-            "state": "exited"
-          },
-          {
-            "host": "claude-code",
-            "lead": false,
-            "name": "claude-2",
-            "requested": {
-              "at_ms": 60416,
-              "generation": 2
-            },
-            "requested_wall_ms": 1795000160416,
-            "session_id": "claude-code.poststart",
-            "state": "unstarted",
-            "unstarted_reason": "split_failed"
-          }
-        ],
-        "notice_sequence": 1,
-        "pending_notices": [
-          [
-            2914986054966715450,
-            "The agent you asked for did not open: the control pane could not start it."
-          ]
-        ],
-        "started": {
-          "at_ms": 60412,
-          "generation": 2
-        },
-        "stopped": false,
-        "swarm_id": "s3",
         "workspace_id": "work"
       }
     },

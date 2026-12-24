@@ -128,7 +128,7 @@ fn the_status_line_counts_a_waiting_agent_as_not_working() {
     ));
     let held = summary(&f);
     assert_eq!((held.active, held.waiting), (1, 1), "{held:?}");
-    assert_eq!(held.active + held.waiting + held.needs_human, held.total);
+    assert_eq!(held.active + held.waiting, held.total);
     assert!(bar().starts_with("◆ langspan  1 working"));
     release(&f, "held");
     let released = summary(&f);

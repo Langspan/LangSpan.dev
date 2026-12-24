@@ -136,16 +136,8 @@ pub fn sign(
             *ended_by = sender.session.unwrap_or_else(|| unnamed.to_owned());
             return Ok(());
         }
-        Command::SwarmEnd { by: None, .. } | Command::SwarmStop { .. } => {
-            return check_owner(state_dir, "end or stop").map(drop);
-        }
         acting => {
-            let session = match acting {
-                Command::TaskAdd { session_id, .. } | Command::TaskUpdate { session_id, .. } => {
-                    Some(session_id.as_str())
-                }
-                other => langspan_core::acting_session(other),
-            };
+            let session = langspan_core::acting_session(acting);
             return match (session.map(str::to_owned), root) {
                 (None, _) => Ok(()),
                 (Some(session), None) => not_another(state_dir, &session),
@@ -300,23 +292,6 @@ fn watched_shell_pane() -> bool {
     status.success() && viewers.is_ok_and(|viewers| viewers > 0)
 }
 
-/// The processes above the owner, or a refusal when an agent asks.
-pub(crate) fn check_owner(
-    state_dir: &Path,
-    action: &str,
-) -> Result<&'static [(ProcessIdentity, String)], crate::Error> {
-    let why = match Around::read(state_dir) {
-        Some(around) if !around.agent() => return Ok(around.above),
-        Some(around) => around
-            .host()
-            .map_or("An agent started this.".to_owned(), |host| {
-                format!("Session {} cannot {action} it.", host.session_id)
-            }),
-        None => "The programs above this one cannot be read.".to_owned(),
-    };
-    Err(format!("Only the owner can {action} a swarm. {why} Use your own terminal.").into())
-}
-
 /// Refuses `session` when it runs in a live process elsewhere and this one
 /// runs below another known session. What cannot be read is let be.
 pub(crate) fn not_another(state_dir: &Path, session: &str) -> Result<(), crate::Error> {
@@ -453,9 +428,7 @@ pub(crate) fn sender_calls(command: &str) -> Vec<SenderCall> {
     if command.len() > crate::shell::MAX_COMMAND_BYTES {
         return Vec::new();
     }
-    let command = command.replace("${LANGSPAN_SWARM_CLI}", "langspan");
-    let command = command.replace("$LANGSPAN_SWARM_CLI", "langspan");
-    let segments = Lexer::new(&command).segments().unwrap_or_default();
+    let segments = Lexer::new(command).segments().unwrap_or_default();
     segments.iter().filter_map(|it| parse_segment(it)).collect()
 }
 
@@ -526,7 +499,6 @@ fn parse_invocation(args: &[String]) -> Option<SenderCall> {
         ("status" | "check", _) if mine => first,
         ("messages", Some("retract")) => "messages retract",
         ("session", Some("end")) => "session end",
-        ("swarm", Some("message")) => "swarm message",
         _ => return None,
     };
     Some(SenderCall {
@@ -716,26 +688,23 @@ mod tests {
     }
 
     #[test]
-    fn a_swarm_message_takes_a_sender_in_every_form_the_cli_accepts() {
+    fn a_message_takes_a_sender_in_every_form_the_cli_accepts() {
         for command in [
-            "langspan swarm message hi",
-            "langspan --state-dir /s swarm message 'hi; there' --to lead",
-            "langspan --json --to lead swarm message hi s1",
-            "langspan swarm --to lead message hi",
-            "langspan swarm message -- -hi",
-            "FOO=1 env -u BAR -C /x command -p langspan swarm message hi",
-            "cd /repo && FOO=1 '/opt/my bin/langspan' --state-dir '/s' swarm \"message\" hi",
-            "\"$LANGSPAN_SWARM_CLI\" swarm message hi",
-            "${LANGSPAN_SWARM_CLI} swarm message hi",
+            "langspan message work hi",
+            "langspan --state-dir /s message work 'hi; there' --to a",
+            "langspan --json --to a message work hi",
+            "langspan message work -- -hi",
+            "FOO=1 env -u BAR -C /x command -p langspan message work hi",
+            "cd /repo && FOO=1 '/opt/my bin/langspan' --state-dir '/s' \"message\" work hi",
         ] {
             let calls = sender_calls(command);
             assert_eq!(calls.len(), 1, "{command:?}");
-            assert_eq!(calls[0].subcommand, "swarm message", "{command:?}");
+            assert_eq!(calls[0].subcommand, "message", "{command:?}");
         }
         for command in [
-            "langspan swarm view",
-            "langspan swarm attach message",
-            "cat <<'E'\nlangspan swarm message hi\nE",
+            "langspan status",
+            "langspan show message",
+            "cat <<'E'\nlangspan message work hi\nE",
         ] {
             assert!(sender_calls(command).is_empty(), "{command:?}");
         }

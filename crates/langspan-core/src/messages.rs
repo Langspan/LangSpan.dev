@@ -551,8 +551,12 @@ pub(crate) fn decide_send_message(
             .recipient(state, now_ms)?,
         Some(to) => {
             validate_id(to, "session ID")?;
-            let to =
-                &crate::swarm::message_recipient(state, &workspace_id.as_str().into(), from, to)?;
+            ensure(
+                (state.sessions.get(to.as_str()))
+                    .is_some_and(|it| it.workspace_id == *workspace_id),
+                ErrorCode::RecipientNotFound.as_str(),
+                "The recipient is not a session of this workspace; `langspan status` lists them",
+            )?;
             if from.as_ref() == Some(to) {
                 return Err(error(
                     "invalid_message",

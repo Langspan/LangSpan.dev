@@ -1144,14 +1144,13 @@ pub(crate) fn decide_set_presence(
 pub(crate) fn decide_session_end(
     state: &State,
     session_id: &String,
-    now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    let session = known_session(state, session_id)?;
+    known_session(state, session_id)?;
     let ending = state
         .activity
         .get(session_id)
         .is_none_or(|activity| !activity.ended);
-    let mut events = if ending || state.intents.contains_key(session_id) {
+    let events = if ending || state.intents.contains_key(session_id) {
         vec![Event::SessionEnded {
             session_id: session_id.clone(),
             ended_by: None,
@@ -1159,7 +1158,6 @@ pub(crate) fn decide_session_end(
     } else {
         Vec::new()
     };
-    events.extend(crate::swarm::session_exit(state, session, now_ms));
     Ok(Decision {
         events,
         outcome: Outcome::SessionEnded {

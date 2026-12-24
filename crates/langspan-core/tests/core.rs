@@ -121,10 +121,6 @@ mod status;
 mod status_line;
 #[path = "core/subscriptions.rs"]
 mod subscriptions;
-#[path = "core/swarms.rs"]
-mod swarms;
-#[path = "core/task_ledger.rs"]
-mod task_ledger;
 #[path = "core/tolerant_responses.rs"]
 mod tolerant_responses;
 #[path = "core/tool_identity.rs"]

@@ -506,7 +506,6 @@ impl StoreHarness {
                         called: Vec::new(),
                         exclusive_files: false,
                         revalidated_from: Vec::new(),
-                        git_ignored: None,
                     }
                 } else {
                     Command::Admit {
@@ -1026,7 +1025,6 @@ fn gen_command() -> impl Strategy<Value = Command> {
                 called: Vec::new(),
                 exclusive_files: false,
                 revalidated_from: Vec::new(),
-                git_ignored: None,
             }
         ),
         (s.clone(), p.clone(), 0_u8..4).prop_map(|(session, path, tag)| Command::IntentSet {

@@ -22,11 +22,10 @@ Each one's limits are on its page under `docs/hosts/`.
 | --- | --- |
 | harness | The tool that runs an agent, such as Claude Code, Codex, Grok Build or Antigravity. |
 | agent | One running instance of a coding agent. |
-| swarm | The agents you start together on one task. |
+| team | The agents you start together on one goal. |
 | lead | The agent you give the task to. |
 | briefing | A summary LangSpan gives an agent about relevant work in other sessions. |
 | held edit | An edit a hook stops or delays because another session holds the file. |
-| task ledger | A swarm's record of its tasks: who has each one and the evidence for its status. |
 | landing | Checking the combined changes and pushing them to the target branch once they pass. |
 
 Avoid "hive mind", because each agent keeps its own harness and context. Avoid

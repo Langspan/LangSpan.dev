@@ -82,8 +82,6 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         checkout_runs,
         uncoordinated,
         auto_checks,
-        replaced_sessions: _,
-        swarms: _,
         wakes: _,
         check_notices,
         test_learning,

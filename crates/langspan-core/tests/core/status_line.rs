@@ -126,7 +126,6 @@ fn admit_with(
             called: Vec::new(),
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         },
         now,
     )
@@ -217,7 +216,6 @@ fn a_refused_admission_appends_one_write_refused_event_and_the_retry_none() {
             called: Vec::new(),
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         },
         "a-alice",
         now + 1,
@@ -273,7 +271,6 @@ fn a_refused_admission_appends_one_write_refused_event_and_the_retry_none() {
             called: Vec::new(),
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         },
         now + 4,
     ) {
@@ -341,7 +338,6 @@ fn a_stale_refusal_is_recorded_once_and_its_retry_is_admitted_without_one() {
                 called: Vec::new(),
                 exclusive_files: false,
                 revalidated_from: Vec::new(),
-                git_ignored: None,
             },
             "stale",
             30,

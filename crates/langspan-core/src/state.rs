@@ -151,10 +151,6 @@ pub struct State {
     /// turned one on.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) auto_checks: Shared<BTreeMap<String, AutoCheck>>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) swarms: Shared<BTreeMap<String, crate::Swarm>>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) replaced_sessions: Shared<BTreeMap<SessionId, WorkspaceId>>,
     /// Wake settings, of a feature that was removed: read past, not kept.
     #[serde(default, skip_serializing)]
     pub(crate) wakes: Removed,

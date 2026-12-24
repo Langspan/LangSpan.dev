@@ -139,32 +139,6 @@
 {"type":"wake_disabled","workspace_id":"quiet"}
 {"type":"message_sent","message":{"message_id":"handoff-output","workspace_id":"work","from":"woken","to":{"kind":"next_session"},"text":"Review the hook output","paths":[]},"at_ms":60301,"generation":2}
 {"type":"handoff_offered","workspace_id":"work","message_id":"handoff-output","session_id":"bob"}
-{"type":"swarm_started","swarm_id":"s1","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm1","lead":true}],"at":{"at_ms":60400,"generation":2}}
-{"type":"swarm_member_started","swarm_id":"s1","member":"claude-1","pane":{"pane_id":"%1","pid":123,"started":{"at_ms":60401,"generation":2},"started_wall_ms":1795000160401}}
-{"type":"session_registered","session":{"session_id":"claude-code.swarm1","last_contact_wall_ms":1795000160402,"workspace_id":"work","generation":2}}
-{"type":"swarm_member_joined","swarm_id":"s1","session_id":"claude-code.swarm1"}
-{"type":"session_waiting_observed","swarm_id":"s1","session_id":"claude-code.swarm1","waiting":"permission","at":{"at_ms":60404,"generation":2}}
-{"type":"task_added","swarm_id":"s1","task_id":"t1","title":"Check the parser","by":"claude-code.swarm1","at_ms":60404}
-{"type":"task_changed","swarm_id":"s1","task_id":"t1","to":"claimed","owner":"claude-code.swarm1","evidence":null,"reason":null,"by":"claude-code.swarm1","at_ms":60404}
-{"type":"swarm_member_exited","swarm_id":"s1","member":"claude-1"}
-{"type":"swarm_ended","swarm_id":"s1","end":{"reason":"all_left","at":{"at_ms":60405,"generation":2}}}
-{"type":"swarm_stopped","swarm_id":"s1"}
 {"type":"session_liveness_observed","liveness":{"session_id":"bob","process":{"pid":4,"start_token":"old"},"status":"alive","observed_at_ms":60407,"generation":2}}
 {"type":"session_resumed","exited":{"pid":4,"start_token":"old"},"liveness":{"session_id":"bob","process":{"pid":4,"start_token":"new"},"status":"alive","observed_at_ms":60408,"generation":2}}
-{"type":"swarm_started","swarm_id":"s2","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm2","lead":true}],"at":{"at_ms":60409,"generation":2}}
-{"type":"swarm_opened","swarm_id":"s2","terminal":{"socket_path":"/tmp/tmux-501/demo","control_pane":"%0","window_id":"@3","target":{"kind":"enclosing","session_id":"$2"}}}
-{"type":"swarm_member_exited","reason":"server_gone","swarm_id":"s2","member":"claude-1"}
-{"type":"swarm_ended","swarm_id":"s2","end":{"reason":"server_gone","at":{"at_ms":60411,"generation":2}}}
-{"type":"swarm_started","swarm_id":"s3","workspace_id":"work","members":[{"name":"claude-1","host":"claude-code","session_id":"claude-code.swarm3","lead":true}],"at":{"at_ms":60412,"generation":2}}
-{"type":"swarm_member_started","swarm_id":"s3","member":"claude-1","pane":{"pane_id":"%3","pid":123,"started":{"at_ms":60413,"generation":2},"started_wall_ms":1795000160413}}
-{"type":"session_registered","session":{"session_id":"claude-code.restart","last_contact_wall_ms":1795000160414,"workspace_id":"work","generation":2}}
-{"type":"swarm_member_rebound","swarm_id":"s3","member":"claude-1","pane_id":"%3","from":"claude-code.swarm3","to":"claude-code.restart"}
-{"type":"swarm_join_observed","swarm_id":"s3","session_id":"claude-code.restart","host_event":"SessionStart","at":{"at_ms":60415,"generation":2}}
-{"type":"swarm_member_requested","swarm_id":"s3","by":"claude-code.restart","host":"claude-code","session_id":"claude-code.poststart","at":{"at_ms":60416,"generation":2},"wall_ms":1795000160416}
-{"type":"swarm_member_unstarted","swarm_id":"s3","member":"claude-2","reason":"split_failed"}
-{"type":"session_ended","session_id":"claude-code.restart"}
-{"type":"swarm_member_exited","reason":"session_ended","swarm_id":"s3","member":"claude-1"}
-{"type":"swarm_ended","swarm_id":"s3","end":{"reason":"all_left","at":{"at_ms":60418,"generation":2}}}
-{"type":"swarm_pane_closed","swarm_id":"s3","member":"claude-1"}
 {"type":"session_registered","session":{"session_id":"codex.worker","last_contact_wall_ms":1795000160420,"workspace_id":"work","generation":2,"headless":true}}
-{"type":"headless_member_joined","swarm_id":"h1","session_id":"codex.worker","lead":true,"at":{"at_ms":60421,"generation":2}}

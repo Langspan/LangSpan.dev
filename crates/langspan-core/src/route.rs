@@ -65,9 +65,7 @@ impl Command {
             | Command::MessageStatus { .. } => Route::Store,
             Command::WorkspaceRemove { apply: false, .. } => Route::Read,
             Command::WorkspaceRemove { apply: true, .. } => Route::Decide,
-            Command::TaskList { .. }
-            | Command::SwarmGet { .. }
-            | Command::Status
+            Command::Status
             | Command::Dashboard
             | Command::StatusLine { .. }
             | Command::CheckStatus { .. }
@@ -100,16 +98,6 @@ impl Command {
             | Command::ForgetFlakyTest { .. }
             | Command::AutoCheckEnable { .. }
             | Command::AutoCheckDisable { .. }
-            | Command::TaskAdd { .. }
-            | Command::TaskUpdate { .. }
-            | Command::SwarmEnd { .. }
-            | Command::SwarmAdd { .. }
-            | Command::SwarmHeadless { .. }
-            | Command::SwarmStart { .. }
-            | Command::ObserveSwarm { .. }
-            | Command::SwarmAttach { .. }
-            | Command::SwarmStop { .. }
-            | Command::ObserveSessionWaiting { .. }
             | Command::RecordLanding { .. }
             | Command::TakeTurn { .. }
             | Command::ReleaseTurn { .. }

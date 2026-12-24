@@ -130,7 +130,6 @@ LastTests
 Lease
 LeaseRelation
 LeaseStatus
-LedgerTask
 LeftQueue
 LeftUncommitted
 LeftWork
@@ -202,7 +201,6 @@ MAX_REPORT_DEPENDENT_PATHS
 MAX_RETENTION_DAYS
 MAX_REWRITTEN
 MAX_SUBSCRIPTION_DEPTH
-MAX_SWARM
 MAX_SYMBOL_CALLS
 MAX_SYMBOL_FINDINGS
 MAX_SYMBOL_FINDINGS_NOTE
@@ -324,8 +322,6 @@ SESSION_SEEN_INTERVAL_MS
 SHELL_TOOL
 STATUS_RECENT_MS
 STATUS_RECIPIENTS
-STILL_MS
-SWARM_HOSTS
 SYMBOL_BYTES
 ScanCoverage
 ScanFailure
@@ -354,20 +350,6 @@ StatusRecord
 StatusResume
 StatusSummary
 Subscription
-Swarm
-SwarmBrief
-SwarmEnd
-SwarmExitReason
-SwarmMember
-SwarmMemberState
-SwarmPane
-SwarmReservation
-SwarmStep
-SwarmTarget
-SwarmTerminal
-SwarmView
-SwarmWait
-SwarmWaitingMember
 SymbolFinding
 SymbolFindingKind
 SymbolFindings
@@ -376,8 +358,6 @@ SymbolPath
 SymbolRef
 TAG_BYTES
 TURN_WAITER_SILENCE_MS
-TaskAction
-TaskState
 TestFailure
 TestHistory
 TestLearning
@@ -400,9 +380,7 @@ UncoordinatedNotice
 UninstalledHost
 UnitKey
 UnsettledRefusal
-WaitKind
 WaitResult
-WaitSource
 WakeEnded
 WakeRun
 WakeSetting

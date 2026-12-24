@@ -56,7 +56,6 @@ gen-docs`).
 | `interface_notices` | a briefing's `interface_notice_ids` (issue #214) |
 | `landing_held` | the `landing_held` kind of a `write_refused` event and of `record_refusal`: a landing held while the integration branch is red (issue #739) |
 | `landing_rewrites` | a landing's `rebased` and `adapted`, in the landing and in `record_landing` (roadmap F5) |
-| `lead_writes` | `admit_tool`'s `git_ignored` and the `lead_write` outcome: a hook in a swarm pane names the paths Git ignores, and a swarm lead's tool write of any other path is refused with the workers to hand it to (issue #1207) |
 | `message_paths` | the `paths` message recipient, and `send_message`'s `to_paths` and `to_symbol` (issue #63) |
 | `observed_unadmitted` | `edits_observed_unadmitted` in session activity (issue #1294) |
 | `opaque_events` | an event page keeps every event: one the client cannot read arrives as an opaque event with its type name and sequence, and none is withheld (issue #413) |
@@ -74,15 +73,7 @@ gen-docs`).
 | `standing_decisions` | the `decide` and `decisions` commands, their `decided` and `decisions` outcomes and the `decided` and `decision_forgotten` events: a recorded decision that a write should not reverse, kept until forgotten (issue #30) |
 | `state_summary` | the `state_summary` command and outcome, reporting current session buckets and counts since the requested wall time |
 | `subscriptions` | the `subscribe` request, its `subscribed`, `event` and `resync` frames, and a held connection ([ADR 0043](0043-coordination-protocol.md#transport), issue #628) |
-| `swarm_add` | the `swarm_add` command, the `unstarted` observation and the `swarm_member_requested` and `swarm_member_unstarted` events. Swarm rosters include the `requested` and `unstarted` states and their request times and failure reason. Dashboard views name in `left` the workers that left a run of more than four members ([ADR 0063](0063-start-a-crew-from-langspan.md)) |
-| `swarm_end` | end a swarm for review, look it up by ID, and show ended runs and pending notice counts in the dashboard |
-| `swarm_headless` | `swarm_headless` starts or joins a pane-free swarm, recording `headless_member_joined` and the optional roster field `headless` |
-| `swarm_observations` | a swarm attach’s optional `join_event`, the `swarm_join_observed` event, a member’s `joined` hook and time, and its wait’s `wait_source` ([ADR 0063](0063-start-a-crew-from-langspan.md)) |
-| `swarm_pane_watcher` | the `pane_closed` observation and exit reason, the `swarm_pane_closed` confirmation after a session end, and pending notices in the lead's briefing ([ADR 0063](0063-start-a-crew-from-langspan.md)) |
-| `swarm_wait_source` | the optional `wait_source` on `observe_session_waiting` and its `session_waiting_observed` event ([ADR 0063](0063-start-a-crew-from-langspan.md)) |
-| `swarms` | the `swarm_start`, `swarm_get`, `observe_swarm`, `swarm_attach`, `swarm_stop` and `observe_session_waiting` commands, the `swarm` outcome, the `swarm_started`, `swarm_opened`, `swarm_ended`, `swarm_member_started`, `swarm_member_joined`, `swarm_member_rebound`, `swarm_member_exited`, `swarm_stopped` and `session_waiting_observed` events, the briefing’s `swarm` and the dashboard’s `swarms` and `more_swarms` ([ADR 0063](0063-start-a-crew-from-langspan.md)) |
 | `symbol_findings` | a check record's `symbol_findings`, and `record_check`'s (issue #265) |
-| `task_ledger` | the `task_add`, `task_update` and `task_list` commands, the `task_ledger` outcome and the `task_added` and `task_changed` events ([ADR 0063](0063-start-a-crew-from-langspan.md)) |
 | `tolerant_responses` | none: says the client ignores fields it does not know in a response's objects that are not stored ([ADR 0015](0015-version-tolerance.md), issue #332) |
 | `unreadable_waits` | the `refused_unreadable` result of a `write_waited` event and of `record_wait`: a wait refused because a file could no longer be read after its holder let go (issue #244) |
 | `withheld_events` | an event page's `withheld`, the count of events left out (issue #331) |

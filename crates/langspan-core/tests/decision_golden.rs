@@ -407,7 +407,6 @@ cases! {
     ],
     "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold],
     "hosts" => [ObserveHosts],
-    "swarm" => [SwarmHeadless, SwarmEnd, SwarmAdd, SwarmStart, SwarmGet, ObserveSwarm, SwarmAttach, SwarmStop, ObserveSessionWaiting, TaskAdd, TaskUpdate, TaskList],
     "projections" => [
         Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact,
         History,
@@ -499,13 +498,13 @@ fn serde_lists_the_wire_commands() {
 
 #[test]
 fn only_the_frozen_run_leaves_a_new_command_unjudged() {
-    let new = ["swarm_start".to_owned()];
+    let new = ["new_command".to_owned()];
     let error = unlisted_verdict(&new, None).expect_err("a new command without a case");
-    assert!(error.contains("swarm_start"), "{error}");
+    assert!(error.contains("new_command"), "{error}");
     let report = unlisted_verdict(&new, Some("abc123")).expect("the frozen run passes");
     assert_eq!(
         report,
-        "1 commands not in the decision baseline from abc123, not judged: [swarm_start]"
+        "1 commands not in the decision baseline from abc123, not judged: [new_command]"
     );
     assert!(unlisted_verdict(&[], None).is_ok());
 }

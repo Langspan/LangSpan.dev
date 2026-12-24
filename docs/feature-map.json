@@ -195,8 +195,8 @@
       ]
     },
     {
-      "name": "Swarms",
-      "summary": "Start agents together on one task, track their tasks and keep work moving while you decide.",
+      "name": "Teams",
+      "summary": "Start agents together on one goal from your conversation.",
       "features": [
         {
           "id": "start-a-team",
@@ -209,19 +209,6 @@
           "docs": ["docs/usage/start-a-team.md"],
           "tests": ["tests/setup.rs", "tests/shipped/claude_plugin.rs"],
           "verify": "cargo nextest run -p langspan --test shipped -E 'test(plugin)'"
-        },
-        {
-          "id": "task-ledger",
-          "name": "Task ledger",
-          "status": "released",
-          "issue": 1146,
-          "summary": "A swarm's tasks: add, claim, block, verify, release, mark done and reopen, with who has each one and its evidence.",
-          "where": ["`langspan task add|claim|block|verify|release|done|reopen|list`", "each member's briefing lists its tasks"],
-          "commands": ["task"],
-          "modules": ["src/cli/task.rs", "crates/langspan-core/src/ledger.rs"],
-          "docs": ["docs/reference/cli.md#tasks"],
-          "tests": ["crates/langspan-core/tests/core/task_ledger.rs"],
-          "verify": "inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S"
         }
       ]
     },

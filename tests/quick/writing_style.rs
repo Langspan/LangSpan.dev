@@ -24,8 +24,8 @@ const STYLE: &[(&str, &str, usize)] = &[
     ("seamless", "the fact the word stands for", 0),
     ("let's", "you, or we for the project", 0),
     ("dummy", "placeholder", 0),
-    ("colour", "color (American English)", 3),
     ("behaviour", "behavior (American English)", 0),
+    ("colour", "color (American English)", 0),
     ("click on", "select", 0),
     ("and so on", "including, or name the items", 1),
     ("commence", "start", 0),
@@ -121,7 +121,6 @@ const CLAIMS: &[(&str, &[&str])] = &[
 
 /// Decisions that name what LangSpan leaves out, by the words they use.
 const DECISIONS: &[(&str, &str)] = &[
-    ("docs/adr/0063-start-a-crew-from-langspan.md", "hive mind"),
     (
         "docs/adr/0016-hosted-service-features-out-of-scope.md",
         "hosted service",

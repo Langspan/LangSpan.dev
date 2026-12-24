@@ -8,7 +8,6 @@ mod messages;
 mod recall;
 mod retention;
 mod state;
-mod task;
 mod workspaces;
 
 use crate::protocol::Response;
@@ -98,13 +97,6 @@ fn print_interface_held(changes: &[langspan_core::InterfaceImpact]) {
         let line = crate::briefing::render::interface_impact_line(impact);
         println!("  {line}");
     }
-}
-
-fn print_lead_write(swarm_id: &str, paths: &[String]) {
-    println!(
-        "You lead swarm {swarm_id}; no files admitted. Hand these to a worker: {}",
-        paths.join(", ")
-    );
 }
 
 fn print_error(code: &str, message: &str) -> Result<(), crate::Error> {
@@ -307,8 +299,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
         Outcome::AutoCheckDisabled { workspace_id } => {
             println!("Automatic check is off for workspace {workspace_id}.")
         }
-        Outcome::TaskLedger { tasks, next } => task::print(tasks, next.as_deref()),
-        Outcome::Swarm { swarm } => println!("Swarm {}", swarm.swarm_id),
         Outcome::Briefing { briefing } => {
             if !crate::briefing::render::has_content(briefing) {
                 println!("No relevant peer work.");
@@ -330,9 +320,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             }
         }
         Outcome::InterfaceHeld { changes } => print_interface_held(changes),
-        Outcome::LeadWrite {
-            swarm_id, paths, ..
-        } => print_lead_write(swarm_id, paths),
         Outcome::UnreadLines { lines } => {
             println!("Unread lines; no files admitted. Read these first:");
             for entry in lines {

@@ -162,14 +162,7 @@ fn write_reply(
         );
         return 1;
     }
-    for (command, lock) in reply.message_output {
-        if let langspan_core::Command::ObserveSessionWaiting { session_id, .. } = &command {
-            drop(lock);
-            let id = crate::check::unique("waiting", &[session_id]);
-            let request = langspan::protocol::Request::new(id, command);
-            let _ = langspan::ipc::client::call_until(&config.state_dir, &request, deadline);
-            continue;
-        }
+    for (command, _lock) in reply.message_output {
         let langspan_core::Command::ConfirmMessageOutput {
             session_id,
             brief_id,

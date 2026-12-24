@@ -1,4 +1,4 @@
-use crate::{AgentState, State, SwarmMemberState, WaitKind, live_lease};
+use crate::{AgentState, State, live_lease};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 pub struct StateSummary {
     pub active: u32,
     pub waiting: u32,
-    pub needs_human: u32,
     pub total: u32,
     pub settled: u32,
     pub snoozed: u32,
@@ -75,18 +74,6 @@ pub fn state_summary(
         refusals_today: crate::status_line::refusals_since(state, from_ms, ours),
         ..StateSummary::default()
     };
-    let human: BTreeSet<_> = state
-        .swarms
-        .values()
-        .filter(|s| !s.stopped && s.ended.is_none())
-        .flat_map(|s| &s.members)
-        .filter(|m| {
-            m.state == SwarmMemberState::Joined
-                && m.waiting
-                    .is_some_and(|w| matches!(w.kind, WaitKind::Permission | WaitKind::Question))
-        })
-        .map(|m| m.reservation.session_id.as_str())
-        .collect();
     let queued: BTreeSet<_> = state
         .turn_queues
         .values()
@@ -106,23 +93,12 @@ pub fn state_summary(
             {
                 AgentState::EarlierRun => continue,
                 AgentState::Ended | AgentState::Exited => &mut summary.settled,
-                _ if human.contains(id) => &mut summary.needs_human,
                 _ if queued.contains(id) || paused.contains(id) => &mut summary.waiting,
                 AgentState::Editing | AgentState::Active => &mut summary.active,
                 _ => &mut summary.snoozed,
             };
         *bucket += 1;
     }
-    let absent = (state.swarms.values())
-        .filter(|s| !s.stopped && s.ended.is_none() && ours(&s.workspace_id))
-        .flat_map(|s| s.members.iter().map(move |m| (s, m)))
-        .filter(|(_, m)| m.state == SwarmMemberState::Started);
-    for (swarm, member) in absent {
-        match member.wait(state, now_ms, swarm) {
-            Some(_) => summary.needs_human += 1,
-            None => summary.waiting += 1,
-        }
-    }
-    summary.total = summary.active + summary.waiting + summary.needs_human;
+    summary.total = summary.active + summary.waiting;
     summary
 }

@@ -52,18 +52,6 @@ vectors! {
         ForgetFlakyTest => "forget-flaky-test-command-v10.json",
         AutoCheckEnable => "auto-check-enable-command-v10.json",
         AutoCheckDisable => "auto-check-disable-command-v10.json",
-        TaskAdd => "task-add-command-v10.json",
-        TaskList => "task-list-command-v10.json",
-        TaskUpdate => "task-update-command-v10.json",
-        SwarmHeadless => "swarm-headless-command-v10.json",
-        SwarmStart => "swarm-start-command-v10.json",
-        SwarmEnd => "swarm-end-command-v10.json",
-        SwarmAdd => "swarm-add-command-v10.json",
-        SwarmGet => "swarm-get-command-v10.json",
-        ObserveSwarm => "observe-swarm-command-v10.json",
-        SwarmAttach => "swarm-attach-command-v10.json",
-        SwarmStop => "swarm-stop-command-v10.json",
-        ObserveSessionWaiting => "observe-session-waiting-command-v10.json",
         CheckStatus => "check-status-command-v10.json",
         LandingReadiness => "landing-readiness-command-v10.json",
         RecordLanding => "record-landing-command-v10.json",
@@ -211,7 +199,7 @@ fn recorded_route(op: &str) -> Route {
         | "confirm_message_output" => Route::Store,
         "status" | "dashboard" | "status_line" | "check_status" | "flaky_tests"
         | "landing_readiness" | "turn_queue" | "workspace_list" | "policy" | "holders"
-        | "recall" | "decisions" | "task_list" | "swarm_get" => Route::Read,
+        | "recall" | "decisions" => Route::Read,
         "workspace_remove" => Route::Read,
         "plan_work" => Route::Index,
         _ => Route::Decide,
@@ -319,18 +307,6 @@ fn an_adoption_of_the_same_task_only_round_trips_byte_for_byte() {
             same_task: true,
             ..
         }
-    ));
-    assert_eq!(encode(&request).unwrap(), wire);
-}
-
-#[test]
-fn a_rejoining_member_sends_its_pane_and_name() {
-    let wire = include_bytes!("../../fixtures/swarm-rebind-request-v10.json");
-    let request: Request = serde_json::from_slice(wire).unwrap();
-    assert!(matches!(
-        &request.command,
-        Command::SwarmAttach { member: Some(member), pane_id: Some(pane_id), .. }
-            if member == "claude-1" && pane_id == "%3"
     ));
     assert_eq!(encode(&request).unwrap(), wire);
 }

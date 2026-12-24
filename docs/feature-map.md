@@ -32,7 +32,7 @@ A status says how far a feature has gone:
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 9 | 9 | 0 | 0 |
 | [Agent coordination](#agent-coordination) | 6 | 6 | 0 | 0 |
-| [Swarms](#swarms) | 2 | 2 | 0 | 0 |
+| [Teams](#teams) | 1 | 1 | 0 | 0 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 7 | 7 | 0 | 0 |
 | [Product value](#product-value) | 1 | 0 | 0 | 1 |
@@ -211,9 +211,9 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Tests:** `tests/awareness/graph.rs`, `tests/awareness/graph_golden.rs`, `tests/awareness/graph_arrival.rs`
 - **Verify:** langspan graph symbol WORKSPACE NAME names its file and line, with index coverage
 
-## Swarms
+## Teams
 
-Start agents together on one task, track their tasks and keep work moving while you decide.
+Start agents together on one goal from your conversation.
 
 ### Start a team
 
@@ -225,17 +225,6 @@ Start agents together on one task, track their tasks and keep work moving while 
 - **Docs:** [docs/usage/start-a-team.md](usage/start-a-team.md)
 - **Tests:** `tests/setup.rs`, `tests/shipped/claude_plugin.rs`
 - **Verify:** cargo nextest run -p langspan --test shipped -E 'test(plugin)'
-
-### Task ledger
-
-`task-ledger`: A swarm's tasks: add, claim, block, verify, release, mark done and reopen, with who has each one and its evidence.
-
-- **Status:** released ([#1146](https://github.com/Langspan/LangSpan.dev/issues/1146))
-- **Where you meet it:** `langspan task add|claim|block|verify|release|done|reopen|list`, each member's briefing lists its tasks
-- **Code:** `src/cli/task.rs`, `crates/langspan-core/src/ledger.rs`
-- **Docs:** [docs/reference/cli.md#tasks](reference/cli.md#tasks)
-- **Tests:** `crates/langspan-core/tests/core/task_ledger.rs`
-- **Verify:** inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S
 
 ## Live workspace
 

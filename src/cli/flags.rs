@@ -80,31 +80,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| words == ["task", "list"],
-        values: &["--session", "--after"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["task", "block", _]),
-        values: &["--session", "--reason"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["task", "verify", _]),
-        values: &["--session", "--evidence"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| {
-            matches!(
-                words,
-                ["task", "add" | "claim" | "release" | "done" | "reopen", _]
-            )
-        },
-        values: &["--session"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| words.first() == Some(&"hook"),
         values: &[
             "--event",

@@ -337,7 +337,6 @@ fn a_matching_independently_committed_admission_is_completed_by_the_post_event()
             called: Vec::new(),
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         },
     );
     assert!(matches!(committed.outcome, Outcome::Admitted { .. }));

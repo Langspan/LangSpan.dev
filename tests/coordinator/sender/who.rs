@@ -257,17 +257,9 @@ fn an_agent_in_a_script_is_refused_until_it_names_its_own_session() {
             "{another}: {error}"
         );
     }
-    for (n, words) in [
-        "task add x --request-id t --session",
-        "intent end --request-id i",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let another = f.command(&format!("{words} {}", id(BOB)));
-        let error = refused(&f.below_without_a_hook(&f.agent(&format!("acts-{n}")), &another));
-        assert!(error.contains("sender_differs"), "{another}: {error}");
-    }
+    let another = f.command(&format!("intent end --request-id i {}", id(BOB)));
+    let error = refused(&f.below_without_a_hook(&f.agent("acts"), &another));
+    assert!(error.contains("sender_differs"), "{another}: {error}");
     assert_eq!(f.sent_messages(), 0);
     let mine = f.agent("named");
     let own = format!("message work 'x' --from {mine} --request-id own --json");
@@ -406,10 +398,10 @@ fn raw_requests_pass_the_same_gate() {
     let f = Fixture::new();
     f.attach(&id(BOB), f.daemon_pid());
     let end = json!({"version": 10, "request_id": "e", "command": {
-        "op": "swarm_end", "swarm_id": "s", "by": null, "confirmed": true}});
+        "op": "intent_end", "session_id": id(BOB)}});
     let end = f.command(&format!("request '{end}'"));
     let error = refused(&f.below_without_a_hook(&f.agent("ends"), &end));
-    assert!(error.contains("Only the owner can end"), "{error}");
+    assert!(error.contains("sender_differs"), "{error}");
 }
 
 #[test]

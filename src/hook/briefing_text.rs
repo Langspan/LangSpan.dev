@@ -260,7 +260,6 @@ fn a_task_pointing_at_your_files_is_said_first_and_within_the_caps() {
 
 fn briefing(peers: Vec<PeerWork>) -> Briefing {
     Briefing {
-        swarm: None,
         session_id: "claude-code.me".into(),
         changed: true,
         peers,
@@ -281,8 +280,6 @@ fn briefing(peers: Vec<PeerWork>) -> Briefing {
         checks: Vec::new(),
         left_work: Vec::new(),
         recent: None,
-        tasks: Vec::new(),
-        omitted_tasks: 0,
     }
 }
 

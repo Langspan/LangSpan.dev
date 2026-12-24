@@ -37,22 +37,6 @@ Usage: langspan --help
                                  each still answers when called. --accept-push on lets
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
-  task add TITLE --session SESSION --request-id ID
-                                 Add an open task to the session's swarm
-  task claim TASK --session SESSION --request-id ID
-                                 Claim an open task or resume a blocked task
-  task block TASK --reason TEXT --session SESSION --request-id ID
-                                 Record why work on the task is blocked
-  task verify TASK --evidence TEXT --session SESSION --request-id ID
-                                 Record the evidence that verifies the task
-  task release TASK --session SESSION --request-id ID
-                                 Give your claimed or blocked task back to the pool
-  task done TASK --session SESSION --request-id ID
-                                 Mark a verified task done as the lead
-  task reopen TASK --session SESSION --request-id ID
-                                 Return a task to open as the lead
-  task list --session SESSION [--after TASK]
-                                 List the swarm's tasks with their state and owner
   workspace add ID ROOT          Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
                                  sessions, notes, pending messages, check records

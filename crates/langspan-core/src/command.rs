@@ -15,7 +15,6 @@ use crate::{
     SymbolFindings, TestResults, ToSymbol, ToolIdentity, ToolResult, TurnQueueing, WaitResult,
     WiderCheck, WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
 };
-use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 
 #[cfg(doc)]
 use crate::State;
@@ -219,8 +218,6 @@ pub enum Command {
         exclusive_files: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         revalidated_from: Vec<ObservedFile>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        git_ignored: Option<Vec<String>>,
     },
     ObserveSource {
         session_id: String,
@@ -293,78 +290,6 @@ pub enum Command {
     },
     AutoCheckDisable {
         workspace_id: String,
-    },
-    TaskAdd {
-        session_id: String,
-        title: String,
-    },
-    TaskUpdate {
-        session_id: String,
-        task_id: String,
-        action: TaskAction,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        evidence: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        reason: Option<String>,
-    },
-    TaskList {
-        session_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        after: Option<String>,
-    },
-    SwarmStart {
-        swarm_id: String,
-        workspace_id: String,
-        members: Vec<SwarmReservation>,
-    },
-    /// The live roster in one workspace, even when its dashboard row was omitted.
-    SwarmGet {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        swarm_id: Option<String>,
-        workspace_id: crate::WorkspaceId,
-    },
-    ObserveSwarm {
-        swarm_id: String,
-        step: SwarmStep,
-    },
-    SwarmEnd {
-        swarm_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        by: Option<crate::SessionId>,
-        #[serde(default)]
-        confirmed: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        summary: Option<String>,
-    },
-    SwarmAdd {
-        swarm_id: String,
-        by: crate::SessionId,
-        host: String,
-        session_id: String,
-    },
-    SwarmHeadless {
-        session_id: crate::SessionId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        start: Option<String>,
-    },
-    SwarmAttach {
-        session_id: crate::SessionId,
-        swarm_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        member: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pane_id: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        join_event: Option<String>,
-    },
-    SwarmStop {
-        swarm_id: String,
-    },
-    ObserveSessionWaiting {
-        session_id: String,
-        waiting: Option<WaitKind>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        wait_source: Option<String>,
     },
     /// Read-only: every record for the workspace and whether it applies to
     /// `tree_oid`.

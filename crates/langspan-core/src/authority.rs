@@ -27,19 +27,7 @@ pub fn authority(command: &Command) -> Authority {
         Command::AutoCheckEnable { .. } => Authority::OwnerGrant,
         Command::SetPolicy { .. } => Authority::OwnerGrant,
         Command::WorkspaceRemove { .. } | Command::Compact { .. } => Authority::OwnerGrant,
-        Command::SwarmStop { .. } => Authority::Coordination,
-        Command::TaskAdd { .. }
-        | Command::TaskList { .. }
-        | Command::TaskUpdate { .. }
-        | Command::SwarmEnd { .. }
-        | Command::SwarmAdd { .. }
-        | Command::SwarmHeadless { .. }
-        | Command::SwarmStart { .. }
-        | Command::SwarmGet { .. }
-        | Command::ObserveSwarm { .. }
-        | Command::SwarmAttach { .. }
-        | Command::ObserveSessionWaiting { .. }
-        | Command::WorkspaceRegister { .. }
+        Command::WorkspaceRegister { .. }
         | Command::WorkspaceRegisterVerified { .. }
         | Command::WorkspaceList { .. }
         | Command::WorkspaceMove { .. }

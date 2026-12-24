@@ -1954,7 +1954,6 @@ fn admit(state: &mut State, id: &str, session: &str, path: &str, now: u64) -> Ou
             called: Vec::new(),
             exclusive_files: false,
             revalidated_from: Vec::new(),
-            git_ignored: None,
         },
         now,
     )

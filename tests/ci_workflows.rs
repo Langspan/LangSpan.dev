@@ -164,7 +164,7 @@ const HOSTED_PUBLISH: [&str; 12] = [
     "scripts/green-sha.sh",
 ];
 
-const HOSTED_GATE: [&str; 22] = [
+const HOSTED_GATE: [&str; 21] = [
     "tests/critical_flows",
     "tools/gate-checks",
     "scripts/gate-checks.sh",
@@ -173,7 +173,6 @@ const HOSTED_GATE: [&str; 22] = [
     ".github/workflows/decision-oracle.yml",
     "scripts/frozen-decision-oracle.sh",
     ".langspan/decision-approvals.json",
-    ".langspan/decision-approvals/swarm.golden",
     ".claude/settings.json",
     ".claude/hooks",
     "scripts/check.sh",

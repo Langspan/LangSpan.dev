@@ -138,11 +138,11 @@ history; `config.json`, `graph.sqlite3`, and landing state stay. See
 ### A state file was written by a newer build
 
 ```text
-~/.local/state/langspan/swarm/ID/launch.json was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move ~/.local/state/langspan/swarm/ID/launch.json aside
+~/.local/state/langspan/config.json was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move ~/.local/state/langspan/config.json aside
 ```
 
 **Cause:** a newer build wrote a field, variant or version this build doesn't
-know into a state file: landing, swarm or hook state.
+know into a state file: landing or hook state.
 
 **Fix:** start the newer build again, or move only the named file aside. The
 other state files stay. [ADR 0038](adr/0038-store-rollback.md) lists which

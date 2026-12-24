@@ -613,7 +613,7 @@ mod ipc {
         /// restart it and does not ask again.
         #[test]
         fn a_daemon_of_an_earlier_build_is_told_to_restart_not_asked_again() {
-            let fewer = Some(["swarms"]);
+            let fewer = Some(["renames"]);
             for (name, version, code, capabilities) in [
                 ("earlier", PROTOCOL_VERSION - 1, "unsupported_version", None),
                 ("fewer", PROTOCOL_VERSION, "invalid_request", fewer),

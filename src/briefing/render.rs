@@ -2,12 +2,11 @@
 //! as the words a hook places in the model's context, within byte budgets.
 mod messages;
 mod placement;
-use placement::{keep_placed, none_placed};
-mod tasks;
 use crate::shell::sender::unnamed;
 use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
 pub(crate) use crate::text::session_label;
 use crate::text::{age, clean, kept_bytes, limited::text as limited_text, quoted, truncate};
+use placement::{keep_placed, none_placed};
 use serde_json::Value;
 
 /// One checkout change in words: the branch, the commit and how many files
@@ -687,7 +686,6 @@ pub(crate) fn render_peers_placed(
             text.push('\n');
         }
     }
-    skipped += placement::swarm_items(briefing, &mut placed, &mut text, footer.len() + 96, limit);
     let (recent, recent_unshown) = match &briefing.recent {
         Some(recent) => super::recent::render(
             recent,
@@ -1372,11 +1370,7 @@ pub(crate) fn has_content(briefing: &langspan_core::Briefing) -> bool {
 }
 
 pub(crate) fn has_peer_content(briefing: &langspan_core::Briefing) -> bool {
-    briefing
-        .swarm
-        .as_ref()
-        .is_some_and(|s| !s.notices.is_empty())
-        || !briefing.peers.is_empty()
+    !briefing.peers.is_empty()
         || !briefing.stale_reads.is_empty()
         || !briefing.interface_changes.is_empty()
         || !briefing.inflight.is_empty()
@@ -1389,7 +1383,6 @@ pub(crate) fn has_peer_content(briefing: &langspan_core::Briefing) -> bool {
             .is_some_and(|recent| !recent.is_empty())
         || !briefing.uncoordinated.is_empty()
         || !briefing.left_work.is_empty()
-        || !briefing.tasks.is_empty()
 }
 
 #[derive(Debug, PartialEq, Eq)]

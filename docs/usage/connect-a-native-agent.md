@@ -148,15 +148,13 @@ gone at the next check.
 message:
 
 ```text
-◆ langspan  3 working · 1 needs you · 1 refusal today
+◆ langspan  3 working · 1 waiting · 1 refusal today
 ```
 
 The working count includes only active sessions. Sessions waiting for a landing
-turn or paused by a breaking-change refusal are left out of it, and swarm
-members waiting for permission or an answer count under "needs you". The line covers
+turn or paused by a breaking-change refusal count as waiting. The line covers
 this repository and its linked worktrees. Refusals count from local midnight.
-Set `--width N` or `COLUMNS` to drop them when space runs out. Requests for
-input stay visible.
+Set `--width N` or `COLUMNS` to drop them when space runs out.
 
 The setting is written only where no `statusLine` is set: a status line of your
 own is never replaced, and the dry run says so. `install` without

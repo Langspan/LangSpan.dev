@@ -56,23 +56,6 @@ stdout carries the result, or JSON with `--json`. Logs go to stderr.
 The [error codes](../usage.md#error-codes) name each refusal a command can
 return.
 
-## Tasks
-
-Each task command takes the joined
-agent's `--session SESSION`. Task changes also take `--request-id ID`.
-A successful task command exits 0. A refused change exits 1 and gives the reason.
-
-| Command | What it does |
-| --- | --- |
-| `langspan task add TITLE` | Adds an open task and returns its ID. Quote a title that contains spaces. |
-| `langspan task claim TASK` | Claims an open task or resumes a blocked one. |
-| `langspan task block TASK --reason TEXT` | Records what blocks a claimed task. |
-| `langspan task verify TASK --evidence TEXT` | Records the evidence for a claimed task. |
-| `langspan task release TASK` | Gives a claimed or blocked task back to the pool and clears its owner. The owner or the lead can do this. |
-| `langspan task done TASK` | Marks a verified task done. Only the lead can do this. |
-| `langspan task reopen TASK` | Returns the task to open and clears its owner. Only the lead can do this. |
-| `langspan task list [--after TASK]` | Lists up to 16 tasks with their owners, reasons and evidence. Use the returned cursor for the next page. |
-
 ## Set up and connect
 
 | Command | What it does | Guide |
