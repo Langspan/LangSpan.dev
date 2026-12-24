@@ -74,7 +74,6 @@ type Kept = BTreeMap<String, (String, String)>;
 #[derive(Default)]
 struct Seen {
     commit: String,
-    /// The piece it names, or else itself.
     id: String,
     parents: Vec<String>,
     who: Vec<u8>,

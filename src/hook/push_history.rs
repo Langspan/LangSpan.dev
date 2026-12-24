@@ -61,7 +61,7 @@ fn lost(root: &Path, pairs: &[(&str, &str)], until: Instant) -> Vec<Option<bool>
         return unknown();
     }
     let asked = |args: &[&str], input: String| {
-        let (status, answer) = git::run_with_input(root, args, input, until, LISTED).ok()?;
+        let (status, answer) = git::run_with_input(root, args, &[], input, until, LISTED).ok()?;
         let answer = String::from_utf8(answer).ok()?;
         status.success().then_some(answer)
     };

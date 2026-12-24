@@ -1,12 +1,8 @@
-//! One agent's folder: a Git worktree that stands on a commit of the line, with
-//! unfinished work on top. `BASE` is the last commit whose work is given to the
-//! line. What a folder still holds is told from there, never from Git's own
-//! guess of a common past, so a piece that left the line leaves the folder too.
-
-use super::{LINE, Place, commit_at, named, run, soon};
+use super::gate_log;
+use super::line::{LINE, Place, commit_at, named, run, soon};
 use crate::{
     Error,
-    checks::{integrate::is_ancestor, landing::gate_log},
+    checks::integrate::is_ancestor,
     git::{
         self, MERGE_SETTINGS,
         line_writer::{Answer, LineWriter, Piece},
@@ -19,15 +15,21 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const BASE: &str = "refs/worktree/langspan/base";
-/// The pieces whose lines are unfinished work here again.
+pub(super) const BASE: &str = "refs/worktree/langspan/base";
 const BACK: &str = "refs/worktree/langspan/back/";
-/// All tracked files as they were before `back` changed them.
-const BEFORE: &str = "refs/worktree/langspan/before-back";
+pub(super) const BEFORE: &str = "refs/worktree/langspan/before-move";
 const HOOK: &str = "hook.langspan-line";
+const SENT: &str = "langspan-sent";
+pub(super) const GIVEN: &str = "langspan-given";
+const BUSY: [&str; 5] = [
+    "rebase-merge",
+    "rebase-apply",
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+];
 
-/// Make the folder `path` for one agent, on the newest commit of the line.
-pub fn make(state_dir: &Path, cwd: &Path, path: &Path) -> Result<String, Error> {
+pub(super) fn make(state_dir: &Path, cwd: &Path, path: &Path) -> Result<String, Error> {
     use crate::ownership::commit::git_hook::runs_configured_hooks;
     let place = Place::at(state_dir, cwd)?;
     if !runs_configured_hooks() {
@@ -45,8 +47,8 @@ pub fn make(state_dir: &Path, cwd: &Path, path: &Path) -> Result<String, Error> 
          [ -x {program} ] || {{ echo 'langspan is not installed there: this commit is not on the line' >&2; exit 0; }}; \
          {program} --state-dir {state} line follow || :"
     );
-    // Git refuses to work in a repository with an event and no command.
-    for (key, value) in [("command", &*command), ("event", "post-commit")] {
+    let command_before_event = [("command", &*command), ("event", "post-commit")];
+    for (key, value) in command_before_event {
         let key = format!("{HOOK}.{key}");
         if run(&place.root, &["config", "--local", "--get", &key])
             .ok()
@@ -68,16 +70,16 @@ pub fn make(state_dir: &Path, cwd: &Path, path: &Path) -> Result<String, Error> 
         return Err(format!("Git could not make the folder: {said}").into());
     }
     run(&path, &["update-ref", BASE, &tip])?;
+    Folder::at(state_dir, &path)?.note(GIVEN, &tip)?;
     Ok(format!(
         "{name} is ready. Work there; a plain `git commit` finishes a piece."
     ))
 }
 
-/// Give what is committed to the line, then move the folder to the line. What
-/// happened, and whether all of it worked.
-pub fn follow(state_dir: &Path, cwd: &Path) -> Result<(bool, String), Error> {
+pub(super) fn follow(state_dir: &Path, cwd: &Path) -> Result<(bool, String), Error> {
     let folder = Folder::at(state_dir, cwd)?;
     let turn = folder.place.turn()?;
+    folder.recover()?;
     let mut said = Vec::new();
     let given = folder.give(&turn.writer, &mut said)?;
     let moved = given && folder.move_to_line(&mut said)?;
@@ -85,41 +87,17 @@ pub fn follow(state_dir: &Path, cwd: &Path) -> Result<(bool, String), Error> {
     Ok((moved, said.join("\n")))
 }
 
-/// Make the piece `id`, which clashed or was taken out, unfinished work here
-/// again, on top of the newest line.
-pub fn back(state_dir: &Path, cwd: &Path, id: &str) -> Result<String, Error> {
+pub(super) fn back(state_dir: &Path, cwd: &Path, id: &str) -> Result<String, Error> {
     let folder = Folder::at(state_dir, cwd)?;
     let _turn = folder.place.turn()?;
+    folder.recover()?;
     folder.back(id)
 }
 
-struct Folder {
+pub(super) struct Folder {
     place: Place,
-    root: PathBuf,
-    git: PathBuf,
-}
-
-/// Git's lock on the folder's index, which is also the index worked on.
-struct Index {
-    lock: PathBuf,
-    index: PathBuf,
-}
-
-impl Drop for Index {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.lock);
-    }
-}
-
-impl Index {
-    fn git(&self, at: &Path, args: &[&str]) -> Result<String, Error> {
-        let index = [("GIT_INDEX_FILE", self.lock.as_os_str())];
-        let (status, output, errors) = git::run_with_errors(at, args, &index, soon(), 1 << 20)?;
-        if !status.success() {
-            return Err(git::said(&errors).into());
-        }
-        Ok(String::from_utf8(output)?.trim_end().to_owned())
-    }
+    pub(super) root: PathBuf,
+    pub(super) git: PathBuf,
 }
 
 impl Folder {
@@ -133,22 +111,36 @@ impl Folder {
         Ok(Self { place, root, git })
     }
 
-    fn commit(&self, name: &str) -> Result<String, Error> {
+    pub(super) fn commit(&self, name: &str) -> Result<String, Error> {
         commit_at(&self.root, name).ok_or_else(|| format!("there is no commit {name}").into())
     }
 
-    /// The commits not given yet, oldest first, each with what it changes.
     fn chain(&self) -> Result<Vec<(String, String)>, Error> {
         let (head, base) = (self.commit("HEAD")?, self.commit(BASE)?);
-        if !is_ancestor(&self.root, &base, &head, soon())? {
-            return Ok(vec![(head, base)]);
+        let mut ask = format!("{head}\n^{base}\n^{}\n", self.place.tip()?);
+        for main in self.place.mains() {
+            ask += &format!("^{main}\n");
         }
-        let range = format!("{base}..{head}");
-        let made = run(
-            &self.root,
-            &["rev-list", "--reverse", "--first-parent", &range],
-        )?;
-        let mut from = base;
+        for given in self.noted(GIVEN) {
+            ask += &format!("^{given}\n");
+        }
+        let how = [
+            "rev-list",
+            "--first-parent",
+            "--reverse",
+            "--ignore-missing",
+            "--stdin",
+        ];
+        let made = self.fed(&how, ask, None)?;
+        let Some(first) = made.lines().next() else {
+            return Ok(Vec::new());
+        };
+        let shared = self.commit(&format!("{first}^"))?;
+        let again = !is_ancestor(&self.root, &base, &head, soon())?
+            && is_ancestor(&self.root, &shared, &base, soon())?
+            && self.all_own(&shared, &base)?
+            && self.same_files(&shared, &base, &head)?;
+        let mut from = if again { base } else { shared };
         let made = made.lines().map(|commit| {
             let from = std::mem::replace(&mut from, commit.to_owned());
             (commit.to_owned(), from)
@@ -156,11 +148,45 @@ impl Folder {
         Ok(made.collect())
     }
 
-    /// Which commit went to the line for which commit of this folder.
+    fn all_own(&self, from: &str, to: &str) -> Result<bool, Error> {
+        let format = "--format=%H %(trailers:key=LangSpan-Piece,valueonly,separator=%x20)";
+        let between = run(&self.root, &["log", format, &format!("{from}..{to}")])?;
+        let sent = self.sent();
+        let own = |id: &str| sent.iter().any(|(copy, own)| copy == id || own == id);
+        Ok(between.lines().all(|ids| ids.split(' ').any(own)))
+    }
+
+    fn same_files(&self, from: &str, one: &str, two: &str) -> Result<bool, Error> {
+        let files = |to| {
+            run(
+                &self.root,
+                &["diff-tree", "-r", "-z", "--name-only", from, to],
+            )
+        };
+        let (one, two) = (files(one)?, files(two)?);
+        let two: BTreeSet<_> = two.split_terminator('\0').collect();
+        Ok(one.split_terminator('\0').any(|file| two.contains(file)))
+    }
+
+    pub(super) fn note(&self, file: &str, line: &str) -> Result<(), Error> {
+        let mut to = File::options();
+        let mut to = to.create(true).append(true).open(self.git.join(file))?;
+        Ok(writeln!(to, "{line}")?)
+    }
+
+    fn noted(&self, file: &str) -> Vec<String> {
+        let noted = fs::read_to_string(self.git.join(file)).unwrap_or_default();
+        noted.lines().map(str::to_owned).collect()
+    }
+
     fn sent(&self) -> Vec<(String, String)> {
-        let sent = fs::read_to_string(self.git.join("langspan-sent")).unwrap_or_default();
-        let pair = |line: &str| line.split_once(' ').map(|(a, b)| (a.into(), b.into()));
-        sent.lines().filter_map(pair).collect()
+        let sent = self.noted(SENT);
+        let pair = |line: &String| line.split_once(' ').map(|(a, b)| (a.into(), b.into()));
+        sent.iter().filter_map(pair).collect()
+    }
+
+    pub(super) fn busy(&self) -> Option<&'static str> {
+        BUSY.into_iter().find(|name| self.git.join(name).exists())
     }
 
     fn returned(&self) -> Result<Vec<String>, Error> {
@@ -170,11 +196,16 @@ impl Folder {
     }
 
     fn give(&self, writer: &LineWriter, said: &mut Vec<String>) -> Result<bool, Error> {
+        if let Some(what) = self.busy() {
+            said.push(format!("langspan: Git is in the middle of something here ({what}). What you commit goes to the line afterwards, with the next commit or `langspan line follow`."));
+            return Ok(false);
+        }
         for (own, from) in self.chain()? {
             let piece = named(&self.root, &own);
             let why = match self.finish(writer, &own, &from)? {
                 Answer::Landed(_) | Answer::Already(_) => {
                     run(&self.root, &["update-ref", BASE, &own])?;
+                    self.note(GIVEN, &own)?;
                     for id in self.returned()? {
                         run(&self.root, &["update-ref", "-d", &format!("{BACK}{id}")])?;
                     }
@@ -182,7 +213,7 @@ impl Folder {
                     continue;
                 }
                 Answer::Clash(files) => {
-                    let since = format!("{}..{}", self.commit(BASE)?, self.place.tip()?);
+                    let since = format!("{from}..{}", self.place.tip()?);
                     let mut ask = vec!["log", "-1", "--format=%H", &since, "--"];
                     ask.extend(files.iter().map(String::as_str));
                     let other = run(&self.root, &ask).unwrap_or_default();
@@ -207,8 +238,6 @@ impl Folder {
         Ok(true)
     }
 
-    /// A commit whose base left the line, or was never on it as such, goes as a
-    /// copy: the same change on the newest commit of the line.
     fn finish(&self, writer: &LineWriter, own: &str, from: &str) -> Result<Answer, Error> {
         let replaces = self.returned()?;
         let landed = |answer: &Answer| matches!(answer, Answer::Landed(_) | Answer::Already(_));
@@ -237,12 +266,7 @@ impl Folder {
             }
             self.copy(own, &tree, &tip)?
         };
-        let mut sent = File::options();
-        let mut sent = sent
-            .create(true)
-            .append(true)
-            .open(self.git.join("langspan-sent"))?;
-        writeln!(sent, "{commit} {own}")?;
+        self.note(SENT, &format!("{commit} {own}"))?;
         Ok(writer.finish(Piece {
             commit,
             base: direct.then(|| from.to_owned()),
@@ -258,17 +282,19 @@ impl Folder {
         let head: Vec<_> = head.lines().filter(kept).collect();
         let head = head.join("\n");
         let text = format!("tree {tree}\nparent {parent}\n{head}\n\n{message}");
-        let ask = ["hash-object", "-t", "commit", "-w", "--stdin"];
-        let (status, made) = git::run_with_input(&self.root, &ask, text, soon(), 128)?;
-        if !status.success() {
-            return Err("Git could not copy the commit".into());
-        }
-        Ok(String::from_utf8(made)?.trim().to_owned())
+        self.fed(
+            &["hash-object", "-t", "commit", "-w", "--stdin"],
+            text,
+            None,
+        )
     }
 
-    /// The change from `base` to `theirs` on top of `ours`: the tree, and the
-    /// files in it that hold both sides because they clash.
-    fn merge(&self, base: &str, ours: &str, theirs: &str) -> Result<(String, Vec<String>), Error> {
+    pub(super) fn merge(
+        &self,
+        base: &str,
+        ours: &str,
+        theirs: &str,
+    ) -> Result<(String, Vec<String>), Error> {
         let base = format!("--merge-base={base}");
         let how = [
             "merge-tree",
@@ -277,7 +303,7 @@ impl Folder {
             "--name-only",
             "--no-messages",
         ];
-        let ask = [&MERGE_SETTINGS[..], &how, &[&base, ours, theirs]].concat();
+        let ask = [MERGE_SETTINGS.as_slice(), &how, &[&base, ours, theirs]].concat();
         let (status, output, errors) =
             git::run_with_errors(&self.root, &ask, &[], soon(), 1 << 24)?;
         let output = String::from_utf8(output)?;
@@ -313,65 +339,6 @@ impl Folder {
         .into())
     }
 
-    /// The one way a folder moves: all tracked files become `target` of what they
-    /// are now, and the folder stands on `tip`. Git refuses, before it writes, to
-    /// touch a file that changed meanwhile or that it does not track.
-    fn shift(
-        &self,
-        head: &str,
-        tip: &str,
-        target: impl FnOnce(&str) -> Result<String, Error>,
-    ) -> Result<(), Error> {
-        let busy = [
-            "rebase-merge",
-            "rebase-apply",
-            "MERGE_HEAD",
-            "CHERRY_PICK_HEAD",
-            "REVERT_HEAD",
-        ];
-        if let Some(what) = busy.iter().find(|name| self.git.join(name).exists()) {
-            return Err(format!("Git is in the middle of something here ({what})").into());
-        }
-        let index = self.git.join("index");
-        let lock = self.git.join("index.lock");
-        let mut made = File::options()
-            .write(true)
-            .create_new(true)
-            .open(&lock)
-            .map_err(|_| format!("another Git command is at work here ({})", lock.display()))?;
-        let own = Index { lock, index };
-        std::io::copy(&mut File::open(&own.index)?, &mut made)?;
-        drop(made);
-        let staged = ["diff-index", "--cached", "--quiet", head, "--"];
-        let (status, _, _) = git::run_with_errors(&self.root, &staged, &[], soon(), 1024)?;
-        if !status.success() {
-            return Err(
-                "something is staged. Commit it or unstage it, then run `langspan line follow`"
-                    .into(),
-            );
-        }
-        own.git(&self.root, &["add", "--update", "--", ":/"])?;
-        let work = own.git(&self.root, &["write-tree"])?;
-        let target = target(&work)?;
-        own.git(&self.root, &["read-tree", "-m", "-u", &work, &target])?;
-        let moves = format!("option no-deref\nupdate HEAD {tip} {head}\nupdate {BASE} {tip}\n");
-        let ask = ["update-ref", "-m", "langspan: moved to the line", "--stdin"];
-        let ready = own
-            .git(&self.root, &["read-tree", "-m", tip])
-            .and_then(|_| {
-                let (status, _) = git::run_with_input(&self.root, &ask, moves, soon(), 1024)?;
-                Ok(status.success().then_some(()).ok_or("HEAD did not move")?)
-            });
-        if let Err(why) = ready {
-            own.git(&self.root, &["read-tree", "--reset", &target])?;
-            own.git(&self.root, &["read-tree", "-m", "-u", &target, &work])?;
-            return Err(why);
-        }
-        fs::rename(&own.lock, &own.index)?;
-        Ok(())
-    }
-
-    /// The known pieces that are not on the line: ID, commit and why.
     fn off_the_line(&self) -> Result<Vec<(String, String, String)>, Error> {
         if commit_at(&self.root, &format!("{LINE}^3")).is_none() {
             return Ok(Vec::new());
@@ -388,8 +355,6 @@ impl Folder {
         Ok(list.filter(|(_, _, why)| why != "main has it").collect())
     }
 
-    /// The author hears here that a piece of this folder is not on the line any
-    /// more, until its lines are back in the folder.
     fn tell_returned(&self, given: bool, said: &mut Vec<String>) -> Result<(), Error> {
         let off = self.off_the_line()?;
         if off.is_empty() {
@@ -418,7 +383,7 @@ impl Folder {
     }
 
     fn back(&self, id: &str) -> Result<String, Error> {
-        let (head, base, tip) = (self.commit("HEAD")?, self.commit(BASE)?, self.place.tip()?);
+        let (head, tip) = (self.commit("HEAD")?, self.place.tip()?);
         let (chain, sent) = (self.chain()?, self.sent());
         let mut ids = BTreeSet::new();
         let off = self.off_the_line()?;
@@ -450,9 +415,8 @@ impl Folder {
         }
         let mut both = Vec::new();
         let moved = self.shift(&head, &tip, |work| {
-            self.keep(work, &head)?;
             let (tree, clash) = match piece.filter(|_| chain.is_empty()) {
-                None => self.merge(&base, &tip, work)?,
+                None => self.merge(chain.first().map_or(&head, |(_, from)| from), &tip, work)?,
                 Some((_, commit, _)) => {
                     let ours = self.on_line(&head, &tip, work)?;
                     self.merge(&format!("{commit}^"), &ours, commit)?
@@ -475,24 +439,5 @@ impl Folder {
             "The lines of {} are unfinished work here again, on {tip:.10} of the line.{clash} Then commit. The files as they were: {BEFORE}.",
             named(&self.root, id)
         ))
-    }
-
-    fn keep(&self, work: &str, head: &str) -> Result<(), Error> {
-        let who = [
-            "-c",
-            "user.name=LangSpan",
-            "-c",
-            "user.email=langspan@localhost",
-        ];
-        let what = [
-            "commit-tree",
-            work,
-            "-p",
-            head,
-            "-m",
-            "before langspan line back",
-        ];
-        let kept = run(&self.root, &[&who[..], &what].concat())?;
-        run(&self.root, &["update-ref", BEFORE, &kept]).map(|_| ())
     }
 }

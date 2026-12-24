@@ -39,9 +39,7 @@ use crate::ids::is_own;
 use crate::regions::line_keys::line_keys;
 /// The Git `pre-commit` hook (roadmap B8).
 pub mod git_hook {
-    pub use crate::ownership::git_hook::{
-        ENTRY, FILE, HOLD_EXIT, Verdict, install, lines_to_add, pre_commit, remove,
-    };
+    pub use crate::ownership::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
     pub(crate) use crate::ownership::git_hook::{
         git_is_installed, remove_push_entry, remove_push_files, runs_configured_hooks,
         set_push_entry, settings_files,

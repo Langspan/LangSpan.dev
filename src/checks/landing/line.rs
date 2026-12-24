@@ -1,11 +1,4 @@
-//! The landing over the line of `git::line_writer`: agents commit in folders of
-//! their own (`folder`), each commit joins the line at once, and the lander here
-//! checks the line and pushes exactly the commit that passed.
-
-mod folder;
-
-pub use folder::{back, follow, make};
-
+use super::own_folder::{back, follow, make};
 use super::{Check, GIT_BUDGET, Target, checkout, gate, gate_log};
 use crate::{
     Error,
@@ -20,32 +13,31 @@ use std::{
     time::{Duration, Instant},
 };
 
-const LINE: &str = "refs/langspan/line";
+pub(super) const LINE: &str = "refs/langspan/line";
 const TURN: Duration = Duration::from_secs(120);
 const POLL: Duration = Duration::from_millis(20);
 const WATCH: Duration = Duration::from_secs(1);
+const WATCH_AT_MOST: Duration = Duration::from_secs(60);
+const STOPPED: [i32; 2] = [128 + 9, 128 + 15];
 const LISTED: usize = 64 << 20;
 
-/// One repository's line, as seen from one checkout of it.
-struct Place {
-    root: PathBuf,
-    /// Outside every checkout: the locks, the logs and the check's folder.
+pub(super) struct Place {
+    pub(super) root: PathBuf,
     own: PathBuf,
     config: gate::Config,
     main: String,
 }
 
-/// Held by everybody who changes the line or a folder that stands on it.
-struct Turn {
-    writer: LineWriter,
+pub(super) struct Turn {
+    pub(super) writer: LineWriter,
     _lock: File,
 }
 
-fn soon() -> Instant {
+pub(super) fn soon() -> Instant {
     Instant::now() + GIT_BUDGET
 }
 
-fn run(at: &Path, args: &[&str]) -> Result<String, Error> {
+pub(super) fn run(at: &Path, args: &[&str]) -> Result<String, Error> {
     let (status, output, errors) = git::run_with_errors(at, args, &[], soon(), LISTED)?;
     if !status.success() {
         let what = args.first().copied().unwrap_or_default();
@@ -54,20 +46,19 @@ fn run(at: &Path, args: &[&str]) -> Result<String, Error> {
     Ok(String::from_utf8(output)?.trim_end().to_owned())
 }
 
-fn commit_at(at: &Path, name: &str) -> Option<String> {
+pub(super) fn commit_at(at: &Path, name: &str) -> Option<String> {
     let name = format!("{name}^{{commit}}");
     run(at, &["rev-parse", "--verify", "--quiet", &name]).ok()
 }
 
-/// A commit as people know it, with the start of its ID.
-fn named(at: &Path, commit: &str) -> String {
+pub(super) fn named(at: &Path, commit: &str) -> String {
     let ask = ["log", "-1", "--format=%h \"%s\" by %an", commit];
     let named = run(at, &ask).unwrap_or_else(|_| commit.to_owned());
     crate::text::clean(&named, 200)
 }
 
 impl Place {
-    fn at(state_dir: &Path, cwd: &Path) -> Result<Self, Error> {
+    pub(super) fn at(state_dir: &Path, cwd: &Path) -> Result<Self, Error> {
         let found = git::identity(cwd, soon())?;
         let config = gate::read(&found.root, "HEAD", soon())?;
         let id = crate::ids::wire_id("line", &[&found.common_dir.to_string_lossy()]);
@@ -81,18 +72,18 @@ impl Place {
         })
     }
 
-    fn fetch(&self) -> Result<String, Error> {
+    pub(super) fn fetch(&self) -> Result<String, Error> {
         remote_tip(&self.root, &self.config.remote, &self.config.onto, soon())
     }
 
-    fn lock(&self) -> Result<File, Error> {
+    pub(super) fn lock(&self) -> Result<File, Error> {
         let lock = local::private_file(&self.own.join("lock"), true)?;
         let free = || Ok(lock.try_lock().is_ok().then_some(()));
         poll_until(Instant::now() + TURN, POLL, free)?.ok_or("others are using the line")?;
         Ok(lock)
     }
 
-    fn turn(&self) -> Result<Turn, Error> {
+    pub(super) fn turn(&self) -> Result<Turn, Error> {
         let lock = self.lock()?;
         let writer = LineWriter::open(&self.root, &self.main, &self.own.join("writer"))?;
         Ok(Turn {
@@ -101,18 +92,22 @@ impl Place {
         })
     }
 
-    /// What a folder stands on and the lander pushes.
-    fn tip(&self) -> Result<String, Error> {
+    pub(super) fn tip(&self) -> Result<String, Error> {
         commit_at(&self.root, &format!("{LINE}^1"))
             .or_else(|| commit_at(&self.root, &self.main))
             .ok_or_else(|| format!("there is no {} yet", self.main).into())
     }
 
-    fn log_of(&self, piece: &str) -> PathBuf {
+    pub(super) fn mains(&self) -> impl Iterator<Item = String> {
+        let seen = format!("refs/remotes/{}/{}", self.config.remote, self.config.onto);
+        let names = [self.main.clone(), seen].into_iter();
+        names.filter_map(|name| commit_at(&self.root, &name))
+    }
+
+    pub(super) fn log_of(&self, piece: &str) -> PathBuf {
         self.own.join(format!("{piece}.log"))
     }
 
-    /// The check of main as fetched, run on exactly `commit`.
     fn check(&self, main: &str, commit: &str) -> Result<Option<Passed>, Error> {
         let config = gate::read(&self.root, main, soon())?;
         let log = self.own.join("check.log");
@@ -138,11 +133,21 @@ impl Place {
             checkout::run_policy(dir, main, &check.argv, limit, &log, &[])
         };
         let (ran, _) = checkout::run(&self.own, &self.root, &target, commit, &check, run)?;
-        Ok((ran == Ran::Exited(0)).then(|| Passed(commit.to_owned())))
+        match ran {
+            Ran::Exited(0) => Ok(Some(Passed(commit.to_owned()))),
+            Ran::Exited(code) if !STOPPED.contains(&code) => Ok(None),
+            _ => {
+                let limit = limit.as_secs();
+                let why = format!("the check gave no result: it was killed or took over {limit} s");
+                Err(format!(
+                    "{why}. Nobody is blamed and nothing lands: {}",
+                    log.display()
+                )
+                .into())
+            }
+        }
     }
 
-    /// The only way to main: a commit that passed, never forced. False if
-    /// somebody else moved main.
     fn push(&self, Passed(commit): Passed) -> Result<bool, Error> {
         let (remote, onto) = (&self.config.remote, &self.config.onto);
         match push_candidate(&self.root, remote, onto, &commit, soon())? {
@@ -155,7 +160,6 @@ impl Place {
     }
 }
 
-/// A commit whose check passed. Only `Place::check` makes one.
 struct Passed(String);
 
 struct Waiting {
@@ -163,29 +167,66 @@ struct Waiting {
     commit: String,
 }
 
-/// Check and push until nothing waits, or with `watch` for good.
-pub fn land(
+pub fn line(
     state_dir: &Path,
     cwd: &Path,
-    watch: bool,
+    form: &[&str],
     say: &mut dyn FnMut(String),
-) -> Result<(), Error> {
-    let place = Place::at(state_dir, cwd)?;
-    let only = local::private_file(&place.own.join("land.lock"), true)?;
+) -> Result<u8, Error> {
+    match form {
+        ["folder", path] => say(make(state_dir, cwd, path.as_ref())?),
+        ["follow"] => {
+            let (done, said) = follow(state_dir, cwd)?;
+            say(said);
+            return Ok(u8::from(!done));
+        }
+        ["back", commit] => say(back(state_dir, cwd, commit)?),
+        ["land"] | ["land", "watch"] => land(&Place::at(state_dir, cwd)?, form.len() == 2, say)?,
+        _ => {
+            return Err(
+                "usage: langspan line folder PATH | follow | back COMMIT | land [watch]".into(),
+            );
+        }
+    }
+    Ok(0)
+}
+
+fn land(place: &Place, watch: bool, say: &mut dyn FnMut(String)) -> Result<(), Error> {
+    let lock = place.own.join("land.lock");
+    let only = local::private_file(&lock, true)?;
     if only.try_lock().is_err() {
         return Err("another lander is at work on this repository".into());
     }
+    let (mut taken, mut wait, mut last) = (false, WATCH, String::new());
     loop {
-        while place.round(say)? {}
-        if !watch {
-            return Ok(());
+        let landed = loop {
+            match place.round(&mut taken, say) {
+                Ok(true) => {}
+                Ok(false) => break Ok(()),
+                Err(why) => break Err(why),
+            }
+        };
+        if !watch || !lock.exists() || !place.root.exists() {
+            return landed;
         }
-        wait_for_deadline(Instant::now() + WATCH);
+        match landed {
+            Ok(()) => (wait, last) = (WATCH, String::new()),
+            Err(why) => {
+                let why = why.to_string();
+                if why != last {
+                    say(format!("{why}\nThe lander goes on trying."));
+                }
+                last = why;
+            }
+        }
+        wait_for_deadline(Instant::now() + wait);
+        if !last.is_empty() {
+            wait = WATCH_AT_MOST.min(wait * 2);
+        }
     }
 }
 
 impl Place {
-    /// The line on main as it is now, and the pieces that wait on it.
     fn waiting(
         &self,
         main: &str,
@@ -216,9 +257,7 @@ impl Place {
         Ok(listed.lines().map(read).collect())
     }
 
-    /// One check of everything that waits. If it fails, halving finds the piece.
-    /// Returns whether to look again.
-    fn round(&self, say: &mut dyn FnMut(String)) -> Result<bool, Error> {
+    fn round(&self, taken: &mut bool, say: &mut dyn FnMut(String)) -> Result<bool, Error> {
         let main = self.fetch()?;
         let pieces = self.waiting(&main, &[], say)?;
         let Some(last) = pieces.last() else {
@@ -228,6 +267,7 @@ impl Place {
             let onto = &self.config.onto;
             let commit = passed.0.clone();
             let moved = self.push(passed)?;
+            *taken &= !moved;
             say(match moved {
                 true => format!("{count} piece(s) checked and on {onto}, now at {commit:.10}"),
                 false => format!("{onto} moved during the check: the line is made again"),
@@ -238,10 +278,11 @@ impl Place {
             push(passed, pieces.len())?;
             return Ok(true);
         }
+        let at = |nth: usize| pieces.get(nth - 1).ok_or("no such piece");
         let (mut good, mut low, mut high) = (None, 0, pieces.len());
         while high - low > 1 {
             let middle = usize::midpoint(low, high);
-            match self.check(&main, &pieces[middle - 1].commit)? {
+            match self.check(&main, &at(middle)?.commit)? {
                 Some(passed) => (good, low) = (Some(passed), middle),
                 None => high = middle,
             }
@@ -255,13 +296,21 @@ impl Place {
             let why = "itself fails its check, so nobody is blamed and nothing lands";
             return Err(format!("{onto} {why}: {}", log.display()).into());
         }
-        let suspect = &pieces[high - 1];
+        let suspect = at(high)?;
         if let Some(passed) = self.check(&main, &suspect.commit)? {
             push(passed, high - low)?;
             return Ok(true);
         }
+        let checked = self.own.join("check.log");
+        if std::mem::replace(taken, true) {
+            let (piece, onto) = (named(&self.root, &suspect.commit), &self.config.onto);
+            let why = format!(
+                "{piece} fails the check too, and nothing landed since the last piece was taken out. So {onto} or this machine is suspect, and no more pieces are taken out"
+            );
+            return Err(format!("{why}: {}", checked.display()).into());
+        }
         let log = self.log_of(&suspect.id);
-        std::fs::copy(self.own.join("check.log"), &log)?;
+        std::fs::copy(checked, &log)?;
         gate_log::record_failure(&log, &self.config.onto)?;
         let piece = named(&self.root, &suspect.commit);
         let main = self.fetch()?;

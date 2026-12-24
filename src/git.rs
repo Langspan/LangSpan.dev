@@ -267,6 +267,7 @@ pub fn run_with_errors(
 pub(crate) fn run_with_input(
     cwd: &Path,
     args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
     input: String,
     deadline: Instant,
     limit: usize,
@@ -280,7 +281,7 @@ pub(crate) fn run_with_input(
     run_fed(
         cwd,
         args,
-        &[],
+        env,
         reader.into(),
         (deadline, limit),
         Locks::None,
