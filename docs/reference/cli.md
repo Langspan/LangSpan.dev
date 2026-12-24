@@ -171,15 +171,15 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | Command | What it does | Guide |
 | --- | --- | --- |
 | `langspan message WORKSPACE TEXT` | Sends a message to a session, to everyone, or with `--to-path` or `--to-symbol` to the sessions on a file or name. | [Message delivery](../concepts/message-delivery.md) |
-| `langspan handoff SESSION TEXT` | Leaves one line for the next other session. | [Notes and messages](../usage/recap-notes-and-messages.md) |
-| `langspan ack SESSION MESSAGE` | Marks a message seen. | [Notes and messages](../usage/recap-notes-and-messages.md) |
-| `langspan messages show WORKSPACE MESSAGE` | Prints a message in full. | [Notes and messages](../usage/recap-notes-and-messages.md) |
+| `langspan handoff SESSION TEXT` | Leaves one line for the next other session. | [Notes and messages](../usage/notes-and-messages.md) |
+| `langspan ack SESSION MESSAGE` | Marks a message seen. | [Notes and messages](../usage/notes-and-messages.md) |
+| `langspan messages show WORKSPACE MESSAGE` | Prints a message in full. | [Notes and messages](../usage/notes-and-messages.md) |
 | `langspan messages status WORKSPACE MESSAGE` | Which sessions a message was delivered to. | [Message delivery](../concepts/message-delivery.md) |
-| `langspan messages retract WORKSPACE MESSAGE` | Withdraws a message. | [Notes and messages](../usage/recap-notes-and-messages.md) |
-| `langspan remember WORKSPACE TEXT` | Keeps a note, optionally about a path or a definition. | [Notes about a definition](../usage/recap-notes-and-messages.md#notes-about-a-definition) |
-| `langspan forget WORKSPACE ID` | Removes a note or a standing decision. | [Notes and messages](../usage/recap-notes-and-messages.md) |
-| `langspan decide WORKSPACE TEXT PATH...` | Records a standing decision that briefings repeat. `langspan decisions` lists them. | [Standing decisions](../usage/recap-notes-and-messages.md#standing-decisions) |
-| `langspan recall WORKSPACE QUERY` | Finds remembered notes. | [Notes and messages](../usage/recap-notes-and-messages.md) |
+| `langspan messages retract WORKSPACE MESSAGE` | Withdraws a message. | [Notes and messages](../usage/notes-and-messages.md) |
+| `langspan remember WORKSPACE TEXT` | Keeps a note, optionally about a path or a definition. | [Notes about a definition](../usage/notes-and-messages.md#notes-about-a-definition) |
+| `langspan forget WORKSPACE ID` | Removes a note or a standing decision. | [Notes and messages](../usage/notes-and-messages.md) |
+| `langspan decide WORKSPACE TEXT PATH...` | Records a standing decision that briefings repeat. `langspan decisions` lists them. | [Standing decisions](../usage/notes-and-messages.md#standing-decisions) |
+| `langspan recall WORKSPACE QUERY` | Finds remembered notes. | [Notes and messages](../usage/notes-and-messages.md) |
 
 ## Code index
 

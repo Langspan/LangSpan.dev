@@ -317,7 +317,7 @@ pub struct InterfaceChange {
     /// A definition that is not exported, for `file_moved` only: what the
     /// notice of a file with no exports lists, so that the file's notes and
     /// history follow it (roadmap D7). History only, like `added`: never
-    /// held for briefings, recaps, break alerts or the dashboard.
+    /// held for briefings, break alerts or the dashboard.
     #[serde(default, skip_serializing_if = "is_false")]
     pub private: bool,
     /// Parameter counts of `before` and `after`, when each is exactly one

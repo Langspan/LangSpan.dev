@@ -491,6 +491,6 @@ session's next prompt, its briefing names that session and the file, and
 
 ## Next steps
 
-- [Notes and messages](recap-notes-and-messages.md)
+- [Notes and messages](notes-and-messages.md)
 - [Source versions](source-versions.md)
 - [Look up symbols and affected files](look-up-symbols-and-affected-files.md)

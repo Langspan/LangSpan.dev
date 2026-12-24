@@ -5,7 +5,7 @@ mod graph;
 mod intents;
 mod landing;
 mod messages;
-mod recaps;
+mod recall;
 mod remote;
 mod state;
 mod task;
@@ -23,7 +23,7 @@ pub use landing::{
 };
 use langspan_core::Outcome;
 use messages::{print_message_sent, print_message_shown, print_message_status};
-use recaps::{print_history, print_recall};
+use recall::{print_history, print_recall};
 use remote::{print_compaction, print_remote_sent};
 use state::print_status;
 pub use workspaces::print_project_hook_reruns;

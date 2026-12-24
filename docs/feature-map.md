@@ -229,7 +229,7 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Status:** released
 - **Where you meet it:** `langspan message WORKSPACE TEXT`, `langspan handoff SESSION TEXT`, `langspan messages status|show|retract`, `langspan ack SESSION MESSAGE`, `langspan swarm message TEXT [--to NAME]`
 - **Code:** `crates/langspan-core/src/messages.rs`, `crates/langspan-core/src/messages`, `src/hook/message_output.rs`
-- **Docs:** [docs/concepts/message-delivery.md](concepts/message-delivery.md), [docs/usage/recap-notes-and-messages.md](usage/recap-notes-and-messages.md)
+- **Docs:** [docs/concepts/message-delivery.md](concepts/message-delivery.md), [docs/usage/notes-and-messages.md](usage/notes-and-messages.md)
 - **Tests:** `tests/messages.rs`, `tests/sender.rs`
 - **Verify:** langspan message WORKSPACE "text" --request-id ID; then langspan messages status WORKSPACE last
 
@@ -240,7 +240,7 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Status:** released
 - **Where you meet it:** `langspan remember`, `langspan forget`, `langspan recall`, `langspan decide`, `langspan decisions`
 - **Code:** `crates/langspan-core/src/recall.rs`, `crates/langspan-core/src/decisions.rs`, `crates/langspan-core/src/anchors.rs`
-- **Docs:** [docs/usage/recap-notes-and-messages.md#notes-about-a-definition](usage/recap-notes-and-messages.md#notes-about-a-definition), [docs/usage/recap-notes-and-messages.md#standing-decisions](usage/recap-notes-and-messages.md#standing-decisions)
+- **Docs:** [docs/usage/notes-and-messages.md#notes-about-a-definition](usage/notes-and-messages.md#notes-about-a-definition), [docs/usage/notes-and-messages.md#standing-decisions](usage/notes-and-messages.md#standing-decisions)
 - **Tests:** `tests/recall.rs`, `tests/decisions.rs`, `tests/anchored_notes.rs`
 - **Verify:** langspan remember WORKSPACE "text" --request-id ID; then langspan recall WORKSPACE text finds it
 

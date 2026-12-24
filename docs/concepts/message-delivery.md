@@ -124,7 +124,7 @@ that workspace; that session's start briefing carries it.
 
 ## Next
 
-- [Notes and messages](../usage/recap-notes-and-messages.md): every
+- [Notes and messages](../usage/notes-and-messages.md): every
   option for sending, reading, retracting and acknowledging messages.
 - [Automatic peer briefings](../usage/automatic-peer-briefings.md): what else a
   briefing contains.

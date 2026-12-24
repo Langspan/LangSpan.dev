@@ -1,5 +1,5 @@
-//! Messages and notes: messages, handoff, retraction, notes, anchors and
-//! recaps: their records, rules, decisions and state changes. `decide` and
+//! Messages and notes: messages, handoff, retraction, notes and anchors:
+//! their records, rules, decisions and state changes. `decide` and
 //! `apply` in `lib.rs` call the `decide_*` and `apply_*` functions here.
 
 use crate::*;

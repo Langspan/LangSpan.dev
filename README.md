@@ -10,7 +10,7 @@
 
 Tools that give each agent its own worktree avoid conflicts until the merge, where they break your build. LangSpan settles them while Claude Code, Codex, Grok Build and Antigravity are still editing the same checkout.
 
-<img alt="Claude Code's status bar shows LangSpan: one conflict prevented" src="docs/assets/recordings/claude-code-statusline.gif" width="640">
+<img alt="Claude Code's status bar shows LangSpan and how many sessions are working" src="docs/assets/recordings/claude-code-statusline.gif" width="640">
 
 *Two Claude Code sessions edit one file at once. LangSpan holds one write until the other finishes, and both edits land.*
 

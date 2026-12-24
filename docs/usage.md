@@ -59,9 +59,9 @@ agents share, with where you meet it and a check that shows it working.
 
 ## [Try the coordination loop with the CLI](usage/try-the-coordination-loop-with-the-cli.md)
 
-## [Notes and messages](usage/recap-notes-and-messages.md)
+## [Notes and messages](usage/notes-and-messages.md)
 
-### [Notes about a definition](usage/recap-notes-and-messages.md#notes-about-a-definition)
+### [Notes about a definition](usage/notes-and-messages.md#notes-about-a-definition)
 
 ## [The live dashboard](usage/the-live-dashboard.md)
 

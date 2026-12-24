@@ -217,5 +217,5 @@ that file. Publication resumes on the first successful fetch when it is due.
 
 ## Next steps
 
-- [Notes and messages](recap-notes-and-messages.md)
+- [Notes and messages](notes-and-messages.md)
 - [Automatic peer briefings](automatic-peer-briefings.md)

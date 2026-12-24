@@ -76,7 +76,7 @@ take over an ended session's work.
 | Commit only one session's lines | [Commits in a shared checkout](usage/commits-in-a-shared-checkout.md) |
 | Land commits behind a check, and keep one pull request | [Checks and landing](usage/checks-and-landing.md) |
 | Make a held edit wait instead of being refused | [Coordination policies](usage/coordination-policies.md) |
-| Tell another session something, or read what it was told | [Notes and messages](usage/recap-notes-and-messages.md) |
+| Tell another session something, or read what it was told | [Notes and messages](usage/notes-and-messages.md) |
 | Share work with teammates on other machines | [Share context through a Git remote](usage/share-context-through-a-git-remote.md) |
 | Find where a name is defined and what uses it | [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md) |
 | Rename or move a definition with its calls | [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md) |

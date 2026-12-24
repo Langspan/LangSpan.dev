@@ -212,7 +212,7 @@
           "where": ["`langspan message WORKSPACE TEXT`", "`langspan handoff SESSION TEXT`", "`langspan messages status|show|retract`", "`langspan ack SESSION MESSAGE`", "`langspan swarm message TEXT [--to NAME]`"],
           "commands": ["message", "handoff", "ack", "messages"],
           "modules": ["crates/langspan-core/src/messages.rs", "crates/langspan-core/src/messages", "src/hook/message_output.rs"],
-          "docs": ["docs/concepts/message-delivery.md", "docs/usage/recap-notes-and-messages.md"],
+          "docs": ["docs/concepts/message-delivery.md", "docs/usage/notes-and-messages.md"],
           "tests": ["tests/messages.rs", "tests/sender.rs"],
           "verify": "langspan message WORKSPACE \"text\" --request-id ID; then langspan messages status WORKSPACE last"
         },
@@ -224,7 +224,7 @@
           "where": ["`langspan remember`", "`langspan forget`", "`langspan recall`", "`langspan decide`", "`langspan decisions`"],
           "commands": ["remember", "forget", "recall", "decide", "decisions"],
           "modules": ["crates/langspan-core/src/recall.rs", "crates/langspan-core/src/decisions.rs", "crates/langspan-core/src/anchors.rs"],
-          "docs": ["docs/usage/recap-notes-and-messages.md#notes-about-a-definition", "docs/usage/recap-notes-and-messages.md#standing-decisions"],
+          "docs": ["docs/usage/notes-and-messages.md#notes-about-a-definition", "docs/usage/notes-and-messages.md#standing-decisions"],
           "tests": ["tests/recall.rs", "tests/decisions.rs", "tests/anchored_notes.rs"],
           "verify": "langspan remember WORKSPACE \"text\" --request-id ID; then langspan recall WORKSPACE text finds it"
         },

@@ -8,7 +8,7 @@ In a terminal, `langspan` prints a short status: how many agents are working, wh
 
 ## Read it from a script
 
-`langspan status --json` includes a `summary` across all workspaces. It groups the local sessions of the current coordinator run into active, waiting for a landing turn, needing human input, settled and snoozed; the first three add up to `total`. `refusals_today` counts the refused writes and held commits since local midnight. The summary is null when the coordinator lacks the capability.
+`langspan status --json` includes a `summary` across all workspaces. It groups the local sessions of the current coordinator run into active, waiting for a landing turn, needing human input, settled and snoozed; the first three add up to `total`. `refusals_today` counts the refused writes and held commits since local midnight.
 
 ## Swarm control pane
 
