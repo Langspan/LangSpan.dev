@@ -225,8 +225,9 @@ impl<'a> Session<'a> {
                 Err(Failure::Transport("unavailable", message.clone()))
             }
             Outcome::Error { code, message } => {
-                let was_restarted = code == ErrorCode::StaleSession.as_str();
-                if was_restarted && let Some(register) = self.registered.take() {
+                let is_unchecked = code == ErrorCode::StaleSession.as_str()
+                    && matches!(request.command, Command::AdmitTool { .. });
+                if is_unchecked && let Some(register) = self.registered.take() {
                     self.call_by(wire_id("again", &[&request.request_id]), register, by)?;
                     return self.call_by(request.request_id, request.command, by);
                 }
