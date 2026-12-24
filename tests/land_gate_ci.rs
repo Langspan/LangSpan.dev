@@ -349,9 +349,9 @@ fn wire_contracts_run_in_langspan_core_within_the_tier1_budget() {
                     "-p",
                     "langspan-core",
                     "--test",
-                    "event_vectors",
-                    "--test",
-                    "tolerant_responses"
+                    "core",
+                    "-E",
+                    "test(/^(event_vectors|tolerant_responses)::/)"
                 ])
             );
         }
