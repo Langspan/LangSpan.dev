@@ -1769,11 +1769,11 @@ fn real_go_test_output_is_classified() {
             "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"add\")\n\t}\n}\n\nfunc TestNet(t *testing.T) { t.Fatal(\"timed out\") }\n\nfunc TestReady(t *testing.T) {\n\tif !Ready() {\n\t\tt.Fatal(\"not ready\")\n\t}\n}\n",
         ),
     ]);
-    let cache = format!("GOCACHE={}", f.base.join("gocache").display());
+    let cache = concat!("GOCACHE=", env!("CARGO_TARGET_TMPDIR"), "/go-build");
     let path = format!("GOPATH={}", f.base.join("gopath").display());
     let argv = [
         "env",
-        cache.as_str(),
+        cache,
         path.as_str(),
         "go",
         "test",
