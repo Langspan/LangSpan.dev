@@ -149,9 +149,8 @@ pub(crate) fn replaced_in(
     replaced_lines(config, session_id, before, &paths, deadline)
 }
 
-/// At most `MAX_WRITTEN` of the lines `found`, as an admission names them.
-/// Of more, those of sessions that are not live go first, and each file
-/// keeps its newest writer: what is cut could only have been shown.
+/// At most `MAX_WRITTEN` of the lines `found`: of more, those of sessions
+/// that are not live go first, and each file keeps its newest writer.
 pub(crate) fn fitted(
     config: &Config,
     mut found: Vec<WrittenLines>,
@@ -300,8 +299,7 @@ mod journal_lookup {
         let _ = fs::remove_dir_all(&base);
     }
 
-    /// 70 writers of one file do not take the place of the only writer of the
-    /// next one, also when the coordinator cannot say who is live.
+    /// Also when the coordinator cannot say who is live.
     #[test]
     fn a_cut_leaves_each_file_its_newest_writer() {
         let config = Config {
