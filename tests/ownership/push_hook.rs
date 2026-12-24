@@ -41,9 +41,10 @@ impl Fixture {
     /// behind both, and `origin/HEAD` names `main`.
     fn without_hook() -> Self {
         // Not the temporary folder: pushes there are not judged.
-        let kept = Path::new(env!("CARGO_TARGET_TMPDIR"));
-        fs::create_dir_all(kept).unwrap();
-        Self::at(support::scratch_dir_in(kept, "ls-pushhook"))
+        Self::at(support::scratch_dir_in(
+            Path::new("/var/tmp"),
+            "ls-pushhook",
+        ))
     }
 
     fn at(base: PathBuf) -> Self {
@@ -304,6 +305,18 @@ fn a_push_a_projects_own_tests_make_between_throwaway_repositories_is_not_judged
         &["-n", "-f", to_a_copy.to_str().unwrap(), "feat:main"],
     );
     assert!(said(&to_a_copy).contains(ROUTED), "{}", said(&to_a_copy));
+    let worktree = f.base.join("worktree");
+    let worktree = worktree.to_str().unwrap();
+    git(
+        &kept.work(),
+        &["worktree", "add", "-q", "--detach", worktree],
+    );
+    let into_kept = f.push(By::Agent, &["-n", worktree, ":feat"]);
+    assert!(
+        said(&into_kept).contains(REFUSED),
+        "a throwaway worktree of a repository that is kept: {}",
+        said(&into_kept)
+    );
 }
 
 #[test]
