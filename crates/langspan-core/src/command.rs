@@ -12,8 +12,8 @@ use crate::{
     AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, InterfaceChange,
     LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, Policy, PolicyCase,
     PresenceKind, ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin,
-    SymbolFindings, TestResults, ToSymbol, ToolIdentity, ToolResult, TurnQueueing, WaitResult,
-    WiderCheck, WrittenLines, is_false, is_zero_u64,
+    SymbolFindings, TestResults, ToolIdentity, ToolResult, TurnQueueing, WaitResult, WiderCheck,
+    WrittenLines, is_false, is_zero_u64,
 };
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 
@@ -429,7 +429,6 @@ pub enum Command {
         path: String,
         changes: Vec<InterfaceChange>,
         dependents: Vec<String>,
-        /// Nobody watched the workspace when it changed: no session is named.
         #[serde(default, skip_serializing_if = "crate::shared::is_false")]
         unwatched: bool,
     },
@@ -497,29 +496,15 @@ pub enum Command {
         /// each briefing (roadmap E4). Exclusive with `to`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         to_paths: Vec<String>,
-        /// Address it to the sessions concerned with a name (roadmap E4).
-        /// A client gives the name; the daemon fills in the files the
-        /// index finds it in. Exclusive with `to` and `to_paths`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        to_symbol: Option<ToSymbol>,
         /// Where `from` came from: `shell_hook`, `given` or `mcp`. Without
         /// `from`: `OWN_TERMINAL` for the owner, absent when unknown.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender_source: Option<String>,
-        /// Push it into the recipient's running session at once, through
-        /// that session's `langspan mcp` process, when it accepts pushes
-        /// (ADR 0048, capability `push_messages`). Needs `to`.
-        #[serde(default, skip_serializing_if = "is_false")]
-        now: bool,
     },
     /// The session has seen the message; it is not delivered to it again.
     AckMessage {
         session_id: String,
         message_id: String,
-        /// The session's `langspan mcp` process pushed it into the running
-        /// session (ADR 0048, capability `push_messages`).
-        #[serde(default, skip_serializing_if = "is_false")]
-        pushed: bool,
     },
     /// The hook wrote the complete reply containing this delivered brief.
     ConfirmMessageOutput {
@@ -708,19 +693,14 @@ pub enum Command {
         limit: u32,
     },
     /// Read-only: for each name that is defined in the workspace, up to
-    /// `limit` definitions and the files that mention it. Never recorded.
+    /// `limit` definitions, ranked, each with the files that mention its name
+    /// (roadmap C2). Never recorded.
     GraphContext {
         workspace_id: String,
         names: Vec<String>,
         limit: u32,
-        /// Rank each name's definitions and give each the files that
-        /// mention its name (roadmap C2). Without it the answer is the one
-        /// earlier builds give, in path order.
-        #[serde(default, skip_serializing_if = "is_false")]
-        rank: bool,
         /// The asking session, whose own files rank first.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        session_id: Option<String>,
+        session_id: String,
         /// Paths and qualifiers the prompt names (`store` in `store::upload`).
         /// Used for this query only: never logged, recorded or kept.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

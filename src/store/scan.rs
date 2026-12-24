@@ -64,9 +64,7 @@ impl Store {
         let file_changes = u32::try_from(changes.len()).unwrap_or(u32::MAX);
         let mut commands = Vec::new();
         let mut content_changes = Vec::new();
-        let head_moved = previous
-            .as_ref()
-            .is_some_and(|old| old.head != snapshot.head);
+        let head_moved = (previous.as_ref()).is_some_and(|old| old.head != snapshot.head);
         let mut left = known_but_unread(previous.as_deref(), snapshot);
         let to_come = (left.len() as u64).saturating_sub(snapshot.coverage.unreadable);
         let watched = self.behind.contains_key(workspace_id);
@@ -196,8 +194,6 @@ impl Store {
         Ok(observed)
     }
 
-    /// Nobody watches the checkout from now on: what its next scan finds is
-    /// laid to no session.
     pub(crate) fn unlook(&mut self, workspace_id: &str) {
         self.behind.remove(workspace_id);
     }

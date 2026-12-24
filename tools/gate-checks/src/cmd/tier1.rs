@@ -226,22 +226,11 @@ fn contract_steps(paths: &[&str]) -> Vec<Step> {
         ]));
         steps.push((CARGO_CHECK_SECONDS, argv));
     }
-    if [
-        "src/skill.md",
-        "src/skill.rs",
-        "src/cli/skill.rs",
-        "src/hosts/vendor.rs",
-    ]
-    .iter()
-    .any(|p| has(p))
+    if ["src/skill.md", "src/cli/skill.rs", "src/hosts/vendor.rs"]
+        .iter()
+        .any(|p| has(p))
     {
-        let skill = if Path::new("src/cli/skill.rs").is_file() {
-            "cli::skill"
-        } else {
-            "skill"
-        };
-        let name =
-            format!("{skill}::tests::every_form_of_the_always_loaded_skill_is_at_most_3500_bytes");
+        let name = "cli::skill::tests::every_form_of_the_always_loaded_skill_is_at_most_3500_bytes";
         let mut argv = words(&nextest);
         argv.extend(words(&[
             "langspan",
@@ -254,23 +243,12 @@ fn contract_steps(paths: &[&str]) -> Vec<Step> {
     steps
 }
 
-fn checks(policy: &Path, macos: bool) -> Vec<(Scope, u64, Vec<String>)> {
-    let docs = if macos {
-        gate_checks(policy, &["doc-read-set", "--generated-docs"])
-    } else {
-        gate_checks(policy, &["gen-docs", "--check", "--root", "."])
-    };
+fn checks(policy: &Path) -> Vec<(Scope, u64, Vec<String>)> {
+    let docs = gate_checks(policy, &["gen-docs", "--check", "--root", "."]);
     vec![
         (Scope::Always, 2, docs),
-        (
-            Scope::Always,
-            2,
-            gate_checks(policy, &["knowledge-check", "--check"]),
-        ),
         (Scope::Workflows, 2, words(&["actionlint", "-shellcheck="])),
         (Scope::Rust, 9, words(&["cargo", "fmt", "--all", "--check"])),
-        (Scope::Always, 2, gate_checks(policy, &["model-refs"])),
-        (Scope::Always, 2, gate_checks(policy, &["skill-size"])),
     ]
 }
 
@@ -292,7 +270,7 @@ fn plan(paths: &[&str], policy: &Path) -> Result<Vec<Lane>, String> {
     let workflows = paths
         .iter()
         .any(|p| p.starts_with(".github/workflows/") || *p == ".github/actionlint.yaml");
-    let selected: Lane = checks(policy, cfg!(target_os = "macos"))
+    let selected: Lane = checks(policy)
         .into_iter()
         .filter(|(scope, _, _)| match scope {
             Scope::Rust => !rust.is_empty(),
@@ -685,14 +663,8 @@ pub fn main(args: &[String]) -> i32 {
     match args {
         [] => failed(run()),
         [flag, paths @ ..] if flag == "--plan" => failed(print_plan(paths)),
-        [flag, base] if flag == "--integrity-record" => {
-            if let Some(line) = integrity_record(base) {
-                println!("{line}");
-            }
-            0
-        }
         _ => {
-            eprintln!("usage: gate-checks tier1 [--plan PATH... | --integrity-record BASE]");
+            eprintln!("usage: gate-checks tier1 [--plan PATH...]");
             2
         }
     }

@@ -1,6 +1,7 @@
 use crate::contents::{self, ARCHIVE_REQUIRED, NPM_REQUIRED, TARGETS};
 use crate::proc::{self, Background, Ran};
 use crate::report::{Status, Step, TOTAL};
+use crate::two_sessions;
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::fs;
@@ -38,6 +39,10 @@ server.listen(0, '127.0.0.1', async () => {
 });
 "#;
 
+const TIMED_RUNS: usize = 9;
+pub const STARTUP_LIMIT: Duration = Duration::from_millis(20);
+pub const REPLAY_LIMIT: Duration = Duration::from_millis(15);
+
 pub(crate) const GATE: &str = "#!/bin/sh\ntest -f base.txt\n";
 pub(crate) const POLICY: &str = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "gate.sh"]}"#;
 
@@ -53,6 +58,9 @@ pub struct Options {
     pub candidate: Candidate,
     pub source: PathBuf,
     pub keep: bool,
+    /// Judged in place of each timed run's real time, so that a test does not
+    /// depend on the machine's load. The commands still run.
+    pub fixed_time: Option<Duration>,
 }
 
 pub struct Outcome {
@@ -225,6 +233,20 @@ pub(crate) fn problems(doctor_json: &str) -> Option<u64> {
     let after = doctor_json.split_once("\"problems\":")?.1.trim_start();
     let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
     digits.parse().ok()
+}
+
+pub fn within(limit: Duration, samples: &[Duration]) -> Result<String, String> {
+    let mut sorted = samples.to_vec();
+    sorted.sort_unstable();
+    let median = *sorted.get(sorted.len() / 2).ok_or("nothing was timed")?;
+    let (took, allowed) = (median.as_millis(), limit.as_millis());
+    if took > allowed {
+        return Err(format!(
+            "took {took} ms (median of {}), over the limit of {allowed} ms; find what slowed it, or measure it on the release's runners and raise the limit in tools/release-smoke/src/packaged.rs",
+            samples.len()
+        ));
+    }
+    Ok(format!("{took} ms (median), limit {allowed} ms"))
 }
 
 impl Smoke {
@@ -616,10 +638,10 @@ impl Smoke {
         self.git(&work, &["add", "change.txt"])?;
         self.git(&work, &["commit", "-q", "-m", "smoke change"])?;
         let commit = self.git(&work, &["rev-parse", "HEAD"])?.trim().to_owned();
-        let ran = self.cli(&["land", &commit, "--session", "smoke"], SLOW)?;
+        let ran = self.cli(&["land", &commit], SLOW)?;
         ran.require_success()?;
-        if !ran.text().contains("LANDED") {
-            return Err(format!("land exited 0 without LANDED:\n{}", ran.text()));
+        if !ran.text().contains("is on trunk") {
+            return Err(format!("land exited 0 without a landing:\n{}", ran.text()));
         }
         let hub = self.hub();
         let landed = self.git(&hub, &["show", "trunk:change.txt"])?;
@@ -649,10 +671,29 @@ impl Smoke {
         Ok(format!("{} line(s)", ran.stdout.lines().count()))
     }
 
+    fn timed(&self, arg: &str, limit: Duration, fixed: Option<Duration>) -> Result<String, String> {
+        let installed = self
+            .home
+            .join(".npm-global/lib/node_modules/langspan/vendor/langspan");
+        let mut samples = Vec::with_capacity(TIMED_RUNS);
+        for run in 0..=TIMED_RUNS {
+            let mut command = self.command(&installed, &self.home);
+            let ran = self.ok(command.arg(arg), QUICK)?;
+            if run > 0 {
+                samples.push(fixed.unwrap_or(ran.elapsed));
+            }
+        }
+        within(limit, &samples)
+    }
+
     fn two_sessions(&self) -> Result<String, String> {
-        let ran = self.cli(&["demo"], SLOW)?;
-        ran.require_success()?;
-        two_sessions_verdict(&ran.stdout)
+        let seen = two_sessions::run(&self.base.join("two"), |work| {
+            self.command(self.langspan(), work)
+        })?;
+        for said in [&seen.first, &seen.second, &seen.afterwards] {
+            self.leak_check("a hook", said)?;
+        }
+        two_sessions::verdict(&seen)
     }
 
     fn stop_daemon(&mut self) -> Result<String, String> {
@@ -684,54 +725,20 @@ impl Smoke {
         self.step("tarball-contents", |smoke| smoke.check_tarball())?;
         self.step("npm-install", |smoke| smoke.install())?;
         self.step("version", |smoke| smoke.version())?;
+        self.step("startup-time", |smoke| {
+            smoke.timed("--version", STARTUP_LIMIT, options.fixed_time)
+        })?;
         self.step("daemon", Smoke::start_daemon)?;
         self.step("doctor", |smoke| smoke.doctor())?;
         self.step("init", |smoke| smoke.init())?;
         self.step("land", |smoke| smoke.land())?;
         self.step("replay", |smoke| smoke.replay())?;
+        self.step("replay-time", |smoke| {
+            smoke.timed("replay", REPLAY_LIMIT, options.fixed_time)
+        })?;
         self.step("two-sessions", |smoke| smoke.two_sessions())?;
         Ok(())
     }
-}
-
-pub fn two_sessions_verdict(demo: &str) -> Result<String, String> {
-    let line = |number: &str| {
-        demo.lines()
-            .find(|line| line.trim_start().starts_with(number))
-            .unwrap_or("")
-    };
-    let expected = [
-        ("1.", "admitted", "alice's first edit was not admitted"),
-        (
-            "2.",
-            "refused",
-            "bob's edit of alice's held file was not refused",
-        ),
-        (
-            "4.",
-            "admitted",
-            "bob's edit after alice's hold ended was not admitted",
-        ),
-    ];
-    for (number, word, failure) in expected {
-        if !line(number).contains(word) {
-            return Err(format!("langspan demo: {failure}:\n{demo}"));
-        }
-    }
-    if !demo.contains("LangSpan coordination conflict") {
-        return Err(format!(
-            "langspan demo refused bob without the conflict notice the hook sends:\n{demo}"
-        ));
-    }
-    if !demo.contains("Removed the demo's coordinator and files") {
-        return Err(format!(
-            "langspan demo did not remove its coordinator and files:\n{demo}"
-        ));
-    }
-    Ok(
-        "alice admitted, bob refused on the same file, then admitted once alice's hold ended"
-            .into(),
-    )
 }
 
 impl Smoke {

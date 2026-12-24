@@ -350,7 +350,7 @@ pub fn inflight_told(state: &State, session_id: &str, item: &InflightSymbol) -> 
 
 /// The worktree root and reporting session of an in-flight symbol, from
 /// projected state; `None` when its workspace is not registered.
-pub fn inflight_notice(state: &State, item: &InflightSymbol) -> Option<InflightNotice> {
+pub(crate) fn inflight_notice(state: &State, item: &InflightSymbol) -> Option<InflightNotice> {
     let workspace = state.workspaces.get(&item.workspace_id)?;
     let session = state
         .activity
@@ -406,10 +406,8 @@ pub struct NameContext {
     pub mentioned_in: Vec<String>,
     /// True when more definitions or mentioning files exist than are listed.
     pub truncated: bool,
-    /// In a ranked answer, how many definitions the name has: those listed
-    /// and those left out (roadmap C2).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub definition_count: Option<u32>,
+    /// How many definitions the name has, listed or left out.
+    pub definition_count: u32,
 }
 
 /// A file moved
@@ -919,8 +917,7 @@ pub(crate) fn decide_observe_interface(
     state: &State,
     workspace_id: &String,
     path: &String,
-    changes: &Vec<InterfaceChange>,
-    (dependents, unwatched): (&Vec<String>, bool),
+    (changes, dependents, unwatched): (&Vec<InterfaceChange>, &Vec<String>, bool),
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {

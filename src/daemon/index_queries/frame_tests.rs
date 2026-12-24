@@ -60,7 +60,7 @@ fn context(definitions: usize, dependents: usize, long: usize) -> Vec<langspan_c
                 .collect(),
             mentioned_in: (0..5).map(|c| path("callers", c)).collect(),
             truncated: false,
-            definition_count: Some(definitions as u32 + 1),
+            definition_count: definitions as u32 + 1,
         })
         .collect()
 }
@@ -99,7 +99,7 @@ fn a_code_context_cuts_dependents_first_and_keeps_their_counts() {
         assert_eq!(matched.definitions.len(), 3, "every definition kept");
         assert_eq!(matched.mentioned_in.len(), 5);
         assert!(!matched.truncated, "only dependents were cut");
-        assert_eq!(matched.definition_count, Some(4));
+        assert_eq!(matched.definition_count, 4);
         for symbol in &matched.definitions {
             let kept = symbol.dependents.as_ref().unwrap().len();
             assert!(kept < 5, "{kept}");
@@ -115,23 +115,22 @@ fn a_code_context_cuts_dependents_first_and_keeps_their_counts() {
 #[test]
 fn a_code_context_cuts_mentioning_files_then_definitions_then_names() {
     let coverage = GraphCoverage::default();
-    let mut unranked = context(3, 0, 800);
-    for matched in &mut unranked {
-        matched.definition_count = None;
+    let mut plain = context(3, 0, 800);
+    for matched in &mut plain {
         for symbol in &mut matched.definitions {
             symbol.dependents = None;
             symbol.dependent_count = None;
         }
     }
-    assert!(fit_context(&mut unranked, &coverage));
-    assert_eq!(unranked.len(), 12);
+    assert!(fit_context(&mut plain, &coverage));
+    assert_eq!(plain.len(), 12);
     assert!(
-        unranked
+        plain
             .iter()
             .all(|m| m.truncated && m.mentioned_in.len() < 5)
     );
-    assert!(unranked.iter().all(|m| m.definitions.len() == 3));
-    encodes(unranked);
+    assert!(plain.iter().all(|m| m.definitions.len() == 3));
+    encodes(plain);
 
     let whole = context(3, 5, 1900);
     let mut fewer = whole.clone();
@@ -141,7 +140,7 @@ fn a_code_context_cuts_mentioning_files_then_definitions_then_names() {
         assert!(matched.truncated && matched.mentioned_in.is_empty());
         assert!(matched.definitions.len() < 3);
         assert_eq!(matched.definitions[0].path, whole.definitions[0].path);
-        assert_eq!(matched.definition_count, Some(4), "still counted");
+        assert_eq!(matched.definition_count, 4, "still counted");
     }
     encodes(fewer);
 

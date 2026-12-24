@@ -44,7 +44,7 @@ pub fn named_paths(
     children: &[String],
     prefixes: &[&str],
     limit: usize,
-) -> Vec<Vec<String>> {
+) -> Vec<(usize, Vec<String>)> {
     let mut consumed = 0;
     let scopes = inline_scopes(text);
     let mut out = Vec::new();
@@ -93,7 +93,7 @@ pub fn named_paths(
             }
             if !path.is_empty() {
                 path.truncate(limit);
-                out.push(path);
+                out.push((whole.start, path));
             }
         }
     }

@@ -73,7 +73,6 @@ pub(super) struct Owner {
     /// When an urgent scan may start. All checkouts share one allowance: a
     /// fifth of a core for one busy checkout, half of one for any number.
     next_urgent: Instant,
-    /// The checkouts whose map is kept up to date, with their last scan.
     looked: BTreeMap<String, Instant>,
     /// The files each checkout has that no scan got to yet.
     unread: BTreeMap<String, u64>,
@@ -343,7 +342,7 @@ impl Owner {
                     self.urgent.push_back(id);
                 }
             }
-            parts.hub.1.answer(store.state(), response, job.reply);
+            let _ = job.reply.send(response);
             if let Some(id) = removed {
                 self.note_removed(&id);
             }

@@ -89,7 +89,6 @@ pub(super) fn graph_context(
         workspace_id,
         names,
         limit,
-        rank,
         session_id,
         qualifiers,
     } = command
@@ -103,23 +102,9 @@ pub(super) fn graph_context(
     let limit = *limit;
     langspan_core::validate_graph_context(names, limit)
         .map_err(|error| (ErrorCode::InvalidGraphContext, error.message))?;
-    langspan_core::validate_rank(session_id.as_deref(), qualifiers)
+    langspan_core::validate_rank(qualifiers)
         .map_err(|error| (ErrorCode::InvalidGraphContext, error.message))?;
-    if !rank && (session_id.is_some() || !qualifiers.is_empty()) {
-        return Err((
-            ErrorCode::InvalidGraphContext,
-            "session_id and qualifiers rank a query: send them with rank set".into(),
-        ));
-    }
-    let inputs = rank.then(|| {
-        langspan_core::rank_inputs(
-            state,
-            workspace_id,
-            session_id.as_deref(),
-            qualifiers,
-            now_ms(),
-        )
-    });
+    let inputs = langspan_core::rank_inputs(state, workspace_id, session_id, qualifiers, now_ms());
     let unavailable = |message: String| (ErrorCode::IndexUnavailable, message);
     let of = Registration::of(state, workspace_id)
         .ok_or_else(|| unavailable("workspace is not registered".into()))?;
@@ -130,41 +115,21 @@ pub(super) fn graph_context(
         .with_coverage(&of, |graph| {
             let mut matches = Vec::new();
             for name in names {
-                if let Some(inputs) = &inputs {
-                    let (definitions, total) =
-                        ranked_definitions(graph, inputs, workspace_id, name, limit)?;
-                    if definitions.is_empty() {
-                        continue;
-                    }
-                    let files = langspan_core::CONTEXT_FILES;
-                    let mut mentioned_in = graph.mentioned_in(workspace_id, name, files)?;
-                    let truncated = total > limit || mentioned_in.len() > files as usize;
-                    mentioned_in.truncate(files as usize);
-                    matches.push(langspan_core::NameContext {
-                        name: name.clone(),
-                        definitions,
-                        mentioned_in,
-                        truncated,
-                        definition_count: Some(total),
-                    });
-                    continue;
-                }
-                let mut definitions = graph.symbol(workspace_id, name, limit)?;
+                let (definitions, total) =
+                    ranked_definitions(graph, &inputs, workspace_id, name, limit)?;
                 if definitions.is_empty() {
                     continue;
                 }
                 let files = langspan_core::CONTEXT_FILES;
                 let mut mentioned_in = graph.mentioned_in(workspace_id, name, files)?;
-                let truncated =
-                    definitions.len() > limit as usize || mentioned_in.len() > files as usize;
-                definitions.truncate(limit as usize);
+                let truncated = total > limit || mentioned_in.len() > files as usize;
                 mentioned_in.truncate(files as usize);
                 matches.push(langspan_core::NameContext {
                     name: name.clone(),
                     definitions,
                     mentioned_in,
                     truncated,
-                    definition_count: None,
+                    definition_count: total,
                 });
             }
             Ok(matches)
@@ -595,7 +560,7 @@ pub(super) use brief::prepare_brief;
 
 /// The names of the workspace's anchored notes that one of `concerned`
 /// mentions, as the index finds them (roadmap E1). A name match, as
-/// `langspan_references`. Empty without a scan of the current
+/// `graph references`. Empty without a scan of the current
 /// registration; at most `MAX_NOTES` names are looked up.
 fn mentioned_anchors(
     graph: &crate::graph::Index,
@@ -610,10 +575,7 @@ fn mentioned_anchors(
     let (found, _) = graph.with_coverage(&of, |graph| {
         let mut found = std::collections::BTreeSet::new();
         for name in lookups.keys() {
-            if !graph
-                .mentioning(workspace_id, ("", name), &[], concerned, 1)?
-                .is_empty()
-            {
+            if !graph.mentioning(workspace_id, name, concerned)?.is_empty() {
                 found.insert(name.clone());
             }
         }

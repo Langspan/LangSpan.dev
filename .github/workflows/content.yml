@@ -55,7 +55,6 @@ jobs:
             tools/gate-checks
             scripts/gate-checks.sh
             scripts/content-blocklist.txt
-            scripts/ratchets/file-ceilings.tsv
             .github/workflows/decision-oracle.yml
             scripts/frozen-decision-oracle.sh
             .langspan/decision-approvals.json
@@ -70,7 +69,6 @@ jobs:
             .github/workflows/macos-postmerge.yml
             scripts/ci-shard-results.sh
             .github/workflows/test-integrity.yml
-            scripts/verify-promotion.sh
             scripts/land-gate.sh
             scripts/green-sha.sh
             .github/workflows/incident-guard.yml

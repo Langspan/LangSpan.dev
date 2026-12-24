@@ -67,7 +67,6 @@ pub(in crate::daemon) fn checked_calls(
 pub(in crate::daemon) struct RenameCallers {
     pub(in crate::daemon) callers: Vec<PeerCallers>,
     pub(in crate::daemon) unchecked: u32,
-    /// Whether one of those has a scan to come.
     pub(in crate::daemon) to_come: bool,
 }
 
@@ -152,7 +151,8 @@ pub(in crate::daemon) fn peer_callers(
                 if Instant::now() >= deadline {
                     break 'batches;
                 }
-                let files = graph.caller_candidates(&registration, name, &batch)?;
+                let files =
+                    graph.mentioning(&registration.workspace_id, name, batch.iter().copied())?;
                 for (path, digest) in files {
                     if Instant::now() >= deadline {
                         break 'batches;

@@ -234,6 +234,7 @@ fn user_install_of(
         if complete
             && first.executable.is_file()
             && server_current
+            && !user_install::mcp_has_removed_option(vendor, &files.mcp)
             && !names_default_state_dir(vendor, files)
         {
             UserInstall::Current

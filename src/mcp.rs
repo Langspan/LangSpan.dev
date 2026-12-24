@@ -19,7 +19,6 @@ use crate::protocol::{MAX_FRAME_BYTES, Request, Response};
 use crate::{ipc::client, process::bounded::wait_for_deadline_async};
 
 mod args;
-mod channel;
 mod commits;
 mod coordination;
 mod frame;
@@ -45,8 +44,6 @@ struct McpAdapter {
     /// by the watcher task; `false` until it has looked.
     hooked: Arc<AtomicBool>,
     quiet_ms: u64,
-    /// `--accept-push`: messages sent with `now` are pushed in (ADR 0048).
-    accept_push: bool,
 }
 
 impl McpAdapter {
@@ -98,9 +95,6 @@ impl McpAdapter {
                 HIDDEN_WHEN_HOOKED.join(", "),
                 HOOK_QUIET_MS / 60_000
             ));
-        }
-        if self.accept_push {
-            text.push_str(channel::CHANNEL_INSTRUCTIONS);
         }
         text
     }
@@ -264,11 +258,10 @@ impl McpAdapter {
 impl ServerHandler for McpAdapter {
     fn get_info(&self) -> rmcp::model::ServerConfig {
         let tools = rmcp::model::ServerCapabilities::builder().enable_tools();
-        let mut capabilities = match self.list {
+        let capabilities = match self.list {
             ToolList::All => tools.build(),
             ToolList::Hooked { .. } => tools.enable_tool_list_changed().build(),
         };
-        channel::declare(&mut capabilities, self.accept_push);
         rmcp::model::ServerConfig::new(capabilities)
             .with_server_info(rmcp::model::Implementation::new(
                 "langspan",
@@ -303,10 +296,7 @@ impl ServerHandler for McpAdapter {
 
     async fn on_initialized(&self, context: rmcp::service::NotificationContext<rmcp::RoleServer>) {
         if let ToolList::Hooked { host } = &self.list {
-            tokio::spawn(self.clone().watch(host.clone(), context.peer.clone()));
-        }
-        if self.accept_push {
-            tokio::spawn(self.clone().relay_pushes(context.peer));
+            tokio::spawn(self.clone().watch(host.clone(), context.peer));
         }
     }
 }
@@ -314,7 +304,6 @@ impl ServerHandler for McpAdapter {
 pub async fn serve(
     state_dir: PathBuf,
     list: ToolList,
-    accept_push: bool,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let (input, output) = stdio();
     let transport =
@@ -327,7 +316,6 @@ pub async fn serve(
         cwd,
         hooked: Arc::new(AtomicBool::new(false)),
         quiet_ms: quiet_ms(),
-        accept_push,
     };
     let service = adapter.serve(transport).await?;
     service.waiting().await?;

@@ -1,14 +1,14 @@
-//! Ruby (`.rb`, roadmap D6): definitions, the export rule, signatures and
-//! imports. Call sites are in `calls.rs`.
+//! Ruby (`.rb`, roadmap D6): definitions, the export rule and signatures.
+//! Call sites are in `calls.rs`.
 //!
 //! Only static visibility is read: bare `private`/`protected`/`public`,
 //! `private def f`, `private :f` and `private_constant :X`.
 
-use crate::calls::{Arity, make_symbol, plain_string, push_import, valid_name};
+use crate::calls::{Arity, make_symbol, valid_name};
 use crate::{FileGraph, SymbolKind, between, text};
 use tree_sitter::Node;
 
-/// Ruby's imports and definitions. `None` when `node` is neither, so the
+/// Ruby's definitions. `None` when `node` is none, so the
 /// caller looks at it as a reference; otherwise what `visit` returns.
 pub(crate) fn visit(
     node: Node,
@@ -17,10 +17,6 @@ pub(crate) fn visit(
     graph: &mut FileGraph,
 ) -> Option<Option<usize>> {
     let kind = node.kind();
-    if kind == "call" {
-        import(node, source, graph);
-        return None;
-    }
     let (symbol_kind, name) = match kind {
         "class" | "module" => {
             let raw = node.child_by_field_name("name")?;
@@ -76,30 +72,6 @@ pub(crate) fn visit(
         node.child_by_field_name("body"),
     ));
     Some((name.id() == node.child_by_field_name("name")?.id()).then_some(name.id()))
-}
-
-fn import(call: Node, source: &[u8], graph: &mut FileGraph) {
-    if call.child_by_field_name("receiver").is_some() {
-        return;
-    }
-    let relative = match call.child_by_field_name("method").map(|m| text(m, source)) {
-        Some("require") => false,
-        Some("require_relative") => true,
-        _ => return,
-    };
-    let Some(written) = call
-        .child_by_field_name("arguments")
-        .and_then(|a| a.named_child(0))
-        .and_then(|p| plain_string(p, source))
-    else {
-        return;
-    };
-    let name = if relative && !written.starts_with('.') {
-        format!("./{written}")
-    } else {
-        written.to_owned()
-    };
-    push_import(graph, &name, call);
 }
 
 fn exported(node: Node, kind: SymbolKind, name: &str, source: &[u8]) -> bool {

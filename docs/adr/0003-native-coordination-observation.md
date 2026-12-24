@@ -545,5 +545,10 @@ hook can distinguish successful commands from failures. The two observed
 Bash post hooks returned identical text for exit 0 and exit 2.
 [Run and retained records](../evidence/codex-mid-turn/README.md).
 
+**Amended 24 December 2026.** A message does not depend on how the command
+ended, so waiting messages now come after a Bash call too. Codex CLI 0.174.0
+gave its agent that text after exit 0 and after exit 3. Other news, and any
+statement about the outcome, still wait for a patch or the next prompt.
+
 Revisit when a native capture shows a reliable Bash outcome or a change to
 the patch event.

@@ -13,7 +13,7 @@
 //! day old are removed at a later mark.
 
 use super::{
-    BREAK_FILES, Identities, REASON_LIMIT, Reply, Response, Session, failure_reply, file_content,
+    BREAK_FILES, Failure, Identities, REASON_LIMIT, Reply, Session, failure_reply, file_content,
     held_once, quoted, session_label, truncate, wire_id,
 };
 use langspan_core::{Command, HeldRename, Outcome, PeerCallers, RefusalKind};
@@ -26,7 +26,6 @@ use std::{
 
 const HELD_RENAME: &str = "LangSpan: rename held once.";
 const DIR: &str = "rename-held";
-/// The look at a worktree nobody works in comes first, while time is left.
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 mod continuation;
@@ -36,6 +35,31 @@ use visibility::PrivateScope;
 impl Session<'_> {
     pub(super) fn replayed_rename(&self, ids: &Identities, input: &str) -> Option<Reply> {
         continuation::replay(&self.config.state_dir, &self.rename_receipt_id(ids, input))
+    }
+
+    fn renamed_callers(
+        &self,
+        ids: &Identities,
+        names: &[String],
+        start_by: Instant,
+    ) -> Result<Outcome, Failure> {
+        let mut asked = 0;
+        loop {
+            let id = [self.source, &ids.operation_id, &asked.to_string()];
+            let command = Command::CheckCalls {
+                session_id: ids.session_id.clone(),
+                calls: Vec::new(),
+                renamed: names.to_vec(),
+            };
+            let outcome = (self.call_by(wire_id("rename-check", &id), command, start_by))?.outcome;
+            let next = Instant::now() + LOOK_AGAIN;
+            let to_come = matches!(&outcome, Outcome::CallBreaks { coverage, ready: true, .. } if coverage.scan_running);
+            if !to_come || next + LOOK_AGAIN >= start_by {
+                return Ok(outcome);
+            }
+            crate::process::bounded::wait_for_deadline(next);
+            asked += 1;
+        }
     }
 
     fn rename_receipt_id(&self, ids: &Identities, input: &str) -> String {
@@ -110,24 +134,7 @@ impl Session<'_> {
         let Some(start_by) = start_by.filter(|_| !late()) else {
             return Some(Err(LATE.into()));
         };
-        let mut asked = 0;
-        let checked = loop {
-            let id = [self.source, &ids.operation_id, &asked.to_string()];
-            let command = Command::CheckCalls {
-                session_id: ids.session_id.clone(),
-                calls: Vec::new(),
-                renamed: names.clone(),
-            };
-            let checked = self.call_by(wire_id("rename-check", &id), command, start_by);
-            let next = Instant::now() + LOOK_AGAIN;
-            let to_come = matches!(&checked, Ok(Response { outcome: Outcome::CallBreaks { coverage, ready: true, .. }, .. }) if coverage.scan_running);
-            if !to_come || next + LOOK_AGAIN >= start_by {
-                break checked;
-            }
-            crate::process::bounded::wait_for_deadline(next);
-            asked += 1;
-        };
-        let (callers, unchecked) = match checked.map(|response| response.outcome) {
+        let (callers, unchecked) = match self.renamed_callers(ids, &names, start_by) {
             Ok(Outcome::CallBreaks { ready: false, .. }) => {
                 return Some(Err(
                     "rename check skipped: the source index is not ready".into()

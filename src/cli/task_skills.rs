@@ -206,18 +206,11 @@ pub fn tools() -> Vec<&'static str> {
 }
 
 #[cfg(test)]
-mod size_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
     /// The most one task skill may hold.
     const MAX_BYTES: usize = 4 * 1024;
-
-    pub(super) fn fits_size_limit(bytes: usize) -> bool {
-        bytes <= MAX_BYTES
-    }
 
     /// The messages the task skills quote, in double quotes.
     fn quotes() -> Vec<String> {
@@ -240,7 +233,7 @@ mod tests {
         for skill in &SKILLS {
             let text = render(skill, Path::new("/home/someone/.local/bin/langspan"));
             assert!(
-                fits_size_limit(text.len()),
+                text.len() <= MAX_BYTES,
                 "{}: {} bytes",
                 skill.name,
                 text.len()
@@ -256,6 +249,54 @@ mod tests {
                 skill.name
             );
             assert!(!skill.description.contains(['"', '\\']), "{}", skill.name);
+        }
+    }
+
+    /// One-line YAML text: double-quoted, or plain without what ends plain text.
+    fn is_yaml_text(value: &str) -> bool {
+        if value.starts_with('"') {
+            return serde_json::from_str::<String>(value).is_ok_and(|text| !text.trim().is_empty());
+        }
+        !value.is_empty()
+            && !value.starts_with(|first| "[]{}&*!|>'%@`\"#,?:- ".contains(first))
+            && !value.contains(": ")
+            && !value.contains(" #")
+            && !value.ends_with(':')
+    }
+
+    #[test]
+    fn every_skill_has_the_name_and_description_without_which_a_host_drops_it() {
+        assert!(!is_yaml_text("Use when asked: review"));
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut skills = vec![crate::cli::skill::render(
+            crate::hosts::vendor::Vendor::ClaudeCode,
+        )];
+        let written = SKILLS.iter();
+        skills.extend(written.map(|skill| render(skill, Path::new("langspan"))));
+        for dir in [
+            root.join("packaging/claude-code-plugin/skills"),
+            root.join(".agents/skills"),
+            root.join(".claude/skills"),
+        ] {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let file = entry.unwrap().path().join("SKILL.md");
+                let text = std::fs::read_to_string(&file);
+                skills.push(text.unwrap_or_else(|e| panic!("{}: {e}", file.display())));
+            }
+        }
+        assert!(skills.len() > 6);
+        for text in skills {
+            let head = text
+                .strip_prefix("---\n")
+                .and_then(|text| text.split_once("\n---\n"));
+            let head = head.unwrap_or_else(|| panic!("no frontmatter: {text}")).0;
+            for key in ["name: ", "description: "] {
+                let value = head.lines().find_map(|line| line.strip_prefix(key));
+                assert!(
+                    value.is_some_and(is_yaml_text),
+                    "{key}must be one line of YAML text; put it in double quotes: {head}"
+                );
+            }
         }
     }
 

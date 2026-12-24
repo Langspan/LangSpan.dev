@@ -1048,19 +1048,23 @@ fn user_skill_findings(
     }
 }
 
-fn default_state_dir_finding(
+fn outdated_entry_findings(
     vendor: crate::install::Vendor,
     files: &crate::install::user_install::HostFiles,
-) -> Option<(bool, String)> {
+) -> impl Iterator<Item = (bool, String)> {
+    use crate::install::user_install;
     let name = vendor.name();
-    crate::install::user_install::detect::names_default_state_dir(vendor, files).then(|| {
-        (
-            false,
-            format!(
-                "{name}: LangSpan's user-level entries name the default state directory, so they ignore LANGSPAN_STATE_DIR; run `langspan install --hosts {name} --apply` again."
-            ),
+    let again = format!("run `langspan install --hosts {name} --apply` again.");
+    let default = user_install::detect::names_default_state_dir(vendor, files).then(|| {
+        format!("{name}: LangSpan's user-level entries name the default state directory, so they ignore LANGSPAN_STATE_DIR; {again}")
+    });
+    let removed = user_install::mcp_has_removed_option(vendor, &files.mcp).then(|| {
+        format!(
+            "{name}: the MCP server in {} has an option this version does not take, so it does not start; {again}",
+            files.mcp.display()
         )
-    })
+    });
+    default.into_iter().chain(removed).map(|text| (false, text))
 }
 
 fn user_level_findings(
@@ -1193,7 +1197,7 @@ fn user_level_findings(
                 server.executable.clone(),
             ));
         }
-        findings.extend(default_state_dir_finding(vendor, &files));
+        findings.extend(outdated_entry_findings(vendor, &files));
         match hooks.first() {
             Some(first) => {
                 let mut problems = String::new();

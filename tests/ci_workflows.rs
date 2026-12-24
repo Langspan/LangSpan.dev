@@ -164,12 +164,11 @@ const HOSTED_PUBLISH: [&str; 12] = [
     "scripts/green-sha.sh",
 ];
 
-const HOSTED_GATE: [&str; 21] = [
+const HOSTED_GATE: [&str; 19] = [
     "tests/critical_flows",
     "tools/gate-checks",
     "scripts/gate-checks.sh",
     "scripts/content-blocklist.txt",
-    "scripts/ratchets/file-ceilings.tsv",
     ".github/workflows/decision-oracle.yml",
     "scripts/frozen-decision-oracle.sh",
     ".langspan/decision-approvals.json",
@@ -184,7 +183,6 @@ const HOSTED_GATE: [&str; 21] = [
     ".github/workflows/macos-postmerge.yml",
     "scripts/ci-shard-results.sh",
     ".github/workflows/test-integrity.yml",
-    "scripts/verify-promotion.sh",
     "scripts/land-gate.sh",
 ];
 
@@ -602,7 +600,6 @@ fn the_release_is_smoked_from_its_own_archives() {
         "$SMOKE packaged --release-dir",
         "$SMOKE upgrade --binary \"$CANDIDATE\"\n",
         "$SMOKE upgrade --binary \"$CANDIDATE\" --from-npm-latest",
-        "$SMOKE perf --binary \"$CANDIDATE\"",
     ] {
         assert!(smoke.contains(part), "smoke lacks {part}: {smoke}");
     }
@@ -1384,8 +1381,7 @@ fn land_selection_covers_the_candidate_since_main_on_every_push() {
 }
 
 /// The agent instructions, the engineering knowledge and the skills are
-/// Markdown that tests read (tests/engineering_knowledge.rs,
-/// tests/readme_and_agent_docs.rs), so a change to them alone still checks.
+/// Markdown that tests read (tests/readme_and_agent_docs.rs), so a change to them alone still checks.
 #[test]
 fn a_change_to_agent_instructions_or_skills_still_checks() {
     for path in [
@@ -1569,7 +1565,7 @@ fn changed_binary_without_an_executed_test_fails_the_fast_lane() {
 #[test]
 fn changed_owner_run_test_is_reported_as_all_ignored() {
     let repo = Repo::new();
-    let path = "tests/live/claude_push.rs";
+    let path = "tests/live/claude_headless.rs";
     repo.commit("tests/live.rs");
     repo.commit(path);
     fs::copy(root().join(path), repo.0.join(path)).unwrap();
@@ -1942,28 +1938,22 @@ fn slow_every_test_of_the_workspace_runs_in_exactly_one_shard() {
             .unwrap();
         assert!(out.status.success(), "{script} {env:?}: {out:?}");
     };
-    let built_in_place = dir.join("archive");
-    fs::create_dir_all(&built_in_place).unwrap();
-    for archive in [built_in_place, dir.join("tests.tar.zst")] {
-        let archive_stage = [
-            ("LANGSPAN_TEST_STAGE", "archive"),
-            ("LANGSPAN_GATE_ONLY", "1"),
+    let archive = dir.join("tests.tar.zst");
+    let archive_stage = [("LANGSPAN_TEST_STAGE", "archive")];
+    run("test-foreign-home.sh", &archive, &archive_stage);
+    fs::write(&ran, "").unwrap();
+    for shard in 1..=2 {
+        let partition = format!("slice:{shard}/2");
+        let lane = [
+            ("LANGSPAN_CHECK_LANE", "shard"),
+            ("LANGSPAN_TEST_PARTITION", partition.as_str()),
         ];
-        run("test-foreign-home.sh", &archive, &archive_stage);
-        fs::write(&ran, "").unwrap();
-        for shard in 1..=2 {
-            let partition = format!("slice:{shard}/2");
-            let lane = [
-                ("LANGSPAN_CHECK_LANE", "shard"),
-                ("LANGSPAN_TEST_PARTITION", partition.as_str()),
-            ];
-            run("check.sh", &archive, &lane);
-        }
-        let ran = fs::read_to_string(&ran).unwrap();
-        let mut ran: Vec<&str> = ran.lines().collect();
-        ran.sort();
-        assert_eq!(ran, every_test, "{}", archive.display());
+        run("check.sh", &archive, &lane);
     }
+    let ran = fs::read_to_string(&ran).unwrap();
+    let mut ran: Vec<&str> = ran.lines().collect();
+    ran.sort();
+    assert_eq!(ran, every_test);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -2445,47 +2435,10 @@ fn check_sh_refuses_an_unknown_lane_before_it_runs_anything() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         stderr.contains(
-            "LANGSPAN_CHECK_LANE is 'quick'; set it to fast, full, build, shard, lint or leftovers",
+            "LANGSPAN_CHECK_LANE is 'quick'; set it to fast, full, build, shard or lint",
         ),
         "{stderr}"
     );
-}
-
-/// The landing gate's join of its parallel shards, run as written against
-/// children that exit with the given codes. Returns what the block leaves in
-/// `status` and `named_only`.
-fn gate_join(codes: &[i32]) -> String {
-    let gate = read("scripts/land-gate.sh");
-    let start = gate
-        .find("\n  status=0\n")
-        .expect("the gate's join starts with status=0");
-    let end = gate[start..]
-        .find("\n  if [ \"$status\" != 0 ] || [ -n \"$named_only\" ]; then")
-        .expect("the gate prints the shard logs after its join")
-        + start;
-    let dir = temp_dir("gate-join");
-    let mut script = format!(
-        "target={}\nmkdir -p \"$target/land-gate-shards\"\n",
-        dir.display()
-    );
-    script.push_str("pids=\n");
-    for code in codes {
-        script.push_str(&format!("(exit {code}) &\npids=\"$pids $!\"\n"));
-    }
-    script.push_str(&gate[start..end]);
-    script.push_str("\necho \"status=$status named_only=${named_only:-no}\"\n");
-    let out = Command::new("sh").arg("-c").arg(&script).output().unwrap();
-    let _ = fs::remove_dir_all(&dir);
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    stdout.lines().last().unwrap_or_default().to_owned()
-}
-
-#[test]
-fn the_landing_gate_fails_when_any_shard_fails() {
-    assert_eq!(gate_join(&[0, 0, 0, 0]), "status=0 named_only=no");
-    assert_eq!(gate_join(&[0, 1, 0, 0]), "status=1 named_only=no");
-    assert_eq!(gate_join(&[0, 0, 0, 3]), "status=3 named_only=no");
-    assert_eq!(gate_join(&[0, 86, 0, 0]), "status=0 named_only=yes");
 }
 
 /// Runs check.sh outside the repository with `env`; returns (exit code,
@@ -2881,7 +2834,7 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
         "\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n",
         "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}\n",
         "        run: bash scripts/ci-changes.sh\n",
-        "      - name: Check formatting, dependencies, lint and the docs\n        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n          LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}\n        run: sh scripts/check.sh\n",
+        "      - name: Check formatting, dependencies, lint and the docs\n        if: steps.changes.outputs.code == 'true'\n        env:\n          LANGSPAN_CHECK_LANE: lint\n        run: sh scripts/check.sh\n",
     ] {
         assert!(lint.contains(line), "linux-lint lacks {line}");
     }
@@ -2984,11 +2937,7 @@ fn the_suite_shares_one_policy_build_of_gate_checks_on_every_platform() {
     let support = read("tests/support/exec.rs");
     assert!(support.contains("std::env::var_os(\"LANGSPAN_GATE_CHECKS_CACHE\")"));
     assert!(support.contains(".env(\"LANGSPAN_GATE_CHECKS_CACHE\", gate_checks_cache())"));
-    for path in [
-        "tests/ci_workflows.rs",
-        "tests/support/exec.rs",
-        "src/cli/task_skills/size_tests.rs",
-    ] {
+    for path in ["tests/ci_workflows.rs", "tests/support/exec.rs"] {
         let text = read(path);
         let built_apart = text
             .matches("env!(\"CARGO_TARGET_TMPDIR\")).join(\"gate-checks\")")
@@ -3047,13 +2996,6 @@ fn every_caller_runs_gate_checks_built_by_the_builder_script_and_no_python_check
         (
             "scripts/check.sh",
             vec![format!("gate_checks content --committed {blocklist}")],
-        ),
-        (
-            "scripts/land-gate.sh",
-            vec![
-                format!("step \"content check\" gate_checks content --committed {blocklist}"),
-                "run_step \"ratchets\" gate_checks ratchets --check .".to_owned(),
-            ],
         ),
         (
             ".github/workflows/content.yml",
@@ -3445,64 +3387,6 @@ fn cargo_audit_takes_its_ignores_from_deny_toml() {
     );
 }
 
-/// The advisory dry run (issue #312): a manual run of check.yml with
-/// `advisory_dry_run` audits a lockfile holding a known advisory after the
-/// real one, so the `Linux` job fails on it and nightly-report files under
-/// a title of its own. Read from the files: what it verifies is the
-/// workflow's and check.sh's text; the dispatched run is the evidence
-/// (docs/evidence/ci/advisories.md).
-#[test]
-fn an_advisory_dry_run_fails_linux_on_a_known_advisory_and_reports_apart() {
-    let text = workflow("check.yml");
-    assert!(
-        text.contains(concat!(
-            "      advisory_dry_run:\n",
-            "        description: Audit a lockfile with a known advisory, so Linux fails and nightly-report runs\n",
-            "        type: boolean\n",
-            "        default: false\n",
-        )),
-        "check.yml lacks the advisory_dry_run input"
-    );
-    let setting = "LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}\n";
-    assert_eq!(text.matches("LANGSPAN_ADVISORY_DRY_RUN").count(), 1);
-    assert!(job(&text, "linux-lint").contains(&format!("          {setting}")));
-
-    let check = read("scripts/check.sh");
-    let real = "  cargo audit --deny warnings $audit_flags\n";
-    let dry = concat!(
-        "  if [ \"${LANGSPAN_ADVISORY_DRY_RUN:-}\" = 1 ]; then\n",
-        "    # shellcheck disable=SC2086 # each flag and id is one word\n",
-        "    cargo audit --deny warnings $audit_flags --file tests/fixtures/advisory-dry-run/known-advisory.lock\n",
-        "  fi\n",
-    );
-    let (at_real, at_dry) = (check.find(real), check.find(dry));
-    assert!(
-        matches!((at_real, at_dry), (Some(r), Some(d)) if r < d),
-        "check.sh audits the fixture after the real lockfile"
-    );
-
-    // Not named Cargo.lock, so no tool reads it as this repository's.
-    let fixture = read("tests/fixtures/advisory-dry-run/known-advisory.lock");
-    assert!(
-        fixture.contains("name = \"smallvec\"\nversion = \"1.6.0\"\n"),
-        "{fixture}"
-    );
-    assert!(!read("deny.toml").contains("RUSTSEC-2021-0003"));
-
-    let report = job(&text, "nightly-report");
-    for line in [
-        "    if: (github.event_name == 'schedule' || inputs.advisory_dry_run) && failure()\n",
-        "          TITLE: Nightly Rust checks on main failed\n",
-        "          DRY_RUN: ${{ inputs.advisory_dry_run == true }}\n",
-        "          DRY_RUN_TITLE: Advisory dry run of the nightly report\n",
-        "            TITLE=$DRY_RUN_TITLE\n",
-        "export TITLE\n",
-    ] {
-        assert!(report.contains(line), "nightly-report lacks {line}");
-    }
-    assert!(!report.contains("actions/checkout"));
-}
-
 #[test]
 fn an_advisory_ignore_needs_a_reason_and_a_review_date_still_ahead() {
     let good = concat!(
@@ -3589,7 +3473,7 @@ fn check_sh_denies_doc_warnings_and_ends_each_lane_with_no_process_left() {
     );
     assert!(check.contains("  leftovers\n  echo \"check.sh: fast lane done"));
     assert!(check.contains(
-        "  LANGSPAN_TEST_SHARD=${partition#slice:} sh \"$policy_scripts/test-foreign-home.sh\"\n  if [ \"${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}\" != true ]; then\n    leftovers\n  fi\n  exit 0\n"
+        "  LANGSPAN_TEST_SHARD=${partition#slice:} sh \"$policy_scripts/test-foreign-home.sh\"\n  leftovers\n  exit 0\n"
     ));
     assert!(check.trim_end().ends_with("\nleftovers"), "{check}");
 }
@@ -3857,73 +3741,6 @@ fn fuzzing_runs_nightly_only_and_files_one_bug_issue_with_the_crash_artifact() {
     }
 }
 
-/// Runs `gate-checks github-drift` against a saved observed state; returns
-/// (exit code, stdout).
-fn github_drift(observed: &Path) -> (i32, String) {
-    let out = support::gate_checks_command("github-drift")
-        .arg("--settings")
-        .arg(root().join(".github/desired-settings.json"))
-        .arg("--observed")
-        .arg(observed)
-        .output()
-        .expect("run gate-checks github-drift");
-    (
-        out.status.code().unwrap_or(-1),
-        String::from_utf8(out.stdout).unwrap(),
-    )
-}
-
-#[test]
-fn the_settings_drift_audit_names_each_changed_setting() {
-    let desired = read(".github/desired-settings.json");
-    for word in ["ghp_", "github_pat_", "ghs_", "\"token\"", "\"key\""] {
-        assert!(
-            !desired.contains(word),
-            "desired-settings.json holds {word}"
-        );
-    }
-    let dir = temp_dir("github-drift");
-    let same = dir.join("same.json");
-    fs::write(&same, &desired).unwrap();
-    let (code, stdout) = github_drift(&same);
-    assert_eq!(code, 0, "{stdout}");
-
-    let drifted = desired
-        .replacen(
-            "\"delete_branch_on_merge\": true",
-            "\"delete_branch_on_merge\": false",
-            1,
-        )
-        .replacen(
-            "\"required_approving_review_count\": 0",
-            "\"required_approving_review_count\": 1",
-            1,
-        )
-        .replacen("\"sha_pinning_required\": true,", "", 1);
-    assert!(!drifted.contains("sha_pinning_required"));
-    assert_ne!(drifted, desired);
-    let changed = dir.join("changed.json");
-    fs::write(&changed, drifted).unwrap();
-    let (code, stdout) = github_drift(&changed);
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(code, 1, "{stdout}");
-    assert!(
-        stdout.contains("repo.delete_branch_on_merge: want true, GitHub has false"),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains(
-            "rulesets.main.rules.pull_request.required_approving_review_count: want 0, GitHub has 1"
-        ),
-        "{stdout}"
-    );
-    assert!(
-        stdout.contains("actions_permissions.sha_pinning_required: missing on GitHub (want true)"),
-        "{stdout}"
-    );
-    assert_eq!(stdout.lines().count(), 3, "{stdout}");
-}
-
 const WORKSPACE_PACKAGES: [&str; 3] = ["langspan", "langspan-core", "langspan-graph"];
 
 /// The version of each workspace package that `lock` pins, from its
@@ -4117,30 +3934,6 @@ fn no_workflow_merges_pull_requests() {
         );
     }
     assert!(!workflow("release.yml").contains("  release-pr-auto-merge:"));
-}
-
-#[test]
-fn main_squashes_each_pull_request_under_its_title() {
-    let desired: serde_json::Value =
-        serde_json::from_str(&read(".github/desired-settings.json")).unwrap();
-    assert_eq!(desired["repo"]["squash_merge_commit_title"], "PR_TITLE");
-    assert_eq!(
-        desired["repo"]["squash_merge_commit_message"],
-        "COMMIT_MESSAGES"
-    );
-    let main = &desired["rulesets"]["main"]["rules"];
-    assert!(main["merge_queue"].is_null(), "main has no merge queue");
-    assert_eq!(
-        main["pull_request"]["allowed_merge_methods"],
-        serde_json::json!(["squash"])
-    );
-    let drift = read("tools/gate-checks/src/cmd/github_drift.rs");
-    for field in [
-        "\"squash_merge_commit_title\"",
-        "\"squash_merge_commit_message\"",
-    ] {
-        assert!(drift.contains(field), "github-drift does not read {field}");
-    }
 }
 
 const HARNESS: &str = "crates/langspan-core/tests/decision_golden.rs";

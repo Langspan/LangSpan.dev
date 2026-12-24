@@ -108,7 +108,6 @@ impl Work<'_> {
         self,
         state: &State,
         me: &Session,
-        mine: &Work,
         overlap: BTreeSet<&str>,
         targeted: Vec<&str>,
         now_ms: u64,
@@ -118,7 +117,6 @@ impl Work<'_> {
         let relation = super::relation(me, peer);
         let task_known = relation == Some(PeerRelation::Subagent);
         let git = state.workspace_git.get(&peer.workspace_id);
-        // Every held file that is shared is named, beside a few others.
         let shared = (self.editing.iter()).filter(|path| overlap.contains(*path));
         let mut room = BRIEF_PATHS.saturating_sub(shared.count());
         let editing = self.editing.iter().copied().filter(|path| {
@@ -129,10 +127,6 @@ impl Work<'_> {
             }
         });
         let editing: Vec<&str> = editing.collect();
-        let same_task = super::same_task::same_task(
-            (&mine.targets, &mine.editing),
-            (&self.targets, &self.editing),
-        );
         PeerWork {
             session_id: peer.session_id.clone(),
             workspace_id: peer.workspace_id.clone(),
@@ -157,11 +151,9 @@ impl Work<'_> {
             overlap: owned(&mut overlap.into_iter()),
             target_overlap: owned(&mut targeted.into_iter()),
             more_shared: 0,
-            same_task: same_task && !task_known && !self.ended(),
             relation,
             looking: self.looking,
             place_told: false,
-            limited: self.activity.and_then(|activity| activity.limited.clone()),
         }
     }
 }
@@ -241,9 +233,7 @@ pub(super) fn peers(
     Peers {
         omitted: u32::try_from(total - found.len()).unwrap_or(u32::MAX),
         named: (found.into_iter())
-            .map(|(_, work, overlap, targeted)| {
-                work.named(state, me, &my_work, overlap, targeted, now_ms)
-            })
+            .map(|(_, work, overlap, targeted)| work.named(state, me, overlap, targeted, now_ms))
             .collect(),
     }
 }

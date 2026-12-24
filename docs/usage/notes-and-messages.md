@@ -3,8 +3,7 @@
 **For:** developers and agents who leave notes, decisions and messages for
 other sessions.
 **Covers:** notes and standing decisions, notes about a definition,
-`recall`, messages and handoffs (sending, showing, status and withdrawal), and
-pushed messages.
+`recall`, messages and handoffs (sending, showing, status and withdrawal).
 **Before you start:** a running coordinator
 ([start the coordinator](start-the-coordinator.md)) and the workspace and
 sessions from the
@@ -199,14 +198,11 @@ of its folders each one works in.
 flowchart LR
     Send["langspan message<br/>or MCP send"] -->|"pending"| Coord["Coordinator"]
     Coord -->|"next session-start<br/>or prompt hook"| Recipient["Recipient's context"]
-    Coord -->|"Claude Code: after a<br/>completed tool call"| Recipient
-    Coord -->|"--now, push turned on"| Push["Pushed at once"]
-    Push -->|"via push"| Recipient
+    Coord -->|"during a turn: after<br/>the next tool call"| Recipient
 ```
 
 *Figure 3. A message waits in the coordinator until the recipient's next hook
-delivers it, or is pushed at once into a Claude Code session that accepts
-pushes.*
+delivers it.*
 
 ### How long a message waits
 
@@ -243,22 +239,20 @@ macOS user and can imitate you or another session on purpose.
 
 ### When it arrives
 
-Messages arrive through the next session-start or prompt hook; Claude Code can
-also receive them after a completed tool call during a turn. An idle session
+Messages arrive through the next session-start or prompt hook, and during a
+turn after the next tool call: of any kind on Claude Code and Grok Build, a
+shell command or a completed patch on Codex. An idle session
 is not awakened.
 
 A handoff waits for the next other session's start, prompt or delivered MCP
 briefing, and does not change leases, intents or recorded activity.
 
-### Messages to the sessions working on a file or name
+### Messages to the sessions working on a file
 
-To tell the sessions working on a file or a name without naming them, choose
-the recipients this way:
-
-| Option | Recipients |
-| --- | --- |
-| `--to-path` | The paths after the text also choose the recipients (at most 8). A session receives it when one of those files is held, declared in an intent, recently edited or read by it. Cannot be combined with `--to`. |
-| `--to-symbol NAME` (MCP `to_symbol`) | The daemon takes the (at most 32) files its index finds defining or mentioning NAME when the message is sent. A session is concerned when it holds, edits or reads one of them. A name match, not a resolved use. Cannot be combined with `--to` or `--to-path`. |
+With `--to-path` the paths after the text (at most 8) also choose the
+recipients: a session receives the message when one of those files is held,
+declared in an intent, recently edited or read by it. It cannot be combined
+with `--to`.
 
 For example: `langspan message demo "api.rs changed shape." src/api.rs
 --to-path --from alice`.
@@ -267,9 +261,6 @@ Who is told is decided at each briefing, not at send time, until the sender
 ends; for a message from the owner, for 30 minutes. That includes a session that starts on the
 file later. The sender never receives it, and each session receives it once.
 
-With `--to-symbol`, a send without a complete index scan is refused, and a name
-the index does not know is held and reaches nobody.
-
 The briefing line reads `From session alice to sessions working on
 "src/api.rs": ...`. A client that does not know the recipient (capability
 `message_paths`) sees it as a message to every session. The send result's
@@ -277,16 +268,12 @@ The briefing line reads `From session alice to sessions working on
 now. It is empty when none is concerned yet, and absent for a message to a
 session or to everyone.
 
-In this run, `bob`'s intent named `src/cli.rs`, which
-calls `upload`, and no session was working on `src/net.rs` yet:
+In this run no session was working on `src/net.rs` yet:
 
 ```text
 $ langspan message demo "net.rs changes shape." src/net.rs --to-path --from alice --request-id r7
 Sent as r7. Each other session concerned with ["src/net.rs"] is told once, at its next briefing until alice ends.
 No session is concerned now; one that becomes concerned is told.
-$ langspan message demo "upload becomes put_file." --to-symbol upload --from alice --request-id r8
-Sent as r8. Each other session working on upload (2 files) is told once, at its next briefing until alice ends.
-Concerned now: bob.
 ```
 
 ### Acknowledge a message
@@ -396,7 +383,7 @@ flowchart LR
 tells each session that already received it to disregard it.*
 
 Each session that already received it is told once, at its next briefing
-(start, prompt, or for Claude Code after a completed tool call):
+(start, prompt, or after a tool call):
 `- From LangSpan: "Session alice withdrew its message 'net.rs changes shape.': disregard it."`
 It quotes at most 120 bytes, and `...` after them when the text is longer.
 Quotation marks in the text become spaces, so nothing in it can read as
@@ -410,46 +397,6 @@ The result lists both groups:
 | Refused | An unknown message, or one already withdrawn, saying which. |
 | Retry | A retry with the same request ID returns the first result. |
 | Record | The original `message_sent` event stays in the log, and withdrawal is local only. |
-
-## A message pushed into a running session
-
-A message usually waits for the recipient's next hook. With `--now` (MCP
-`langspan_send_message` with `now: true`) and one recipient named with `--to`,
-it is pushed into that Claude Code session at once, between tool calls or
-while the session waits for its owner
-([ADR 0048](../adr/0048-push-a-message-into-an-open-session.md)):
-
-```sh
-langspan message demo "Stop editing src/schema.rs; the migration is changing." src/schema.rs --to claude-code.b1 --now --request-id m-7 --json
-```
-
-The result says `"pushed": true`, or `"pushed": false` and a `reason`, in which
-case the message waits for the next hook as before:
-
-| `reason` | Cause |
-| --- | --- |
-| `not_accepting` | The session did not turn pushes on. |
-| `no_listener` | Its `langspan mcp` process is gone. |
-| `timeout` | That process did not confirm within 1 second. |
-| `rate_limited` | It was pushed a message less than 30 seconds ago. |
-
-A pushed message is recorded as delivered with `via: push` and is not repeated
-in the next briefing. Delivery shows receipt, not that the model acted on it.
-
-### Turn pushes on
-
-Pushes are off by default. The recipient turns them on with `langspan install
---hosts claude-code --accept-push on --apply`, which writes `mcp --accept-push
-on` into Claude Code's entry for LangSpan, and starts Claude Code with its
-channel enabled.
-
-Channels are a Claude Code research preview. A server that is not on its
-allowlist is shown only when Claude Code starts with
-`--dangerously-load-development-channels server:langspan`, which asks the
-person to confirm and which `claude -p` ignores. Started without it, Claude
-Code drops the notification without an error, so the message is recorded as
-delivered while the model saw nothing. Turn pushes on only for sessions
-started that way.
 
 ## Check that it worked
 

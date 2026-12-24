@@ -1,7 +1,7 @@
 //! C (`.c` and `.h`) and C++ (`.cpp`, `.hpp` and the rest; roadmap D6):
 //! definitions, the export rule, signatures and parameter counts. C++ is C's
-//! grammar grown, so one walk serves both. `#include` targets are imports
-//! (`import_target`), and call sites need no rule of their own.
+//! grammar grown, so one walk serves both. Call sites
+//! need no rule of their own.
 
 use crate::calls::{has_child_text, is_field_child, make_symbol, valid_name};
 use crate::{

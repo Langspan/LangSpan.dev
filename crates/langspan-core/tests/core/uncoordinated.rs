@@ -352,9 +352,7 @@ fn a_briefing_with_an_uncoordinated_change_reserves_its_line_before_choosing_mes
                 text: letter.repeat(langspan_core::MESSAGE_BYTES),
                 paths: Vec::new(),
                 to_paths: Vec::new(),
-                to_symbol: None,
                 sender_source: None,
-                now: false,
             },
             500,
         ));

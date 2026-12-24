@@ -825,7 +825,7 @@ fn advisory_liveness_process_fixture() {
 }
 
 #[test]
-fn a_mid_turn_message_waits_for_a_successful_patch_and_is_delivered_once() {
+fn a_message_arrives_after_a_shell_command_and_other_news_waits_for_a_patch() {
     let mut f = Fixture::new();
     support::git(&f.root(), &["init", "--quiet"]);
     support::git(&f.root(), &["add", "."]);
@@ -858,6 +858,7 @@ fn a_mid_turn_message_waits_for_a_successful_patch_and_is_delivered_once() {
         .output()
         .unwrap();
     assert!(sent.status.success(), "{sent:?}");
+    f.hook("claude-code", &f.claude("peer", "other.txt"));
     failed["hook_event_name"] = json!("PostToolUse");
     failed["tool_response"] = json!("Exit code: 1\nWall time: 0 seconds\nOutput:\nPatch failed");
     assert!(
@@ -884,18 +885,14 @@ fn a_mid_turn_message_waits_for_a_successful_patch_and_is_delivered_once() {
         f.hook("codex", &shell);
         shell["hook_event_name"] = json!("PostToolUse");
         shell["tool_response"] = json!(response);
-        assert!(
-            !f.hook("codex", &shell)
-                .1
-                .contains("Check the changed interface"),
-            "{id} delivered pending news"
+        let said = f.hook("codex", &shell).1;
+        assert_eq!(
+            said.contains("Check the changed interface"),
+            id == "shell-ok",
+            "{id}: {said}"
         );
-        assert!(
-            !f.events()
-                .iter()
-                .any(|event| matches!(event, Event::MessagesRead { .. })),
-            "{id} acknowledged pending news"
-        );
+        assert!(!said.contains("other.txt"), "{id}: {said}");
+        assert!(id == "shell-ok" || said.is_empty(), "{id}: {said}");
     }
 
     assert_eq!(f.hook("codex", &pre).0["coverage"], "admitted");
@@ -907,7 +904,8 @@ fn a_mid_turn_message_waits_for_a_successful_patch_and_is_delivered_once() {
         extra["additionalContext"]
             .as_str()
             .unwrap()
-            .contains("Check the changed interface")
+            .contains("other.txt"),
+        "{reply}"
     );
     assert_eq!(extra.as_object().unwrap().len(), 2, "{reply}");
     let prompt = json!({"session_id": CODEX_SESSION, "cwd":f.root(), "hook_event_name":"UserPromptSubmit","prompt":"continue"});
