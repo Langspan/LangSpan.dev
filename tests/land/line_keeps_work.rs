@@ -527,7 +527,7 @@ fn what_somebody_else_made_never_goes_to_main_from_an_agents_folder() {
     world.lands("main to go on", "first.txt");
 
     let onto = "refs/worktree/langspan/base";
-    let ways: [(&str, &[&[&str]]); 7] = [
+    let ways: [(&str, &[&[&str]]); 8] = [
         ("checkout", &[&["checkout", "-q", "--detach", "feature"]]),
         ("switch", &[&["checkout", "-q", "-b", "mine", "feature"]]),
         (
@@ -552,6 +552,14 @@ fn what_somebody_else_made_never_goes_to_main_from_an_agents_folder() {
                 &["rebase", "-q", onto],
             ],
         ),
+        (
+            "rebase and amend",
+            &[
+                &["checkout", "-q", "--detach", "feature"],
+                &["rebase", "-q", onto],
+                &["commit", "-q", "--amend", "-m", "theirs"],
+            ],
+        ),
         ("reset", &[&["reset", "-q", "--hard", "feature"]]),
     ];
     for (name, way) in ways {
@@ -564,7 +572,8 @@ fn what_somebody_else_made_never_goes_to_main_from_an_agents_folder() {
         let file = format!("{name}.txt");
         put(folder.join(&file), "x\n");
         let text = world.commit(&folder, &file, &file);
-        let named = matches!(name, "amend" | "rebase") || text.contains("is on the branch ");
+        let named = matches!(name, "amend" | "rebase" | "rebase and amend")
+            || text.contains("is on the branch ");
         assert!(
             named && text.contains("you did not make it here"),
             "{name}: {text}"
@@ -637,6 +646,7 @@ fn what_an_agent_made_in_any_way_goes_to_main() {
     git(&folder, &["checkout", "-q", "--detach", "HEAD~"]);
     makes("b.txt");
     git(&folder, &["rebase", "-q", "side"]);
+    git(&folder, &["commit", "-q", "--amend", "-m", "again"]);
     git(&folder, &["checkout", "-q", "-b", "other", "HEAD~"]);
     makes("c.txt");
     git(&folder, &["merge", "-q", "--no-edit", "HEAD@{2}"]);

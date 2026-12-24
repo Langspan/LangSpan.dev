@@ -497,7 +497,6 @@ pub(crate) fn line(
     Ok(0)
 }
 
-/// What a session's start does in a repository where the line was never switched.
 fn start(state_dir: &Path, cwd: &Path) -> Result<(), Error> {
     let found = git::identity(cwd, soon())?;
     let own = own_place(&std::path::absolute(state_dir)?, &found.common_dir);
