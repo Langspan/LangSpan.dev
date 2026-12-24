@@ -72,8 +72,12 @@ pub const CAPABILITIES: &[&str] = &[
 
 const _: () = assert!(CAPABILITIES.len() <= 128, "Capabilities is a 128-bit set");
 
-/// `chained_events`' bit: its place in `CAPABILITIES`, which a test checks.
-const CHAINED_EVENTS: u128 = 1 << 4;
+/// The place of `chained_events` in `CAPABILITIES`.
+const CHAINED_EVENTS: usize = 3;
+const _: () = match CAPABILITIES.split_at(CHAINED_EVENTS).1 {
+    [name, ..] => assert!(matches!(name.as_bytes(), b"chained_events")),
+    [] => panic!("chained_events is not in CAPABILITIES"),
+};
 
 /// A set of capabilities from `CAPABILITIES`: what a request is granted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,7 +90,7 @@ impl Capabilities {
     /// What this build's own requests name (`Request::new`): all but
     /// `chained_events`, whose links only a client that checks the log's
     /// chain reads, and which make each event page hold fewer events.
-    pub const OWN: Self = Self(Self::ALL.0 & !CHAINED_EVENTS);
+    pub const OWN: Self = Self(Self::ALL.0 & !(1 << CHAINED_EVENTS));
 
     /// What a request that names `named` is granted: the named capabilities
     /// this build knows, or `OWN` when it names none. Names this build does

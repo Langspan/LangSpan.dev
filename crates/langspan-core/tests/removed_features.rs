@@ -102,6 +102,7 @@ fn a_log_and_snapshot_with_what_removed_features_kept_still_load() {
             ("intent_set", "/intent/changes", json!(["http.api"])),
             ("intent_set", "/intent/reads", json!(["db.schema"])),
             ("landed", "/landing/adapted", json!(["4".repeat(40)])),
+            ("briefing_delivered", "/paths", json!(["src/api.rs"])),
         ] {
             if kind == name {
                 let mut older = raw.clone();

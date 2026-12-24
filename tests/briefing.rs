@@ -1564,8 +1564,8 @@ fn many_long_escaped_paths_keep_the_recent_section_within_its_wire_budget() {
     assert!(context.len() <= langspan::text::CONTEXT_BYTES);
     let own = format!("Your LangSpan session ID is claude-code.{DAVE}.\n\n");
     assert!(context.starts_with(&own), "{context}");
-    assert!(!context.contains(RECENT), "{context}");
-    assert!(context.contains("more notice(s) not shown"), "{context}");
+    assert!(context.contains(RECENT), "{context}");
+    assert!(context.contains(" more not shown.)"), "{context}");
 }
 
 /// A pattern that must never be recorded, briefed or shown anywhere.
