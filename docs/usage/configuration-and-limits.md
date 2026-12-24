@@ -39,7 +39,7 @@ read again at use. A value out of range stops the start.*
 | `recent_window_ms` | 60000–86400000 | How far back a starting session's "Recently in this repository" section looks; read when the coordinator starts. |
 | `outline_min_lines` | 1–1000000 | With `outline_min_bytes`, the size from which a whole read is [outlined first](source-versions.md#outline-first-for-whole-reads-of-large-files); read when the coordinator starts. |
 | `outline_min_bytes` | 1–1048576 | See `outline_min_lines`. |
-| `retention_days` | 7–3650, unset by default | Described under [Retention](#retention). |
+| `retention_days` | 7–3650, default 7 | Described under [Retention](#retention). |
 
 A build refuses to start with a `config.json` that has keys it does not know.
 
@@ -162,8 +162,8 @@ first request is `subscribe` stays open.
 
 Events and receipts are kept until they are compacted
 ([ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)).
-Nothing is ever deleted unless you run `langspan compact --apply` or set
-`retention_days`. For example (the numbers are illustrative):
+The daemon keeps 7 days unless `retention_days` says more. `langspan compact`
+shows and does the same by hand. For example (the numbers are illustrative):
 
 ```text
 $ langspan compact --keep-days 90
@@ -185,10 +185,12 @@ state the daemon holds.*
 
 `compact` (default 90 days, 7–3650) is a dry run: it deletes nothing and
 reports what would go. With `--apply` the daemon writes the state those events
-built into a snapshot and, in the same transaction, deletes the events and
-receipts recorded before the window. With `retention_days` in `config.json`
-the daemon does the same when it starts and then once a day, logging a
-`compacted` line.
+built into a snapshot, answers, and then deletes the events and receipts
+recorded before the window in small steps between requests. The daemon does the same when it starts
+and then once a day, logging a `compacted` line. It keeps 7 days; to keep more,
+set `retention_days` in `config.json`, for example `{"retention_days": 90}`,
+and restart the daemon. The receipts of registrations, briefings and scans go
+after 1 day.
 
 The daemon also writes a snapshot every 50,000 events, which deletes nothing,
 so a start replays at most about that many events, however old the store. The
@@ -201,8 +203,8 @@ newest snapshot and replays only the events after it.
 | Stops before | Anything still open: an admission, a push turn, a waiting landing or an unacknowledged message. The report says which (`held_by`). |
 | Retries | A retry whose receipt was removed is answered as a new request. |
 | Ages | Wall-clock times recorded with each event and receipt. |
-| Disk | The freed space is reused by SQLite; the file does not shrink. |
-| Cost | The daemon does nothing else while it compacts: about 0.6 s for 500,000 small events on one laptop (see the ADR). |
+| Disk | The file gets smaller after the deletions, down to a fifth of free space. A file made by 0.70.0 or earlier keeps its size and reuses the freed space. |
+| Cost | The daemon goes on answering while it compacts. |
 | Snapshots that delete nothing | Checked the same way; one that differs is not written, and a `snapshot_skipped` line says why. A retry from before one is answered as before. Writing a 2.4 MB state took 13 ms on one laptop. |
 
 ## Checking the event log
