@@ -62,7 +62,7 @@ opt-level = 3
 # The model checker hashes the JSON of every state it reaches: unoptimized,
 # one model took 39 s of processor time.
 [profile.dev.package]
-langspan-models = { opt-level = 3, debug-assertions = false }
+langspan-models = { opt-level = 3, debug-assertions = false, overflow-checks = true }
 ahash.opt-level = 3
 serde_json.opt-level = 3
 
