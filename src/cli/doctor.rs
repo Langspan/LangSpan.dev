@@ -87,7 +87,7 @@ pub fn findings(
             let shown = others::shown(&state, root);
             first.extend(scan_findings(&state, &shown).map(|text| (false, text)));
             first.extend(stale_copy::workspace_findings(state_dir, &state, &shown));
-            first.extend(others::findings(&state, &shown, root));
+            first.extend(others::perhaps_renamed(&state, &shown, root));
             Some(state)
         }
     };

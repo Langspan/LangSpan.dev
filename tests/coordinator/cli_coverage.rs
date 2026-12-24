@@ -162,9 +162,8 @@ impl Registered {
     }
 }
 
-/// Issue #1869: the person's own workspace first and in full, all others in one line.
 #[test]
-fn doctor_leads_with_its_own_workspace_and_counts_the_others() {
+fn doctor_says_nothing_of_other_workspaces_whose_folder_is_gone() {
     let f = Registered::start();
     support::git(&f.base.0, &["init", "--quiet", "own"]);
     let own = f.add("own");
@@ -174,14 +173,8 @@ fn doctor_leads_with_its_own_workspace_and_counts_the_others() {
     let (code, text) = f.doctor_in(&own);
     assert_eq!(code, Some(0), "{text}");
     assert!(!text.contains("gone-"), "{text}");
-    let others = line_with(&text, "other workspace(s)");
-    let why = "The folder of 50 other workspace(s) was not found (deleted, moved, or on a disk that is not connected)";
-    assert!(others.contains(why), "{others}");
-    let moved = others
-        .find("`langspan workspace move ID NEW_ROOT --request-id NEW_ID`")
-        .unwrap();
-    let removed = others.find("`langspan workspace remove ID`").unwrap();
-    assert!(moved < removed, "{others}");
+    assert!(!text.contains("other workspace"), "{text}");
+    assert!(!text.contains("workspace remove"), "{text}");
 }
 
 #[test]
