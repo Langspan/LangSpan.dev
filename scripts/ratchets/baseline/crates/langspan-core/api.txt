@@ -187,7 +187,6 @@ MAX_LEFT
 MAX_MAP_AREAS
 MAX_MAP_DEPTH
 MAX_MAP_EDGES
-MAX_MESSAGES
 MAX_NOTES
 MAX_OUTLINED
 MAX_PATHS
@@ -333,7 +332,6 @@ Rename
 Request
 Reservation
 Response
-RetractedMessage
 Reversal
 ReversalKind
 Rewritten
@@ -486,11 +484,11 @@ shrink_status
 standing_questions
 state_summary
 status_line
-status_message_id
 status_records
 status_view
 validate_calls
 validate_graph_context
+validate_message_query
 validate_observed_file
 validate_rank
 validate_renamed

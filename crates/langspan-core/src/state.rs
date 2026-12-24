@@ -7,13 +7,13 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::Example;
+use crate::messages::mail::Mail;
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor,
     Counter, Intent, InterfaceNotice, KeptTests, Landing, Lease, Message, Note, PathRefusal,
-    PresenceSetting, RecentRefusal, Rename, RetractedMessage, ScanCoverage, ScanFailure, Session,
-    SessionActivity, SessionId, SessionLiveness, TestLearning, Turn, TurnWaiter,
-    UncoordinatedChange, UninstalledHost, UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId,
-    WriteRun,
+    PresenceSetting, RecentRefusal, Rename, ScanCoverage, ScanFailure, Session, SessionActivity,
+    SessionId, SessionLiveness, TestLearning, Turn, TurnWaiter, UncoordinatedChange,
+    UninstalledHost, UnsettledRefusal, Workspace, WorkspaceGit, WorkspaceId, WriteRun,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -78,24 +78,16 @@ pub struct State {
     /// `MAX_DECISIONS` (roadmap B11).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) decisions: BTreeMap<String, Vec<crate::RecordedDecision>>,
-    /// Unacknowledged messages per workspace, newest first, at most
-    /// `MAX_MESSAGES`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) messages: BTreeMap<String, Vec<Message>>,
-    /// The latest messages sent per workspace, newest first, at most
-    /// `MAX_MESSAGES`, with every session that received each one and
-    /// whether it was withdrawn: what a withdrawal reads.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) message_history: BTreeMap<String, Vec<Message>>,
-    /// IDs of the messages per workspace that newer ones pushed out of
-    /// `messages` unread, newest first, at most `MAX_MESSAGES`: what a
-    /// status query reads to tell a drop from a completion.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) dropped_messages: BTreeMap<String, Vec<String>>,
-    /// Withdrawn messages each session received and has not yet been told
-    /// to disregard, per session, newest first, at most `MAX_MESSAGES`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) retracted_notices: BTreeMap<String, Vec<RetractedMessage>>,
+    /// The messages someone is still owed.
+    #[serde(default, skip_serializing_if = "Mail::is_empty")]
+    pub(crate) messages: Mail,
+    /// Lists an earlier build kept beside the messages: read past, not kept.
+    #[serde(default, skip_serializing, rename = "message_history")]
+    pub(crate) _message_history: Removed,
+    #[serde(default, skip_serializing, rename = "dropped_messages")]
+    pub(crate) _dropped_messages: Removed,
+    #[serde(default, skip_serializing, rename = "retracted_notices")]
+    pub(crate) _retracted_notices: Removed,
     /// Workspaces whose last scan attempt failed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) scan_failures: BTreeMap<String, ScanFailure>,
@@ -251,8 +243,13 @@ impl State {
         &self.checks
     }
 
-    pub fn messages(&self) -> &BTreeMap<String, Vec<Message>> {
-        &self.messages
+    /// The messages someone is still owed, per workspace, newest first.
+    pub fn messages(&self) -> BTreeMap<String, Vec<Message>> {
+        self.messages.listed()
+    }
+
+    pub fn has_messages(&self) -> bool {
+        !self.messages.is_empty()
     }
 
     pub fn scan_coverage(&self) -> &BTreeMap<String, ScanCoverage> {
@@ -320,18 +317,6 @@ impl State {
 
     pub fn checkout_runs(&self) -> &BTreeMap<String, Vec<CheckoutRun>> {
         &self.checkout_runs
-    }
-
-    pub fn message_history(&self) -> &BTreeMap<String, Vec<Message>> {
-        &self.message_history
-    }
-
-    pub fn dropped_messages(&self) -> &BTreeMap<String, Vec<String>> {
-        &self.dropped_messages
-    }
-
-    pub fn retracted_notices(&self) -> &BTreeMap<String, Vec<RetractedMessage>> {
-        &self.retracted_notices
     }
 
     pub fn landings(&self) -> &BTreeMap<String, Vec<Landing>> {
@@ -457,6 +442,7 @@ impl SnapshotRecord {
         state.conflict_waits = self.conflict_waits;
         state.unsettled = self.unsettled;
         state.renames = self.renames;
+        crate::messages::mail::settle(&mut state);
         state
     }
 }

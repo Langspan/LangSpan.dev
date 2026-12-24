@@ -109,6 +109,16 @@ pub(super) const SENT_MESSAGE: &str = concat!(
         ORDER BY seq DESC LIMIT 1"#
 );
 
+/// Messages sent in workspace ?1 whose field at path ?2 is ?3, newest first.
+pub(super) const SENT_WHERE: &str = concat!(
+    "SELECT seq, event_json FROM events WHERE ",
+    pred!(history),
+    r#" AND event_json LIKE '{"type":"message_sent",%'
+        AND json_extract(event_json, '$.message.workspace_id') = ?1
+        AND json_extract(event_json, ?2) IS ?3
+        ORDER BY seq DESC"#
+);
+
 pub(super) const RETRACTED_AFTER: &str = concat!(
     "SELECT EXISTS (SELECT 1 FROM events WHERE ",
     pred!(retracted),

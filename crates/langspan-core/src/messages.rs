@@ -3,9 +3,13 @@
 
 use crate::state::Removed;
 use crate::*;
+pub(crate) mod mail;
 mod output;
 pub(crate) mod reach;
+mod withdraw;
+pub use mail::HELD_MESSAGES;
 pub(crate) use output::{apply_message_output, briefing_message_events};
+pub use withdraw::retract;
 
 /// When an event that has no time of its own was decided: the daemon's
 /// clock and the generation it belongs to.
@@ -47,7 +51,8 @@ pub struct Note {
 pub enum Recipient {
     /// One session of the workspace.
     Session { session_id: String },
-    /// Every session of the workspace except the sender, each once.
+    /// Every session at work in the repository when it was sent, except the
+    /// sender, each once.
     Everyone {},
     /// A handoff: the first other session of the workspace that starts or
     /// is prompted after it was sent.
@@ -57,9 +62,9 @@ pub enum Recipient {
         reserved_for: Option<String>,
     },
     /// Every other session concerned with one of `paths` (held, declared,
-    /// edited or read), decided at each briefing for `BRIEF_HORIZON_MS`
-    /// after it was sent (roadmap E4). `at_ms` and `generation` are the
-    /// daemon's clock when it was sent.
+    /// edited or read), decided at each briefing until the sender ends, or for
+    /// `BRIEF_HORIZON_MS` when the owner sent it (roadmap E4). `at_ms` and
+    /// `generation` are the daemon's clock when it was sent.
     Paths {
         paths: Vec<String>,
         at_ms: u64,
@@ -73,6 +78,10 @@ pub enum Recipient {
 
 /// The `sender_source` of the owner's own terminal. Nothing else is the owner.
 pub const OWN_TERMINAL: &str = "terminal";
+
+/// The `session_id` of a `retraction_delivered` event that follows a message
+/// to everyone and gives it to every folder of the repository.
+const WHOLE_REPOSITORY: &str = "every-folder-of-the-repository";
 
 /// Refuses what neither a session nor the owner's terminal asks for.
 pub(crate) fn someone_asks(
@@ -89,7 +98,7 @@ pub(crate) fn someone_asks(
 }
 
 /// A short line from one session, or from the owner, to other sessions of
-/// the same workspace. Held until each recipient has acknowledged it; the
+/// the same repository. Held until each recipient has acknowledged it; the
 /// event log keeps the history. Its text is data, never instructions.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -102,8 +111,7 @@ pub struct Message {
     pub text: String,
     /// Files it is about. May be empty.
     pub paths: Vec<String>,
-    /// Sessions that have acknowledged it. A held message lists them only
-    /// for everyone; the history kept for withdrawal lists every reader.
+    /// The sessions already given a held message to files.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub acknowledged: Vec<String>,
     /// Withdrawn by its sender or the owner: no longer delivered, and each
@@ -120,23 +128,6 @@ pub struct Message {
     /// Not authentication (ADR 0009).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sender_source: Option<String>,
-}
-
-/// A message a session received and that was then withdrawn: the session
-/// is told once, at its next briefing, to disregard it.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct RetractedMessage {
-    pub message_id: String,
-    pub workspace_id: String,
-    /// The sender who withdrew it; `None` for the owner.
-    pub from: Option<String>,
-    /// The first `RETRACTED_TEXT_BYTES` of its text, cut at a character
-    /// boundary.
-    pub text: String,
-    /// True when `text` is shorter than the message was.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub cut: bool,
 }
 
 /// One message in full, as it was sent: what `messages show` returns for a
@@ -180,7 +171,7 @@ pub enum MessageState {
     Done,
     /// Withdrawn by its sender or the owner.
     Retracted,
-    /// Pushed out, unread, by newer messages past the `MAX_MESSAGES` held.
+    /// No longer held, and never given to the session it was for.
     Dropped,
 }
 
@@ -261,39 +252,24 @@ pub struct AckRecord {
     pub generation: Option<u64>,
 }
 
-/// The message `message_id` of the workspace, or with no ID the newest one
-/// `from` sent (the owner's when `from` is `None`), for a status query. The
-/// workspace and IDs are validated here; the message's own records are
-/// read from the event log by the caller.
-pub fn status_message_id(
+/// Whether a status query names a known workspace and well-formed IDs. The
+/// message's records are read from the event log by the caller.
+pub fn validate_message_query(
     state: &State,
     workspace_id: &str,
     from: Option<&str>,
     message_id: Option<&str>,
-) -> Result<String, CoreError> {
+) -> Result<(), CoreError> {
     validate_known_workspace(state, workspace_id)?;
     if let Some(from) = from {
         validate_id(from, "session ID")?;
     }
-    match message_id {
-        Some(id) => {
-            validate_request_id(id)?;
-            Ok(id.to_owned())
-        }
-        None => sent_message(state, workspace_id, from, None)
-            .map(|message| message.message_id.clone())
-            .ok_or_else(|| {
-                error(
-                    "unknown_message",
-                    "This sender has none of the latest 64 messages sent in this workspace; ask about an older one by its ID",
-                )
-            }),
-    }
+    message_id.map_or(Ok(()), validate_request_id)
 }
 
-/// Who was given message `message_id`: from the state's held messages and
-/// history, and from its records in the event log, `sent` (absent when not
-/// kept) and `acks` (in log order, after `sent`). `retracted` says a later
+/// Who was given message `message_id`: from the state's held messages, and
+/// from its records in the event log, `sent` (absent when not kept) and
+/// `acks` (in log order, after `sent`). `retracted` says a later
 /// `message_retracted` record exists. `None` when neither the state nor
 /// the log knows the message.
 pub fn message_status(
@@ -305,18 +281,9 @@ pub fn message_status(
     retracted: bool,
     now_ms: u64,
 ) -> Option<MessageStatus> {
-    fn find<'a>(
-        lists: &'a BTreeMap<String, Vec<Message>>,
-        workspace_id: &str,
-        message_id: &str,
-    ) -> Option<&'a Message> {
-        lists
-            .get(workspace_id)
-            .and_then(|list| list.iter().find(|message| message.message_id == message_id))
-    }
-    let held = find(&state.messages, workspace_id, message_id);
-    let record = find(&state.message_history, workspace_id, message_id);
-    let message = sent.map(|sent| &sent.message).or(record).or(held)?.clone();
+    let (held, owed) = state.messages.held(workspace_id, message_id).unzip();
+    let owed = owed.unwrap_or_default();
+    let message = sent.map(|sent| &sent.message).or(held)?.clone();
     let age = |at_ms: Option<u64>, generation: Option<u64>| match (at_ms, generation) {
         (Some(at_ms), Some(generation)) if generation == state.generation => {
             Some(now_ms.saturating_sub(at_ms))
@@ -337,11 +304,7 @@ pub fn message_status(
             });
         }
     }
-    for reader in record
-        .into_iter()
-        .chain(held)
-        .flat_map(|message| &message.acknowledged)
-    {
+    for reader in held.iter().flat_map(|message| &message.acknowledged) {
         if !delivered.iter().any(|seen| &seen.session_id == reader) {
             delivered.push(RecipientStatus {
                 session_id: reader.clone(),
@@ -351,36 +314,19 @@ pub fn message_status(
             });
         }
     }
-    let dropped = state
-        .dropped_messages
-        .get(workspace_id)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    let mut partial = sent.is_none();
-    let message_state = if retracted || record.is_some_and(|record| record.retracted) {
+    let message_state = if retracted {
         MessageState::Retracted
     } else if held.is_some() {
         MessageState::Pending
-    } else if record.is_some() {
-        MessageState::Done
-    } else if dropped.iter().any(|id| id == message_id) {
+    } else if delivered.is_empty()
+        && matches!(
+            message.to,
+            Recipient::Session { .. } | Recipient::NextSession { .. }
+        )
+    {
         MessageState::Dropped
     } else {
-        match message.to {
-            Recipient::Session { .. } | Recipient::NextSession { .. } => {
-                if delivered.is_empty() {
-                    MessageState::Dropped
-                } else {
-                    MessageState::Done
-                }
-            }
-            Recipient::Everyone {} | Recipient::Paths { .. } => {
-                if dropped.len() >= MAX_MESSAGES {
-                    partial = true;
-                }
-                MessageState::Done
-            }
-        }
+        MessageState::Done
     };
     let ended = |session_id: &str| {
         state
@@ -405,17 +351,8 @@ pub fn message_status(
     };
     match &message.to {
         Recipient::Session { session_id } => not_given(session_id),
-        Recipient::Everyone {} if message_state != MessageState::Done => {
-            for session in state.sessions.values() {
-                if session.workspace_id == workspace_id
-                    && session.generation == state.generation
-                    && message.from.as_deref() != Some(session.session_id.as_str())
-                {
-                    not_given(&session.session_id);
-                }
-            }
-        }
-        Recipient::Everyone {} | Recipient::NextSession { .. } | Recipient::Paths { .. } => {}
+        Recipient::Everyone {} => owed.iter().for_each(|session| not_given(session)),
+        Recipient::NextSession { .. } | Recipient::Paths { .. } => {}
     }
     waiting.sort_by(|left, right| left.session_id.cmp(&right.session_id));
     let mut recipients = delivered;
@@ -431,7 +368,7 @@ pub fn message_status(
         state: message_state,
         recipients,
         more_recipients,
-        partial,
+        partial: sent.is_none(),
         delivered_means: DELIVERED_MEANS.into(),
     })
 }
@@ -440,7 +377,6 @@ pub const MAX_NOTES: usize = 64;
 pub const NOTE_BYTES: usize = 400;
 
 /// Unacknowledged messages held per workspace; the oldest go first.
-pub const MAX_MESSAGES: usize = 64;
 pub const MESSAGE_BYTES: usize = 400;
 /// Messages one briefing carries at most.
 pub const BRIEF_MESSAGES: usize = 4;
@@ -500,147 +436,23 @@ fn sent(
         sender_source,
     };
     validate_message(&message)?;
+    let mut events = vec![Event::MessageSent {
+        message: message.clone(),
+        at_ms: Some(now_ms),
+        generation: Some(generation),
+    }];
+    if matches!(message.to, Recipient::Everyone {})
+        && state.workspace_git.contains_key(workspace_id)
+    {
+        events.push(Event::RetractionDelivered {
+            session_id: WHOLE_REPOSITORY.into(),
+            message_id: message.message_id.clone(),
+        });
+    }
     Ok(Decision {
-        events: vec![Event::MessageSent {
-            message: message.clone(),
-            at_ms: Some(now_ms),
-            generation: Some(generation),
-        }],
+        events,
         outcome: sent_outcome(state, message, now_ms),
     })
-}
-
-/// The sent message `message_id` of the workspace, or with no ID the newest
-/// one `from` sent. The history is the latest messages sent, newest first,
-/// and lists every reader, so it answers first. A message older than the
-/// history but still held is found by its ID only: the sender's newest
-/// message is in the history if any of its messages is, so `last` never
-/// reaches past a newer message that was dropped.
-fn sent_message<'a>(
-    state: &'a State,
-    workspace_id: &str,
-    from: Option<&str>,
-    message_id: Option<&str>,
-) -> Option<&'a Message> {
-    let list = |lists: &'a BTreeMap<String, Vec<Message>>| {
-        lists.get(workspace_id).map(Vec::as_slice).unwrap_or(&[])
-    };
-    match message_id {
-        Some(id) => list(&state.message_history)
-            .iter()
-            .chain(list(&state.messages))
-            .find(|message| message.message_id == id),
-        None => list(&state.message_history)
-            .iter()
-            .filter(|message| {
-                message.from.is_some() || message.sender_source.as_deref() == Some(OWN_TERMINAL)
-            })
-            .find(|message| message.from.as_deref() == from),
-    }
-}
-
-pub(crate) fn retract(
-    state: &State,
-    workspace_id: &str,
-    (from, source): (&Option<String>, &Option<String>),
-    message_id: &Option<String>,
-) -> Result<Decision, CoreError> {
-    validate_known_workspace(state, workspace_id)?;
-    someone_asks(from, source)?;
-    let (from, message_id) = (from.as_deref(), message_id.as_deref());
-    if let Some(id) = message_id {
-        validate_request_id(id)?;
-    }
-    if let Some(from) = from
-        && known_session(state, from)?.workspace_id != workspace_id
-    {
-        return Err(error(
-            "sender_not_in_workspace",
-            "The withdrawing session belongs to another workspace; name the session of this one that sent the message",
-        ));
-    }
-    let Some(message) = sent_message(state, workspace_id, from, message_id) else {
-        return Err(error(
-            "unknown_message",
-            match message_id {
-                Some(_) => {
-                    "No such message in this workspace: unknown, or dropped as the oldest of more than 64"
-                }
-                None => {
-                    "This sender has none of the latest 64 messages sent in this workspace; withdraw an older one still held by its ID"
-                }
-            },
-        ));
-    };
-    if from.is_some() && message.from.as_deref() != from {
-        return Err(error(
-            "not_sender",
-            "Only the session that sent a message, or the owner (without a session), may withdraw it",
-        ));
-    }
-    if message.retracted {
-        return Err(error(
-            "already_retracted",
-            "That message was already withdrawn; its readers have been or will be told",
-        ));
-    }
-    let held = state.messages.get(workspace_id).and_then(|messages| {
-        messages
-            .iter()
-            .find(|held| held.message_id == message.message_id)
-    });
-    let withdrawn_unread: Vec<String> = match held.map(|held| (held, &held.to)) {
-        Some((_, Recipient::Session { session_id })) => vec![session_id.clone()],
-        Some((held, Recipient::Everyone {})) => state
-            .sessions
-            .values()
-            .filter(|session| {
-                session.workspace_id == workspace_id
-                    && session.generation == state.generation
-                    && owed_to(held, &session.session_id, false)
-            })
-            .map(|session| session.session_id.clone())
-            .collect(),
-        Some((_, Recipient::NextSession { .. } | Recipient::Paths { .. })) | None => Vec::new(),
-    };
-    Ok(Decision {
-        events: vec![Event::MessageRetracted {
-            workspace_id: workspace_id.into(),
-            message_id: message.message_id.clone(),
-            by: from.map(str::to_owned),
-        }],
-        outcome: Outcome::MessageRetracted {
-            message_id: message.message_id.clone(),
-            withdrawn_unread,
-            told_to_disregard: readers(state, workspace_id, &message.message_id),
-        },
-    })
-}
-
-/// Every session that received the message, in ID order.
-fn readers(state: &State, workspace_id: &str, message_id: &str) -> Vec<String> {
-    let mut readers: Vec<String> = sent_message(state, workspace_id, None, Some(message_id))
-        .map(|message| message.acknowledged.clone())
-        .unwrap_or_default();
-    readers.sort();
-    readers.dedup();
-    readers
-}
-
-/// The first `RETRACTED_TEXT_BYTES` of `text`, at a character boundary, and
-/// whether anything was left out.
-fn retracted_text(text: &str) -> (String, bool) {
-    let mut end = text.len().min(RETRACTED_TEXT_BYTES);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    (text[..end].to_owned(), end < text.len())
-}
-
-/// An upper bound on the bytes an adapter renders to tell a session to
-/// disregard a withdrawn message, counted like `message_cost`.
-pub(crate) fn retracted_cost(retracted: &RetractedMessage) -> usize {
-    (192 + 4 * retracted.text.len()).min(MESSAGE_LINE_LIMIT + 4)
 }
 
 fn validate_message(message: &Message) -> Result<(), CoreError> {
@@ -667,12 +479,10 @@ fn validate_message(message: &Message) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// The messages held in `me`'s workspace that `me` is still owed, as a
-/// briefing at a turn's start delivers them: a handoff only to a session
-/// that takes one.
+/// The held messages `me` is still owed, as a briefing at a turn's start
+/// delivers them: a handoff only to a session that takes one.
 pub fn owed_messages<'a>(state: &'a State, me: &'a Session) -> impl Iterator<Item = &'a Message> {
-    (state.messages.get(&me.workspace_id).into_iter().flatten())
-        .filter(move |message| owed_to(message, &me.session_id, takes_handoff(state, me, message)))
+    (state.messages.owed(me)).filter(move |message| takes_handoff(state, me, message))
 }
 
 /// An upper bound on the bytes an adapter renders for one message: a label
@@ -814,31 +624,22 @@ pub(crate) fn decide_ack_message(
 ) -> Result<Decision, CoreError> {
     let session = known_session(state, session_id)?;
     validate_request_id(message_id)?;
-    let owed = state
-        .messages
-        .get(&session.workspace_id)
-        .and_then(|messages| {
-            messages
-                .iter()
-                .find(|message| &message.message_id == message_id)
-        })
-        .is_some_and(|message| owed_to(message, session_id, true));
+    let owed = (state.messages.owed(session)).find(|message| &message.message_id == message_id);
     Ok(Decision {
-        events: if owed {
-            vec![Event::MessageAcknowledged {
-                workspace_id: session.workspace_id.clone(),
+        events: owed
+            .map(|message| Event::MessageAcknowledged {
+                workspace_id: message.workspace_id.clone(),
                 message_id: message_id.clone(),
                 session_id: session_id.clone(),
                 via: Some(via),
                 at_ms: Some(now_ms),
                 generation: Some(state.generation),
-            }]
-        } else {
-            Vec::new()
-        },
+            })
+            .into_iter()
+            .collect(),
         outcome: Outcome::MessageAcknowledged {
             message_id: message_id.clone(),
-            acknowledged: owed,
+            acknowledged: owed.is_some(),
         },
     })
 }
@@ -1053,44 +854,14 @@ pub(crate) fn apply_message_sent(state: &mut State, message: &Message) -> Result
             "A new handoff has no reserved recipient",
         ));
     }
-    let history = state
-        .message_history
-        .entry(message.workspace_id.clone())
-        .or_default();
-    history.retain(|held| held.message_id != message.message_id);
-    history.insert(0, message.clone());
-    history.truncate(MAX_MESSAGES);
-    let held = state
-        .messages
-        .entry(message.workspace_id.clone())
-        .or_default();
-    held.retain(|held| held.message_id != message.message_id);
-    held.insert(0, message.clone());
-    let pushed_out: Vec<String> = held
-        .split_off(held.len().min(MAX_MESSAGES))
-        .into_iter()
-        .map(|dropped| dropped.message_id)
-        .collect();
-    let dropped = state
-        .dropped_messages
-        .entry(message.workspace_id.clone())
-        .or_default();
-    dropped.retain(|id| *id != message.message_id);
-    for id in pushed_out.into_iter().rev() {
-        dropped.retain(|held| *held != id);
-        dropped.insert(0, id);
-    }
-    dropped.truncate(MAX_MESSAGES);
-    if dropped.is_empty() {
-        state.dropped_messages.remove(&message.workspace_id);
-    }
+    mail::send(state, message.clone());
     Ok(())
 }
 
 pub(crate) fn apply_message_retracted(
     state: &mut State,
-    workspace_id: &String,
-    message_id: &String,
+    workspace_id: &str,
+    message_id: &str,
     by: &Option<String>,
 ) -> Result<(), CoreError> {
     validate_known_workspace(state, workspace_id)?;
@@ -1098,62 +869,22 @@ pub(crate) fn apply_message_retracted(
     if let Some(by) = by {
         validate_id(by, "session ID")?;
     }
-    let readers = readers(state, workspace_id, message_id);
-    let held = state.messages.get_mut(workspace_id).and_then(|messages| {
-        let index = messages
-            .iter()
-            .position(|message| &message.message_id == message_id)?;
-        Some(messages.remove(index))
-    });
-    if state.messages.get(workspace_id).is_some_and(Vec::is_empty) {
-        state.messages.remove(workspace_id);
-    }
-    let record = state
-        .message_history
-        .get_mut(workspace_id)
-        .and_then(|history| {
-            history
-                .iter_mut()
-                .find(|record| &record.message_id == message_id)
-        });
-    let withdrawn = match record {
-        Some(record) => {
-            record.retracted = true;
-            Some(record.clone())
-        }
-        None => held,
-    };
-    if let Some(withdrawn) = withdrawn {
-        let (text, cut) = retracted_text(&withdrawn.text);
-        let notice = RetractedMessage {
-            message_id: message_id.clone(),
-            workspace_id: workspace_id.clone(),
-            from: by.as_ref().and(withdrawn.from),
-            text,
-            cut,
-        };
-        for reader in readers {
-            let notices = state.retracted_notices.entry(reader).or_default();
-            notices.retain(|held| held.message_id != *message_id);
-            notices.insert(0, notice.clone());
-            notices.truncate(MAX_MESSAGES);
-        }
-    }
+    state.messages.take(workspace_id, message_id);
     Ok(())
 }
 
+/// In the log of an earlier build, that `session_id` was told of a
+/// withdrawal; now, that the message just sent to everyone is for the whole
+/// repository. Written as an event an earlier build reads past.
 pub(crate) fn apply_retraction_delivered(
     state: &mut State,
-    session_id: &String,
-    message_id: &String,
+    session_id: &str,
+    message_id: &str,
 ) -> Result<(), CoreError> {
     validate_id(session_id, "session ID")?;
     validate_request_id(message_id)?;
-    if let Some(notices) = state.retracted_notices.get_mut(session_id) {
-        notices.retain(|notice| notice.message_id != *message_id);
-        if notices.is_empty() {
-            state.retracted_notices.remove(session_id);
-        }
+    if session_id == WHOLE_REPOSITORY {
+        mail::widen(state, message_id);
     }
     Ok(())
 }

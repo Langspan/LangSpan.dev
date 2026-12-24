@@ -276,12 +276,6 @@ fn decide_checked(
             paths,
         } => messages::decide_handoff(state, session_id, text, paths, request_id, now_ms),
         Command::AckMessage { .. } => push::decide_ack(state, command, now_ms),
-        Command::RetractMessage {
-            workspace_id,
-            from,
-            message_id,
-            sender_source,
-        } => retract(state, workspace_id, (from, sender_source), message_id),
         Command::Remember {
             workspace_id,
             author,
@@ -821,6 +815,7 @@ fn decide_checked(
         | Command::Compact { .. }
         | Command::Version
         | Command::ConfirmMessageOutput { .. }
+        | Command::RetractMessage { .. }
         | Command::ShowMessage { .. }
         | Command::MessageStatus { .. }
         | Command::GraphSymbol { .. }

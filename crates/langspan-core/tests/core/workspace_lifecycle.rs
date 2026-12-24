@@ -493,12 +493,11 @@ fn a_removed_workspace_leaves_status_and_briefings_and_its_id_can_start_again() 
     assert!(!state.notes().contains_key("work"));
 }
 
-/// A withdrawn message is in the workspace's message history and, until
-/// delivered, in each reader's withdrawal notices. Removal clears both, so
-/// the dashboard stops showing it, and the ID or a session ID
-/// registered again does not bring the old withdrawal back.
+/// Removal clears what the workspace's sessions were still owed, so the
+/// dashboard stops showing it, and the ID or a session ID registered again
+/// does not bring an old message back.
 #[test]
-fn a_removed_workspace_forgets_its_message_history_and_withdrawal_notices() {
+fn a_removed_workspace_forgets_the_messages_its_sessions_were_owed() {
     let mut state = ready();
     let brief = |session: &str| {
         Brief {
@@ -508,33 +507,9 @@ fn a_removed_workspace_forgets_its_message_history_and_withdrawal_notices() {
         }
         .of(session)
     };
-    run(&mut state, "brief-bob", brief("bob"), 3);
-    let Outcome::MessageRetracted { .. } = run(
-        &mut state,
-        "retract",
-        Command::RetractMessage {
-            workspace_id: "work".into(),
-            from: Some("alice".into()),
-            message_id: Some("message".into()),
-            sender_source: None,
-        },
-        4,
-    ) else {
-        panic!("the message is withdrawn")
-    };
-    assert!(state.message_history().contains_key("work"));
-    assert!(state.retracted_notices().contains_key("bob"));
+    assert!(state.messages().contains_key("work"));
     run(&mut state, "rm", remove(true), 10);
-    assert!(!state.message_history().contains_key("work"));
-    assert!(
-        state
-            .retracted_notices()
-            .values()
-            .flatten()
-            .all(|notice| notice.workspace_id != "work"),
-        "{:?}",
-        state.retracted_notices()
-    );
+    assert!(!state.messages().contains_key("work"));
     run(
         &mut state,
         "w-again",

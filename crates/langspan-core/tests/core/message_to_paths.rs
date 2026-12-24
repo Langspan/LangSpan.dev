@@ -1,6 +1,6 @@
 //! Messages addressed to files (roadmap E4): who is told is decided at each
-//! briefing, from the files a session holds, declared, edited or read, for
-//! 30 minutes after the send. Pure core tests: no daemon, no process.
+//! briefing, from the files a session holds, declared, edited or read, until
+//! the sender ends. Pure core tests: no daemon, no process.
 use crate::records;
 
 use langspan_core::{BRIEF_HORIZON_MS, Command, Outcome, Recipient, State, ToSymbol};
@@ -123,7 +123,7 @@ fn each_recipient_receives_it_once() {
 }
 
 #[test]
-fn a_session_that_starts_on_the_file_later_still_receives_it_until_the_horizon() {
+fn a_session_that_starts_on_the_file_hours_later_still_receives_it() {
     let mut state = ready();
     run_at(
         &mut state,
@@ -135,22 +135,32 @@ fn a_session_that_starts_on_the_file_later_still_receives_it_until_the_horizon()
         told(&mut state, "bob", "b0", 2 * MINUTE).is_empty(),
         "not concerned yet"
     );
-    work_on(&mut state, "bob", "src/api.rs", 6 * MINUTE);
-    assert_eq!(told(&mut state, "bob", "b1", 6 * MINUTE + 1), ["later"]);
+    let late = MINUTE + 4 * BRIEF_HORIZON_MS;
+    work_on(&mut state, "bob", "src/api.rs", late);
+    assert_eq!(told(&mut state, "bob", "b1", late + 1), ["later"]);
 }
 
+/// The owner has no session whose end would take the message along, so it
+/// goes after 30 minutes.
 #[test]
-fn after_the_horizon_a_session_that_starts_on_the_file_is_not_told() {
+fn a_message_to_files_ends_with_its_sender_or_with_the_owners_half_hour() {
     let mut state = ready();
-    run_at(
-        &mut state,
-        "m1",
-        MINUTE,
-        send_to_paths("alice", "stale", &["src/api.rs"]),
-    );
     let late = MINUTE + BRIEF_HORIZON_MS + MINUTE;
     work_on(&mut state, "carol", "src/api.rs", late - 1);
-    assert!(told(&mut state, "carol", "b1", late).is_empty());
+    let of_alice = send_to_paths("alice", "of alice", &["src/api.rs"]);
+    run_at(&mut state, "m1", MINUTE, of_alice);
+    let mut of_the_owner = send_to_paths("alice", "of the owner", &["src/api.rs"]);
+    if let Command::SendMessage { from, .. } = &mut of_the_owner {
+        *from = None;
+    }
+    run_at(&mut state, "m2", MINUTE, of_the_owner);
+    let mut ended = state.clone();
+    assert_eq!(told(&mut state, "carol", "b1", late), ["of alice"]);
+    let end = Command::SessionEnd {
+        session_id: "alice".into(),
+    };
+    run_at(&mut ended, "end", late, end);
+    assert!(told(&mut ended, "carol", "b1", late).is_empty());
 }
 
 #[test]
@@ -222,8 +232,6 @@ fn a_message_to_a_name_reaches_a_session_on_a_file_the_index_found_it_in() {
     );
     assert!(told(&mut state, "carol", "b2", 40).is_empty());
     assert!(told(&mut state, "bob", "b3", 50).is_empty(), "once");
-    work_on(&mut state, "carol", "web/client.ts", 20);
-    assert!(told(&mut state, "carol", "b4", 30 + BRIEF_HORIZON_MS + 1).is_empty());
 }
 
 #[test]

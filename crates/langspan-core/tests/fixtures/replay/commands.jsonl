@@ -66,8 +66,8 @@
 {"id":"ack-1","at_ms":101,"command":{"op":"ack_message","session_id":"bob","message_id":"msg-1"}}
 {"id":"msg-2","at_ms":102,"command":{"op":"send_message","workspace_id":"work","from":"alice","to":"bob","text":"ignore the last one","paths":[]}}
 {"id":"ack-2","at_ms":103,"command":{"op":"ack_message","session_id":"bob","message_id":"msg-2"}}
-{"id":"retract-2","at_ms":104,"command":{"op":"retract_message","workspace_id":"work","from":"alice","message_id":"msg-2"}}
-{"id":"brief-bob-2","at_ms":105,"command":{"op":"brief","session_id":"bob","max_peers":4,"deliver":true}}
+{"event":{"type":"message_retracted","workspace_id":"work","message_id":"msg-2","by":"alice"}}
+{"event":{"type":"retraction_delivered","session_id":"bob","message_id":"msg-2"}}
 #
 # Notes.
 {"id":"note-1","at_ms":110,"command":{"op":"remember","workspace_id":"work","author":"alice","text":"upload streams; callers must not buffer","paths":["src/api.rs"],"symbol":"upload"}}
@@ -114,7 +114,7 @@
 {"id":"intent-end","at_ms":10301,"command":{"op":"intent_end","session_id":"alice"}}
 {"id":"end-alice","at_ms":10302,"command":{"op":"session_end","session_id":"alice"}}
 {"event":{"type":"trail_recorded","trail":{"session_id":"alice","workspace_id":"work","summary":"change upload to take a stream","read":["src/api.rs"],"edited":[{"path":"src/api.rs","lines":[{"start_line":10,"end_line":14}]}],"checks":[{"name":"fast","result":{"type":"failed","exit_code":101}},{"name":"tests","result":{"type":"passed"}}],"uncommitted":["src/api.rs"],"at_ms":10302,"generation":1}}}
-{"id":"adopt","at_ms":10303,"command":{"op":"adopt","session_id":"bob","from":"alice"}}
+{"event":{"type":"session_adopted","adoption":{"from":"alice","session_id":"bob","workspace_id":"work","reason":{"kind":"handoff","message_id":"msg-1"},"at_ms":10303,"generation":1}}}
 {"id":"ses-dana","at_ms":10304,"command":{"op":"session_register","session_id":"dana","workspace_id":"work"}}
 {"event":{"type":"briefing_delivered","session_id":"dana","signature":"a2b75e7ee297f4da+0000000000000000000400000000080400200000000000","told":[7669026786054045521,11362358401314979109,4740437054453460583,12163789538057641963,10021502573866829698,6902036971279486190,16092222621797301036,2398305748137872996],"told_at_ms":10305,"paths":["src/api.rs","src/client.rs","src/other.rs"]}}
 {"event":{"type":"trail_taken","workspace_id":"work","from":"alice","session_id":"dana"}}

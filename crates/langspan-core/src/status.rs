@@ -6,9 +6,8 @@
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, CoreError, Intent,
     InterfaceNotice, Landing, Lease, LeaseStatus, LivenessStatus, Message, Note, PresenceSetting,
-    RetractedMessage, ScanCoverage, ScanFailure, Session, SessionActivity, SessionId,
-    SessionLiveness, State, TestLearning, Turn, TurnWaiter, UninstalledHost, Workspace,
-    WorkspaceGit, error, is_zero_u64,
+    ScanCoverage, ScanFailure, Session, SessionActivity, SessionId, SessionLiveness, State,
+    TestLearning, Turn, TurnWaiter, UninstalledHost, Workspace, WorkspaceGit, error, is_zero_u64,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
@@ -92,9 +91,9 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         adoptions,
         writes,
         replying: _,
-        message_history: _,
-        retracted_notices: _,
-        dropped_messages: _,
+        _message_history: _,
+        _retracted_notices: _,
+        _dropped_messages: _,
         remote_sent: _,
         remote_delivered: _,
         reservations: _,
@@ -161,7 +160,7 @@ pub fn status_view(state: &State, now_ms: u64) -> (State, StatusSummary) {
         interface_notices: interface_notices.clone(),
         notes: notes.clone(),
         decisions: decisions.clone(),
-        messages: messages.clone(),
+        messages: messages.view(),
         scan_failures: scan_failures.clone(),
         scan_coverage: scan_coverage.clone(),
         checkouts: checkouts.clone(),
@@ -494,8 +493,13 @@ macro_rules! status_table {
     (@apply map, $field:expr, $key:expr, $val:expr) => { let _ = $field.insert($key, $val); };
     (@apply map, $field:expr, $key:expr, $val:expr, into) => { let _ = $field.insert($key.into(), $val); };
     (@apply list, $field:expr, $key:expr, $val:expr) => { $field.entry($key).or_default().push($val); };
+    (@apply mail, $field:expr, $key:expr, $val:expr) => { $field.push_read($key, $val); };
     (@page map, $kind:expr, $field:expr, $after:expr, $make:expr) => { entries($kind, $field, $after, $make) };
     (@page list, $kind:expr, $field:expr, $after:expr, $make:expr) => { lists($kind, $field, $after, $make) };
+    (@page mail, $kind:expr, $field:expr, $after:expr, $make:expr) => {{
+        let page: Vec<_> = lists($kind, &$field.listed(), $after, $make).collect();
+        Box::new(page.into_iter())
+    }};
 }
 
 status_table! {
@@ -512,7 +516,7 @@ status_table! {
     "turn_waiter"      => TurnWaiter { waiter: TurnWaiter }:           list(turn_queues),
     "interface_notice" => InterfaceNotice { notice: InterfaceNotice }: list(interface_notices),
     "note"             => Note { note: Note }:                         list(notes),
-    "message"          => Message { message: Message }:                list(messages),
+    "message"          => Message { message: Message }:                mail(messages),
     "scan_failure"     => ScanFailure { failure: ScanFailure }:        map(scan_failures),
     "scan_coverage"    => ScanCoverage { coverage: ScanCoverage }:     map(scan_coverage),
     "checkout"         => Checkout { change: CheckoutChange }:         list(checkouts),
@@ -520,10 +524,6 @@ status_table! {
     "check_notice"     => CheckNotice { notice: CheckNotice }:         list(check_notices),
     "test_learning"    => TestLearning { learning: TestLearning }:     map(test_learning),
     "uninstalled_host" => UninstalledHost { host: UninstalledHost }:   map(uninstalled_hosts),
-    /// One of the latest messages sent in workspace `key`, with its readers.
-    "sent_message"     => SentMessage { message: Message }:            list(message_history),
-    /// A withdrawal session `key` has not yet been told about.
-    "retracted_notice" => RetractedNotice { notice: RetractedMessage }: list(retracted_notices),
     "presence"         => Presence { setting: PresenceSetting }:       map(presence),
     /// Another session took over ended session `key`'s uncommitted lines.
     "adoption"         => Adoption { adoption: Adoption }:             map(adoptions),

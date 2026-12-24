@@ -348,3 +348,49 @@ fn a_failed_handoff_stays_with_its_first_reader_after_restart() {
         [(format!("codex.{BOB}"), "delivered".into())]
     );
 }
+
+#[test]
+fn a_message_to_everyone_waits_for_a_session_in_another_folder_of_the_repository() {
+    let mut f = Fixture::new();
+    let folder = f.base.join("folder");
+    let git = |arguments: &[&str]| support::git(&f.root(), arguments);
+    git(&["init", "--quiet"]);
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "one"]);
+    git(&["worktree", "add", "--quiet", folder.to_str().unwrap()]);
+    let there = |f: &Fixture, name: &str| {
+        let mut command = support::hook_command(&f.state_dir(), "codex", "folder", &folder, &[]);
+        let output = support::hook_output(&mut command, &lifecycle(name, BOB, &folder));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    f.start_session("claude-code", ALICE);
+    there(&f, "SessionStart");
+    let alice = format!("claude-code.{ALICE}");
+    let limit = Duration::from_secs(30);
+    support::wait_until("both folders are one repository", limit, || {
+        let (_, status) = f.cli(&["status", "--all", "--json"]);
+        status.matches("\"repository_id\"").count() >= 2
+    });
+    f.send(&[
+        "message",
+        "work",
+        "main has moved",
+        "--from",
+        &alice,
+        "--request-id",
+        "m1",
+    ]);
+    let mut daemon = f.child.take().unwrap();
+    daemon.kill().unwrap();
+    daemon.wait().unwrap();
+    f.start();
+    assert_eq!(f.status("m1")["state"], "pending");
+    assert!(there(&f, "UserPromptSubmit").contains("main has moved"));
+    assert!(!there(&f, "UserPromptSubmit").contains("main has moved"));
+    let status = f.status("m1");
+    assert_eq!(status["state"], "done", "{status}");
+    assert_eq!(
+        status["recipients"][0]["session_id"],
+        format!("codex.{BOB}")
+    );
+}

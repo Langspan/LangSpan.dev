@@ -2238,11 +2238,8 @@ fn an_event_without_the_fields_added_later_still_replays() {
     assert!(store.state().workspaces().contains_key("work"));
     assert!(store.state().sessions().contains_key("alice"));
     assert!(store.state().sessions().contains_key("bob"));
-    let messages = store
-        .state()
-        .messages()
-        .get("work")
-        .expect("workspace messages replayed");
+    let held = store.state().messages();
+    let messages = held.get("work").expect("workspace messages replayed");
     assert!(
         messages.iter().any(|msg| msg.message_id == "msg-legacy-1"
             && msg.text == "legacy message without at_ms or generation"),

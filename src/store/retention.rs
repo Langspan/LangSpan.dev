@@ -155,12 +155,6 @@ fn open_items(state: &State) -> BTreeMap<(&'static str, String), String> {
             format!("the landing {} waiting for {}", waiter.ticket, waiter.onto),
         );
     }
-    for message in state.messages().values().flatten() {
-        open.insert(
-            ("message", message.message_id.clone()),
-            format!("the pending message {}", message.message_id),
-        );
-    }
     open
 }
 
@@ -170,7 +164,6 @@ fn opening(event: &Event) -> Option<(&'static str, String)> {
         Event::LeaseGranted { lease } => Some(("lease", lease.lease_id.clone())),
         Event::TurnTaken { turn } => Some(("turn", turn.turn_id.clone())),
         Event::TurnQueueJoined { waiter } => Some(("waiter", waiter.ticket.clone())),
-        Event::MessageSent { message, .. } => Some(("message", message.message_id.clone())),
         _ => None,
     }
 }

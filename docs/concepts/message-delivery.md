@@ -38,9 +38,9 @@ context.*
 | To reach | Send with | Who receives it |
 | --- | --- | --- |
 | One session | `--to SESSION` | That session, at its next briefing. |
-| Everyone in the workspace | no recipient option | Every other current session. |
-| The sessions on a file | `--to-path` with the paths after the text | A session that holds, declares, edits or reads one of the paths within 30 minutes of the send. |
-| The sessions on a name | `--to-symbol NAME` | A session working on a file the source index finds defining or mentioning `NAME`, within the same 30 minutes. |
+| Everyone in the repository | no recipient option | Every other session at work when it is sent, in any of its folders. |
+| The sessions on a file | `--to-path` with the paths after the text | A session that holds, declares, edits or reads one of the paths before the sender ends (the owner's: within 30 minutes of the send). |
+| The sessions on a name | `--to-symbol NAME` | A session working on a file the source index finds defining or mentioning `NAME`, within the same time. |
 
 Who is told by path or symbol is decided at each briefing, not at send time,
 so a session that starts on the file later still hears it. The sender never

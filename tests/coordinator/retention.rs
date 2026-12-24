@@ -2,7 +2,9 @@
 //! with real SQLite files, real daemons and the real CLI.
 
 use langspan::store::Store;
-use langspan_core::{Command, CompactionReport, Outcome, SnapshotRecord, State};
+use langspan_core::{
+    Command, CompactionReport, LivenessStatus, Outcome, ProcessIdentity, SnapshotRecord, State,
+};
 use rusqlite::Connection;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -436,6 +438,90 @@ fn a_snapshot_with_versioned_keys_compacts_to_the_same_state_without_them() {
     assert_eq!(held(&paths[0]), 0);
     let [keys, plain] = paths.each_ref().map(|path| wall.open(path));
     assert_same_state(keys.state(), plain.state());
+}
+
+/// An unread message is kept in the state, so it neither holds back the log
+/// nor goes with it, however long a session whose process runs says nothing.
+#[test]
+fn an_unread_message_outlives_the_log_and_does_not_hold_it_back() {
+    let directory = Directory::new();
+    let path = directory.file("state.sqlite3");
+    let wall = Wall::at(START_MS);
+    let mut store = wall.open(&path);
+    History::setup(&mut store);
+    for (n, session) in SESSIONS.iter().enumerate() {
+        let alive = Command::ObserveSessionLiveness {
+            session_id: (*session).into(),
+            process: ProcessIdentity {
+                pid: 100 + n as u32,
+                start_token: "start".into(),
+            },
+            status: LivenessStatus::Alive,
+        };
+        run(&mut store, &format!("alive-{n}"), alive, 0);
+    }
+    let send = |to: Option<&str>| Command::SendMessage {
+        workspace_id: "w".into(),
+        from: Some(SESSIONS[0].into()),
+        to: to.map(str::to_owned),
+        text: "read me".into(),
+        paths: Vec::new(),
+        to_paths: Vec::new(),
+        to_symbol: None,
+        sender_source: None,
+        now: false,
+    };
+    run(&mut store, "one", send(Some(SESSIONS[1])), 0);
+    run(&mut store, "all", send(None), 0);
+    let sent = count(&path, "events");
+    wall.set(wall.now() + 20 * DAY_MS);
+    History::new(3).days(&mut store, &wall, 20, 4);
+    let done = report(store.compact(7, true).unwrap());
+    assert!(
+        done.events as i64 >= sent,
+        "held back by a message: {done:?}"
+    );
+    drop(store);
+    let mut store = wall.open(&path);
+    let now = 1_000_000;
+    for (n, session) in SESSIONS.iter().enumerate().skip(1) {
+        let register = Command::SessionRegister {
+            session_id: (*session).into(),
+            workspace_id: "w".into(),
+            parent: None,
+            headless: false,
+        };
+        run(&mut store, &format!("r{n}"), register, now);
+        let mut heard = Vec::new();
+        for round in 0.. {
+            let brief = Command::Brief {
+                session_id: (*session).into(),
+                max_peers: 4,
+                deliver: true,
+                mid_turn: false,
+                recent: false,
+                recent_window_ms: None,
+                mcp: false,
+                left: Vec::new(),
+                changes_only: false,
+                confirm: false,
+                confirm_messages: false,
+                confirm_inflight: false,
+            };
+            let id = format!("b{n}-{round}");
+            let outcome = run(&mut store, &id, brief, now).outcome;
+            let Outcome::Briefing { briefing } = outcome else {
+                panic!("{session} has no briefing");
+            };
+            if briefing.messages.is_empty() {
+                break;
+            }
+            heard.extend(briefing.messages.into_iter().map(|m| m.message_id));
+        }
+        heard.retain(|id| ["one", "all"].contains(&id.as_str()));
+        let owed: &[&str] = if n == 1 { &["one", "all"] } else { &["all"] };
+        assert_eq!(heard, owed, "{session}");
+    }
 }
 
 /// The property: for random histories and random retention windows,

@@ -385,7 +385,8 @@ Usage: langspan --help
                                  cannot run)
   message WORKSPACE TEXT [PATH...] [--to SESSION] [--from SESSION] [--now]
                                  Send one line to a session, or without --to to every
-                                 other session of the workspace. Without --from it is
+                                 other session at work in the repository. Without
+                                 --from it is
                                  from the owner, in a terminal of their own, or from
                                  an unknown sender. Each recipient is told once, at its
                                  next prompt or start (Claude Code: also mid-turn).
@@ -394,7 +395,8 @@ Usage: langspan --help
                                  whether it was pushed.
                                  --to-symbol NAME tells the sessions working on a
                                  file that mentions NAME. --to-path tells each session concerned
-                                 with a PATH, decided at each briefing for 30 minutes
+                                 with a PATH, decided at each briefing until the
+                                 sender ends (for the owner's: for 30 minutes)
   handoff SESSION TEXT [PATH...] Leave one line for the next other session that starts
                                  or is prompted in SESSION's workspace
   ack SESSION MESSAGE            Mark a message seen so it is not delivered again

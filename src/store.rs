@@ -628,7 +628,8 @@ impl Store {
             }
             Route::Store => self.stored(original, prepared, request_id, now_ms)?,
             Route::Decide | Route::Index | Route::Internal => {
-                let decision = langspan_core::decide(&self.state, prepared, request_id, now_ms);
+                let mut decision = langspan_core::decide(&self.state, prepared, request_id, now_ms);
+                self.name_handoff(&mut decision)?;
                 if !keeps_no_receipt(original, &decision)
                     && let Err(error) = self.commit_receipted(
                         &decision.events,
@@ -702,6 +703,14 @@ impl Store {
             } => self.show_message(workspace_id, message_id)?,
             Command::ConfirmMessageOutput { .. } => {
                 let decision = self.message_output_decision(command, now_ms)?;
+                self.commit(
+                    &decision.events,
+                    Some((request_id, command, &decision.outcome)),
+                )?;
+                decision.outcome
+            }
+            Command::RetractMessage { .. } => {
+                let decision = self.retract_decision(command, request_id, now_ms)?;
                 self.commit(
                     &decision.events,
                     Some((request_id, command, &decision.outcome)),
@@ -993,10 +1002,15 @@ mod tests {
                 .unwrap()
         };
         let sent = plan(SENT_MESSAGE, &[&"work", &"m-1"]);
+        let newest = plan(SENT_WHERE, &[&"work", &"$.message.from", &"alice"]);
         let retracted = plan(RETRACTED_AFTER, &[&1i64, &"work", &"m-1"]);
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
-        for (steps, index) in [(&sent, "events_history"), (&retracted, "events_retracted")] {
+        for (steps, index) in [
+            (&sent, "events_history"),
+            (&newest, "events_history"),
+            (&retracted, "events_retracted"),
+        ] {
             assert!(steps.iter().any(|step| step.contains(index)), "{steps:?}");
         }
     }

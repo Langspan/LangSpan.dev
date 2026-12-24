@@ -30,7 +30,7 @@ using its returned ID: `langspan forget demo NOTE_ID --request-id forget-1`.
 | --- | --- |
 | Text | One line of at most 400 bytes, for notes and messages alike. |
 | Paths | Up to eight. |
-| Kept per workspace | At most 64 notes and 64 pending messages; the oldest is dropped past that. |
+| Kept | At most 64 notes per workspace; the oldest is dropped past that. A message is kept until each session it is for has been given it ([how long](#how-long-a-message-waits)). |
 | Per briefing | At most four notes, and only those about the session's own files or the whole workspace. |
 | Access | Any local session can read or remove a note. |
 
@@ -209,7 +209,8 @@ to keep the whole reply within one 64 KiB frame.
 ## Messages and handoffs
 
 `message` addresses a registered session in the same workspace. Without
-`--to`, it addresses every other session.
+`--to`, it addresses every other session at work in the repository, whichever
+of its folders each one works in.
 
 ```mermaid
 flowchart LR
@@ -223,6 +224,15 @@ flowchart LR
 *Figure 3. A message waits in the coordinator until the recipient's next hook
 delivers it, or is pushed at once into a Claude Code session that accepts
 pushes.*
+
+### How long a message waits
+
+| Case | What happens |
+| --- | --- |
+| More messages than one briefing shows | The oldest come first, up to four; the briefing ends with `(N more messages waiting.)` and the next one goes on from there. |
+| A message to one session | It waits for that session, also across a restart of the coordinator. |
+| A message to everyone | It waits for each session at work when it was sent. One that starts later is not given it, and one that ends no longer waits for it. A session with no running process and no activity for 24 hours counts as ended. |
+| A session that stays silent | At most 10,000 messages wait per repository, and as many per folder for single sessions. Past that the oldest is dropped, and each session that had not been given it is told so. |
 
 ### Who the sender is
 
@@ -270,8 +280,8 @@ the recipients this way:
 For example: `langspan message demo "api.rs changed shape." src/api.rs
 --to-path --from alice`.
 
-Who is told is decided at each briefing, not at send time, for 30 minutes after
-the send (the briefing horizon). That includes a session that starts on the
+Who is told is decided at each briefing, not at send time, until the sender
+ends; for a message from the owner, for 30 minutes. That includes a session that starts on the
 file later. The sender never receives it, and each session receives it once.
 
 With `--to-symbol`, a send without a complete index scan is refused, and a name
@@ -323,8 +333,7 @@ returns that message in full as it was sent:
 | `retracted` | `true` once `langspan messages retract` withdrew it; disregard it then. |
 
 It is read from the message's `message_sent` event, so it also works after the
-message was acknowledged or dropped from the pending list, and across daemon
-restarts. It is read-only and acknowledges nothing. Any local session or the
+message was acknowledged, and across daemon restarts. It is read-only and acknowledges nothing. Any local session or the
 owner can read any message.
 
 | Error | Cause |
@@ -361,7 +370,7 @@ The JSON answer has `state`, up to 64 `recipients`, then `more_recipients`:
 | `pending` | Still held. |
 | `done` | Every session owed it was given it. |
 | `retracted` | Withdrawn. |
-| `dropped` | Newer messages pushed it out unread. |
+| `dropped` | It was for one session, which was never given it, and it no longer waits: more than 10,000 were waiting, or its workspace was removed. |
 
 | Recipient | Meaning |
 | --- | --- |
@@ -369,8 +378,7 @@ The JSON answer has `state`, up to 64 `recipients`, then `more_recipients`:
 | `pending` | Not given yet. Terminal `brief` is a peek and leaves a recipient `pending`. |
 | `ended` | The session ended first. |
 
-A message to everyone lists every current session but its sender until it is
-done; a handoff lists the session that took it, and none before. Ages are
+A message to everyone lists the sessions given it and those it still waits for; a handoff lists the session that took it, and none before. Ages are
 `null` for records from before the daemon last started. `partial: true` means
 part of the record is no longer kept, for example after retention removed the
 message's sent event.
@@ -406,14 +414,14 @@ tells each session that already received it to disregard it.*
 
 Each session that already received it is told once, at its next briefing
 (start, prompt, or for Claude Code after a completed tool call):
-`- Session alice withdrew its message "..." (first 120 bytes): disregard it.`
+`- From LangSpan: "Session alice withdrew its message '...' (first 120 bytes): disregard it."`
 The result lists both groups:
 `{"message_id":"message-1","withdrawn_unread":["bob"],"told_to_disregard":[]}`.
 
 | Rule | Detail |
 | --- | --- |
 | Who may withdraw | A session only its own messages (`not_sender` otherwise); without `--from` it is the owner, who may withdraw any. |
-| Refused | An unknown message, one dropped by the 64-message limit, or one already withdrawn, saying which. |
+| Refused | An unknown message, or one already withdrawn, saying which. |
 | Retry | A retry with the same request ID returns the first result. |
 | Record | The original `message_sent` event stays in the log, and withdrawal is local only. |
 

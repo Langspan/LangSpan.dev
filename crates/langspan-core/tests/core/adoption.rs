@@ -150,7 +150,7 @@ fn an_adoption_is_one_event_naming_both_sessions_and_a_retry_records_nothing_mor
 }
 
 #[test]
-fn the_reason_is_a_handoff_to_the_adopter_or_a_shared_task_line_and_neither_is_required() {
+fn the_reason_is_a_shared_task_line_and_is_not_required() {
     let mut state = ready();
     match adopt(&mut state, "bob", "alice") {
         Outcome::Adopted { adoption, .. } => assert_eq!(adoption.reason, None),
@@ -163,46 +163,6 @@ fn the_reason_is_a_handoff_to_the_adopter_or_a_shared_task_line_and_neither_is_r
         Outcome::Adopted { adoption, .. } => {
             assert_eq!(adoption.reason, Some(AdoptReason::SameTask {}));
         }
-        other => panic!("{other:?}"),
-    }
-
-    let mut state = State::default();
-    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
-    run(
-        &mut state,
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/repos/work".into(),
-        },
-        0,
-    );
-    register(&mut state, "alice", "work");
-    register(&mut state, "bob", "work");
-    run(
-        &mut state,
-        "m-1",
-        Command::SendMessage {
-            workspace_id: "work".into(),
-            from: Some("alice".into()),
-            to: Some("bob".into()),
-            text: "Disk is nearly full; carry on with the upload handler".into(),
-            paths: Vec::new(),
-            to_paths: Vec::new(),
-            to_symbol: None,
-            sender_source: None,
-            now: false,
-        },
-        1,
-    );
-    end(&mut state, "alice");
-    match adopt(&mut state, "bob", "alice") {
-        Outcome::Adopted { adoption, .. } => assert_eq!(
-            adoption.reason,
-            Some(AdoptReason::Handoff {
-                message_id: "m-1".into()
-            })
-        ),
         other => panic!("{other:?}"),
     }
 }
