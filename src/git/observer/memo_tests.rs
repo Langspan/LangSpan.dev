@@ -112,9 +112,10 @@ impl Repo {
         }
     }
 
-    /// Git trusts nothing of a folder as young as the copy.
+    /// Git compares times by the second, so it sees no change made in the same
+    /// second as the one before it. `SETTLE` covers that, but not `quick`.
     fn settle_in_copy(&self, memo: &mut Memo) {
-        std::thread::sleep(Duration::from_millis(2100));
+        next_second();
         self.warm(memo);
         assert!(memo.asker.kept.is_some());
     }
@@ -143,6 +144,11 @@ impl Repo {
         }
         panic!("the checkout was never remembered");
     }
+}
+
+fn next_second() {
+    let within = crate::store::wall_now_ms() % 1000;
+    std::thread::sleep(Duration::from_millis(1000 - within));
 }
 
 fn remembered(memo: &Memo) -> bool {
@@ -1129,8 +1135,7 @@ fn an_index_that_goes_back_to_what_the_copy_holds_is_seen() {
     repo.settle_in_copy(&mut memo);
     for mode in [0o755, 0o644] {
         let path = repo.root.join("src/a.rs");
-        let within = crate::store::wall_now_ms() % 1000;
-        std::thread::sleep(Duration::from_millis(1000 - within));
+        next_second();
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
         repo.write("src/b.rs", "pub fn young() {}\n");
         repo.git(&["add", "src"]);
