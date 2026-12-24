@@ -107,8 +107,7 @@ and focused test results above belong to the original run.
 
 The second precheck on `17678b20` passed the comment ratchet and reported
 92 content-check hits in the captures. The retained copies write the
-absolute home directory as `~`, following the [Claude Code wake evidence
-convention](../wake-claude-code/README.md#what-ran).
+absolute home directory as `~`.
 
 ## Native attempt 2, 6 December 2026
 
