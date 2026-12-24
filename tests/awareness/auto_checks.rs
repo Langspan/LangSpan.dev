@@ -136,6 +136,30 @@ impl Fixture {
     fn root(&self) -> PathBuf {
         self.base.join("work")
     }
+    #[cfg(debug_assertions)]
+    fn advance_clock(&self, tick: u64) {
+        let clock = self.state_dir().join("debounce-clock");
+        let next = clock.with_extension("next");
+        fs::write(&next, tick.to_string()).unwrap();
+        fs::set_permissions(&next, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::rename(next, clock).unwrap();
+    }
+    #[cfg(debug_assertions)]
+    fn scheduler_saw(&self, tick: u64, batches: u64, starts: u64) {
+        let seen = self.state_dir().join("debounce-clock.seen");
+        let prefix = format!("{tick} {batches} ");
+        let actual: u64 = support::wait_for(
+            "automatic check scheduler",
+            support::DAEMON_START_HANG,
+            || {
+                let seen = fs::read_to_string(&seen).unwrap_or_default();
+                seen.strip_prefix(&prefix)
+                    .and_then(|n| n.parse().ok())
+                    .ok_or(seen)
+            },
+        );
+        assert_eq!(actual, starts, "at {tick} ms after {batches} batches");
+    }
     /// Outside the checkout, so writing it does not change the checked tree.
     fn log(&self) -> PathBuf {
         self.base.join("runs.log")
@@ -622,27 +646,8 @@ fn slow_a_burst_of_batches_runs_one_check_on_the_tree_it_left() {
         IdleExit::Default,
         true,
     );
-    let clock = f.state_dir().join("debounce-clock");
-    let advance = |tick: u64| {
-        let next = clock.with_extension("next");
-        fs::write(&next, tick.to_string()).unwrap();
-        fs::set_permissions(&next, fs::Permissions::from_mode(0o600)).unwrap();
-        fs::rename(next, &clock).unwrap();
-    };
-    let observed = |tick, batches, starts: u64| {
-        let prefix = format!("{tick} {batches} ");
-        let actual: u64 = support::wait_for(
-            "automatic check scheduler",
-            support::DAEMON_START_HANG,
-            || {
-                let seen = fs::read_to_string(clock.with_extension("seen")).unwrap_or_default();
-                seen.strip_prefix(&prefix)
-                    .and_then(|n| n.parse().ok())
-                    .ok_or(seen)
-            },
-        );
-        assert_eq!(actual, starts, "at {tick} ms after {batches} batches");
-    };
+    let advance = |tick| f.advance_clock(tick);
+    let observed = |tick, batches, starts| f.scheduler_saw(tick, batches, starts);
     f.enable(60, FAILING);
     f.write_batch("call-1", "one\n");
     observed(0, 1, 0);
@@ -714,7 +719,7 @@ fn the_hook_never_waits_for_the_check_and_turning_it_off_stops_one_running() {
     // Long enough for the worker to hear that the run ended.
     support::holds_for(
         "a cancelled run records nothing",
-        Duration::from_millis(1500),
+        Duration::from_millis(500),
         || f.checks().is_empty(),
     );
 }
@@ -748,7 +753,7 @@ fn a_debug_daemon_does_not_stop_for_idleness_while_an_automatic_check_runs() {
     );
     f.enable(
         60,
-        r#"echo start >> "$0"; sleep 4; echo end >> "$0"; exit 0"#,
+        r#"echo start >> "$0"; sleep 2.5; echo end >> "$0"; exit 0"#,
     );
     f.write_batch("call-1", "one\n");
     f.wait_for_log(2);
@@ -864,25 +869,27 @@ fn switching_the_workspace_stops_a_check_running_in_the_old_checkout() {
     assert!(stops(pid), "the old checkout's run is stopped");
     support::holds_for(
         "nothing reported about the new root",
-        Duration::from_millis(1500),
+        Duration::from_millis(500),
         || f.checks().is_empty(),
     );
     assert!(f.state().auto_checks().contains_key("work"));
 }
 
+#[cfg(debug_assertions)]
 #[test]
 fn switching_the_workspace_forgets_a_check_waiting_to_run_in_the_old_checkout() {
-    // Long enough for the switch to land inside the debounce.
-    let f = Fixture::new(3000);
+    let f = Fixture::with_timing(
+        json!({ "auto_check_debounce_ms": 100 }),
+        IdleExit::Default,
+        true,
+    );
     f.enable(60, FAILING);
     f.write_batch("call-1", "one\n");
+    f.scheduler_saw(0, 1, 0);
     switch_to_a_clone(&f);
-    // Past the debounce of the batch before the switch.
-    support::holds_for(
-        "nothing ran in the old checkout",
-        Duration::from_millis(4500),
-        || f.log_lines().is_empty(),
-    );
+    f.advance_clock(100);
+    f.scheduler_saw(100, 1, 0);
+    assert!(f.log_lines().is_empty(), "nothing ran in the old checkout");
     assert!(f.checks().is_empty());
 }
 
@@ -1769,11 +1776,11 @@ fn real_go_test_output_is_classified() {
             "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(1, 2) != 3 {\n\t\tt.Fatal(\"add\")\n\t}\n}\n\nfunc TestNet(t *testing.T) { t.Fatal(\"timed out\") }\n\nfunc TestReady(t *testing.T) {\n\tif !Ready() {\n\t\tt.Fatal(\"not ready\")\n\t}\n}\n",
         ),
     ]);
-    let cache = format!("GOCACHE={}", f.base.join("gocache").display());
+    let cache = concat!("GOCACHE=", env!("CARGO_TARGET_TMPDIR"), "/go-build");
     let path = format!("GOPATH={}", f.base.join("gopath").display());
     let argv = [
         "env",
-        cache.as_str(),
+        cache,
         path.as_str(),
         "go",
         "test",

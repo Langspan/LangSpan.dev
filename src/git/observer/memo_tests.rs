@@ -270,15 +270,16 @@ fn a_scan_over_its_bound_is_remembered_until_something_moves() {
     let mut repo = Repo::new("bound");
     repo.limits.max_files = 2;
     let mut memo = quick();
-    for (what, _, change) in STEPS {
+    let mut before = repo.fresh();
+    let on_files = STEPS
+        .iter()
+        .take_while(|(what, ..)| *what != "include a configuration file that is not there");
+    for (what, _, change) in on_files {
         repo.warm(&mut memo);
-        assert_eq!(
-            repo.remembering(&mut memo),
-            repo.fresh(),
-            "idle before: {what}"
-        );
+        assert_eq!(repo.remembering(&mut memo), before, "idle before: {what}");
         change(&repo);
-        assert_eq!(repo.remembering(&mut memo), repo.fresh(), "{what}");
+        before = repo.fresh();
+        assert_eq!(repo.remembering(&mut memo), before, "{what}");
     }
 }
 

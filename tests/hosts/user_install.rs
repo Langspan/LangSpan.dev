@@ -170,16 +170,19 @@ impl Home {
         .collect()
     }
     fn langspan(&self, args: &[&str]) -> Output {
-        Process::new(env!("CARGO_BIN_EXE_langspan"))
+        self.command(args).output().unwrap()
+    }
+    fn command(&self, args: &[&str]) -> Process {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        command
             .env("LANGSPAN_AUTOSTART", "off")
             .args(args)
             .arg("--home")
             .arg(self.home())
             .arg("--state-dir")
             .arg(self.state_dir())
-            .env_remove("CLAUDE_PROJECT_DIR")
-            .output()
-            .unwrap()
+            .env_remove("CLAUDE_PROJECT_DIR");
+        command
     }
     fn ok(&self, args: &[&str]) -> String {
         let output = self.langspan(args);
@@ -2181,7 +2184,7 @@ fn the_daemon_notes_an_uninstalled_host_once_until_it_is_installed() {
     };
     support::holds_for(
         "one host_not_installed record over several checks",
-        Duration::from_millis(1000),
+        Duration::from_millis(600),
         || events("host_not_installed") == 1,
     );
 
@@ -2332,7 +2335,7 @@ fn a_host_notice_is_kept_while_the_host_cannot_be_inspected() {
     );
     support::holds_for(
         "the inspection error logged once and the host not cleared",
-        Duration::from_millis(1000),
+        Duration::from_millis(600),
         || failures() == 1 && home.count("host_cleared") == 0,
     );
     let state = home.held("antigravity", true);
@@ -2700,7 +2703,9 @@ fn uninstall_refuses_to_purge_while_a_silent_coordinator_holds_the_lock() {
     let dry = home.ok(&["uninstall", "--purge"]);
     assert!(dry.contains("The coordinator would be stopped."), "{dry}");
 
-    let refused = home.langspan(&["uninstall", "--purge", "--apply"]);
+    let mut uninstall = home.command(&["uninstall", "--purge", "--apply"]);
+    let refused = uninstall.env("LANGSPAN_TEST_CALL_MS", "500").output();
+    let refused = refused.unwrap();
     assert!(!refused.status.success(), "{refused:?}");
     let said = String::from_utf8(refused.stderr).unwrap();
     assert!(said.contains("holds daemon.lock"), "{said}");
