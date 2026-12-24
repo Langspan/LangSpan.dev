@@ -1013,7 +1013,4 @@ fn task_release_returns_an_owned_task_to_the_pool() {
     let released = state(&mut t, "t1", owner, "r-release", "release");
     assert_eq!(released["tasks"][0]["state"], "open", "{released}");
     assert!(released["tasks"][0]["owner"].is_null(), "{released}");
-    let (code, _, stderr) = t.run(&["task", "release", "t1", "--session", owner]);
-    assert_eq!(code, Some(1), "release needs --request-id");
-    assert!(stderr.contains("--request-id"), "{stderr}");
 }

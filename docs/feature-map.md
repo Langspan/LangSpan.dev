@@ -158,7 +158,7 @@ Get related work to each agent before its next affected decision, and stop confl
 
 ### Messages and handoffs
 
-`messages`: Send one line to a session, to everyone, or to the sessions on a file or name; each recipient is told once, and you can see who got it or withdraw it.
+`messages`: Send one line to a session, to everyone, or to the sessions on a file or name; each recipient is told once.
 
 - **Status:** released
 - **Where you meet it:** `langspan message WORKSPACE TEXT`, `langspan handoff SESSION TEXT`, `langspan messages show`

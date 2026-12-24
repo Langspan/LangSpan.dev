@@ -267,6 +267,12 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     support::git(&w.work(), &["add", "."]);
     support::git(&w.work(), &["commit", "--quiet", "-m", "init"]);
     let text = w.wait_doctor("recovery", |code, _| code == 0);
+    support::wait_until("the index to catch up", Duration::from_secs(60), || {
+        let answer = w.cli(&["graph", "references", "app", "_", "--json"]).1;
+        let answer: Value = serde_json::from_str(&answer).unwrap();
+        let coverage = &answer["outcome"]["coverage"];
+        coverage["current_files"] == 1 && coverage["indexable_files"] == 1
+    });
     assert!(text.contains("Nothing needs attention"), "{text}");
     assert!(
         !text.contains("user-level") && !text.contains("LangSpan skill"),
@@ -305,6 +311,49 @@ fn doctor_names_each_thing_that_is_not_working_and_stops_when_it_is_fixed() {
     let (_, machine) = w.cli(&["doctor", "--json"]);
     let machine: Value = serde_json::from_str(&machine).unwrap();
     assert_eq!(machine["problems"], 0);
+}
+
+#[test]
+fn doctor_names_a_checkout_at_work_whose_scan_does_not_reach_the_index() {
+    let mut w = World::new();
+    w.start();
+    support::git(&w.work(), &["init", "--quiet"]);
+    let index = rusqlite::Connection::open(w.base.join("state/graph.sqlite3")).unwrap();
+    index.busy_timeout(Duration::from_secs(30)).unwrap();
+    index.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let second = w.base.join("second");
+    fs::create_dir_all(&second).unwrap();
+    fs::write(second.join("a.rs"), "pub fn a() {}\n").unwrap();
+    fs::File::create(second.join("big.bin"))
+        .unwrap()
+        .set_len(5 << 20)
+        .unwrap();
+    support::git(&second, &["init", "--quiet"]);
+    let doctor = |waited_ms: &str| {
+        let mut doctor = w.langspan();
+        doctor.env("LANGSPAN_TEST_SCAN_WAIT_MS", waited_ms);
+        doctor.arg("--state-dir").arg(w.base.join("state"));
+        doctor.arg("doctor").arg("--root").arg(&second);
+        String::from_utf8(doctor.output().unwrap().stdout).unwrap()
+    };
+    let late = "FIX Workspace second: a session works there, but no scan";
+    let root = second.to_str().unwrap();
+    assert_eq!(w.cli(&["workspace", "add", "second", root]).0, 0);
+    let said = doctor("0");
+    assert!(!said.contains("FIX Workspace second"), "{said}");
+    assert_eq!(w.cli(&["session", "start", "s", "second"]).0, 0);
+    let said = doctor("60000");
+    assert!(!said.contains("FIX Workspace second"), "{said}");
+    let said = doctor("0");
+    assert!(said.contains(late), "{said}");
+    index.execute_batch("ROLLBACK").unwrap();
+    let limit = Duration::from_secs(60);
+    support::wait_until("the scan reaches the index", limit, || {
+        !doctor("0").contains("FIX Workspace second")
+    });
+    let said = doctor("0");
+    let note = "note Workspace second: 1 file(s) are not versioned";
+    assert!(said.contains(note) && said.contains("big.bin"), "{said}");
 }
 
 #[test]

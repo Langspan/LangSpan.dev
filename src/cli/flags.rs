@@ -4,7 +4,8 @@
 use crate::help::{Entry, entries};
 use std::{collections::BTreeMap, path::PathBuf};
 
-const EVERY_COMMAND: [&str; 2] = ["--state-dir", "--request-id"];
+const EVERY_COMMAND: [&str; 1] = ["--state-dir"];
+pub(crate) const UNKNOWN_COMMAND: &str = "unknown or incomplete command; run `langspan --help`";
 
 pub(crate) struct ParsedOptions {
     pub(crate) args: Vec<String>,
@@ -33,18 +34,16 @@ pub(crate) fn without_unknown(mut input: Vec<String>) -> Vec<String> {
     input
 }
 
-/// The option that no form of the command `words` name takes together with
-/// the others given.
-fn refused<'a>(
+/// Refuses an option that no form of the command `words` name takes together
+/// with the others given.
+fn refuse(
     entries: &[Entry],
     words: &[&str],
-    options: &'a BTreeMap<String, String>,
-) -> Option<&'a String> {
-    let refused_by = |form: &Entry| {
-        (options.keys())
-            .filter(|name| !EVERY_COMMAND.contains(&name.as_str()) && !form.takes(name))
-            .collect::<Vec<_>>()
-    };
+    options: &BTreeMap<String, String>,
+) -> Result<(), langspan::Error> {
+    let given =
+        || (options.keys().map(String::as_str)).filter(|name| !EVERY_COMMAND.contains(name));
+    let refused_by = |form: &Entry| given().filter(|name| !form.takes(name)).collect::<Vec<_>>();
     let is_other_form = |form: &Entry| {
         let mut needed = form
             .options
@@ -53,12 +52,18 @@ fn refused<'a>(
         needed.any(|option| !options.contains_key(option.name))
     };
     let named = || entries.iter().filter(|entry| entry.names(words));
-    let longest = named().map(|entry| entry.words.len()).max()?;
-    named()
-        .filter(|entry| entry.words.len() == longest)
+    let longest = named().map(|entry| entry.words.len()).max();
+    let refused = named()
+        .filter(|entry| Some(entry.words.len()) == longest)
         .map(|form| (is_other_form(form), refused_by(form)))
-        .min_by_key(|(other, refused)| (*other, refused.len()))
-        .and_then(|(_, refused)| refused.first().copied())
+        .min_by_key(|(other, refused)| (*other, refused.len()));
+    match &refused {
+        None if given().next().is_some() => Err(UNKNOWN_COMMAND.into()),
+        Some((_, refused)) if let Some(name) = refused.first() => {
+            Err(format!("option {name} is not valid for this command").into())
+        }
+        _ => Ok(()),
+    }
 }
 
 pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspan::Error> {
@@ -105,9 +110,7 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
         }
     }
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
-    if let Some(name) = refused(&entries, &words, &options) {
-        return Err(format!("option {name} is not valid for this command").into());
-    }
+    refuse(&entries, &words, &options)?;
     args.extend(command.iter().cloned());
     let apply = options.remove("--apply").is_some();
     Ok(ParsedOptions {
@@ -270,9 +273,7 @@ mod option_tests {
             let words = form(None);
             let same = |other: &&crate::help::Entry| other.words == entry.words;
             for (name, value) in &kinds {
-                if entries.iter().filter(same).any(|other| other.takes(name))
-                    || ["--request-id", "--json"].contains(name)
-                {
+                if entries.iter().filter(same).any(|other| other.takes(name)) || *name == "--json" {
                     continue;
                 }
                 let mut line = words.clone();
@@ -295,10 +296,22 @@ mod option_tests {
             ),
             (&["check", "run", "w", "--name", "n", "--mine"], "--mine"),
             (&["setup", "repository", "--hosts", "codex"], "--hosts"),
+            (&["line", "off", "--root", "/other"], "--root"),
+            (
+                &["check", "run", "w", "--name", "n", "--request-id", "r"],
+                "--request-id",
+            ),
+            (&["land", "HEAD", "--request-id", "r"], "--request-id"),
+            (
+                &["commit", "--mine", "-m", "x", "--request-id", "r"],
+                "--request-id",
+            ),
         ] {
             let expected = format!("option {name} is not valid for this command");
             assert_eq!(refusal(line), Some(expected), "{line:?}");
         }
+        let unknown = refusal(&["recal", "w", "--limit", "5"]);
+        assert_eq!(unknown.as_deref(), Some(super::UNKNOWN_COMMAND));
         let unknown = refusal(&["status", "--bogus"]).unwrap();
         assert!(unknown.starts_with("unknown option --bogus"), "{unknown}");
         assert_eq!(refusal(&["status", "--", "--bogus"]), None);
