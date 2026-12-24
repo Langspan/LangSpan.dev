@@ -184,6 +184,7 @@ LangSpan skill teaches agents to recognize them.
 | `LangSpan unread lines.` | The edit replaces lines another live session wrote in the last 30 minutes, and this session never read the file. | Read the file again and edit its current content. |
 | `LangSpan held this commit:` | The commit would take another live session's uncommitted changes. | Commit only your own lines with `langspan commit --mine`. Running the same command again isn't held. |
 | `LangSpan: push routed to landing.` | The push would update the remote's default branch. | Run the landing command the reply names. |
+| `LangSpan: push refused.` | An agent's push would delete or overwrite, or goes round Git's check of a push, or that check is not set up. | Do what the reply says; for the last, run `langspan git-hook install pre-push --apply` once. |
 | `LangSpan: a call in this write may not fit a signature that another session changed recently.` | The write calls a function whose signature another session just changed. The write was allowed. | Read the current definition, then fix the call or confirm it is a different function of the same name. |
 
 A conflict reply names the holder. This one is from a run in which two Claude

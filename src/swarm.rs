@@ -230,6 +230,8 @@ mod unix {
         /// Only read files, and ask each tool whether it is signed in: a tool
         /// that starts for more writes files of its own.
         pub look: bool,
+        /// Tools that said a moment ago that they are signed in.
+        pub signed_in: Vec<String>,
     }
 
     impl Env {
@@ -239,6 +241,7 @@ mod unix {
                 swarm: std::env::var_os(SWARM_ENV),
                 home: None,
                 look: false,
+                signed_in: Vec::new(),
             }
         }
     }
@@ -344,7 +347,10 @@ mod unix {
                 &mut notices,
             );
             let sign_in = signed_out.get(host.id).cloned().flatten();
-            unmet.extend(sign_in.map(|need| (host.id, need)));
+            match sign_in {
+                Some(need) if env.look => unmet.push((host.id, need)),
+                need => notices.extend(need.map(|need| need.to_string())),
+            }
             let program = match found.and_then(|program| {
                 program.ok_or_else(|| {
                     format!(
@@ -382,7 +388,11 @@ mod unix {
         root: &Path,
         env: &Env,
     ) -> std::collections::BTreeMap<&'static str, Option<Requirement>> {
-        let hosts: std::collections::BTreeMap<_, _> = hosts.iter().map(|h| (h.id, *h)).collect();
+        let hosts: std::collections::BTreeMap<_, _> = hosts
+            .iter()
+            .filter(|h| !env.signed_in.iter().any(|id| id == h.id))
+            .map(|h| (h.id, *h))
+            .collect();
         std::thread::scope(|scope| {
             let asked: Vec<_> = (hosts.into_iter())
                 .map(|(id, host)| (id, scope.spawn(move || host.signed_out(root, env))))

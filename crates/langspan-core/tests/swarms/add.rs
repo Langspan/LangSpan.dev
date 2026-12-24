@@ -48,7 +48,7 @@ fn exits_free_live_slots_but_member_seventeen_hits_the_lifetime_cap() {
     let dashboard = r.dashboard(7);
     let view = &dashboard["swarms"][0];
     assert_eq!(view["members"].as_array().unwrap().len(), 2);
-    assert_eq!(view["more_members"], 14);
+    assert_eq!(view["left"].as_array().unwrap().len(), 14);
     assert_eq!(
         r.ok(brief(1), 7, 0)["briefing"]["swarm"]["members"]
             .as_array()

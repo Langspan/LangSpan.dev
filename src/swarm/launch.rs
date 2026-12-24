@@ -53,7 +53,7 @@ fn members(hosts: &[(String, u8)]) -> Result<(String, Vec<String>), crate::Error
 pub(crate) fn check(
     state_dir: &Path,
     cwd: &Path,
-    hosts: &[String],
+    (hosts, signed_in): (&[String], &[String]),
     show: &dyn Fn(&super::requirements::codex_set::HookSet) -> Result<String, crate::Error>,
 ) -> Result<serde_json::Value, crate::Error> {
     use super::requirements::{Fix, Requirement, Unmet};
@@ -79,6 +79,7 @@ pub(crate) fn check(
     };
     let env = super::Env {
         look: true,
+        signed_in: signed_in.to_vec(),
         ..super::Env::current()
     };
     let missing = match super::ready(&request, &env) {
