@@ -204,8 +204,8 @@ fn a_day_old_receipt_of_a_registration_goes_and_one_of_a_message_stays() {
     run("new", register("w-2"));
     let receipts = |path: &Path| rows(path, "SELECT request_id FROM receipts ORDER BY rowid");
     let path = log.path("store");
-    assert_eq!(receipts(&path), ["old", "message", "new"]);
-    assert_eq!(begin(&mut store, &path).receipts, 1);
+    assert_eq!(receipts(&path), ["old", "old-again", "message", "new"]);
+    assert_eq!(begin(&mut store, &path).receipts, 2);
     finish(&mut store);
     assert_eq!(receipts(&path), ["message", "new"]);
 }

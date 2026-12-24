@@ -982,10 +982,8 @@ proptest! {
         assert_same_state_modulo_anchor(reopened_full.state(), reopened_compacted.state())?;
     }
 
-    /// S6: a compaction commits its snapshot, then one slice of deletions
-    /// after another. A failure in the receipts' slice, after the snapshot and
-    /// the events' slices, rolls that slice back and leaves the state and the
-    /// hash chain as they were; the next compaction deletes the rest.
+    /// S6: a failure in the receipts' slice rolls that slice back and leaves
+    /// the state and the hash chain; the next compaction deletes the rest.
     #[test]
     fn s6_a_compaction_that_fails_part_way_leaves_a_whole_log_and_the_next_finishes_it(
         steps in prop::collection::vec(history_step(), 8..18),

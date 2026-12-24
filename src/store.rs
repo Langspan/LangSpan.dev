@@ -12,10 +12,7 @@ fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> b
             Command::Brief { .. } => matches!(&decision.outcome, Outcome::Briefing { briefing }
                 if briefing.messages.is_empty() && briefing.inflight.is_empty()),
             Command::SessionSeen { .. } | Command::ObserveNoteAnchors { .. } => true,
-            Command::ObserveSessionLiveness { .. }
-            | Command::ObserveScan { .. }
-            | Command::SessionRegister { .. }
-            | Command::WorkspaceRegister { .. } => {
+            Command::ObserveSessionLiveness { .. } | Command::ObserveScan { .. } => {
                 !matches!(decision.outcome, Outcome::Error { .. })
             }
             _ => false,

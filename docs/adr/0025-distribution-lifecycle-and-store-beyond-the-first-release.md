@@ -526,7 +526,7 @@ briefings, scans and liveness readings go after a day: they were 19 of 20
 receipts on one store, and the hook queue, which retries longest, gives up after
 an hour. Other receipts stay for the whole window. An interrupted landing is
 recorded days later under the same ID and would be recorded twice, and the daily
-summary reads refused admissions. A registration or a briefing that changed
+summary reads refused admissions. A briefing that changed
 nothing keeps no receipt. A briefing that offers a message or an in-flight
 symbol keeps one, which its confirmation reads.
 

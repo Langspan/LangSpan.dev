@@ -229,9 +229,7 @@ const REMOVED: &str = concat!(
 
 /// Which receipts a compaction deletes: those before the cutoff (`?2`), and
 /// a day old (`?1`) those of what hooks and scans repeat, which nothing
-/// sends again after an hour. They are 19 of 20 receipts. The others stay:
-/// an interrupted landing is recorded days later under the same ID, and the
-/// daily summary reads refused admissions.
+/// sends again after an hour. A landing is recorded days later under its ID.
 const RECEIPTS_REMOVED: &str = "recorded_at_ms < ?2 OR (recorded_at_ms < ?1
     AND CASE WHEN json_valid(command_json) THEN json_extract(command_json, '$.op') END
         IN ('observe_scan', 'observe_session_liveness', 'workspace_register',
@@ -584,8 +582,7 @@ impl Basis {
 
 impl Store {
     /// Compact the log to the last `keep_days` days, slice after slice; with
-    /// `apply` false, report what would go and delete nothing. The coordinator
-    /// answers requests between the slices instead (`daemon/upkeep.rs`).
+    /// `apply` false, report what would go and delete nothing.
     pub fn compact(&mut self, keep_days: u32, apply: bool) -> StoreResult<Outcome> {
         if !can_keep(keep_days) {
             return Ok(Outcome::Error {

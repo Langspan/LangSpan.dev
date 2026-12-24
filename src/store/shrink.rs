@@ -1,5 +1,3 @@
-//! Giving the disk space of deleted rows back to the file system.
-//!
 //! A new store returns pages in steps. SQLite turns that on for an older one
 //! only in a new file, so [`copy`] writes one beside the live store.
 
