@@ -20,7 +20,6 @@ pub mod codex;
 mod decision_hold;
 mod deny;
 mod ended_workers;
-mod example_offer;
 mod git_trouble;
 mod held_once;
 mod lifecycle;

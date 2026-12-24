@@ -57,11 +57,8 @@ namespace may depend on lower layers. [Module decisions and handoffs](plans/1297
 | | `person` | `today`, `count`, `report`, `status_line`, `notify`, `value` and the usage table |
 | | `hook_workspace` | installed workspace resolution and its deadline |
 | | `usage` | transcript reading and per-turn offsets |
-| | `dashboard` | the HTTP server and embedded browser assets |
 | | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `antigravity`, `between_steps`, `spool`, `wait` |
-| | `refactor` | coordinated refactoring |
 | | `swarm` | the swarm launcher |
 | interface | `daemon` | the daemon |
 | | `mcp` | the MCP adapter |
-| | `tui` | the terminal user interface |
 | | `cli` | the CLI, `demo`, `skill`, `task_skills` |

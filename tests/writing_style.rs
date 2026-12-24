@@ -5,8 +5,6 @@ const SKIPPED: &[&str] = &[
     "docs/writing-style.md",
     "docs/evidence/",
     "fixtures/",
-    "benchmarks/skills/history/",
-    "benchmarks/skills/outcomes/results/",
     "CHANGELOG.md",
 ];
 

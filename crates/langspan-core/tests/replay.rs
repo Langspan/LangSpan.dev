@@ -240,6 +240,33 @@ fn the_event_log_folds_to_the_committed_state() {
     snapshot::check(&fixture("state.json"), &snapshot::state_json(&state));
 }
 
+/// Worked examples are removed: a snapshot an earlier build wrote with some
+/// still starts, and holds none.
+#[test]
+fn a_snapshot_with_worked_examples_loads_without_them() {
+    use langspan_core::SnapshotRecord;
+
+    let mut state = State::default();
+    for event in read_log() {
+        apply(&mut state, &event).expect("the log applies");
+    }
+    let without = serde_json::to_value(SnapshotRecord::of(&state)).unwrap();
+    let mut with = without.clone();
+    let example: Value = serde_json::from_str(include_str!(
+        "../../../fixtures/example-recorded-event-v10.json"
+    ))
+    .unwrap();
+    with["examples"] = serde_json::json!({"work": [example["example"]]});
+    with["example_offers"] = serde_json::json!({"work": {"example-1": ["bob"]}});
+    let loaded: SnapshotRecord = serde_json::from_value(with).unwrap();
+    let loaded = loaded.into_state();
+    assert_eq!(loaded, state);
+    assert_eq!(
+        serde_json::to_value(SnapshotRecord::of(&loaded)).unwrap(),
+        without
+    );
+}
+
 /// Every event type's name, as the store writes it: serde lists them all
 /// when it is given one it does not know.
 fn every_type() -> Vec<String> {
@@ -294,19 +321,13 @@ fn every_event_type_is_in_the_log_at_the_line_the_match_names() {
     );
 }
 
-/// Every event type a release reads, from each frozen list.
+/// Every event type release 0.70.0 wrote: a log that holds one still replays,
+/// so none is removed or renamed.
 fn frozen_types() -> Vec<String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/event-types");
-    let lists = std::fs::read_dir(&dir).expect("read fixtures/event-types");
-    let mut names = Vec::new();
-    for list in lists {
-        let path = list.expect("list fixtures/event-types").path();
-        let text = std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-        names.extend(text.lines().map(str::to_string));
-    }
-    assert!(names.len() > 1, "fixtures/event-types holds no list");
-    names
+    include_str!("../../../fixtures/event-types/0.70.0.txt")
+        .lines()
+        .map(str::to_string)
+        .collect()
 }
 
 /// One line of `refused.jsonl`.

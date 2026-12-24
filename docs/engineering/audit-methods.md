@@ -84,7 +84,7 @@ These are source-reported figures from the supplied collection. No external stud
 | Bun 140-agent attempt | F | Cross-reference SRC-004. The highly parallel attempt was among the rejected designs; the final candidate has separate evidence. |
 | Recursive review incident | P | The registry kept 708 agents, 68 million tokens and no final report. The collection adds roughly nine hours, 45% of a weekly Ultra limit and three reviewers recursively assigned per finding. This is a reported incident, not a general host cost model. [Reported incident](https://github.com/anthropics/claude-code/issues/112458) |
 | Controlled comparison and host recommendation | P | Four agents reportedly took about half the wall time and twice the total compute of one on the cited benchmark. Three to five is an experimental host starting suggestion needing current verification and authorization. Neither figure establishes a LangSpan scaling law. |
-| Accepted-work denominator | F | Compare matched scopes using accepted combined work/hour and work/token or USD. Include initialization, queue wait, ownership contention, duplicate fixes, review and integration. The hidden-grader [pilot](../../benchmarks/skills/outcomes/results/2026-12-03/README.md) measures task quality and separates unknown USD. It did not vary swarm size. |
+| Accepted-work denominator | F | Compare matched scopes using accepted combined work/hour and work/token or USD. Include initialization, queue wait, ownership contention, duplicate fixes, review and integration. |
 
 ## Playbook decisions
 

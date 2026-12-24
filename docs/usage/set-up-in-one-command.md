@@ -15,9 +15,8 @@ overlapping edits there, and each agent commits only its own lines with
 `langspan commit --mine`
 ([commits in a shared checkout](commits-in-a-shared-checkout.md)).
 
-### Use TUI onboarding
-
-Run `langspan` in a terminal and type a goal. It asks **Start a swarm on** that goal. With Claude Code and Codex you see “Found Claude Code and Codex on this machine.” Choose **Yes, both** to connect both hosts. The compatibility command `langspan setup --interactive` prints the command to open onboarding and exits successfully.
+Bare `langspan` shows the same plan before setup and changes nothing. After
+setup it prints a short status.
 
 ## Run setup
 
@@ -52,11 +51,23 @@ If setup cannot detect a supported host, it explains how to select one with
 `--hosts`. For example, use `langspan setup --hosts antigravity` for a
 custom Antigravity installation.
 
-To configure landing separately later, run `langspan setup repository`
-in your Git checkout. It shows the remote's cached default branch and
-any existing landing policy. If the project has no policy, you can
-choose an integration branch and gate, review the settings, and create
-`.langspan/land.json`. Commit the file on the integration branch to use it.
+To set up landing separately, run `langspan setup repository` in your Git
+checkout. It shows the remote, the release branch your Git host uses and any
+landing policy. If the project has none, it prints the policy it would write
+from what it found and the options you give, and asks once. Without a
+terminal, as when an agent runs it, it changes nothing until you add `--yes`:
+
+```sh
+langspan setup repository --onto develop --check "make check"
+langspan setup repository --onto develop --check "make check" --yes
+```
+
+`--yes` also registers the checkout as a workspace. `--remote` names another
+remote and `--quarantine` adds an empty quarantine. When landings would go to
+the release branch, setup asks about that on its own first, and with `--yes`
+you also add `--release-branch`. Commit
+`.langspan/land.json` on the integration branch to use it. Landing needs a
+remote and at least one commit; everything else works without them.
 
 ## What setup installs
 
@@ -80,8 +91,10 @@ everything else.
 | Option | Effect |
 | --- | --- |
 | `--verbose` | Also shows each file's full text; the skill's text is shown once, however many hosts get a copy. |
-| `--yes` | Applies the plan without asking, for scripts. |
+| `--yes` | Applies the plan without asking, for scripts. It does not approve Codex's hooks. |
+| `--trust-codex-hooks SET` | Approves exactly the Codex hooks setup showed under that name. If they differ by then, it changes nothing, approves none and shows the new set. It fails when `codex` is not on `PATH`. |
 | `--hosts` | As for `install`: names the hosts to set up. |
+| `--statusline off` | Leaves out the status line. Setup never replaces one you already have. |
 | `--home` | As for `install`; with `--home`, setup installs no login service. |
 | `--state-dir` | As for `install`: the state directory to use. |
 | `--json` | Errors as one JSON line on stderr. |
@@ -96,12 +109,12 @@ everything else.
 | A failure on a terminal | `langspan: ` and what failed and what to do. |
 | A failure otherwise, or with `--json` | One JSON line on stderr, `{"level":"error","message":...}`. |
 
-Setup ends on two lines. The first, how to work, is also the line
-`langspan install --apply` ends on; the second is the next step:
+Setup ends with how to work, which is also the line
+`langspan install --apply` ends on, then the next step in each tool:
 
 ```text
 Run your agents in one checkout: LangSpan refuses their overlapping edits.
-Watch agent activity: run langspan in a terminal.
+Next, Claude Code: start a new session in your repository.
 ```
 
 To give each agent its own worktree instead, see

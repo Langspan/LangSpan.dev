@@ -81,7 +81,7 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0054](0054-landing-gate-declared-in-the-repository.md): The landing gate is declared in the repository (delivery clauses superseded by ADR 0065; promotion removed)
 - [ADR 0055](0055-windows.md): Native Windows: a named-pipe transport and Win32 calls in one crate
 - [ADR 0057](0057-open-core-and-an-optional-team-layer.md): The open core, and room for an optional team layer
-- [ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md): A release pull request carries its own fixtures (delivery clauses superseded by ADR 0065)
+- [ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md): A release pull request carries its own fixtures (withdrawn)
 - [ADR 0059](0059-dispatch-agents-from-an-issue-queue.md): Dispatch agents from an issue queue (removed; superseded by ADR 0063)
 - [ADR 0060](0060-land-throughput-under-a-fat-gate.md): Queue ready landings and batch current waiters (delivery clauses superseded by ADR 0065)
 - [ADR 0061](0061-land-gate-matches-ci-full-lane.md): Verification before and after a trunk push (delivery clauses superseded by ADR 0065)

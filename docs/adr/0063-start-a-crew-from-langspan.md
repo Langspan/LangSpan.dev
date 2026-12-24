@@ -16,6 +16,15 @@ agents through fixed host command lines),
 interface). The swarm launcher, its autonomy modes and its run view are
 planned, in the slices below; slice 1 is issue #1144.
 
+**Amended 23 December 2026.** The terminal interface and its interactive
+control pane are gone. `langspan swarm start --goal` starts a run, the top
+pane runs `langspan swarm view --follow`, `langspan swarm attach` goes to the
+waiting agent, and `langspan swarm end` and `langspan swarm stop` end it. The
+items below that describe keys, the start screen or motion are history.
+Setup, `swarm start` and doctor share one list of what each tool needs.
+`swarm start` offers to put right what is missing. LangSpan passes a yes to
+Codex's hooks on to Codex only for the exact set it showed.
+
 **Amended 4 December 2026.** The launcher and task ledger are on `trunk`. Use
 *terminal interface* for the screen and keep `langspan live` as its alias.
 Additional hosts, lifecycle actions and run limits retain proposed status until
@@ -348,13 +357,13 @@ The lead still needs its shell: the brief's `langspan message`, `handoff`,
 `swarm add` tool. Per host:
 
 - **Claude Code:** the lead's command adds `--tools Bash,Glob,Grep,Read` and
-  `--disallowedTools` with K1's 21 denied tools (`DENIED_TOOLS` in
-  `benchmarks/coordination/driver.py`) plus `Edit` and `Write`, as separate
+  `--disallowedTools` with 21 denied tools plus `Edit` and `Write`, as separate
   arguments at the end of the command. This limits the lead's built-in tools
   to Bash, Glob, Grep and Read.
-  - What is verified: the K1 runs used `--tools` together with that deny list,
+  - What is verified: the old studies' runs used `--tools` together with that deny list,
     with Claude Code 2.1.332 in print mode, and checked the tool list before
-    turn 1 ([K1 rework](../evidence/k1-rework/README.md)). Their `--tools` set
+    turn 1 (evidence removed on 23 December 2026, in the Git
+    history). Their `--tools` set
     also included Edit and Write.
   - What is not verified: this exact list, Claude Code 2.1.337, an interactive
     pane, and the effect on MCP tools. The start notice says the mechanism is

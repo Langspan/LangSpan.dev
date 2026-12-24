@@ -1,9 +1,0 @@
-base 0.63.0
-already_trusted
-codex_home
-current_hash
-hooks_file
-permission_holds
-source_path
-then
-write_failed

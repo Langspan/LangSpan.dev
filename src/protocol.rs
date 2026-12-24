@@ -581,7 +581,10 @@ fn event_needs(event: &Event) -> Needs {
             ..
         } => Needs::Capability("rename_held"),
         // Made by a client's reader, never sent: no daemon holds one.
-        E::Opaque { .. } => Needs::Capability("opaque_events"),
+        E::Opaque { .. }
+        | E::ExampleRecorded { .. }
+        | E::ExampleShown { .. }
+        | E::ExampleRetired { .. } => Needs::Capability("opaque_events"),
         E::HandoffOffered { .. } => Needs::Capability("output_receipts"),
         E::RemoteMessageDelivered { .. } => Needs::Capability("remote_messages"),
         E::SessionLimited { .. } => Needs::Capability("session_limits"),
@@ -616,9 +619,6 @@ fn event_needs(event: &Event) -> Needs {
         | E::WakeAnswered { .. }
         | E::WakeFinished { .. }
         | E::WakeFailed { .. } => Needs::Capability("wake"),
-        E::ExampleRecorded { .. } | E::ExampleShown { .. } | E::ExampleRetired { .. } => {
-            Needs::Capability("worked_examples")
-        }
         // A result no frozen version reads (issue #244).
         E::WriteWaited {
             result: langspan_core::WaitResult::RefusedUnreadable,
@@ -856,9 +856,6 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::ConfirmMessageOutput { inflight_keys, .. } => {
             granted.has("output_receipts")
                 && (inflight_keys.is_empty() || granted.has("inflight_output"))
-        }
-        Command::Examples { .. } | Command::RetireExample { .. } | Command::ShowExample { .. } => {
-            granted.has("worked_examples")
         }
         Command::SendMessage { remote, now, .. } => {
             (granted.has("remote_messages") || !remote) && (granted.has("push_messages") || !now)
@@ -1236,7 +1233,7 @@ mod tests {
     /// names it.
     #[test]
     fn an_event_type_no_release_reads_needs_a_capability_of_its_own() {
-        let newest: Vec<&str> = include_str!("../fixtures/event-types/0.8.0.txt")
+        let newest: Vec<&str> = include_str!("../fixtures/event-types/0.70.0.txt")
             .lines()
             .collect();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");

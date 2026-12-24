@@ -16,6 +16,5 @@ src/hook/swarm.rs	1
 src/hook/workspace.rs	1
 src/mcp.rs	1
 src/ownership/journal.rs	1
-src/refactor.rs	1
 src/shell.rs	1
 src/swarm/inferred.rs	1

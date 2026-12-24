@@ -36,7 +36,7 @@ the jump to its pane and a sandboxed commit refusal.
 2.1.337 panes joined before their first turns, quoted their briefs and
 exchanged a directed message. The control pane focused a waiting permission
 dialog. Keyboard runs inside and outside tmux returned to the shell after
-Stop. [Recordings, pane output and coordinator events](evidence/swarm-claude-code/README.md).
+Stop. [Recordings, pane output and coordinator events](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/swarm-claude-code/README.md).
 
 **Claude Code swarm lifecycle (#1151, slice 3).** On 6 December the native
 lead received one exit notice on its next prompt after a worker's pane closed.
@@ -44,7 +44,7 @@ End left the panes open. Stop closed the swarm panes, and the control viewer
 exited on its own after its pane closed while the owner's tmux server stayed
 alive. Detach and reattach used stand-in agents in real tmux. Core tests cover
 the limits of four live members and 16 lifetime members. The native run also
-recorded the four-live refusal. [Attempt 5 evidence](evidence/swarm-detach/README.md#native-attempt-5-6-december-2026).
+recorded the four-live refusal. [Attempt 5 evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/swarm-detach/README.md#native-attempt-5-6-december-2026).
 
 **CI.** `.github/workflows/check.yml` runs a pull request's fast lane on
 Linux, the full Linux suite in six shards on `main`, and both Linux and macOS
@@ -59,15 +59,10 @@ published SHA, and a failed run opens or updates the macOS `main-red`
 issue.
 
 **Hosts.** Claude Code, Codex and Antigravity have each been verified on a
-real host (below). Cursor and Hermes support was removed in December 2026
-([ADR 0032](adr/0032-cursor-adapter.md),
-[ADR 0053](adr/0053-hermes-agent-adapter.md)): an old hook exits 0 with one
-line on stderr, and `uninstall` takes the old entries out
-(`tests/removed_hosts.rs`). Gemini CLI support was
-removed in PR #264 (issue #246,
-[ADR 0033](adr/0033-gemini-cli-adapter.md)); Antigravity is the Google host,
-and `hook gemini-cli` and `--hosts gemini-cli` are refused with one line
-that names the Gemini CLI files to clean by hand.
+real host (below). Support for Cursor, the Hermes agent and Gemini CLI was
+removed ([ADR 0032](adr/0032-cursor-adapter.md),
+[ADR 0053](adr/0053-hermes-agent-adapter.md),
+[ADR 0033](adr/0033-gemini-cli-adapter.md)).
 
 **Token accounting (J10, issue #92).** With `--usage on`, off by default, the
 Claude Code hook reads each turn's new transcript lines at its stop and
@@ -83,22 +78,9 @@ Code and Codex, the hook reads the command's result in memory and records a
 conflict, rejected push or revert as `git_trouble_observed` (a kind and a
 verb only); `langspan git-trouble` adds weekly `git log` counts of commits,
 reverts and merges that name a conflict. A real Claude Code merge conflict
-was counted once ([evidence](evidence/git-trouble/README.md)); rejected
+was counted once ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/git-trouble/README.md)); rejected
 pushes, reverts and Codex's events are covered by integration tests with
 real Git output, not by a real-host run. Not in `report` or the local page.
-
-**Worked examples (C11, issue #48).** A check of the working tree that passes
-after a session's last write keeps that session's task as a worked example:
-its task line, files, the definitions it wrote and the helpers they call,
-from the source index, never code. At a later prompt whose code briefing
-names one of them, another session is offered one line about it, once;
-never while it is stale, expired or a live peer's files. `langspan example
-list|retire` and the MCP tool `langspan_examples` read and retire them. On a
-real Claude Code host the offer reached the second of two sessions on the
-same task. With it, the session made one call in each of three runs,
-against 1, 2 and 2 without it; once, its search went straight to the named
-helpers ([evidence](evidence/worked-examples/README.md)). Fewer steps to a
-first correct edit are not shown.
 
 **What is merged.** The local coordinator; Claude Code, Codex and
 [Antigravity](adr/0035-antigravity-adapter.md) adapters;
@@ -119,7 +101,7 @@ partial [shell-write coverage](adr/0011-shell-writes.md);
 [dashboard](adr/0013-dashboard.md), with its Live view (issue #491: the
 homepage hero's renderer drawing `/api/events`, geometry-tested under
 `node --test` and served by a real coordinator in `tests/dashboard.rs`; no
-browser capture retained yet, [evidence](evidence/dashboard-live/README.md));
+browser capture retained yet, [evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/dashboard-live/README.md));
 the [observation spool](adr/0014-observation-spool.md);
 the [protocol conformance suite](protocol/README.md#conformance-suite)
 (issue #631: `langspan conformance run` replays the scenario vectors, with
@@ -163,7 +145,7 @@ has been seen using it.
 **Launch validation, 25 November 2026.** The operator tested LangSpan 0.1.0
 (`9eaf3a8`, release) on a 12-core Apple M6 with 16 GB of memory and macOS
 27.2. The native sessions used Claude Code 2.1.330. The operator retained
-the launch report outside this repository. [Study inventory](evidence/benchmark-inventory.md#product-and-delivery-timings).
+the launch report outside this repository.
 
 - With a fresh repository per mode and a warm daemon, every measured event
   met the 25 ms p99 **Target**. The highest p99 was 13.51 ms across 500
@@ -346,7 +328,7 @@ Fixed on `main` since the validation:
   killed during its gate whose turn the next landing takes over. Pending:
   retiring the dogfood script, and a run from a real host.
 - Issue #534: the between-step watcher no longer holds a headless Claude
-  Code turn. In the #172 benchmark pilot, Claude Code 2.1.332 ran it in the
+  Code turn. In a pilot run (#172), Claude Code 2.1.332 ran it in the
   foreground under `claude -p` and both agents' turns waited 1,170 s; the
   watcher now exits 0 at once unless `CLAUDE_CODE_ENTRYPOINT` is `cli`
   ([ADR 0002](adr/0002-claude-code-adapter.md)). Tested with the real hook
@@ -373,9 +355,9 @@ Fixed on `main` since the validation:
   build of the PR #37 branch). Whether the model received a batch briefing was
   not checked.
 - Claude Code 2.1.332 told a tripwire note after another session's first write
-  of its file, and the agent quoted it ([tripwire note](evidence/tripwire-note/README.md)).
+  of its file, and the agent quoted it ([tripwire note](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/tripwire-note/README.md)).
 - Claude Code 2.1.330 and Codex 0.171.0 taking sequential turns in one
-  checkout on macOS 27.2 arm64 ([mixed hosts](evidence/mixed-hosts/README.md)):
+  checkout on macOS 27.2 arm64 ([mixed hosts](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/mixed-hosts/README.md)):
   Codex completed an edit, Claude preserved it, and Codex later declined to
   edit without rereading the changed file. It predates the shell, region,
   dashboard and launch-bar work.
@@ -393,7 +375,7 @@ Fixed on `main` since the validation:
   briefings delivered at `SessionStart` and `PreInvocation`; in the repeat
   run of the corrected adapter, admission, conflict and stale-source
   refusals, an allowed harmless command and the install. On 1 December 2026
-  ([evidence](evidence/antigravity-whole-file-write/README.md), issue #959 /
+  ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/antigravity-whole-file-write/README.md), issue #959 /
   #898, at `0b00e723`), an unread whole-file `write_file` from a stale copy
   over a peer's committed line was refused as `stale_base` at `PreToolUse`,
   and the peer's committed line survived unchanged.
@@ -424,7 +406,7 @@ archives, matching CycloneDX SBOMs, SHA256SUMS and a Sigstore provenance
 bundle; the checksums and attestations were last checked on v0.15.1, and its
 `install.sh` installed it on macOS and in clean Linux containers for both
 targets, writing nothing but the binary
-([evidence](evidence/release-install/README.md),
+([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/release-install/README.md),
 [threat model](security/threat-model.md#release-pipeline)). This describes
 published artifacts; it does not extend the native-host acceptance evidence
 above. The Homebrew tap `Langspan/homebrew-tap`
@@ -438,11 +420,11 @@ server serving staged archives, and the launcher against this build's
 binary, by `packaging/npm/test/`. Staged from v0.15.1's `SHA256SUMS` and
 installed from its packed tarball, it fetched and checked the real archive, and
 `npx langspan` passed arguments, output and exit status through
-([evidence](evidence/release-install/README.md)); no registry install has run. The Claude
+([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/release-install/README.md)); no registry install has run. The Claude
 Code plugin ([install guide](install.md#use-the-claude-code-plugin), issue
 #85) was loaded with `--plugin-dir` in a real Claude Code 2.1.332 session: its
 MCP server connected and its hooks admitted and completed a `Write`
-([evidence](evidence/claude-code-plugin/README.md)); no install from the
+([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/claude-code-plugin/README.md)); no install from the
 marketplace has run.
 
 **Known open issues.**
@@ -498,33 +480,9 @@ marketplace has run.
 - Aside from the #959 Antigravity
   stale whole-file write run, none of the launch-bar work after 25 November has
   a Codex or Antigravity run.
-- Comparative evidence of reduced rework or manual relay is still open. The
-  first live matrix of the [coordination benchmark](../benchmarks/coordination/README.md)
-  ([K1 evidence](evidence/k1-benchmark/README.md), 29 November 2026 at
-  `efcd8097`, 65 trials, Claude Code on one Mac,
-  two families at N = 2 and 5) showed separate clones failing every combined
-  build, and awareness only and LangSpan passing every one. LangSpan used
-  more tokens and showed no gain over plain awareness on those families, and
-  the cross-machine arm delivered no interface notice. A second matrix
-  ([private_decision](evidence/k1-private-decision/README.md), 29 November
-  2026 at `0c32b413`, 30 trials, N = 2 and 5) used a change whose form
-  only its author's session knew. There
-  LangSpan passed 10 of 10 combined builds. Clones with peer task text and
-  plain clones passed 0 of 20 between them. Including repairs, LangSpan used 1.25 to 1.54
-  times the total tokens of the clones given peer task descriptions.
-  It is one family built for that case, and it does not measure rework in
-  real work. A third matrix ([shared checkout](evidence/k1-shared-checkout/README.md),
-  29–30 November 2026 at `34860451`, 120 trials, three families at N = 2
-  and 5) added one checkout for every
-  session, with and without LangSpan. There the combined build passed in
-  every compared trial of both, so LangSpan made no difference to it, and
-  LangSpan used about 1.45 times the tokens per accepted task. Its holds
-  acted only in `same_file_edits`, 8 times, each write admitted later. The
-  duplicate-pickup family has seeded tasks and an oracle, tested in dry runs
-  only. These matrices used Claude Code. On 30 November 2026 the driver
-  ran two two-session Codex harness checks [without LangSpan](evidence/k1-codex/README.md)
-  (modified `45fd0d9f`). It ran two cells twice [with LangSpan](evidence/k1-codex-langspan/README.md)
-  (modified `2df53f2b`). These runs checked the harness.
+- Comparative evidence of reduced rework or manual relay is still open. The studies of
+  November 2026 tested an earlier version and were removed; they are in the Git
+  history. LangSpan costs tokens, because agents read what their peers did.
 - Windows support is partly built. Of [ADR 0055](adr/0055-windows.md)'s
   slices, (a) to (c) are built in `langspan-windows`: the clock, the
   owner-only file helpers, job objects that end a check's processes
@@ -684,7 +642,6 @@ benchmark arm.
 | Queries | `graph symbol`, `graph references`, `graph impact`; three read-only MCP tools; bounded, with coverage. `graph symbol --detail` (roadmap D1) adds each definition's body digest, calls, callers by name, notes on its file and last check, from a `calls` table at schema marker 3 | One level of impact. Callers are name matches. Detail is tested with a real daemon, Git repository and MCP client (`tests/graph.rs`, `tests/mcp.rs`); no agent has called it on a host. |
 | Notices | Removed exported symbols and changed signatures reach sessions whose files mention the name, at their next prompt | One workspace only. A rename that changes only the name, in one file, is a `renamed` notice (roadmap B10); any other rename shows as a removal. Bodies are compared only to link a rename. |
 | Rename callers | `check_calls` with `renamed` (capability `rename_holds`, issue #213) answers which other worktrees' uncommitted files mention each name, with their live sessions; tested in-process against a real index and store. The Claude Code and Codex hooks ask before admission when a file-tool write renames or removes an exported name, and hold that write once per session, file and name, suggesting a forwarding alias; the repeated write is admitted. Tested with two real worktrees, a real daemon and the real hook (`tests/rename_holds.rs`) | Committed, unmerged callers are not found; changed signatures and shell writes are not held. No host run. The `discovered_change` benchmark reports, per arm, the stale-name writes admitted and the time from the change to the last stale caller fixed (`stale_callers`, from the transcripts; unit-tested on recorded stand-in runs); no result from real agents yet. |
-| Typed rename | `refactor rename` (roadmap B20, issue #36): a dry-run diff of one definition and every identifier naming it, with comments, strings and other files listed and left; `--apply` writes it as one admitted, journaled edit of a session, and peers on the callers are told the rename. Planning rules tested in-process; the dry run, a peer's hold refusing all of it, the journal and a peer told at its prompt tested with a real daemon, indexer, Git repository and hook (`tests/refactor.rs`). The MCP tool `langspan_refactor` runs the same rename; its dry run and apply tested through a real `langspan mcp` process. `refactor add-parameter` adds a last parameter to the definition and a default argument to every call, placed by each site's role in the syntax tree (`langspan_graph::Role`, tested in-process for seven languages); its dry run, apply, journal and a peer told of the new signature tested the same way, and its dry run through the MCP tool. `refactor move` (MCP operation `move`) moves one Rust or Go definition to an existing sibling file and rewrites each Rust path through the module it leaves, refusing what a path rewrite cannot reach (planning rules tested in-process for Rust and Go); its dry run, a peer holding the destination refusing all of it, the apply, journal and a peer told tested the same way. `refactor recipe` runs `recipes/NAME.json` from the state directory, step by step, each its own admitted change (file rules tested in-process; a two-step rename then add-parameter, and a repository's recipe file not read, tested with a real daemon, indexer and Git) | Name matches, not resolved scopes. `move` covers Rust and Go only. A recipe's steps are separate changes, not one. One Claude Code run: the agent's dry run and apply of a rename through `langspan_refactor`, journaled as its session, and a peer told ([evidence](evidence/typed-refactor/README.md)); add-parameter, move and recipes not run on a host. |
 
 **Split planned work (roadmap B18, issue #34).** `plan WORKSPACE --units
 FILE.json` and the MCP tool `langspan_plan_work` take up to 32 units of files
@@ -696,7 +653,7 @@ Read-only. Mentions are found by name, not resolved. Tests:
 `crates/langspan-core/tests/plan_work.rs` (in process) and `tests/graph.rs`
 (real daemon and indexer). One run of two real Claude Code sessions, each
 holding one group's files at the same time, had no refused admission
-([evidence](evidence/plan-work/README.md)); they admitted files and did not
+([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/plan-work/README.md)); they admitted files and did not
 edit them, and no other host has run it.
 
 **Typed intents (roadmap B17, issue #33).** `intent set --kind
@@ -711,7 +668,7 @@ only. A name match, not a resolved call; the command line takes one part. Tests:
 `crates/langspan-core/tests/typed_intents.rs` (in process). One run of two
 real Claude Code sessions, one declaring the rename, had the other quote the
 plan and answer with the new name
-([evidence](evidence/typed-intents/README.md)); no other host has run it.
+([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/typed-intents/README.md)); no other host has run it.
 
 Tests: four extraction cases across the languages, including hostile and
 oversized input, and two end-to-end cases with a real daemon in which files
@@ -795,7 +752,7 @@ The real-daemon suites remain enabled for CI. Compiling them is not a passing
 runtime result. The merged PR #9 CI result is a baseline result, not the new M3
 check. Do not infer full-workspace green or native acceptance from targeted tests.
 
-[M3 Codex evidence](evidence/m3-codex/README.md) records the installed
+[M3 Codex evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/m3-codex/README.md) records the installed
 `codex-cli 0.172.0-alpha.2`, source-derived payload fixtures and two native launch
 attempts. Both stopped before a model request with
 `failed to initialize in-process app-server client: Read-only file system

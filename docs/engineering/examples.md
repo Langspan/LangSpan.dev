@@ -74,8 +74,8 @@ these to its task.
 | REV-008 | GitHub or an approved policy enforces approval bound to the revision. | An agent vote replaces a human review, or a stale approval is reused. |
 | REV-009 | Link the accepted change, the tested tree and the release. | Counting agent sessions, tokens or pull requests as delivered value. |
 | REV-010 | A new review filter is run on twenty known bugs and twenty safe look-alikes, and the bugs it dropped are counted. | A reviewer that reports no false alarms, praised without checking how many real bugs it held back. |
-| TUI-001 | Extend the Live inspector from existing coordinator records. | A competing browser interface for the same task, without evidence. |
-| TUI-002 | Escape closes the inspector at once; selection survives refresh. | Motion or a refresh that steals focus or delays input. |
+| TUI-001 | Extend the status line or a command from existing coordinator records. | A new screen for the same task, without evidence. |
+| TUI-002 | One prompt with a clear default, and a flag that answers it in scripts. | A step only a pointer can finish. |
 | TUI-003 | A current block is clearly set apart from an old refusal. | A blocked landing buried among counts. |
 | TUI-004 | Read, held, re-read, saved, each with its observed evidence. | Isolated events, and both edits assumed preserved without proof. |
 | TUI-005 | Emphasis on a confirmed outcome that doesn't block and reads well with motion off. | Decorative loops, or animated frequent navigation. |
@@ -105,7 +105,7 @@ these to its task.
 | ORG-006 | Rename `check2` to `check_landing_tree` and delete the comment that explained it. | A comment above a retry loop explaining why the loop is needed. |
 | ORG-007 | "Indexing can panic: use `.get(i)` and handle the missing element", with the file and line. | "Check failed", which leaves the agent to guess, suppress the check or work around it. |
 | ORG-008 | A recording of the changed Live view, its state chart and the test counts, reviewed together. | Reading every line of a large diff to infer what the screen now does. |
-| ORG-009 | Drive the changed TUI flow in tmux and compare the captured screen with the requested behavior. | Calling a change done because it compiles and its unit tests pass. |
+| ORG-009 | Drive the changed terminal flow in tmux and compare the captured screen with the requested behavior. | Calling a change done because it compiles and its unit tests pass. |
 | ORG-010 | A request, its test and its review all say "Refusals view", the name on screen. | One change calls the view "blocked edits", its test "denials" and the docs "holds". |
 | ORG-011 | Turn a verification skill's five manual steps into a `test-integrity counts` command (now `gate-checks test-integrity counts`), with its own test. | Five steps of instructions every agent re-reads and re-types differently. |
 | ORG-012 | A TLA+ model of two landings and a moving `main`, with a configuration that removes a guard and must fail. | Calling the landing queue correct after one green run of a race test. |

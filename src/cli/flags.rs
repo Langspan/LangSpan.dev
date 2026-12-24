@@ -77,8 +77,30 @@ const INSTALL_VALUES: &[&str] = &[
 /// does; the first match wins.
 const COMMANDS: &[Flags] = &[
     Flags {
-        form: |words, _| words == ["swarm", "end"],
+        form: |words, _| words.starts_with(&["swarm", "end"]),
+        switches: &["--yes"],
         values: &["--session", "--summary"],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| words.starts_with(&["swarm", "stop"]),
+        switches: &["--yes"],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| words.starts_with(&["swarm", "attach"]),
+        values: &["--member"],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| words.starts_with(&["swarm", "message"]),
+        values: &["--to"],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| words.starts_with(&["swarm", "view"]),
+        switches: &["--follow", "--wait"],
+        values: &["--member", "--seen"],
         ..Flags::NONE
     },
     Flags {
@@ -95,6 +117,12 @@ const COMMANDS: &[Flags] = &[
         form: |words, _| words == ["swarm", "start"],
         switches: &["--headless"],
         values: &["--lead", "--with", "--goal"],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| words == ["swarm", "check"],
+        switches: &["--wait"],
+        values: &["--lead", "--with"],
         ..Flags::NONE
     },
     Flags {
@@ -163,8 +191,7 @@ const COMMANDS: &[Flags] = &[
     Flags {
         form: |words, _| {
             matches!(words, ["hooks", "install" | "remove", host]
-                if langspan::install::Vendor::from_name(host).is_some()
-                    || langspan::install::Vendor::named(host).is_err())
+                if langspan::install::Vendor::from_name(host).is_some())
         },
         switches: &["--skill"],
         values: &[
@@ -183,8 +210,27 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words == ["setup"],
-        switches: &["--yes", "--skill", "--verbose", "--interactive"],
-        values: INSTALL_VALUES,
+        switches: &["--yes", "--skill", "--verbose"],
+        values: &[
+            "--home",
+            "--hosts",
+            "--grok",
+            "--prompt-summary",
+            "--presence",
+            "--presence-minutes",
+            "--outline-reads",
+            "--usage",
+            "--statusline",
+            "--mcp-tools",
+            "--accept-push",
+            "--trust-codex-hooks",
+        ],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| words == ["setup", "repository"],
+        switches: &["--yes", "--quarantine", "--release-branch"],
+        values: &["--remote", "--onto", "--check"],
         ..Flags::NONE
     },
     Flags {
@@ -272,12 +318,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| before == ["promote"],
-        switches: &["--merge", "--dry-run", "--follow"],
-        values: &["--root"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |_, before| matches!(before, ["land-queue" | "land-cancel", _]),
         values: &["--onto"],
         ..Flags::NONE
@@ -362,11 +402,6 @@ const COMMANDS: &[Flags] = &[
         form: |_, before| before == ["status"],
         switches: &["--mine", "--all"],
         values: &["--root", "--session", "--after"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words == ["dashboard"],
-        switches: &["--open"],
         ..Flags::NONE
     },
     Flags {
@@ -497,33 +532,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| matches!(words, ["refactor", "rename", _]),
-        values: &["--to", "--session"],
-        apply: true,
-        symbol: Repeat::Once("a rename names one definition: give --symbol once"),
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["refactor", "add-parameter", _]),
-        values: &["--parameter", "--default", "--session"],
-        apply: true,
-        symbol: Repeat::Once("a parameter is added to one definition: give --symbol once"),
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["refactor", "move", _]),
-        values: &["--to", "--session"],
-        apply: true,
-        symbol: Repeat::Once("a move names one definition: give --symbol once"),
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| matches!(words, ["refactor", "recipe", _]),
-        values: &["--name", "--session"],
-        apply: true,
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| words.first() == Some(&"check-write"),
         symbol: Repeat::Any,
         ..Flags::NONE
@@ -607,30 +615,6 @@ const COMMANDS: &[Flags] = &[
         apply: true,
         ..Flags::NONE
     },
-    Flags {
-        form: |_, before| before == ["review"],
-        values: &["--since", "--to", "--root", "--workspace"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| before == ["review", "handoff"],
-        switches: &["--submit"],
-        values: &[
-            "--session",
-            "--summary",
-            "--checking-for",
-            "--unverified",
-            "--concern",
-            "--rev",
-            "--root",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |_, before| matches!(before, ["review", "resolve", _]),
-        values: &["--disposition", "--evidence", "--note", "--root"],
-        ..Flags::NONE
-    },
 ];
 
 /// The flags of the command `words` name: all the words, and `before`,
@@ -704,13 +688,13 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
                     arg
                 };
                 let value = input.next().ok_or_else(|| format!("{arg} needs a value"))?;
-                if matches!(arg.as_str(), "--concern" | "--path") && value.contains('\n') {
+                if arg == "--path" && value.contains('\n') {
                     return Err(format!("{arg} must not contain a line break").into());
                 }
                 if let Some(earlier) = options.get_mut(&arg) {
                     let separator = match arg.as_str() {
                         "--message" => "\n\n",
-                        "--keep" | "--avoid" | "--concern" | "--person" => "\n",
+                        "--keep" | "--avoid" | "--person" => "\n",
                         _ => return Err(format!("duplicate option {arg}").into()),
                     };
                     earlier.push_str(separator);

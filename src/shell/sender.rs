@@ -261,7 +261,10 @@ fn langspan_args(words: &[String]) -> Option<&[String]> {
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or(program.as_str());
-    if !matches!(base, "langspan" | "langspan.exe") {
+    if !matches!(
+        base,
+        "langspan" | "langspan.exe" | "$LANGSPAN_SWARM_CLI" | "${LANGSPAN_SWARM_CLI}"
+    ) {
         return None;
     }
     words.get(index + 1..)
@@ -310,6 +313,7 @@ fn parse_invocation(args: &[String]) -> Option<SenderCall> {
     let subcommand = match first {
         "message" | "remember" | "decide" | "handoff" => first,
         "collision" if positional.get(1) == Some(&"resolve") => "collision",
+        "swarm" if positional.get(1) == Some(&"message") => "swarm message",
         _ => return None,
     };
     Some(SenderCall {
@@ -576,6 +580,27 @@ mod tests {
                 request_digest: None,
             }]
         );
+    }
+
+    #[test]
+    fn a_swarm_message_takes_a_sender_in_every_form_the_cli_accepts() {
+        for command in [
+            "langspan swarm message hi",
+            "langspan --state-dir /s swarm message 'hi; there' --to lead",
+            "langspan --json --to lead swarm message hi s1",
+            "langspan swarm --to lead message hi",
+            "langspan swarm message -- -hi",
+            "cd /repo && FOO=1 '/opt/my bin/langspan' --state-dir '/s' swarm \"message\" hi",
+            "\"$LANGSPAN_SWARM_CLI\" swarm message hi",
+            "${LANGSPAN_SWARM_CLI} swarm message hi",
+        ] {
+            let calls = sender_calls(command);
+            assert_eq!(calls.len(), 1, "{command:?}");
+            assert_eq!(calls[0].subcommand, "swarm message", "{command:?}");
+        }
+        for command in ["langspan swarm view", "langspan swarm attach message"] {
+            assert!(sender_calls(command).is_empty(), "{command:?}");
+        }
     }
 
     #[test]

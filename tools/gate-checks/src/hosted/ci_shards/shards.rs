@@ -4,8 +4,6 @@ use serde_json::Value;
 
 const SINGLE_SECONDS: f64 = 2.0;
 const REST: &str = "*";
-const DRY_RUN_BINARY: &str = "langspan::benchmark_harness";
-const DRY_RUN_PREFIX: &str = "dry_run_";
 const MAX_TIMES_BYTES: u64 = 1 << 20;
 const MAX_JUNIT_BYTES: u64 = 32 << 20;
 const HEADER: &str = "\
@@ -13,8 +11,7 @@ const HEADER: &str = "\
 # (tools/gate-checks/src/hosted/ci_shards.rs) to balance the full lane's
 # shards. Columns: platform, nextest binary id, test name (* for the
 # binary's other tests), seconds, tests. Rewrite a platform's rows from
-# full runs' JUnit reports, dry runs on (a test in several runs gets its
-# mean):
+# full runs' JUnit reports (a test in several runs gets its mean):
 #   bash scripts/gate-checks.sh ci-shards record --platform linux run-*/junit-linux-*/junit.xml
 ";
 
@@ -269,14 +266,11 @@ struct Unit {
     tests: i64,
 }
 
-fn weigh(rows: &Rows, test: &str, skip_dry_runs: bool, binary: &str) -> f64 {
-    if skip_dry_runs && binary == DRY_RUN_BINARY && test.starts_with(DRY_RUN_PREFIX) {
-        return 0.0;
-    }
+fn weigh(rows: &Rows, test: &str) -> f64 {
     get(rows, test).map_or(0.0, |row| row.0)
 }
 
-fn units_of(times: &Binaries, tests: &[(String, Vec<String>)], skip_dry_runs: bool) -> Vec<Unit> {
+fn units_of(times: &Binaries, tests: &[(String, Vec<String>)]) -> Vec<Unit> {
     let rests: Vec<(f64, i64)> = times
         .iter()
         .flat_map(|(_, rows)| {
@@ -296,7 +290,7 @@ fn units_of(times: &Binaries, tests: &[(String, Vec<String>)], skip_dry_runs: bo
             .filter(|t| *t != REST && get(rows, t).is_some())
             .collect();
         for test in &single {
-            let seconds = weigh(rows, test, skip_dry_runs, binary);
+            let seconds = weigh(rows, test);
             units.push(Unit {
                 seconds,
                 longest: seconds,
@@ -413,7 +407,7 @@ pub fn assign_cmd(args: &Parsed) -> Result<String, Failure> {
     let (shard, shards) = shard_spec(&args.shard)?;
     let tests = listed(&args.list)?;
     let times = platform_times(&args.times, &args.platform)?;
-    let units = units_of(&times, &tests, args.skip_dry_runs);
+    let units = units_of(&times, &tests);
     let loads = assign(&units, shards, args.threads.max(1));
     let mine = &loads[shard - 1];
     let count: i64 = mine.units.iter().map(|u| u.tests).sum();
@@ -432,7 +426,7 @@ pub fn balance_cmd(args: &Parsed) -> Result<String, Failure> {
     let mut units = Vec::new();
     for (binary, rows) in &times {
         for (test, (_, n)) in rows {
-            let weight = weigh(rows, test, args.skip_dry_runs, binary);
+            let weight = weigh(rows, test);
             if *n == 0 {
                 return Err(Failure::Crashed("float division by zero".into()));
             }

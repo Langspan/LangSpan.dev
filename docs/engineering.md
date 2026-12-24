@@ -48,7 +48,7 @@
 | Reliability | Every reproducible historical regression has executable evidence. | Covered defects over all reproducible defects in a declared range. |
 | Storage | No unbounded growth or avoidable contention. | Growth per operation and lock waits under sustained writes, restart and replay. |
 | Review | 90% less human review effort without more escaped defects. | Reviewer minutes on matched changes, with fixed severity definitions and sample size. |
-| TUI | Find every actionable problem within five seconds and two interactions. | Seeded cases for independent reviewers in a fresh terminal. |
+| Terminal output | Find every actionable problem within five seconds and two interactions. | Seeded cases for independent reviewers in a fresh terminal. |
 | Onboarding | Connect an agent and show verified coordination in under 60 seconds. | A clean setup timed to a real host event and observed outcome. |
 | Architecture | Remove unnecessary code while keeping every supported contract. | Contracts inventoried first; outputs compared on the same fixtures. |
 

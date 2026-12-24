@@ -46,6 +46,40 @@ const UNREAD: [&str; 2] = [
     r#"{"type":"session_liveness_observed","#,
 ];
 
+/// Events kept between daily accounts; a compaction drops them.
+#[derive(Default)]
+pub(super) struct Newest {
+    limit: usize,
+    events: Vec<RecordedEvent>,
+}
+
+impl Newest {
+    pub(super) fn read(
+        &mut self,
+        connection: &Connection,
+        limit: usize,
+    ) -> StoreResult<&[RecordedEvent]> {
+        if self.limit != limit {
+            *self = Self {
+                limit,
+                events: Vec::new(),
+            };
+        }
+        let after = self.events.last().map_or(0, |last| last.seq);
+        let new = Store::events_after(connection, after, limit)?;
+        if new.len() == limit {
+            self.events = new;
+        } else {
+            self.events.extend(new);
+        }
+        if self.events.len() > limit + limit / 4 {
+            self.events.drain(..self.events.len() - limit);
+        }
+        let older = self.events.len().saturating_sub(limit);
+        Ok(self.events.get(older..).unwrap_or_default())
+    }
+}
+
 impl Store {
     /// Recent refusals for the dashboard. Conflicts are receipts, not
     /// events, and carry no time; stale-source refusals are the events that
@@ -170,14 +204,16 @@ impl Store {
                AND json_extract(outcome_json, '$.type') = ?3
              ORDER BY rowid DESC LIMIT ?2"#,
         )?;
+        let mut later = self.connection.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM receipts WHERE request_id = ?1
+               OR (request_id = ?2
+                   AND json_extract(command_json, '$.result') != 'refused_conflict'))",
+        )?;
         let mut rows = statement.query(params![window, page, kind])?;
         let mut conflicts = Vec::new();
         while let Some(row) = rows.next()? {
             let first = row.get::<_, String>(2)?;
-            let waited: bool = self.connection.query_row(
-                "SELECT EXISTS(SELECT 1 FROM receipts WHERE request_id = ?1
-                   OR (request_id = ?2
-                       AND json_extract(command_json, '$.result') != 'refused_conflict'))",
+            let waited: bool = later.query_row(
                 params![
                     crate::ids::admission_id(&first),
                     crate::ids::record_id(&first)
@@ -246,9 +282,7 @@ impl Store {
         Ok(conflicts)
     }
 
-    /// The daily account: the newest `TODAY_EVENTS` events at most, placed
-    /// in wall time by their generation's anchor, summarized by the core.
-    /// Reads only; it writes nothing and acknowledges no message.
+    /// The daily account of the newest `TODAY_EVENTS` events at most.
     pub fn today(
         &self,
         workspace_id: Option<&str>,
@@ -274,7 +308,9 @@ impl Store {
         if let Some(refused) = self.refused_window(workspace_id, from_ms, wall_ms) {
             return Ok(refused);
         }
-        let (events, anchor, earlier) = Self::newest_events(&self.connection, self.today_events)?;
+        let mut newest = self.newest.borrow_mut();
+        let events = newest.read(&self.connection, self.today_events)?;
+        let (anchor, earlier) = Self::before_events(&self.connection, events)?;
         let retained_from_ms = retention::since_ms(&self.connection)?;
         let query = TodayQuery {
             workspace_id,
@@ -282,7 +318,7 @@ impl Store {
                 from_ms,
                 to_ms: wall_ms,
             },
-            events: &events,
+            events,
             anchor,
             earlier,
             retained_from_ms,
@@ -339,24 +375,33 @@ impl Store {
         Ok(langspan_core::since(&self.state, &query))
     }
 
-    /// The newest `limit` events, oldest first, with the anchor of the
-    /// generation the first belongs to (when it was anchored) and whether
-    /// older events exist. `today` and `report` read `today_events`. The
-    /// `UNREAD` ones only hold their place.
+    /// The newest `limit` events, oldest first (`UNREAD` ones only hold their
+    /// place), the anchor before them and whether older events exist.
     pub(super) fn newest_events(
         connection: &Connection,
         limit: usize,
     ) -> StoreResult<(Vec<RecordedEvent>, Option<ClockAnchor>, bool)> {
+        let events = Self::events_after(connection, 0, limit)?;
+        let (anchor, earlier) = Self::before_events(connection, &events)?;
+        Ok((events, anchor, earlier))
+    }
+
+    fn events_after(
+        connection: &Connection,
+        seq: u64,
+        limit: usize,
+    ) -> StoreResult<Vec<RecordedEvent>> {
         let snapshot_seq = retention::compacted_seq(connection)?;
         let cutoff_ms = retention::since_ms(connection)?.unwrap_or(0);
         let mut statement = connection.prepare(&format!(
-            "SELECT seq, event_json FROM events WHERE {} ORDER BY seq DESC LIMIT ?1",
+            "SELECT seq, event_json FROM events WHERE seq > ?4 AND {} ORDER BY seq DESC LIMIT ?1",
             retention::LEFT
         ))?;
         let mut rows = statement.query([
             i64::try_from(limit)?,
             i64::try_from(snapshot_seq)?,
             i64::try_from(cutoff_ms).unwrap_or(i64::MAX),
+            i64::try_from(seq)?,
         ])?;
         let mut events = Vec::new();
         while let Some(row) = rows.next()? {
@@ -375,6 +420,13 @@ impl Store {
             });
         }
         events.reverse();
+        Ok(events)
+    }
+
+    fn before_events(
+        connection: &Connection,
+        events: &[RecordedEvent],
+    ) -> StoreResult<(Option<ClockAnchor>, bool)> {
         let first = events.first().map_or(0, |recorded| recorded.seq);
         let first = i64::try_from(first)?;
         let earlier: bool = connection.query_row(
@@ -392,7 +444,7 @@ impl Store {
             Some(Event::ClockAnchored { anchor }) => Some(anchor),
             _ => None,
         };
-        Ok((events, anchor, earlier))
+        Ok((anchor, earlier))
     }
 
     /// Just before sequence number `seq`: the sessions holding an intent,

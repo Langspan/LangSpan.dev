@@ -192,7 +192,6 @@ jobs:
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
       - name: Check formatting, dependencies, lint, real integration tests and the demonstration
         env:
-          LANGSPAN_BENCH_DRY_RUNS: skip
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_CHECK_PORTABLE: "false"
         run: sh scripts/check.sh
@@ -261,7 +260,6 @@ jobs:
           LANGSPAN_CHECK_LANE: shard
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
-          LANGSPAN_BENCH_DRY_RUNS: skip
         run: sh scripts/check.sh
       - name: Name the tests that passed only on retry
         if: always()

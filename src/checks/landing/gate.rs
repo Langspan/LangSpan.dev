@@ -18,7 +18,6 @@
 //! Its output goes to a log in the state directory, not to the caller.
 
 pub use super::ready::{handed_off, land_ready};
-pub(crate) use super::submission::submit_reviewed;
 pub use super::submission::{resume as resume_submission, submit};
 use super::{Check, Landed, MAX_CHECK_TIMEOUT_S, Target};
 use crate::checks::integrate::{

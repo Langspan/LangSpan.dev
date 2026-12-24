@@ -71,47 +71,68 @@ langspan land "$(git rev-parse HEAD)" --session "$1" --request-id first-land
     let path = format!("PATH={}", f.path().to_str().unwrap());
     let home = format!("HOME={}", f.home().display());
     let tmux_dir = format!("TMUX_TMPDIR={}", f.base.join("t").display());
+    let user_home = f.home();
+    let environment = [
+        "/usr/bin/env",
+        "-i",
+        &home,
+        &path,
+        &tmux_dir,
+        "TERM=xterm-256color",
+        "LANGSPAN_AUTOSTART=off",
+        "langspan",
+    ];
+    let explicit_home = ["--home", user_home.to_str().unwrap()];
+    let open = [
+        "-S",
+        sock,
+        "new-session",
+        "-d",
+        "-x",
+        "120",
+        "-y",
+        "40",
+        "-c",
+    ];
+    let keep = [";", "set-option", "-g", "remain-on-exit", "on"];
+    let root = [work.to_str().unwrap()];
     tui::client(
         &f,
-        "open installed guide",
+        "open installed setup",
         &[
-            "-S",
-            sock,
-            "new-session",
-            "-d",
-            "-x",
-            "120",
-            "-y",
-            "40",
-            "-c",
-            work.to_str().unwrap(),
-            "/usr/bin/env",
-            "-i",
-            &home,
-            &path,
-            &tmux_dir,
-            "TERM=xterm-256color",
-            "LANGSPAN_AUTOSTART=off",
-            "langspan",
-            "--home",
-            f.home().to_str().unwrap(),
-        ],
+            &open[..],
+            &root,
+            &environment,
+            &["setup"],
+            &explicit_home,
+            &keep,
+        ]
+        .concat(),
     );
     let screen = |needle: &str| {
         support::wait_for(needle, Duration::from_secs(20), || {
             let frame = tui::client(
                 &f,
-                "read guide",
+                "read setup",
                 &["-S", sock, "capture-pane", "-p", "-S", "-100"],
             );
             frame.contains(needle).then_some(()).ok_or(frame)
         });
     };
-    screen("Say what you want built");
-    tui::client(&f, "goal", &["-S", sock, "send-keys", "test goal", "Enter"]);
-    screen("Start a swarm on");
-    tui::client(&f, "connect", &["-S", sock, "send-keys", "Enter"]);
-    screen("Connected Claude Code");
+    screen("Set this up? [Y/n]");
+    assert!(!f.home().join(".claude/settings.json").exists());
+    tui::client(&f, "connect", &["-S", sock, "send-keys", "y", "Enter"]);
+    screen("Next, Claude Code: start a new session");
+    let again = ["-S", sock, "respawn-pane", "-k", "-c"];
+    tui::client(
+        &f,
+        "open installed status",
+        &[&again[..], &root, &environment, &explicit_home].concat(),
+    );
+    screen("Connected: Claude Code");
+    for service in ["Library/LaunchAgents", ".config/systemd"] {
+        assert!(!f.home().join(service).exists(), "{service}");
+    }
     let settings: Value =
         serde_json::from_slice(&fs::read(f.home().join(".claude/settings.json")).unwrap()).unwrap();
     let start = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
