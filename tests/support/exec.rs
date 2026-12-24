@@ -211,9 +211,6 @@ pub fn link_program(from: &std::path::Path, to: &std::path::Path) {
 pub fn gate_checks() -> &'static std::path::Path {
     static BINARY: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     BINARY.get_or_init(|| {
-        if let Some(built) = std::env::var_os("LANGSPAN_GATE_CHECKS_BINARY") {
-            return std::path::PathBuf::from(built);
-        }
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let output = std::process::Command::new("bash")
             .arg(root.join("scripts/gate-checks.sh"))
