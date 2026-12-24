@@ -26,7 +26,16 @@ pub(super) fn before(
     }
     let stays = Vendor::from_name(&operation.source);
     let stays = stays.is_some_and(Vendor::writes_only_in_its_checkout);
-    if operation.paths.is_empty() || stays {
+    let shell = operation.shell.as_ref();
+    let unknown = matches!(
+        operation.phase,
+        Phase::ShellPre {
+            unknown: Some(_),
+            ..
+        }
+    );
+    let may = unknown && !shell.is_some_and(|call| crate::shell::only_looks(&call.command));
+    if operation.paths.is_empty() && !may || stays {
         return None;
     }
     let host = operation.host_session.split('.').next()?;
@@ -35,12 +44,12 @@ pub(super) fn before(
     let (coverage, next, path) = match folder_for(&config.state_dir, &config.root, asks, until)? {
         Own::Ready(path) => (
             "denied_own_folder",
-            "Make this change, and every later one, in your own folder. It is ready:",
+            "Do this, and everything from now on, in your own folder. It is ready:",
             path,
         ),
         Own::Soon(path) => (
             "denied_folder_soon",
-            "Wait 10 seconds, then make this same change again. Your own folder is being made:",
+            "Wait 10 seconds, then do this again. Your own folder is being made:",
             path,
         ),
     };

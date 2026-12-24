@@ -292,6 +292,7 @@ fn on(state_dir: &Path, cwd: &Path) -> Result<String, Error> {
     let root = place.root.to_str().ok_or("the path is not UTF-8")?;
     std::fs::write(place.own.join(ON), root)?;
     let folders = folders_of(&place.state_dir, &place.root, &place.own);
+    local::private_directory(&folders)?;
     let allowed = match allow(&UserHome::new(None)?, &folders, true, true)? {
         None => String::new(),
         Some(file) => {

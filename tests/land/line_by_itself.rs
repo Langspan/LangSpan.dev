@@ -326,7 +326,7 @@ fn a_folder_that_takes_longer_than_the_hook_has_is_ready_at_the_next_call() {
     };
     for _ in 0..2 {
         let refusal = write();
-        assert!(refusal.contains("make this same change again"), "{refusal}");
+        assert!(refusal.contains("do this again"), "{refusal}");
     }
     fs::write(world.base.join("go"), "").unwrap();
     let mut refusal = write();
@@ -500,4 +500,38 @@ fn a_commit_hook_of_the_persons_own_stays_as_it_is() {
     let (on, text) = world.line(&world.person(), &["on"]);
     assert_eq!(fs::read_to_string(&hook).unwrap(), written);
     assert!(on || text.contains("line follow"), "{text}");
+}
+
+#[test]
+fn a_shell_command_that_may_write_is_sent_away_and_one_that_looks_is_not() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    let person = world.person();
+    let run = |agent: &Agent, command: &str| {
+        let input = json!({"command": command});
+        agent.tool(&person, "Bash", &input, || ())
+    };
+    let looks = world.agent("0a0a0a0a-1111-4111-8111-000000000001");
+    for command in [
+        "ls -la && git status --short && cat check.sh 2>/dev/null",
+        "ls -R .langspan; ls .git/hooks | grep -v sample",
+        "git log --oneline -5 main; sed -n 1,5p shared.txt; echo \"exit=$?\"",
+        "find . -name '*.txt' | head -3 && git -C . diff 2>&1 | wc -l",
+    ] {
+        assert!(run(&looks, command).is_ok(), "{command}");
+    }
+    let elsewhere = world.base.join("elsewhere.txt");
+    looks.write(&elsewhere, "x\n").unwrap();
+    let writes = [
+        "printf 'x\\n' > new.txt && git add new.txt && git commit -m \"new\"",
+        "python3 - <<'EOF'\nopen('new.txt', 'w').write('x')\nEOF",
+        "sed -i '' s/one/two/ *.txt",
+        "find . -name '*.txt' -delete",
+    ];
+    for (nth, command) in writes.into_iter().enumerate() {
+        let session = format!("0b0b0b0b-2222-4222-8222-00000000000{nth}");
+        let refusal = run(&world.agent(&session), command).unwrap_err();
+        assert!(refusal.contains("It is ready: "), "{command}: {refusal}");
+    }
 }

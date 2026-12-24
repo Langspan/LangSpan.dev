@@ -142,6 +142,65 @@ const CHECKOUT_SUBCOMMANDS: &[&str] = &[
     "switch",
 ];
 
+const LOOKING: &[&str] = &[
+    "[", "cat", "cd", "column", "comm", "curl", "cut", "date", "diff", "du", "echo", "egrep",
+    "exit", "export", "false", "fgrep", "file", "find", "gh", "grep", "head", "jq", "langspan",
+    "less", "ls", "nl", "printf", "ps", "pwd", "realpath", "rg", "sed", "set", "sleep", "sort",
+    "stat", "tail", "test", "tr", "tree", "true", "type", "uname", "uniq", "wc", "which",
+];
+const GIT_LOOKING: &[&str] = &[
+    "blame",
+    "cat-file",
+    "check-ignore",
+    "describe",
+    "diff",
+    "fetch",
+    "for-each-ref",
+    "grep",
+    "log",
+    "ls-files",
+    "ls-remote",
+    "ls-tree",
+    "merge-base",
+    "reflog",
+    "rev-list",
+    "rev-parse",
+    "shortlog",
+    "show",
+    "status",
+];
+
+pub(crate) fn only_looks(command: &str) -> bool {
+    only_looks_in(command, 0)
+}
+
+fn only_looks_in(command: &str, nesting: usize) -> bool {
+    if nesting > MAX_NESTING || command.len() > MAX_GIT_COMMAND_BYTES {
+        return false;
+    }
+    let Ok(commands) = Lexer::new(command).commands() else {
+        return false;
+    };
+    commands.iter().all(|command| {
+        let mut inner = command.substituted.iter();
+        let has = |starts: &[&str]| {
+            let mut words = command.words.iter();
+            words.any(|word| starts.iter().any(|start| word.text.starts_with(start)))
+        };
+        let looks = match command_words(&command.words) {
+            [] => true,
+            [git, rest @ ..] if git.text == "git" => {
+                subcommand(rest).is_none_or(|name| GIT_LOOKING.contains(&name))
+            }
+            [sed, ..] if sed.text == "sed" => !has(&["-i", "--in-place", "-Ei", "-ni"]),
+            [find, ..] if find.text == "find" => !has(&["-delete", "-exec", "-ok", "-fprint"]),
+            [curl, ..] if curl.text == "curl" => !has(&["-o", "-O", "--output", "--remote"]),
+            [first, ..] => LOOKING.contains(&first.text.as_str()),
+        };
+        looks && !command.writes && inner.all(|text| only_looks_in(text, nesting + 1))
+    })
+}
+
 /// Whether `command` runs a Git operation that can change the checkout
 /// (`git merge`, `pull`, `rebase`, `reset`, `checkout`, `switch`, `stash`
 /// and the like) in the repository it starts in (issue #139). A command too
@@ -497,6 +556,7 @@ pub(super) struct Command {
     pub(super) substituted: Vec<String>,
     /// The text its standard input is given: a heredoc or a here-string.
     pub(super) input: Option<String>,
+    writes: bool,
 }
 
 pub(super) struct Lexer {
@@ -639,7 +699,9 @@ impl Lexer {
                     }
                     end_word(&mut segments, &mut word);
                     self.at += 1;
+                    let mut copies = false;
                     while matches!(self.peek(0), Some('>' | '&' | '|' | '<')) {
+                        copies |= self.peek(0) == Some('&');
                         self.at += 1;
                     }
                     while matches!(self.peek(0), Some(' ' | '\t')) {
@@ -654,6 +716,17 @@ impl Lexer {
                         )
                     }) {
                         self.word_part(&mut target)?;
+                    }
+                    let to = target.as_ref().map_or("", |word| word.text.as_str());
+                    let number = to
+                        .bytes()
+                        .all(|digit| digit.is_ascii_digit() || digit == b'-');
+                    let nowhere = to == "/dev/null" || copies && number;
+                    if c == '>'
+                        && !nowhere
+                        && let Some(command) = segments.last_mut()
+                    {
+                        command.writes = true;
                     }
                     if here_string && let Some(command) = segments.last_mut() {
                         command.input = target.and_then(|text| text.literal().map(str::to_owned));
