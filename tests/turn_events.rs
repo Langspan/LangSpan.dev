@@ -360,6 +360,25 @@ fn a_grok_parents_commit_says_how_to_take_an_ended_subagents_file() {
 }
 
 #[test]
+fn another_agent_is_refused_a_file_a_grok_subagent_edits_until_it_read_the_result() {
+    let f = World::new();
+    for number in 1..=9 {
+        f.grok(&f.grok_captured(number));
+    }
+    let peer = |call: &str| f.claude_tool(BOB, None, "PreToolUse", call, "cart.py");
+    let held = peer("call-held");
+    assert_eq!(held.coverage, "denied", "{held:?}");
+    assert!(held.stdout.contains(GROK_FIRST), "{held:?}");
+    f.grok_edits(10);
+    assert_eq!(f.grok(&f.grok_captured(10)).coverage, "observed");
+    let input = json!({"file_path": f.work().join("cart.py"), "content": "x\n"});
+    let late = f.tool_event(BOB, "PreToolUse", "call-late", "Write", input);
+    let late = f.hook("claude-code", late);
+    assert_eq!(late.coverage, "denied_stale", "{late:?}");
+    assert!(late.stdout.contains(GROK_FIRST), "{late:?}");
+}
+
+#[test]
 fn a_grok_edit_of_a_held_file_is_denied_in_the_form_groks_guide_gives() {
     let f = World::new();
     f.grok(&f.grok_captured(4));
@@ -821,6 +840,9 @@ fn codex_subagents_are_sessions_of_their_own_below_the_one_that_started_them() {
     let second = with(9, &docstring);
     assert_eq!(second.coverage, "denied", "{}", second.detail);
     assert!(second.stdout.contains("00000000000b"), "{}", second.stdout);
+    let peer = f.claude_tool(BOB, None, "PreToolUse", "call-b", "cart.py");
+    assert_eq!(peer.coverage, "denied", "{peer:?}");
+    assert!(peer.stdout.contains(&one), "{peer:?}");
     for (own, held) in [(&one, 1), (&two, 0), (&parent, 0)] {
         assert_eq!(f.leases(own).len(), held, "{own}");
     }

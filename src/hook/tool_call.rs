@@ -432,13 +432,7 @@ fn place_news(session: &Session<'_>, ids: &Identities, reply: &mut Reply) {
     if let Some((context, message_output)) = session.news(ids) {
         let context = with_entry_heading(session.config, &ids.session_id, context);
         reply.message_output = message_output;
-        reply.stdout = json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PostToolUse",
-                "additionalContext": context,
-            }
-        })
-        .to_string();
+        reply.stdout = Reply::told("PostToolUse", &context);
         reply.detail = format!("{}; briefing delivered mid-turn", reply.detail);
     }
 }

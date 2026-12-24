@@ -170,7 +170,7 @@ impl Drop for Home {
 }
 
 #[test]
-fn setup_ignores_invalid_grok_home_with_grok_on_path() {
+fn setup_writes_where_grok_looks_and_ignores_a_grok_home_it_cannot_use() {
     for value in ["missing-relative", ".", "missing-absolute", "absolute-file"] {
         let h = Home::new();
         let cwd = h.base.join("cwd");
@@ -202,10 +202,11 @@ fn setup_ignores_invalid_grok_home_with_grok_on_path() {
             .unwrap();
         assert!(output.status.success(), "{value}: {output:?}");
         assert_eq!(fs::read_dir(&cwd).unwrap().count(), 0, "{value}");
-        assert!(h.home.join(NATIVE).is_file(), "{value}");
-        assert!(h.home.join(CONFIG).is_file(), "{value}");
-        if value == "missing-absolute" {
-            assert!(!grok_home.exists());
+        let own = value == "missing-absolute";
+        for file in [NATIVE, CONFIG] {
+            let there = grok_home.join(file.strip_prefix(".grok/").unwrap());
+            assert_eq!(there.is_file(), own, "{value}: Grok reads its named home");
+            assert_eq!(h.home.join(file).is_file(), !own, "{value}");
         }
         if value == "absolute-file" {
             assert_eq!(fs::read(grok_home).unwrap(), b"keep");

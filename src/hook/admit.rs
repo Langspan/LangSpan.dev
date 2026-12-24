@@ -795,24 +795,11 @@ pub(super) fn add_alert(reply: &mut Reply, event: &str, (context, note): (Option
     let Some(context) = context else {
         return;
     };
-    let held = serde_json::from_str::<Value>(&reply.stdout)
-        .ok()
-        .and_then(|value| {
-            value["hookSpecificOutput"]["additionalContext"]
-                .as_str()
-                .map(str::to_owned)
-        });
-    let context = match held {
+    let context = match crate::hosts::port::context(reply) {
         Some(held) => format!("{held}\n\n{context}"),
         None => context,
     };
-    reply.stdout = json!({
-        "hookSpecificOutput": {
-            "hookEventName": event,
-            "additionalContext": context,
-        }
-    })
-    .to_string();
+    reply.stdout = Reply::told(event, &context);
 }
 
 fn replaced_write(failure: &Failure) -> Option<Reply> {

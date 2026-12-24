@@ -552,15 +552,8 @@ impl PendingReply<'_> {
         if let Some(up) = self.upstream {
             up.told(self.state_dir);
         }
-        let stdout = json!({
-            "hookSpecificOutput": {
-                "hookEventName": self.event_name,
-                "additionalContext": self.context,
-            }
-        })
-        .to_string();
         Reply {
-            stdout,
+            stdout: Reply::told(self.event_name, &self.context),
             message_output: self
                 .output
                 .map_or_else(Vec::new, |guard| guard.placed(self.placed.as_ref())),
@@ -597,13 +590,7 @@ pub(super) fn joined(first: Option<String>, rest: Option<String>) -> Option<Stri
 fn nothing_new(context: Option<String>, event_name: &str, note: &str) -> Reply {
     let mut reply = Reply::none("no_briefing", format!("no new relevant peer work{note}"));
     if let Some(context) = context {
-        reply.stdout = json!({
-            "hookSpecificOutput": {
-                "hookEventName": event_name,
-                "additionalContext": context,
-            }
-        })
-        .to_string();
+        reply.stdout = Reply::told(event_name, &context);
     }
     reply
 }
@@ -874,13 +861,7 @@ impl Session<'_> {
         match news {
             Some((context, message_output)) => Reply {
                 message_output,
-                stdout: json!({
-                    "hookSpecificOutput": {
-                        "hookEventName": "PostToolBatch",
-                        "additionalContext": context,
-                    }
-                })
-                .to_string(),
+                stdout: Reply::told("PostToolBatch", &context),
                 coverage: "batch_briefed",
                 detail: format!("{detail}; briefing delivered mid-turn"),
             },
