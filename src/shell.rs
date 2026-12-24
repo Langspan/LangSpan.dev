@@ -14,7 +14,7 @@ mod formatters;
 mod git_commands;
 mod git_trouble;
 mod index_times;
-mod kept_index;
+pub(crate) mod kept_index;
 mod parse;
 mod push_text;
 pub(crate) mod running;

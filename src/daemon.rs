@@ -548,9 +548,10 @@ mod unix {
         )?;
         let (scan_sender, scan_receiver) = mpsc::sync_channel(1);
         let (scan_result_sender, scan_results) = mpsc::sync_channel::<ScanResult>(1);
+        let state = directory.clone();
         std::thread::Builder::new()
             .name("langspan-git-reader".into())
-            .spawn(move || scan_worker::run(scan_receiver, scan_result_sender))?;
+            .spawn(move || scan_worker::run(&state, scan_receiver, scan_result_sender))?;
         let report_sender = start_report_reader(&directory, &store)?;
         let hub = Hub::start(&directory, &store)?;
         let (index_sender, index_receiver) = mpsc::sync_channel::<IndexWork>(1);

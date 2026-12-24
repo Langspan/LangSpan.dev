@@ -276,6 +276,7 @@ pub fn run_with_errors(
 pub(crate) fn run_with_input(
     cwd: &Path,
     args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
     input: String,
     deadline: Instant,
     limit: usize,
@@ -289,7 +290,7 @@ pub(crate) fn run_with_input(
     run_fed(
         cwd,
         args,
-        &[],
+        env,
         reader.into(),
         (deadline, limit),
         Locks::None,
@@ -773,6 +774,8 @@ fn over_bound() -> GitError {
 pub(crate) fn records(
     cwd: &Path,
     args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
+    locks: Locks,
     deadline: Instant,
     longest: usize,
     mut each: impl FnMut(&[u8]) -> Result<(), String>,
@@ -781,7 +784,7 @@ pub(crate) fn records(
     let mut begun = Vec::new();
     let mut read = Ok(());
     let ran = bounded::stream(
-        &mut command(cwd, args, &[], Locks::None),
+        &mut command(cwd, args, env, locks),
         deadline,
         Capture::Tail(8192),
         |part| {

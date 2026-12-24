@@ -3,9 +3,7 @@
 #[cfg(unix)]
 pub(crate) mod memo;
 #[cfg(unix)]
-mod rules;
-#[cfg(unix)]
-mod tree;
+mod status;
 
 use crate::git::oid::Oid;
 use serde::{Deserialize, Serialize};
@@ -209,14 +207,15 @@ struct Candidates {
 
 #[cfg(unix)]
 impl Listing {
-    fn candidates(&self, untracked: &BTreeSet<String>) -> Candidates {
+    fn candidates(&self) -> Candidates {
+        let (untracked, head_files) = (&self.status.untracked, &self.status.head_files);
         let mut found = Candidates {
             paths: Vec::with_capacity(self.index.len() + untracked.len()),
             coverage: langspan_core::ScanCoverage::default(),
             unobserved: BTreeSet::new(),
         };
         let mut others: BTreeSet<&String> = untracked.iter().collect();
-        others.extend(self.head_files.keys());
+        others.extend(head_files.keys());
         let mut others = others.into_iter().peekable();
         let mut indexed = self.index.keys().peekable();
         while let Some(path) = match (indexed.peek(), others.peek()) {
@@ -226,12 +225,13 @@ impl Listing {
             indexed.next_if_eq(&path);
             others.next_if_eq(&path);
             let entry = self.index.get(path);
-            let head = self.head_files.get(path).and_then(Option::as_ref);
-            if entry
-                .map(|indexed| &indexed.entry)
-                .into_iter()
-                .chain(head)
-                .any(|entry| entry.mode == Mode::Gitlink)
+            let head = head_files.get(path).and_then(Option::as_ref);
+            if path.ends_with('/')
+                || entry
+                    .map(|indexed| &indexed.entry)
+                    .into_iter()
+                    .chain(head)
+                    .any(|entry| entry.mode == Mode::Gitlink)
             {
                 found.coverage.submodules += 1;
                 if found.coverage.submodule_paths.len() < langspan_core::COVERAGE_PATHS {
@@ -248,32 +248,82 @@ impl Listing {
         found
     }
 
-    /// Whether the index alone shows `path` as different from `HEAD`.
+    /// Whether Git shows `path` as different from `HEAD`.
     fn changed(&self, path: &str) -> bool {
-        self.head_files.contains_key(path) || !self.index.contains_key(path)
+        self.staged(path) || self.status.reported.contains_key(path)
+    }
+
+    fn staged(&self, path: &str) -> bool {
+        self.status.head_files.contains_key(path) || !self.index.contains_key(path)
+    }
+
+    /// Whether anything can be at `path` that is this checkout's.
+    fn has(&self, path: &str) -> bool {
+        self.index.contains_key(path) || self.status.untracked.contains(path)
+    }
+
+    /// Whether the two list the same paths, each as the same.
+    fn lists(&self, other: &Self) -> bool {
+        self.index == other.index
+            && self.status.head_files == other.status.head_files
+            && self.status.untracked == other.status.untracked
+    }
+
+    fn refs(
+        &self,
+    ) -> (
+        &Option<String>,
+        &Option<String>,
+        &Option<String>,
+        &[BranchRecord],
+    ) {
+        let status = &self.status;
+        (
+            &status.head,
+            &status.branch,
+            &self.head_tree,
+            &self.branches,
+        )
+    }
+
+    /// Whether the branches were listed at the same commit as `HEAD`.
+    fn agrees(&self) -> bool {
+        let on = self.status.branch.as_ref();
+        let on = self.branches.iter().find(|branch| Some(&branch.name) == on);
+        on.is_none_or(|on| Some(&on.commit) == self.status.head.as_ref())
+    }
+
+    /// Whether `content` is what the index holds, so that Git names the file
+    /// as soon as it is not.
+    fn vouches(&self, path: &str, content: &Content) -> bool {
+        let indexed = self.index.get(path);
+        indexed.is_some_and(|indexed| {
+            let entry = &indexed.entry;
+            !indexed.conflicted
+                && matches!(content, Content::Read(read)
+                    if read.kind == entry.kind()
+                        && (read.kind != FileKind::Regular
+                            || read.executable == (entry.mode == Mode::Executable))
+                        && read.blob.as_deref() == Some(&*entry.object))
+        })
     }
 
     /// What was read at `path` as a scan reports it, and the blob `HEAD` has
     /// there when a regular file differs from it.
-    fn version(&self, path: &str, read: Option<&ReadFile>) -> (FileVersion, Option<String>) {
+    fn version(&self, path: &str, content: Option<&Content>) -> (FileVersion, Option<String>) {
         let indexed = self.index.get(path);
-        let clean = |read: &ReadFile| {
-            indexed.is_some_and(|indexed| {
-                let entry = &indexed.entry;
-                !self.changed(path)
-                    && read.kind == entry.kind()
-                    && (read.kind != FileKind::Regular
-                        || read.executable == (entry.mode == Mode::Executable))
-                    && read.blob.as_deref() == Some(&*entry.object)
-            })
+        let read = match content {
+            Some(Content::Read(read)) => Some(read),
+            _ => None,
         };
+        let clean = !self.staged(path) && content.is_some_and(|read| self.vouches(path, read));
         let version = FileVersion {
             digest: read.map(|read| crate::ids::sha256::hex(&read.digest)),
             kind: read.map_or(FileKind::Missing, |read| read.kind),
-            dirty: !read.is_some_and(clean),
+            dirty: !clean,
             conflicted: indexed.is_some_and(|indexed| indexed.conflicted),
         };
-        let head = match self.head_files.get(path) {
+        let head = match self.status.head_files.get(path) {
             Some(head) => head.as_ref(),
             None => indexed.map(|indexed| &indexed.entry),
         };
@@ -321,7 +371,7 @@ pub(crate) fn scan_with_memo(
             continue;
         }
         let snapshot = memo.read(deadline)?;
-        if memo.still(deadline)? {
+        if memo.still() {
             return Ok(memo.publish(snapshot));
         }
     }
@@ -384,22 +434,6 @@ fn changed_paths(
     deadline: Instant,
     limits: Limits,
 ) -> Result<BTreeSet<String>, crate::git::GitError> {
-    let mut changed = BTreeSet::new();
-    status(root, &[], &[], deadline, limits, |_, path| {
-        changed.insert(path_text(path)?);
-        Ok(())
-    })?;
-    Ok(changed)
-}
-
-fn status(
-    root: &Path,
-    options: &[&str],
-    only: &[&str],
-    deadline: Instant,
-    limits: Limits,
-    mut each: impl FnMut(&[u8], &[u8]) -> Result<(), String>,
-) -> Result<(), crate::git::GitError> {
     let overrides = crate::git::filter_overrides(root, deadline)?;
     let mut arguments: Vec<&str> = overrides.iter().map(String::as_str).collect();
     arguments.extend([
@@ -410,17 +444,20 @@ fn status(
         "--ignore-submodules=all",
         "--no-renames",
     ]);
-    arguments.extend(options);
-    arguments.push("--");
-    arguments.extend(only);
-    git_records(root, &arguments, deadline, limits, |record| {
-        match record.split_at_checked(3) {
+    let mut changed = BTreeSet::new();
+    git_records(
+        root,
+        &arguments,
+        (deadline, limits),
+        |record| match record.split_at_checked(3) {
             Some((letters, path)) if letters.ends_with(b" ") && !path.is_empty() => {
-                each(letters, path)
+                changed.insert(path_text(path)?);
+                Ok(())
             }
             _ => Err("Git status enumeration is malformed".into()),
-        }
-    })
+        },
+    )?;
+    Ok(changed)
 }
 
 /// Content observations carry no author. A hook can be related evidence only;
@@ -465,7 +502,7 @@ pub(crate) fn diff_from(previous: Option<&Snapshot>, current: &Snapshot) -> Vec<
             .map(|(_, version)| version);
         let before_unknown = before.is_none() && previous_partial;
         let changed = match after {
-            None => before.is_some() && !current.unobserved.contains(path),
+            None => before.is_some() && !left_out(&current.unobserved, path),
             Some(after) if before_unknown => after.dirty || after.kind == FileKind::Missing,
             Some(_) => true,
         };
@@ -478,6 +515,15 @@ pub(crate) fn diff_from(previous: Option<&Snapshot>, current: &Snapshot) -> Vec<
             });
         }
     }
+}
+
+/// Whether `path`, or a folder it is in, was listed and not versioned: what is
+/// in a repository inside this one is not gone.
+pub(crate) fn left_out(unobserved: &BTreeSet<String>, path: &str) -> bool {
+    unobserved.contains(path)
+        || path
+            .match_indices('/')
+            .any(|(end, _)| unobserved.contains(&path[..=end]))
 }
 
 fn content_identity(version: Option<&FileVersion>) -> Option<(FileKind, Option<&str>)> {
@@ -494,94 +540,79 @@ fn check_deadline(deadline: Instant) -> Result<(), String> {
     }
 }
 
-/// Repository configuration must not execute fsmonitor or clean filters, and
-/// raw objects are read, never through a filter or a replacement.
-const SAFE: [&str; 6] = [
-    "--no-replace-objects",
-    "--literal-pathspecs",
-    "-c",
-    "core.fsmonitor=false",
-    "-c",
-    "core.untrackedCache=false",
-];
+/// No setting of the repository runs a program or changes what is compared.
+const RAW: &str = "--no-replace-objects --literal-pathspecs \
+    -c core.trustctime=true -c core.checkStat=default -c core.fileMode=true \
+    -c core.symlinks=true -c core.autocrlf=false -c core.attributesFile=/dev/null \
+    -c core.hooksPath=/dev/null -c hook.post-index-change.enabled=false \
+    -c core.splitIndex=false -c core.fsmonitor=false -c status.showUntrackedFiles=all";
 
-fn git_output(
-    root: &Path,
-    args: &[&str],
-    deadline: Instant,
-    limit: usize,
-) -> Result<Vec<u8>, String> {
-    crate::git::output(root, &[&SAFE, args].concat(), deadline, limit).map_err(String::from)
+/// `args` for Git, free of what the repository would have it run.
+fn raw<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    RAW.split_whitespace().chain(args.iter().copied()).collect()
+}
+
+fn git_output(root: &Path, args: &[&str], within: (Instant, Limits)) -> Result<Vec<u8>, String> {
+    crate::git::output(root, &raw(args), within.0, within.1.max_git_output_bytes)
+        .map_err(String::from)
 }
 
 fn git_records(
     root: &Path,
     args: &[&str],
-    deadline: Instant,
-    limits: Limits,
+    (deadline, limits): (Instant, Limits),
     each: impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), crate::git::GitError> {
     crate::git::records(
         root,
-        &[&SAFE, args].concat(),
+        &raw(args),
+        &[],
+        crate::git::Locks::None,
         deadline,
         limits.max_git_output_bytes,
         each,
     )
 }
 
-#[derive(PartialEq, Eq)]
+#[cfg(unix)]
 struct Listing {
-    head: Option<String>,
     head_tree: Option<String>,
-    branch: Option<String>,
     branches: Vec<BranchRecord>,
-    index: BTreeMap<String, Indexed>,
-    /// What `HEAD` holds at each path where the index does not hold the same.
-    head_files: BTreeMap<String, Option<Entry>>,
+    index: status::Index,
+    status: status::Status,
 }
 
-fn listing(root: &Path, deadline: Instant, limits: Limits) -> Result<Listing, String> {
-    let output = |args: &[&str]| git_output(root, args, deadline, limits.max_git_output_bytes);
-    // These forms succeed with empty output for unborn/detached states, so no
-    // failed Git command is accidentally reinterpreted as a missing HEAD.
-    let head = optional_line(output(&["rev-parse", "--revs-only", "HEAD"])?)?;
-    if let Some(head) = &head {
-        validate_object(head)?;
+fn branches(
+    root: &Path,
+    within: (Instant, Limits),
+) -> Result<Vec<BranchRecord>, crate::git::GitError> {
+    let arguments = [
+        "for-each-ref",
+        "--sort=refname",
+        "--format=%(refname)%00%(objectname)%00%(tree)%00",
+        "refs/heads/",
+    ];
+    let listed = git_output(root, &arguments, within)?;
+    Ok(parse_branches(&listed, within.1.max_branches)?)
+}
+
+fn head_tree(
+    root: &Path,
+    head: Option<&String>,
+    branches: &[BranchRecord],
+    within: (Instant, Limits),
+) -> Result<Option<String>, String> {
+    let Some(head) = head else {
+        return Ok(None);
+    };
+    if let Some(branch) = branches.iter().find(|branch| branch.commit == *head) {
+        return Ok(Some(branch.tree.clone()));
     }
-    let head_tree = match &head {
-        Some(head) => {
-            let revision = format!("{head}^{{tree}}");
-            let tree = optional_line(output(&["rev-parse", "--verify", &revision])?)?
-                .ok_or("Git HEAD tree is missing; observation is incomplete")?;
-            validate_object(&tree)?;
-            Some(tree)
-        }
-        None => None,
-    };
-    let branch = optional_line(output(&["branch", "--show-current"])?)?;
-    let branches = parse_branches(
-        &output(&[
-            "for-each-ref",
-            "--sort=refname",
-            "--format=%(refname)%00%(objectname)%00%(tree)%00",
-            "refs/heads/",
-        ])?,
-        limits.max_branches,
-    )?;
-    let index = index(root, deadline, limits)?;
-    let head_files = match &head {
-        Some(head) => staged(root, head, &index, deadline, limits)?,
-        None => index.keys().map(|path| (path.clone(), None)).collect(),
-    };
-    Ok(Listing {
-        head,
-        head_tree,
-        branch,
-        branches,
-        index,
-        head_files,
-    })
+    let arguments = ["rev-parse", "--verify", &format!("{head}^{{tree}}")];
+    let told = git_output(root, &arguments, within)?;
+    let tree = optional_line(told)?.ok_or("Git HEAD tree is missing; observation is incomplete")?;
+    validate_object(&tree)?;
+    Ok(Some(tree))
 }
 
 fn optional_line(bytes: Vec<u8>) -> Result<Option<String>, String> {
@@ -635,6 +666,17 @@ struct Entry {
     mode: Mode,
 }
 
+impl Mode {
+    fn octal(self) -> &'static str {
+        match self {
+            Self::File => "100644",
+            Self::Executable => "100755",
+            Self::Symlink => "120000",
+            Self::Gitlink => "160000",
+        }
+    }
+}
+
 impl Entry {
     fn new(mode: &str, object: &str) -> Result<Self, String> {
         validate_object(object)?;
@@ -669,6 +711,8 @@ struct Indexed {
     conflicted: bool,
     /// Outside a sparse checkout (`S` in `ls-files -t`).
     skip_worktree: bool,
+    /// The owner told Git not to look for changes (lower case in `-v`).
+    assumed: bool,
 }
 
 fn fields(record: &[u8]) -> Result<(Vec<&str>, &[u8]), String> {
@@ -687,17 +731,16 @@ fn fields(record: &[u8]) -> Result<(Vec<&str>, &[u8]), String> {
 
 fn index(
     root: &Path,
-    deadline: Instant,
-    limits: Limits,
+    within: (Instant, Limits),
 ) -> Result<BTreeMap<String, Indexed>, crate::git::GitError> {
     let mut entries: BTreeMap<String, Indexed> = BTreeMap::new();
-    let arguments = ["ls-files", "--cached", "--stage", "-t", "-z"];
-    git_records(root, &arguments, deadline, limits, |record| {
+    let arguments = ["ls-files", "--cached", "--stage", "-v", "-z"];
+    git_records(root, &arguments, within, |record| {
         let (fields, path) = fields(record)?;
         let [status, mode, object, stage @ ("0" | "1" | "2" | "3")] = fields[..] else {
             return Err("Git index enumeration is malformed".into());
         };
-        if !matches!(status, "H" | "M" | "S") {
+        if !matches!(status, "H" | "M" | "S" | "h" | "m" | "s") {
             return Err("Git index entry status is unsupported; observation is incomplete".into());
         }
         let entry = Entry::new(mode, object)?;
@@ -707,87 +750,10 @@ fn index(
             .or_insert(Indexed {
                 entry,
                 conflicted: stage != "0",
-                skip_worktree: status == "S",
+                skip_worktree: status.eq_ignore_ascii_case("S"),
+                assumed: status.starts_with(|letter: char| letter.is_ascii_lowercase()),
             });
         Ok(())
-    })?;
-    Ok(entries)
-}
-
-fn staged(
-    root: &Path,
-    head: &str,
-    index: &BTreeMap<String, Indexed>,
-    deadline: Instant,
-    limits: Limits,
-) -> Result<BTreeMap<String, Option<Entry>>, crate::git::GitError> {
-    let mut differs = BTreeMap::new();
-    let mut entry = None;
-    let arguments = [
-        "diff-index",
-        "--cached",
-        "--raw",
-        "-z",
-        "--no-renames",
-        "--no-abbrev",
-        "--ita-visible-in-index",
-        "--ignore-submodules=none",
-        head,
-        "--",
-    ];
-    git_records(root, &arguments, deadline, limits, |record| {
-        let Some(old) = entry.take() else {
-            let malformed = "Git index comparison is malformed";
-            let text = std::str::from_utf8(record).map_err(|_| malformed)?;
-            let fields: Vec<_> = text.split_ascii_whitespace().collect();
-            let [mode, _, object, _, _] = fields[..] else {
-                return Err(malformed.into());
-            };
-            entry = Some(match mode {
-                ":000000" => None,
-                _ => Some(Entry::new(mode.trim_start_matches(':'), object)?),
-            });
-            return Ok(());
-        };
-        differs.insert(path_text(record)?, old);
-        Ok(())
-    })?;
-    let conflicted: Vec<_> = index
-        .iter()
-        .filter(|(_, indexed)| indexed.conflicted)
-        .map(|(path, _)| path.as_str())
-        .collect();
-    differs.extend(conflicted.iter().map(|path| ((*path).to_owned(), None)));
-    for paths in conflicted.chunks(NAMES_PER_CALL) {
-        for (path, entry) in tree_entries(root, head, paths, deadline, limits)? {
-            differs.insert(path, Some(entry));
-        }
-    }
-    Ok(differs)
-}
-
-const NAMES_PER_CALL: usize = 256;
-
-fn tree_entries(
-    root: &Path,
-    tree: &str,
-    paths: &[&str],
-    deadline: Instant,
-    limits: Limits,
-) -> Result<Vec<(String, Entry)>, crate::git::GitError> {
-    let mut entries = Vec::new();
-    let mut arguments = vec!["ls-tree", "-z", "--full-tree", tree, "--"];
-    arguments.extend(paths);
-    git_records(root, &arguments, deadline, limits, |record| {
-        let (fields, path) = fields(record)?;
-        match fields[..] {
-            [mode, "blob" | "commit", object] => {
-                entries.push((path_text(path)?, Entry::new(mode, object)?));
-                Ok(())
-            }
-            [_, "tree", _] => Ok(()),
-            _ => Err("Git tree enumeration is malformed".into()),
-        }
     })?;
     Ok(entries)
 }

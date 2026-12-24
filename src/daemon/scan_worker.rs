@@ -65,11 +65,15 @@ const SLICE: Duration = Duration::from_millis(500);
 
 #[cfg(unix)]
 impl Memos {
-    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Arc<Snapshot>> {
+    fn scan(
+        &mut self,
+        state: &std::path::Path,
+        root: &std::path::Path,
+    ) -> StoreResult<Arc<Snapshot>> {
         self.0.retain(|_, kept| kept.used.elapsed() < MEMO_FOR);
         let kept = self.0.entry(root.to_path_buf()).or_insert_with(|| Kept {
             used: Instant::now(),
-            memo: observer::memo::Memo::sliced(SLICE),
+            memo: observer::memo::Memo::sliced(&state.join("git-index"), SLICE),
             patience: PATIENCE,
         });
         kept.used = Instant::now();
@@ -91,18 +95,26 @@ struct Memos;
 
 #[cfg(not(unix))]
 impl Memos {
-    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Arc<Snapshot>> {
+    fn scan(
+        &mut self,
+        state: &std::path::Path,
+        root: &std::path::Path,
+    ) -> StoreResult<Arc<Snapshot>> {
         Ok(Arc::new(observer::scan(root, Instant::now() + PATIENCE)?))
     }
 }
 
-pub(super) fn run(jobs: mpsc::Receiver<ScanJob>, results: mpsc::SyncSender<ScanResult>) {
+pub(super) fn run(
+    state: &std::path::Path,
+    jobs: mpsc::Receiver<ScanJob>,
+    results: mpsc::SyncSender<ScanResult>,
+) {
     let mut memos = Memos::default();
     for (of, previous) in jobs {
         let began = Instant::now();
         let snapshot = previous.and_then(|previous| {
             let from = now_ms();
-            let snapshot = memos.scan(&of.root)?;
+            let snapshot = memos.scan(state, &of.root)?;
             let mut scanned = Scanned::of(&of.root, previous, snapshot)?;
             scanned.checked.scanned_from_ms = Some(from);
             Ok(scanned)
