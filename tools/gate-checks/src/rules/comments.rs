@@ -1,51 +1,19 @@
-use super::common::{Outcome, git, land_target, new_sites_with_base};
+use super::common::git;
 use crate::lex::{self, block_comment_end, strip};
-use crate::py::{self, char_before, is_space, read_text, write_text};
-use crate::tables::load_crate_rows;
-use crate::{re, re_at};
+use crate::py::{self, char_before, read_text};
+use crate::ratchets::Counts;
+use crate::re_at;
 use std::collections::BTreeMap;
 
-pub const COMMENTS: &str = "scripts/ratchets/comments.tsv";
-pub const KEYS: [&str; 8] = ["rs", "rs-doc", "js", "mjs", "ts", "py", "sh", "html"];
 const UNCOUNTED: [&str; 4] = ["fixtures", "corpus", "vendor", "node_modules"];
-const FIX: &str = "LangSpan blocks comments (ADR 0064): say it in code instead: a clearer name, a type that makes the wrong state unrepresentable, a test that pins the behavior, or a check whose failure says what to do. Allowed: // SAFETY:, // layer: markers, license headers and tool directives with a reason.";
-const AFTER_MARK: &str = "(,=:[!&|?{};+-*%<>~^";
-const AFTER_WORD: [&str; 11] = [
-    "return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "yield", "await",
-];
-
-pub(crate) type Spans = Vec<(usize, usize)>;
-
-pub fn extension(path: &str) -> &str {
-    let base = path.rsplit('/').next().unwrap_or(path);
-    let Some(dot) = base.rfind('.') else {
-        return "";
-    };
-    if base[..dot].bytes().any(|c| c != b'.') {
-        &base[dot..]
-    } else {
-        ""
-    }
-}
-
-pub fn kind_of(ext: &str) -> Option<&'static str> {
-    Some(match ext {
-        ".rs" => "rs",
-        ".js" | ".cjs" => "js",
-        ".mjs" => "mjs",
-        ".ts" | ".tsx" => "ts",
-        ".py" => "py",
-        ".sh" => "sh",
-        ".html" => "html",
-        _ => return None,
-    })
-}
-
+pub const FIX: &str = "LangSpan blocks comments (ADR 0064): say it in code instead: a clearer name, a type that makes the wrong state unrepresentable, a test that pins the behavior, or a check whose failure says what to do. Allowed: // SAFETY:, // layer: markers, license headers and tool directives with a reason";
 fn line_end(src: &str, i: usize) -> usize {
     py::find_from(src, "\n", i).unwrap_or(src.len())
 }
 
-pub(crate) fn rust_comments(src: &str) -> Spans {
+type Spans = Vec<(usize, usize)>;
+
+fn rust_comments(src: &str) -> Spans {
     let marked = strip(src, lex::MARK);
     let mb = marked.as_bytes();
     let (mut spans, mut i) = (Vec::new(), 0);
@@ -63,108 +31,6 @@ pub(crate) fn rust_comments(src: &str) -> Spans {
         i = j;
     }
     spans
-}
-
-fn starts_regex(src: &str, i: usize) -> bool {
-    let mut k = i;
-    while let Some(c) = char_before(src, k).filter(|c| is_space(*c)) {
-        k -= c.len_utf8();
-    }
-    let Some(prev) = char_before(src, k) else {
-        return true;
-    };
-    if AFTER_MARK.contains(prev) {
-        return true;
-    }
-    let mut start = k;
-    while let Some(c) = char_before(src, start).filter(|c| py::is_word(*c) || *c == '$') {
-        start -= c.len_utf8();
-    }
-    AFTER_WORD.contains(&&src[start..k])
-}
-
-fn regex_end(src: &[u8], i: usize) -> usize {
-    let (mut j, mut in_class) = (i + 1, false);
-    while j < src.len() && src[j] != b'\n' {
-        match src[j] {
-            b'\\' => j += 1,
-            b'[' | b']' => in_class = src[j] == b'[',
-            b'/' if !in_class => return j + 1,
-            _ => {}
-        }
-        j += 1;
-    }
-    i + 1
-}
-
-fn js_comments(src: &str) -> Spans {
-    let b = src.as_bytes();
-    let (mut spans, mut i, n) = (Vec::new(), 0, b.len());
-    while i < n {
-        let c = b[i];
-        if c == b'\\' {
-            i += 2;
-        } else if b[i..].starts_with(b"//") {
-            let end = line_end(src, i);
-            spans.push((i, end));
-            i = end;
-        } else if b[i..].starts_with(b"/*") {
-            let end = py::find_from(src, "*/", i + 2).map_or(n, |j| j + 2);
-            spans.push((i, end));
-            i = end;
-        } else if matches!(c, b'\'' | b'"' | b'`') {
-            let mut j = i + 1;
-            while j < n && b[j] != c {
-                j += if b[j] == b'\\' { 2 } else { 1 };
-            }
-            i = j + 1;
-        } else if c == b'/' && starts_regex(src, i) {
-            i = regex_end(b, i);
-        } else {
-            i += 1;
-        }
-    }
-    spans
-}
-
-fn py_comments(src: &str) -> Spans {
-    let b = src.as_bytes();
-    let (mut spans, mut i) = (Vec::new(), 0);
-    while i < b.len() {
-        let c = b[i];
-        if c == b'#' {
-            let end = line_end(src, i);
-            spans.push((i, end));
-            i = end;
-        } else if matches!(c, b'\'' | b'"') {
-            let long = b[i..].starts_with(&[c; 3]);
-            let close = if long { &[c; 3][..] } else { &[c][..] };
-            i += close.len();
-            while i < b.len() && !b[i..].starts_with(close) && (long || b[i] != b'\n') {
-                i += if b[i] == b'\\' { 2 } else { 1 };
-            }
-            i += close.len();
-        } else {
-            i += 1;
-        }
-    }
-    spans
-}
-
-fn html_comments(src: &str) -> Spans {
-    let script = re!(r"(?is)<script(?:[\s/][^>]*)?>(.*?)(?:</script\s*>|\z)");
-    let mut out = Vec::new();
-    for m in py::finds(script, src, 0) {
-        let Some(body) = m.get(1) else {
-            continue;
-        };
-        out.extend(
-            js_comments(body.as_str())
-                .into_iter()
-                .map(|(a, z)| (body.start() + a, body.start() + z)),
-        );
-    }
-    out
 }
 
 fn heredoc(src: &str, i: usize) -> Option<(bool, String, usize)> {
@@ -238,17 +104,15 @@ fn rust_kind(text: &str) -> &'static str {
     if doc { "rs-doc" } else { "rs" }
 }
 
-pub fn comment_lines(path: &str, src: &str) -> Vec<(usize, &'static str)> {
-    let kind = kind_of(extension(path)).unwrap_or("js");
-    let spans = match kind {
-        "rs" => rust_comments(src),
-        "py" => py_comments(src),
-        "sh" => sh_comments(src),
-        "html" => html_comments(src),
-        _ => js_comments(src),
+fn comment_lines(path: &str, src: &str) -> Vec<(usize, &'static str)> {
+    let rust = path.ends_with(".rs");
+    let spans = if rust {
+        rust_comments(src)
+    } else {
+        sh_comments(src)
     };
     let allowed = re_at!(
-        r"(?://|#|/\*)\s*(?:SPDX-License-Identifier:|layer:\s*\S+\s*\z|INVARIANT:\s*\S|eslint-disable(?:-next-line|-line)?\s.*?\s--\s*\S|shellcheck\s+disable=\S+\s+#?\s*\S|noqa:\s*[A-Z]+\d+(?:\s*,\s*[A-Z]+\d+)*\s+\S|type:\s*ignore\[[^\]]+\])"
+        r"(?://|#|/\*)\s*(?:SPDX-License-Identifier:|layer:\s*\S+\s*\z|INVARIANT:\s*\S|shellcheck\s+disable=\S+\s+#?\s*\S)"
     );
     let mut counted: BTreeMap<usize, &'static str> = BTreeMap::new();
     let mut safety: Option<usize> = None;
@@ -266,7 +130,7 @@ pub fn comment_lines(path: &str, src: &str) -> Vec<(usize, &'static str)> {
         if safety.is_some() || (start == 0 && text.starts_with("#!")) || allowed.is_match(text) {
             continue;
         }
-        let what = if kind == "rs" { rust_kind(text) } else { kind };
+        let what = if rust { rust_kind(text) } else { "sh" };
         for line in first..=first + text.matches('\n').count() {
             counted.entry(line).or_insert(what);
         }
@@ -277,7 +141,7 @@ pub fn comment_lines(path: &str, src: &str) -> Vec<(usize, &'static str)> {
 fn counted_sources(root: &str) -> Result<Vec<String>, String> {
     let Some(listed) = git(root, &["ls-files", "-z"]) else {
         return Err(format!(
-            "{COMMENTS}: the comment ratchet lists tracked files with `git ls-files`, and {root} isn't a Git work tree"
+            "the comment ratchet lists tracked files with `git ls-files`, and {root} isn't a Git work tree"
         ));
     };
     let mut paths: Vec<&str> = listed.split('\0').filter(|p| !p.is_empty()).collect();
@@ -286,7 +150,7 @@ fn counted_sources(root: &str) -> Result<Vec<String>, String> {
         .into_iter()
         .filter(|path| {
             let parts: Vec<&str> = path.split('/').collect();
-            kind_of(extension(path)).is_some()
+            (path.ends_with(".rs") || path.ends_with(".sh"))
                 && !parts[..parts.len() - 1]
                     .iter()
                     .any(|p| UNCOUNTED.contains(p))
@@ -297,141 +161,14 @@ fn counted_sources(root: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
-pub type Census = BTreeMap<&'static str, BTreeMap<String, Vec<usize>>>;
-
-pub fn census(root: &str) -> Result<Census, String> {
-    let mut census: Census = KEYS.iter().map(|k| (*k, BTreeMap::new())).collect();
+pub fn count(root: &str, counts: &mut Counts) -> Result<(), String> {
     for path in counted_sources(root)? {
-        let text = read_text(&py::join(root, &path))?;
-        for (line, kind) in comment_lines(&path, &text) {
-            census
-                .entry(kind)
-                .or_default()
-                .entry(path.clone())
-                .or_default()
-                .push(line);
+        let found = comment_lines(&path, &read_text(&py::join(root, &path))?);
+        for kind in ["rs", "rs-doc", "sh"] {
+            let of_kind = found.iter().filter(|line| line.1 == kind);
+            let lines: Vec<usize> = of_kind.map(|line| line.0).collect();
+            counts.add("comment", kind, &path, &lines);
         }
     }
-    Ok(census)
-}
-
-pub fn check(root: &str) -> Outcome {
-    if !py::join(root, COMMENTS).exists() {
-        return Ok((Vec::new(), Vec::new()));
-    }
-    let caps = load_crate_rows(root, COMMENTS)?;
-    let census = census(root)?;
-    let (mut failures, mut improvements) = (Vec::new(), Vec::new());
-    for kind in KEYS {
-        let files = &census[kind];
-        let cap = caps.get(kind).copied().unwrap_or(0);
-        let actual = files.values().map(Vec::len).sum::<usize>() as i64;
-        if actual > cap {
-            let (new, has_base) = new_sites_with_base(root, files);
-            let place = if new.is_empty() {
-                let has_parent =
-                    git(root, &["rev-parse", "--verify", "-q", "HEAD~1^{commit}"]).is_some();
-                let is_shallow = git(root, &["rev-parse", "--is-shallow-repository"])
-                    .is_some_and(|s| py::strip(&s) == "true");
-                let (remote, onto) = land_target(root);
-                let (why, rerun) = if has_parent {
-                    let why = if has_base {
-                        "no added comment lines found against HEAD or the base comparison"
-                            .to_string()
-                    } else {
-                        format!(
-                            "no base comparison available (set LANGSPAN_GATE_BASE, configure an upstream branch, or fetch {remote}/{onto})"
-                        )
-                    };
-                    (
-                        why,
-                        "rerun with `LANGSPAN_GATE_BASE=HEAD~1 cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check`"
-                            .to_string(),
-                    )
-                } else if is_shallow {
-                    let why = if has_base {
-                        "shallow checkout has no parent commit and no added comment lines found against HEAD or the base comparison"
-                            .to_string()
-                    } else {
-                        format!(
-                            "shallow checkout has no parent commit or base comparison (fetch history or {remote}/{onto})"
-                        )
-                    };
-                    (
-                        why,
-                        format!(
-                            "fetch history and rerun with `git fetch --deepen=1 && LANGSPAN_GATE_BASE=HEAD~1 cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check` (or `git fetch {remote} {onto} && LANGSPAN_GATE_BASE=FETCH_HEAD cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check`)"
-                        ),
-                    )
-                } else {
-                    let why = if has_base {
-                        "no parent commit and no added comment lines found against HEAD or the base comparison"
-                            .to_string()
-                    } else {
-                        format!(
-                            "no parent commit or base comparison available (set LANGSPAN_GATE_BASE or fetch {remote}/{onto})"
-                        )
-                    };
-                    (
-                        why,
-                        format!(
-                            "fetch a base commit and rerun with `git fetch {remote} {onto} && LANGSPAN_GATE_BASE=FETCH_HEAD cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check`"
-                        ),
-                    )
-                };
-                format!("; cannot identify added lines: {why}; {rerun}")
-            } else {
-                format!(
-                    " in {}",
-                    new.iter().take(5).cloned().collect::<Vec<_>>().join(", ")
-                )
-            };
-            failures.push(format!(
-                "comments: {kind}: {actual} comment lines, cap {cap}; {} new comment lines{place}. {FIX}",
-                actual - cap
-            ));
-        } else if actual < cap {
-            improvements.push(format!(
-                "comments: {kind}: {actual} comment lines, cap {cap}; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {COMMENTS}`"
-            ));
-        }
-    }
-    Ok((failures, improvements))
-}
-
-pub fn tighten(root: &str) -> Result<(), String> {
-    let counts: BTreeMap<&str, i64> = census(root)?
-        .into_iter()
-        .map(|(k, files)| (k, files.values().map(Vec::len).sum::<usize>() as i64))
-        .collect();
-    let full = py::join(root, COMMENTS);
-    let caps = load_crate_rows(root, COMMENTS)?;
-    let text = read_text(&full)?;
-    let mut rows = Vec::new();
-    for row in text.split('\n') {
-        let kind = row.split('\t').next().unwrap_or("");
-        if py::strip(row).is_empty() || row.starts_with('#') {
-            rows.push(row.to_string());
-            continue;
-        }
-        let cap = caps.get(kind).ok_or_else(|| py::repr(kind))?;
-        rows.push(format!(
-            "{kind}\t{}",
-            cap.min(counts.get(kind).unwrap_or(&0))
-        ));
-    }
-    write_text(&full, &rows.join("\n"))
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn python_comments_end_strings_first_and_count_every_other_mark() {
-        let src = "x = 1#a\ns = '#' + \"\\\"#\" # b\nd = \"\"\"it's\n# no\n\"\"\"\nr = '#\n# c\n";
-        let lines: Vec<usize> = super::comment_lines("a.py", src)
-            .into_iter()
-            .map(|(line, _)| line)
-            .collect();
-        assert_eq!(lines, [1, 2, 7]);
-    }
+    Ok(())
 }

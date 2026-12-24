@@ -1,13 +1,8 @@
-use super::common::{Outcome, tighten_two_col};
 use crate::lex::{self, strip};
 use crate::py::{self, read_text};
 use crate::re;
-use crate::tables::load_crate_rows;
 use crate::ws::walk;
-use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-
-pub const TEST_BIN_WRITES: &str = "scripts/ratchets/test-bin-writes.tsv";
 
 fn call_span(code: &[u8], open: usize) -> (usize, usize) {
     let (mut depth, mut first_comma) = (0i64, None);
@@ -69,14 +64,12 @@ fn exec_mode() -> &'static crate::py::Re {
     re!(r"\b0o7[0-7]{2}\b")
 }
 
-type Hits = Vec<(usize, String)>;
-
-fn scan_writes(raw: &str) -> (Hits, Hits) {
+fn scan_writes(raw: &str) -> Vec<(usize, String)> {
     let no_comments = without_comments(raw);
     let code = strip(raw, lex::PLAIN);
     let b = code.as_bytes();
     let starts = line_starts(&code);
-    let (mut hard, mut bins) = (Vec::new(), Vec::new());
+    let mut hits = Vec::new();
     for m in py::finds(
         re!(r"\b(fs\s*::\s*write|File\s*::\s*create)\s*\("),
         &code,
@@ -103,79 +96,24 @@ fn scan_writes(raw: &str) -> (Hits, Hits) {
                 }
             }
         }
-        if perm_hit {
-            hard.push((line, call));
-        } else if re!(r#""[^"]*(?:bin/|tools/)"#).is_match(arg1) {
-            bins.push((line, call));
+        if perm_hit || re!(r#""[^"]*(?:bin/|tools/)"#).is_match(arg1) {
+            hits.push((line, call));
         }
     }
-    (hard, bins)
+    hits
 }
 
-fn test_files(root: &str) -> Vec<String> {
-    let mut out = Vec::new();
+pub fn check(root: &str) -> Result<Vec<String>, String> {
+    let mut files = Vec::new();
     let skip = |rel: &str, name: &str| rel == "tests" && (name == "support" || name == "fixtures");
-    walk(Path::new(root), "tests", &skip, &mut out);
-    out.retain(|p| p.ends_with(".rs"));
-    out
-}
-
-fn has_tests(root: &str) -> bool {
-    py::join(root, "tests").is_dir()
-}
-
-type WriteScan = (Vec<(String, usize, String)>, BTreeMap<String, Hits>);
-
-fn write_scan(root: &str) -> Result<WriteScan, String> {
-    let (mut hard_all, mut bins_all) = (Vec::new(), BTreeMap::new());
-    for path in test_files(root) {
-        let (hard, bins) = scan_writes(&read_text(&py::join(root, &path))?);
-        hard_all.extend(hard.into_iter().map(|(l, c)| (path.clone(), l, c)));
-        if !bins.is_empty() {
-            bins_all.insert(path, bins);
-        }
-    }
-    Ok((hard_all, bins_all))
-}
-
-fn write_failure(path: &str, line: usize, call: &str) -> String {
-    format!(
-        "{path}:{line}: writes a fixture executable with {call}, which follows a symlink to the real tool; use support::write_executable(path, body)"
-    )
-}
-
-pub fn check(root: &str) -> Outcome {
-    if !has_tests(root) {
-        return Ok((Vec::new(), Vec::new()));
-    }
-    let allowed = load_crate_rows(root, TEST_BIN_WRITES)?;
-    let (hard, bins) = write_scan(root)?;
-    let mut failures: Vec<String> = hard
-        .iter()
-        .map(|(p, l, c)| write_failure(p, *l, c))
-        .collect();
-    let mut improvements = Vec::new();
-    let keys: BTreeSet<&String> = bins.keys().chain(allowed.keys()).collect();
-    for path in keys {
-        let hits = bins.get(path).map_or(&[][..], Vec::as_slice);
-        let cap = allowed.get(path).copied().unwrap_or(0);
-        if hits.len() as i64 > cap {
-            failures.extend(hits.iter().map(|(l, c)| write_failure(path, *l, c)));
-        } else if (hits.len() as i64) < cap {
-            improvements.push(format!(
-                "{TEST_BIN_WRITES}: {path} has {} bin/ writes, allowlist {cap}; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {TEST_BIN_WRITES}`",
-                hits.len()
+    walk(Path::new(root), "tests", &skip, &mut files);
+    let mut refused = Vec::new();
+    for path in files.iter().filter(|path| path.ends_with(".rs")) {
+        for (line, call) in scan_writes(&read_text(&py::join(root, path))?) {
+            refused.push(format!(
+                "{path}:{line}: writes a fixture executable with {call}, which follows a symlink to the real tool; use support::write_executable(path, body)"
             ));
         }
     }
-    Ok((failures, improvements))
-}
-
-pub fn tighten(root: &str) -> Result<(), String> {
-    let counts = write_scan(root)?
-        .1
-        .into_iter()
-        .map(|(p, h)| (p, h.len()))
-        .collect();
-    tighten_two_col(root, TEST_BIN_WRITES, &counts)
+    Ok(refused)
 }

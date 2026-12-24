@@ -1,13 +1,12 @@
-use super::common::{Outcome, tighten_two_col};
 use crate::lex::{PLAIN, strip};
 use crate::py::{self, read_text};
-use crate::tables::load_crate_rows;
+use crate::ratchets::Counts;
 use crate::ws::walk;
 use crate::{re, re_at};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-pub const TEST_WAITS: &str = "scripts/ratchets/test-deadlines.tsv";
+pub const FIX: &str = "Wait on the real signal with support::wait_for(...) for 5 s or more, or mark a deliberate short wait with `// INVARIANT: why`";
 const NEXTEST: &str = ".config/nextest.toml";
 const DIRS: [&str; 3] = [
     "tests",
@@ -216,48 +215,21 @@ fn scan_all(root: &str) -> Result<BTreeMap<String, Found>, String> {
     Ok(out)
 }
 
-pub fn check(root: &str) -> Outcome {
-    let mut rows = load_crate_rows(root, TEST_WAITS)?;
-    let (mut failures, mut improvements) = (Vec::new(), Vec::new());
+pub fn count(root: &str, counts: &mut Counts) -> Result<Vec<String>, String> {
+    let mut refused = Vec::new();
     for (path, found) in scan_all(root)? {
-        let sites = |lines: &BTreeSet<usize>| {
-            let sites: Vec<String> = lines.iter().map(|line| format!("{path}:{line}")).collect();
-            sites.join(", ")
-        };
-        if !found.fixed.is_empty() {
-            failures.push(format!(
-                "{}: a fixed sleep of 200 ms or more; wait on the condition with tests/support/waits.rs",
-                sites(&found.fixed)
-            ));
-        }
-        if !found.long.is_empty() {
-            failures.push(format!(
-                "{}: a limit no shorter than the time after which nextest kills the test; lower it, or say in an `// INVARIANT:` note why it is never reached",
-                sites(&found.long)
-            ));
-        }
-        let (count, allowed) = (found.short.len() as i64, rows.remove(&path).unwrap_or(0));
-        if count > allowed {
-            failures.push(format!(
-                "{}: {count} raw sleeps or waits shorter than 5 s, {allowed} allowed in {TEST_WAITS}; wait on the real signal with support::wait_for(...) for 5 s or more, or mark a deliberate short wait with `// INVARIANT: why`",
-                sites(&found.short)
-            ));
-        } else if count < allowed {
-            rows.insert(path, allowed);
-        }
+        counts.add(
+            "wait",
+            "tests",
+            &path,
+            &found.short.into_iter().collect::<Vec<_>>(),
+        );
+        refused.extend(found.fixed.iter().map(|line| format!(
+            "{path}:{line}: a fixed sleep of 200 ms or more; wait on the condition with tests/support/waits.rs"
+        )));
+        refused.extend(found.long.iter().map(|line| format!(
+            "{path}:{line}: a limit no shorter than the time after which nextest kills the test; lower it, or say in an `// INVARIANT:` note why it is never reached"
+        )));
     }
-    for (path, allowed) in rows {
-        improvements.push(format!(
-            "{TEST_WAITS}: {path} has fewer short waits than its row, {allowed}; run `bash scripts/gate-checks.sh ratchets --tighten {TEST_WAITS}`"
-        ));
-    }
-    Ok((failures, improvements))
-}
-
-pub fn tighten(root: &str) -> Result<(), String> {
-    let counts = scan_all(root)?
-        .into_iter()
-        .map(|(path, found)| (path, found.short.len()))
-        .collect();
-    tighten_two_col(root, TEST_WAITS, &counts)
+    Ok(refused)
 }

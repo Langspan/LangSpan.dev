@@ -30,9 +30,9 @@ The owner adopted Lauren Tan's recommendations ([SRC-017](engineering/sources.md
 | --- | --- | --- |
 | Inverted pyramid | Invest in the codebase and static checks before text or orchestration. | Convention: a change that adds a rule to a doc or skill names the stronger layer it considered and why it can't hold the rule. |
 | Codebase as the prompt | Agents copy what they find. Block new instances of a bad pattern, then shrink the old ones. | `tools/gate-checks`, run by `tests/ratchets.rs`, and `tools/gate-checks/src/rules/test_waits.rs`. |
-| Restricted APIs | Allow a hazardous API only inside the one abstraction that handles it. | `tests/ratchets.rs` runs the bans in `tools/gate-checks/src/rules/restricted.rs`. |
+| Restricted APIs | Allow a hazardous API only inside the one abstraction that handles it. | `tests/ratchets.rs` runs the bans in `tools/gate-checks/src/rules/patterns.rs`. |
 | Structural boundaries | Folder structure states ownership; dependency rules state layering. | `crates/langspan-core/tests/core/architecture.rs` and the module-dependency ratchet in `tools/gate-checks`. |
-| Timers as a symptom | A sleep added to make something work hides an ordering conflict; wait on an observable event. | `tools/gate-checks/src/rules/test_waits.rs` and the sleep ratchet, `tools/gate-checks/src/rules/restricted.rs`. |
+| Timers as a symptom | A sleep added to make something work hides an ordering conflict; wait on an observable event. | `tools/gate-checks/src/rules/test_waits.rs` and the sleep ratchet, `tools/gate-checks/src/rules/patterns.rs`. |
 | Code over comments | Put the information in a name, type, test or diagnostic ([ADR 0064](adr/0064-block-code-comments-in-favor-of-checks.md)). | The comment ratchet, `tools/gate-checks/src/rules/comments.rs`, run by `tests/ratchets.rs`. |
 | Actionable diagnostics | A check's failure says what broke, where, and how to fix the cause. | Convention: no tool judges a message; a reviewer runs each new check on a violation and reads it. |
 | Review by evidence | Review recordings, charts, model results and test counts, not prose. | Convention: no check reads an artifact. |

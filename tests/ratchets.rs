@@ -1,6 +1,6 @@
 //! The architecture ratchets (docs/development-process.md#ratchets): file
 //! size, function length, module dependencies and public surface may not
-//! grow past `scripts/ratchets/baseline/`, as tools/gate-checks checks.
+//! grow past `scripts/ratchets/counters.tsv`, as tools/gate-checks checks.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -122,7 +122,7 @@ fn every_ci_job_that_runs_the_ratchets_checks_out_a_base() {
     );
     assert!(
         lacking.is_empty(),
-        "these jobs run tests/ratchets.rs, whose file-ceilings check fails closed with no base, \
+        "these jobs run tests/ratchets.rs, which names the new places by comparing with a base, \
          but check out a bare commit at depth 1: give the checkout `fetch-depth: 2` (the parent \
          is the base) or `ref: main`: {lacking:#?}"
     );

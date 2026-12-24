@@ -1,0 +1,48 @@
+# COUNTER, WHERE, N: what is left of each counted pattern. tools/gate-checks/src/ratchets.rs reads it.
+# Lower it with `bash scripts/gate-checks.sh ratchets --tighten`.
+clock	langspan	16
+comment	rs	356
+comment	rs-doc	14891
+comment	sh	252
+edge	checks::integrate checks::rewrite (cycle)	1
+edge	checks::rewrite checks::integrate (cycle)	1
+fn	crates/langspan-core/src/briefing.rs brief	465
+fn	crates/langspan-core/src/briefing.rs decide_brief	222
+fn	crates/langspan-core/src/checks.rs decide_record_check	161
+fn	crates/langspan-core/src/lib.rs apply	354
+fn	crates/langspan-core/src/lib.rs decide_checked	554
+fn	src/briefing/render.rs render_peers_placed	363
+fn	src/checks/auto_check.rs worker	229
+fn	src/checks/landing.rs attempt	204
+fn	src/cli/doctor.rs findings	300
+fn	src/cli/doctor.rs user_level_findings	193
+fn	src/cli/land.rs integrate	152
+fn	src/cli/land.rs print_landed	258
+fn	src/cli/render.rs print_human	516
+fn	src/cli/request.rs request	360
+fn	src/cli/setup.rs user_install	312
+fn	src/daemon.rs answer	172
+fn	src/daemon.rs run	162
+fn	src/hook/admit.rs pre	182
+fn	src/hook/lifecycle.rs lifecycle	240
+fn	src/hook/shell_hooks.rs shell_post	165
+fn	src/hook/tool_call.rs execute	242
+index	langspan	96
+index	langspan-core	6
+index	langspan-graph	2
+lines	crates/langspan-core/src/checks.rs	1783
+lines	crates/langspan-core/src/sessions.rs	1502
+process	langspan	3
+pub	langspan	624
+pub	langspan-core	560
+pub	langspan-graph	31
+sleep	langspan	5
+slice	langspan	78
+slice	langspan-core	1
+slice	langspan-graph	6
+string-error	langspan	122
+string-error	langspan-graph	3
+suppression	langspan	24
+suppression	langspan-core	32
+suppression	tests	63
+wait	tests	119

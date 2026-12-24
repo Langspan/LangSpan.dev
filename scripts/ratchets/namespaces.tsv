@@ -5,7 +5,7 @@
 #   allow FROM TO                a same-layer edge that isn't debt
 #   only TARGET IMPORTER...      the only namespaces that may name TARGET
 #   role NAMESPACE::FILE ROLE    src/NAMESPACE/FILE.rs is its own node: adapter or feature
-# An edge that breaks these rows, or a cycle, needs an `edge` row in its module's baseline.
+# An edge that breaks these rows, or a cycle, needs an `edge` row in counters.tsv.
 #
 # utility
 namespace	text	utility
