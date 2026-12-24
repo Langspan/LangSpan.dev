@@ -191,11 +191,9 @@ mod tests {
         );
         let rows: i64 = index
             .connection
-            .query_row(
-                "SELECT COUNT(DISTINCT workspace_id) FROM symbols",
-                [],
-                |r| r.get(0),
-            )
+            .query_row("SELECT COUNT(DISTINCT workspace_id) FROM files", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_eq!(rows, 1);
         assert_eq!(index.retain(&[]).unwrap(), 0);

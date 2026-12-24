@@ -1,7 +1,7 @@
-user_version = 10
+user_version = 11
 
--- index baselines_by_path on baselines
-CREATE INDEX baselines_by_path ON baselines(workspace_id, path);
+-- index files_by_baseline on files
+CREATE INDEX files_by_baseline ON files(baseline) WHERE baseline IS NOT content;
 
 -- index files_by_content on files
 CREATE INDEX files_by_content ON files(content, workspace_id);
@@ -12,17 +12,8 @@ CREATE INDEX inflight_by_path ON inflight(workspace_id, path);
 -- index mentions_by_content on mentions
 CREATE INDEX mentions_by_content ON mentions(content);
 
--- index symbols_by_name on symbols
-CREATE INDEX symbols_by_name ON symbols(workspace_id, name);
-
--- index symbols_by_path on symbols
-CREATE INDEX symbols_by_path ON symbols(workspace_id, path);
-
--- table baselines on baselines
-CREATE TABLE baselines (
-    workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
-    kind TEXT NOT NULL, signature TEXT NOT NULL, block_digest TEXT,
-    line INTEGER NOT NULL, end_line INTEGER NOT NULL);
+-- index symbols_by_content on symbols
+CREATE INDEX symbols_by_content ON symbols(content);
 
 -- table contents on contents
 CREATE TABLE contents (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE);
@@ -31,8 +22,8 @@ CREATE TABLE contents (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE);
 CREATE TABLE files (
     workspace_id TEXT NOT NULL, path TEXT NOT NULL,
     scan_digest TEXT NOT NULL, digest TEXT, partial INTEGER NOT NULL DEFAULT 0,
-    baseline_digest TEXT, oversize_digest TEXT, dirty INTEGER,
-    content INTEGER, PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
+    oversize_digest TEXT, dirty INTEGER,
+    content INTEGER, baseline INTEGER, PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
 
 -- table inflight on inflight
 CREATE TABLE inflight (
@@ -70,28 +61,45 @@ CREATE TABLE scan_summary (
 
 -- table symbols on symbols
 CREATE TABLE symbols (
-    workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
+    name TEXT NOT NULL, content INTEGER NOT NULL, place INTEGER NOT NULL,
     kind TEXT NOT NULL, line INTEGER NOT NULL, end_line INTEGER NOT NULL,
-    signature TEXT NOT NULL, exported INTEGER NOT NULL, body_digest TEXT NOT NULL);
+    signature TEXT NOT NULL, exported INTEGER NOT NULL, body_digest TEXT NOT NULL,
+    block_digest TEXT, PRIMARY KEY (name, content, place)) WITHOUT ROWID;
 
 -- table unread on unread
 CREATE TABLE unread (
     workspace_id TEXT NOT NULL, path TEXT NOT NULL,
     PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
 
+-- trigger content_gone on contents
+CREATE TRIGGER content_gone AFTER DELETE ON contents BEGIN
+    DELETE FROM mentions WHERE content = old.id;
+    DELETE FROM symbols WHERE content = old.id;
+END;
+
 -- trigger content_left on files
-CREATE TRIGGER content_left AFTER DELETE ON files
-WHEN NOT EXISTS (SELECT 1 FROM files WHERE content = old.content) BEGIN
-    DELETE FROM mentions WHERE content = old.content;
-    DELETE FROM contents WHERE id = old.content;
+CREATE TRIGGER content_left AFTER DELETE ON files BEGIN
+    DELETE FROM contents WHERE id IN (old.content, old.baseline)
+    AND NOT EXISTS (SELECT 1 FROM files WHERE content = id)
+    AND NOT EXISTS (SELECT 1 FROM files WHERE baseline = id AND baseline IS NOT content);
 END;
 
 -- trigger content_replaced on files
-CREATE TRIGGER content_replaced AFTER UPDATE OF content ON files
-WHEN NOT EXISTS (SELECT 1 FROM files WHERE content = old.content) BEGIN
-    DELETE FROM mentions WHERE content = old.content;
-    DELETE FROM contents WHERE id = old.content;
+CREATE TRIGGER content_replaced AFTER UPDATE OF content ON files BEGIN
+    DELETE FROM contents WHERE id IN (old.content, old.baseline)
+    AND NOT EXISTS (SELECT 1 FROM files WHERE content = id)
+    AND NOT EXISTS (SELECT 1 FROM files WHERE baseline = id AND baseline IS NOT content);
 END;
+
+-- view defined on defined
+CREATE VIEW defined AS
+    SELECT f.workspace_id, f.path, f.digest, s.*
+    FROM symbols s CROSS JOIN files f INDEXED BY files_by_content ON f.content = s.content;
+
+-- view defined_in_files on defined_in_files
+CREATE VIEW defined_in_files AS
+    SELECT f.workspace_id, f.path, f.digest, s.*
+    FROM files f CROSS JOIN symbols s ON s.content = f.content;
 
 -- view mentioned on mentioned
 CREATE VIEW mentioned AS

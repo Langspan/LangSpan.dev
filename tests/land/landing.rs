@@ -3068,13 +3068,14 @@ impl World {
                  WHERE workspace_id = 'app'
                    AND digest IS scan_digest
                    AND partial = 0
-                   AND baseline_digest IS digest
+                   AND baseline IS content
                    AND dirty = 0",
                 [],
                 |row| row.get(0),
             )?;
             let baselines: i64 = connection.query_row(
-                "SELECT COUNT(*) FROM baselines WHERE workspace_id = 'app'",
+                "SELECT COUNT(*) FROM symbols JOIN files ON files.baseline = symbols.content
+                 WHERE workspace_id = 'app' AND exported = 1",
                 [],
                 |row| row.get(0),
             )?;

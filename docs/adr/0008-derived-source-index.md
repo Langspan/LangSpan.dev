@@ -128,22 +128,24 @@ type checker knows, and it over-reports rather than under-reports.
 It is derived: deleting it loses nothing, and a file from another schema
 version is emptied, with its log, and built again before the first request is
 answered. Rows are keyed by workspace and path and
-carry the digest of the exact content they came from, except mentions and
-calls, which are kept once per content (below). Each worktree is
+carry the digest of the exact content they came from, except definitions,
+mentions and calls, which are kept once per content (below). Each worktree is
 therefore indexed as it is on disk, uncommitted changes included, which is
 the revision-aware overlay: the index never describes a version other than
 the one whose digest it names. No separate graph engine: a few indexed tables
 answer every query here.
 
-**Mentions and calls once per content (24 December 2026).** `contents` has a
+**Definitions, mentions and calls once per content (24 December 2026).** `contents` has a
 row for each distinct pair of file digest and language, and `files` names the
-content of each file of each workspace. `mentions` has one row for a name in a
+content of each file of each workspace, and the content of its last version
+that parsed cleanly, its baseline. `symbols` has one row for a definition in a
+content. `mentions` has one row for a name in a
 content, with the lines it is mentioned on and the lines it is called on, as
 JSON lists. A second checkout of the same commit therefore adds a row per file
-and nothing more. The views `mentioned` and `called` join them back to
+and nothing more. The views `defined`, `mentioned` and `called` join them back to
 workspace and path, so an answer names only files of the workspace asked
-about. A trigger on `files` deletes a content with its mentions when the last
-file that has it is changed or removed, in the same transaction. The number in
+about. A trigger on `files` deletes a content with its rows when the last
+file that has it, now or as its baseline, is changed or removed, in the same transaction. The number in
 `user_version` (`SCHEMA`) covers the extractor too: raise it when the same
 bytes would give other rows. A build with schema 5 or 6 that finds a newer file
 drops the tables it knows, starts its own and leaves `mentions` and `contents`

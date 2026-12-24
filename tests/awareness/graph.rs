@@ -3656,8 +3656,6 @@ fn graph_row_count(state_dir: &Path, workspace_id: &str) -> i64 {
         "files",
         "unread",
         "scan_summary",
-        "symbols",
-        "baselines",
         "inflight_files",
         "inflight",
         "retries",

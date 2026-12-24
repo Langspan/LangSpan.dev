@@ -151,16 +151,20 @@ fn number(index: &Index, sql: &str) -> i64 {
 fn astray(index: &Index) -> i64 {
     number(
         index,
-        "SELECT (SELECT count(*) FROM contents WHERE id NOT IN (SELECT content FROM files WHERE content NOTNULL))
+        "SELECT (SELECT count(*) FROM contents WHERE id NOT IN
+                (SELECT content FROM files WHERE content NOTNULL UNION SELECT baseline FROM files WHERE baseline NOTNULL))
               + (SELECT count(*) FROM files WHERE content NOT IN (SELECT id FROM contents))
+              + (SELECT count(*) FROM files WHERE baseline NOT IN (SELECT id FROM contents))
+              + (SELECT count(*) FROM symbols WHERE content NOT IN (SELECT id FROM contents))
               + (SELECT count(*) FROM mentions WHERE content NOT IN (SELECT id FROM contents))",
     )
 }
 
-fn sizes(index: &Index) -> (i64, i64) {
+fn sizes(index: &Index) -> (i64, i64, i64) {
     (
         number(index, "SELECT count(*) FROM contents"),
         number(index, "SELECT count(*) FROM mentions"),
+        number(index, "SELECT count(*) FROM symbols"),
     )
 }
 
@@ -171,7 +175,7 @@ fn opened() -> (core_scratch::Scratch, Index) {
 }
 
 #[test]
-fn a_second_checkout_with_the_same_files_adds_no_mentions() {
+fn a_second_checkout_with_the_same_files_adds_no_definitions_or_mentions() {
     let (scratch, mut index) = opened();
     let files = [Some(0), Some(1), Some(2), None];
     index_checkout(&mut index, scratch.path(), "one", &files);
@@ -221,7 +225,7 @@ fn a_removed_checkout_takes_the_contents_that_only_it_had() {
     assert_eq!(answers(&index, "two"), before);
     assert_eq!((sizes(&index).0, astray(&index)), (2, 0));
     index.forget(&["two".to_owned()]).unwrap();
-    assert_eq!(sizes(&index), (0, 0));
+    assert_eq!(sizes(&index), (0, 0, 0));
 }
 
 #[test]
@@ -577,7 +581,7 @@ proptest! {
                 .collect()
         };
         let before = rows(&index);
-        prop_assert!(before.keys().any(|(table, _)| table == "symbols"));
+        prop_assert!(before.keys().any(|(table, _)| table == "files"));
         let live: BTreeSet<String> = (0..kept.len())
             .filter(|n| kept[*n])
             .map(|n| format!("w{n}"))

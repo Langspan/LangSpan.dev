@@ -18,7 +18,7 @@ use std::{
 };
 use write::{write_file, write_scan_blind};
 
-const SCHEMA: i64 = 10;
+const SCHEMA: i64 = 11;
 /// Files parsed in one pass. The rest wait for the next.
 pub const FILES_PER_PASS: usize = 1000;
 pub const MAX_RESULTS: u32 = 200;
@@ -263,20 +263,16 @@ impl Index {
     ) -> Result<(), Failure> {
         let transaction = self.connection.transaction()?;
         for path in removed {
-            for table in ["files", "symbols", "baselines"] {
-                match moved.get(path) {
-                    Some(to) => transaction.execute(
-                        &format!(
-                            "UPDATE {table} SET path = ?3 WHERE workspace_id = ?1 AND path = ?2"
-                        ),
-                        params![workspace_id, path, to],
-                    )?,
-                    None => transaction.execute(
-                        &format!("DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"),
-                        params![workspace_id, path],
-                    )?,
-                };
-            }
+            match moved.get(path) {
+                Some(to) => transaction.execute(
+                    "UPDATE files SET path = ?3 WHERE workspace_id = ?1 AND path = ?2",
+                    params![workspace_id, path, to],
+                )?,
+                None => transaction.execute(
+                    "DELETE FROM files WHERE workspace_id = ?1 AND path = ?2",
+                    params![workspace_id, path],
+                )?,
+            };
             for table in ["inflight_files", "inflight", "retries"] {
                 transaction.execute(
                     &format!("DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"),
