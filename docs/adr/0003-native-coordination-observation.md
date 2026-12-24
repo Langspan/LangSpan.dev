@@ -230,6 +230,11 @@ replace the last complete view.
 Amended 23 December 2026. The worker keeps, for each checkout, what it last read
 and asks `git status` which files differ from the index.
 
+- Before it asks Git it looks at the stamps of every file and folder it knows,
+  of the index, `HEAD`, the packed refs and the folders of the branches. When
+  none moved the last answer stands, and no Git process starts. A setting, or a
+  file in a folder that held only ignored ones, does not show there: Git is
+  asked once a minute anyway.
 - Git answers from a private copy of the index in `<state>/git-index`, which
   holds Git's untracked cache and what Git last saw of every file. The user's
   index is only read. When entries of it change, the copy is brought to it entry

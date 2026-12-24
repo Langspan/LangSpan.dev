@@ -49,10 +49,15 @@ struct Kept {
     used: Instant,
     memo: observer::memo::Memo,
     patience: Duration,
+    asked: Instant,
+    glance: Option<u64>,
 }
 
 #[cfg(unix)]
 const MEMO_FOR: Duration = Duration::from_secs(60 * 60);
+/// Git is asked after this long even when a glance shows nothing new.
+#[cfg(unix)]
+const ASK_EVERY: Duration = Duration::from_secs(60);
 const PATIENCE: Duration = Duration::from_secs(4);
 #[cfg(unix)]
 const MOST_PATIENCE: Duration = Duration::from_secs(32);
@@ -69,17 +74,41 @@ impl Memos {
         root: &std::path::Path,
     ) -> StoreResult<Arc<Snapshot>> {
         self.0.retain(|_, kept| kept.used.elapsed() < MEMO_FOR);
-        let kept = self.0.entry(root.to_path_buf()).or_insert_with(|| Kept {
+        let kept = self.0.entry(root.to_path_buf());
+        let memo = || observer::memo::Memo::sliced(&state.join("git-index"), SLICE);
+        kept.or_insert_with(|| Kept::new(memo())).scan(root)
+    }
+}
+
+#[cfg(unix)]
+impl Kept {
+    fn new(memo: observer::memo::Memo) -> Self {
+        Self {
             used: Instant::now(),
-            memo: observer::memo::Memo::sliced(&state.join("git-index"), SLICE),
+            memo,
             patience: PATIENCE,
-        });
-        kept.used = Instant::now();
-        kept.memo.begin(crate::store::wall_now_ms());
-        let deadline = Instant::now() + kept.patience;
-        let scanned = observer::scan_with_memo(root, deadline, &mut kept.memo);
-        kept.patience = match scanned {
-            Err(_) if Instant::now() >= deadline => (kept.patience * 2).min(MOST_PATIENCE),
+            asked: Instant::now(),
+            glance: None,
+        }
+    }
+
+    fn scan(&mut self, root: &std::path::Path) -> StoreResult<Arc<Snapshot>> {
+        self.used = Instant::now();
+        let glance = self.memo.glance();
+        if glance.is_some()
+            && glance == self.glance
+            && self.asked.elapsed() < ASK_EVERY
+            && let Some(last) = self.memo.settled()
+        {
+            return Ok(last);
+        }
+        self.asked = Instant::now();
+        self.memo.begin(crate::store::wall_now_ms());
+        let deadline = Instant::now() + self.patience;
+        let scanned = observer::scan_with_memo(root, deadline, &mut self.memo);
+        self.glance = glance.filter(|_| scanned.is_ok());
+        self.patience = match scanned {
+            Err(_) if Instant::now() >= deadline => (self.patience * 2).min(MOST_PATIENCE),
             _ => PATIENCE,
         };
         Ok(scanned?)
@@ -131,3 +160,7 @@ fn run(
         }
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "scan_worker_tests.rs"]
+mod tests;

@@ -626,7 +626,7 @@ fn turns_come_as_often_as_before_until_nothing_stirs_for_two_minutes() {
     let body = "pub fn one_fn() -> u32 { 1 }\n";
     let ids = ["busy", "two", "three", "four"];
     let (mut h, dirs) = Harness::new("stirs", &ids.map(|id| (id, body)));
-    let mut scans = |h: &mut Harness, seconds: u64, edits: bool| {
+    let scans = |h: &mut Harness, seconds: u64, edits: bool| {
         let mut turns = 0;
         for step in 0..seconds * 20 {
             h.clock.advance(50);

@@ -84,9 +84,6 @@ pub(super) struct Owner {
     unread: BTreeMap<String, u64>,
     /// When a scan last found something, or a session last asked for one.
     stirred: Instant,
-    /// What a scan of each checkout takes when nothing changed and the machine
-    /// is not busy, which makes one take many times longer.
-    usual: BTreeMap<String, Duration>,
     unindexed: BTreeMap<String, IndexJob>,
     pub(super) next_liveness: Instant,
     previous_workspace: Option<String>,
@@ -154,7 +151,6 @@ impl Owner {
             next_urgent: next_scan,
             unread: BTreeMap::new(),
             stirred: next_scan,
-            usual: BTreeMap::new(),
             unindexed: BTreeMap::new(),
             next_liveness,
             previous_workspace: None,
@@ -392,16 +388,6 @@ impl Owner {
         unread > 0 && before.is_none_or(|before| before == 0 || unread < before)
     }
 
-    fn rest(&mut self, workspace_id: &str, took: Duration, nothing: bool) -> Duration {
-        let stirs = self.scan_began.duration_since(self.stirred) < STIRS;
-        if !nothing {
-            return rest_of_turn(took, self.scan_every, stirs);
-        }
-        let usual = self.usual.entry(workspace_id.to_owned()).or_insert(took);
-        *usual = took.min(*usual * 2);
-        rest_of_turn(*usual, self.scan_every, stirs)
-    }
-
     fn index_waiting(&mut self) {
         while let Some((id, job)) = self.unindexed.pop_first() {
             let sent = self.parts.index_sender.try_send(IndexWork::Update(job));
@@ -430,7 +416,8 @@ impl Owner {
             let times = if others_wait || goes_on { 2 } else { 5 };
             self.next_urgent = self.scan_began + rest_after(took, times, self.urgent_after);
         } else {
-            self.next_scan = self.scan_began + self.rest(&workspace_id, took, nothing);
+            let stirs = self.scan_began.duration_since(self.stirred) < STIRS;
+            self.next_scan = self.scan_began + rest_of_turn(took, self.scan_every, stirs);
         }
         if goes_on && !self.urgent.contains(&workspace_id) {
             self.urgent.push_back(workspace_id.clone());
@@ -551,7 +538,6 @@ impl Owner {
     fn drop_workspace_tracking(&mut self, workspace_id: &str) {
         self.urgent.retain(|id| id != workspace_id);
         self.unread.remove(workspace_id);
-        self.usual.remove(workspace_id);
         self.unindexed.remove(workspace_id);
         self.scan_errors.remove(workspace_id);
     }

@@ -193,6 +193,7 @@ pub fn scan_with_limits(
 #[cfg(unix)]
 struct Candidates {
     paths: Vec<String>,
+    folders: BTreeSet<String>,
     coverage: langspan_core::ScanCoverage,
     unobserved: BTreeSet<String>,
 }
@@ -203,6 +204,7 @@ impl Listing {
         let (untracked, head_files) = (&self.status.untracked, &self.status.head_files);
         let mut found = Candidates {
             paths: Vec::with_capacity(self.index.len() + untracked.len()),
+            folders: [".".to_owned()].into(),
             coverage: langspan_core::ScanCoverage::default(),
             unobserved: BTreeSet::new(),
         };
@@ -236,6 +238,13 @@ impl Listing {
                 found.unobserved.insert(path.clone());
             } else {
                 found.paths.push(path.clone());
+            }
+        }
+        for path in &found.paths {
+            for (end, _) in path.rmatch_indices('/') {
+                if !found.folders.insert(path[..end].to_owned()) {
+                    break;
+                }
             }
         }
         found

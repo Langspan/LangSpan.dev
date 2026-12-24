@@ -16,6 +16,7 @@ use crate::git::GitError;
 use rustix::fd::OwnedFd;
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
+    hash::{Hash, Hasher},
     path::Path,
     sync::Arc,
     time::{Duration, Instant, SystemTime},
@@ -29,7 +30,7 @@ const SETTLE: Duration = Duration::from_secs(3);
 const AUDIT_EVERY: Duration = Duration::from_secs(30 * 60);
 
 /// What `lstat` says of a path. Equal stamps mean the same, unchanged file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct Stamp {
     device: u64,
     inode: u64,
@@ -459,6 +460,44 @@ impl Memo {
     pub(super) fn still(&self) -> bool {
         let found = self.found.as_ref();
         found.is_some_and(|found| stamp_of(&found.place.index) == found.index.stamp)
+    }
+
+    /// What the file system says of all that is known here, as one number. It
+    /// tells only that Git need not be asked yet: what it does not show, such
+    /// as a setting, waits for the next time Git is.
+    pub(crate) fn glance(&self) -> Option<u64> {
+        let (found, listing) = (self.found.as_ref()?, self.listing.as_ref()?);
+        let candidates = self.candidates.as_ref()?;
+        let (root, common) = (&found.place.identity.root, &found.place.identity.common_dir);
+        let folder = open_root(root).ok()?;
+        let mut seen = std::hash::DefaultHasher::new();
+        for path in candidates.paths.iter().chain(&candidates.folders) {
+            stamp_below(&folder, path).hash(&mut seen);
+        }
+        let heads = common.join("refs/heads");
+        let mut git: BTreeSet<_> = [
+            found.place.index.clone(),
+            found.place.index.with_file_name("HEAD"),
+            common.join("packed-refs"),
+        ]
+        .into();
+        let branches = listing
+            .branches
+            .iter()
+            .map(|branch| heads.join(&branch.name));
+        git.extend(branches.filter_map(|branch| branch.parent().map(Path::to_path_buf)));
+        for path in git {
+            stamp_of(&path).hash(&mut seen);
+        }
+        Some(seen.finish())
+    }
+
+    /// The last answer, if nothing is left to read or to look at again.
+    pub(crate) fn settled(&self) -> Option<Arc<Snapshot>> {
+        let trusted = |path| self.files.get(path).is_some_and(|kept| kept.seen.trusted);
+        let settled = !self.auditing && self.unsure.iter().all(trusted);
+        let last = self.published.clone();
+        last.filter(|last| settled && last.coverage.omitted == 0)
     }
 
     pub(super) fn publish(&mut self, snapshot: Option<Snapshot>) -> Arc<Snapshot> {

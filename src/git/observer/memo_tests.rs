@@ -42,6 +42,15 @@ pub(crate) fn stopped_at(root: &Path, files: usize, limits: Limits) -> Snapshot 
     }
 }
 
+/// A memo that trusts a file after 5 ms.
+pub(crate) fn quick_in(state: std::path::PathBuf) -> Memo {
+    Memo {
+        settle: Duration::from_millis(5),
+        asker: Asker::new(Some(state)),
+        ..Memo::default()
+    }
+}
+
 impl Repo {
     fn new(name: &str) -> Self {
         let base = std::env::temp_dir().join(format!("ls-memo-{name}-{}", std::process::id()));
@@ -105,11 +114,7 @@ impl Repo {
     }
 
     fn quick(&self) -> Memo {
-        Memo {
-            settle: Duration::from_millis(5),
-            asker: Asker::new(Some(self.root.with_extension("state"))),
-            ..Memo::default()
-        }
+        quick_in(self.root.with_extension("state"))
     }
 
     /// Git compares times by the second, so it sees no change made in the same
@@ -352,6 +357,39 @@ const STEPS: &[Step] = &[
         r.git(&["sparse-checkout", "disable"]);
     }),
 ];
+
+#[test]
+fn a_glance_shows_every_change_but_these() {
+    let repo = Repo::new("glance");
+    let mut memo = repo.quick();
+    let mut hidden = Vec::new();
+    for (what, visible, change) in STEPS {
+        repo.warm(&mut memo);
+        let before = (0..20).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(15));
+            let glance = memo.glance();
+            let last = memo.settled();
+            repo.remembering(&mut memo);
+            last.filter(|_| glance == memo.glance()).and(glance)
+        });
+        assert!(before.is_some(), "a quiet checkout settles before: {what}");
+        change(&repo);
+        if *visible && memo.glance() == before {
+            hidden.push(*what);
+        }
+    }
+    let unseen = [
+        "add a file beside only ignored ones",
+        "write that configuration file",
+        "empty it again",
+        "edit the file it links to",
+        "ignore through info/exclude",
+        "name an ignore file in the configuration",
+        "edit that ignore file",
+        "ignore it",
+    ];
+    assert_eq!(hidden, unseen);
+}
 
 #[test]
 fn a_remembering_scan_equals_a_fresh_one_after_every_kind_of_change() {
