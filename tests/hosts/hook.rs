@@ -453,14 +453,119 @@ fn a_matching_independently_committed_admission_is_completed_by_the_post_event()
     assert_eq!(f.lease_status(&ids.admit), LeaseStatus::Completed);
 }
 
+fn added_context(stdout: &str) -> Option<String> {
+    let reply: Value = serde_json::from_str(stdout).ok()?;
+    let context = reply["hookSpecificOutput"]["additionalContext"].as_str()?;
+    assert!(context.chars().count() <= 256, "{context}");
+    Some(context.to_owned())
+}
+
+fn allowed_uncoordinated(stdout: &str) {
+    let told = added_context(stdout).expect("the agent is told");
+    assert!(told.contains("your edits are not coordinated"), "{told}");
+    assert!(!stdout.contains("permissionDecision"), "{told}");
+}
+
+#[test]
+fn a_session_hears_once_that_the_coordinator_is_away_and_once_that_it_is_back() {
+    let mut f = Fixture::new();
+    for outage in ["first", "second"] {
+        for session in [ALICE, BOB] {
+            for call in 0..3 {
+                let id = format!("{outage}-away-{call}");
+                let run = f.hook(&f.event("PreToolUse", session, &id, "a.txt"));
+                assert_eq!(run.coverage, "unavailable");
+                let told = added_context(&run.stdout);
+                assert_eq!(told.is_some(), call == 0, "{outage} {id}: {told:?}");
+            }
+        }
+        f.start();
+        for (session, file) in [(ALICE, "a.txt"), (BOB, "b.txt")] {
+            for call in 0..3 {
+                let id = format!("{outage}-back-{call}");
+                let run = f.hook(&f.event("PreToolUse", session, &id, file));
+                assert_eq!(run.coverage, "admitted", "{}", run.detail);
+                let told = added_context(&run.stdout);
+                assert_eq!(told.is_some(), call == 0, "{outage} {id}: {told:?}");
+                assert!(told.is_none_or(|told| told.contains("LangSpan is back")));
+                f.hook(&f.event("PostToolUse", session, &id, file));
+            }
+        }
+        f.stop();
+    }
+}
+
+#[test]
+fn every_host_tells_its_agent_of_an_outage_where_the_agent_hears_it() {
+    let f = Fixture::new();
+    let edit = |name: &str| f.event(name, ALICE, "toolu_1", "a.txt");
+    let patch = json!({"command": "*** Begin Patch\n*** Update File: a.txt\n@@\n-hello\n+hi\n*** End Patch"});
+    let codex = |name: &str| {
+        let mut event = edit(name);
+        event["tool_name"] = json!("apply_patch");
+        event["tool_input"] = patch.clone();
+        event["tool_response"] = json!("Success. Updated the following files:\nM a.txt\n");
+        event
+    };
+    let agy = json!({"conversationId": ALICE, "workspacePaths": [f.root()], "stepIdx": 1,
+        "toolCall": {"name": "edit_file", "args": {"Path": f.root().join("a.txt")}}});
+    let grok = ["--caller", "grok"].as_slice();
+    let mut grok_done = edit("PostToolUse");
+    grok_done["tool_response"] = json!("The file a.txt has been updated.");
+    let calls = [
+        ("claude-code", [].as_slice(), edit("PostToolUse"), false),
+        ("claude-code", &[], edit("PreToolUse"), true),
+        ("codex", &[], codex("PostToolUse"), false),
+        ("codex", &[], codex("PreToolUse"), true),
+        ("claude-code", grok, edit("PreToolUse"), false),
+        ("claude-code", grok, grok_done, true),
+        (
+            "antigravity",
+            &["--event", "PreToolUse"],
+            agy.clone(),
+            false,
+        ),
+        ("antigravity", &["--event", "PreInvocation"], agy, true),
+    ];
+    for (host, (vendor, extra, event, heard)) in calls.iter().enumerate() {
+        let state = f.base.join(format!("state-{}", host / 2));
+        for first in [true, false] {
+            let mut command = support::hook_command(&state, vendor, "demo", &f.root(), extra);
+            let output = support::hook_output(&mut command, event);
+            let stdout = String::from_utf8(output.stdout).unwrap();
+            let said = String::from_utf8(output.stderr).unwrap();
+            assert!(
+                said.contains(r#""coverage":"unavailable""#),
+                "{vendor}: {said}"
+            );
+            assert_eq!(
+                stdout.contains("your edits are not coordinated"),
+                *heard && first,
+                "{vendor} {extra:?} {event}: {stdout}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_session_hears_that_an_overloaded_coordinator_does_not_coordinate_its_edit() {
+    let f = Fixture::new();
+    support::private_dir(&f.state_dir());
+    let socket = f.state_dir().join("daemon.sock");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let edit = f.event("PreToolUse", ALICE, "toolu_slow", "a.txt");
+    let run = f.hook_at(&edit, &f.state_dir(), 300, false);
+    assert_eq!(run.coverage, "timeout", "{}", run.detail);
+    allowed_uncoordinated(&run.stdout);
+}
+
 #[test]
 fn unavailable_coordination_and_unsupported_calls_get_no_decision() {
     let mut f = Fixture::new();
     let down = f.hook(&f.event("PreToolUse", ALICE, "toolu_down", "a.txt"));
-    assert_eq!(
-        (down.coverage.as_str(), down.stdout.as_str()),
-        ("unavailable", "")
-    );
+    assert_eq!(down.coverage, "unavailable");
+    allowed_uncoordinated(&down.stdout);
 
     f.start();
     let mut no_identity = f.event("PreToolUse", ALICE, "x", "a.txt");

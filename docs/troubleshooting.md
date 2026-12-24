@@ -41,7 +41,8 @@ FIX Coordinator not reachable at ~/.local/state/langspan: coordination unavailab
 ```
 
 **Cause:** no coordinator runs for this state directory. Hooks then make no
-decision, and the host's own permission rules apply.
+decision, and the host's own permission rules apply. Each agent session is told
+once that its edits are not coordinated, and once when they are again.
 
 **Fix:** run `langspan setup` to install the coordinator as a login service.
 To run it once in the foreground instead, run `langspan daemon`. A hook also
