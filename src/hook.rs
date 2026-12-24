@@ -174,6 +174,7 @@ struct Session<'a> {
     /// A call of this run was answered: the daemon has noted the session's
     /// hook run from it (roadmap J12).
     reached: std::cell::Cell<bool>,
+    registered: std::cell::Cell<Option<Command>>,
 }
 
 enum Failure {
@@ -199,6 +200,7 @@ impl<'a> Session<'a> {
             headless: headless_host(source),
             unreachable: Default::default(),
             reached: Default::default(),
+            registered: Default::default(),
         }
     }
 
@@ -223,6 +225,11 @@ impl<'a> Session<'a> {
                 Err(Failure::Transport("unavailable", message.clone()))
             }
             Outcome::Error { code, message } => {
+                let was_restarted = code == ErrorCode::StaleSession.as_str();
+                if was_restarted && let Some(register) = self.registered.take() {
+                    self.call_by(wire_id("again", &[&request.request_id]), register, by)?;
+                    return self.call_by(request.request_id, request.command, by);
+                }
                 Err(Failure::Rejected(format!("{code}: {message}")))
             }
             _ => {
@@ -247,15 +254,14 @@ impl<'a> Session<'a> {
                 },
             )?;
         }
-        self.call(
-            ids.register.clone(),
-            Command::SessionRegister {
-                session_id: ids.session_id.clone(),
-                workspace_id: self.config.workspace_id.clone(),
-                parent: self.parent.map(str::to_owned),
-                headless: self.headless,
-            },
-        )?;
+        let register = Command::SessionRegister {
+            session_id: ids.session_id.clone(),
+            workspace_id: self.config.workspace_id.clone(),
+            parent: self.parent.map(str::to_owned),
+            headless: self.headless,
+        };
+        self.call(ids.register.clone(), register.clone())?;
+        self.registered.set(Some(register));
         let recording = baseline::record_apart(
             registered_ms,
             self.config,
