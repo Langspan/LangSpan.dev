@@ -161,15 +161,6 @@ pub struct SentRecord {
     pub generation: Option<u64>,
 }
 
-/// That a session was given a message, from the event log.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AckRecord {
-    pub session_id: String,
-    pub via: Option<Delivery>,
-    pub at_ms: Option<u64>,
-    pub generation: Option<u64>,
-}
-
 pub const MAX_NOTES: usize = 64;
 pub const NOTE_BYTES: usize = 400;
 

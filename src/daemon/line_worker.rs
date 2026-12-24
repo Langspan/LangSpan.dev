@@ -9,7 +9,7 @@ use std::{
 };
 
 pub(super) fn start_line_worker(
-    sender: mpsc::SyncSender<Job>,
+    sender: mpsc::Sender<Job>,
     directory: PathBuf,
     activity: Activity,
 ) -> std::io::Result<()> {

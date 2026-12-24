@@ -40,7 +40,6 @@ mod status;
 mod status_line;
 mod summary;
 pub use summary::{StateSummary, state_summary};
-mod subscription;
 mod validate;
 mod workspaces;
 pub use admission::*;
@@ -93,10 +92,9 @@ pub use status::{
     shrink_status, status_records, status_view,
 };
 pub use status_line::{
-    ClockAnchor, MAX_REFUSALS, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind,
-    StatusLine, status_line,
+    ClockAnchor, REFUSAL_PATHS, REFUSAL_RETENTION_MS, RecentRefusal, RefusalKind, StatusLine,
+    status_line,
 };
-pub use subscription::{KeyPattern, MAX_KEYS, Subscription, UnitKey};
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
     current_session, error, is_hex_digest, known_session, normalized_paths, normalized_related_ids,

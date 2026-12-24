@@ -9,10 +9,7 @@
   },
   "refusals": [
     {
-      "wall_ms": 1795000000070,
-      "workspace_id": "work"
-    },
-    {
+      "more": 1,
       "wall_ms": 1795000000045,
       "workspace_id": "work"
     }

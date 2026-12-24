@@ -253,8 +253,6 @@ pub struct CheckoutNotice {
     pub command: Option<String>,
 }
 
-/// Shell runs that moved a checkout, kept per workspace.
-pub const MAX_CHECKOUT_RUNS: usize = 8;
 /// A checkout change first observed up to this long after a run finished,
 /// at the state the run left, is the run's: the observer scans every few
 /// seconds and may see the change only after the run's hook reported it.
@@ -1056,15 +1054,12 @@ pub(crate) fn apply_checkout_run_observed(
         .get(&run.workspace_id)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    let explaining: BTreeSet<usize> = changes
-        .iter()
-        .filter_map(|change| runs.iter().position(|run| run.explains(change, changes)))
-        .collect();
-    let mut index = 0;
-    runs.retain(|_| {
-        let keep = index < MAX_CHECKOUT_RUNS || explaining.contains(&index);
-        index += 1;
-        keep
+    let newest = runs.iter().map(|run| run.finished_ms).max().unwrap_or(0);
+    let generation = run.generation;
+    runs.retain(|run| {
+        run.generation == generation
+            && (run.finished_ms.saturating_add(CHECKOUT_RUN_GRACE_MS) >= newest
+                || changes.iter().any(|change| run.explains(change, changes)))
     });
     Ok(())
 }

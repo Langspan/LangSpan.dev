@@ -17,8 +17,8 @@
 //! per session, decision, file and line (`held_once`).
 
 use super::{
-    BREAK_FILES, Identities, Reply, Session, age, clean, failure_reply, file_content, held_once,
-    session_label, truncate, wire_id,
+    Identities, Reply, Session, age, clean, failure_reply, file_content, held_once, session_label,
+    truncate, wire_id,
 };
 use langspan_core::{Command, NOTE_BYTES, Outcome, RecordedDecision, Reversal, ReversalKind};
 use std::time::Instant;
@@ -44,28 +44,12 @@ impl Session<'_> {
         contents: &[(String, String)],
     ) -> Option<Result<Reply, String>> {
         const LATE: &str = "decision check skipped: too little of the hook budget left";
-        let mut written: Vec<(&String, Option<String>, String)> = Vec::new();
-        for key in keys.iter().take(BREAK_FILES) {
-            let before = match file_content(self.root, key) {
-                Some(Some(bytes)) => match String::from_utf8(bytes) {
-                    Ok(text) => Some(text),
-                    Err(_) => continue,
-                },
-                Some(None) => None,
-                None => continue,
-            };
-            if let Some((after, _)) = self.written_text(key, edits, contents, None) {
-                written.push((key, before, after));
-            }
-        }
-        if written.is_empty() {
-            return None;
-        }
         let start_by = self
             .deadline
             .checked_sub(self.config.budget / 2)
             .filter(|by| Instant::now() < *by);
         let Some(start_by) = start_by else {
+            self.not_checked(keys);
             return Some(Err(LATE.into()));
         };
         let asked = self.call_by(
@@ -82,12 +66,34 @@ impl Session<'_> {
                 return Some(Err(format!("decision check: unexpected outcome {other:?}")));
             }
             Err(failure) => {
+                self.not_checked(keys);
                 return Some(Err(format!(
                     "decision check unavailable: {}",
                     failure_reply(failure).detail
                 )));
             }
         };
+        let mut written: Vec<(&String, Option<String>, String)> = Vec::new();
+        for key in keys {
+            if Instant::now() >= start_by {
+                self.not_checked([key]);
+                continue;
+            }
+            let before = match file_content(self.root, key) {
+                Some(Some(bytes)) => match String::from_utf8(bytes) {
+                    Ok(text) => Some(text),
+                    Err(_) => continue,
+                },
+                Some(None) => None,
+                None => continue,
+            };
+            if let Some((after, _)) = self.written_text(key, edits, contents, None) {
+                written.push((key, before, after));
+            }
+        }
+        if written.is_empty() {
+            return None;
+        }
         let dir = self.config.state_dir.join(DIR);
         let mut held: Vec<(&RecordedDecision, Reversal)> = Vec::new();
         for recorded in &decisions {

@@ -237,9 +237,7 @@ pub(crate) fn poll_until<T>(
     }
 }
 
-pub(crate) fn wait_for_deadline(deadline: Instant) {
-    std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
-}
+pub(crate) use crate::time::pause::wait_for_deadline;
 
 #[derive(Default)]
 pub(crate) struct Environment<'a> {

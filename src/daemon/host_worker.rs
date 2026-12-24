@@ -32,7 +32,7 @@ pub(super) fn panic_in_thread_for_test() {}
 /// own entries in host files, never writes them; what it finds reaches
 /// the state owner as one request naming the uncovered hosts.
 pub(super) fn host_worker(
-    sender: mpsc::SyncSender<Job>,
+    sender: mpsc::Sender<Job>,
     directory: PathBuf,
     generation: u64,
     every: Duration,

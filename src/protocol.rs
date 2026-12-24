@@ -6,9 +6,6 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read};
 
-mod subscribe;
-pub(crate) use subscribe::{Frame, ResyncReason, SubscribeCommand, SubscribeRequest};
-
 pub use langspan_core::{PROTOCOL_VERSION, Request, Response};
 
 /// `tags` of a note, with the tag that makes it a tripwire (roadmap B12)

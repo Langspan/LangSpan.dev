@@ -1,21 +1,19 @@
 use super::{
-    Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, MAX_HELD,
-    PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, WATCH_EVERY,
-    handle, indexed_workspaces, next_workspace, observe_elsewhere, panic_for_test, rest_after,
-    retired, scan_due, scan_timing_of, stale_report, touched_workspace,
+    Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, PruneJob,
+    PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, WATCH_EVERY, handle,
+    indexed_workspaces, next_workspace, observe_elsewhere, panic_for_test, rest_after, retired,
+    scan_due, scan_timing_of, stale_report, touched_workspace,
 };
 use super::{AskedToStop, Inputs};
 use crate::daemon::scan_worker::{MOST_PATIENCE, PATIENCE};
-use crate::daemon::subscriptions::Hub;
 use crate::time::clock::Clock;
 use langspan_core::{Command, Outcome};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     path::{Path, PathBuf},
-    sync::{Arc, mpsc},
+    sync::{Weak, mpsc},
     time::{Duration, Instant},
 };
-use tokio::sync::Semaphore;
 
 pub(super) struct Parts {
     pub(super) store: Store,
@@ -24,16 +22,14 @@ pub(super) struct Parts {
     pub(super) directory: PathBuf,
     pub(super) liveness_worker: LivenessWorker,
     pub(super) workspace_reader: Reader,
-    pub(super) hub: Hub,
     pub(super) scan_sender: mpsc::SyncSender<crate::daemon::scan_worker::ScanJob>,
     pub(super) scan_results: mpsc::Receiver<ScanResult>,
     pub(super) index_sender: mpsc::SyncSender<IndexWork>,
     pub(super) asked_to_stop: AskedToStop,
     pub(super) anchor: StateAnchor,
     pub(super) idle_limit: Option<Duration>,
-    pub(super) slots: Arc<Semaphore>,
-    pub(super) held: Arc<Semaphore>,
-    pub(super) max_clients: usize,
+    /// Every open connection has a clone.
+    pub(super) clients: Weak<()>,
     pub(super) activity: Activity,
     pub(super) retention_days: u32,
 }
@@ -95,10 +91,15 @@ pub(super) struct Owner {
     prune_results_rx: mpsc::Receiver<PruneResult>,
 }
 
+fn matters_to_its_caller_alone(command: &Command) -> bool {
+    use langspan_core::Route;
+    matches!(command.route(), Route::Read | Route::Index)
+        || matches!(command, Command::AdmitTool { .. })
+}
+
 fn is_needed(parts: &Parts, now: u64) -> bool {
     let state = parts.store.state();
-    parts.slots.available_permits() < parts.max_clients
-        || parts.held.available_permits() < MAX_HELD
+    parts.clients.strong_count() > 1
         || (state.session_liveness().values())
             .any(|agent| agent.status != langspan_core::LivenessStatus::Exited)
         || (state.leases().values()).any(|hold| langspan_core::live_lease(state, hold, now))
@@ -243,7 +244,6 @@ impl Owner {
                 };
             }
         }
-        parts.hub.committed();
         if watch_ticked {
             self.check_retired_workspaces();
         }
@@ -254,6 +254,9 @@ impl Owner {
 
     fn serve(&mut self, job: Job) {
         let parts = &mut self.parts;
+        if job.reply.is_closed() && matters_to_its_caller_alone(&job.request.command) {
+            return;
+        }
         panic_for_test(&job.request.request_id);
         if self.graph_reader.is_none() {
             self.graph_reader = crate::graph::Index::open_reader(&parts.graph_path).ok();

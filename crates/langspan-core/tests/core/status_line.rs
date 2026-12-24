@@ -582,10 +582,10 @@ fn refusals_without_a_clock_anchor_are_not_placed_on_a_day() {
 }
 
 #[test]
-fn the_kept_refusals_are_bounded() {
+fn every_refusal_of_a_day_is_counted_in_few_records() {
     let mut state = ready();
     register(&mut state, "alice", "main", None);
-    for n in 0..(langspan_core::MAX_REFUSALS as u64 + 10) {
+    for n in 0..1_100 {
         ok(
             &mut state,
             &format!("held-{n}"),
@@ -599,7 +599,9 @@ fn the_kept_refusals_are_bounded() {
             100 + n,
         );
     }
-    assert_eq!(refusals(&state), langspan_core::MAX_REFUSALS);
+    let today = line(&state, "/repos/app", WALL_AT_ZERO, 2_000);
+    assert_eq!(today.refusals_today, 1_100);
+    assert_eq!(refusals(&state), 1);
     ok(
         &mut state,
         "late",
