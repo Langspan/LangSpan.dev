@@ -163,6 +163,17 @@ impl McpServer {
     }
 }
 
+pub(crate) fn check_name(executable: &Path) -> Result<(), crate::Error> {
+    if is_langspan_executable(&executable.to_string_lossy()) {
+        return Ok(());
+    }
+    Err(format!(
+        "the executable {} is not named `langspan`, so its entry could not be recognized later; install it under that name",
+        executable.display()
+    )
+    .into())
+}
+
 /// An absolute path to a file named `langspan`.
 fn is_langspan_executable(command: &str) -> bool {
     let path = Path::new(command);
@@ -249,12 +260,7 @@ fn plan_json(vendor: Vendor, existing: Value, server: Option<&McpServer>) -> Res
             } else {
                 server.claude_entry()
             };
-            if parse_claude_entry(&entry).is_none() {
-                return Err(format!(
-                    "the executable {} is not named `langspan`, so its entry could not be recognized later; install it under that name",
-                    server.executable.display()
-                ));
-            }
+            check_name(&server.executable).map_err(|e| e.to_string())?;
             let servers = config
                 .entry("mcpServers")
                 .or_insert_with(|| Value::Object(Map::new()))

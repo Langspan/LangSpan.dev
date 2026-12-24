@@ -177,8 +177,9 @@ impl Home {
         let before = self.read(file);
         let output = self.langspan(&["install", "--apply"]);
         assert_eq!(output.status.code(), Some(1), "{output:?}");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(stderr.contains(said), "{stderr}");
+        let line: Value = serde_json::from_slice(&output.stderr).unwrap();
+        let message = line["message"].as_str().unwrap();
+        assert!(message.contains(said), "{message}");
         assert_eq!(self.read(file), before);
         for (other, ours) in [
             (".claude/settings.json", "langspan-managed:"),
@@ -1547,6 +1548,35 @@ fn a_skill_file_langspan_did_not_write_is_kept_and_the_rest_is_installed() {
         home.ok(&["install", "--apply"]);
         home.ok(&["uninstall", "--apply"]);
         assert_eq!(fs::read(&path).unwrap(), b"\xff\xfe");
+    }
+}
+
+#[test]
+fn a_program_under_another_name_is_entered_nowhere() {
+    let home = Home::new();
+    home.claude_and_codex();
+    let program = home.base.join("langspan-copy");
+    support::link_program(Path::new(env!("CARGO_BIN_EXE_langspan")), &program);
+    let before = contents(&home.home());
+    for args in [
+        &["install", "--apply"][..],
+        &["install", "--hosts", "codex", "--apply"],
+        &["setup", "--yes"],
+    ] {
+        let known = home.command(args);
+        let mut command = Process::new(&program);
+        for (name, value) in known.get_envs() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        let output = command.args(known.get_args()).output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let line: Value = serde_json::from_slice(&output.stderr).unwrap();
+        let said = line["message"].as_str().unwrap();
+        assert!(said.contains("is not named `langspan`"), "{said}");
+        assert_eq!(contents(&home.home()), before, "{args:?}");
     }
 }
 
