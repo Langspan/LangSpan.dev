@@ -474,11 +474,35 @@ fn the_shell_hook_refuses_a_push_only_while_nothing_would_judge_it() {
     );
     git(&f.work(), &["config", "hook.langspan.enabled", "false"]);
     assert!(f.shell_hook(push).contains("\"deny\""), "turned off here");
+    git(&f.work(), &["config", "--unset", "hook.langspan.enabled"]);
     git(
         &f.work(),
         &["config", "langspan.defaultBranchPush", "direct"],
     );
     assert!(!f.shell_hook(push).contains("\"deny\""));
+}
+
+/// Installing changes nothing about a check that a setting turns off, and a
+/// file written anew would let the push through.
+#[test]
+fn a_check_turned_off_is_refused_by_the_name_of_its_setting() {
+    for (value, file) in [("false", true), ("false", false), ("no", false)] {
+        let f = Fixture::new();
+        git(&f.work(), &["config", "hook.langspan.enabled", value]);
+        if !file {
+            fs::remove_file(f.work().join(".git/hooks/pre-push")).unwrap();
+        }
+        let push = || f.shell_hook("git push origin feat");
+        let off = push();
+        assert!(
+            off.contains("\"deny\"") && off.contains("`hook.langspan.enabled`"),
+            "{value} {file}: {off}"
+        );
+        assert!(!off.contains("git-hook install"), "{off}");
+        git(&f.work(), &["config", "--unset", "hook.langspan.enabled"]);
+        let on = push();
+        assert!(!on.contains("\"deny\""), "{value} {file}: {on}");
+    }
 }
 
 /// The Gits a shell on this machine may find.
@@ -581,6 +605,9 @@ fn the_hook_file_is_written_only_inside_the_git_directory() {
         if !inside && gits() > 1 {
             let text = printed(&output);
             assert!(!output.status.success(), "{setting:?}");
+            for words in ["after the `#!` line", "`chmod +x`"] {
+                assert!(text.contains(words), "no {words}: {text}");
+            }
             assert!(
                 lines_to_add(&text).contains("git-hook run pre-push"),
                 "{text}"

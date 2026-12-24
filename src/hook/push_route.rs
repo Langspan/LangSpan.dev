@@ -132,7 +132,7 @@ fn list_lost(state_dir: &Path, root: &Path) -> String {
     let place = place.ok().flatten().map(|(path, _)| path);
     let program = std::env::current_exe().unwrap_or_else(|_| "langspan".into());
     format!(
-        "{PUSH_REFUSED} Git's list of what is pushed was read before LangSpan's check could see it. In {}, replace the line with `git-hook run pre-push` by these, and put them first:\n{}",
+        "{PUSH_REFUSED} Git's list of what is pushed was read before LangSpan's check could see it. In {}, replace the line with `git-hook run pre-push` by these, and put them right after the `#!` line:\n{}",
         place
             .unwrap_or_else(|| "the pre-push hook".into())
             .display(),
@@ -413,7 +413,10 @@ fn unjudged((dir, state_dir): (&Path, &Path), found: &PushText, until: Instant) 
     let entry = std::cell::OnceCell::new();
     dirs.into_iter().find_map(|at| {
         let known = at.filter(|at| at.is_dir());
-        let file = known.as_deref().map(|at| hook_file(at, until));
+        if known.as_deref().is_some_and(|at| turned_off(at, until)) {
+            return Some("the setting `hook.langspan.enabled` turns Git's check of a push off here. `git config --show-origin hook.langspan.enabled` shows the file it is in; remove it there, then push again".into());
+        }
+        let file = known.as_deref().map(|at| setup::push_file(at, until));
         let written = |at: &Path| setup::complete(at, state_dir, until);
         let entry = || *entry.get_or_init(|| !found.other_git && setup::runs_the_entry(dir, until));
         let judged = match file {
@@ -445,12 +448,10 @@ fn unjudged((dir, state_dir): (&Path, &Path), found: &PushText, until: Instant) 
     })
 }
 
-/// The `pre-push` file at `dir`, unless a setting turns the check off.
-fn hook_file(dir: &Path, until: Instant) -> PushFile {
-    match setup::push_file(dir, until) {
-        PushFile::Ours if is_set(dir, "hook.langspan.enabled", "false", until) => PushFile::Theirs,
-        file => file,
-    }
+/// Whether a setting at `dir` keeps Git from running the check.
+fn turned_off(dir: &Path, until: Instant) -> bool {
+    let asked = ["config", "--type=bool", "--get", "hook.langspan.enabled"];
+    git(dir, &asked, until).is_ok_and(|on| on.as_deref() == Some("false"))
 }
 
 fn denied(

@@ -464,7 +464,7 @@ fn install_push(
         || crate::git::only_one() && runs_configured_hooks();
     let advice = (!covered).then(|| {
         format!(
-            "An older Git on this machine runs only {}, which LangSpan leaves as it is: it is a hook of your own, or outside this repository's Git directory. Begin it with these lines:\n{}",
+            "An older Git on this machine runs only {}, which LangSpan leaves as it is: it is a hook of your own, or outside this repository's Git directory. Put these lines right after the `#!` line; a new file starts with `#!/bin/sh` and needs `chmod +x`:\n{}",
             path.display(),
             lines_to_add(program.0, program.1)
         )
