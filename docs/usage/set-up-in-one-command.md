@@ -27,7 +27,7 @@ langspan setup
 flowchart LR
     Setup["langspan setup"] -->|"prints"| Plan["One plan"]
     Plan -->|"asks Set this up? [Y/n]"| You["You"]
-    You -->|"yes, or --yes"| Install["langspan install --skill<br/>for each host"]
+    You -->|"yes, or --yes"| Install["langspan install<br/>for each host"]
     Install -->|"then"| Svc["Starts the coordinator"]
     Svc -->|"then"| Doctor["langspan doctor"]
     You -->|"no terminal and no --yes"| Stop["Nothing changes"]
@@ -41,7 +41,7 @@ The plan is about a screen long:
 | Item | Detail |
 | --- | --- |
 | State directory | The directory every hook, CLI and MCP client uses. |
-| Host files | For each selected host, one line per file `langspan install --skill` changes: user-level hooks, the MCP entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill). |
+| Host files | For each selected host, one line per file `langspan install` changes: user-level hooks, the MCP entry and the [LangSpan skill](connect-a-native-agent.md#the-langspan-skill). |
 
 If setup cannot detect a supported host, it explains how to select one with
 `--hosts`. For example, use `langspan setup --hosts antigravity` for a

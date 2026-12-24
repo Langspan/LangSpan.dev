@@ -17,12 +17,8 @@ pub(crate) async fn daemon(
 /// `mcp`: MCP over stdin/stdout, with the coordinator started first.
 pub(crate) async fn mcp(
     state_dir: PathBuf,
-    mut options: BTreeMap<String, String>,
+    options: BTreeMap<String, String>,
 ) -> Result<u8, langspan::Error> {
-    let list = langspan::mcp::ToolList::parse(
-        options.remove("--tools").as_deref(),
-        options.remove("--host").as_deref(),
-    )?;
     no_unused_options(&options)?;
     let dir = state_dir.clone();
     tokio::task::spawn_blocking(move || {
@@ -32,6 +28,6 @@ pub(crate) async fn mcp(
         )
     })
     .await?;
-    langspan::mcp::serve(state_dir, list).await?;
+    langspan::mcp::serve(state_dir).await?;
     Ok(0)
 }

@@ -495,7 +495,7 @@ Code only, the one launch host with a status-line command:
   checkout (the `today` read), so a workspace with no checks shows nothing. It never starts the coordinator, uses no network and writes
   nothing. The line shows counts only, never paths, and nothing reaches the
   model.
-- `langspan install --statusline on` sets `statusLine` in
+- `langspan install` (since 24 December 2026 without `--statusline on`) sets `statusLine` in
   `~/.claude/settings.json` only when none is set, with a marked command, and
   says so in the dry run when one is; `--statusline off` and
   `uninstall --apply` remove only LangSpan's.

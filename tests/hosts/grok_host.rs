@@ -388,7 +388,9 @@ fn config_and_its_directory_survive_install_and_uninstall_without_a_backup() {
     fs::write(h.home.join(CONFIG), config).unwrap();
     for action in ["install", "uninstall"] {
         h.cli(&[action, "--apply"]);
-        assert_eq!(fs::read(h.home.join(CONFIG)).unwrap(), config);
+        let now = fs::read(h.home.join(CONFIG)).unwrap();
+        assert!(now.starts_with(config));
+        assert_eq!(now == config, action == "uninstall");
         for entry in fs::read_dir(h.home.join(".grok")).unwrap() {
             let name = entry.unwrap().file_name();
             assert!(
@@ -396,6 +398,25 @@ fn config_and_its_directory_survive_install_and_uninstall_without_a_backup() {
                 "unexpected {name:?}"
             );
         }
+    }
+}
+
+#[test]
+fn a_grok_config_that_is_a_symlink_stops_neither_install_nor_uninstall() {
+    let h = Home::with_grok();
+    let (link, target) = (h.home.join(CONFIG), h.home.join("dotfiles.toml"));
+    fs::write(&target, "[compat.cursor]\nhooks = false\n").unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    for action in ["install", "uninstall"] {
+        let shown = h.cli(&[action, "--apply"]);
+        let named = shown.contains("is a symlink, so it was left as it is");
+        assert_eq!(named, action == "install", "{shown}");
+        assert_eq!(h.home.join(NATIVE).exists(), action == "install");
+        assert!(link.is_symlink());
+        assert_eq!(
+            fs::read_to_string(&target).unwrap(),
+            "[compat.cursor]\nhooks = false\n"
+        );
     }
 }
 
@@ -612,12 +633,12 @@ fn statusline_on_writes_grok_command_line_and_uninstall_removes_only_it() {
     let config = "# keep my settings\n[compat.cursor]\nhooks = false\n";
     let path = h.home.join(CONFIG);
     fs::write(&path, config).unwrap();
-    let dry = h.cli(&["install", "--statusline", "on"]);
+    let dry = h.cli(&["install"]);
     assert!(dry.contains("config.toml would become:"), "{dry}");
     assert!(dry.contains("[ui.status_line]"), "{dry}");
     assert_eq!(fs::read_to_string(&path).unwrap(), config);
 
-    h.cli(&["install", "--statusline", "on", "--apply"]);
+    h.cli(&["install", "--apply"]);
     let written = fs::read_to_string(&path).unwrap();
     let claude = h.settings(CLAUDE)["statusLine"]["command"]
         .as_str()
@@ -649,10 +670,7 @@ fn statusline_on_writes_grok_command_line_and_uninstall_removes_only_it() {
         "◆ langspan  paused · run langspan to restart"
     );
 
-    for again in [
-        &["install", "--statusline", "on", "--apply"][..],
-        &["install", "--apply"],
-    ] {
+    for again in [&["install", "--apply"][..], &["install", "--apply"]] {
         h.cli(again);
         assert_eq!(fs::read_to_string(&path).unwrap(), written, "{again:?}");
     }
@@ -664,7 +682,7 @@ fn statusline_on_writes_grok_command_line_and_uninstall_removes_only_it() {
 fn statusline_on_creates_grok_config_and_off_removes_the_file_it_made() {
     let h = Home::with_grok();
     let path = h.home.join(CONFIG);
-    h.cli(&["install", "--statusline", "on", "--apply"]);
+    h.cli(&["install", "--apply"]);
     let written = fs::read_to_string(&path).unwrap();
     assert!(
         written.starts_with("[ui.status_line]\ntype = \"command\"\n"),
@@ -676,9 +694,44 @@ fn statusline_on_creates_grok_config_and_off_removes_the_file_it_made() {
     );
     h.cli(&["install", "--statusline", "off", "--apply"]);
     assert!(!path.exists());
-    h.cli(&["install", "--statusline", "on", "--apply"]);
+    let shown = h.cli(&["install", "--apply"]);
+    assert!(
+        shown.contains("Grok Build's status line from LangSpan stays off"),
+        "{shown}"
+    );
+    assert!(!path.exists());
+    for again in [
+        &["install", "--statusline", "on", "--apply"][..],
+        &["install", "--apply"],
+    ] {
+        h.cli(again);
+        assert_eq!(fs::read_to_string(&path).unwrap(), written);
+    }
     h.cli(&["uninstall", "--apply"]);
     assert!(!path.exists());
+}
+
+#[test]
+fn grok_gets_its_status_line_before_its_hooks_and_a_linked_config_is_named_on_uninstall() {
+    let h = Home::with_grok();
+    let path = h.home.join(CONFIG);
+    let shown = h.cli(&["install", "--apply"]);
+    let wrote = |file: &str| shown.find(&format!("Wrote {}", file)).expect(&shown);
+    let hooks = h.home.join(NATIVE);
+    assert!(
+        wrote(path.to_str().unwrap()) < wrote(hooks.to_str().unwrap()),
+        "{shown}"
+    );
+    let target = h.home.join("grok-config.toml");
+    fs::rename(&path, &target).unwrap();
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    let shown = h.cli(&["uninstall", "--apply"]);
+    let line = format!(
+        "{} is a symlink, so it was left as it is; LangSpan's part in it stays",
+        path.display()
+    );
+    assert!(shown.contains(&line), "{shown}");
+    assert!(!hooks.exists());
 }
 
 #[test]
@@ -687,7 +740,7 @@ fn statusline_on_leaves_a_grok_status_line_of_the_persons_own_and_says_so() {
     let mine = "[ui.status_line]\ntype = \"builtin\"\nitems = [\"cwd\", \"model\"]\n";
     let path = h.home.join(CONFIG);
     fs::write(&path, mine).unwrap();
-    let applied = h.cli(&["install", "--statusline", "on", "--apply"]);
+    let applied = h.cli(&["install", "--apply"]);
     assert!(
         applied.contains("Grok Build already has a status line"),
         "{applied}"
@@ -735,7 +788,7 @@ fn grok_build_alone_uninstall_removes_only_the_status_line_and_its_plan_hides_th
     let mine = "[mcp_servers.example.env]\nEXAMPLE_VALUE = \"PUBLIC_REVIEW_CANARY\"\n";
     fs::write(&path, mine).unwrap();
     let alone = ["--hosts", "", "--grok", "yes"];
-    let install = [&["install"][..], &alone, &["--statusline", "on"]].concat();
+    let install = [&["install"][..], &alone].concat();
     let dry = h.cli(&install);
     assert!(dry.contains("[ui.status_line]"), "{dry}");
     assert!(!dry.contains("PUBLIC_REVIEW_CANARY"), "{dry}");
@@ -785,7 +838,7 @@ fn what_grok_build_shares_with_codex_stays_until_grok_build_goes_too() {
     fs::remove_dir_all(h.home.join(".claude")).unwrap();
     fs::create_dir(h.home.join(".codex")).unwrap();
     let grok = ["--grok", "yes", "--apply"];
-    h.cli(&[&["install", "--skill", "--hosts", "codex"][..], &grok].concat());
+    h.cli(&[&["install", "--hosts", "codex"][..], &grok].concat());
     let skill = h.home.join(".agents/skills/langspan-start/SKILL.md");
     let push_check = || {
         fs::read_to_string(h.home.join(".gitconfig"))

@@ -30,7 +30,7 @@ people who wanted to try LangSpan.
 
 **`langspan setup`** prints one plan, asks once, then applies it:
 
-1. The state directory, then the dry run of `langspan install --skill` for
+1. The state directory, then the dry run of `langspan install` for
    the hosts found (or `--hosts`), without its "run with --apply" hint.
 2. The coordinator: who starts it.
 3. `Set this up? [Y/n]` on stderr. `--yes` skips the question. With standard
@@ -41,8 +41,7 @@ people who wanted to try LangSpan.
 
 When no file would change and a coordinator of this version accepts
 connections or can be started, setup prints `Already set up; nothing to
-change.` and changes nothing. `--apply` and `--json` are refused; `--skill` is
-refused because it is always on.
+change.` and changes nothing. `--apply` and `--json` are refused.
 
 **The on-demand start.** A hook or `langspan mcp` that finds no coordinator
 accepting connections starts `langspan daemon --state-dir DIR` itself:

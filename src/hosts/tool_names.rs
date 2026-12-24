@@ -20,8 +20,3 @@ pub const TOOL_NAMES: &[&str] = &[
     "langspan_status",
     "langspan_workspace_register",
 ];
-
-/// Hosts whose hooks report reliably enough for `--tools hooked`.
-/// Antigravity follows once `--tools hooked` is checked there.
-pub(crate) const HOOKED_HOSTS: &[&str] =
-    &super::vendor::ids_with::<2>(super::vendor::Hooks::Reliable);
