@@ -166,6 +166,36 @@ mod option_tests {
     }
 
     #[test]
+    fn every_option_the_help_shows_is_read_by_the_code() {
+        fn product(folder: &std::path::Path, code: &mut String) {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    product(&path, code);
+                } else if !path.ends_with("cli/help.rs") {
+                    let text = std::fs::read_to_string(&path).unwrap_or_default();
+                    code.push_str(text.split("#[cfg(test)]\nmod ").next().unwrap());
+                }
+            }
+        }
+        let mut code = String::new();
+        product(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/src").as_ref(),
+            &mut code,
+        );
+        for option in crate::help::entries()
+            .iter()
+            .flat_map(|entry| &entry.options)
+        {
+            let name = option.name;
+            assert!(
+                code.contains(&format!("\"{name}\"")),
+                "nothing reads {name}"
+            );
+        }
+    }
+
+    #[test]
     fn a_commit_message_joins_its_paragraphs_in_order() {
         let options = parsed(&["commit", "--mine", "-m", "A", "--message", "B"]);
         assert_eq!(options["--message"], "A\n\nB");
