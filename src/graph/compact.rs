@@ -4,7 +4,6 @@
 //! workspaces and compacts the file when freed pages reach a fifth of it.
 
 use super::{Failure, Index, write::WORKSPACE_TABLES};
-use rusqlite::params_from_iter;
 
 /// Compact when at least this share of the file's pages (a fifth) is free.
 const FREE_SHARE: i64 = 5;
@@ -15,54 +14,34 @@ impl Index {
     /// that could not list registered workspaces cannot empty the index.
     /// Returns how many workspaces were forgotten.
     pub(crate) fn retain(&mut self, live: &[String]) -> Result<u32, Failure> {
-        let mut forgotten = 0u32;
-        if !live.is_empty() {
-            let tx = self.connection.transaction()?;
-            let marks = vec!["?"; live.len()].join(",");
-            let gone: Vec<String> = {
-                let mut stmt = tx.prepare(&format!(
-                    "SELECT workspace_id FROM roots WHERE workspace_id NOT IN ({marks})
-                     UNION SELECT workspace_id FROM files WHERE workspace_id NOT IN ({marks})
-                     UNION SELECT workspace_id FROM passes WHERE workspace_id NOT IN ({marks})"
-                ))?;
-                stmt.query_map(params_from_iter(live.iter().chain(live).chain(live)), |r| {
-                    r.get(0)
-                })?
-                .collect::<Result<_, _>>()?
-            };
-            delete_workspaces(&tx, &gone)?;
-            tx.commit()?;
-            self.settled.retain(|id, _| !gone.contains(id));
-            forgotten = u32::try_from(gone.len()).unwrap_or(u32::MAX);
+        if live.is_empty() {
+            self.compact_pages()?;
+            return Ok(0);
         }
-        self.compact_pages()?;
-        Ok(forgotten)
+        self.forget_those("NOT IN", live)
     }
 
     pub(crate) fn forget(&mut self, workspaces: &[String]) -> Result<u32, Failure> {
-        let mut forgotten = 0u32;
-        if !workspaces.is_empty() {
-            let tx = self.connection.transaction()?;
-            let marks = vec!["?"; workspaces.len()].join(",");
-            let gone: Vec<String> = {
-                let mut stmt = tx.prepare(&format!(
-                    "SELECT workspace_id FROM roots WHERE workspace_id IN ({marks})
-                     UNION SELECT workspace_id FROM files WHERE workspace_id IN ({marks})
-                     UNION SELECT workspace_id FROM passes WHERE workspace_id IN ({marks})"
-                ))?;
-                stmt.query_map(
-                    params_from_iter(workspaces.iter().chain(workspaces).chain(workspaces)),
-                    |r| r.get(0),
-                )?
-                .collect::<Result<_, _>>()?
-            };
-            delete_workspaces(&tx, &gone)?;
-            tx.commit()?;
-            self.settled.retain(|id, _| !gone.contains(id));
-            forgotten = u32::try_from(gone.len()).unwrap_or(u32::MAX);
-        }
+        self.forget_those("IN", workspaces)
+    }
+
+    fn forget_those(&mut self, which: &str, workspaces: &[String]) -> Result<u32, Failure> {
+        let tx = self.connection.transaction()?;
+        let list = serde_json::to_string(workspaces)?;
+        let gone: Vec<String> = tx
+            .prepare(&format!(
+                "SELECT workspace_id FROM
+                    (SELECT workspace_id FROM roots UNION SELECT workspace_id FROM files
+                     UNION SELECT workspace_id FROM passes)
+                 WHERE workspace_id {which} (SELECT value FROM json_each(?1))"
+            ))?
+            .query_map([list], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        delete_workspaces(&tx, &gone)?;
+        tx.commit()?;
+        self.settled.retain(|id, _| !gone.contains(id));
         self.compact_pages()?;
-        Ok(forgotten)
+        Ok(u32::try_from(gone.len()).unwrap_or(u32::MAX))
     }
 
     fn compact_pages(&mut self) -> Result<(), Failure> {
