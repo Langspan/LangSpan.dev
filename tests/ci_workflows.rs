@@ -4336,7 +4336,9 @@ fn the_settings_drift_audit_names_each_changed_setting() {
             "\"required_approving_review_count\": 0",
             "\"required_approving_review_count\": 1",
             1,
-        );
+        )
+        .replacen("\"sha_pinning_required\": true,", "", 1);
+    assert!(!drifted.contains("sha_pinning_required"));
     assert_ne!(drifted, desired);
     let changed = dir.join("changed.json");
     fs::write(&changed, drifted).unwrap();
@@ -4353,7 +4355,11 @@ fn the_settings_drift_audit_names_each_changed_setting() {
         ),
         "{stdout}"
     );
-    assert_eq!(stdout.lines().count(), 2, "{stdout}");
+    assert!(
+        stdout.contains("actions_permissions.sha_pinning_required: missing on GitHub (want true)"),
+        "{stdout}"
+    );
+    assert_eq!(stdout.lines().count(), 3, "{stdout}");
 }
 
 const WORKSPACE_PACKAGES: [&str; 3] = ["langspan", "langspan-core", "langspan-graph"];
