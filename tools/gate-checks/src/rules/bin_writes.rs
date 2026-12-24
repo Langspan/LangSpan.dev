@@ -34,7 +34,7 @@ fn norm_target(expr: &str) -> String {
     expr
 }
 
-fn without_comments(raw: &str) -> String {
+pub(super) fn without_comments(raw: &str) -> String {
     let marked = strip(raw, lex::MARK);
     let bytes: Vec<u8> = raw
         .bytes()
