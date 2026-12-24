@@ -176,7 +176,7 @@ langspan statusline --root /path/to/checkout --json
 | --- | --- |
 | Directory | Without `--root` it takes the directory from the status-line input Claude Code sends on stdin (`workspace.current_dir`, then `cwd`), or else the current directory. |
 | Deadline | The whole command has a 200 ms deadline (`--deadline-ms`, 100 to 5000). |
-| Coordinator down or slow | It prints `◆ langspan  paused · run langspan to restart` and exits 0; it never starts the coordinator, never uses the network, and writes nothing. |
+| Coordinator down or slow | With no coordinator it prints `◆ langspan  paused · run langspan to restart`; with one that starts or is busy, `◆ langspan  starting or busy · wait a moment`. It exits 0; it never starts the coordinator, never uses the network, and writes nothing. |
 | Local midnight | Follows the system's time zone (honoring `TZ`): LangSpan reads the zone's rules from the system's zone files (`/etc/localtime`, or the file or POSIX rule `TZ` names; Windows has no zone files, so there it uses the POSIX rule `TZ` gives, or else this year's rules from the system's time-zone settings) and takes the offset at the instants around midnight, so on a day the clocks change the count still starts at that day's 00:00. No `date` program is started. If the rules cannot be read, midnight UTC is used. |
 | JSON | The `summary` object accompanies the existing `sessions_here` and `refusals_today` counts. An older coordinator supplies the previous text and a null summary. |
 
