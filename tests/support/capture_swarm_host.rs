@@ -716,14 +716,20 @@ exec {tmux} "$@"
 }
 
 pub fn permission() {
-    for case in ["permission", "silent", "stop"] {
-        let home = scratch();
-        capture(&home, case, None);
-        let _ = fs::remove_dir_all(home);
-    }
-    for mode_line in ["Ask before running commands", "none"] {
-        let home = scratch();
-        capture(&home, "permission", Some(mode_line));
-        let _ = fs::remove_dir_all(home);
-    }
+    let cases = [
+        ("permission", None),
+        ("silent", None),
+        ("stop", None),
+        ("permission", Some("Ask before running commands")),
+        ("permission", Some("none")),
+    ];
+    std::thread::scope(|scope| {
+        for (case, mode_line) in cases {
+            scope.spawn(move || {
+                let home = scratch();
+                capture(&home, case, mode_line);
+                let _ = fs::remove_dir_all(home);
+            });
+        }
+    });
 }
