@@ -564,6 +564,43 @@ mod tests {
     }
 
     #[test]
+    fn a_checkout_with_a_repository_inside_has_its_scans_on_record() {
+        let (dir, mut store) = test_store("inside");
+        let root = dir.join("checkout");
+        std::fs::create_dir_all(root.join("tools/inside")).unwrap();
+        let root = std::fs::canonicalize(root).unwrap();
+        for at in ["", "tools/inside"] {
+            crate::git::test_support::git(&root.join(at), &["init", "-q"]);
+        }
+        let register = Command::WorkspaceRegister {
+            workspace_id: "work".into(),
+            root: root.to_str().unwrap().into(),
+        };
+        store.execute("reg", &register, &register, 0).unwrap();
+        let ends = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let scan = crate::git::observer::scan(&root, ends).unwrap();
+        store.record_scan("work", &scan, 1).unwrap();
+        let observe = |failure: Option<&str>| Command::ObserveScan {
+            workspace_id: "work".into(),
+            failure: failure.map(str::to_owned),
+            coverage: Some(bound_scan_coverage("work", scan.coverage.clone())),
+        };
+        for (at, failure) in [(2, Some("deadline")), (3, None)] {
+            let command = observe(failure);
+            let done = store.execute(&format!("scan-{at}"), &command, &command, at);
+            let Outcome::ScanObserved { failed, .. } = done.unwrap().outcome else {
+                panic!("the outcome of a scan was refused");
+            };
+            assert_eq!(failed, failure.is_some());
+        }
+        assert!(store.state().scan_failures().is_empty());
+        let named = &store.state().scan_coverage()["work"].submodule_paths;
+        assert_eq!(named, &["tools/inside"]);
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn any_number_of_files_changed_by_hand_is_recorded_and_told_with_its_count() {
         for count in [1, 8, 9, 65, 300, 5000] {
             let (dir, mut store) = test_store(&format!("by-hand-{count}"));

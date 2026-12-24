@@ -201,7 +201,9 @@ impl Listing {
             others.next_if_eq(&path);
             let entry = self.index.get(path);
             let head = head_files.get(path).and_then(Option::as_ref);
-            if path.ends_with('/')
+            let within = path.trim_end_matches('/');
+            let named = langspan_core::validate_observed_file(within, &FileState::Missing).is_ok();
+            if within != path
                 || entry
                     .map(|indexed| &indexed.entry)
                     .into_iter()
@@ -209,12 +211,14 @@ impl Listing {
                     .any(|entry| entry.mode == Mode::Gitlink)
             {
                 found.coverage.submodules += 1;
-                memo::name(&mut found.coverage.submodule_paths, path);
+                if named {
+                    memo::name(&mut found.coverage.submodule_paths, within);
+                }
                 found.unobserved.insert(path.clone());
             } else if entry.is_some_and(|indexed| indexed.skip_worktree) {
                 found.coverage.skip_worktree += 1;
                 found.unobserved.insert(path.clone());
-            } else if langspan_core::validate_observed_file(path, &FileState::Missing).is_err() {
+            } else if !named {
                 found.coverage.unreadable += 1;
                 found.unobserved.insert(path.clone());
             } else {

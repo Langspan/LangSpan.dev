@@ -1143,7 +1143,7 @@ fn an_untracked_repository_inside_is_left_out_and_named() {
     repo.write("src/a.rs", "pub fn edited() {}\n");
     let fresh = repo.fresh();
     assert_eq!(repo.remembering(&mut memo), fresh);
-    assert_eq!(fresh.coverage.submodule_paths, ["sub/"]);
+    assert_eq!(fresh.coverage.submodule_paths, ["sub"]);
     let changes = crate::git::observer::diff(&Some(before), &fresh);
     let changed: Vec<_> = changes.iter().map(|change| &*change.path).collect();
     assert_eq!(changed, ["src/a.rs"], "its files are not gone");
