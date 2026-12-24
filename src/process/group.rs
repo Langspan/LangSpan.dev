@@ -60,7 +60,9 @@ pub(crate) fn noted(file: &Path) -> Option<langspan_core::ProcessIdentity> {
 
 pub(crate) fn end_noted(leader: &langspan_core::ProcessIdentity) {
     if crate::process::probe(leader) == langspan_core::LivenessStatus::Alive
-        && let Some(leader) = i32::try_from(leader.pid).ok().and_then(rustix::process::Pid::from_raw)
+        && let Some(leader) = i32::try_from(leader.pid)
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
     {
         let _ = ProcessGroup { leader }.kill();
     }

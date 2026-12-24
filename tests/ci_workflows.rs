@@ -2770,10 +2770,7 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
     ] {
         assert!(skipped.contains(command), "macOS still runs {command}");
     }
-    for command in [
-        "cargo clippy",
-        "test-foreign-home.sh",
-    ] {
+    for command in ["cargo clippy", "test-foreign-home.sh"] {
         assert!(!skipped.contains(command), "macOS skips {command}");
     }
 }
