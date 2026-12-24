@@ -1248,6 +1248,10 @@ fn test_settings_a_release_might_read(source: &str) -> Vec<String> {
     let mut found = Vec::new();
     for (at, _) in program.match_indices(setting) {
         let name: String = program[at + 1..].split('"').next().unwrap().into();
+        let assigns_in_a_sample_command = name.contains('=');
+        if assigns_in_a_sample_command {
+            continue;
+        }
         let before = &program[program[..at]
             .rfind([';', '{', '}'])
             .map_or(0, |end| end + 1)..at];
@@ -1283,6 +1287,11 @@ fn a_release_build_reads_no_test_setting() {
     }
     let only_in_debug = format!("fn f() {{ crate::text::test_setting::var({name}) }}");
     assert!(test_settings_a_release_might_read(&only_in_debug).is_empty());
+    let sample = format!(
+        "fn f() {{ judge({}= git push\") }}",
+        name.trim_end_matches('"')
+    );
+    assert!(test_settings_a_release_might_read(&sample).is_empty());
     let reader = fs::read_to_string("src/text/test_setting.rs").unwrap();
     assert_eq!(reader.matches("std::env::").count(), 1);
     assert!(reader.contains("if cfg!(debug_assertions) {\n        std::env::var_os(name)"));
@@ -1293,7 +1302,7 @@ fn a_release_build_reads_no_test_setting() {
     }
     let mut found: Vec<_> = files
         .iter()
-        .filter(|path| !path.to_str().unwrap().ends_with("tests.rs"))
+        .filter(|path| !path.to_str().unwrap().ends_with("_tests.rs"))
         .filter(|path| !path.ends_with("option_matrix.rs"))
         .flat_map(|path| {
             test_settings_a_release_might_read(&fs::read_to_string(path).unwrap())
