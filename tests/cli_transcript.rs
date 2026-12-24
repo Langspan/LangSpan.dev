@@ -248,7 +248,6 @@ cases! {
     AutoCheckDisabled => "auto check disable",
     Swarm => "swarm",
     TaskLedger => "task ledger",
-    Wake => "wake",
     Briefing => "brief",
     StaleBase => "admit tool, stale base",
     UnreadLines => "admit tool, unread lines",
@@ -960,11 +959,6 @@ fn transcript_of_the_remaining_outcomes() {
     );
     assert_eq!(ended["swarm"]["ended"]["reason"], "lead_ended");
     t.swarm = None;
-    t.request(
-        "wake",
-        "r-wk1",
-        json!({"op": "wake_disable", "workspace_id": "w"}),
-    );
     let check_id = check["check"]["check_id"]
         .as_str()
         .unwrap_or("check")

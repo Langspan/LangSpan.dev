@@ -1,7 +1,7 @@
-//! The threat model and `docs/usage.md` state the wire protocol version,
-//! the oldest version still answered and the SQLite schema marker. Each statement is held to the constant it repeats:
-//! `PROTOCOL_VERSION` and `OLDEST_PROTOCOL_VERSION` in `src/protocol.rs`, and
-//! `SCHEMA_VERSION` in `src/store.rs`. Changing a constant without these
+//! The threat model and `docs/usage.md` state the wire protocol version and
+//! the SQLite schema marker. Each statement is held to the constant it repeats:
+//! `PROTOCOL_VERSION` in `src/protocol.rs` and `SCHEMA_VERSION` in
+//! `src/store.rs`. Changing a constant without these
 //! documents fails here. A document split into pages (`docs/usage.md` and the
 //! pages under `docs/usage/`) is read as one. The threat model also names
 //! releases (`vX.Y.Z`); each must be a release in `CHANGELOG.md`, which must
@@ -18,7 +18,6 @@ const DOCUMENTS: &[&str] = &["docs/security/threat-model.md", "docs/usage.md"];
 #[derive(Clone, Copy)]
 struct Versions {
     protocol: u16,
-    oldest: u16,
     schema: u16,
 }
 
@@ -39,7 +38,6 @@ fn schema_version() -> u16 {
 fn code_versions() -> Versions {
     Versions {
         protocol: langspan::protocol::PROTOCOL_VERSION,
-        oldest: langspan::protocol::OLDEST_PROTOCOL_VERSION,
         schema: schema_version(),
     }
 }
@@ -58,15 +56,12 @@ fn number(word: Option<&String>) -> Option<u16> {
 }
 
 /// What a document says, in the forms the three documents use:
-/// "Protocol 10" or "wire protocol is version 10"; "schema marker version
-/// 4"; and the answered range, as "versions 3 to 10" or as the list
-/// "version 9, 8, 7, 6, 5, 4 and 3 clients".
+/// "Protocol 10" or "wire protocol is version 10"; and "schema marker
+/// version 4".
 #[derive(Default)]
 struct Stated {
     protocol: Vec<u16>,
     schema: Vec<u16>,
-    ranges: Vec<(u16, u16)>,
-    lists: Vec<Vec<u16>>,
 }
 
 fn stated(text: &str) -> Stated {
@@ -84,26 +79,6 @@ fn stated(text: &str) -> Stated {
         }
         if is(index, "schema") && is(index + 1, "marker") && is(index + 2, "version") {
             found.schema.extend(number(at(index + 3)));
-        }
-        if is(index, "versions")
-            && is(index + 2, "to")
-            && let (Some(from), Some(to)) = (number(at(index + 1)), number(at(index + 3)))
-        {
-            found.ranges.push((from, to));
-        }
-        if is(index, "version") {
-            let mut list = Vec::new();
-            let mut next = index + 1;
-            while let Some(version) = number(at(next)) {
-                list.push(version);
-                next += 1;
-                if is(next, "and") {
-                    next += 1;
-                }
-            }
-            if list.len() > 1 && is(next, "clients") {
-                found.lists.push(list);
-            }
         }
     }
     found
@@ -131,27 +106,6 @@ fn problems(name: &str, text: &str, code: Versions) -> Vec<String> {
             problems.push(format!(
                 "{name} says schema marker version {version}; SCHEMA_VERSION is {}",
                 code.schema
-            ));
-        }
-    }
-    if found.ranges.is_empty() && found.lists.is_empty() {
-        problems.push(format!("{name} states no oldest answered version"));
-    }
-    for (from, to) in found.ranges {
-        if (from, to) != (code.oldest, code.protocol) {
-            problems.push(format!(
-                "{name} says versions {from} to {to}; the code answers {} to {}",
-                code.oldest, code.protocol
-            ));
-        }
-    }
-    let answered: Vec<u16> = (code.oldest..code.protocol).rev().collect();
-    for list in found.lists {
-        if list != answered {
-            problems.push(format!(
-                "{name} lists versions {list:?} as answered; the code answers {answered:?} \
-                 below {}",
-                code.protocol
             ));
         }
     }
@@ -423,15 +377,11 @@ fn the_release_pr_bumps_the_status_page() {
 
 #[test]
 fn the_finder_reads_the_forms_the_documents_use() {
-    let text = "Protocol 10 (versions 3 to 10 answered). The current wire protocol \
-        is version 10 and the SQLite schema\nmarker version 4. (version 9, 8, 7, 6, 5, \
-        4 and 3 clients are still answered). A client of protocol version 7 or \
-        earlier is told; version 3 clients get less.";
+    let text = "Protocol 10 (no other). The current wire protocol \
+        is version 10 and the SQLite schema\nmarker version 4.";
     let found = stated(text);
     assert_eq!(found.protocol, [10, 10]);
     assert_eq!(found.schema, [4]);
-    assert_eq!(found.ranges, [(3, 10)]);
-    assert_eq!(found.lists, [vec![9, 8, 7, 6, 5, 4, 3]]);
 }
 
 #[test]
@@ -458,10 +408,6 @@ fn a_changed_constant_fails_for_every_document() {
     for changed in [
         Versions {
             protocol: code.protocol + 1,
-            ..code
-        },
-        Versions {
-            oldest: code.oldest + 1,
             ..code
         },
         Versions {

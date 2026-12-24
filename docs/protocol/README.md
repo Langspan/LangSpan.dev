@@ -110,36 +110,30 @@ A request frame is an object with these fields
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `version` | integer, REQUIRED | The wire version the client speaks, from 3 to 10. Protocol 1 clients MUST send 10. |
+| `version` | integer, REQUIRED | The wire version the client speaks: 10. |
 | `request_id` | string, REQUIRED | 1 to 128 ASCII letters, digits, `.`, `_` or `-`. Identifies the request for an identical retry. |
 | `command` | object, REQUIRED | The operation. Its `op` field names it; [Commands](#commands) lists each. |
 | `capabilities` | array of strings, OPTIONAL | The capabilities the client reads (ADR 0037). |
 
 The coordinator MUST refuse a request with a field that its version does not
 define, or a command with a field that its `op` does not define, with
-`invalid_request`. It MUST answer `unsupported_version` to a `version`
-outside the range it answers.
+`invalid_request`. It MUST answer `unsupported_version` to any other
+`version`.
 
 **Capabilities.** When a request names `capabilities`, the coordinator grants
-the named capabilities it knows and ignores the names it does not know. When
-a request names none, the coordinator grants the capabilities of the
-request's version (ADR 0037). A coordinator MUST NOT send a field that a
-capability gates to a client it did not grant that capability. When a request
-names a capability the coordinator does not know, the response MUST carry
+the named capabilities it knows and ignores the names it does not know. A
+coordinator MAY send a client fields and events of a capability it did not
+name, and the client MUST ignore those it does not know. The links of
+`chained_events` and the intent frames of `intent_frames` are sent only to a
+client that names them. When a request names a capability the coordinator does not know, the response MUST carry
 `capabilities`, the names it granted.
 
 **Versioning.** Protocol 1 adds no wire version: it is wire version 10 with
 the four capabilities of [Status](#status) (ADR 0043, "Versioning"), and a
-protocol 1 client names all four. None of them reaches a client that does
-not name it, so a client of versions 3 to 10 that names none is answered in
-its own version's shape and is never sent a protocol 1 field or event. It
-still shares admission with protocol 1 clients: a keyed lease holds its
-whole-file edit, and a key it changed without reporting is refused once to
-the next keyed writer as changed outside any report. A coordinator that
-does not know one of the four answers with `capabilities`, as for any name
-it does not know. The client MUST treat each capability left out of that
-list as not granted, and use the wire version 10 form of what it gates,
-such as an `admit_tool` without `keys`. A breaking change becomes protocol
+protocol 1 client names all four. A coordinator that does not know one of the
+four answers with `capabilities`, as for any name it does not know. The
+client MUST treat each capability left out of that list as not granted, and
+use the wire version 10 form of what it gates, such as an `admit_tool` without `keys`. A breaking change becomes protocol
 2 and wire version 11.
 
 **Retries.** A request ID identifies one operation. A client that retries an
@@ -157,14 +151,13 @@ A response frame is an object with these fields
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `version` | integer | The request's version when the coordinator answers it; otherwise the coordinator's own. |
+| `version` | integer | 10. |
 | `request_id` | string | The request's ID, or `""` when the request could not be read. |
 | `replayed` | boolean | `true` when the outcome is a recorded one, answered again for an identical retry. |
 | `generation` | integer | The coordinator's current generation. `0` when the request was refused before the coordinator's state was read. |
 | `lease_valid` | boolean or `null` | For an outcome that names a lease (`admitted`, `completed`, an `observed` naming one), whether that lease is active, of the current generation and unexpired at the time of the answer. Otherwise `null`. |
 | `outcome` | object | What happened. Its `type` field names it. |
 | `capabilities` | array of strings | Present only as [Requests](#requests) says. |
-| `withheld` | integer | Present only for a client granted `withheld_events`: how many events of the page it was not sent because it cannot read their type. Never present for a client granted `opaque_events`, which is sent every event and reads one it cannot as an opaque event with its type name and sequence (ADR 0015). |
 
 A client MUST ignore a response field it does not know, in the response, its
 outcome and each object only responses carry (capability
@@ -550,9 +543,7 @@ linked worktrees. Omit it to include all workspaces. The coordinator returns a
 
 [`schema/event.schema.json`](schema/event.schema.json) defines the event
 types protocol 1 logs. The reference coordinator logs further types for its
-other features, and an event page carries them to a client that reads them;
-a version 10 client that names no capabilities reads most of them. The
-schema admits such an extension event by its `type` alone, a string that
+other features, and an event page carries them to every client. The schema admits such an extension event by its `type` alone, a string that
 names no type below. A client MUST skip an event whose type it does not
 know, and still read the rest of the page.
 
@@ -727,10 +718,6 @@ protocol_conformance`, which fills both from the reference, then review
 
 The vectors:
 
-- [`vectors/versioning.json`](vectors/versioning.json): a version 3 client
-  that names no capabilities beside a protocol 1 client, each answered in
-  its own shape; a name the coordinator does not know is answered with the
-  names it granted; the old client's unreported edit is refused once.
 - [`vectors/sessions.json`](vectors/sessions.json): registration, liveness,
   and refusals of an unknown workspace and a malformed request ID.
 - [`vectors/admission.json`](vectors/admission.json): all-or-none

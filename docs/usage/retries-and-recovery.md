@@ -49,62 +49,16 @@ that is a new request.
 ## Protocol and schema versions
 
 The current wire protocol is version 10 and the SQLite schema marker version 4
-(retention). Upgrade the daemon and clients together. Earlier persisted
-records remain readable; a build older than the marker refuses the file.
+(retention). The daemon answers version 10 only, which every release since
+0.5.0 speaks. After an upgrade restart the daemon: a process of the build
+before that still runs keeps working with it, and a client whose request an
+older daemon cannot read says so and asks for the restart.
 
-The daemon also answers earlier clients, without the fields later versions
-added:
-
-| Client version | Also without |
-| --- | --- |
-| 9 | The outline reads (`outlined` in session activity and the `read_outlined` event) that version 10 added. |
-| 8 | The above, and the note fields `symbol`, `tags`, `anchor_state` and `tag` that version 9 added (see [Notes about a definition](recap-notes-and-messages.md#notes-about-a-definition) for how an anchored note reaches them). |
-| 7 | The above, and the `inflight_partial` that version 8 added to a briefing. |
-| 6 | The above, and the briefing memory and context counts version 7 added. |
-| 5 | The above, and the `rebased` and `adapted` that version 6 added to a landing. |
-| 4 | The above, and the `refusal_outcomes` that version 5 added to a report's counts and the `interface_notice_ids` it added to a briefing. |
-| 3 | The above, and the rename fields version 4 added. |
-
-A client asks a daemon of an earlier build again in the version that daemon
-names.
-
-- A hook's briefing of changes only is asked of a daemon of version 6 or
-  earlier as the full view, which is all that daemon gives; a daemon of
-  version 7 or later still gives changes only.
-- A daemon without the `confirmed_briefings` capability tells a hook's
-  briefing when it decides it, as before. With it, an item is told only once
-  the hook confirms it returned it, so a hook that timed out tells it again at
-  the next prompt (issue #531).
-- A `--rebase` or `--adapt-renames` landing that a daemon of version 5 or
-  earlier could not record stops before it pushes, with nothing pushed:
-  restart the daemon after upgrading.
-
-### Capabilities
-
-Each request of this build also names, in `capabilities`, the named protocol
-capabilities it reads ([ADR 0037](../adr/0037-protocol-capabilities.md)).
-
-- A client that names none gets its version's set, so versions 3 to 10 keep
-  their shapes.
-- A daemon that knows fewer names answers with the ones it granted, and the
-  client asks again once with those.
-- A check's `symbol_findings` reach only clients of version 6 or later; an
-  earlier daemon records the check without them.
-- A version 10 daemon built before capabilities refuses the field: restart it
-  after upgrading.
-
-### Fields added without a new version
-
-A client of 0.6.0 or later (`tolerant_responses`) ignores a field it does not
-know in a response and in the objects only responses carry, so a later daemon
-can add one there without a new version
-([ADR 0015](../adr/0015-version-tolerance.md)). Requests and events stay
-strict. The response fields added since 0.6.0 without a new version, and what
-an earlier client gets instead:
-
-| Field | Release | An earlier client |
-| --- | --- | --- |
-| `call_breaks`'s `callers` | 0.8.0 | is sent the answer without it (`rename_holds`) |
+Each request names, in `capabilities`, the protocol features the client knows
+([ADR 0037](../adr/0037-protocol-capabilities.md)). The daemon sends every
+client the whole answer. A client ignores a field it does not know in a
+response, and reads an event of a type it does not know as an opaque one
+([ADR 0015](../adr/0015-version-tolerance.md)); requests stay strict.
 
 ## Mixed versions after an upgrade
 
@@ -139,7 +93,8 @@ aside, or start the later build again.
 A store last written by a release before `0.70.0`, or that names no release, is
 refused at startup with one line naming the version that last wrote it and the
 store file path; `state.sqlite3` and `state.sqlite3-wal` stay untouched. Start
-`0.70.0` once on it, then this build. To begin again instead, stop the daemon,
+`0.70.0` once on it, then this build: nothing is lost. `0.70.0` opens stores of
+`0.53.0` or later. To begin again instead, stop the daemon,
 move only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if
 present, out of the state directory, keeping `config.json`, `graph.sqlite3`,
 and landing state intact, and restart.

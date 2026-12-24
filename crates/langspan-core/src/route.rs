@@ -132,11 +132,6 @@ impl Command {
             | Command::SwarmAttach { .. }
             | Command::SwarmStop { .. }
             | Command::ObserveSessionWaiting { .. }
-            | Command::WakeEnable { .. }
-            | Command::WakeDisable { .. }
-            | Command::ObserveWake { .. }
-            | Command::WakeAttach { .. }
-            | Command::WakeAnswer { .. }
             | Command::RecordLanding { .. }
             | Command::TakeTurn { .. }
             | Command::ReleaseTurn { .. }

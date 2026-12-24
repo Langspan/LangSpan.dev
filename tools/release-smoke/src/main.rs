@@ -29,7 +29,7 @@ summary prints the compact verification block for a pre-release from those
 reports. Every input is optional; a missing one reads \"unavailable\".
 
 upgrade restores a golden store an earlier release wrote (default:
-fixtures/golden-0.56.0) and runs events verify, replay, the coordinator, doctor
+fixtures/golden-0.70.0) and runs events verify, replay, the coordinator, doctor
 and replay on it with the candidate. --from-npm-latest instead installs
 langspan@latest from npm, records state with it and runs the candidate on that;
 without the registry it reports skip and exits 0.

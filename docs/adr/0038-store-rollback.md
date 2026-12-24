@@ -52,11 +52,11 @@ golden store from before the table gains it.
 
 What a build promises to builds before and after it.
 
-- **Clients.** The daemon answers clients of protocol version 3 to the
-  current one (10), each in its own shape, and agrees on features by named
-  capabilities ([ADR 0037](0037-protocol-capabilities.md)). An event a client
-  can't read is left out of its pages. A client of this build ignores fields
-  it doesn't know in responses ([ADR 0015](0015-version-tolerance.md)).
+- **Clients.** The daemon answers protocol version 10 and no other (since 23
+  December 2026; before, versions 3 to 10, each in its own shape). It sends
+  every client the whole answer. A client of this build ignores fields it
+  doesn't know in responses and reads an event it doesn't know as an opaque
+  one ([ADR 0015](0015-version-tolerance.md)).
 - **The store is forward-compatible, and backward only while readable.**
   A build opens every store last written by a release from the floor (below)
   on; the golden stores in `tests/fixtures/store-VERSION/` hold that. An earlier build opens a later
@@ -130,7 +130,8 @@ read-write open:
 
 **Amended 23 December 2026 (floor at 0.70.0).** LangSpan has no users to
 carry along yet, so a build opens only stores last written by `0.70.0` or
-later. An unfinished `0.53` upgrade and a store without `oldest_writer`,
+later. A store of `0.53.0` or later is carried by starting `0.70.0` once on it,
+and the refusal says so. An unfinished `0.53` upgrade and a store without `oldest_writer`,
 `events.digest` or `chain_gaps` can no longer occur, and their checks are
 removed. Events that older releases wrote stay in an upgraded store as they
 are, so a field added to an event since then stays optional.

@@ -250,30 +250,14 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    fn observed_unadmitted_is_absent_on_old_daemons_and_visible_at_zero() {
-        let old = include_bytes!("../../fixtures/capabilities/observed_unadmitted/without.json")
-            .as_slice();
-        let current =
-            include_bytes!("../../fixtures/capabilities/observed_unadmitted/with.json").as_slice();
-        for (frame, known) in [(old, false), (current, true)] {
-            let response: crate::protocol::Response = serde_json::from_slice(frame).unwrap();
-            let langspan_core::Outcome::Report { report } = response.outcome else {
-                panic!()
-            };
-            for output in [text(&report), mcp_text(&report)] {
-                assert_eq!(
-                    output.contains("observed without admission"),
-                    known,
-                    "{output}"
-                );
-            }
-            let value = serde_json::to_value(&report).unwrap();
-            for rows in ["hosts", "sessions"] {
-                assert_eq!(
-                    value[rows][0]["counts"].get("edits_observed_unadmitted"),
-                    known.then_some(&serde_json::json!(0))
-                );
-            }
+    fn observed_unadmitted_is_visible_at_zero() {
+        let frame = include_bytes!("../../fixtures/observed-unadmitted-response-v10.json");
+        let response: crate::protocol::Response = serde_json::from_slice(frame).unwrap();
+        let langspan_core::Outcome::Report { report } = response.outcome else {
+            panic!()
+        };
+        for output in [text(&report), mcp_text(&report)] {
+            assert!(output.contains("observed without admission"), "{output}");
         }
     }
 

@@ -54,6 +54,7 @@ pub struct SemanticClaims {
     by_lease: BTreeMap<String, LeaseSymbols>,
 }
 
+#[cfg(test)]
 pub(super) fn replay_events(
     state: &mut State,
     events: &[Event],

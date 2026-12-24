@@ -50,20 +50,20 @@ it, for the reason its definition gives.
 | VER-012 | [Lossless failure summary](../engineering-standard.md#verification-integrity) | engineering-review, test-integrity | review |
 | DES-001 | [Codified taste](../engineering-standard.md#interaction-design) | terminal-design, usability-research, web-design-engineering | review |
 | DES-002 | [Frequency-based motion](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
-| DES-003 | [Instant keyboard response](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | test: `tests/live_terminal.rs` |
+| DES-003 | [Instant keyboard response](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
 | DES-004 | [Perceptual responsiveness](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
 | DES-005 | [Duration discipline](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
 | DES-006 | [Spatial continuity](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
 | DES-007 | [Object permanence](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
 | DES-008 | [Immediate press feedback](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
-| DES-009 | [Motion accessibility](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | test: `tests/setup/guide.rs` |
+| DES-009 | [Motion accessibility](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | test: `tests/redteam_cli.rs` |
 | DES-010 | [Targeted transitions](../engineering-standard.md#interaction-design) | web-design-engineering | review |
 | DES-011 | [Contextual exceptions](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
 | DES-012 | [Design vocabulary](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
 | DES-013 | [Comparative prototyping](../engineering-standard.md#interaction-design) | terminal-design, usability-research, web-design-engineering | review |
 | DES-014 | [Representative performance](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review |
 | DES-015 | [Mobile interaction integrity](../engineering-standard.md#interaction-design) | web-design-engineering | review |
-| DES-016 | [Adversarial UI testing](../engineering-standard.md#interaction-design) | terminal-design, usability-research, web-design-engineering | test: `tests/tui_matrix.rs`, `tests/tui_fuzz.rs` |
+| DES-016 | [Adversarial UI testing](../engineering-standard.md#interaction-design) | terminal-design, usability-research, web-design-engineering | test: `tests/redteam_cli.rs` |
 | DES-017 | [Independent design review](../engineering-standard.md#interaction-design) | usability-research, web-design-engineering | review |
 | DES-018 | [Human creative judgment](../engineering-standard.md#interaction-design) | usability-research, web-design-engineering | review |
 | DES-019 | [Before, after and why](../engineering-standard.md#interaction-design) | usability-research, web-design-engineering | review |
@@ -78,7 +78,7 @@ it, for the reason its definition gives.
 | REV-008 | [Human accountability](../engineering.md#reviewing-agent-changes) | behavioral-equivalence, engineering-review | review |
 | REV-009 | [Outcome-driven engineering](../engineering.md#reviewing-agent-changes) | delivery-engineering, engineering-review, product-discovery, product-value-research | review |
 | REV-010 | [Review noise accounting](../engineering.md#reviewing-agent-changes) | engineering-review | review |
-| TUI-001 | [TUI-first](../engineering-standard.md#product-experience-standards) | terminal-design, usability-research | review |
+| TUI-001 | [Host-first](../engineering-standard.md#product-experience-standards) | terminal-design, usability-research | review |
 | TUI-002 | [Keyboard-first](../engineering-standard.md#product-experience-standards) | terminal-design, usability-research | review |
 | TUI-003 | [Attention-first](../engineering-standard.md#product-experience-standards) | terminal-design, usability-research | review |
 | TUI-004 | [Causal storytelling](../engineering-standard.md#product-experience-standards) | terminal-design, usability-research | review |
@@ -118,4 +118,4 @@ it, for the reason its definition gives.
 | ORG-015 | [Foundation before automation](../engineering-standard.md#organic-engineering) | delivery-engineering, multi-agent-scaling | review |
 | ORG-016 | [Post-release outer ring](../engineering-standard.md#organic-engineering) | delivery-engineering | review |
 
-Of 105 principles, 105 are defined with examples, 105 are carried by a skill and 30 have an acceptance criterion that runs in a test suite.
+Of 105 principles, 105 are defined with examples, 105 are carried by a skill and 29 have an acceptance criterion that runs in a test suite.

@@ -88,14 +88,15 @@ FIX claude-code: the LangSpan skill in ~/.claude/skills/langspan/SKILL.md differ
 ### The store was written before 0.70.0
 
 ```text
-open coordination store: this store was last written by LangSpan 0.69.0; LangSpan >= 0.70.0 can no longer upgrade stores written before 0.70.0; stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart to start with an empty store
+open coordination store: this store was last written by LangSpan 0.69.0; this version opens stores last written by LangSpan 0.70.0 or later; stop the daemon, start LangSpan 0.70.0 once, then this version, and nothing is lost; to begin with an empty store instead, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart
 ```
 
 **Cause:** the store was last written by a release before `0.70.0`, or names no
 release. The coordinator checks the store read-only and leaves `state.sqlite3`
 and `state.sqlite3-wal` untouched.
 
-**Fix:** start 0.70.0 once on the store and then this build. Or stop the
+**Fix:** stop the coordinator, start 0.70.0 once on the store and then this
+build; nothing is lost. 0.70.0 opens stores of 0.53.0 or later. Or stop the
 coordinator, move only `state.sqlite3` (and `state.sqlite3-wal`,
 `state.sqlite3-shm` if present) out of the state directory so `config.json`,
 `graph.sqlite3`, and landing state stay intact, and restart the coordinator to

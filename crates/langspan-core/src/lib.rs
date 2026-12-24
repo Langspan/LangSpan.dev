@@ -49,6 +49,7 @@ mod records;
 mod refusal_outcome;
 mod refused;
 mod remote;
+mod removed;
 mod rename_holds;
 mod replying;
 mod report;
@@ -71,7 +72,6 @@ mod trail;
 mod typed_parts;
 mod usage;
 mod validate;
-mod wake;
 pub mod wcp;
 pub use wcp::wcp_discovery;
 mod workspaces;
@@ -151,11 +151,7 @@ pub use policy::{
     DEFAULT_WAIT_MS, MAX_UNSETTLED, MAX_WAIT_MS, Policy, PolicyCase, PolicyRow, SettledOutcome,
     UnsettledRefusal, WaitResult,
 };
-pub use protocol::{
-    CAPABILITIES, Capabilities, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION, PROTOCOL_VERSION_4,
-    PROTOCOL_VERSION_5, PROTOCOL_VERSION_6, PROTOCOL_VERSION_7, PROTOCOL_VERSION_8,
-    PROTOCOL_VERSION_9, PROTOCOL_VERSION_10, Request, Response,
-};
+pub use protocol::{CAPABILITIES, Capabilities, PROTOCOL_VERSION, Request, Response};
 pub use rank::{
     Dependent, QUALIFIER_BYTES, RANK_CANDIDATES, RankInputs, RankReason, is_qualifier,
     rank_definitions, rank_dependents, rank_inputs, validate_rank,
@@ -172,6 +168,7 @@ pub use recent::{
 pub use refusal_outcome::{PENDING, REFUSAL_WINDOW_MS, RefusalOutcome};
 pub use refused::{MAX_REFUSED, Refusals, RefusedRow};
 pub use remote::*;
+pub use removed::*;
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
 pub use report::{
     OTHER_HOST, REPORT_HISTORY_EVENTS, REPORT_SESSIONS, Report, ReportCounts, ReportHost,
@@ -223,7 +220,6 @@ pub(crate) use validate::{
     validate_relative_path, validate_session_liveness, validate_session_registration,
     validate_summary, validate_tool_identity, validate_workspace, validate_workspace_link_targets,
 };
-pub use wake::*;
 pub use workspaces::{
     MAX_ENDING_SESSIONS, MAX_WORKSPACE_PAGE, WorkspaceEnding, WorkspaceKept, WorkspaceSummary,
 };
@@ -538,11 +534,6 @@ fn decide_checked(
         | Command::SwarmAttach { .. }
         | Command::SwarmStop { .. }
         | Command::ObserveSessionWaiting { .. } => swarm::decide_swarm(state, command, now_ms),
-        Command::WakeEnable { .. }
-        | Command::WakeDisable { .. }
-        | Command::ObserveWake { .. }
-        | Command::WakeAttach { .. }
-        | Command::WakeAnswer { .. } => wake::decide(state, command, now_ms),
         Command::CheckStatus {
             workspace_id,
             tree_oid,
@@ -1087,7 +1078,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::WakeBound { .. }
         | Event::WakeAnswered { .. }
         | Event::WakeFinished { .. }
-        | Event::WakeFailed { .. } => wake::apply_wake(state, event)?,
+        | Event::WakeFailed { .. } => {}
         Event::CheckReported {
             session_ids,
             notice,
@@ -1390,7 +1381,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::Opaque { name } => return Err(unreadable_event(name)),
     }
     replying::apply(state, event);
-    wake::follow(state, event);
     Ok(())
 }
 

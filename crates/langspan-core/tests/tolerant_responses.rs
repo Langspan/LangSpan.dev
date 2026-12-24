@@ -3,7 +3,7 @@
 //! carries, which stay strict (ADR 0015). Pure parsing of the committed
 //! vectors: no daemon, socket or repository.
 
-use langspan_core::{CAPABILITIES, Request, Response};
+use langspan_core::{Request, Response};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -15,12 +15,17 @@ use std::collections::BTreeSet;
 /// are tolerant.
 const STRICT: &[&str] = &[
     "admitted-outcome-v10.json /outcome/lease",
+    "admitted-response-v10.json /outcome/lease",
     "adopted-outcome-v10.json /outcome/adoption",
-    "adopted-response-v3.json /outcome/adoption",
-    "adopted-response-v3.json /outcome/adoption/reason",
+    "adopted-response-v10.json /outcome/adoption",
+    "adopted-response-v10.json /outcome/adoption/reason",
     "auto-check-outcome-v10.json /outcome/check",
-    "between-steps-response-v4.json /outcome/interface_changes/N/changes/N",
+    "between-steps-response-v10.json /outcome/interface_changes/N/changes/N",
     "branch-observed-outcome-v10.json /outcome/observation",
+    "build-errors-response-v10.json /outcome/briefing/checks/N",
+    "build-errors-response-v10.json /outcome/briefing/checks/N/errors/N",
+    "build-errors-response-v10.json /outcome/briefing/checks/N/errors/N/error",
+    "build-errors-response-v10.json /outcome/briefing/checks/N/result",
     "call-breaks-outcome-v10.json /outcome/breaks/N/after_arity",
     "call-breaks-outcome-v10.json /outcome/breaks/N/before_arity",
     "call-breaks-outcome-v10.json /outcome/breaks/N/call",
@@ -31,6 +36,9 @@ const STRICT: &[&str] = &[
     "checkout-run-observed-outcome-v10.json /outcome/run",
     "checks-outcome-v10.json /outcome/checks/N/record",
     "checks-outcome-v10.json /outcome/checks/N/record/result",
+    "composition-table-response-v10.json /outcome/lease",
+    "composition-table-response-v10.json /outcome/lease/rebased_over/N",
+    "composition-table-response-v10.json /outcome/lease/rebased_over/N/key",
     "conflict-outcome-v10.json /outcome/holders/N",
     "context-recorded-outcome-v10.json /outcome/context",
     "dashboard-outcome-v10.json /outcome/dashboard/checks/N/result",
@@ -40,34 +48,34 @@ const STRICT: &[&str] = &[
     "disk-observed-outcome-v10.json /outcome/observation/before",
     "events-outcome-v10.json /outcome/events/N",
     "events-response-v10.json /outcome/events/N",
-    "events-response-v8.json /outcome/events/N",
-    "events-response-v9.json /outcome/events/N",
     "holders-outcome-v10.json /outcome/holders/N",
+    "intent-contracts-response-v10.json /outcome/intent",
+    "intent-contracts-response-v10.json /outcome/intent/parts/N",
     "intent-outcome-v10.json /outcome/intent",
+    "intent-overlaps-response-v10.json /outcome/intent",
     "interface-held-outcome-v10.json /outcome/changes/N/changes/N",
     "interface-observed-outcome-v10.json /outcome/notice",
     "interface-observed-outcome-v10.json /outcome/notice/changes/N",
     "keys-reported-outcome-v10.json /outcome/keys/N",
-    "lead-write-outcome-v10.json /outcome/starting/N",
-    "lead-write-outcome-v10.json /outcome/workers/N",
     "keys-reported-outcome-v10.json /outcome/keys/N/key",
     "landed-outcome-v10.json /outcome/landing",
-    "landed-response-v5.json /outcome/landing",
-    "landed-response-v6.json /outcome/landing",
-    "landed-response-v6.json /outcome/landing/rebased/N",
-    "message-briefing-response-v3.json /outcome/briefing/messages/N",
-    "message-briefing-response-v3.json /outcome/briefing/messages/N/to",
+    "landed-response-v10.json /outcome/landing",
+    "landed-response-v10.json /outcome/landing/rebased/N",
+    "lead-write-outcome-v10.json /outcome/starting/N",
+    "lead-write-outcome-v10.json /outcome/workers/N",
+    "message-briefing-response-v10.json /outcome/briefing/messages/N",
+    "message-briefing-response-v10.json /outcome/briefing/messages/N/to",
     "message-sent-outcome-v10.json /outcome/message",
     "message-sent-outcome-v10.json /outcome/message/to",
     "message-shown-outcome-v10.json /outcome/message/to",
     "message-status-outcome-v10.json /outcome/status/to",
-    "message-status-response-v3.json /outcome/status/to",
+    "message-status-response-v10.json /outcome/status/to",
     "observed-outcome-v10.json /outcome/observation",
     "observed-outcome-v10.json /outcome/observation/concurrent_holders/N",
     "presence-outcome-v10.json /outcome/setting",
     "readiness-outcome-v10.json /outcome/check",
     "readiness-outcome-v10.json /outcome/check/result",
-    "recall-response-v9.json /outcome/recall/notes/N/anchor",
+    "recall-response-v10.json /outcome/recall/notes/N/anchor",
     "recap-outcome-v10.json /outcome/recap/checks/N",
     "recap-outcome-v10.json /outcome/recap/checks/N/result",
     "recap-outcome-v10.json /outcome/recap/interface_changes/N",
@@ -79,37 +87,54 @@ const STRICT: &[&str] = &[
     "recap-outcome-v10.json /outcome/recap/teammates/N",
     "recap-outcome-v10.json /outcome/recap/teammates/N/publication",
     "recap-outcome-v10.json /outcome/recap/teammates/N/publication/work/N",
-    "recent-briefing-response-v3.json /outcome/briefing/recent/interface_changes/N/changes/N",
+    "recap-since-response-v10.json /outcome/recap/since/messages_unacknowledged/N/to",
+    "recent-briefing-response-v10.json /outcome/briefing/recent/interface_changes/N/changes/N",
     "remembered-outcome-v10.json /outcome/note",
-    "reserved-outcome-v10.json /outcome/held/N",
-    "reserved-outcome-v10.json /outcome/reservation",
     "remote-link-outcome-v10.json /outcome/link",
     "remote-outbox-outcome-v10.json /outcome/publication",
     "remote-outbox-outcome-v10.json /outcome/publication/work/N",
-    "retracted-briefing-response-v3.json /outcome/briefing/retracted/N",
+    "reservations-response-v10.json /outcome/briefing/reserved/N",
+    "reserved-outcome-v10.json /outcome/held/N",
+    "reserved-outcome-v10.json /outcome/reservation",
+    "retracted-briefing-response-v10.json /outcome/briefing/retracted/N",
     "session-liveness-outcome-v10.json /outcome/liveness",
     "session-liveness-outcome-v10.json /outcome/liveness/process",
     "session-outcome-v10.json /outcome/session",
-    "show-message-response-v3.json /outcome/message/to",
+    "show-message-response-v10.json /outcome/message/to",
     "stale-base-outcome-v10.json /outcome/stale/N/current",
     "stale-base-outcome-v10.json /outcome/stale/N/read",
-    "stale-base-response-v3.json /outcome/stale/N/current",
-    "stale-base-response-v3.json /outcome/stale/N/read",
+    "stale-base-response-v10.json /outcome/stale/N/current",
+    "stale-base-response-v10.json /outcome/stale/N/read",
     "status-outcome-v10.json /outcome/state",
     "status-outcome-v10.json /outcome/state/intents/intent-1",
     "status-outcome-v10.json /outcome/state/leases/lease-1",
     "status-outcome-v10.json /outcome/state/sessions/claude-code.alice",
     "status-outcome-v10.json /outcome/state/workspaces/app",
     "status-records-outcome-v10.json /outcome/records/N/workspace",
+    "swarm-add-response-v10.json /outcome/swarm/members/N/pane",
+    "swarm-add-response-v10.json /outcome/swarm/members/N/pane/started",
+    "swarm-add-response-v10.json /outcome/swarm/members/N/requested",
+    "swarm-add-response-v10.json /outcome/swarm/started",
+    "swarm-observations-response-v10.json /outcome/swarm/members/N/joined",
+    "swarm-observations-response-v10.json /outcome/swarm/members/N/joined/at",
+    "swarm-observations-response-v10.json /outcome/swarm/members/N/pane",
+    "swarm-observations-response-v10.json /outcome/swarm/members/N/pane/started",
+    "swarm-observations-response-v10.json /outcome/swarm/members/N/waiting/since",
+    "swarm-observations-response-v10.json /outcome/swarm/started",
     "swarm-outcome-v10.json /outcome/swarm/members/N/pane",
     "swarm-outcome-v10.json /outcome/swarm/members/N/pane/started",
     "swarm-outcome-v10.json /outcome/swarm/started",
+    "swarm-wait-source-response-v10.json /outcome/events/N",
+    "symbol-findings-response-v10.json /outcome/check",
+    "symbol-findings-response-v10.json /outcome/check/result",
+    "symbol-findings-response-v10.json /outcome/check/symbol_findings",
+    "symbol-findings-response-v10.json /outcome/check/symbol_findings/findings/N",
     "trails-outcome-v10.json /outcome/trails/N/trail",
-    "trails-response-v4.json /outcome/trails/N/trail",
-    "trails-response-v4.json /outcome/trails/N/trail/checks/N",
-    "trails-response-v4.json /outcome/trails/N/trail/checks/N/result",
-    "trails-response-v4.json /outcome/trails/N/trail/edited/N",
-    "trails-response-v4.json /outcome/trails/N/trail/edited/N/lines/N",
+    "trails-response-v10.json /outcome/trails/N/trail",
+    "trails-response-v10.json /outcome/trails/N/trail/checks/N",
+    "trails-response-v10.json /outcome/trails/N/trail/checks/N/result",
+    "trails-response-v10.json /outcome/trails/N/trail/edited/N",
+    "trails-response-v10.json /outcome/trails/N/trail/edited/N/lines/N",
     "turn-busy-outcome-v10.json /outcome/holder",
     "turn-outcome-v10.json /outcome/turn",
     "turn-queue-outcome-v10.json /outcome/holder",
@@ -117,16 +142,12 @@ const STRICT: &[&str] = &[
     "turn-waiting-outcome-v10.json /outcome/holder",
     "unread-lines-outcome-v10.json /outcome/lines/N",
     "unread-lines-outcome-v10.json /outcome/lines/N/lines/N",
-    "unread-lines-response-v3.json /outcome/lines/N",
-    "unread-lines-response-v3.json /outcome/lines/N/lines/N",
+    "unread-lines-response-v10.json /outcome/lines/N",
+    "unread-lines-response-v10.json /outcome/lines/N/lines/N",
     "usage-outcome-v10.json /outcome/usage/rows/N/tokens",
     "usage-outcome-v10.json /outcome/usage/tokens",
-    "wake-outcome-v10.json /outcome/wake",
-    "wake-outcome-v10.json /outcome/wake/last",
-    "wake-outcome-v10.json /outcome/wake/last/at",
-    "wake-outcome-v10.json /outcome/wake/last/step",
-    "wake-outcome-v10.json /outcome/wake/setting",
-    "wake-outcome-v10.json /outcome/wake/starts/N",
+    "versioned-keys-response-v10.json /outcome/lease",
+    "versioned-keys-response-v10.json /outcome/lease/renamed_to/N",
     "workspace-git-outcome-v10.json /outcome/git",
     "workspace-moved-outcome-v10.json /outcome/workspace",
     "workspace-outcome-v10.json /outcome/workspace",
@@ -237,144 +258,4 @@ fn requests_and_events_reject_a_field_they_do_not_know_at_every_level() {
     });
     assert!(events.len() > 100, "{} event places", events.len());
     assert!(accepted.is_empty(), "events accepted: {accepted:#?}");
-}
-
-const UNDOCUMENTED_RESPONSE_FIELDS: &[&str] = &[
-    "build_errors /outcome/briefing/checks/N/errors",
-    "composition_table /outcome/lease/rebased_over",
-    "intent_contracts /outcome/intent/parts",
-    "intent_contracts /outcome/intent/reads",
-    "intent_contracts /outcome/overlaps",
-    "intent_overlaps /outcome/overlaps",
-    "notice_recipients /outcome/recap/notice_recipients",
-    "observed_unadmitted /outcome/report/hosts/N/counts/edits_observed_unadmitted",
-    "observed_unadmitted /outcome/report/sessions/N/counts/edits_observed_unadmitted",
-    "recap_since /outcome/recap/since",
-    "reservations /outcome/briefing/reserved",
-    "swarm_add /outcome/swarm/members/N/requested",
-    "swarm_add /outcome/swarm/members/N/requested_wall_ms",
-    "swarm_add /outcome/swarm/members/N/unstarted_reason",
-    "swarm_observations /outcome/swarm/members/N/joined",
-    "swarm_observations /outcome/swarm/members/N/waiting/wait_source",
-    "swarm_wait_source /outcome/events/N/event/wait_source",
-    "versioned_keys /outcome/lease/renamed_to",
-];
-
-fn added_fields(with: &Value, without: &Value, at: String, out: &mut BTreeSet<(String, String)>) {
-    match (with, without) {
-        (Value::Object(w), Value::Object(wo)) => {
-            for (key, value) in w {
-                let next = format!("{at}/{key}");
-                match wo.get(key) {
-                    None => {
-                        out.insert((next, key.clone()));
-                    }
-                    Some(other) => added_fields(value, other, next, out),
-                }
-            }
-        }
-        (Value::Array(w), Value::Array(wo)) => {
-            for (left, right) in w.iter().zip(wo.iter()) {
-                added_fields(left, right, format!("{at}/N"), out);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn documented_unversioned_rows(markdown: &str) -> Vec<Vec<String>> {
-    let mut in_section = false;
-    let mut rows = Vec::new();
-    for line in markdown.lines() {
-        if line.trim() == "### Fields added without a new version" {
-            in_section = true;
-            continue;
-        }
-        if !in_section {
-            continue;
-        }
-        if line.starts_with("##") {
-            break;
-        }
-        if !line.starts_with("| ") || line.starts_with("| Field |") || line.starts_with("| ---") {
-            continue;
-        }
-        let tokens: Vec<String> = line
-            .split('`')
-            .skip(1)
-            .step_by(2)
-            .map(str::to_owned)
-            .collect();
-        if !tokens.is_empty() {
-            rows.push(tokens);
-        }
-    }
-    rows
-}
-
-#[test]
-fn response_fields_added_without_a_new_version_have_a_retries_and_recovery_row() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let doc = std::fs::read_to_string(root.join("docs/usage/retries-and-recovery.md")).unwrap();
-    let rows = documented_unversioned_rows(&doc);
-    assert!(
-        !rows.is_empty(),
-        "docs/usage/retries-and-recovery.md#fields-added-without-a-new-version must list response fields added without a new version; restore the section and table"
-    );
-    let mut undocumented = BTreeSet::new();
-    let mut checked = 0usize;
-    for entry in std::fs::read_dir(root.join("fixtures/capabilities")).unwrap() {
-        let dir = entry.unwrap().path();
-        if !dir.is_dir() {
-            continue;
-        }
-        let cap = dir.file_name().unwrap().to_string_lossy().to_string();
-        if !CAPABILITIES
-            .iter()
-            .any(|(name, since)| *name == cap && since.is_none())
-        {
-            continue;
-        }
-        let with_path = dir.join("with.json");
-        let without_path = dir.join("without.json");
-        if !with_path.is_file() || !without_path.is_file() {
-            continue;
-        }
-        let with: Value = serde_json::from_slice(&std::fs::read(&with_path).unwrap()).unwrap();
-        let without: Value =
-            serde_json::from_slice(&std::fs::read(&without_path).unwrap()).unwrap();
-        let _: Response = serde_json::from_value(with.clone()).unwrap();
-        let _: Response = serde_json::from_value(without.clone()).unwrap();
-        let outcome = with["outcome"]["type"].as_str().unwrap_or_default();
-        checked += 1;
-        let mut fields = BTreeSet::new();
-        added_fields(&with, &without, String::new(), &mut fields);
-        for (pointer, field) in fields {
-            let documented = rows.iter().any(|tokens| {
-                tokens.iter().any(|token| token == &field)
-                    && tokens.iter().any(|token| token == &cap || token == outcome)
-            });
-            if !documented {
-                undocumented.insert(format!("{cap} {pointer}"));
-            }
-        }
-    }
-    assert!(checked >= 10, "only {checked} capability vectors checked");
-    let allowed: BTreeSet<String> = UNDOCUMENTED_RESPONSE_FIELDS
-        .iter()
-        .map(|entry| entry.to_string())
-        .collect();
-    let missing: Vec<_> = undocumented.difference(&allowed).collect();
-    assert!(
-        missing.is_empty(),
-        "response fields added without a new protocol version need a row in \
-         docs/usage/retries-and-recovery.md#fields-added-without-a-new-version; \
-         add a row naming each capability and field: {missing:#?}"
-    );
-    let stale: Vec<_> = allowed.difference(&undocumented).collect();
-    assert!(
-        stale.is_empty(),
-        "now documented or gone from fixtures/capabilities; remove from \
-         UNDOCUMENTED_RESPONSE_FIELDS in crates/langspan-core/tests/tolerant_responses.rs: {stale:#?}"
-    );
 }

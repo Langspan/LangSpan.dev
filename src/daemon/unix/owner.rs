@@ -9,7 +9,6 @@ use super::{
 use super::{AskedToStop, Inputs, auto_check, auto_check_message};
 use crate::daemon::report_worker::ReportJob;
 use crate::daemon::subscriptions::Hub;
-use crate::daemon::wake_worker::Wakes;
 use crate::time::clock::Clock;
 use langspan_core::{Command, Outcome};
 use std::{
@@ -34,7 +33,6 @@ pub(super) struct Parts {
     pub(super) scan_sender: mpsc::SyncSender<crate::daemon::scan_worker::ScanJob>,
     pub(super) scan_results: mpsc::Receiver<ScanResult>,
     pub(super) index_sender: mpsc::SyncSender<IndexWork>,
-    pub(super) wakes: Wakes,
     pub(super) notice_sender: mpsc::SyncSender<notify::Notice>,
     pub(super) asked_to_stop: AskedToStop,
     pub(super) anchor: StateAnchor,
@@ -153,9 +151,8 @@ fn raise(notice_sender: &mpsc::SyncSender<notify::Notice>, notice: notify::Notic
 }
 
 impl Owner {
-    pub(super) fn start(mut parts: Parts, clock: &impl Clock) -> Self {
+    pub(super) fn start(parts: Parts, clock: &impl Clock) -> Self {
         let handoffs = notify::Handoffs::default();
-        crate::daemon::wake_worker::record_interrupted(&mut parts.store);
         let (scan_every, urgent_after) =
             scan_timing_of(std::env::var("LANGSPAN_TEST_SCAN_EVERY_MS").ok().as_deref());
         let next_scan = clock.instant();
@@ -243,7 +240,6 @@ impl Owner {
             parts
                 .liveness_worker
                 .poll_periodic(parts.store.state(), &mut self.previous_session);
-            parts.wakes.tick(parts.store.state());
             for notice in
                 self.handoffs
                     .due(parts.store.state(), clock.instant(), parts.handoff_after)

@@ -506,8 +506,7 @@ In flight in worktree "/home/user/app-quota" (claude-code session alice, not com
 A symbol the worktree renamed since `HEAD`, as an interface notice finds a
 rename (roadmap D7), keeps the name `HEAD` gave it: it is told to files that
 mention either name, and its line says `function "load_config" (renamed from
-"parse_config") in …`. Protocol version 3 clients get the line's data without
-the old name.
+"parse_config") in …`.
 
 Each signature is told once per session. A body change keeps the signature and
 is not told again; a new signature is told once more. A symbol stops being in

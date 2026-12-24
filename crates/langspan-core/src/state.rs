@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::Example;
-use crate::WakeWorkspace;
 use crate::remote::{RemoteDelivered, RemoteSent};
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor,
@@ -17,6 +16,15 @@ use crate::{
     TurnWaiter, UncoordinatedChange, UninstalledHost, Units, UnsettledRefusal, Workspace,
     WorkspaceGit, WorkspaceId, WriteRun,
 };
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Removed;
+
+impl<'de> Deserialize<'de> for Removed {
+    fn deserialize<D: serde::Deserializer<'de>>(reader: D) -> Result<Self, D::Error> {
+        serde::de::IgnoredAny::deserialize(reader).map(|_| Self)
+    }
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -122,9 +130,9 @@ pub struct State {
     pub(crate) swarms: BTreeMap<String, crate::Swarm>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) replaced_sessions: BTreeMap<SessionId, WorkspaceId>,
-    /// Wake per workspace (ADR 0049): off unless the owner turned it on.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) wakes: BTreeMap<String, WakeWorkspace>,
+    /// Wake settings, of a feature that was removed: read past, not kept.
+    #[serde(default, skip_serializing)]
+    pub(crate) wakes: Removed,
     /// Automatic check results not yet delivered, per session, newest first.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) check_notices: BTreeMap<String, Vec<CheckNotice>>,
@@ -224,11 +232,6 @@ impl State {
         self.generation = generation;
     }
 
-    /// Each session's activity, to reshape for an older client.
-    pub fn activities_mut(&mut self) -> impl Iterator<Item = &mut SessionActivity> {
-        self.activity.values_mut()
-    }
-
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -297,11 +300,6 @@ impl State {
 
     pub fn clock_anchor(&self) -> Option<ClockAnchor> {
         self.clock_anchor
-    }
-
-    /// Wake per workspace (ADR 0049).
-    pub fn wakes(&self) -> &BTreeMap<String, WakeWorkspace> {
-        &self.wakes
     }
 
     pub fn refusals(&self) -> &[RecentRefusal] {

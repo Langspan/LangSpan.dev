@@ -255,7 +255,10 @@ fn run_writer_seed(seed: u64, reach: &mut WriterReach) {
         let error = result.err().unwrap_or_else(|| panic!("{context}: opened"));
         let error = error.to_string();
         assert!(error.contains(&expected), "{context}: {error}");
-        assert!(error.contains("LangSpan >= 0.70.0"), "{context}: {error}");
+        assert!(
+            error.contains("LangSpan 0.70.0 or later"),
+            "{context}: {error}"
+        );
         let [main, wal, shm] = file_bytes(&path);
         assert!(main == bytes[0], "{context}: refusal changed the main file");
         assert!(

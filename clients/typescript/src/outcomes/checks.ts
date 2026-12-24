@@ -8,7 +8,6 @@ import type {
   QueuedLanding,
   Turn,
   Swarm,
-  WakeWorkspace,
 } from "../records.ts";
 import type { LedgerTask } from "../values.ts";
 
@@ -31,13 +30,6 @@ export interface TaskLedgerOutcome {
 export interface SwarmOutcome {
   type: "swarm";
   swarm: Swarm;
-}
-
-/** Wake in the workspace after a wake command (ADR 0049). */
-export interface WakeOutcome {
-  type: "wake";
-  workspace_id: string;
-  wake: WakeWorkspace;
 }
 
 export interface CheckRecordedOutcome {

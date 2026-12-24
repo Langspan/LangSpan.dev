@@ -16,7 +16,7 @@ pub const STORE: &str = "state.sqlite3";
 pub const KEPT: &[&str] = &[STORE, "config.json"];
 
 pub fn default_fixture() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/golden-0.56.0")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/golden-0.70.0")
 }
 
 pub fn manifest_value(text: &str, key: &str) -> Option<String> {

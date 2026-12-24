@@ -969,44 +969,6 @@
         }
       ]
     },
-    "wakes": {
-      "quiet": {
-        "last": {
-          "at": {
-            "at_ms": 60200,
-            "generation": 2
-          },
-          "host": "claude-code",
-          "message_id": "m-quiet-2",
-          "step": {
-            "message_id": "m-quiet-2",
-            "reason": "host_missing",
-            "step": "failed"
-          },
-          "wake_id": "wake-2"
-        },
-        "starts": [
-          {
-            "at_ms": 60125,
-            "generation": 2
-          }
-        ],
-        "waiting": {
-          "m-quiet-1": {
-            "at_ms": 125,
-            "generation": 2
-          },
-          "m-quiet-2": {
-            "at_ms": 126,
-            "generation": 2
-          }
-        },
-        "woken": [
-          "m-quiet-2",
-          "m-quiet-1"
-        ]
-      }
-    },
     "workspace_git": {
       "tree": {
         "branch_ref": "refs/heads/feature",

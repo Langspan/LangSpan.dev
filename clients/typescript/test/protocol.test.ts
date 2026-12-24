@@ -22,21 +22,18 @@ const fixture = (name: string) =>
 
 const version: Request = { version: PROTOCOL_VERSION, request_id: "version-1", command: { op: "version" } };
 
-test("observed unadmitted edits distinguish an older daemon from observed zero", async () => {
-  for (const [vector, expected] of [["without", undefined], ["with", 0]] as const) {
-    const transport: Transport = {
-      exchange: async (frame) => {
-        assert.ok(JSON.parse(frame).capabilities.includes("observed_unadmitted"));
-        return fixture(`capabilities/observed_unadmitted/${vector}.json`);
-      },
-    };
-    const client = new Client(transport, { requestId: () => "read" });
-    const outcome = await client.request({ op: "report", workspace_id: "demo", from_ms: 0 });
-    assert.equal(outcome.type, "report");
-    for (const rows of [outcome.report.hosts, outcome.report.sessions]) {
-      const count: number | undefined = rows[0]!.counts.edits_observed_unadmitted;
-      assert.equal(count, expected);
-    }
+test("a report counts observed unadmitted edits, zero included", async () => {
+  const transport: Transport = {
+    exchange: async (frame) => {
+      assert.ok(JSON.parse(frame).capabilities.includes("observed_unadmitted"));
+      return fixture("observed-unadmitted-response-v10.json");
+    },
+  };
+  const client = new Client(transport, { requestId: () => "read" });
+  const outcome = await client.request({ op: "report", workspace_id: "demo", from_ms: 0 });
+  assert.equal(outcome.type, "report");
+  for (const rows of [outcome.report.hosts, outcome.report.sessions]) {
+    assert.equal(rows[0]!.counts.edits_observed_unadmitted, 0);
   }
 });
 
