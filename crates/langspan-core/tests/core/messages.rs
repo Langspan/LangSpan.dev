@@ -618,13 +618,13 @@ mod retraction {
         assert_eq!(source(&state), None);
         let decide = json!({"op": "decide", "workspace_id": "work", "author": null,
             "text": "t", "paths": ["a.rs"], "avoid": ["x"]});
-        let retract = json!({"op": "retract_message", "workspace_id": "work",
+        let withdraw = json!({"op": "retract_message", "workspace_id": "work",
             "from": null, "message_id": "m1"});
         let forged = json!({"op": "send_message", "workspace_id": "work", "from": "alice",
             "to": null, "text": "t", "paths": [], "sender_source": OWN_TERMINAL});
         for (n, (mut old, code)) in [
             (decide, "sender_unknown"),
-            (retract, "sender_unknown"),
+            (withdraw, "sender_unknown"),
             (forged, "invalid_message"),
         ]
         .into_iter()
@@ -642,6 +642,17 @@ mod retraction {
             assert!(!matches!(done, Outcome::Error { .. }), "{old}: {done:?}");
         }
         assert_eq!(source(&state).as_deref(), Some(OWN_TERMINAL));
+
+        run(
+            &mut state,
+            &mut log,
+            "notice",
+            send(None, None, "from LangSpan", &[]),
+        );
+        let last = langspan_core::status_message_id(&state, "work", None, None).unwrap();
+        assert_eq!(last, "new-2", "the owner's newest");
+        let (id, _, _) = retracted(run(&mut state, &mut log, "r", retract("work", None, None)));
+        assert_eq!(id, "new-2");
     }
 
     /// `(message_id, withdrawn_unread, told_to_disregard)`.
@@ -775,6 +786,20 @@ mod retraction {
     }
 
     #[test]
+    fn a_reader_is_told_who_withdrew_a_message() {
+        let (mut state, mut log) = ready();
+        for (id, by) in [("m1", Some("alice")), ("m2", None)] {
+            let message = send(Some("alice"), Some("bob"), id, &[]);
+            run(&mut state, &mut log, id, message);
+            told(&mut state, &mut log, "bob", &format!("b-{id}"));
+            let withdraw = retract("work", by, Some(id));
+            run(&mut state, &mut log, &format!("r-{id}"), withdraw);
+            let notice = state.retracted_notices()["bob"].last().unwrap();
+            assert_eq!(notice.from.as_deref(), by, "{id}");
+        }
+    }
+
+    #[test]
     fn last_withdraws_the_senders_newest_message_and_no_other() {
         let (mut state, mut log) = ready();
         for (id, from) in [("m1", "alice"), ("m2", "alice"), ("m3", "bob")] {
@@ -806,7 +831,11 @@ mod retraction {
             error_code(run(&mut state, &mut log, "r3", retract("work", None, None))),
             "unknown_message"
         );
-        run(&mut state, &mut log, "m4", send(None, None, "owner", &[]));
+        let mut owner = send(None, None, "owner", &[]);
+        if let Command::SendMessage { sender_source, .. } = &mut owner {
+            *sender_source = Some(OWN_TERMINAL.into());
+        }
+        run(&mut state, &mut log, "m4", owner);
         let (id, _, _) = retracted(run(&mut state, &mut log, "r4", retract("work", None, None)));
         assert_eq!(id, "m4");
     }

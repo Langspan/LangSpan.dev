@@ -128,7 +128,7 @@ pub struct Message {
 pub struct RetractedMessage {
     pub message_id: String,
     pub workspace_id: String,
-    /// The message's sender; `None` for the owner.
+    /// The sender who withdrew it; `None` for the owner.
     pub from: Option<String>,
     /// The first `RETRACTED_TEXT_BYTES` of its text, cut at a character
     /// boundary.
@@ -535,6 +535,9 @@ fn sent_message<'a>(
             .find(|message| message.message_id == id),
         None => list(&state.message_history)
             .iter()
+            .filter(|message| {
+                message.from.is_some() || message.sender_source.as_deref() == Some(OWN_TERMINAL)
+            })
             .find(|message| message.from.as_deref() == from),
     }
 }
@@ -1150,7 +1153,7 @@ pub(crate) fn apply_message_retracted(
         let notice = RetractedMessage {
             message_id: message_id.clone(),
             workspace_id: workspace_id.clone(),
-            from: withdrawn.from.clone(),
+            from: by.as_ref().and(withdrawn.from),
             text,
             cut,
         };
