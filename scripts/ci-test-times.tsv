@@ -2,8 +2,7 @@
 # (tools/gate-checks/src/hosted/ci_shards.rs) to balance the full lane's
 # shards. Columns: platform, nextest binary id, test name (* for the
 # binary's other tests), seconds, tests. Rewrite a platform's rows from
-# full runs' JUnit reports, dry runs on (a test in several runs gets its
-# mean):
+# full runs' JUnit reports (a test in several runs gets its mean):
 #   bash scripts/gate-checks.sh ci-shards record --platform linux run-*/junit-linux-*/junit.xml
 linux	langspan	*	32.3	489
 linux	langspan	hook::rename_hold::tests::a_rename_check_left_unanswered_leaves_the_admission_half_the_budget	2.0	1
@@ -86,24 +85,6 @@ linux	langspan::auto_checks	switching_the_workspace_forgets_a_check_waiting_to_r
 linux	langspan::auto_checks	switching_the_workspace_stops_a_check_running_in_the_old_checkout	3.1	1
 linux	langspan::auto_checks	the_hook_never_waits_for_the_check_and_turning_it_off_stops_one_running	3.6	1
 linux	langspan::auto_checks	with_the_automatic_check_off_nothing_runs_after_a_batch_of_writes	2.5	1
-linux	langspan::benchmark_harness	*	0.0	2
-linux	langspan::benchmark_harness	a_pre_tool_hook_that_starts_late_refuses_nothing	3.8	1
-linux	langspan::benchmark_harness	a_real_refusal_reaches_the_run_record	9.3	1
-linux	langspan::benchmark_harness	driver_planning_oracle_and_refusals	19.1	1
-linux	langspan::benchmark_harness	dry_run_a_changer_that_works_around_the_change_is_change_not_made	8.3	1
-linux	langspan::benchmark_harness	dry_run_awareness_only_arm	24.7	1
-linux	langspan::benchmark_harness	dry_run_hedging_fails_in_every_arm	16.5	1
-linux	langspan::benchmark_harness	dry_run_langspan_arm_following_briefings	79.4	1
-linux	langspan::benchmark_harness	dry_run_langspan_arm_ignoring_briefings	53.0	1
-linux	langspan::benchmark_harness	dry_run_records_an_ignored_option	3.6	1
-linux	langspan::benchmark_harness	dry_run_with_stagger_tells_dependents_before_their_first_write	23.7	1
-linux	langspan::benchmark_harness	dry_run_with_the_watcher_installed_a_session_takes_its_turn	12.7	1
-linux	langspan::benchmark_harness	dry_run_worktrees_arm	19.9	1
-linux	langspan::benchmark_harness	holder_wait_comparison	7.1	1
-linux	langspan::benchmark_harness	repair_records_and_summary	3.8	1
-linux	langspan::benchmark_harness	runner_mechanics	6.5	1
-linux	langspan::benchmark_harness	standin_hooks	11.3	1
-linux	langspan::benchmark_harness	the_hook_log_wrapper	10.2	1
 linux	langspan::between_steps	*	3.5	4
 linux	langspan::between_steps	a_notice_a_prompt_briefing_showed_is_recorded_and_not_told_again	5.3	1
 linux	langspan::between_steps	a_watcher_ends_quietly_at_its_bound	3.1	1
@@ -161,12 +142,10 @@ linux	langspan::daemon	*	1.1	10
 linux	langspan::daemon	without_the_test_setting_scans_are_at_least_two_seconds_apart	3.1	1
 linux	langspan::daemon_contract	*	1.1	6
 linux	langspan::daemon_contract	answers_longer_than_one_frame_are_cut_to_fit_and_say_so	4.8	1
-linux	langspan::dashboard	*	0.5	5
 linux	langspan::demo	*	0.5	4
 linux	langspan::doctor_library	*	0.0	1
 linux	langspan::event_vectors	*	0.0	1
 linux	langspan::formatter_notice	*	3.7	6
-linux	langspan::gemini_removed	*	0.3	6
 linux	langspan::git_observer	*	3.2	23
 linux	langspan::git_output	*	0.1	3
 linux	langspan::golden_stores	*	0.0	2
@@ -207,7 +186,6 @@ linux	langspan::mcp	stdio_check_write_reports_a_peers_signature_body_lines_and_h
 linux	langspan::mcp_frame	*	2.7	5
 linux	langspan::mcp_hooked	*	4.0	5
 linux	langspan::mcp_hooked	the_list_returns_to_every_tool_when_hooks_go_quiet	4.1	1
-linux	langspan::measure_ci	*	1.1	10
 linux	langspan::messages	*	4.3	27
 linux	langspan::network_git	*	0.1	3
 linux	langspan::network_git	a_hanging_credential_helper_is_killed_with_its_process_group_at_the_deadline	3.0	1
@@ -377,24 +355,6 @@ macos	langspan::auto_checks	switching_the_workspace_forgets_a_check_waiting_to_r
 macos	langspan::auto_checks	switching_the_workspace_stops_a_check_running_in_the_old_checkout	2.3	1
 macos	langspan::auto_checks	the_hook_never_waits_for_the_check_and_turning_it_off_stops_one_running	2.3	1
 macos	langspan::auto_checks	with_the_automatic_check_off_nothing_runs_after_a_batch_of_writes	2.0	1
-macos	langspan::benchmark_harness	*	0.0	2
-macos	langspan::benchmark_harness	a_pre_tool_hook_that_starts_late_refuses_nothing	5.1	1
-macos	langspan::benchmark_harness	a_real_refusal_reaches_the_run_record	9.5	1
-macos	langspan::benchmark_harness	driver_planning_oracle_and_refusals	23.7	1
-macos	langspan::benchmark_harness	dry_run_a_changer_that_works_around_the_change_is_change_not_made	15.3	1
-macos	langspan::benchmark_harness	dry_run_awareness_only_arm	38.4	1
-macos	langspan::benchmark_harness	dry_run_hedging_fails_in_every_arm	38.6	1
-macos	langspan::benchmark_harness	dry_run_langspan_arm_following_briefings	126.0	1
-macos	langspan::benchmark_harness	dry_run_langspan_arm_ignoring_briefings	113.5	1
-macos	langspan::benchmark_harness	dry_run_records_an_ignored_option	4.4	1
-macos	langspan::benchmark_harness	dry_run_with_stagger_tells_dependents_before_their_first_write	28.4	1
-macos	langspan::benchmark_harness	dry_run_with_the_watcher_installed_a_session_takes_its_turn	14.0	1
-macos	langspan::benchmark_harness	dry_run_worktrees_arm	43.8	1
-macos	langspan::benchmark_harness	holder_wait_comparison	5.8	1
-macos	langspan::benchmark_harness	repair_records_and_summary	2.8	1
-macos	langspan::benchmark_harness	runner_mechanics	7.4	1
-macos	langspan::benchmark_harness	standin_hooks	13.4	1
-macos	langspan::benchmark_harness	the_hook_log_wrapper	10.1	1
 macos	langspan::between_steps	*	4.4	4
 macos	langspan::between_steps	a_notice_a_prompt_briefing_showed_is_recorded_and_not_told_again	5.9	1
 macos	langspan::between_steps	a_watcher_ends_quietly_at_its_bound	3.5	1
@@ -466,13 +426,11 @@ macos	langspan::daemon	*	2.1	10
 macos	langspan::daemon	without_the_test_setting_scans_are_at_least_two_seconds_apart	3.3	1
 macos	langspan::daemon_contract	*	1.7	6
 macos	langspan::daemon_contract	answers_longer_than_one_frame_are_cut_to_fit_and_say_so	5.0	1
-macos	langspan::dashboard	*	1.3	5
 macos	langspan::demo	*	0.8	4
 macos	langspan::doctor_library	*	0.1	1
 macos	langspan::event_vectors	*	0.1	1
 macos	langspan::formatter_notice	*	7.1	5
 macos	langspan::formatter_notice	a_workspace_formatter_names_another_sessions_uncommitted_files_once	2.3	1
-macos	langspan::gemini_removed	*	0.7	6
 macos	langspan::git_observer	*	11.6	21
 macos	langspan::git_observer	a_scan_during_a_conflicted_merge_or_rebase_completes_and_marks_the_conflicts	2.0	1
 macos	langspan::git_observer	the_default_file_bound_versions_exactly_4096_files	8.8	1
@@ -532,7 +490,6 @@ macos	langspan::landing	a_push_that_timed_out_before_reaching_the_remote_is_sett
 macos	langspan::landing	a_push_that_timed_out_while_the_target_moved_stays_unknown_with_how_to_check	3.4	1
 macos	langspan::landing	a_rebase_landing_pushes_linear_history_whose_tree_is_the_checked_tree	3.2	1
 macos	langspan::landing	a_rebased_adapted_landing_names_the_adapted_commit_that_landed	2.9	1
-macos	langspan::landing	a_rebased_or_adapted_landing_is_not_pushed_through_a_daemon_that_cannot_record_it	5.1	1
 macos	langspan::landing	a_rename_that_already_landed_is_followed_and_said	2.9	1
 macos	langspan::landing	a_second_landing_waits_its_turn_and_lands_on_the_new_target_with_its_check_run_again	8.9	1
 macos	langspan::landing	a_target_rename_is_reported_with_each_use_the_branch_adds	2.5	1
@@ -560,7 +517,6 @@ macos	langspan::mcp	stdio_check_write_reports_a_peers_signature_body_lines_and_h
 macos	langspan::mcp_frame	*	4.7	5
 macos	langspan::mcp_hooked	*	4.1	5
 macos	langspan::mcp_hooked	the_list_returns_to_every_tool_when_hooks_go_quiet	4.2	1
-macos	langspan::measure_ci	*	3.0	10
 macos	langspan::messages	*	11.4	27
 macos	langspan::network_git	*	0.4	3
 macos	langspan::network_git	a_hanging_credential_helper_is_killed_with_its_process_group_at_the_deadline	3.1	1

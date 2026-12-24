@@ -632,13 +632,8 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
 fn main_runs_the_full_lane_and_land_pushes_use_the_fast_lane() {
     let ci = fs::read_to_string(".github/workflows/check.yml").unwrap();
     assert!(ci.contains("\n  push:\n    branches: [main, \"land/**\"]\n"));
-    let predicate = "FAST_LANE: &fast-lane ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land/')) }}";
+    let predicate = "FAST_LANE: &fast-lane ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository)) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land/')) }}";
     assert!(ci.contains(predicate));
-    assert_eq!(
-        ci.matches("startsWith(github.head_ref, 'promote/')")
-            .count(),
-        1
-    );
     assert!(ci.contains("fast: ${{ env.FAST_LANE }}"));
     let linux_tests = ci
         .split("\n  linux-tests:\n")
@@ -768,26 +763,19 @@ done
 
 #[test]
 #[cfg(unix)]
-fn the_gate_runs_its_tests_in_a_short_root_of_its_own_and_checks_only_that_root_for_strays() {
-    for (stray_exit, gate_exit, last) in [
-        (1, 1, "land-gate: stray followers failed (exit 1)"),
-        (0, 0, "land-gate: passed"),
+fn the_gate_runs_its_tests_in_a_short_root_of_its_own() {
+    for (exit, last) in [
+        (0, "land-gate: passed"),
+        (3, "land-gate: the named tests failed (exit 3)"),
     ] {
-        let root = support::scratch_dir("ls-gate-strays");
+        let root = support::scratch_dir("ls-gate-root");
         let caller_tmp = root.join("tmp");
         fs::create_dir_all(&caller_tmp).unwrap();
         fs::copy("scripts/land-gate.sh", root.join("land-gate.sh")).unwrap();
         fs::write(root.join("gate-tests.sh"), "echo 'test(=named)'\n").unwrap();
         fs::write(
             root.join("test-foreign-home.sh"),
-            "echo \"$LANGSPAN_TEST_SCRATCH_ROOT\" > \"$(dirname \"$0\")/tests-root\"\n",
-        )
-        .unwrap();
-        fs::write(
-            root.join("gate-checks.sh"),
-            format!(
-                "[ \"$1\" = stray-followers ] || exit 9\nshift\nmode=$1\nrecorded=$2\nshift 2\nfor dir in \"$@\"; do [ -d \"$dir\" ] || exit 7; done\n[ \"$mode\" = --record ] || [ -f \"$recorded\" ] || exit 8\necho \"$mode $recorded $*\" >> \"$(dirname \"$0\")/calls\"\n[ \"$mode\" = --record ] && exit 0\nexit {stray_exit}\n"
-            ),
+            format!("[ -d \"$LANGSPAN_TEST_SCRATCH_ROOT\" ] || exit 7\necho \"$LANGSPAN_TEST_SCRATCH_ROOT\" > \"$(dirname \"$0\")/tests-root\"\nexit {exit}\n"),
         )
         .unwrap();
         let gate = Command::new("sh")
@@ -799,29 +787,17 @@ fn the_gate_runs_its_tests_in_a_short_root_of_its_own_and_checks_only_that_root_
             .env_remove("LANGSPAN_TEST_SCRATCH_ROOT")
             .output()
             .unwrap();
-        let calls = fs::read_to_string(root.join("calls")).unwrap_or_default();
         let tests_root = fs::read_to_string(root.join("tests-root")).unwrap_or_default();
-        let words: Vec<&str> = calls.split_whitespace().collect();
-        let (recorded, scratch) = (
-            words.get(1).copied().unwrap_or(""),
-            words.get(2).copied().unwrap_or(""),
-        );
-        let left = [recorded, scratch]
-            .iter()
-            .filter(|path| !path.is_empty() && std::path::Path::new(path).exists())
-            .count();
         fs::remove_dir_all(&root).unwrap();
-        assert_eq!(gate.status.code(), Some(gate_exit), "{gate:?}");
+        assert_eq!(gate.status.code(), Some(exit), "{gate:?}");
         let log = String::from_utf8(gate.stdout).unwrap();
         assert_eq!(log.lines().last(), Some(last), "{log}");
-        assert_eq!(
-            calls,
-            format!("--record {recorded} {scratch}\n--baseline {recorded} {scratch}\n"),
-            "{log}"
-        );
+        let scratch = tests_root.trim_end();
         let name = scratch.strip_prefix("/tmp/").unwrap_or_default();
         assert!(name.len() == 4 && name.starts_with('l'), "{scratch}");
-        assert_eq!(tests_root, format!("{scratch}\n"), "{log}");
-        assert_eq!(left, 0, "{recorded} or {scratch} outlived the gate");
+        assert!(
+            !std::path::Path::new(scratch).exists(),
+            "{scratch} outlived the gate"
+        );
     }
 }

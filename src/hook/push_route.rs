@@ -105,9 +105,7 @@ pub fn pre_push(
     let by_agent = Arc::new(AtomicBool::new(crate::process::marked()));
     let (known, (answer, answered)) = (by_agent.clone(), mpsc::channel());
     std::thread::spawn(move || {
-        let agent = known.load(Ordering::Relaxed)
-            || super::push_woken::reason().is_some()
-            || crate::process::started_by_agent();
+        let agent = known.load(Ordering::Relaxed) || crate::process::started_by_agent();
         known.store(agent, Ordering::Relaxed);
         let twice = || from != setup::ENTRY && setup::runs_the_entry(&root, Instant::now() + LIMIT);
         let judged = (agent && !twice()).then(|| match refs() {
@@ -152,9 +150,6 @@ fn for_a_person_too(reason: String) -> String {
 }
 
 fn judge(state_dir: &Path, root: &Path, (remote, url): (&str, &str), refs: &str) -> Option<String> {
-    if let Some(reason) = super::push_woken::reason() {
-        return Some(reason);
-    }
     let until = Instant::now() + LIMIT;
     let settings = settings(root, remote, until);
     if settings.as_ref().is_ok_and(|settings| settings.passes) {
@@ -361,9 +356,6 @@ fn quote(text: &str) -> String {
 /// The shell hook's part: a push that gets round Git's hook is refused, and
 /// so is any push while that hook is not there to judge it.
 pub(crate) fn check(config: &Config, call: &ShellCall, deadline: Instant) -> Option<Reply> {
-    if let Some(reply) = super::push_woken::check(call) {
-        return Some(reply);
-    }
     let found = crate::shell::push_text(&call.command);
     if !found.pushes && found.round.is_none() {
         return None;
@@ -381,7 +373,7 @@ pub(crate) fn check(config: &Config, call: &ShellCall, deadline: Instant) -> Opt
     })
 }
 
-pub(super) fn deny(reason: String, detail: String) -> Reply {
+fn deny(reason: String, detail: String) -> Reply {
     Reply {
         message_output: Vec::new(),
         stdout: json!({

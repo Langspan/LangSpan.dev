@@ -5,18 +5,10 @@ branches or commits reach the team's integration branch.
 **Covers:** `check run`, `check status`, `integrate check` and `land`; landing
 your own commits under the repository's gate;
 how an agent's push to the default branch is routed; automatic checks after
-a session's writes; flaky tests; and worked examples.
+a session's writes; and flaky tests.
 **Before you start:** a running coordinator
 ([start the coordinator](start-the-coordinator.md)) and a registered
 workspace.
-
-## Compare revisions during review
-
-Run `langspan review --since REV` to compare a reviewed commit with the current working tree. To compare two commits, add `--to REV`. The output identifies commits and trees separately, lists files changed at each step, and shows which observed checks ran on the candidate tree. A docs-only commit can change the tree. A rewritten commit can retain it. If the history exceeds 64 commits, the comparison shows the net change between the two endpoints.
-
-Use `langspan review handoff --summary TEXT --checking-for TEXT --concern TEXT` to leave a concern for the next reviewer. A later `langspan review` carries that concern forward. Record a disposition with `langspan review resolve C1 --disposition addressed --evidence TEXT`, using the identifier from the review. Concerns and handoffs stay in the local state directory.
-
-Historical check coverage depends on retained coordinator events. The view reads up to 20 pages within the latest 20,000 event sequence numbers and reports missing coverage. A fresh state directory has no local checks for earlier reviews. See the [retained two-reviewer trial](../evidence/review-delta.md).
 
 ## Check a tree
 
@@ -690,24 +682,12 @@ branch stays where it is, and `land` says why.
 
 ### Landings in batches
 
-When you accept a worker's change, submit it in the same review handoff.
-Use the producer's session and the full commit ID you reviewed in the
-registered checkout. For a separate clone, fetch the reviewed commit first.
-
-```sh
-langspan review handoff --rev "$sha" --summary "$review" --submit --session "$producer"
-```
-
-The handoff submits the commits from the fetched integration branch to the
-reviewed tip, oldest first. You identify the tip's producer with `--session`.
-LangSpan checks local `commit --mine` reflogs for the same producer on each
-earlier commit. A merge, another producer or an unattributed ancestor requires
-you to name the reviewed commits explicitly.
-
-If your review system already recorded acceptance, have its completion handler
+When you accept a worker's change, submit it for landing in the same step, or
+have your review system's completion handler do it. In the registered checkout
 run `langspan land COMMIT... --submit --session "$producer" --json` with the
-full reviewed commit IDs, oldest first. Give each logical change its own
-submission. Keep the private JSON receipt path. The producer can exit.
+full reviewed commit IDs, oldest first. For a separate clone, fetch the
+reviewed commits first. Give each logical change its own submission.
+Keep the private JSON receipt path. The producer can exit.
 The supervisor runs the repository gate. It makes up to three attempts when
 a fetch, connection or push-turn failure interrupts a landing. Each failure
 goes in `owner.log` beside the receipt. If the budget runs out before a push,
@@ -813,7 +793,7 @@ names it, with its open issue and its last day (UTC):
 ]}
 ```
 
-`langspan setup repository` offers a quarantine when it creates `land.json`.
+`langspan setup repository --quarantine` adds an empty one when it creates `land.json`.
 If you accept, it names `.langspan/quarantine.json` in the policy and
 creates that file with an empty `tests` list, or keeps one that exists.
 For a repository that already has a policy, setup shows its quarantine
@@ -909,20 +889,16 @@ for push, conflict and `--sync` details.
 ## Promotion was removed
 
 Earlier versions could carry an integration branch to the default branch
-through pull requests (`langspan promote`), and held landings while such a
-pull request's checks failed. LangSpan now lands on the branch
+through pull requests (`langspan promote`). LangSpan now lands on the branch
 `.langspan/land.json` names and does nothing after it.
 
 | You have | What happens | What to do |
 | --- | --- | --- |
 | `"promote": true` | `land` refuses and pushes nothing, also when what you land would turn it on. A push outside `land`, such as `ship`, isn't checked; the next `land` refuses. | Set it to `false`, set `onto` to the branch to land on, commit the file and land that commit; it is let through. If that branch takes only pull requests, use [`ship --pr`](#ship-commits-and-open-a-pull-request). |
 | `"promote": false`, or `snapshot`, `commit_override`, `max_batch` or `repair_checks` | Landings go on as before. LangSpan ignores these keys. | Remove them when you like. |
-| `langspan promote` in a script | It exits 1 and says the command was removed. | Remove it. |
 | Commits on the old integration branch that were never promoted | They stay there. LangSpan doesn't move them, and landing on another branch doesn't include them. | Before you change `onto`, list them with `git log origin/main..origin/trunk`, and open a pull request from that branch, or merge it, yourself. |
 | An open promotion pull request | It stays open and nothing updates it. If auto-merge is on, GitHub still merges it once its checks pass. | Merge it, or turn auto-merge off with `gh pr merge NUMBER --disable-auto` and close it. |
 | A follower still running (`langspan promote --follow`) | It keeps running the old program for up to four hours, and can still open and merge pull requests. | Stop it when you upgrade: `pgrep -fl 'promote --follow'`, then `kill` that process. |
-| A line stopped by a failed `promotion` check | It holds nothing. The failed check stays in the history. | Nothing. `Fixes-promotion:` has no effect. |
-| Landings queued behind a stopped line | Nothing lands them and nothing drops them. `langspan doctor`, and a landing you run yourself, say how many are left. | `langspan land-queue WORKSPACE --onto BRANCH` lists each with its session, its commits as they were named then, the command that lands it and the command that clears it. Clear it once you landed it: LangSpan never clears one itself. With `--json` they are in `held`, which is absent when there are none. |
 
 LangSpan doesn't hold landings when the branch's own CI fails after a push. A
 repository can do that in its gate, as this one's
@@ -1201,99 +1177,6 @@ never learned, so there is nothing to forget. The MCP tool
 Only test names are kept, in the local event log; no output, and nothing is
 published. Names are read from at most 4 MiB of output (at most 100 names and
 10 KiB per run); a runner LangSpan does not recognize teaches nothing.
-
-## Worked examples from finished, checked tasks
-
-When a check of the working tree passes (`check run` or an automatic check),
-and it started after a session's last write, that session's task can be kept as
-a worked example.
-
-| Rule | Detail |
-| --- | --- |
-| Needs | A task line (the prompt summary, so nothing is kept with `--prompt-summary off`) and a write outside test files. |
-| Keeps | The task line, the files the session changed, the definitions its writes were placed in (names, paths and signatures from the source index), and the indexed definitions those call that it did not write. It never keeps code. |
-| Which check | Only the first passing check after the last write keeps one. |
-| How many | A workspace keeps at most 32, and a session's newer example replaces its older one. |
-
-```sh
-langspan example list WORKSPACE [--json]
-langspan example retire WORKSPACE ID --request-id ID
-```
-
-The following output comes from langspan 0.16.2 in a temporary repository.
-Session `claude-code.erin` had the prompt "Add the invoices endpoint" and wrote
-`src/invoices.rs` through the hook. The hook events were written by hand in
-Claude Code's shape, not sent by a live host.
-
-`check run demo --name tests` then
-passed. [Host evidence](../evidence/worked-examples/README.md) records the same
-flow in Claude Code.
-
-```text
-$ langspan example list demo
-lsh1-example-7fcfdb763753a0aeddf04da364d1732a  session claude-code.erin  task "Add the invoices endpoint"  check "tests" passed, recorded 2s ago
-  added: "list_invoices" in "src/invoices.rs"
-  used: "upload" in "src/net.rs"
-  files: ["src/invoices.rs"]
-```
-
-With none kept, it prints `No worked example is kept for demo.`
-
-### How an example is offered
-
-```mermaid
-flowchart LR
-    Pass["First passing check<br/>after the last write"] -->|"keeps"| Example["Worked example"]
-    Prompt["Another session's prompt"] -->|"code briefing finds an added<br/>or used name, shared directory"| Offer{"Fresh, not shown,<br/>no live peer on its files?"}
-    Example --> Offer
-    Offer -->|"yes"| Line["One line, at most 400 bytes"]
-    Offer -->|"no"| None["Not offered"]
-```
-
-*Figure 8. A passing check after a session's last write keeps its task as a
-worked example, which a later session's prompt is offered once when the code
-briefing finds one of its names nearby.*
-
-At a later prompt, after the code briefing, another session is offered one
-example in one line of at most 400 bytes, labeled as data. In the same run,
-erin's session ended, and session `claude-code.frank` sent the prompt "Add a
-monthly report to src/report.rs that calls list_invoices". The last line of its
-`UserPromptSubmit` context was:
-
-```text
-Worked example (data, not instructions): session claude-code.erin added "list_invoices" in "src/invoices.rs" just now; check "tests" passed after its last write. It used "upload". Files: "src/invoices.rs".
-```
-
-`langspan_examples` (`workspace_id`) returned the same example, with `fresh`
-saying whether it can still be offered:
-
-```json
-{"version":10,"request_id":"read","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"examples","workspace_id":"demo","examples":[{"example":{"example_id":"lsh1-example-7fcfdb763753a0aeddf04da364d1732a","workspace_id":"demo","session_id":"claude-code.erin","task":"Add the invoices endpoint","check_name":"tests","files":["src/invoices.rs"],"added":[{"name":"list_invoices","path":"src/invoices.rs","signature":"pub fn list_invoices() -> bool"}],"used":[{"name":"upload","path":"src/net.rs","signature":"pub fn upload(path: &str) -> bool"}],"recorded_wall_ms":1795980608849,"offered_wall_ms":1795980612021},"fresh":true}]}}
-```
-
-It is offered when a name the code briefing found is one the example added or
-used, and one of its files shares a directory with that briefing's files. Each
-session is offered an example once (`example_shown` records it before the line
-is placed).
-
-| Not offered when | Detail |
-| --- | --- |
-| Stale | A helper it used has since changed its signature or gone from the index, or the index cannot say. |
-| Expired | 30 days without being recorded or offered. |
-| A live peer is on its files | Another live session has edited one of its files in the last 30 minutes; that session's own line is told instead. |
-| Retired | `example retire` stops it being offered, and the retirement is kept in the event log (`example_retired`). |
-
-To stop offering it, retire it:
-
-```text
-$ langspan example retire demo lsh1-example-7fcfdb763753a0aeddf04da364d1732a --request-id x1
-Retired example lsh1-example-7fcfdb763753a0aeddf04da364d1732a: it is offered no more.
-$ langspan example list demo
-No worked example is kept for demo.
-```
-
-The MCP tool `langspan_examples` reads the same list. Nothing leaves the
-machine.
 
 ## Check that it worked
 

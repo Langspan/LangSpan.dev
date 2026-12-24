@@ -14,9 +14,7 @@ mod support;
 mod golden;
 
 use langspan::ipc::client;
-use langspan::protocol::{
-    MAX_FRAME_BYTES, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION, Request, Response,
-};
+use langspan::protocol::{MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, Response};
 use langspan_core::{Command, Outcome};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
@@ -261,23 +259,20 @@ fn every_request_type_is_answered_through_the_socket_in_every_version_the_daemon
         "unsupported_version",
     ];
     for (name, vector) in &vectors {
-        for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-            let mut request = vector.clone();
-            request["version"] = json!(version);
-            let id = format!("contract-{version}");
-            request["request_id"] = json!(id);
-            let reply = daemon.exchange(&frame(&request));
-            let case = format!("{name} at version {version}: {reply}");
-            assert!(
-                reply.len() <= MAX_FRAME_BYTES && reply.ends_with('\n'),
-                "{case}"
-            );
-            assert_eq!(reply.matches('\n').count(), 1, "{case}");
-            let response: Response = serde_json::from_str(&reply).expect(&case);
-            assert_eq!(response.version, version, "{case}");
-            assert_eq!(response.request_id, id, "{case}");
-            assert!(!unread.contains(&error_code(&response.outcome)), "{case}");
-        }
+        let mut request = vector.clone();
+        let id = "contract";
+        request["request_id"] = json!(id);
+        let reply = daemon.exchange(&frame(&request));
+        let case = format!("{name}: {reply}");
+        assert!(
+            reply.len() <= MAX_FRAME_BYTES && reply.ends_with('\n'),
+            "{case}"
+        );
+        assert_eq!(reply.matches('\n').count(), 1, "{case}");
+        let response: Response = serde_json::from_str(&reply).expect(&case);
+        assert_eq!(response.version, PROTOCOL_VERSION, "{case}");
+        assert_eq!(response.request_id, id, "{case}");
+        assert!(!unread.contains(&error_code(&response.outcome)), "{case}");
     }
 }
 
@@ -287,9 +282,9 @@ fn a_version_the_daemon_does_not_answer_is_refused_in_the_current_version() {
     let status = json!({"request_id": "old", "command": {"op": "status"}});
     let export = json!({"request_id": "old", "command": {"op": "graph_export", "workspace_id": "app", "path": "/x"}});
     for (name, request, version) in [
-        ("unsupported-older", &status, OLDEST_PROTOCOL_VERSION - 1),
+        ("unsupported-older", &status, PROTOCOL_VERSION - 1),
         ("unsupported-newer", &status, PROTOCOL_VERSION + 1),
-        ("unsupported-transfer", &export, OLDEST_PROTOCOL_VERSION - 1),
+        ("unsupported-transfer", &export, PROTOCOL_VERSION - 1),
     ] {
         let mut request = request.clone();
         request["version"] = json!(version);
@@ -490,21 +485,14 @@ fn answers_longer_than_one_frame_are_cut_to_fit_and_say_so() {
 }
 
 #[test]
-fn the_summary_vector_reads_counts_only_when_it_requests_the_capability() {
+fn the_summary_vector_reads_counts() {
     let daemon = Daemon::start();
     let vector = include_bytes!("../fixtures/state-summary-command-v10.json");
-    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
-        let mut request: Value = serde_json::from_slice(vector).unwrap();
-        request["version"] = json!(version);
-        let reply = daemon.exchange(&frame(&request));
-        let response: Response = serde_json::from_str(&reply).unwrap();
-        assert!(
-            matches!(response.outcome, Outcome::StateSummary { .. }),
-            "{reply}"
-        );
-        request.as_object_mut().unwrap().remove("capabilities");
-        let reply = daemon.exchange(&frame(&request));
-        let response: Response = serde_json::from_str(&reply).unwrap();
-        assert_eq!(error_code(&response.outcome), "invalid_request", "{reply}");
-    }
+    let request: Value = serde_json::from_slice(vector).unwrap();
+    let reply = daemon.exchange(&frame(&request));
+    let response: Response = serde_json::from_str(&reply).unwrap();
+    assert!(
+        matches!(response.outcome, Outcome::StateSummary { .. }),
+        "{reply}"
+    );
 }

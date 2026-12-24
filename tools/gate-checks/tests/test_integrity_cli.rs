@@ -124,7 +124,7 @@ fn a_base_that_does_not_resolve_writes_no_report_and_fails() {
     ]);
     assert_ne!(run.code, Some(0), "{}", run.all());
     assert!(!fx.repo.join("error.json").exists(), "{}", run.all());
-    assert!(!run.stderr.trim().is_empty(), "{}", run.all());
+    assert!(run.stderr.contains("fatal: "), "{}", run.all());
 }
 
 #[test]

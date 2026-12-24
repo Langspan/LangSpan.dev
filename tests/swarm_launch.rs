@@ -28,17 +28,17 @@ mod end;
 mod interruption;
 #[path = "swarm_launch/lead.rs"]
 mod lead;
-#[path = "swarm_launch/menu.rs"]
-mod menu;
+#[path = "swarm_launch/needed.rs"]
+mod needed;
 #[path = "swarm_launch/start_order.rs"]
 mod start_order;
+#[path = "swarm_launch/steps.rs"]
+mod steps;
 #[path = "swarm_launch/stop.rs"]
 mod stop;
 #[path = "swarm_launch/stop_exits.rs"]
 mod stop_exits;
 mod support;
-#[path = "swarm_launch/tui.rs"]
-mod tui;
 #[path = "swarm_launch/watcher.rs"]
 mod watcher;
 #[path = "swarm_launch/workspace.rs"]
@@ -61,6 +61,8 @@ use std::{
     process::{Command as Process, Stdio},
     time::Duration,
 };
+/// The protected flow in `critical_flows` reads its terminal through this name.
+use steps as tui;
 
 /// tmux 3.2 or later; skipped without it unless `LANGSPAN_REQUIRE_TOOLS=1`.
 fn require_tmux() -> bool {
@@ -145,10 +147,14 @@ impl Fixture {
         self.start_daemon_with(Path::new(env!("CARGO_BIN_EXE_langspan")));
     }
     fn start_daemon_with(&mut self, binary: &Path) {
+        self.start_daemon_in(binary, &[]);
+    }
+    fn start_daemon_in(&mut self, binary: &Path, env: &[(&str, &Path)]) {
         let mut daemon = Process::new(binary);
         support::in_home(&mut daemon, &self.home())
             .env("PATH", self.path())
             .env("LANGSPAN_AUTOSTART", "off")
+            .envs(env.iter().copied())
             .args(["daemon", "--state-dir"])
             .arg(support::socket_fits(self.state()))
             .stdout(Stdio::null())
@@ -190,6 +196,7 @@ impl Fixture {
             },
             swarm: None,
             home: Some(self.home()),
+            look: false,
         }
     }
 
@@ -261,6 +268,7 @@ if [ "$1" = "--version" ]; then
   echo '2.1.337 (Claude Code)'
   exit 0
 fi
+[ "$1" = auth ] && exit
 log="{base}/claude-$$.log"
 {{
   printf 'cwd=%s\n' "$(pwd -P)"
@@ -648,14 +656,15 @@ fn a_start_is_refused_before_anything_opens() {
 
     let mut env = fixture.env();
     let empty = fixture.base.join("empty");
-    std::os::unix::fs::symlink(fixture.base.join("bin/claude"), empty.join("claude")).unwrap();
+    support::write_executable(empty.join("claude"), "#!/bin/sh\nexit 0\n");
     env.tmux.path = Some(empty.into_os_string());
     let error = fixture.start(&with, &env).unwrap_err().to_string();
     assert!(
-        error.contains(&format!(
-            "install it with: {}",
-            langspan::tmux::install_command()
-        )),
+        error.contains("tmux is required")
+            && match langspan::tmux::install_command() {
+                "brew install tmux" => error.ends_with("See https://brew.sh"),
+                command => error.contains(command),
+            },
         "{error}"
     );
     nothing_opened();
@@ -718,7 +727,7 @@ fn disabled_hooks_refuse_before_reservation_and_respect_local_overrides() {
 }
 
 #[test]
-fn a_plugin_only_claude_install_passes_preflight_unless_hooks_or_the_plugin_are_off() {
+fn the_plugin_alone_is_not_enough_as_its_hooks_need_langspan_on_the_tools_path() {
     if !require_tmux() {
         return;
     }
@@ -730,20 +739,19 @@ fn a_plugin_only_claude_install_passes_preflight_unless_hooks_or_the_plugin_are_
     fs::create_dir_all(&project).unwrap();
     let local = project.join("settings.local.json");
 
-    fs::write(&local, r#"{"enabledPlugins":{"langspan@langspan":false}}"#).unwrap();
     let error = fixture.start(&[], &fixture.env()).unwrap_err().to_string();
     assert!(
         error.contains("hooks don't cover this workspace"),
+        "{error}"
+    );
+    assert!(
+        error.contains("langspan install --hosts claude-code --apply"),
         "{error}"
     );
     fs::write(&local, r#"{"disableAllHooks":true}"#).unwrap();
     let error = fixture.start(&[], &fixture.env()).unwrap_err().to_string();
     assert!(error.contains("disableAllHooks"), "{error}");
     assert!(fixture.live().is_none());
-
-    fs::remove_file(&local).unwrap();
-    fixture.start(&[], &fixture.env()).unwrap();
-    assert!(fixture.live().is_some());
 }
 
 /// `swarm start --json` is for scripts: it prints the launch as JSON and
@@ -909,6 +917,8 @@ fn a_failed_member_kill_keeps_stop_retryable() {
             "#!/bin/sh\nfor arg do\n  if [ \"$arg\" = kill-pane ]; then echo 'test kill failure' >&2; exit 1; fi\ndone\nexec {real} \"$@\"\n"
         ),
     );
+    let first = Process::new(&stub).arg("-V").output().unwrap();
+    assert!(first.status.success(), "{first:?}");
     let stop = || swarm::stop_with(&fixture.state(), &fixture.workspace(), &fixture.env());
     let refused = stop();
     assert!(
@@ -1100,6 +1110,26 @@ impl Fixture {
 fn attach_in_terminal(f: &Fixture, launched: &Launched, bare: bool) {
     let expected = format!("langspan-{}", launched.swarm_id);
     let term = f.base.join("recorder");
+    if bare {
+        let way = format!("Go there: langspan swarm attach {}", launched.swarm_id);
+        support::wait_for(
+            "bare langspan to name the way back",
+            Duration::from_secs(8),
+            || {
+                let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
+                support::in_home(&mut cmd, &f.home())
+                    .env("PATH", f.path())
+                    .env("LANGSPAN_AUTOSTART", "off")
+                    .env("LANGSPAN_STATE_DIR", f.state())
+                    .env("TERM", "xterm-256color")
+                    .current_dir(f.root());
+                let mut bare = support::terminal::Session::lead_as("session", &cmd, false, 30, 200);
+                bare.pump(Duration::from_secs(5));
+                let shown = bare.flat();
+                shown.contains(&way).then_some(()).ok_or(shown)
+            },
+        );
+    }
 
     let mut cmd = Process::new("tmux");
     support::in_home(&mut cmd, &f.home())
@@ -1109,7 +1139,6 @@ fn attach_in_terminal(f: &Fixture, launched: &Launched, bare: bool) {
         .env_remove("TMUX")
         .env_remove("TMUX_PANE")
         .env("LANGSPAN_STATE_DIR", f.state())
-        .env("LANGSPAN_NO_ANIMATION", "1")
         .arg("-S")
         .arg(&term)
         .args([
@@ -1134,38 +1163,9 @@ fn attach_in_terminal(f: &Fixture, launched: &Launched, bare: bool) {
             "TMUX_PANE",
             env!("CARGO_BIN_EXE_langspan"),
         ]);
-    if !bare {
-        cmd.args(["swarm", "attach"]).arg(&launched.swarm_id);
-    }
+    cmd.args(["swarm", "attach"]).arg(&launched.swarm_id);
     let out = cmd.output().unwrap();
     assert!(out.status.success(), "{out:?}");
-    if bare {
-        support::wait_until(
-            "return row on the front door",
-            Duration::from_secs(8),
-            || {
-                let screen = Process::new("tmux")
-                    .env("PATH", f.path())
-                    .arg("-S")
-                    .arg(&term)
-                    .args(["capture-pane", "-p", "-t", "screen:"])
-                    .output()
-                    .unwrap();
-                String::from_utf8_lossy(&screen.stdout)
-                    .contains(&format!("Return to swarm {}", launched.swarm_id))
-            },
-        );
-        assert!(
-            Process::new("tmux")
-                .env("PATH", f.path())
-                .arg("-S")
-                .arg(&term)
-                .args(["send-keys", "-t", "screen:", "Enter"])
-                .status()
-                .unwrap()
-                .success()
-        );
-    }
     support::wait_until(
         "client attached to recorded session",
         Duration::from_secs(8),
@@ -1319,10 +1319,17 @@ fn return_to_owner_selects_only_the_recorded_window_or_prints_its_destination() 
         "#{socket_path},#{pid},0",
         "sleep 90",
     ]);
-    for context in [None, Some(other.trim())] {
+    for (context, agent) in [
+        (None, false),
+        (Some(other.trim()), false),
+        (Some(value), true),
+    ] {
         let mut cmd = f.attach_cli();
-        if let Some(other) = context {
-            cmd.env("TMUX", other).env("TMUX_PANE", pane);
+        if let Some(server) = context {
+            cmd.env("TMUX", server).env("TMUX_PANE", pane);
+        }
+        if agent {
+            cmd.env("LANGSPAN_SWARM_MEMBER", "claude-1");
         }
         let out = cmd.output().unwrap();
         let message = String::from_utf8(out.stdout).unwrap();

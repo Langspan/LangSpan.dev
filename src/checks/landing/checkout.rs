@@ -119,7 +119,7 @@ pub(super) fn run_policy(
     }
     let paths = policy_paths(candidate, base, argv, deadline)?;
     integrate::with_policy_checkout(candidate, base, &paths, deadline, |policy| {
-        if integrate::working_tree(policy, deadline)?.1 != index_tree(policy, deadline)?
+        if integrate::rehashed_tree(policy, deadline)?.1 != index_tree(policy, deadline)?
             || git::output(
                 policy,
                 &[

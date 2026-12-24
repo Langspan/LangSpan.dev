@@ -132,4 +132,4 @@ admit valid retries. [ADR 0005](0005-source-versions-and-stale-writes.md)
   hook's latency with a large file has not been measured.
 - The protocol stays at version 3, unreleased: `admit_tool` and leases gain an
   optional `regions`, and a conflict an optional `regions`. Golden vector:
-  `fixtures/admit-regions-request-v3.json`.
+  `fixtures/admit-regions-request-v10.json`.

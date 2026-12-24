@@ -22,9 +22,6 @@ pub struct QueueView {
     pub waiting: Vec<langspan_core::QueuedLanding>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub recent_failures: Vec<String>,
-    /// Filled in only for the person who asks with `land-queue`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub held: Vec<super::Held>,
 }
 
 /// One attempt at landing `target` while the push turn is held: the
@@ -76,7 +73,7 @@ pub(super) fn renew(
     turn: &Turn,
     ttl_ms: u64,
     step: &str,
-) -> Result<u16, crate::Error> {
+) -> Result<(), crate::Error> {
     ask(
         state,
         super::fresh_id(request, "renew", &[step]),
@@ -89,7 +86,7 @@ pub(super) fn renew(
             queue: None,
         },
     )
-    .map(|response| response.version)
+    .map(drop)
 }
 
 /// Take the push turn for `target`'s branch (waiting in line up to

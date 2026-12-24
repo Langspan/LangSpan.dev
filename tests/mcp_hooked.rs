@@ -808,7 +808,7 @@ async fn every_tool_is_listed_with_tools_all_in_every_state() {
     assert!(!all.instructions().contains("langspan_session_register"));
 }
 
-/// The measurement recorded in `benchmarks/mcp-tools/README.md`: bytes of
+/// Bytes of
 /// the tool list as served (each tool as compact JSON, the form a host
 /// receives) and of the server instructions, for every tool and for the
 /// list `--tools hooked` serves while hooks report. Print it with

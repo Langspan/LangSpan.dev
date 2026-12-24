@@ -205,8 +205,7 @@ fn is_subscribe(bytes: &[u8]) -> bool {
 /// Why a request that does not parse as a typed request is refused.
 fn invalid_request() -> String {
     format!(
-        "expected a typed request of protocol version {} to {PROTOCOL_VERSION}; unknown fields are rejected, so send only the fields that version defines",
-        protocol::OLDEST_PROTOCOL_VERSION
+        "expected a typed request of protocol version {PROTOCOL_VERSION}; unknown fields are rejected, so send only the fields that version defines"
     )
 }
 
@@ -328,18 +327,12 @@ pub(super) fn owner_grant_refusal(
 /// The answer frame to one request frame, from the state owner.
 async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8> {
     let (sender, config, directory) = (&context.sender, &context.config, &context.directory);
-    // Answered in the version the client asked in, and in that
-    // version's shape; a request that does not parse, in the version it
-    // names when the daemon answers that one.
-    // So are the capabilities it named, of a request that does not
-    // parse too, so that its client can ask again with those granted
-    // (ADR 0037).
-    let mut asked = PROTOCOL_VERSION;
+    // Read of a request that does not parse too, so that its client learns
+    // which this build lacks (ADR 0037).
     let mut named: Option<Vec<String>> = None;
     let mut reply = match read {
         Ok(bytes) => match serde_json::from_slice::<Request>(&bytes) {
             Ok(mut request) => 'reply: {
-                asked = request.version;
                 named.clone_from(&request.capabilities);
                 let id = request.request_id.clone();
                 let refusal = owner_grant_refusal(directory, &id, &request.command);
@@ -402,12 +395,6 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
             Err(_) => {
                 let request = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
                 let field = |key| request.as_ref().and_then(|request| request.get(key));
-                if let Some(version) = field("version")
-                    .and_then(serde_json::Value::as_u64)
-                    .and_then(|version| u16::try_from(version).ok())
-                {
-                    asked = version;
-                }
                 named = field("capabilities")
                     .and_then(|names| serde_json::from_value(names.clone()).ok());
                 error(
@@ -428,11 +415,7 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
             "JSON request was not received before the I/O deadline",
         ),
     };
-    if !protocol::answers(asked) {
-        asked = PROTOCOL_VERSION;
-    }
-    reply.version = asked;
-    let granted = protocol::Capabilities::negotiate(asked, named.as_deref());
+    let granted = Capabilities::negotiate(named.as_deref());
     let links = match chain_links(directory, granted, &reply.outcome).await {
         Ok(links) => links,
         Err(why) => {
@@ -445,18 +428,16 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                 ErrorCode::StorageError,
                 message,
             );
-            reply.version = asked;
             BTreeMap::new()
         }
     };
-    let bytes = protocol::encode_chained(granted, named.as_deref(), &reply, &links).or_else(|_| {
-        let mut too_large = error(
+    let bytes = protocol::encode_answer(named.as_deref(), &reply, &links).or_else(|_| {
+        let too_large = error(
             reply.request_id,
             reply.generation,
             ErrorCode::ResponseTooLarge,
             "response exceeds 64 KiB; reduce the event page size, or page the state with `status --all`",
         );
-        too_large.version = asked;
         protocol::encode(&too_large)
     });
     bytes.unwrap_or_default()
@@ -633,8 +614,8 @@ struct Stream {
     subscriptions: usize,
 }
 
-/// An error answer to a frame that asked to subscribe, in the version and
-/// under the request ID it names when it names them.
+/// An error answer to a frame that asked to subscribe, under the request ID
+/// it names when it names one.
 fn refusal(bytes: &[u8], code: impl Into<String>, message: impl Into<String>) -> Vec<u8> {
     let frame = serde_json::from_slice::<serde_json::Value>(bytes).ok();
     let field = |key| frame.as_ref().and_then(|frame| frame.get(key));
@@ -642,12 +623,7 @@ fn refusal(bytes: &[u8], code: impl Into<String>, message: impl Into<String>) ->
         .and_then(serde_json::Value::as_str)
         .filter(|id| validate_request_id(id).is_ok())
         .unwrap_or_default();
-    let mut reply = relayed(id.into(), 0, code.into(), message.into());
-    reply.version = field("version")
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|version| u16::try_from(version).ok())
-        .filter(|version| protocol::answers(*version))
-        .unwrap_or(PROTOCOL_VERSION);
+    let reply = relayed(id.into(), 0, code.into(), message.into());
     protocol::encode(&reply).unwrap_or_default()
 }
 
@@ -667,7 +643,7 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
             );
         }
     };
-    if !protocol::answers(request.version) {
+    if request.version != PROTOCOL_VERSION {
         return refuse(ErrorCode::UnsupportedVersion, unsupported_version());
     }
     if let Err(e) = validate_request_id(&request.request_id) {
@@ -720,7 +696,7 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
         }
         Err(e) => return refuse(ErrorCode::IndexUnavailable, e.to_string()),
     };
-    let granted = Capabilities::negotiate(request.version, Some(&request.capabilities));
+    let granted = Capabilities::negotiate(Some(&request.capabilities));
     let (reply, replied) = oneshot::channel();
     let open = stream.open.take();
     let opened = open.is_some();

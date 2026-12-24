@@ -59,19 +59,15 @@ env:
   # and the tests nextest's `ci-fast` profile selects; the macOS check
   # passes at once there. A main push runs the full lane
   # on Linux; macOS runs after merge on main in macos-postmerge.yml.
-  # Promotion pull requests, the nightly run and a manual run take the full
+  # Release pull requests, the nightly run and a manual run take the full
   # lane on both: every test (`ci` profile) and the demonstration. Landings
   # reach main through `langspan land`'s Tier 1 gate. The full lane builds once per platform
   # (the `build` lane: every check but the tests, which it archives) and runs
   # the archived tests in parallel shards (the `shard` lane, jobs linux-tests
   # and macos-tests); the checks Linux and macOS pass only when the build and
   # every shard passed (scripts/ci-shard-results.sh).
-  # A pull request from this repository's `promote/` snapshot branch
-  # (`langspan promote` with "snapshot" in .langspan/land.json, issue #877)
-  # takes a snapshot to main: it runs the full lane,
-  # so main's required checks are the full lane's. A fork's branch of that
-  # name is an ordinary pull request.
-  FAST_LANE: &fast-lane ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land/')) }}
+  # A fork's branch named like a release branch is an ordinary pull request.
+  FAST_LANE: &fast-lane ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository)) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land/')) }}
   # tests/auto_checks.rs runs real cargo, go and pytest checks. Without a
   # runner a test skips locally and says so; here it fails instead, so a
   # green run means they ran (the steps below install Go and pytest).
@@ -299,9 +295,6 @@ jobs:
       - name: Check formatting, dependencies, lint, real integration tests and the demonstration
         if: steps.changes.outputs.code == 'true'
         env:
-          # The benchmark dry runs (92 to 132 s each on macOS) never run
-          # here; a local check runs them.
-          LANGSPAN_BENCH_DRY_RUNS: skip
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}
           LANGSPAN_SELECT_MODE: ${{ steps.changes.outputs.select_mode }}
@@ -491,9 +484,8 @@ jobs:
   # gate-checks ci-shards gives each test to one shard by the measured times
   # in scripts/ci-test-times.tsv, so every test runs exactly once and each
   # shard gets an even share of the measured test time
-  # (docs/evidence/ci/balance.md). Six shards with dry runs skipped
-  # (LANGSPAN_BENCH_DRY_RUNS=skip): measured slowest-shard test time drops
-  # from 57.5 s at four to 38.3 s at six on Linux and from 122.3 s to 81.5 s
+  # (docs/evidence/ci/balance.md). The slowest shard's measured test time
+  # drops from 57.5 s at four to 38.3 s at six on Linux and from 122.3 s to 81.5 s
   # on macOS; eight shards hit the longest remaining unit on Linux (~36.6 s)
   # for almost no further gain (docs/evidence/ci/shards.md). Each shard runs
   # on its own standard runner, under the foreign home, with retries and
@@ -575,7 +567,6 @@ jobs:
           LANGSPAN_CHECK_LANE: shard
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
-          LANGSPAN_BENCH_DRY_RUNS: skip
         run: sh scripts/check.sh
       # No test took over 10 s unless it is named `slow_…` (issue #311,
       # docs/development-process.md#slow-tests). It reports without failing
@@ -661,7 +652,7 @@ jobs:
   # On a pull request the job passes at once on a standard Linux runner and
   # says why: the check reports in seconds, no macOS runner is started, and
   # the full macOS run happens after merge on main (macos-postmerge.yml) and
-  # on promotion pull requests (skipped on pushes
+  # on release pull requests (skipped on pushes
   # here). It passes rather than skips on ordinary pull requests,
   # so it reports a result either way, and so does macos-result after it. In
   # the full lane it builds and archives the tests as Linux does, and
@@ -682,7 +673,7 @@ jobs:
       - name: Pass a pull request at once
         if: env.FAST_LANE == 'true'
         run: |
-          line="Pull request: the full macOS run happens after merge on main (macos-postmerge.yml) and on promotion pull requests."
+          line="Pull request: the full macOS run happens after merge on main (macos-postmerge.yml) and on release pull requests."
           echo "$line"
           echo "$line" >> "$GITHUB_STEP_SUMMARY"
       - if: ${{ env.FAST_LANE != 'true' }}
@@ -735,12 +726,10 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
-      # Without the portable checks, which Linux runs; the name stays as on
-      # Linux, which scripts/measure-ci.sh finds the step by.
+      # Without the portable checks, which Linux runs.
       - name: Check formatting, dependencies, lint, real integration tests and the demonstration
         if: steps.changes.outputs.code == 'true'
         env:
-          LANGSPAN_BENCH_DRY_RUNS: skip
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_CHECK_PORTABLE: "false"
         run: sh scripts/check.sh
@@ -835,7 +824,6 @@ jobs:
           LANGSPAN_CHECK_LANE: shard
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
-          LANGSPAN_BENCH_DRY_RUNS: skip
         run: sh scripts/check.sh
       - name: Name the tests that passed only on retry
         if: always()

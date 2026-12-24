@@ -290,13 +290,13 @@ were taken at their smallest:
   refusals.
 - **Protocol.** It stays at version 3, which is unreleased. `admit_tool`
   gains an optional `overwrites`, and there is one new outcome,
-  `unread_lines`. Golden vectors: `fixtures/admit-overwrites-request-v3.json`
-  and `fixtures/unread-lines-response-v3.json`. Adoption adds the `adopt`
+  `unread_lines`. Golden vectors: `fixtures/admit-overwrites-request-v10.json`
+  and `fixtures/unread-lines-response-v10.json`. Adoption adds the `adopt`
   request, the `adopted` outcome, the `session_adopted` event, an optional
   `left` on `brief` and an optional `left_work` on the briefing, all at
-  version 3 (`fixtures/adopt-request-v3.json`,
-  `fixtures/adopted-response-v3.json`,
-  `fixtures/left-work-brief-request-v3.json`).
+  version 3 (`fixtures/adopt-request-v10.json`,
+  `fixtures/adopted-response-v10.json`,
+  `fixtures/left-work-brief-request-v10.json`).
 - **The start hook reads the whole workspace journal** to find ended
   sessions' work, as the commit guard does for a commit: at most the
   journal's 4,096 entries, then at most 32 files compared with `HEAD` within
@@ -317,7 +317,7 @@ were taken at their smallest:
   1,000–1,300 and 60.3 / 66.3 at 4,000–4,300 to 3.2 / 3.6, 4.0 / 4.6 and
   6.8 / 10.7 ms. The remaining cost grew with the written file's own entries
   (about 86 per file at the end of that run). The exact measured revisions
-  are unrecorded. [Launch and journal study inventory](../evidence/benchmark-inventory.md).
+  are unrecorded.
 
 Tests:
 

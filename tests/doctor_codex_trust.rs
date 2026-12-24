@@ -1,6 +1,6 @@
 mod support;
 
-use langspan::cli::doctor::findings;
+use langspan::cli::doctor::all_findings as findings;
 use langspan::install::{UserRegistration, Vendor, user_install::detect::UserHome};
 use serde_json::json;
 use sha2::{Digest, Sha256};

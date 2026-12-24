@@ -128,15 +128,6 @@ pub fn list<'a>(value: &'a Value, key: &str) -> Result<&'a Vec<Value>, Failure> 
         .ok_or_else(|| Failure::new("TypeError", format!("{} is not a list", repr(key))))
 }
 
-pub fn int(cell: &str) -> Result<i64, Failure> {
-    strip(cell).parse::<i64>().map_err(|_| {
-        Failure::new(
-            "ValueError",
-            format!("invalid literal for int() with base 10: {}", repr(cell)),
-        )
-    })
-}
-
 pub struct Failure {
     pub kind: &'static str,
     pub message: String,

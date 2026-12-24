@@ -52,13 +52,13 @@ fn call_timeout_from_env() -> Option<Duration> {
 }
 
 /// Maximum bytes kept from stdout or stderr of one tmux invocation (4 KiB).
-pub const OUTPUT_LIMIT: usize = 4096;
+pub(crate) const OUTPUT_LIMIT: usize = 4096;
 
 const PREFIX: Capture = Capture::Prefix(OUTPUT_LIMIT);
 const COMPLETE: Capture = Capture::Complete(OUTPUT_LIMIT);
 
 /// Minimum upstream tmux release version (`new-session -e` and stable `-p` options).
-pub const MIN_VERSION: (u32, u32) = (3, 2);
+pub(crate) const MIN_VERSION: (u32, u32) = (3, 2);
 
 /// Minimum OpenBSD base release carrying tmux 3.2+.
 const MIN_OPENBSD_VERSION: (u32, u32) = (7, 0);
@@ -70,7 +70,7 @@ const OS_RELEASE_LIMIT: usize = 8192;
 pub const SWARM_PANE_OPTION: &str = "@langspan-swarm";
 
 /// Session/window option carrying the terminal title in private mode.
-pub const TITLE_OPTION: &str = "@langspan_title";
+pub(crate) const TITLE_OPTION: &str = "@langspan_title";
 
 /// Fallback install instructions when the platform package manager is unknown.
 const TMUX_INSTALL_PAGE: &str = "https://github.com/tmux/tmux/wiki/Installing";
@@ -221,7 +221,7 @@ impl TmuxEnv {
             home: std::env::var_os("HOME")
                 .filter(|v| !v.is_empty())
                 .map(PathBuf::from),
-            path: std::env::var_os("PATH").filter(|v| !v.is_empty()),
+            path: search_path(),
             #[cfg(debug_assertions)]
             call_timeout: call_timeout_from_env(),
         }
@@ -839,7 +839,7 @@ impl Tmux {
     }
 
     /// Selects `window_id` in the target tmux server.
-    pub fn select_window(&self, window_id: &str) -> Result<(), TmuxError> {
+    pub(crate) fn select_window(&self, window_id: &str) -> Result<(), TmuxError> {
         self.run("select-window", &["select-window", "-t", window_id])?;
         Ok(())
     }
@@ -1104,6 +1104,35 @@ pub fn install_command_for_os_release(os_release: Option<&str>) -> &'static str 
         }
     }
     TMUX_INSTALL_PAGE
+}
+
+/// Where a Mac's package installers put programs. A tool that was open when
+/// one was installed still has the `PATH` of before.
+const TOOL_DIRS: &str = "/opt/homebrew/bin:/usr/local/bin";
+
+/// This process's `PATH`, then [`TOOL_DIRS`].
+pub(crate) fn search_path() -> Option<OsString> {
+    let dirs = TOOL_DIRS.to_owned();
+    #[cfg(debug_assertions)]
+    let dirs = std::env::var("LANGSPAN_TEST_TOOL_DIRS").unwrap_or(dirs);
+    with_dirs(std::env::var_os("PATH").as_deref(), &dirs)
+}
+
+fn with_dirs(path: Option<&OsStr>, dirs: &str) -> Option<OsString> {
+    let mut all: Vec<PathBuf> = path
+        .map(std::env::split_paths)
+        .into_iter()
+        .flatten()
+        .collect();
+    for dir in std::env::split_paths(dirs).filter(|dir| dir.is_dir()) {
+        if !all.contains(&dir) {
+            all.push(dir);
+        }
+    }
+    all.retain(|dir| !dir.as_os_str().is_empty());
+    (!all.is_empty())
+        .then(|| std::env::join_paths(all).ok())
+        .flatten()
 }
 
 /// Resolves `name` to an executable file on `path`, or checks it directly if

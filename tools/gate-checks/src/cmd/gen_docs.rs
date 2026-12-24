@@ -1,6 +1,5 @@
 mod feature_map;
 pub mod pytext;
-mod readme;
 mod roadmap;
 
 use pytext::{Failure, read, repr, strip};
@@ -12,14 +11,9 @@ use std::sync::LazyLock;
 pub const MCP_DOC: &str = "docs/usage/mcp.md";
 pub const CAPABILITY_DOC: &str = "docs/adr/0037-protocol-capabilities.md";
 pub const ROADMAP_DOC: &str = "docs/roadmap.md";
-pub const RELEASES_DOC: &str = "docs/usage/retries-and-recovery.md";
 const TOOLS_DIR: &str = "docs/tables/mcp-tools";
 const CAPABILITIES_DIR: &str = "docs/tables/capabilities";
-const EVENT_TYPES_DIR: &str = "fixtures/event-types";
 pub const PROTOCOL: &str = "crates/langspan-core/src/protocol.rs";
-pub const README: &str = "README.md";
-pub const RESULT: &str = "docs/tables/readme-result.txt";
-pub const CLAIMS: &str = "docs/claims.json";
 pub const FEATURE_MAP: &str = "docs/feature-map.json";
 pub const FEATURE_PAGE: &str = "docs/feature-map.md";
 pub const ISSUES: &str = "https://github.com/Langspan/LangSpan.dev/issues";
@@ -40,13 +34,8 @@ options:
                         rewrite the roadmap index from gh's issue list
   --date DATE           the date the index names (default: today)";
 
-static RELEASE_FILE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^([0-9]+)\.([0-9]+)\.([0-9]+)\.txt$").expect("pattern"));
-static EVENT_TYPE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[a-z][a-z0-9_]*$").expect("pattern"));
-static CAPABILITY_LINE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"^\s*\("(\w+)", (?:None|Some\(PROTOCOL_VERSION_(\d+)\))\),\s*$"#).expect("pattern")
-});
+static CAPABILITY_LINE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"^\s*"(\w+)",\s*$"#).expect("pattern"));
 
 fn entries(root: &Path, directory: &str) -> Result<BTreeMap<String, String>, Failure> {
     let mut found = BTreeMap::new();
@@ -78,7 +67,7 @@ fn listdir(root: &Path, directory: &str) -> Result<Vec<String>, Failure> {
     Ok(names)
 }
 
-fn capabilities(root: &Path) -> Result<BTreeMap<String, String>, Failure> {
+fn capabilities(root: &Path) -> Result<BTreeSet<String>, Failure> {
     let text = read(root, PROTOCOL)?;
     let span = text.find("pub const CAPABILITIES").and_then(|start| {
         text[start..]
@@ -90,7 +79,7 @@ fn capabilities(root: &Path) -> Result<BTreeMap<String, String>, Failure> {
             "{PROTOCOL}: no `pub const CAPABILITIES` array"
         )));
     };
-    let mut found = BTreeMap::new();
+    let mut found = BTreeSet::new();
     for line in pytext::splitlines(span).into_iter().skip(1) {
         let Some(found_line) = CAPABILITY_LINE.captures(line) else {
             return Err(Failure::unusable(format!(
@@ -98,8 +87,7 @@ fn capabilities(root: &Path) -> Result<BTreeMap<String, String>, Failure> {
                 repr(strip(line))
             )));
         };
-        let since = found_line.get(2).map_or("none", |since| since.as_str());
-        found.insert(found_line[1].to_owned(), since.to_owned());
+        found.insert(found_line[1].to_owned());
     }
     Ok(found)
 }
@@ -117,86 +105,23 @@ fn mcp_table(root: &Path) -> Result<Vec<String>, Failure> {
 
 fn capability_table(root: &Path) -> Result<Vec<String>, Failure> {
     let cells = entries(root, CAPABILITIES_DIR)?;
-    let since = capabilities(root)?;
-    if let Some(missing) = since.keys().find(|name| !cells.contains_key(*name)) {
+    let known = capabilities(root)?;
+    if let Some(missing) = known.iter().find(|name| !cells.contains_key(*name)) {
         return Err(Failure::unusable(format!(
-            "capability {missing} has no {CAPABILITIES_DIR}/{missing}.txt; write the fields it gates there"
+            "capability {missing} has no {CAPABILITIES_DIR}/{missing}.txt; write the fields it adds there"
         )));
     }
-    if let Some(extra) = cells.keys().find(|name| !since.contains_key(*name)) {
+    if let Some(extra) = cells.keys().find(|name| !known.contains(*name)) {
         return Err(Failure::unusable(format!(
             "{CAPABILITIES_DIR}/{extra}.txt names no capability in {PROTOCOL}; remove it"
         )));
     }
     let mut body = vec![
-        "| Capability | Fields it gates | Since version |".to_owned(),
-        "| --- | --- | --- |".to_owned(),
+        "| Capability | Fields it adds |".to_owned(),
+        "| --- | --- |".to_owned(),
     ];
     for (name, cell) in &cells {
-        body.push(format!("| `{name}` | {cell} | {} |", since[name]));
-    }
-    Ok(body)
-}
-
-type Release = ((u64, u64, u64), String, BTreeSet<String>);
-
-fn release_table(root: &Path) -> Result<Vec<String>, Failure> {
-    let mut releases: Vec<Release> = Vec::new();
-    for file in listdir(root, EVENT_TYPES_DIR)? {
-        let relative = format!("{EVENT_TYPES_DIR}/{file}");
-        let Some(version) = RELEASE_FILE.captures(&file) else {
-            return Err(Failure::unusable(format!(
-                "{relative}: name a frozen list after its release, as 0.8.0.txt"
-            )));
-        };
-        let number = |index: usize| version[index].parse::<u64>().unwrap_or(u64::MAX);
-        let text = read(root, &relative)?;
-        let names: Vec<&str> = text.split('\n').collect();
-        let (last, listed) = names.split_last().unwrap_or((&"", &[]));
-        if !last.is_empty()
-            || names.len() < 2
-            || !listed.iter().all(|name| EVENT_TYPE.is_match(name))
-        {
-            return Err(Failure::unusable(format!(
-                "{relative}: write one event type per line, each ending in a newline"
-            )));
-        }
-        releases.push((
-            (number(1), number(2), number(3)),
-            file.trim_end_matches(".txt").to_owned(),
-            listed.iter().map(|name| (*name).to_owned()).collect(),
-        ));
-    }
-    releases.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
-    let mut body = vec![
-        "| Release | Event types it reads | Change from the release before |".to_owned(),
-        "| --- | --- | --- |".to_owned(),
-    ];
-    let mut before: Option<&BTreeSet<String>> = None;
-    for (_, release, types) in &releases {
-        let change = match before {
-            None => "the earliest list".to_owned(),
-            Some(before) => {
-                let mut parts = Vec::new();
-                for (verb, names) in [
-                    ("adds", types.difference(before).collect::<Vec<_>>()),
-                    ("drops", before.difference(types).collect::<Vec<_>>()),
-                ] {
-                    if !names.is_empty() {
-                        let listed: Vec<String> =
-                            names.iter().map(|name| format!("`{name}`")).collect();
-                        parts.push(format!("{verb} {}", listed.join(", ")));
-                    }
-                }
-                if parts.is_empty() {
-                    "none".to_owned()
-                } else {
-                    parts.join("; ")
-                }
-            }
-        };
-        body.push(format!("| {release} | {} | {change} |", types.len()));
-        before = Some(types);
+        body.push(format!("| `{name}` | {cell} |"));
     }
     Ok(body)
 }
@@ -244,7 +169,6 @@ fn tables(root: &Path) -> Result<Vec<(&'static str, String)>, Failure> {
     let bodies = [
         (MCP_DOC, TOOLS_DIR, mcp_table(root)?),
         (CAPABILITY_DOC, CAPABILITIES_DIR, capability_table(root)?),
-        (RELEASES_DOC, EVENT_TYPES_DIR, release_table(root)?),
     ];
     let mut built = Vec::new();
     for (relative, source, body) in bodies {
@@ -254,7 +178,6 @@ fn tables(root: &Path) -> Result<Vec<(&'static str, String)>, Failure> {
             replace(&read(root, relative)?, relative, &header, &body)?,
         ));
     }
-    built.push((README, readme::readme(root)?));
     let header = format!("{BEGIN} from {FEATURE_MAP}; edit that file, not this page -->");
     let body = feature_map::feature_map(root)?;
     built.push((

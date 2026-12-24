@@ -40,6 +40,7 @@ struct Developer {
     state: PathBuf,
     clone: PathBuf,
     daemon: Option<Child>,
+    env: Vec<(&'static str, PathBuf)>,
 }
 
 impl Developer {
@@ -52,6 +53,7 @@ impl Developer {
         self.daemon = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
+                .envs(self.env.clone())
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(&self.state))
                 .stdout(Stdio::null())
@@ -256,6 +258,7 @@ impl World {
                 state: base.join(format!("{name}-state")),
                 clone,
                 daemon: None,
+                env: Vec::new(),
             }
         };
         let alice = developer("alice");

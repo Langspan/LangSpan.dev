@@ -6,7 +6,7 @@
 //! given the same lines answer alike.
 
 use crate::process::replay::read_line;
-use crate::protocol::{self, Capabilities, Request, Response};
+use crate::protocol::{self, Request, Response};
 use langspan_core::{
     Command, ErrorCode, Event, Outcome, RecordedEvent, Route, State, apply, decide, expiry_events,
     validate_request_id,
@@ -83,7 +83,7 @@ impl Host {
         request: &Request,
     ) -> Result<(Response, Vec<RecordedEvent>), crate::Error> {
         let mut appended = Vec::new();
-        let refusal = if protocol::answers(request.version) {
+        let refusal = if request.version == protocol::PROTOCOL_VERSION {
             validate_request_id(&request.request_id)
                 .err()
                 .map(|error| (error.code, error.message))
@@ -91,8 +91,7 @@ impl Host {
             Some((
                 ErrorCode::UnsupportedVersion.into(),
                 format!(
-                    "this coordinator answers versions {} to {}",
-                    protocol::OLDEST_PROTOCOL_VERSION,
+                    "this coordinator answers version {}",
                     protocol::PROTOCOL_VERSION
                 ),
             ))
@@ -153,9 +152,11 @@ pub fn adapter(mut input: impl BufRead, mut output: impl Write) -> Result<(), cr
         })?;
         let (response, log) = host.answer(now_ms, &request)?;
         let named = request.capabilities.as_deref();
-        let granted = Capabilities::negotiate(request.version, named);
-        let frame: serde_json::Value =
-            serde_json::from_slice(&protocol::encode_with(granted, named, &response)?)?;
+        let frame: serde_json::Value = serde_json::from_slice(&protocol::encode_answer(
+            named,
+            &response,
+            &BTreeMap::new(),
+        )?)?;
         let answer = serde_json::json!({"response": frame, "log": log});
         writeln!(output, "{answer}")?;
         output.flush()?;

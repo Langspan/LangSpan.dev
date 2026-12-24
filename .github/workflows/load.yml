@@ -21,7 +21,7 @@ jobs:
   load:
     name: Load
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    # A cold build, then the suite; the benchmark dry runs are the slowest.
+    # A cold build, then the suite.
     timeout-minutes: 120
     permissions:
       contents: read

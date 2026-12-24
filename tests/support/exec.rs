@@ -3,19 +3,17 @@
 use std::io::Write;
 
 #[cfg(unix)]
+#[path = "linked_exec.rs"]
+mod linked_exec;
+#[cfg(unix)]
 #[path = "stand_in.rs"]
 pub mod stand_in;
 #[cfg(unix)]
 #[path = "terminal.rs"]
 pub mod terminal;
 
-/// Points `command` at `home` as its user home, with every host location
-/// LangSpan reads inside it (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
-/// `GEMINI_CLI_HOME`) and no state-directory default from the environment.
-/// A test that runs `doctor` or a
-/// user-level command through this sees only what it put in `home`, never
-/// the machine's own install (issue #108), nor its agents: `PATH` is
-/// [`path_without_agents`]. `home` need not exist.
+/// Points `command` at `home` for every host location LangSpan reads, so a
+/// test never sees the machine's own install or agents (issue #108).
 pub fn in_home<'a>(
     command: &'a mut std::process::Command,
     home: &std::path::Path,
@@ -33,8 +31,7 @@ pub fn in_home<'a>(
         .env_remove("CLAUDE_PROJECT_DIR")
 }
 
-/// This process's `PATH` without the directories that hold an agent
-/// executable, which detection would report as an installed host.
+/// Without the directories that hold an agent, which would be detected.
 pub fn path_without_agents() -> std::ffi::OsString {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let kept = std::env::split_paths(&path).filter(|dir| {
@@ -66,8 +63,6 @@ pub fn fake_services(bin: &std::path::Path) {
     }
 }
 
-/// Runs `langspan --state-dir STATE ARGS` with autostart off and returns
-/// its exit code, stdout and stderr.
 #[track_caller]
 pub fn cli(state_dir: &std::path::Path, args: &[&str]) -> (i32, String, String) {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
@@ -84,10 +79,8 @@ pub fn cli(state_dir: &std::path::Path, args: &[&str]) -> (i32, String, String) 
     )
 }
 
-/// Runs a command built fresh by `make`, retrying while Linux says the
-/// program is busy (ETXTBSY). A test that copies a binary and runs it can hit
-/// this: a process another test thread forks while the copy is still open for
-/// writing holds that descriptor until it execs, which takes moments.
+/// Retries while Linux says the program is busy (ETXTBSY): a process another
+/// thread forked while a copy was open for writing holds it until it execs.
 pub fn output_once_not_busy(
     mut make: impl FnMut() -> std::process::Command,
 ) -> std::process::Output {
@@ -115,14 +108,24 @@ pub fn langspan_executable() -> std::path::PathBuf {
 }
 
 #[track_caller]
-pub fn write_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<[u8]>) {
-    let path = path.as_ref();
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) if !meta.is_dir() => std::fs::remove_file(path).unwrap(),
-        Ok(_) => panic!("refusing to overwrite directory {}", path.display()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => panic!("stat {}: {error}", path.display()),
+pub fn write_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<str>) {
+    let (path, body) = (path.as_ref(), body.as_ref());
+    if std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir()) {
+        panic!("refusing to overwrite directory {}", path.display());
     }
+    #[cfg(unix)]
+    if linked_exec::link_script(path, body) {
+        return;
+    }
+    write_new_executable(path, body);
+}
+
+/// For a program tracked in a repository, moved without its text, or whose
+/// text LangSpan reads.
+#[track_caller]
+pub fn write_new_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<[u8]>) {
+    let path = path.as_ref();
+    let _ = std::fs::remove_file(path);
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -147,6 +150,10 @@ pub fn write_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<[u8]
 #[track_caller]
 pub fn write_prewarmed_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<str>) {
     let (path, body) = (path.as_ref(), body.as_ref());
+    #[cfg(unix)]
+    if linked_exec::link_script(path, body) {
+        return;
+    }
     let body = match body.strip_prefix("#!/bin/sh\n") {
         Some(rest) if !body.contains("--prewarm") => {
             format!("#!/bin/sh\nif [ \"${{1:-}}\" = \"--prewarm\" ]; then exit 0; fi\n{rest}")
@@ -160,7 +167,7 @@ pub fn write_prewarmed_executable(path: impl AsRef<std::path::Path>, body: impl 
             body.to_owned()
         }
     };
-    write_executable(path, body);
+    write_new_executable(path, body);
     #[cfg(unix)]
     {
         let warmed = std::process::Command::new(path)
@@ -173,6 +180,34 @@ pub fn write_prewarmed_executable(path: impl AsRef<std::path::Path>, body: impl 
         assert!(warmed.success(), "pre-warm {}: {warmed}", path.display());
     }
 }
+
+/// A hard link to a read-only copy that every test shares.
+#[cfg(unix)]
+#[track_caller]
+pub fn link_program(from: &std::path::Path, to: &std::path::Path) {
+    use std::os::unix::fs::MetadataExt;
+    let name = from.file_name().unwrap().to_str().unwrap();
+    let built = std::fs::metadata(from).unwrap();
+    let version = format!("{name}@{}.{}", built.mtime(), built.mtime_nsec());
+    let shared = linked_exec::prepared(&version, |fresh| {
+        for old in std::fs::read_dir(linked_exec::shared_dir()).unwrap() {
+            let old = old.unwrap();
+            let age = old.metadata().unwrap().modified().unwrap().elapsed();
+            if old.file_name().to_str().unwrap().contains('@')
+                && age.is_ok_and(|age| age.as_secs() > 24 * 60 * 60)
+            {
+                std::fs::remove_file(old.path()).unwrap();
+            }
+        }
+        std::fs::copy(from, fresh).unwrap();
+        let copied = std::fs::File::open(fresh).unwrap();
+        copied.set_modified(std::time::SystemTime::now()).unwrap();
+    });
+    if !linked_exec::link(&shared, to) {
+        std::fs::copy(from, to).unwrap();
+    }
+}
+
 pub fn gate_checks() -> &'static std::path::Path {
     static BINARY: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     BINARY.get_or_init(|| {

@@ -293,7 +293,7 @@ impl Reader {
                 return None;
             }
         }
-        let read = crate::protocol::answers(job.request.version)
+        let read = (job.request.version == PROTOCOL_VERSION)
             .then(|| langspan_core::validate_request_id(&job.request.request_id).ok())
             .flatten()
             .and_then(|()| Read::for_command(state, &job.request.command));

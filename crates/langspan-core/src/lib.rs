@@ -22,7 +22,6 @@ mod dashboard;
 mod decisions;
 mod error_code;
 mod event;
-mod examples;
 mod flaky;
 mod git_trouble;
 mod history;
@@ -50,6 +49,7 @@ mod records;
 mod refusal_outcome;
 mod refused;
 mod remote;
+mod removed;
 mod rename_holds;
 mod replying;
 mod report;
@@ -72,7 +72,6 @@ mod trail;
 mod typed_parts;
 mod usage;
 mod validate;
-mod wake;
 pub mod wcp;
 pub use wcp::wcp_discovery;
 mod workspaces;
@@ -104,22 +103,16 @@ pub use count::{
 };
 pub use dashboard::{
     AgentRow, AgentState, ChangeRow, CheckRow, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DASHBOARD_PATHS,
-    DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DashboardEvent, DashboardEvents, DenialRecord,
-    DenialRow, Denials, EditRow, LandingRow, MessageRow, NoteRow, NoticeRow, OverlapRow,
-    PublishRow, RecentFile, ScanRow, SemanticDenial, WorkspaceRow, dashboard_denials,
+    DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DenialRecord, DenialRow, Denials, EditRow,
+    LandingRow, MessageRow, NoteRow, NoticeRow, OverlapRow, PublishRow, RecentFile, ScanRow,
+    SemanticDenial, WorkspaceRow, dashboard_denials,
 };
 pub use decisions::{
     DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,
     StandingDecision, reversals, validate_standing_decision,
 };
 pub use error_code::ErrorCode;
-pub use event::Event;
-pub use examples::{
-    Asking, EXAMPLE_DEFINITIONS, EXAMPLE_EXPIRY_MS, EXAMPLE_LINE_BYTES, Example, ExampleDefinition,
-    ExampleFound, ExampleSession, FinishedTask, FoundDefinitions, ListedExample, MAX_EXAMPLES,
-    NoExample, example_sessions, is_test_path, keep_example, listed_examples, offer_example,
-    record_example,
-};
+pub use event::{Event, Example, ExampleDefinition};
 pub use flaky::{
     FLAKY_DECAY_RUNS, FLAKY_MIN_FLIPS, FLAKY_WINDOW_RUNS, FlakyCount, FlakyTest, LastTests,
     MAX_FLAKY_LISTED, MAX_LEARNED_CHECKS, MAX_LEARNED_TESTS, MAX_TEST_NAME_BYTES, MAX_TEST_NAMES,
@@ -158,11 +151,7 @@ pub use policy::{
     DEFAULT_WAIT_MS, MAX_UNSETTLED, MAX_WAIT_MS, Policy, PolicyCase, PolicyRow, SettledOutcome,
     UnsettledRefusal, WaitResult,
 };
-pub use protocol::{
-    CAPABILITIES, Capabilities, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION, PROTOCOL_VERSION_4,
-    PROTOCOL_VERSION_5, PROTOCOL_VERSION_6, PROTOCOL_VERSION_7, PROTOCOL_VERSION_8,
-    PROTOCOL_VERSION_9, PROTOCOL_VERSION_10, Request, Response,
-};
+pub use protocol::{CAPABILITIES, Capabilities, PROTOCOL_VERSION, Request, Response};
 pub use rank::{
     Dependent, QUALIFIER_BYTES, RANK_CANDIDATES, RankInputs, RankReason, is_qualifier,
     rank_definitions, rank_dependents, rank_inputs, validate_rank,
@@ -179,6 +168,7 @@ pub use recent::{
 pub use refusal_outcome::{PENDING, REFUSAL_WINDOW_MS, RefusalOutcome};
 pub use refused::{MAX_REFUSED, Refusals, RefusedRow};
 pub use remote::*;
+pub use removed::*;
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
 pub use report::{
     OTHER_HOST, REPORT_HISTORY_EVENTS, REPORT_SESSIONS, Report, ReportCounts, ReportHost,
@@ -230,7 +220,6 @@ pub(crate) use validate::{
     validate_relative_path, validate_session_liveness, validate_session_registration,
     validate_summary, validate_tool_identity, validate_workspace, validate_workspace_link_targets,
 };
-pub use wake::*;
 pub use workspaces::{
     MAX_ENDING_SESSIONS, MAX_WORKSPACE_PAGE, WorkspaceEnding, WorkspaceKept, WorkspaceSummary,
 };
@@ -369,9 +358,6 @@ fn decide_checked(
             workspace_id,
             index,
         } => messages::decide_note_anchors_prepared(state, workspace_id, index),
-        Command::RecordCheckPrepared { .. }
-        | Command::RetireExample { .. }
-        | Command::ShowExample { .. } => examples::decide(state, command, request_id, now_ms),
         Command::RememberPrepared {
             workspace_id,
             author,
@@ -548,11 +534,6 @@ fn decide_checked(
         | Command::SwarmAttach { .. }
         | Command::SwarmStop { .. }
         | Command::ObserveSessionWaiting { .. } => swarm::decide_swarm(state, command, now_ms),
-        Command::WakeEnable { .. }
-        | Command::WakeDisable { .. }
-        | Command::ObserveWake { .. }
-        | Command::WakeAttach { .. }
-        | Command::WakeAnswer { .. } => wake::decide(state, command, now_ms),
         Command::CheckStatus {
             workspace_id,
             tree_oid,
@@ -987,8 +968,7 @@ fn decide_checked(
         | Command::GraphExport { .. }
         | Command::GraphImport { .. }
         | Command::CheckWrite { .. }
-        | Command::CheckCalls { .. }
-        | Command::Examples { .. } => Err(route::answered_elsewhere()),
+        | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),
     }
 }
 
@@ -1098,7 +1078,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         | Event::WakeBound { .. }
         | Event::WakeAnswered { .. }
         | Event::WakeFinished { .. }
-        | Event::WakeFailed { .. } => wake::apply_wake(state, event)?,
+        | Event::WakeFailed { .. } => {}
         Event::CheckReported {
             session_ids,
             notice,
@@ -1185,7 +1165,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::HostCleared { host } => observation::apply_host_cleared(state, host)?,
         Event::ExampleRecorded { .. }
         | Event::ExampleShown { .. }
-        | Event::ExampleRetired { .. } => examples::apply_example_event(state, event)?,
+        | Event::ExampleRetired { .. } => {}
         Event::CheckoutChanged { change } => observation::apply_checkout_changed(state, change)?,
         Event::CheckoutRunObserved { run } => observation::apply_checkout_run_observed(state, run)?,
         Event::UncoordinatedChanged { change } => {
@@ -1401,7 +1381,6 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::Opaque { name } => return Err(unreadable_event(name)),
     }
     replying::apply(state, event);
-    wake::follow(state, event);
     Ok(())
 }
 

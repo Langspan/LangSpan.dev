@@ -7,7 +7,6 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
-    sync::atomic::Ordering,
     time::{Duration, Instant},
 };
 
@@ -500,7 +499,6 @@ fn a_timed_out_check_leaves_nothing_running() {
     );
 }
 
-/// The tree `check run` printed.
 fn recorded_tree(text: &str) -> String {
     text.split("passed on tree ")
         .nth(1)
@@ -509,8 +507,6 @@ fn recorded_tree(text: &str) -> String {
         .to_owned()
 }
 
-/// In a sparse checkout, the files outside
-/// it are part of the tree, not deletions from it.
 #[test]
 fn check_run_in_a_sparse_checkout_records_heads_tree_when_nothing_changed() {
     let w = World::new();
@@ -599,8 +595,6 @@ fn check_run_with_a_required_filter_that_is_not_installed_records_the_raw_tree()
     assert_eq!(recorded_tree(&text), expected, "{text}");
 }
 
-/// A shallow clone cannot combine
-/// branches correctly, so it is refused before anything is fetched.
 #[test]
 fn integrate_and_land_in_a_shallow_clone_are_refused_with_what_to_do() {
     let w = World::new();
@@ -679,7 +673,6 @@ fn integrate_and_land_in_a_shallow_clone_are_refused_with_what_to_do() {
 }
 
 impl World {
-    /// Standard output alone, for `--json`.
     fn json(&self, args: &[&str]) -> (i32, serde_json::Value) {
         let output = self.spawn(args).wait_with_output().unwrap();
         let text = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -819,7 +812,6 @@ impl World {
     }
 }
 
-/// A finished child's exit code, standard output and both streams together.
 fn finish(child: Child) -> (i32, String, String) {
     let output = child.wait_with_output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -2759,128 +2751,6 @@ fn slow_a_rebase_landing_bounds_the_rewritten_commits_of_all_its_branches_togeth
     let (code, report) = land(&["second"]);
     assert_eq!(code, 0, "{report}");
     assert_eq!(report["result"], "landed", "{report}");
-}
-
-impl World {
-    /// A state folder whose socket answers as a daemon of protocol version
-    /// 5 would, the build before rebase landings: it refuses requests of
-    /// later versions in version 5, refuses a request to record a landing with
-    /// `rebased` or `adapted` as unreadable, and passes every other request
-    /// to the real daemon. The flag says whether such a request arrived.
-    fn version_5_daemon(&self) -> (PathBuf, std::sync::Arc<std::sync::atomic::AtomicBool>) {
-        use std::io::{BufRead, BufReader, Write};
-        use std::os::unix::net::{UnixListener, UnixStream};
-        let older = self.base.join("older");
-        support::private_dir(&older);
-        let socket = older.join("daemon.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
-        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
-        let real = self.base.join("state/daemon.sock");
-        let unreadable = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let seen = unreadable.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { return };
-                let (real, seen) = (real.clone(), seen.clone());
-                std::thread::spawn(move || {
-                    let mut line = String::new();
-                    BufReader::new(&stream).read_line(&mut line).unwrap();
-                    let request: serde_json::Value = serde_json::from_str(&line).unwrap();
-                    let refuse = |code: &str| {
-                        let reply = serde_json::json!({
-                            "version": 5, "request_id": request["request_id"],
-                            "replayed": false, "generation": 0, "lease_valid": null,
-                            "outcome": {"type": "error", "code": code, "message": "older"},
-                        });
-                        format!("{reply}\n")
-                    };
-                    let command = &request["command"];
-                    let reply = if request["version"].as_u64() != Some(5) {
-                        refuse("unsupported_version")
-                    } else if command["op"] == "record_landing"
-                        && (command.get("rebased").is_some() || command.get("adapted").is_some())
-                    {
-                        seen.store(true, Ordering::SeqCst);
-                        refuse("invalid_request")
-                    } else {
-                        let mut daemon = UnixStream::connect(&real).unwrap();
-                        daemon.write_all(line.as_bytes()).unwrap();
-                        let mut reply = String::new();
-                        BufReader::new(&daemon).read_line(&mut reply).unwrap();
-                        reply
-                    };
-                    stream.write_all(reply.as_bytes()).unwrap();
-                });
-            }
-        });
-        (older, unreadable)
-    }
-    fn cli_in(&self, state: &Path, args: &[&str]) -> (i32, String) {
-        let output = support::gate_command()
-            .env("LANGSPAN_AUTOSTART", "off")
-            .arg("--state-dir")
-            .arg(state)
-            .args(args)
-            .output()
-            .unwrap();
-        (
-            output.status.code().unwrap(),
-            format!(
-                "{}{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            ),
-        )
-    }
-}
-
-/// Review comment 4712442596: a CLI of this build used with a daemon of
-/// a build before 0.5.0 must not push a rebased or adapted landing that
-/// daemon cannot record. It is told to restart the daemon at its first
-/// request, before the push, with nothing pushed and nothing recorded.
-#[test]
-fn a_rebased_or_adapted_landing_is_not_pushed_through_a_daemon_that_cannot_record_it() {
-    for adapt in [false, true] {
-        let w = World::new();
-        let (older, unreadable) = w.version_5_daemon();
-        let (branch, flag) = if adapt {
-            w.renamed_target();
-            ("calls", "--adapt-renames")
-        } else {
-            w.diverged();
-            ("linear", "--rebase")
-        };
-        let original = w.hub_main();
-        let (code, text) = w.cli_in(
-            &older,
-            &land_args(branch, &[flag, "--check-again", "--", "true"]),
-        );
-        assert_ne!(code, 0, "{flag}: {text}");
-        assert!(
-            text.contains("protocol version 5") && text.contains("restart the daemon"),
-            "{flag}: {text}"
-        );
-        assert_eq!(w.hub_main(), original, "{flag}: nothing was pushed");
-        assert!(
-            !unreadable.load(Ordering::SeqCst),
-            "{flag}: no unreadable request was sent"
-        );
-        assert!(
-            !w.events().iter().any(|event| event["type"] == "landed"),
-            "{flag}: nothing was recorded"
-        );
-        let (code, text) = w.cli(&land_args(
-            branch,
-            &[flag, "--wait-s", "0", "--check-again", "--", "true"],
-        ));
-        assert_eq!(code, 0, "{flag}: {text}");
-        assert_ne!(w.hub_main(), original, "{flag}");
-        let (_, current) = w.cli(&["events", "--limit", "1000", "--json"]);
-        assert!(
-            current.contains(if adapt { "\"adapted\"" } else { "\"rebased\"" }),
-            "{current}"
-        );
-    }
 }
 
 impl World {

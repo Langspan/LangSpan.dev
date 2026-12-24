@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::Example;
-use crate::WakeWorkspace;
 use crate::remote::{RemoteDelivered, RemoteSent};
 use crate::{
     Adoption, AutoCheck, CheckNotice, CheckRecord, CheckoutChange, CheckoutRun, ClockAnchor,
@@ -17,6 +16,15 @@ use crate::{
     TurnWaiter, UncoordinatedChange, UninstalledHost, Units, UnsettledRefusal, Workspace,
     WorkspaceGit, WorkspaceId, WriteRun,
 };
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Removed;
+
+impl<'de> Deserialize<'de> for Removed {
+    fn deserialize<D: serde::Deserializer<'de>>(reader: D) -> Result<Self, D::Error> {
+        serde::de::IgnoredAny::deserialize(reader).map(|_| Self)
+    }
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -122,9 +130,9 @@ pub struct State {
     pub(crate) swarms: BTreeMap<String, crate::Swarm>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) replaced_sessions: BTreeMap<SessionId, WorkspaceId>,
-    /// Wake per workspace (ADR 0049): off unless the owner turned it on.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) wakes: BTreeMap<String, WakeWorkspace>,
+    /// Wake settings, of a feature that was removed: read past, not kept.
+    #[serde(default, skip_serializing)]
+    pub(crate) wakes: Removed,
     /// Automatic check results not yet delivered, per session, newest first.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) check_notices: BTreeMap<String, Vec<CheckNotice>>,
@@ -213,15 +221,6 @@ pub struct State {
     /// unit"). Derived on replay; not part of the status reply.
     #[serde(skip)]
     pub(crate) units: Units,
-    /// Worked examples per workspace, at most `MAX_EXAMPLES` (roadmap C11).
-    /// Derived on replay; not part of the status reply.
-    #[serde(skip)]
-    pub(crate) examples: BTreeMap<String, Vec<Example>>,
-    /// Per workspace, then example ID: the sessions it was offered to,
-    /// oldest first, at most `OFFERED_SESSIONS`. Derived on replay; not part
-    /// of the status reply.
-    #[serde(skip)]
-    pub(crate) example_offers: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
 /// What code outside the core may read of the derived fields, and the two
@@ -231,11 +230,6 @@ impl State {
     /// together from that reply's pages.
     pub fn set_generation(&mut self, generation: u64) {
         self.generation = generation;
-    }
-
-    /// Each session's activity, to reshape for an older client.
-    pub fn activities_mut(&mut self) -> impl Iterator<Item = &mut SessionActivity> {
-        self.activity.values_mut()
     }
 
     pub fn generation(&self) -> u64 {
@@ -306,11 +300,6 @@ impl State {
 
     pub fn clock_anchor(&self) -> Option<ClockAnchor> {
         self.clock_anchor
-    }
-
-    /// Wake per workspace (ADR 0049).
-    pub fn wakes(&self) -> &BTreeMap<String, WakeWorkspace> {
-        &self.wakes
     }
 
     pub fn refusals(&self) -> &[RecentRefusal] {
@@ -462,12 +451,11 @@ pub struct SnapshotRecord {
     /// Versioned keys (ADR 0043).
     #[serde(default, skip_serializing_if = "Units::is_empty")]
     units: Units,
-    /// Each workspace's worked examples (roadmap C11).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    examples: BTreeMap<String, Vec<Example>>,
-    /// The sessions each worked example was offered to (roadmap C11).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    example_offers: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    /// Worked examples in an earlier build's snapshot: accepted, not kept.
+    #[serde(default, skip_serializing, rename = "examples")]
+    _examples: BTreeMap<String, Vec<Example>>,
+    #[serde(default, skip_serializing, rename = "example_offers")]
+    _example_offers: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
 impl SnapshotRecord {
@@ -488,8 +476,8 @@ impl SnapshotRecord {
             renames: state.renames.clone(),
             trails: state.trails.clone(),
             units: state.units.clone(),
-            examples: state.examples.clone(),
-            example_offers: state.example_offers.clone(),
+            _examples: BTreeMap::new(),
+            _example_offers: BTreeMap::new(),
         }
     }
     pub fn into_state(self) -> State {
@@ -508,8 +496,6 @@ impl SnapshotRecord {
         state.renames = self.renames;
         state.trails = self.trails;
         state.units = self.units;
-        state.examples = self.examples;
-        state.example_offers = self.example_offers;
         state
     }
 }

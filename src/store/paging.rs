@@ -1,11 +1,9 @@
 //! Read answers paged within a frame: state records, events, and workspaces.
 
 use super::{MIN_PAGE_BYTES, PAGE_BUDGET_BYTES, Store, StoreResult, shown_event};
-use langspan_core::{Event, Outcome, RecordedEvent, StatusRecord, status_records};
+use langspan_core::{Outcome, RecordedEvent, StatusRecord, status_records};
 use rusqlite::params;
 
-/// Max unread rows scanned beyond `limit` in `event_page`.
-const MAX_UNREAD_PER_PAGE: i64 = 10_000;
 /// Overhead a `StatusRecord::Part` adds around its escaped text.
 const PART_OVERHEAD_BYTES: usize = 96;
 
@@ -81,13 +79,8 @@ fn digest(text: &str) -> u64 {
 impl Store {
     /// One page of state records after `after`, within `page_bytes` clamped to
     /// `MIN_PAGE_BYTES..=PAGE_BUDGET_BYTES`. Oversized records are emitted as
-    /// `StatusRecord::Part` chunks cut from `encode`.
-    pub(crate) fn status_page(
-        &self,
-        after: Option<&str>,
-        page_bytes: Option<u32>,
-        encode: impl Fn(&StatusRecord) -> Result<String, String>,
-    ) -> Outcome {
+    /// `StatusRecord::Part` chunks cut from its JSON.
+    pub(crate) fn status_page(&self, after: Option<&str>, page_bytes: Option<u32>) -> Outcome {
         let budget = page_bytes.map_or(PAGE_BUDGET_BYTES, |bytes| {
             usize::try_from(bytes)
                 .unwrap_or(PAGE_BUDGET_BYTES)
@@ -104,7 +97,7 @@ impl Store {
         };
         let (mut page, mut bytes, mut next) = (Vec::new(), 0, None);
         for (position, record) in records {
-            let text = match encode(&record) {
+            let text = match serde_json::to_string(&record) {
                 Ok(text) => text,
                 Err(error) => {
                     return Outcome::Error {
@@ -166,23 +159,15 @@ impl Store {
     }
 
     pub(super) fn events(&self, after: u64, limit: u32) -> StoreResult<Outcome> {
-        self.event_page(after, limit, |_| true, false)
+        self.event_page(after, limit, false)
     }
 
     /// Reads one page of events after `after` budgeted for `chained_events`.
     pub fn chained_events(&self, after: u64, limit: u32) -> StoreResult<Outcome> {
-        self.event_page(after, limit, |_| true, true)
+        self.event_page(after, limit, true)
     }
 
-    /// A page of events after `after`, counting only events `reads` accepts
-    /// against `limit` and byte budget (issue #259).
-    pub(crate) fn event_page(
-        &self,
-        after: u64,
-        limit: u32,
-        reads: impl Fn(&Event) -> bool,
-        chained: bool,
-    ) -> StoreResult<Outcome> {
+    fn event_page(&self, after: u64, limit: u32, chained: bool) -> StoreResult<Outcome> {
         if !(1..=1000).contains(&limit) {
             return Ok(Outcome::Error {
                 code: "invalid_limit".into(),
@@ -193,31 +178,21 @@ impl Store {
         let mut statement = self
             .connection
             .prepare("SELECT seq, event_json FROM events WHERE seq > ?1 ORDER BY seq LIMIT ?2")?;
-        let mut rows = statement.query(params![after, i64::from(limit) + MAX_UNREAD_PER_PAGE])?;
+        let mut rows = statement.query(params![after, limit])?;
         let mut events = Vec::new();
-        let (mut page_bytes, mut read, mut ends) = (0usize, 0, 0);
-        while read < limit
-            && let Some(row) = rows.next()?
-        {
+        let mut page_bytes = 0usize;
+        while let Some(row) = rows.next()? {
             let seq = u64::try_from(row.get::<_, i64>(0)?)?;
             let stored: String = row.get(1)?;
             let (event, json) = shown_event(serde_json::from_str(&stored)?, stored)?;
-            if reads(&event) {
-                let cost = event_page_cost(json.len(), chained);
-                if page_bytes.saturating_add(cost) > PAGE_BUDGET_BYTES {
-                    if read == 0 {
-                        return Err("one event exceeds the transport page budget".into());
-                    }
-                    break;
+            page_bytes = page_bytes.saturating_add(event_page_cost(json.len(), chained));
+            if page_bytes > PAGE_BUDGET_BYTES {
+                if events.is_empty() {
+                    return Err("one event exceeds the transport page budget".into());
                 }
-                page_bytes += cost;
-                read += 1;
-                ends = events.len() + 1;
+                break;
             }
             events.push(RecordedEvent { seq, event });
-        }
-        if read > 0 {
-            events.truncate(ends);
         }
         Ok(Outcome::Events { events })
     }

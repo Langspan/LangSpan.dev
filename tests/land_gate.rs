@@ -1055,7 +1055,7 @@ fn this_repositorys_gate_names_nextests_failures_and_selects_only_those() {
         "(binary_id(=demo) & test(=tests::bad)) | (binary_id(=langspan::graph) & test(=tests::also_bad))\n"
     );
     let mut padded = String::from(
-        "     Summary [1948.522s]\n  TRY 3 FAIL [  21.480s] (  43/3227) langspan::benchmark_harness dry_run_with_stagger_tells_dependents_before_their_first_write\n",
+        "     Summary [1948.522s]\n  TRY 3 FAIL [  21.480s] (  43/3227) langspan::daemon a_slow_test_that_timed_out\n",
     );
     for total in [9, 10, 99, 100, 999, 1000, 9999] {
         let width = total.to_string().len();
@@ -1070,7 +1070,7 @@ fn this_repositorys_gate_names_nextests_failures_and_selects_only_those() {
     assert!(names.status.success(), "{}", text(&names));
     assert_eq!(
         String::from_utf8_lossy(&names.stdout),
-        "demo tests::bad\nlangspan::benchmark_harness dry_run_with_stagger_tells_dependents_before_their_first_write\n"
+        "demo tests::bad\nlangspan::daemon a_slow_test_that_timed_out\n"
     );
     for bad in ["demo tests::x) | all()", "one-word", ""] {
         fs::write(&file, bad).unwrap();
@@ -1114,7 +1114,7 @@ fn a_gate_script_that_changes_into_its_own_tree_fails_instead_of_testing_the_bas
     let work = w.work();
     fs::create_dir(work.join("tools")).unwrap();
     let own_tree = "cd \"$(dirname \"$0\")/..\"\nsh gate.sh\n";
-    support::write_executable(work.join("tools/check.sh"), own_tree);
+    support::write_new_executable(work.join("tools/check.sh"), own_tree);
     fs::write(
         work.join(".langspan/land.json"),
         r#"{"version": 1, "onto": "trunk", "gate": ["sh", "tools/check.sh"]}"#,
@@ -1241,14 +1241,10 @@ fn editing_the_shipped_tier1_selector_cannot_hide_a_generated_docs_failure() {
             "ls-files",
             "--",
             "docs/tables",
-            "docs/claims.json",
-            "docs/evidence/*/results.md",
             "docs/feature-map.*",
             "docs/usage/mcp.md",
-            "docs/usage/retries-and-recovery.md",
             "docs/adr/0037-protocol-capabilities.md",
             "crates/langspan-core/src/protocol.rs",
-            "fixtures/event-types",
             "README.md",
         ],
     );

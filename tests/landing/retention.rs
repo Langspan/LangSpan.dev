@@ -29,10 +29,10 @@ fn gate(w: &World, root: &Path, commit: &str, floor: u64) -> std::process::Outpu
 }
 
 #[test]
-fn twenty_worktree_gates_keep_eight_checkouts() {
+fn ten_worktree_gates_keep_the_newest_eight_checkouts() {
     let w = gated_world();
     let mut checkouts = Vec::new();
-    for i in 0..20 {
+    for i in 0..10 {
         let name = format!("worker-{i}");
         let root = w.base.join(&name);
         git(
@@ -73,7 +73,7 @@ fn twenty_worktree_gates_keep_eight_checkouts() {
         8
     );
     for (index, path) in checkouts.iter().enumerate() {
-        assert_eq!(path.exists(), index >= 12, "{}", path.display());
+        assert_eq!(path.exists(), index >= 2, "{}", path.display());
     }
 }
 

@@ -289,28 +289,6 @@ through MCP checks the rewritten tree first with `langspan_integrate_check`
 and the same values. Verified with real Git, a real daemon and local file
 remotes only; no agent has called these on a host yet.
 
-**Wire protocol version 6.** A landing's `rebased` and `adapted`, and the
-request that records them, are what version 6 adds to version 5. A daemon of
-an earlier build reads that request with `deny_unknown_fields` and would
-refuse it after the push, leaving the landing `pushed_not_recorded`. So the
-landing learns the daemon's version from its last renewal of the push turn,
-before it pushes: a rebased or adapted landing that daemon could not record
-stops with an error naming the daemon's version and saying nothing was
-pushed, and the turn is released (`protocol::fits` owns the rule). The
-client never sends that request in an earlier version. A landing that
-rewrote nothing is the same request in every version and still lands through
-an earlier daemon. To a client of version 5, 4 or 3 the daemon gives every
-landing, in a landed answer, the status view and the journal, without
-`rebased` and `adapted` (`protocol_5_shape`). Tests:
-`a_rebased_or_adapted_landing_is_not_pushed_through_a_daemon_that_cannot_record_it`,
-`a_merge_landing_still_lands_through_a_daemon_of_the_build_before`
-(`tests/landing.rs`, through a socket that answers as a version 5 daemon),
-`v6_landed_response_and_its_earlier_forms_match_the_golden_vectors`,
-`recording_a_rebased_or_adapted_landing_fits_only_version_6_and_later`
-(`tests/protocol.rs`). Version 7 (issue #222, ADR 0004) added nothing to a
-landing or to this request: a version 7 daemon records it, and a version 6
-client gets landings in the version 6 shape.
-
 **One implementation, two interfaces.** `integrate check` and `land` are
 application operations in `src/landing.rs`. The CLI and the MCP tools
 `langspan_integrate_check`, `langspan_land`, `langspan_land_queue` and
@@ -386,8 +364,7 @@ LangSpan.
 - any push to a remote with `remote.NAME.mirror` set, before the refs are looked
   at: Git runs the hook but does not show it what a mirror push deletes;
 - an overwrite of any ref: the old commit is not an ancestor of the new one, is
-  not here, or the ref is a tag. The word `--force` alone is not judged;
-- any push of a session LangSpan woke.
+  not here, or the ref is a tag. The word `--force` alone is not judged.
 
 *Whose push it is* is asked first, so a person waits for nothing else. It is an
 agent's when a known host's process is among the hook's ancestors, or when a
@@ -458,7 +435,7 @@ the default branch, and the safety rules are the landing's own:
   with no passing record it exits 6.
 - It never pushes the default branch unless the repository configures that:
   `git config langspan.defaultBranchPush direct` lets every push through.
-  It is read before any refusal but a woken session's, so a push with
+  It is read before any refusal, so a push with
   `--no-verify` runs too. The refusal does not mention the setting; the
   owner chooses it.
 - A push that updates other refs with the default branch (a mirror remote,

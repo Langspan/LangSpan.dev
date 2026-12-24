@@ -12,19 +12,16 @@ Each task gives the common path. The linked guide has every option.
 
 ## Start a swarm from the command line
 
-At the `langspan` prompt, enter `/swarm <goal>` with the task you want the agents to do.
-From another terminal in the same checkout, run `langspan swarm attach` to open the panes.
-
-To start one from a shell in your checkout instead, name the lead's host and
-the other members' hosts:
+In your checkout, name the lead's host, the other members' hosts and the
+task:
 
 ```sh
-langspan swarm start --lead claude-code --with codex
+langspan swarm start --lead claude-code --with codex --goal "Fix the failing parser test"
 ```
 
 Each pane runs `claude-code`, `codex` or `antigravity`, up to four in all.
-Give the task to the lead in its pane. The lead splits the work into tasks,
-and the Swarm section of `langspan swarm view` lists them. From a shell, run
+The lead splits the work into tasks,
+and `langspan swarm view` counts them. To list them, run
 `langspan task list --session SESSION` with a member's session ID, which
 `langspan status` lists.
 [Start a swarm](usage/start-a-swarm.md) covers the requirements, layouts and
@@ -38,8 +35,9 @@ Closing the outer terminal leaves the swarm running. To return to it, run:
 langspan swarm attach
 ```
 
-To stop it and close its agent panes, run `langspan swarm stop`. In the
-terminal interface's Swarm section, press `X`, then `y`, for the same.
+It opens at the agent waiting for you, when there is one. To end the run and
+keep the panes for review, run `langspan swarm end`. To stop it and close its
+agent panes, run `langspan swarm stop`.
 
 ## Commit only your session's lines
 
@@ -108,7 +106,7 @@ minutes. To see who received it, run
 | Every workspace, session and open hold | `langspan status` |
 | What a session would be told now | `langspan brief SESSION --request-id ID` |
 | What happened since your last session | `langspan recap WORKSPACE` |
-| Watch sessions in the terminal | `langspan live` |
+| What happens, as it happens | `langspan watch` |
 | Read a status snapshot in a script | `langspan status --json` |
 
 `brief` and `recap` are peeks: they deliver no message.
@@ -129,37 +127,6 @@ WORKSPACE refresh`. To list what a file exports and which files mention it,
 run `langspan graph impact WORKSPACE src/session.rs`. Matches are by name, not
 resolved types; [look up symbols](usage/look-up-symbols-and-affected-files.md)
 has every query.
-
-## Rename a function and its calls
-
-1. Preview the rename. Without `--apply`, nothing changes:
-
-   ```sh
-   langspan refactor rename WORKSPACE --symbol refresh --to renew
-   ```
-
-   ```text
-   Rename refresh to renew (defined at src/session.rs:1): 2 line(s) in 2 file(s).
-   --- a/src/login.rs
-   +++ b/src/login.rs
-   @@ -3,1 +3,1 @@
-   -    refresh(user)
-   +    renew(user)
-   --- a/src/session.rs
-   +++ b/src/session.rs
-   @@ -1,1 +1,1 @@
-   -pub fn refresh(token: &str, deadline: Instant) -> Session {
-   +pub fn renew(token: &str, deadline: Instant) -> Session {
-   Not changed (1), repository text shown as data:
-     src/session.rs:2: not code: a comment or a string
-   Dry run: nothing was changed. Add --apply --session ID to write it as that session's change.
-   ```
-
-2. Read the diff and the mentions left unchanged, then run the same command
-   with `--apply --session ID`.
-
-The rename is one admitted edit, so another session's overlapping edit is
-refused while it runs.
 
 ## Make a held edit wait instead of being refused
 

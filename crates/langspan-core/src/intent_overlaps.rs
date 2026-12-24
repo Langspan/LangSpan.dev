@@ -31,7 +31,6 @@ pub enum OverlapKind {
 
 /// One other session's live work that shares paths with a new intent.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct IntentOverlap {
     pub session_id: String,
     pub kind: OverlapKind,
@@ -52,7 +51,6 @@ pub struct IntentOverlap {
 
 /// The overlaps of a new intent: newest first, at most `MAX_INTENT_OVERLAPS`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct IntentOverlaps {
     pub entries: Vec<IntentOverlap>,
     /// Entries past the limit.

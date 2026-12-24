@@ -52,13 +52,7 @@ impl Lane {
             .env("LANGSPAN_AUTOSTART", "off")
             .env("TERM", "xterm-256color")
             .env("SHELL", "/bin/sh");
-        for key in [
-            "TMUX",
-            "TMUX_PANE",
-            "LANGSPAN_SWARM",
-            "CLAUDECODE",
-            "LANGSPAN_NO_ANIMATION",
-        ] {
+        for key in ["TMUX", "TMUX_PANE", "LANGSPAN_SWARM", "CLAUDECODE"] {
             command.env_remove(key);
         }
         command
@@ -295,18 +289,11 @@ fn exercise(base: &Path, inside: bool) {
         ],
     );
     lane.see("$");
-    let live = if inside {
-        "LANGSPAN_NO_ANIMATION=1 langspan swarm view"
-    } else {
-        "langspan swarm view"
-    };
-    lane.key(&[live, "Enter"]);
-    lane.see("Swarm control");
-    lane.see("Start a swarm");
-    lane.key(&["n"]);
-    lane.see("Your settings");
-    lane.key(&["Enter"]);
-    lane.see("go to who's waiting");
+    lane.key(&[
+        "langspan swarm start --lead claude-code --with claude-code",
+        "Enter",
+    ]);
+    lane.see("No agent is waiting on you");
     let launch = lane
         .events()
         .into_iter()
@@ -511,9 +498,7 @@ fn exercise(base: &Path, inside: bool) {
     }
     focus(&control);
     lane.see("● working");
-    lane.key(&["X"]);
-    lane.see("any other key keeps them");
-    lane.key(&["y"]);
+    lane.run(&["langspan", "swarm", "stop"], true);
     wait(
         "swarm stopped",
         || lane.events(),
@@ -569,13 +554,7 @@ fn exercise(base: &Path, inside: bool) {
     if let Some(target) = std::env::var_os("LANGSPAN_SWARM_EVIDENCE") {
         fs::copy(&cast, Path::new(&target).join(cast.file_name().unwrap())).unwrap();
     }
-    let mut checkpoints = [
-        "Start a swarm",
-        "Your settings",
-        "● working",
-        "any other key keeps them",
-    ]
-    .into_iter();
+    let mut checkpoints = ["langspan swarm start", "● working"].into_iter();
     let mut expected = checkpoints.next();
     let prefix = lane.root.join("checkpoint.cast");
     let mut partial = String::new();
@@ -621,7 +600,7 @@ fn start_and_stop_real_claude_panes_with_the_keyboard() {
     let base = support::scratch_dir_in(Path::new("/tmp"), "ls-swarm");
     fs::create_dir(base.join("bin")).unwrap();
     let copy = base.join("bin/langspan");
-    fs::copy(&binary, &copy).unwrap();
+    support::link_program(&binary, &copy);
     use sha2::Digest;
     let digest = sha2::Sha256::digest(fs::read(&copy).unwrap());
     let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();

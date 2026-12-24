@@ -2,7 +2,6 @@
 //! capability `subscriptions`. The transport answers it, not the core: a
 //! subscription decides nothing and records nothing.
 
-use super::{Capabilities, earlier_shape, encode, reads_event};
 use langspan_core::{Event, KeyPattern};
 use serde::{Deserialize, Serialize};
 
@@ -90,26 +89,10 @@ pub(crate) enum ResyncReason {
     TooLarge,
 }
 
-/// `frame` as one line for a client granted `granted`, or `None` when it
-/// carries an event of a type the client cannot read.
-pub(crate) fn encode_frame(
-    granted: Capabilities,
-    frame: &Frame,
-) -> Result<Option<Vec<u8>>, crate::Error> {
-    if let Frame::Event { event, .. } = frame
-        && !reads_event(granted, event)
-    {
-        return Ok(None);
-    }
-    let mut value = serde_json::to_value(frame)?;
-    earlier_shape(granted, &mut value);
-    encode(&value).map(Some)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::PROTOCOL_VERSION;
+    use crate::protocol::encode;
 
     #[test]
     fn a_subscribe_request_reads_with_its_defaults_and_refuses_an_unknown_field() {
@@ -139,27 +122,8 @@ mod tests {
             include_str!("../../fixtures/resync-frame-v10.json"),
         ] {
             let read: Frame = serde_json::from_str(frame).unwrap();
-            let line = encode_frame(Capabilities::ALL, &read).unwrap().unwrap();
+            let line = encode(&read).unwrap();
             assert_eq!(String::from_utf8(line).unwrap(), frame);
         }
-    }
-
-    #[test]
-    fn an_event_a_client_cannot_read_is_not_framed_for_it() {
-        let event: Event =
-            serde_json::from_str(include_str!("../../fixtures/keys-recorded-event-v10.json"))
-                .unwrap();
-        let frame = Frame::Event {
-            subscriptions: vec!["s-1".into()],
-            seq: 7,
-            digest: Some("d".into()),
-            prev_digest: None,
-            stored: None,
-            event: Box::new(event),
-        };
-        let without = Capabilities::negotiate(PROTOCOL_VERSION, Some(&[SUBSCRIPTIONS.into()]));
-        assert_eq!(encode_frame(without, &frame).unwrap(), None);
-        let line = encode_frame(Capabilities::ALL, &frame).unwrap().unwrap();
-        assert!(line.starts_with(br#"{"type":"event","subscriptions":["s-1"],"seq":7"#));
     }
 }

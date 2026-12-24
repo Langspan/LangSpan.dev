@@ -67,8 +67,8 @@ impl Fixture {
         }
         fixture.publish("latest", "v9.9.9");
         fixture.publish("v9.9.8", "v9.9.8");
-        write_executable(
-            &fixture.base.join("home/.local/bin/langspan"),
+        support::write_new_executable(
+            fixture.base.join("home/.local/bin/langspan"),
             "#!/bin/sh\necho earlier\n",
         );
         let served = fixture.base.join("release");
@@ -137,9 +137,9 @@ esac
             let stem = format!("langspan-{version}-{target}");
             let dir = self.base.join("stage").join(&stem);
             fs::create_dir_all(&dir).unwrap();
-            write_executable(
-                &dir.join("langspan"),
-                &format!(
+            support::write_new_executable(
+                dir.join("langspan"),
+                format!(
                     "#!/bin/sh\necho \"$*\" >> \"$HOME/ran\"\necho {stem}\nif [ \"${{CHECK_GUIDE_INPUT:-}}\" = 1 ]; then read -r reply; echo \"guide received $reply\"; fi\n"
                 ),
             );
@@ -280,7 +280,7 @@ fn installs_the_latest_release_for_each_platform_without_running_it() {
         for next in [
             "export PATH=\"$HOME/.local/bin:$PATH\"",
             ">> ~/.zshrc",
-            "Choose your agents: \"$HOME/.local/bin/langspan\"\n",
+            "Choose your agents: \"$HOME/.local/bin/langspan\" setup\n",
         ] {
             assert!(
                 stdout.contains(next),
@@ -315,7 +315,7 @@ fn installs_a_pinned_version_with_or_without_its_v() {
             !stdout.contains("export PATH"),
             "no PATH step when ~/.local/bin is on PATH: {stdout}"
         );
-        assert!(stdout.contains("1. Choose your agents: langspan\n"));
+        assert!(stdout.contains("1. Choose your agents: langspan setup\n"));
     }
 }
 
@@ -455,10 +455,8 @@ fn without_a_signed_in_gh_the_install_says_provenance_was_not_checked() {
     let fixture = Fixture::new("gh-absent");
     let tools = fixture.base.join("no-gh");
     fs::create_dir_all(&tools).unwrap();
-    for stub in ["curl", "uname"] {
-        std::os::unix::fs::symlink(fixture.base.join("stubs").join(stub), tools.join(stub))
-            .unwrap();
-    }
+    let stubs = fixture.base.join("stubs");
+    fs::remove_file(stubs.join("gh")).unwrap();
     for tool in [
         "awk",
         "tar",
@@ -485,7 +483,11 @@ fn without_a_signed_in_gh_the_install_says_provenance_was_not_checked() {
             std::os::unix::fs::symlink(found, tools.join(tool)).unwrap();
         }
     }
-    let output = fixture.run_with_path("Linux", "x86_64", &tools.display().to_string());
+    let output = fixture.run_with_path(
+        "Linux",
+        "x86_64",
+        &format!("{}:{}", stubs.display(), tools.display()),
+    );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         output.status.success(),

@@ -56,16 +56,8 @@ import type {
   RecordCheckCommand,
   FlakyTestsCommand,
   ForgetFlakyTestCommand,
-  ExamplesCommand,
-  RetireExampleCommand,
-  ShowExampleCommand,
   AutoCheckEnableCommand,
   AutoCheckDisableCommand,
-  WakeEnableCommand,
-  WakeDisableCommand,
-  ObserveWakeCommand,
-  WakeAttachCommand,
-  WakeAnswerCommand,
   CheckStatusCommand,
   LandingReadinessCommand,
   RecordLandingCommand,
@@ -198,7 +190,6 @@ export const OPS = [
   "decisions",
   "end_dead_session",
   "events",
-  "examples",
   "flaky_tests",
   "forget",
   "forget_flaky_test",
@@ -244,7 +235,6 @@ export const OPS = [
   "observe_tool",
   "observe_tool_batch",
   "observe_uncoordinated",
-  "observe_wake",
   "observe_workspace_git",
   "outline_read",
   "plan_work",
@@ -269,7 +259,6 @@ export const OPS = [
   "report",
   "report_keys",
   "reserve",
-  "retire_example",
   "retract_message",
   "send_message",
   "session_end",
@@ -281,7 +270,6 @@ export const OPS = [
   "set_policy",
   "set_presence",
   "set_prompt_targets",
-  "show_example",
   "show_message",
   "state_summary",
   "status",
@@ -303,10 +291,6 @@ export const OPS = [
   "turn_queue",
   "usage",
   "version",
-  "wake_answer",
-  "wake_attach",
-  "wake_disable",
-  "wake_enable",
   "workspace_list",
   "workspace_move",
   "workspace_register",
@@ -367,16 +351,8 @@ export type Command =
   | RecordCheckCommand
   | FlakyTestsCommand
   | ForgetFlakyTestCommand
-  | ExamplesCommand
-  | RetireExampleCommand
-  | ShowExampleCommand
   | AutoCheckEnableCommand
   | AutoCheckDisableCommand
-  | WakeEnableCommand
-  | WakeDisableCommand
-  | ObserveWakeCommand
-  | WakeAttachCommand
-  | WakeAnswerCommand
   | CheckStatusCommand
   | LandingReadinessCommand
   | RecordLandingCommand

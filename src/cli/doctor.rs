@@ -4,13 +4,13 @@ use super::{ask, render::coverage_text};
 #[cfg(unix)]
 use crate::ipc::client;
 use crate::person::diagnostics::findings_json;
+use crate::swarm::requirements::codex as codex_trust;
 use crate::{install::user_install::detect::UserHome, protocol::PROTOCOL_VERSION};
 use in_use::InUse;
 use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
 
 mod build_report;
-mod codex_trust;
 mod in_use;
 mod stale_copy;
 mod state_split;
@@ -34,21 +34,8 @@ pub fn doctor(
     home: &UserHome,
     json: bool,
 ) -> Result<u8, crate::Error> {
-    let mut findings = findings(state_dir, root, home)?;
-    let held = crate::checks::landing::held_notice(state_dir);
-    findings.extend(held.map(|notice| (true, notice)));
+    let findings = all_findings(state_dir, root, home)?;
     Ok(report(&findings, json))
-}
-
-pub(crate) fn codex_trust_problem(
-    home: &UserHome,
-    root: Option<&std::path::Path>,
-) -> Option<String> {
-    use crate::install::{self, Vendor};
-    let files = home.files(Vendor::Codex);
-    let settings = install::read(&files.hooks).ok()??;
-    let ours = |hook: &serde_json::Value| install::is_user_managed_for(Vendor::Codex, hook);
-    codex_trust::problem(&files.hooks, &files.mcp, root, &settings, ours)
 }
 
 /// Preview or safely restore working copies that lack lines `HEAD` gained,
@@ -87,10 +74,19 @@ fn status_failure(
 
 /// What `doctor` found, each as whether it is fine and what it says. Reads
 /// only; `langspan_doctor` returns it over MCP (ADR 0025).
-pub fn findings(
+pub fn all_findings(
     state_dir: &std::path::Path,
     root: Option<&std::path::Path>,
     home: &UserHome,
+) -> Result<Vec<(bool, String)>, crate::Error> {
+    findings(state_dir, root, home, std::time::Duration::from_secs(1))
+}
+
+pub(crate) fn findings(
+    state_dir: &std::path::Path,
+    root: Option<&std::path::Path>,
+    home: &UserHome,
+    chain_time: std::time::Duration,
 ) -> Result<Vec<(bool, String)>, crate::Error> {
     let mut findings: Vec<(bool, String)> = Vec::new();
     let mut note = |ok: bool, text: String| findings.push((ok, text));
@@ -188,8 +184,7 @@ pub fn findings(
             Some(state)
         }
     };
-    let verify_deadline =
-        index_pending.then(|| std::time::Instant::now() + std::time::Duration::from_secs(1));
+    let verify_deadline = index_pending.then(|| std::time::Instant::now() + chain_time);
     if let Some((ok, text)) = event_log_finding(state_dir, verify_deadline) {
         note(ok, text);
     }
@@ -740,19 +735,30 @@ fn event_log_finding(
 
 #[cfg(test)]
 #[test]
-fn an_event_log_check_past_its_deadline_is_informational() {
+fn an_event_log_check_past_its_deadline_stops_reading_and_is_informational() {
     let dir = std::env::temp_dir().join(format!("ls-doctor-chain-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("state.sqlite3");
     drop(crate::store::Store::open(&path).unwrap());
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute_batch(
-            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
-             INSERT INTO events(event_json) SELECT '{\"n\":' || i || '}' FROM n;",
+    let mut db = rusqlite::Connection::open(&path).unwrap();
+    let tx = db.transaction().unwrap();
+    let latest = "SELECT digest FROM events ORDER BY seq DESC LIMIT 1";
+    let mut head: String = tx.query_row(latest, [], |row| row.get(0)).unwrap();
+    for n in 0..600 {
+        let event = format!("{{\"n\":{n}}}");
+        head = crate::store::chain::link(&head, &event);
+        let digest = if n == 500 { "broken" } else { &head };
+        tx.execute(
+            "INSERT INTO events(event_json, digest) VALUES (?1, ?2)",
+            [&event, digest],
         )
         .unwrap();
+    }
+    tx.commit().unwrap();
+    drop(db);
+    let (ok, text) = event_log_finding(&dir, None).unwrap();
+    assert!(!ok && text.contains("broken at event"), "{text}");
     let (ok, text) = event_log_finding(&dir, Some(std::time::Instant::now())).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     assert!(ok, "{text}");
@@ -1298,16 +1304,6 @@ fn project_hook_findings(
             settings,
             |hook| install::is_managed_for(vendor, hook),
         ));
-    }
-    let table = vendor.installed_table(settings);
-    if vendor == Vendor::Antigravity
-        && table == install::ANTIGRAVITY_HOOK_NAME
-        && let Some(hook) =
-            install::managed_hooks(settings, |entry| install::is_managed_for(vendor, entry))
-                .first()
-                .and_then(|entry| install::parse_project_hook(vendor, entry))
-    {
-        findings.push(format!("Antigravity's legacy project group `{table}` can be shadowed by a user-level group. Run `langspan hooks install antigravity --workspace {} --root {} --apply`.", install::quote(&hook.workspace_id), install::quote(&hook.root.to_string_lossy())));
     }
     findings.extend(switched_off_finding(vendor, path, settings));
     findings

@@ -10,9 +10,7 @@ repository with the branch changes merge onto. No coordinator is needed.
 ## Show tokens per merged change
 
 `tokens` shows how many Claude Code tokens each merged change took, day by
-local day. It doesn't measure what LangSpan adds or saves: the
-[coordination benchmark](../../benchmarks/coordination/README.md) is the
-controlled measurement.
+local day. It doesn't measure what LangSpan adds or saves.
 
 ```text
 $ ./target/release/langspan tokens --onto main --days 3
@@ -24,7 +22,7 @@ Read the usage counts of 9120 messages in 212 transcripts under /Users/me/.claud
 Confounders:
 - Tokens are every Claude Code session in this folder, including work on other repositories and work never merged.
 - A merged change is one first-parent commit; changes differ in size and difficulty.
-- The trend reflects the whole process (models, prompts, tasks, people), not LangSpan alone; the coordination benchmark is the controlled measurement.
+- The trend reflects the whole process (models, prompts, tasks, people), not LangSpan alone.
 - Other hosts' sessions and deleted transcripts are not counted.
 ```
 

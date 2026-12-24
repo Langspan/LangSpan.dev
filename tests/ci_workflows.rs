@@ -193,9 +193,8 @@ const HOSTED_GATE: [&str; 23] = [
     "scripts/land-gate.sh",
 ];
 
-const HOSTED_WRITE_TOKEN: [&str; 3] = [
+const HOSTED_WRITE_TOKEN: [&str; 2] = [
     ".github/workflows/incident-guard.yml",
-    ".github/workflows/ratchet-tighten.yml",
     ".github/workflows/prune-landed-branches.yml",
 ];
 
@@ -241,8 +240,6 @@ fn repository_paths_run_by(name: &str) -> Vec<String> {
 #[test]
 fn hosted_policy_holds_every_publishing_workflow_and_each_file_it_runs() {
     let hosted = hosted_policy();
-    let writes_fixtures_without_a_write_token =
-        ["scripts/release-fixtures.sh", "scripts/golden-stores.sh"];
     let licence_notice_inputs_that_run_nothing = ["packaging/about.toml", "packaging/about.hbs"];
     for name in [
         "next.yml",
@@ -258,7 +255,6 @@ fn hosted_policy_holds_every_publishing_workflow_and_each_file_it_runs() {
         for path in run {
             assert!(
                 hosted.contains(&path)
-                    || writes_fixtures_without_a_write_token.contains(&path.as_str())
                     || licence_notice_inputs_that_run_nothing.contains(&path.as_str()),
                 "{name} runs {path}, which is not hosted policy: a change to it would publish without the owner's review"
             );
@@ -462,11 +458,12 @@ fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() 
     }
 
     let mut violations = Vec::new();
-    for writer in ["next.yml", "ratchet-tighten.yml"] {
-        if workflows.get(writer).is_none_or(BTreeSet::is_empty) {
-            violations.push(format!(
-                "The workflow scan must detect write scopes in {writer}"
-            ));
+    for (writer, scope) in [("next.yml", "issues"), ("release.yml", "app-token")] {
+        if !workflows
+            .get(writer)
+            .is_some_and(|scopes| scopes.contains(scope))
+        {
+            violations.push(format!("The workflow scan must detect {scope} in {writer}"));
         }
     }
     for (name, allowed, reason) in EXCEPTIONS {
@@ -1675,18 +1672,11 @@ fn the_content_check_holds_each_pull_request_to_one_conventional_squash_commit()
 }
 
 #[test]
-fn no_workflow_or_github_setting_names_the_trunk_hold_or_runs_for_trunk() {
-    let mut files = vec![root().join(".github/desired-settings.json")];
+fn no_workflow_runs_for_trunk() {
     for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
-        files.push(entry.unwrap().path());
-    }
-    assert!(!root().join("scripts/trunk-hold.py").exists());
-    for path in files {
+        let path = entry.unwrap().path();
         let text = fs::read_to_string(&path).unwrap();
         let name = path.display();
-        for retired in ["Trunk hold", "trunk-hold", "wip-limit"] {
-            assert!(!text.contains(retired), "{name} names {retired}");
-        }
         assert!(!text.contains("refs/heads/trunk"), "{name} runs for trunk");
         assert!(
             !text
@@ -1695,32 +1685,6 @@ fn no_workflow_or_github_setting_names_the_trunk_hold_or_runs_for_trunk() {
             "{name} triggers on trunk"
         );
     }
-}
-
-#[test]
-fn no_source_or_landing_fixture_requires_the_trunk_hold() {
-    let mut dirs = vec![
-        root().join("src"),
-        root().join("tests/fixtures"),
-        root().join("tests/land_gate"),
-    ];
-    let mut read_files = 0;
-    while let Some(dir) = dirs.pop() {
-        for entry in fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                dirs.push(path);
-            } else if let Ok(text) = fs::read_to_string(&path) {
-                read_files += 1;
-                assert!(
-                    !text.contains("Trunk hold"),
-                    "{} names Trunk hold",
-                    path.display()
-                );
-            }
-        }
-    }
-    assert!(read_files > 100, "{read_files}");
 }
 
 /// Windows and the TypeScript client are signal only: they must not join the
@@ -2092,7 +2056,7 @@ fn an_event_without_a_known_change_runs_everything() {
 #[test]
 fn a_pull_request_still_decides_from_head_parent() {
     let repo = Repo::new();
-    repo.commit("benchmarks/coordination/driver.py");
+    repo.commit("src/lib.rs");
     let head = repo.commit("src/cli.rs");
     assert_eq!(repo.decide("pull_request", "", &head), "true");
     let head = repo.commit("docs/a.md");
@@ -2192,7 +2156,7 @@ report="$CARGO_TARGET_DIR/nextest/$NEXTEST_PROFILE"
 mkdir -p "$report"
 cat > "$report/junit.xml" <<XML
 <testsuites>
-  <testsuite name="langspan::live_terminal"><testcase name="navigation">${{TERMINAL_SKIP:-}}</testcase></testsuite>
+  <testsuite name="langspan::swarm_control"><testcase name="navigation">${{TERMINAL_SKIP:-}}</testcase></testsuite>
   <testsuite name="langspan-core::report"><testcase name="reports"/></testsuite>
   <testsuite name="langspan::ignored"><testcase name="ignored"><skipped/></testcase></testsuite>
 </testsuites>
@@ -2216,8 +2180,8 @@ set -eu
 [ "$1 $2" = "nextest list" ]
 [ "$NEXTEST_PROFILE" = ci-fast ]
 case " $* " in
-  *' -E binary_id(=langspan::claude_wake) '*) ;;
-  *) [ "$LANGSPAN_CHANGED_BINARIES" != langspan::claude_wake ] ;;
+  *' -E binary_id(=langspan::claude_push) '*) ;;
+  *) [ "$LANGSPAN_CHANGED_BINARIES" != langspan::claude_push ] ;;
 esac
 status=mismatch
 case " $* " in
@@ -2227,8 +2191,8 @@ case " $* " in
     ;;
 esac
 echo '{"rust-suites":{
-  "langspan::claude_wake":{"testcases":{"wake":{"filter-match":{"status":"'$status'"}}}},
-  "langspan::live_terminal":{"testcases":{"navigation":{"filter-match":{"status":"mismatch"}}}},
+  "langspan::claude_push":{"testcases":{"push":{"filter-match":{"status":"'$status'"}}}},
+  "langspan::swarm_control":{"testcases":{"navigation":{"filter-match":{"status":"mismatch"}}}},
   "langspan::mixed":{"testcases":{"selected":{"filter-match":{"status":"matches"}}}},
   "langspan::slow_only":{"testcases":{"lane::slow_run":{"ignored":false,"filter-match":{"status":"mismatch"}}}},
   "langspan::empty":{"testcases":{}}
@@ -2265,8 +2229,8 @@ exit "${result:-0}"
 
 #[test]
 fn changed_binary_without_an_executed_test_fails_the_fast_lane() {
-    for id in ["other::live_terminal", "langspan::ignored"] {
-        let ids = format!("langspan::live_terminal {id}");
+    for id in ["other::swarm_control", "langspan::ignored"] {
+        let ids = format!("langspan::swarm_control {id}");
         let (out, _) = run_fast_check("empty-changed", &[("LANGSPAN_CHANGED_BINARIES", &ids)]);
         assert_eq!(out.status.code(), Some(1), "{out:?}");
         let message = format!("changed test binary {id} selected but 0 tests run");
@@ -2281,13 +2245,13 @@ fn changed_binary_without_an_executed_test_fails_the_fast_lane() {
 fn changed_owner_run_test_is_reported_as_all_ignored() {
     let repo = Repo::new();
     fs::copy(root().join("Cargo.toml"), repo.0.join("Cargo.toml")).unwrap();
-    let path = "tests/live/claude_wake.rs";
+    let path = "tests/live/claude_push.rs";
     repo.commit(path);
     fs::copy(root().join(path), repo.0.join(path)).unwrap();
     support::git(&repo.0, &["commit", "-qam", "edit live test"]);
     let output = pull_request_output(&repo);
     let value = |key| changes_value(&output, key);
-    assert_eq!(value("changed_binaries"), "langspan::claude_wake");
+    assert_eq!(value("changed_binaries"), "langspan::claude_push");
     let summary = repo.0.join("check-summary");
     let (out, _) = run_fast_check(
         "changed-owner-run",
@@ -2300,7 +2264,7 @@ fn changed_owner_run_test_is_reported_as_all_ignored() {
         ],
     );
     assert!(out.status.success(), "{out:?}");
-    let message = "selected, all tests ignored: langspan::claude_wake";
+    let message = "selected, all tests ignored: langspan::claude_push";
     assert!(
         String::from_utf8_lossy(&out.stdout)
             .lines()
@@ -2318,7 +2282,7 @@ fn changed_binary_with_only_slow_tests_is_reported_as_all_slow() {
         &[
             (
                 "LANGSPAN_CHANGED_BINARIES",
-                "langspan::live_terminal langspan::slow_only",
+                "langspan::swarm_control langspan::slow_only",
             ),
             ("GITHUB_STEP_SUMMARY", summary.to_str().unwrap()),
         ],
@@ -2338,10 +2302,10 @@ fn changed_binary_with_only_slow_tests_is_reported_as_all_slow() {
 #[test]
 fn filtered_empty_and_failed_ignored_listings_fail_the_fast_lane() {
     for (id, list_exit) in [
-        ("langspan::live_terminal", "0"),
+        ("langspan::swarm_control", "0"),
         ("langspan::empty", "0"),
         ("langspan::mixed", "0"),
-        ("langspan::claude_wake", "1"),
+        ("langspan::claude_push", "1"),
     ] {
         let (out, _) = run_fast_check(
             "missing-changed",
@@ -2371,16 +2335,16 @@ fn unmapped_changed_test_file_appears_in_the_selection_summary() {
 }
 
 #[test]
-fn changed_live_terminal_runs_even_outside_the_fast_profile() {
+fn a_changed_test_runs_even_outside_the_fast_profile() {
     let repo = Repo::new();
-    repo.commit("tests/live_terminal.rs");
+    repo.commit("tests/swarm_control.rs");
     fs::write(
-        repo.0.join("tests/live_terminal.rs"),
+        repo.0.join("tests/swarm_control.rs"),
         "#[test] fn added_on_this_branch() {}\n",
     )
     .unwrap();
     support::git(&repo.0, &["commit", "-qam", "add a terminal test"]);
-    assert!(!ci_fast_default_filter().contains("live_terminal"));
+    assert!(!ci_fast_default_filter().contains("swarm_control"));
     let output = pull_request_output(&repo);
     let value = |key| changes_value(&output, key);
     let args = check_sh_fast_args(
@@ -2394,7 +2358,7 @@ fn changed_live_terminal_runs_even_outside_the_fast_profile() {
     );
     assert!(
         args.windows(2)
-            .any(|pair| pair == ["--test", "live_terminal"])
+            .any(|pair| pair == ["--test", "swarm_control"])
     );
     assert!(args.iter().any(|arg| arg == "--ignore-default-filter"));
     let filters: Vec<_> = args
@@ -2407,7 +2371,7 @@ fn changed_live_terminal_runs_even_outside_the_fast_profile() {
             .iter()
             .any(|f| f.contains("default()") && f.contains("ratchets"))
     );
-    assert!(filters.contains(&"binary_id(=langspan::live_terminal) - test(/(^|::)slow_/)"));
+    assert!(filters.contains(&"binary_id(=langspan::swarm_control) - test(/(^|::)slow_/)"));
     assert!(
         workflow("check.yml")
             .contains("LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}")
@@ -2417,16 +2381,16 @@ fn changed_live_terminal_runs_even_outside_the_fast_profile() {
 #[test]
 fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
     let repo = Repo::new();
-    let base = repo.commit("tests/live_terminal.rs");
+    let base = repo.commit("tests/swarm_control.rs");
     support::git(&repo.0, &["update-ref", "refs/remotes/origin/main", &base]);
-    repo.commit("tests/live_terminal/keys.rs");
+    repo.commit("tests/swarm_control/keys.rs");
     repo.commit("crates/langspan-core/tests/report.rs");
     let head = repo.commit("src/lib.rs");
     repo.decide("land", &base, &head);
     let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
     assert_eq!(changes_value(&output, "select_mode"), "full");
     let ids = changes_value(&output, "changed_binaries");
-    assert_eq!(ids, "langspan-core::report langspan::live_terminal");
+    assert_eq!(ids, "langspan-core::report langspan::swarm_control");
     let args = check_sh_fast_args("check-fast-mixed", &[("LANGSPAN_CHANGED_BINARIES", &ids)]);
     for expected in [
         ["--ignore-default-filter", "-E"],
@@ -2436,10 +2400,10 @@ fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
             "-E",
             "binary_id(=langspan-core::report) - test(/(^|::)slow_/)",
         ],
-        ["--test", "live_terminal"],
+        ["--test", "swarm_control"],
         [
             "-E",
-            "binary_id(=langspan::live_terminal) - test(/(^|::)slow_/)",
+            "binary_id(=langspan::swarm_control) - test(/(^|::)slow_/)",
         ],
     ] {
         assert!(args.windows(2).any(|p| p == expected), "{expected:?}");
@@ -2450,7 +2414,7 @@ fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
 fn changed_binary_filter_keeps_slow_tests_for_the_full_lane() {
     let slow = "- test(/(^|::)slow_/)";
     assert!(ci_fast_default_filter().ends_with(slow));
-    let ids = "langspan-core::report langspan::live_terminal";
+    let ids = "langspan-core::report langspan::swarm_control";
     let args = check_sh_fast_args("check-fast-slow", &[("LANGSPAN_CHANGED_BINARIES", ids)]);
     for id in ids.split(' ') {
         let expected = format!("binary_id(={id}) {slow}");
@@ -2535,8 +2499,7 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
         ]
     );
 
-    let tui = tui_pr_repo();
-    let git_dir = tui.0.join(".git");
+    let git_dir = repo.0.join(".git");
     let full = check_sh_fast_args(
         "check-fast-full",
         &[
@@ -2547,15 +2510,8 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
         ],
     );
     let mut expected_full = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
-    expected_full.extend(fast_targets_for(&pull_request, &tui));
+    expected_full.extend(fast_targets_for(&pull_request, &repo));
     assert_eq!(full, expected_full);
-}
-
-fn tui_pr_repo() -> Repo {
-    let repo = Repo::new();
-    repo.commit("README.md");
-    repo.commit("src/tui/x.rs");
-    repo
 }
 
 fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
@@ -2577,128 +2533,52 @@ fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
 }
 
 #[test]
-fn a_tui_pull_request_widens_the_fast_lane_to_the_live_tui_tests_and_a_docs_one_does_not() {
-    let names = ["daemon", "live_terminal", "swarm_launch", "tui_matrix"];
-    let default_filter = ci_fast_default_filter();
-    let docs = Repo::new();
-    docs.commit("README.md");
-    docs.commit("docs/only.md");
+fn a_pull_request_that_touches_the_bare_command_or_watch_runs_their_tests() {
     let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
-    let plain = fast_targets_for(&pull_request, &docs);
-    for name in names {
-        assert!(!plain.iter().any(|arg| arg == name), "{name}: {plain:?}");
-        assert!(!default_filter.contains(&format!("langspan::{name})")));
-    }
+    let changed = |paths: &[&str]| {
+        let repo = Repo::new();
+        repo.commit("README.md");
+        for path in paths {
+            repo.commit(path);
+        }
+        support::git(
+            &repo.0,
+            &["reset", "-q", "--soft", &format!("HEAD~{}", paths.len())],
+        );
+        support::git(&repo.0, &["commit", "-qm", "squashed"]);
+        repo
+    };
+    let plain = fast_targets_for(&pull_request, &changed(&["src/mcp.rs"]));
     assert!(!plain.iter().any(|arg| arg == "-E"), "{plain:?}");
-
-    let fragment = "binary_id(langspan::daemon)&test(/semantic::live::/)|binary_id(langspan::live_terminal)|binary_id(langspan::swarm_launch)&test(/(^|::)menu::/)|binary_id(langspan::tui_matrix)";
-    let widened_filter =
-        default_filter
-            .replace(' ', "")
-            .replacen(")-test(", &format!("|{fragment})-test("), 1);
-    assert!(widened_filter.contains(fragment), "{widened_filter}");
-    let mut widened = plain.clone();
-    widened.extend(
-        [
-            "--test",
-            "daemon",
-            "--test",
-            "live_terminal",
-            "--test",
-            "swarm_launch",
-            "--test",
-            "tui_matrix",
-            "--ignore-default-filter",
-            "-E",
-        ]
-        .map(str::to_owned),
-    );
-    widened.push(widened_filter);
-
-    for path in [
-        "src/tui/x.rs",
-        "src/tui.rs",
-        "src/dashboard.rs",
-        "src/person/watch.rs",
+    let default_filter = ci_fast_default_filter().replace(' ', "");
+    let watch = "|binary_id(langspan::daemon)&test(/semantic::live::/)";
+    let setup = "|binary_id(langspan::setup)";
+    let (live, bare) = ("src/person/watch.rs", "src/cli/setup/overview.rs");
+    for (paths, bins, tests) in [
+        (&[live][..], &["daemon"][..], watch.to_owned()),
+        (&[bare], &["setup"], setup.to_owned()),
+        (
+            &[live, bare],
+            &["daemon", "setup"],
+            format!("{watch}{setup}"),
+        ),
     ] {
-        let repo = Repo::new();
-        repo.commit("README.md");
-        repo.commit(path);
-        assert_eq!(fast_targets_for(&pull_request, &repo), widened, "{path}");
-        assert_eq!(fast_targets_for(&[], &repo), plain, "{path}, local run");
-        assert_eq!(
-            fast_targets_for(&[("GITHUB_EVENT_NAME", "merge_group")], &repo),
-            plain,
-            "{path}, merge group"
-        );
-        assert_eq!(
-            fast_targets_for(
-                &[
-                    ("GITHUB_EVENT_NAME", "pull_request"),
-                    ("EVENT", "pull_request")
-                ],
-                &repo
-            ),
-            plain,
-            "{path}, under ci-changes.sh's setup lane"
-        );
-    }
-    let other = Repo::new();
-    other.commit("README.md");
-    other.commit("src/mcp.rs");
-    assert_eq!(fast_targets_for(&pull_request, &other), plain);
-
-    let tui = Repo::new();
-    tui.commit("README.md");
-    tui.commit("src/tui/x.rs");
-    let git_dir = tui.0.join(".git");
-    let through_check = check_sh_fast_args(
-        "check-fast-tui",
-        &[
-            ("LANGSPAN_SELECT_MODE", "full"),
-            ("GITHUB_EVENT_NAME", "pull_request"),
-            ("EVENT", ""),
-            ("GIT_DIR", git_dir.to_str().unwrap()),
-        ],
-    );
-    let mut expected = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
-    expected.extend(widened);
-    assert_eq!(through_check, expected);
-}
-
-#[test]
-fn a_launch_path_pull_request_selects_the_setup_and_tui_matrix_binaries() {
-    let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
-    for path in ["src/tui/launch.rs", "src/cli/setup/front.rs"] {
-        let repo = Repo::new();
-        repo.commit("README.md");
-        repo.commit(path);
-        let args = fast_targets_for(&pull_request, &repo);
-        for name in ["setup", "tui_matrix"] {
-            let tests = args
-                .windows(2)
-                .filter(|pair| pair[0] == "--test" && pair[1] == name)
-                .count();
-            assert_eq!(tests, 1, "{path} must build {name} once: {args:?}");
+        let repo = changed(paths);
+        let mut widened = plain.clone();
+        for name in bins {
+            assert!(!plain.iter().any(|arg| arg == name), "{name}: {plain:?}");
+            widened.extend(["--test".to_owned(), (*name).to_owned()]);
         }
-        let filter = args
-            .iter()
-            .position(|arg| arg == "-E")
-            .and_then(|at| args.get(at + 1))
-            .unwrap_or_else(|| panic!("{path}: no -E filter in {args:?}"));
-        for id in [
-            "binary_id(langspan::setup)",
-            "binary_id(langspan::tui_matrix)",
+        widened.extend(["--ignore-default-filter".to_owned(), "-E".to_owned()]);
+        widened.push(default_filter.replacen(")-test(", &format!("{tests})-test("), 1));
+        assert_eq!(fast_targets_for(&pull_request, &repo), widened, "{paths:?}");
+        for env in [
+            &[][..],
+            &[("GITHUB_EVENT_NAME", "merge_group")],
+            &[pull_request[0], ("EVENT", "pull_request")],
         ] {
-            assert!(filter.contains(id), "{path}: {id} missing from {filter}");
+            assert_eq!(fast_targets_for(env, &repo), plain, "{paths:?} {env:?}");
         }
-        assert!(filter.contains(")-test(/(^|::)slow_/)"), "{path}: {filter}");
-        assert!(
-            !fast_targets_for(&[], &repo)
-                .iter()
-                .any(|arg| arg == "setup"),
-            "{path}, local run"
-        );
     }
 }
 
@@ -2773,7 +2653,6 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
             "          LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst\n".into(),
             "          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}\n"
                 .into(),
-            "          LANGSPAN_BENCH_DRY_RUNS: skip\n".into(),
             format!("          name: junit-{platform}-${{{{ matrix.shard }}}}\n"),
         ] {
             assert!(shards.contains(&line), "{tests} lacks {line}");
@@ -2801,25 +2680,6 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
             );
         }
     }
-}
-
-/// The benchmark dry runs take 92 to 132 s each, so the required checks
-/// never run them: every job of check.yml skips them.
-#[test]
-fn check_yml_never_runs_the_benchmark_dry_runs() {
-    let text = workflow("check.yml");
-    let lines: Vec<&str> = text
-        .lines()
-        .filter(|line| line.contains("LANGSPAN_BENCH_DRY_RUNS:"))
-        .collect();
-    assert_eq!(lines.len(), 4, "{lines:?}");
-    for line in lines {
-        assert_eq!(line.trim(), "LANGSPAN_BENCH_DRY_RUNS: skip");
-    }
-    assert!(
-        !text.contains("outputs.dry_runs"),
-        "check.yml reads dry_runs"
-    );
 }
 
 #[test]
@@ -3198,7 +3058,9 @@ const NOT_IN_FAST_LANE: &[&str] = &["langspan-models"];
 /// by a `[[test]]` entry that the script would miss fails here.
 #[test]
 fn the_fast_lane_builds_every_test_target_its_filter_selects() {
-    let repo = tui_pr_repo();
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("src/mcp.rs");
     for env in [&[][..], &[("GITHUB_EVENT_NAME", "pull_request")][..]] {
         assert_fast_targets_built(&fast_targets_for(env, &repo));
     }
@@ -3425,7 +3287,6 @@ fn the_shard_stage_refuses_to_run_without_its_shard_and_checks_what_nextest_sele
     );
     let script = read("scripts/test-foreign-home.sh");
     for line in [
-        "    if [ \"${LANGSPAN_BENCH_DRY_RUNS:-}\" = skip ]; then skip=--skip-dry-runs; fi\n",
         "    if [ \"$selected\" != \"$expected\" ]; then\n",
         "      exit 1\n    fi\n    set -- \"$@\" -E \"$filter\"\n",
     ] {
@@ -3530,8 +3391,6 @@ fn measured_shards_give_every_test_to_exactly_one_shard() {
          linux\tlangspan::a\t*\t9.0\t3\n\
          linux\tlangspan::b\tgone\t30.0\t1\n\
          linux\tlangspan::b\t*\t20.0\t2\n\
-         linux\tlangspan::benchmark_harness\tdry_run_x\t50.0\t1\n\
-         linux\tlangspan::benchmark_harness\t*\t1.0\t1\n\
          linux\tlangspan\t*\t5.0\t10\n\
          macos\tlangspan::a\tslow_one\t90.0\t1\n",
     )
@@ -3553,10 +3412,6 @@ fn measured_shards_give_every_test_to_exactly_one_shard() {
             ],
         ),
         ("langspan::b", &[("b1", true), ("b2", true)]),
-        (
-            "langspan::benchmark_harness",
-            &[("dry_run_x", true), ("plain", true)],
-        ),
         ("langspan::c", &[("c1", true), ("c2", true)]),
         ("langspan::d", &[("only_ignored", false)]),
     ];
@@ -3566,46 +3421,41 @@ fn measured_shards_give_every_test_to_exactly_one_shard() {
         .iter()
         .flat_map(|(b, tests)| tests.iter().filter(|t| t.1).map(move |t| (*b, t.0)))
         .collect();
-    for skip in [false, true] {
-        let mut seen = vec![0; running.len()];
-        let mut counted = 0;
-        for k in 1..=4 {
-            let shard = format!("{k}/4");
-            let mut args: Vec<&std::ffi::OsStr> = vec![
-                "--times".as_ref(),
-                times.as_os_str(),
-                "assign".as_ref(),
-                "--platform".as_ref(),
-                "linux".as_ref(),
-                "--threads".as_ref(),
-                "2".as_ref(),
-                "--shard".as_ref(),
-                shard.as_ref(),
-            ];
-            if skip {
-                args.push("--skip-dry-runs".as_ref());
-            }
-            args.push(list.as_os_str());
-            let (ok, stdout, stderr) = ci_shards(&args);
-            assert!(ok, "{stderr}");
-            let (count, filter) = stdout.trim_end().split_once('\n').unwrap();
-            let count: usize = count.parse().unwrap();
-            let mine = running
-                .iter()
-                .filter(|(b, t)| selects(filter, b, t))
-                .count();
-            assert_eq!(count, mine, "shard {k}: {filter}");
-            counted += count;
-            for (i, (b, t)) in running.iter().enumerate() {
-                if selects(filter, b, t) {
-                    seen[i] += 1;
-                }
+    let mut seen = vec![0; running.len()];
+    let mut counted = 0;
+    for k in 1..=4 {
+        let shard = format!("{k}/4");
+        let mut args: Vec<&std::ffi::OsStr> = vec![
+            "--times".as_ref(),
+            times.as_os_str(),
+            "assign".as_ref(),
+            "--platform".as_ref(),
+            "linux".as_ref(),
+            "--threads".as_ref(),
+            "2".as_ref(),
+            "--shard".as_ref(),
+            shard.as_ref(),
+        ];
+        args.push(list.as_os_str());
+        let (ok, stdout, stderr) = ci_shards(&args);
+        assert!(ok, "{stderr}");
+        let (count, filter) = stdout.trim_end().split_once('\n').unwrap();
+        let count: usize = count.parse().unwrap();
+        let mine = running
+            .iter()
+            .filter(|(b, t)| selects(filter, b, t))
+            .count();
+        assert_eq!(count, mine, "shard {k}: {filter}");
+        counted += count;
+        for (i, (b, t)) in running.iter().enumerate() {
+            if selects(filter, b, t) {
+                seen[i] += 1;
             }
         }
-        assert_eq!(counted, running.len());
-        for (i, n) in seen.iter().enumerate() {
-            assert_eq!(*n, 1, "{:?} runs in {n} shards", running[i]);
-        }
+    }
+    assert_eq!(counted, running.len());
+    for (i, n) in seen.iter().enumerate() {
+        assert_eq!(*n, 1, "{:?} runs in {n} shards", running[i]);
     }
     let _ = fs::remove_dir_all(&dir);
 }
@@ -3827,8 +3677,8 @@ fn measured_times_are_recorded_from_a_runs_junit_reports() {
 #[test]
 fn measured_shards_balance_the_recorded_times_on_both_platforms() {
     for (platform, threads) in [("linux", "4"), ("macos", "3")] {
-        for (shards, skip) in [("4", false), ("4", true), ("6", true)] {
-            let mut args: Vec<&std::ffi::OsStr> = vec![
+        for shards in ["4", "6"] {
+            let args: Vec<&std::ffi::OsStr> = vec![
                 "balance".as_ref(),
                 "--platform".as_ref(),
                 platform.as_ref(),
@@ -3837,9 +3687,6 @@ fn measured_shards_balance_the_recorded_times_on_both_platforms() {
                 "--shards".as_ref(),
                 shards.as_ref(),
             ];
-            if skip {
-                args.push("--skip-dry-runs".as_ref());
-            }
             let (ok, stdout, stderr) = ci_shards(&args);
             assert!(ok, "{stderr}");
             let seconds: Vec<f64> = stdout
@@ -3852,7 +3699,7 @@ fn measured_shards_balance_the_recorded_times_on_both_platforms() {
             let slowest = seconds.iter().copied().fold(0.0, f64::max);
             assert!(
                 slowest <= mean * 1.2,
-                "{platform}, shards {shards}, dry runs skipped {skip}: the slowest shard takes {slowest} s against a mean of {mean} s\n{stdout}"
+                "{platform}, shards {shards}: the slowest shard takes {slowest} s against a mean of {mean} s\n{stdout}"
             );
         }
     }
@@ -4428,11 +4275,7 @@ fn the_suite_shares_one_policy_build_of_gate_checks_on_every_platform() {
     let support = read("tests/support/exec.rs");
     assert!(support.contains("std::env::var_os(\"LANGSPAN_GATE_CHECKS_CACHE\")"));
     assert!(support.contains(".env(\"LANGSPAN_GATE_CHECKS_CACHE\", gate_checks_cache())"));
-    for path in [
-        "tests/ci_workflows.rs",
-        "tests/release_fixtures.rs",
-        "tests/support/exec.rs",
-    ] {
+    for path in ["tests/ci_workflows.rs", "tests/support/exec.rs"] {
         let text = read(path);
         let built_apart = text
             .matches("env!(\"CARGO_TARGET_TMPDIR\")).join(\"gate-checks\")")
@@ -4518,10 +4361,6 @@ fn every_caller_runs_gate_checks_built_by_the_builder_script_and_no_python_check
             ".github/workflows/content.yml",
             vec!["bash scripts/gate-checks.sh content --committed --text-env PR_TITLE --text-env PR_BODY --blocklist scripts/content-blocklist.txt .".to_owned()],
         ),
-        (
-            ".github/workflows/ratchet-tighten.yml",
-            vec!["bash scripts/gate-checks.sh ratchets --tighten --all".to_owned()],
-        ),
     ] {
         let text = read(path);
         let build = if path.starts_with("scripts/") {
@@ -4538,16 +4377,14 @@ fn every_caller_runs_gate_checks_built_by_the_builder_script_and_no_python_check
             assert!(!text.contains(python), "{path} still runs {python}");
         }
     }
-    for name in ["content.yml", "ratchet-tighten.yml"] {
-        let text = workflow(name);
-        let install = text
-            .find("rustup toolchain install\n")
-            .unwrap_or_else(|| panic!("{name} installs no toolchain"));
-        assert!(
-            install < text.find("bash scripts/gate-checks.sh ").unwrap(),
-            "{name} builds before it installs"
-        );
-    }
+    let text = workflow("content.yml");
+    let install = text
+        .find("rustup toolchain install\n")
+        .expect("content.yml installs no toolchain");
+    assert!(
+        install < text.find("bash scripts/gate-checks.sh ").unwrap(),
+        "content.yml builds before it installs"
+    );
 }
 
 #[test]
@@ -4574,120 +4411,48 @@ fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     );
 }
 
-/// Issue #588 waited on a person marking the release's fixtures pull request
-/// ready. It opens ready for review, as the release app, whose pull requests
-/// run the checks (one opened with `GITHUB_TOKEN` triggers no workflow).
+/// A train tags the soaked commit, so a pull request records the version
+/// bump on main. It opens ready for review, as the release app, whose pull
+/// requests run the checks (one opened with `GITHUB_TOKEN` starts no
+/// workflow), and carries only the paths release-please writes.
 #[test]
-fn the_release_fixtures_pull_request_opens_ready_as_the_release_app() {
-    let pr = job(&workflow("release.yml"), "release-fixtures-pr");
-    let open = steps(&pr)
+fn a_train_records_its_release_on_main_as_the_release_app() {
+    let record = job(&workflow("release.yml"), "release-record");
+    assert!(record.contains("needs: [release-please, publish]"));
+    assert!(record.contains("needs.release-please.outputs.train_head != ''"));
+    assert!(record.contains("permissions: {}"), "{record}");
+    assert!(record.contains("permission-pull-requests: write"));
+    let open = steps(&record)
         .into_iter()
         .find(|step| step.contains("gh pr create"))
-        .expect("release-fixtures-pr opens no pull request");
-    assert!(
-        !open.contains("--draft"),
-        "the fixtures pull request opens as a draft"
-    );
-    assert!(
-        !open.contains("mark this ready"),
-        "the fixtures pull request body still asks to mark it ready"
-    );
+        .expect("release-record opens no pull request");
+    assert!(!open.contains("--draft") && !open.contains("--force"));
     assert!(open.contains("GH_TOKEN: ${{ steps.app-token.outputs.token }}"));
-    assert!(
-        pr.contains("permissions: {}"),
-        "release-fixtures-pr gets a GITHUB_TOKEN scope"
-    );
-    assert!(pr.contains("permission-pull-requests: write"));
-    assert!(
-        open.contains("any new \\`NAMED_\\` list (compare it with the previous \\`NAMED_\\` list to see what it adds and drops; say why, with the issue)"),
-        "release-fixtures-pr body does not tell reviewers to compare against the previous NAMED_ list"
-    );
-    assert!(
-        !open.contains("its comment says what it adds and drops"),
-        "release-fixtures-pr body still references a removed NAMED_ list comment"
-    );
+    let checked = open
+        .find("which release-please does not write")
+        .expect("the bump's paths are not checked");
+    assert!(checked < open.find("git push").unwrap(), "{open}");
 }
 
-/// ADR 0058: four releases on 29 November turned main and trunk red until
-/// each one's fixtures pull request landed. The release pull request now
-/// carries them: a job with no write token builds them from its head, and
-/// another pushes them to the release branch as the release app, never by
-/// force, touching only the paths the script writes. After publishing, the
-/// tag's lists are checked, and the fixtures pull request opens only for a
-/// tag without them.
+/// Issue #662: release-please leaves its pull request alone for a commit
+/// that changes no release notes. A push that merges a `release-record/`
+/// branch updates the release branch with main, as the release app so its
+/// checks run (an update made with `GITHUB_TOKEN` starts no workflow).
 #[test]
-fn the_release_pull_request_carries_its_own_fixtures() {
-    let release = workflow("release.yml");
-    let build = job(&release, "release-pr-fixtures");
-    assert!(build.contains("needs: release-please"), "{build}");
-    assert!(build.contains("needs.release-please.outputs.prs_created == 'true'"));
-    assert!(build.contains("bash scripts/release-fixtures.sh \"$VERSION\""));
-    assert!(
-        build.contains("\n    permissions:\n      contents: read\n")
-            && !build.contains("app-token"),
-        "release-pr-fixtures runs the branch's code with a write token"
-    );
-    let push = job(&release, "release-pr-fixtures-push");
-    assert!(push.contains("needs.release-pr-fixtures.outputs.written == 'true'"));
-    assert!(push.contains("permissions: {}"), "{push}");
-    assert!(push.contains("permission-contents: write"));
-    assert!(!push.contains("permission-pull-requests"), "{push}");
-    assert!(push.contains("BRANCH: release-please--branches--main--components--langspan"));
-    let commit = steps(&push)
-        .into_iter()
-        .find(|step| step.contains("git push"))
-        .expect("release-pr-fixtures-push pushes nothing");
-    assert!(commit.contains("\"HEAD:refs/heads/$BRANCH\""), "{commit}");
-    assert!(
-        !commit.contains("--force") && !commit.contains("+HEAD"),
-        "{commit}"
-    );
-    assert!(
-        commit.contains("does not write"),
-        "the patch's paths are not checked"
-    );
-    let read = commit
-        .find("before=$(git ls-remote")
-        .expect("the release branch is not read before the push");
-    assert!(read < commit.find("git push").unwrap(), "{commit}");
-    assert!(
-        commit.contains("if [ -z \"$before\" ]; then")
-            && commit.contains("::error::The release branch is gone"),
-        "{commit}"
-    );
-    assert!(
-        commit.contains("if [ \"$before\" != \"$HEAD_SHA\" ]; then"),
-        "{commit}"
-    );
-    assert!(job(&release, "release-fixtures").contains("bash scripts/release-fixtures.sh --check"));
-    assert!(
-        job(&release, "release-fixtures-pr")
-            .contains("needs.release-fixtures.outputs.patch == 'true'")
-    );
-}
-
-/// Issue #662: release-please leaves its pull request alone for a `test:`
-/// commit that changes no release notes, so once the release's fixtures
-/// pull request merged, the open release pull request kept a head without
-/// them and its checks kept failing. A push that merges a
-/// `release-fixtures/` branch updates the release branch with main, as the
-/// release app so its checks run (an update made with `GITHUB_TOKEN`
-/// starts no workflow).
-#[test]
-fn a_merged_fixtures_pull_request_updates_the_release_branch() {
+fn a_merged_release_record_updates_the_release_branch() {
     let refresh = job(&workflow("release.yml"), "release-pr-refresh");
     assert!(refresh.contains("needs: release-please"), "{refresh}");
     let detect = steps(&refresh)
         .into_iter()
         .find(|step| step.contains("/commits/$GITHUB_SHA/pulls"))
         .expect("release-pr-refresh doesn't ask which pull request the push merged");
-    assert!(detect.contains("^release-fixtures/v"), "{detect}");
+    assert!(detect.contains("^release-record/v"), "{detect}");
     let update = steps(&refresh)
         .into_iter()
         .find(|step| step.contains("gh pr update-branch"))
         .expect("release-pr-refresh doesn't update the release branch");
     assert!(update.contains("GH_TOKEN: ${{ steps.app-token.outputs.token }}"));
-    assert!(update.contains("if: steps.merged.outputs.fixtures == 'true'"));
+    assert!(update.contains("if: steps.merged.outputs.record == 'true'"));
     assert!(update.contains("--head release-please--branches--main--components--langspan"));
     assert!(update.contains("isCrossRepository"), "{update}");
     assert!(refresh.contains("permission-contents: write"));
@@ -5222,7 +4987,6 @@ fn main_red_with(
     files: &[(&str, &str)],
     env: &[(&str, &str)],
 ) -> MainRed {
-    use std::os::unix::fs::PermissionsExt;
     let dir = temp_dir("main-red");
     let bin = dir.join("bin");
     let over = dir.join("override");
@@ -5233,8 +4997,8 @@ fn main_red_with(
         fs::write(path, text).unwrap();
     }
     let fixtures = root().join("tests/fixtures/ci-main-red");
-    fs::copy(fixtures.join("gh"), bin.join("gh")).unwrap();
-    fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
+    let gh = fs::read_to_string(fixtures.join("gh")).unwrap();
+    support::write_executable(bin.join("gh"), gh);
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let log = dir.join("calls");
     let summary = dir.join("summary.md");
@@ -6277,7 +6041,7 @@ fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
     for (path, test) in [
         (
             "src/store/sim_tests.rs",
-            "fn the_store_refuses_a_pre_floor_or_unfinished_writer_without_writing()",
+            "fn the_store_refuses_a_pre_floor_writer_without_writing()",
         ),
         (
             "src/store/sim_tests.rs",
@@ -6812,184 +6576,6 @@ fn decision_oracle_codeql_and_scorecard_cancel_only_superseded_pull_requests() {
     }
 }
 
-#[test]
-fn ratchet_tighten_isolates_token_minting_and_pins_its_security_shape() {
-    let text = workflow("ratchet-tighten.yml");
-    let header = text
-        .split("\non:\n")
-        .next()
-        .expect("ratchet-tighten.yml has a header before `on:`");
-    assert!(
-        header.contains("environment secrets")
-            && header.contains("ratchet-tighten")
-            && header.contains("main")
-            && header.contains("repository secrets"),
-        "workflow header must document the ratchet-tighten environment-secret requirement:\n{header}"
-    );
-    let on = text
-        .split("\non:\n")
-        .nth(1)
-        .and_then(|rest| rest.split("\npermissions:").next())
-        .expect("ratchet-tighten.yml has a top-level `on:` block");
-    let mut triggers: Vec<&str> = on
-        .lines()
-        .filter_map(|line| {
-            line.strip_prefix("  ")
-                .filter(|rest| !rest.starts_with(' ') && rest.trim_end().ends_with(':'))
-                .map(|rest| rest.trim_end().trim_end_matches(':'))
-        })
-        .collect();
-    triggers.sort_unstable();
-    assert_eq!(triggers, vec!["schedule", "workflow_dispatch"]);
-    assert!(text.contains("\npermissions: {}\n"));
-
-    let tighten = job(&text, "tighten");
-    assert!(tighten.contains("      contents: read\n"), "{tighten}");
-    assert!(
-        !tighten.to_lowercase().contains("secrets."),
-        "tighten must not read any secret:\n{tighten}"
-    );
-    assert!(
-        !tighten.contains(": write"),
-        "tighten must not hold write permissions:\n{tighten}"
-    );
-    assert!(tighten.contains("persist-credentials: false"), "{tighten}");
-    assert!(tighten.contains("git diff --binary"), "{tighten}");
-    assert!(
-        tighten.contains("uses: actions/upload-artifact@"),
-        "{tighten}"
-    );
-
-    let open_pr = job(&text, "open-pr");
-    assert!(
-        open_pr.contains("\n    needs: tighten\n") || open_pr.contains("\n    needs: [tighten]\n"),
-        "{open_pr}"
-    );
-    assert!(
-        open_pr.contains("\n    environment: ratchet-tighten\n"),
-        "{open_pr}"
-    );
-    assert!(open_pr.contains("\n    permissions: {}\n"), "{open_pr}");
-    assert!(open_pr.contains("persist-credentials: false"), "{open_pr}");
-    assert!(
-        open_pr.contains("uses: actions/download-artifact@"),
-        "{open_pr}"
-    );
-    assert!(
-        open_pr.contains("uses: actions/create-github-app-token@"),
-        "{open_pr}"
-    );
-    assert!(open_pr.contains("git apply --index"), "{open_pr}");
-    assert!(
-        !open_pr.contains("diff --cached --name-only"),
-        "bypassable diff --cached --name-only check must be removed:\n{open_pr}"
-    );
-    assert!(
-        open_pr.contains("git -c core.quotepath=false diff --cached --no-renames --raw"),
-        "open-pr must inspect staged entries with --no-renames --raw:\n{open_pr}"
-    );
-    assert!(
-        open_pr.contains(":100644 100644 M") && open_pr.contains(":100644 000000 D"),
-        "open-pr must enforce plain-file modify or baseline delete mode/status:\n{open_pr}"
-    );
-    let binary_guard_pos = open_pr
-        .find("GIT binary patch")
-        .expect("open-pr must reject patches containing GIT binary patch");
-    let apply_pos = open_pr
-        .find("git apply --index")
-        .expect("open-pr must apply patch with git apply --index");
-    assert!(
-        binary_guard_pos < apply_pos,
-        "GIT binary patch check must run before git apply --index"
-    );
-    let verify_step = steps(&open_pr)
-        .into_iter()
-        .find(|step| step.contains("name: Verify and apply tighten patch"))
-        .expect("open-pr has a dedicated Verify and apply tighten patch step");
-    assert!(
-        !verify_step.contains("GH_TOKEN"),
-        "Verify and apply tighten patch step must not receive GH_TOKEN:\n{verify_step}"
-    );
-    for forbidden in ["python3", "python", "bash", "sh", "cargo"] {
-        assert!(
-            !open_pr.split_whitespace().any(|word| word == forbidden),
-            "open-pr must not run repository scripts ({forbidden}):\n{open_pr}"
-        );
-    }
-    for forbidden in ["./scripts/", ".py", ".sh"] {
-        assert!(
-            !open_pr.contains(forbidden),
-            "open-pr must not run repository scripts ({forbidden}):\n{open_pr}"
-        );
-    }
-
-    let push_lines: Vec<&str> = open_pr
-        .lines()
-        .filter(|line| {
-            let trimmed = line.trim_start();
-            !trimmed.starts_with("- name:")
-                && !trimmed.starts_with("name:")
-                && trimmed.split_whitespace().any(|word| word == "push")
-        })
-        .collect();
-    assert_eq!(
-        push_lines.len(),
-        1,
-        "expected one push in open-pr: {push_lines:?}"
-    );
-    assert!(
-        push_lines[0].contains("HEAD:refs/heads/bot/ratchet-tighten"),
-        "{push_lines:?}"
-    );
-    assert!(open_pr.contains("gh pr create"), "{open_pr}");
-    assert!(open_pr.contains("--base main"), "{open_pr}");
-    assert!(!open_pr.contains("--base trunk"), "{open_pr}");
-
-    let uses: Vec<&str> = text
-        .lines()
-        .filter_map(|line| {
-            let trimmed = line.trim();
-            trimmed
-                .strip_prefix("uses: ")
-                .or_else(|| trimmed.strip_prefix("- uses: "))
-        })
-        .collect();
-    assert!(
-        uses.len() >= 5,
-        "expected pinned actions in both jobs: {uses:?}"
-    );
-    for entry in uses {
-        let spec = entry.split('#').next().unwrap().trim();
-        let (_, sha) = spec
-            .split_once('@')
-            .unwrap_or_else(|| panic!("unpinned action: {entry}"));
-        assert!(
-            sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
-            "action not pinned to 40-char SHA: {entry}"
-        );
-    }
-}
-
-fn ratchet_tighten_verify_script() -> String {
-    let open_pr = job(&workflow("ratchet-tighten.yml"), "open-pr");
-    let step = steps(&open_pr)
-        .into_iter()
-        .find(|s| s.contains("name: Verify and apply tighten patch"))
-        .expect("ratchet-tighten.yml open-pr has a Verify and apply tighten patch step");
-    let script: String = step
-        .lines()
-        .skip_while(|line| *line != "        run: |")
-        .skip(1)
-        .take_while(|line| line.is_empty() || line.starts_with("          "))
-        .map(|line| format!("{}\n", line.get(10..).unwrap_or("")))
-        .collect();
-    assert!(
-        script.contains("git apply --index") && script.contains("--no-renames --raw"),
-        "extracted verify script missing expected commands:\n{script}"
-    );
-    script
-}
-
 fn git_ok(repo: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .args(args)
@@ -7006,237 +6592,6 @@ fn git_ok(repo: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8_lossy(&out.stdout).into_owned()
-}
-
-fn init_ratchet_scratch_repo(repo: &Path) {
-    fs::create_dir_all(repo.join("src")).unwrap();
-    fs::create_dir_all(repo.join("scripts/ratchets/baseline/src")).unwrap();
-    fs::write(repo.join("src/lib.rs"), "pub fn alpha() {}\n").unwrap();
-    fs::write(repo.join("scripts/ratchets/comments.tsv"), "rs\t10\n").unwrap();
-    fs::write(repo.join("scripts/ratchets/namespaces.tsv"), "cli\tcli\n").unwrap();
-    fs::write(
-        repo.join("scripts/ratchets/baseline/src/lib.rs.tsv"),
-        "lines\t200\n",
-    )
-    .unwrap();
-    fs::write(
-        repo.join("scripts/ratchets/baseline/src/old.rs.tsv"),
-        "lines\t160\n",
-    )
-    .unwrap();
-    git_ok(repo, &["init", "-b", "main"]);
-    git_ok(repo, &["add", "."]);
-    git_ok(repo, &["commit", "-m", "initial"]);
-}
-
-fn run_ratchet_verify_step(
-    script_path: &Path,
-    repo: &Path,
-    patch_path: &Path,
-    patch_bytes: &[u8],
-) -> std::process::Output {
-    git_ok(repo, &["checkout", "-f", "main"]);
-    git_ok(repo, &["reset", "--hard", "HEAD"]);
-    git_ok(repo, &["clean", "-fdx"]);
-    fs::write(patch_path, patch_bytes).unwrap();
-    Command::new("bash")
-        .args(["--noprofile", "--norc", "-eo", "pipefail"])
-        .arg(script_path)
-        .current_dir(repo)
-        .env("PATCH", patch_path)
-        .output()
-        .expect("bash runs ratchet-tighten verify step")
-}
-
-#[test]
-fn ratchet_tighten_open_pr_patch_guard_rejects_bypasses_and_accepts_tighten_patch() {
-    let script = ratchet_tighten_verify_script();
-    let dir = temp_dir("rt-guard");
-    let script_path = dir.join("verify.sh");
-    let patch_path = dir.join("ratchet-tighten.patch");
-    let repo = dir.join("repo");
-    fs::write(&script_path, script).unwrap();
-    init_ratchet_scratch_repo(&repo);
-
-    let capture_patch = |mutate: &dyn Fn(&Path)| -> Vec<u8> {
-        git_ok(&repo, &["checkout", "-f", "main"]);
-        git_ok(&repo, &["reset", "--hard", "HEAD"]);
-        git_ok(&repo, &["clean", "-fdx"]);
-        mutate(&repo);
-        let out = Command::new("git")
-            .args(["diff", "--cached", "--binary", "-M"])
-            .current_dir(&repo)
-            .output()
-            .unwrap();
-        assert!(out.status.success());
-        out.stdout
-    };
-
-    let valid_patch = capture_patch(&|r| {
-        fs::write(r.join("scripts/ratchets/comments.tsv"), "rs\t9\n").unwrap();
-        fs::write(
-            r.join("scripts/ratchets/baseline/src/lib.rs.tsv"),
-            "lines\t190\n",
-        )
-        .unwrap();
-        git_ok(r, &["rm", "scripts/ratchets/baseline/src/old.rs.tsv"]);
-        git_ok(
-            r,
-            &[
-                "add",
-                "scripts/ratchets/comments.tsv",
-                "scripts/ratchets/baseline/src/lib.rs.tsv",
-            ],
-        );
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &valid_patch);
-    assert!(
-        out.status.success(),
-        "valid tighten patch should succeed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let staged = git_ok(
-        &repo,
-        &["diff", "--cached", "--no-renames", "--name-status"],
-    );
-    assert!(
-        staged.contains("M\tscripts/ratchets/comments.tsv"),
-        "{staged}"
-    );
-    assert!(
-        staged.contains("M\tscripts/ratchets/baseline/src/lib.rs.tsv"),
-        "{staged}"
-    );
-    assert!(
-        staged.contains("D\tscripts/ratchets/baseline/src/old.rs.tsv"),
-        "{staged}"
-    );
-
-    let rename_new_patch = capture_patch(&|r| {
-        git_ok(r, &["mv", "src/lib.rs", "scripts/ratchets/baseline/x.tsv"]);
-    });
-    assert!(
-        String::from_utf8_lossy(&rename_new_patch).contains("rename from src/lib.rs"),
-        "expected rename diff"
-    );
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &rename_new_patch);
-    assert!(
-        !out.status.success(),
-        "rename from src/lib.rs to scripts/ratchets/baseline/x.tsv must be rejected"
-    );
-
-    let rename_overwrite_patch = capture_patch(&|r| {
-        git_ok(
-            r,
-            &[
-                "mv",
-                "-f",
-                "src/lib.rs",
-                "scripts/ratchets/baseline/src/lib.rs.tsv",
-            ],
-        );
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &rename_overwrite_patch);
-    assert!(
-        !out.status.success(),
-        "rename overwriting an existing baseline file must be rejected"
-    );
-
-    let symlink_new_patch = capture_patch(&|r| {
-        std::os::unix::fs::symlink(
-            "../../../src/lib.rs",
-            r.join("scripts/ratchets/baseline/x.tsv"),
-        )
-        .unwrap();
-        git_ok(r, &["add", "scripts/ratchets/baseline/x.tsv"]);
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &symlink_new_patch);
-    assert!(
-        !out.status.success(),
-        "new symlink under scripts/ratchets/baseline/ must be rejected"
-    );
-
-    let symlink_replace_patch = capture_patch(&|r| {
-        fs::remove_file(r.join("scripts/ratchets/comments.tsv")).unwrap();
-        std::os::unix::fs::symlink("../../src/lib.rs", r.join("scripts/ratchets/comments.tsv"))
-            .unwrap();
-        git_ok(r, &["add", "scripts/ratchets/comments.tsv"]);
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &symlink_replace_patch);
-    assert!(
-        !out.status.success(),
-        "replacing an allowed table with a symlink must be rejected"
-    );
-
-    let binary_patch = capture_patch(&|r| {
-        fs::write(r.join("scripts/ratchets/comments.tsv"), b"\0\x01\x02\x03").unwrap();
-        git_ok(r, &["add", "scripts/ratchets/comments.tsv"]);
-    });
-    assert!(
-        String::from_utf8_lossy(&binary_patch).contains("GIT binary patch"),
-        "expected GIT binary patch"
-    );
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &binary_patch);
-    assert!(
-        !out.status.success(),
-        "binary patch must be rejected before apply"
-    );
-    let quiet = Command::new("git")
-        .args(["diff", "--cached", "--quiet"])
-        .current_dir(&repo)
-        .status()
-        .unwrap();
-    assert!(
-        quiet.success(),
-        "binary patch must be rejected before git apply stages anything"
-    );
-
-    let mode_change_patch = capture_patch(&|r| {
-        git_ok(
-            r,
-            &[
-                "update-index",
-                "--chmod=+x",
-                "scripts/ratchets/comments.tsv",
-            ],
-        );
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &mode_change_patch);
-    assert!(
-        !out.status.success(),
-        "mode change to 100755 on an allowed table must be rejected"
-    );
-
-    let add_baseline_patch = capture_patch(&|r| {
-        fs::write(r.join("scripts/ratchets/baseline/new.tsv"), "lines\t1\n").unwrap();
-        git_ok(r, &["add", "scripts/ratchets/baseline/new.tsv"]);
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &add_baseline_patch);
-    assert!(
-        !out.status.success(),
-        "adding a new file under scripts/ratchets/baseline/ must be rejected"
-    );
-
-    let delete_table_patch = capture_patch(&|r| {
-        git_ok(r, &["rm", "scripts/ratchets/comments.tsv"]);
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &delete_table_patch);
-    assert!(
-        !out.status.success(),
-        "deleting a non-baseline table must be rejected"
-    );
-
-    let disallowed_table_patch = capture_patch(&|r| {
-        fs::write(r.join("scripts/ratchets/namespaces.tsv"), "cli\tx\n").unwrap();
-        git_ok(r, &["add", "scripts/ratchets/namespaces.tsv"]);
-    });
-    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &disallowed_table_patch);
-    assert!(
-        !out.status.success(),
-        "modifying a disallowed table must be rejected"
-    );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -7901,26 +7256,13 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
     );
 }
 
-struct Approval<'a> {
-    head_ref: String,
-    head_sha: String,
-    head_repo: &'a str,
-    base_ref: &'a str,
-    compare: &'a str,
-    trunk_ref: &'a str,
-}
-
-const TRUNK_BRANCH_SHA: &str = "abcdef0123456789abcdef0123456789abcdef01";
-const TRUNK_REF_LOOKUP_FAILS: &str = "fail";
-
-fn run_approval_step(repo: &Repo, base: &str, a: &Approval) -> (bool, String, String) {
-    approval_step_with_reviews(repo, base, a, serde_json::json!([]))
-}
+/// A commit GitHub says is on the branch LangSpan lands on.
+const LANDED_SHA: &str = "abcdef0123456789abcdef0123456789abcdef01";
 
 fn approval_step_with_reviews(
     repo: &Repo,
-    base: &str,
-    a: &Approval,
+    head_ref: &str,
+    head_sha: &str,
     reviews: serde_json::Value,
 ) -> (bool, String, String) {
     let text = workflow("test-integrity.yml");
@@ -7951,23 +7293,13 @@ fn approval_step_with_reviews(
         ),
     )
     .unwrap();
-    let pr = format!(
-        r#"{{"head":{{"sha":"{}","ref":"{}","repo":{{"full_name":"{}"}}}},"base":{{"ref":"{}"}},"user":{{"login":"owner"}}}}"#,
-        a.head_sha, a.head_ref, a.head_repo, a.base_ref
-    );
-    fs::write(temp.join("pr-fixture.json"), pr).unwrap();
     fs::write(temp.join("reviews-fixture.json"), reviews.to_string()).unwrap();
     support::write_executable(
         bin.join("gh"),
         format!(
-            "#!/bin/sh\necho \"$*\" >> '{log}'\ncase \"$*\" in\n  *pulls/7/reviews*) cat '{reviews}' ;;\n  *pulls/7*) cat '{pr}' ;;\n  *repos/acme/shop/git/ref/heads/trunk*) [ '{trunk_ref}' = '{fails}' ] && exit 1; echo '{trunk_ref}' ;;\n  *repos/acme/shop/compare/{trunk_sha}...*) echo '{compare}' ;;\n  *) echo \"unexpected gh call: $*\" >&2; exit 1 ;;\nesac\n",
+            "#!/bin/sh\necho \"$*\" >> '{log}'\ncase \"$*\" in\n  *pulls/7/reviews*) cat '{reviews}' ;;\n  *repos/acme/shop/git/ref/heads/*) echo '{LANDED_SHA}' ;;\n  *repos/acme/shop/compare/{LANDED_SHA}...*) echo behind ;;\n  *) echo \"unexpected gh call: $*\" >&2; exit 1 ;;\nesac\n",
             log = log.display(),
             reviews = temp.join("reviews-fixture.json").display(),
-            pr = temp.join("pr-fixture.json").display(),
-            compare = a.compare,
-            trunk_ref = a.trunk_ref,
-            fails = TRUNK_REF_LOOKUP_FAILS,
-            trunk_sha = TRUNK_BRANCH_SHA,
         ),
     );
     let summary = temp.join("summary");
@@ -7983,13 +7315,13 @@ fn approval_step_with_reviews(
         .env("GITHUB_STEP_SUMMARY", &summary)
         .env("GH_REPO", "acme/shop")
         .env("PR", "7")
-        .env("PR_HEAD_SHA", &a.head_sha)
+        .env("PR_HEAD_SHA", head_sha)
         .env("PR_AUTHOR", "owner")
-        .env("PR_HEAD_REF", &a.head_ref)
-        .env("PR_HEAD_REPO", a.head_repo)
-        .env("PR_BASE_REF", a.base_ref)
+        .env("PR_HEAD_REF", head_ref)
+        .env("PR_HEAD_REPO", "acme/shop")
+        .env("PR_BASE_REF", "main")
         .env("DEFAULT_BRANCH", "main")
-        .env("BASE_SHA", base)
+        .env("BASE_SHA", head_sha)
         .env("CHECKER", support::gate_checks())
         .env("COUNT", "1")
         .env("ROOT", &root)
@@ -8014,19 +7346,9 @@ fn approval_step_with_reviews(
 #[test]
 fn test_integrity_runs_the_base_gate_checks_for_every_checker_call() {
     let repo = Repo::new();
-    fs::create_dir_all(repo.0.join(".langspan")).unwrap();
-    fs::write(repo.0.join(".langspan/land.json"), r#"{"onto": "trunk"}"#).unwrap();
-    let base = repo.commit("README");
     let head = repo.commit("tests/changed.rs");
-    let plain = Approval {
-        head_ref: "feature".into(),
-        head_sha: head.clone(),
-        head_repo: "acme/shop",
-        base_ref: "main",
-        compare: "behind",
-        trunk_ref: TRUNK_BRANCH_SHA,
-    };
-    let (ok, summary, calls) = run_approval_step(&repo, &base, &plain);
+    let (ok, summary, calls) =
+        approval_step_with_reviews(&repo, "feature", &head, serde_json::json!([]));
     assert!(!ok, "{summary}");
     assert!(
         summary.contains("failing until a collaborator"),
@@ -8037,86 +7359,22 @@ fn test_integrity_runs_the_base_gate_checks_for_every_checker_call() {
     assert!(calls.contains("gate-checks fence\n"), "{calls}");
 }
 
+/// A `promote/COMMIT` pull request passed without an approval while the
+/// commit was on the branch landings go to.
 #[test]
-fn test_integrity_clears_a_promotion_only_when_its_head_is_already_on_trunk() {
+fn a_branch_name_never_clears_test_integrity_findings() {
     let repo = Repo::new();
     fs::create_dir_all(repo.0.join(".langspan")).unwrap();
-    fs::write(repo.0.join(".langspan/land.json"), r#"{"onto": "trunk"}"#).unwrap();
-    let base = repo.commit("README");
-    let promoted = repo.commit("tests/landed.rs");
-    let other = repo.commit("tests/other.rs");
-    let promotion = |compare| Approval {
-        head_ref: format!("promote/{promoted}"),
-        head_sha: promoted.clone(),
-        head_repo: "acme/shop",
-        base_ref: "main",
-        compare,
-        trunk_ref: TRUNK_BRANCH_SHA,
-    };
-
-    for compare in ["behind", "identical"] {
-        let (ok, summary, calls) = run_approval_step(&repo, &base, &promotion(compare));
-        assert!(ok, "{summary}");
-        assert!(summary.contains("already on `trunk`"), "{summary}");
-        assert!(
-            calls.contains("api repos/acme/shop/git/ref/heads/trunk --jq .object.sha"),
-            "{calls}"
-        );
-        assert!(
-            calls.contains(&format!(
-                "repos/acme/shop/compare/{TRUNK_BRANCH_SHA}...{promoted}"
-            )),
-            "{calls}"
-        );
-        assert!(!calls.contains("/reviews"), "{calls}");
-    }
-    let short = Approval {
-        head_ref: format!("promote/{}", &promoted[..12]),
-        ..promotion("behind")
-    };
-    let (ok, summary, _) = run_approval_step(&repo, &base, &short);
-    assert!(ok, "{summary}");
-
-    for compare in ["ahead", "diverged", ""] {
-        let (ok, summary, calls) = run_approval_step(&repo, &base, &promotion(compare));
-        assert!(!ok, "{compare}: {summary}");
+    fs::write(repo.0.join(".langspan/land.json"), r#"{"onto": "main"}"#).unwrap();
+    let head = repo.commit("README");
+    for head_ref in [
+        format!("promote/{head}"),
+        format!("promote/{}", &head[..12]),
+    ] {
+        let (ok, summary, calls) =
+            approval_step_with_reviews(&repo, &head_ref, &head, serde_json::json!([]));
+        assert!(!ok, "{head_ref}: {summary}");
         assert!(calls.contains("/reviews"), "{calls}");
-    }
-    for trunk_ref in [TRUNK_REF_LOOKUP_FAILS, "", "null", "trunk", &promoted[..12]] {
-        let unresolved = Approval {
-            trunk_ref,
-            ..promotion("behind")
-        };
-        let (ok, summary, calls) = run_approval_step(&repo, &base, &unresolved);
-        assert!(!ok, "{trunk_ref:?}: {summary}");
-        assert!(!calls.contains("/compare/"), "{calls}");
-        assert!(calls.contains("/reviews"), "{calls}");
-    }
-    let unrelated = [
-        Approval {
-            head_ref: format!("promote/{other}"),
-            ..promotion("behind")
-        },
-        Approval {
-            head_repo: "fork/shop",
-            ..promotion("behind")
-        },
-        Approval {
-            base_ref: "trunk",
-            ..promotion("behind")
-        },
-        Approval {
-            head_ref: "release-please--branches--main--components--langspan".into(),
-            ..promotion("behind")
-        },
-        Approval {
-            head_ref: format!("promote/{promoted}-x"),
-            ..promotion("behind")
-        },
-    ];
-    for approval in &unrelated {
-        let (ok, summary, calls) = run_approval_step(&repo, &base, approval);
-        assert!(!ok, "{}: {summary}", approval.head_ref);
         assert!(!calls.contains("/compare/"), "{calls}");
     }
 }
@@ -8126,18 +7384,10 @@ fn an_approval_on_the_head_clears_the_findings_and_one_on_another_commit_does_no
     let repo = Repo::new();
     let base = repo.commit("base");
     let head = repo.commit("head");
-    let pr = Approval {
-        head_ref: "feature".into(),
-        head_sha: head.clone(),
-        head_repo: "acme/shop",
-        base_ref: "main",
-        compare: "behind",
-        trunk_ref: TRUNK_BRANCH_SHA,
-    };
     for (reviewed, expected) in [(&head, true), (&base, false)] {
         let reviews = serde_json::json!([[{"commit_id": reviewed, "state": "APPROVED",
             "author_association": "MEMBER", "user": {"type": "User", "login": "reviewer"}}]]);
-        let (ok, summary, calls) = approval_step_with_reviews(&repo, &base, &pr, reviews);
+        let (ok, summary, calls) = approval_step_with_reviews(&repo, "feature", &head, reviews);
         assert_eq!(ok, expected, "{reviewed}: {summary}{calls}");
         assert!(calls.contains("/reviews"), "{calls}");
     }
@@ -8442,7 +7692,7 @@ fn every_job_that_reads_the_release_app_key_runs_in_a_main_only_environment() {
             }
         }
     }
-    assert_eq!(readers.len(), 6, "{readers:?}");
+    assert_eq!(readers.len(), 5, "{readers:?}");
     assert!(
         wrong.is_empty(),
         "issue #1456: the release app's key lives only in main-limited environments:\n{}",

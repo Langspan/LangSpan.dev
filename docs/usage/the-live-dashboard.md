@@ -1,31 +1,21 @@
 # The live dashboard
 
-This page moved. LangSpan has one terminal interface. Run `langspan` or `langspan live`. It prints what agents do in your scrollback, with one agents row, a prompt box and a status line with **? for shortcuts**. When nothing is set up, it asks which tools to connect.
-
-`langspan dashboard` prints a pointer to `langspan` and exits 0. `langspan setup --interactive` prints how to open onboarding and exits 0. Scripts use `langspan status --json` or `langspan watch --ndjson`.
+LangSpan has no screen of its own: your agents' status bars show it, and `langspan` prints it. Scripts use `langspan status --json` or `langspan watch --ndjson`.
 
 ## Watch from a terminal
 
-Open the one TUI with `langspan`. Type `/` for commands. `/swarm <goal>` starts one agent per connected tool. `/why <agent>` shows why it waits. `/status`, `/stop`, `/connect` and `/doctor` print their output. `/quit` returns you to the shell.
+In a terminal, `langspan` prints a short status: how many agents are working, who waits for you, and the tools connected. `langspan status` lists sessions and open edits. `langspan watch` prints what happens as it happens. `langspan` also names the newest refusals: the agent, the file and who was editing it.
 
 ## Swarm control pane
 
-`langspan swarm view [SWARM]` opens the control pane. Use the arrows to select a member
-and Enter to focus its pane. Press `w` to focus the member waiting for you.
-The window title names that member and the reason for the wait.
+`langspan swarm view [SWARM]` prints who works, who waits for you and why, what holds others up (refused edits, files to reread, held commits and waiting landings), and task progress. `--member NAME` shows one member with its session ID. With `--wait` it ends when an agent needs you, so a tool can run it in the background and tell you where you are. While an agent has not joined, it says so instead of saying that no agent is waiting. With `--follow` it stays current; the top pane of a swarm's window runs it. The window title names the waiting agent, and `langspan swarm attach` goes to it, or to the member you name with `--member`. `langspan swarm message TEXT [--to NAME]` writes to every member or one.
 
-Press `M` to write to the selection. Tab switches between one recipient and
-all joined members. Enter sends and Esc cancels. Press `E` to end the run
-for review or `X` to stop its panes. Both ask for confirmation.
-
-Press `n` to pick hosts for a new swarm, `?` for keys or `q` to quit.
-`LANGSPAN_NO_ANIMATION=1` keeps the pane still.
-Press `p` to pause updates, `y` to copy a session or `Y` to copy details.
+`langspan swarm end` ends the run for review and `langspan swarm stop` closes its panes.
 
 ## Replay
 
-The browser replay view is retired. `langspan replay --at` reconstructs coordinator state from the command line.
+`langspan replay --at` reconstructs coordinator state from the command line.
 
 ## Check that it worked
 
-`langspan dashboard` prints a pointer to `langspan` and exits 0.
+`langspan` prints one line for the agents working and exits 0.

@@ -64,7 +64,7 @@ With `--release-dir`, the release archive must also hold `LICENSE`, `NOTICE`, `R
 release-smoke upgrade --binary target/release/langspan --report upgrade.tsv
 ```
 
-It restores the golden store in `fixtures/golden-0.56.0`, which LangSpan 0.56.0 wrote. Its README says how it was made. In a fresh `HOME`, the test then:
+It restores the golden store in `fixtures/golden-0.70.0`, which LangSpan 0.70.0 wrote. Its README says how it was made. In a fresh `HOME`, the test then:
 
 - runs `events verify` on the restored store;
 - runs `replay`, which must show the store's note, message and intent;

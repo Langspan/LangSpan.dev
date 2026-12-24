@@ -316,24 +316,6 @@ fn a_moved_main_pushed_beside_ones_own_branch_is_left_to_git() {
 }
 
 #[test]
-fn a_woken_session_pushes_nothing_not_even_where_the_repository_allows_it() {
-    let f = Fixture::new();
-    git(
-        &f.work(),
-        &["config", "langspan.defaultBranchPush", "direct"],
-    );
-    let push = |wake: Option<&str>| {
-        let mut command = f.command(By::Agent, &f.work(), &[], &["-n", "origin", "feat"]);
-        wake.map(|wake| command.env("LANGSPAN_WAKE_ID", wake));
-        command.output().unwrap()
-    };
-    let woken = push(Some("w-1"));
-    assert!(!woken.status.success());
-    assert!(said(&woken).contains("wake w-1"), "{}", said(&woken));
-    assert!(push(None).status.success());
-}
-
-#[test]
 fn a_repository_may_allow_direct_pushes_and_a_landing_has_its_own_pass() {
     let f = Fixture::new();
     let arguments = ["-n", "origin", "feat:main"];
@@ -545,7 +527,7 @@ fn an_own_hook_file_is_never_replaced_and_the_advice_ends_the_refusal() {
             "{path}: {}",
             said(&told)
         );
-        support::write_prewarmed_executable(&own, format!("#!/bin/sh\n{lines}{mine}"));
+        support::write_new_executable(&own, format!("#!/bin/sh\n{lines}{mine}"));
         for path in &paths {
             let answer = f.shell_hook_with("git push origin feat", path);
             assert!(!answer.contains("\"deny\""), "{path}: {answer}");

@@ -46,7 +46,7 @@ impl Swarm {
         } else if confirmed {
             SwarmExitReason::OwnerEnded
         } else {
-            return Err(invalid("Confirm End in the control pane."));
+            return Err(invalid("Confirm it with langspan swarm end."));
         };
         Ok(self.ended_event(reason, at, summary))
     }

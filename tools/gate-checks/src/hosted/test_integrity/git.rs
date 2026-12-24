@@ -155,7 +155,12 @@ pub fn git(rest: &[&str]) -> R<String> {
 pub fn checked(argv: &[String], input: Option<Vec<u8>>) -> R<Vec<u8>> {
     let out = run(argv, input)?;
     if out.code != 0 {
-        return Err(Fail::Failed(called_process_error(argv, out.code)));
+        let failed = called_process_error(argv, out.code);
+        let said = String::from_utf8_lossy(&out.stderr);
+        return Err(Fail::Failed(match said.trim() {
+            "" => failed,
+            said => format!("{failed} {said}"),
+        }));
     }
     Ok(out.stdout)
 }
