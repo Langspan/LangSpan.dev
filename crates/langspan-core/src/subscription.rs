@@ -1,8 +1,7 @@
 //! What a subscription delivers ([ADR 0043](../../../docs/adr/0043-coordination-protocol.md),
 //! "Transport"): the committed events that touch one of its keys, made by
 //! another session of its workspace. The transport decides when a frame
-//! goes out; this decides which events it carries. Capability
-//! `subscriptions`. Tested in `tests/coordinator/subscriptions.rs`.
+//! goes out; this decides which events it carries.
 
 use std::fmt;
 

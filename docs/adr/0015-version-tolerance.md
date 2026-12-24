@@ -79,21 +79,9 @@ Tests (`tests/quick/store.rs`):
 `a_prepared_form_that_does_not_read_back_whole_is_not_stored_and_its_retry_is_refused`
 and `a_retry_whose_events_a_compaction_removed_is_refused`.
 
-**Golden stores.** `tests/fixtures/store-0.70.0/` holds the two coordinators'
-state files from a run of `scripts/demo-two-developers.sh` on release 0.70.0,
-the oldest whose stores this build opens. Every later build must open them
-(`stores_written_by_the_release_before_still_open`). A release that changes the
-event format adds a directory of its own with `scripts/golden-stores.sh
-VERSION`, which builds `langspan` from tag `vVERSION` with its lockfile and
-runs that tag's own demonstration with it. The stores of the releases before
-0.70.0 were removed with the floor on 23 December 2026
-([ADR 0038](0038-store-rollback.md)).
-Event types the demonstration does not produce (for example `scan_failed`,
-`message_sent`, `checkout_changed`) are not covered by these fixtures.
-Each store's events, folded by the core's `apply`, must also give the state
-committed beside it, `<store>.state.json`
-(`every_golden_store_replays_to_its_committed_state`, `tests/quick/golden_stores.rs`).
-A synthetic log in the core's suite applies every event type
+**No golden stores.** A build opens stores of its own format only
+([ADR 0038](0038-store-rollback.md)), so no store of an earlier release is kept
+as a test. A synthetic log in the core's suite applies every event type
 (`crates/langspan-core/tests/core/replay.rs`, issue #317).
 
 **Peers' publications ignore fields this build does not know.** The receiving
@@ -117,8 +105,7 @@ changes the rule above that the internal protocol rejects unknown fields,
 for responses only. From this build on, a client ignores the fields it does
 not know in a response, in its outcome and in the 43 objects of the core's
 `lib.rs` that only responses carry (a briefing, a recap, the graph and
-impact reads, and the like), and names `tolerant_responses` to say so
-([ADR 0037](0037-protocol-capabilities.md)). The response objects of the
+impact reads, and the like). The response objects of the
 core's other modules followed (issue #414): the dashboard, a report,
 `today`, a count, a definition's history, a recall, the workspace list, a
 write check, the recent changes a briefing carries, the status line, a
@@ -138,27 +125,12 @@ at the places its list of stored objects names; a type made strict or tolerant
 without changing that list fails it. Every request and event vector rejects a
 field added at any level.
 
-When an addition needs what:
-
-- A field added to a response-only object needs no version and no capability
-  of its own.
-- A field added to an object that is stored or sent in a request, a new event
-  type, and a request a daemon must understand each still add a capability.
-- The version changes only when a field is removed or changes meaning, or a
-  capability is withdrawn. A daemon of an earlier build refuses a request it
-  cannot read, and the client says to restart it.
-
-An event this build cannot read in a page is kept as an opaque event
-(issue #413): its type name and sequence, without its fields (events have no
-time field in common). The client's reader of a page's events, not the
-store's, makes it: a type it lacks, or a known type with a field it lacks,
-becomes `Event::Opaque`, so every event the daemon sent arrives and is
-counted, and `langspan events` shows an unknown type rather than a gap. The
-store reads `Event` strictly and never reads or replays an opaque one
-(`apply` refuses it), so a log from a newer build is still refused. The
-daemon sends every event to every client. The fields of an opaque event
-stay out of reach until the client upgrades; reading them as a JSON value
-is not built.
+A client reads an event page as strictly as the store reads its log. From 27
+November to 24 December 2026 it kept an event it could not read as an opaque
+one (issue #413). The store never did: an event it cannot read stops the open
+and is named by its sequence. Test:
+`a_store_with_an_event_this_build_cannot_read_is_refused_and_keeps_it`
+(`tests/quick/store.rs`).
 
 ## Consequences
 
@@ -168,11 +140,5 @@ is not built.
 - Receipts are larger by four columns. Settling one replays the log from
   the newest snapshot, which is slow only on that rare path.
 - A field a newer peer adds is invisible to an older one until it upgrades.
-- On the internal protocol, a client and daemon of different builds agree
-  on named capabilities, not one version per feature
-  ([ADR 0037](0037-protocol-capabilities.md)).
-- A field a later daemon adds to a response-only object is invisible to this
-  client, not an error. One it adds to a stored type still needs a
-  capability, until those readers are tolerant too.
-- The golden stores are binary SQLite files in the repository, about 280 KiB
-  a release; they hold temporary demo paths and no personal data.
+- A client and a daemon of different builds do not work together: the client
+  says to restart ([ADR 0037](0037-protocol-capabilities.md)).

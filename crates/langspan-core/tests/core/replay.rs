@@ -14,9 +14,6 @@
 //!
 //! `covering_line` matches every `Event` variant with no wildcard, so a new
 //! variant does not compile until it names the log line that applies it.
-//! Every type in a release's frozen list (`fixtures/event-types/` at the
-//! workspace root) must be in the log too, so a type a released store
-//! holds keeps applying.
 //!
 //! `fixtures/replay/refused.jsonl` changes one field of a log line so that
 //! `apply` must refuse it, which covers the refusals the log never takes;
@@ -239,33 +236,6 @@ fn the_event_log_folds_to_the_committed_state() {
     snapshot::check(&fixture("state.json"), &snapshot::state_json(&state));
 }
 
-/// Worked examples are removed: a snapshot an earlier build wrote with some
-/// still starts, and holds none.
-#[test]
-fn a_snapshot_with_worked_examples_loads_without_them() {
-    use langspan_core::SnapshotRecord;
-
-    let mut state = State::default();
-    for event in read_log() {
-        apply(&mut state, &event).expect("the log applies");
-    }
-    let without = serde_json::to_value(SnapshotRecord::of(&state)).unwrap();
-    let mut with = without.clone();
-    let example: Value = serde_json::from_str(include_str!(
-        "../../../../fixtures/example-recorded-event-v10.json"
-    ))
-    .unwrap();
-    with["examples"] = serde_json::json!({"work": [example["example"]]});
-    with["example_offers"] = serde_json::json!({"work": {"example-1": ["bob"]}});
-    let loaded: SnapshotRecord = serde_json::from_value(with).unwrap();
-    let loaded = loaded.into_state();
-    assert_eq!(loaded, state);
-    assert_eq!(
-        serde_json::to_value(SnapshotRecord::of(&loaded)).unwrap(),
-        without
-    );
-}
-
 /// Every event type's name, as the store writes it: serde lists them all
 /// when it is given one it does not know.
 fn every_type() -> Vec<String> {
@@ -311,22 +281,12 @@ fn every_event_type_is_in_the_log_at_the_line_the_match_names() {
     }
     let missing: Vec<String> = every_type()
         .into_iter()
-        .chain(frozen_types())
         .filter(|name| !log.iter().any(|event| type_of(event) == *name))
         .collect();
     assert!(
         missing.is_empty(),
         "the log applies no {missing:?}: add a command to commands.jsonl that writes it"
     );
-}
-
-/// Every event type release 0.70.0 wrote: a log that holds one still replays,
-/// so none is removed or renamed.
-fn frozen_types() -> Vec<String> {
-    include_str!("../../../../fixtures/event-types/0.70.0.txt")
-        .lines()
-        .map(str::to_string)
-        .collect()
 }
 
 /// One line of `refused.jsonl`.
@@ -391,123 +351,85 @@ fn each_changed_event_is_refused_with_the_committed_error() {
 fn covering_line(event: &Event) -> Option<usize> {
     Some(match event {
         Event::Booted { .. } => 1,
-        Event::ConflictTableLoaded { .. } => 106,
         Event::ClockAnchored { .. } => 2,
-        Event::WriteRefused { .. } => 27,
-        Event::WriteWaited { .. } => 26,
-        Event::UsageRecorded { .. } => 115,
-        Event::RefusalSettled { .. } => 35,
+        Event::WriteRefused { .. } => 26,
+        Event::WriteWaited { .. } => 25,
+        Event::RefusalSettled { .. } => 34,
         Event::PolicySet { .. } => 14,
         Event::WorkspaceRegistered { .. } => 3,
-        Event::WorkspaceMoved { .. } => 93,
-        Event::WorkspaceRemoved { .. } => 94,
+        Event::WorkspaceMoved { .. } => 83,
+        Event::WorkspaceRemoved { .. } => 84,
         Event::SessionRegistered { .. } => 8,
         Event::SessionLivenessObserved { .. } => 12,
-        Event::SessionResumed { .. } => 144,
+        Event::SessionResumed { .. } => 113,
         Event::SessionSeen { .. } => 13,
         Event::IntentSet { .. } => 17,
-        Event::IntentEnded { .. } => 85,
-        Event::Reserved { .. } => 99,
-        Event::LeaseGranted { .. } => 25,
-        Event::KeysRecorded { .. } => 100,
-        Event::LeaseCompleted { .. } => 30,
-        Event::LeaseExpired { .. } => 37,
-        Event::OperationObserved { .. } => 28,
-        Event::DiskObserved { .. } => 32,
-        Event::BranchObserved { .. } => 33,
+        Event::IntentEnded { .. } => 77,
+        Event::LeaseGranted { .. } => 24,
+        Event::LeaseCompleted { .. } => 29,
+        Event::LeaseExpired { .. } => 36,
+        Event::OperationObserved { .. } => 27,
+        Event::DiskObserved { .. } => 31,
+        Event::BranchObserved { .. } => 32,
         Event::WorkspaceGitObserved { .. } => 6,
-        Event::GitTroubleObserved { .. } => 114,
         Event::SessionPrompted { .. } => 18,
         Event::PromptTargetsSet { .. } => 19,
-        Event::PresenceObserved { .. } => 23,
-        Event::PresenceSet { .. } => 24,
-        Event::SessionEnded { .. } => 86,
-        Event::SessionAdopted { .. } => 88,
-        Event::TrailRecorded { .. } => 87,
-        Event::TrailTaken { .. } => 91,
-        Event::SessionStopped { .. } => 34,
-        Event::ToolBatchObserved { .. } => 31,
-        Event::BriefingDelivered { .. } => 46,
-        Event::ContextAdded { .. } => 48,
-        Event::ToldForgotten { .. } => 84,
-        Event::InflightDelivered { .. } => 47,
-        Event::InterfaceAlerted { .. } => 43,
-        Event::InterfaceNoticesTold { .. } => 44,
-        Event::ReadOutlined { .. } => 21,
+        Event::PresenceObserved { .. } => 22,
+        Event::PresenceSet { .. } => 23,
+        Event::SessionEnded { .. } => 78,
+        Event::SessionAdopted { .. } => 79,
+        Event::SessionStopped { .. } => 33,
+        Event::ToolBatchObserved { .. } => 30,
+        Event::BriefingDelivered { .. } => 45,
+        Event::ContextAdded { .. } => 47,
+        Event::ToldForgotten { .. } => 76,
+        Event::InflightDelivered { .. } => 46,
+        Event::InterfaceAlerted { .. } => 42,
+        Event::InterfaceNoticesTold { .. } => 43,
         Event::SourceObserved { .. } => 20,
-        Event::RemoteEnabled { .. } => 59,
-        Event::RemoteDisabled { .. } => 63,
-        Event::RemotePublished { .. } => 60,
-        Event::RemoteObserved { .. } => 61,
-        Event::RemoteForgotten { .. } => 62,
-        Event::RemoteWithdrawn { .. } => 64,
-        Event::CheckRecorded { .. } => 65,
-        Event::AutoCheckEnabled { .. } => 67,
-        Event::AutoCheckDisabled { .. } => 75,
-        Event::HeadlessMemberJoined { .. } => 161,
-        Event::SwarmStarted { .. } => 133,
-        Event::SwarmMemberRequested { .. } => 154,
-        Event::SwarmMemberUnstarted { .. } => 155,
-        Event::SwarmMemberStarted { .. } => 134,
-        Event::SwarmMemberJoined { .. } => 136,
-        Event::TaskAdded { .. } => 138,
-        Event::TaskChanged { .. } => 139,
-        Event::SwarmMemberExited { .. } => 140,
-        Event::SwarmPaneClosed { .. } => 159,
-        Event::SwarmStopped { .. } => 142,
-        Event::SwarmOpened { .. } => 146,
-        Event::SwarmEnded { .. } => 148,
-        Event::SwarmMemberRebound { .. } => 152,
-        Event::SwarmJoinObserved { .. } => 153,
-        Event::SessionWaitingObserved { .. } => 137,
-        Event::WakeEnabled { .. } => 120,
-        Event::WakeStarted { .. } => 123,
-        Event::WakeBound { .. } => 125,
-        Event::WakeAnswered { .. } => 126,
-        Event::WakeFinished { .. } => 127,
-        Event::WakeFailed { .. } => 129,
-        Event::WakeDisabled { .. } => 130,
-        Event::CheckReported { .. } => 71,
-        Event::CheckDelivered { .. } => 74,
-        Event::TestsRecorded { .. } => 66,
-        Event::FlakyTestForgotten { .. } => 72,
-        Event::InterfaceChanged { .. } => 40,
-        Event::InterfaceDependentsFound { .. } => 42,
-        Event::Remembered { .. } => 55,
-        Event::Forgotten { .. } => 58,
-        Event::Decided { .. } => 116,
-        Event::DecisionForgotten { .. } => 118,
-        Event::NoteAnchorChanged { .. } => 56,
-        Event::MessageSent { .. } => 49,
-        Event::HandoffOffered { .. } => 132,
-        Event::MessagesRead { .. } => 104,
-        Event::MessageAcknowledged { .. } => 50,
-        Event::MessageRetracted { .. } => 53,
-        Event::RetractionDelivered { .. } => 54,
-        Event::ScanFailed { .. } => 76,
-        Event::ScanRecovered { .. } => 77,
-        Event::ScanCoverageObserved { .. } => 78,
-        Event::CheckoutChanged { .. } => 79,
-        Event::CheckoutRunObserved { .. } => 80,
-        Event::UncoordinatedChanged { .. } => 81,
-        Event::UncoordinatedDelivered { .. } => 83,
+        Event::CheckRecorded { .. } => 57,
+        Event::AutoCheckEnabled { .. } => 59,
+        Event::AutoCheckDisabled { .. } => 67,
+        Event::HeadlessMemberJoined { .. } => 130,
+        Event::SwarmStarted { .. } => 102,
+        Event::SwarmMemberRequested { .. } => 123,
+        Event::SwarmMemberUnstarted { .. } => 124,
+        Event::SwarmMemberStarted { .. } => 103,
+        Event::SwarmMemberJoined { .. } => 105,
+        Event::TaskAdded { .. } => 107,
+        Event::TaskChanged { .. } => 108,
+        Event::SwarmMemberExited { .. } => 109,
+        Event::SwarmPaneClosed { .. } => 128,
+        Event::SwarmStopped { .. } => 111,
+        Event::SwarmOpened { .. } => 115,
+        Event::SwarmEnded { .. } => 117,
+        Event::SwarmMemberRebound { .. } => 121,
+        Event::SwarmJoinObserved { .. } => 122,
+        Event::SessionWaitingObserved { .. } => 106,
+        Event::CheckReported { .. } => 63,
+        Event::CheckDelivered { .. } => 66,
+        Event::TestsRecorded { .. } => 58,
+        Event::FlakyTestForgotten { .. } => 64,
+        Event::InterfaceChanged { .. } => 39,
+        Event::InterfaceDependentsFound { .. } => 41,
+        Event::Remembered { .. } => 53,
+        Event::Forgotten { .. } => 56,
+        Event::Decided { .. } => 92,
+        Event::DecisionForgotten { .. } => 94,
+        Event::NoteAnchorChanged { .. } => 54,
+        Event::MessageSent { .. } => 48,
+        Event::HandoffOffered { .. } => 101,
+        Event::MessagesRead { .. } => 90,
+        Event::MessageAcknowledged { .. } => 49,
+        Event::MessageRetracted { .. } => 52,
+        Event::ScanFailed { .. } => 68,
+        Event::ScanRecovered { .. } => 69,
+        Event::ScanCoverageObserved { .. } => 70,
+        Event::CheckoutChanged { .. } => 71,
+        Event::CheckoutRunObserved { .. } => 72,
+        Event::UncoordinatedChanged { .. } => 73,
+        Event::UncoordinatedDelivered { .. } => 75,
         Event::HostNotInstalled { .. } => 15,
         Event::HostCleared { .. } => 16,
-        Event::SessionLimited { .. } => 113,
-        Event::ExampleRecorded { .. } => 107,
-        Event::ExampleShown { .. } => 108,
-        Event::ExampleRetired { .. } => 109,
-        Event::RemoteMessageDelivered { .. } => 105,
-        Event::Opaque { .. } => return None,
     })
-}
-
-#[test]
-fn opaque_event_has_no_covering_line() {
-    assert_eq!(
-        covering_line(&Event::Opaque {
-            name: "future_event".into(),
-        }),
-        None
-    );
 }

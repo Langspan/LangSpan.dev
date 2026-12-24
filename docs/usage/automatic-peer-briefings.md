@@ -169,7 +169,6 @@ with a count of the rest.
 
 | Case | Reply |
 | --- | --- |
-| The client lacks the `intent_overlaps` capability | No list is sent. |
 | LangSpan has not scanned the checkout yet | Other worktrees are said to be unavailable, and only this checkout's work is listed. |
 
 ## Prompt targets

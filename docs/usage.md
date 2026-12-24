@@ -169,7 +169,7 @@ time:
 | `invalid_retention` | No | The retention period is outside its range. |
 | `invalid_root` | No | A root is not a nonempty canonical absolute path. |
 | `invalid_session` | No | A session names itself as its parent. |
-| `invalid_subscription` | No | A `subscribe` request lacks the `subscriptions` capability, names no key or more than 64, a bad symbol key, `after_seq` after the connection's first subscription, an `after_seq` the log cannot follow (past its newest event, before the events it still keeps, or more than 4,096 events behind), or a request ID the connection already uses. |
+| `invalid_subscription` | No | A `subscribe` request names no key or more than 64, a bad symbol key, `after_seq` after the connection's first subscription, an `after_seq` the log cannot follow (past its newest event, before the events it still keeps, or more than 4,096 events behind), or a request ID the connection already uses. |
 | `invalid_summary` | No | A summary is too long or not one line. |
 | `invalid_swarm` | No | The reservation is invalid, or the swarm or member cannot take the requested step. |
 | `invalid_symbol` | No | A symbol is not one name of 1 to 200 bytes. |

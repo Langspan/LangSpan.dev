@@ -1,4 +1,4 @@
-use langspan::protocol::{CAPABILITIES, Request, Response, encode, read_frame};
+use langspan::protocol::{Request, Response, encode, read_frame};
 use langspan_core::{Briefing, Command, Outcome};
 use std::path::Path;
 
@@ -69,7 +69,7 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
         assert_eq!(encoded, wire(&name), "{name}");
         walked += 1;
     }
-    assert!(walked >= 73, "{walked} vectors");
+    assert!(walked >= 60, "{walked} vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its
@@ -667,58 +667,6 @@ fn a_shown_report_and_a_stop_keep_their_meaning() {
             ..
         }
     ));
-}
-
-/// Issue #283: two features each add a capability on a line of its own, in
-/// name order, and Git merges the two additions without a conflict.
-#[test]
-fn two_new_capabilities_are_added_on_lines_of_their_own() {
-    let source = include_str!("../../crates/langspan-core/src/protocol.rs");
-    let start = source.find("pub const CAPABILITIES").expect("the table");
-    let body: Vec<String> = source[start..]
-        .lines()
-        .skip(1)
-        .take_while(|line| line.trim() != "];")
-        .map(str::to_string)
-        .collect();
-    assert_eq!(body.len(), CAPABILITIES.len(), "one line per capability");
-    for (line, name) in body.iter().zip(CAPABILITIES) {
-        assert_eq!(line.trim_start(), format!("\"{name}\","));
-    }
-    let listed = CAPABILITIES.to_vec();
-    let mut sorted = listed.clone();
-    sorted.sort_unstable();
-    sorted.dedup();
-    assert_eq!(listed, sorted, "in name order, each once");
-
-    let add = |name: &str| {
-        let line = format!("    \"{name}\",");
-        let mut lines = body.clone();
-        let at = lines
-            .iter()
-            .position(|held| held.trim_start() > line.trim_start())
-            .unwrap_or(lines.len());
-        lines.insert(at, line);
-        lines.join("\n") + "\n"
-    };
-    let dir = std::env::temp_dir().join(format!("ls-capabilities-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir(&dir).unwrap();
-    std::fs::write(dir.join("base"), body.join("\n") + "\n").unwrap();
-    std::fs::write(dir.join("ours"), add("batched_reads")).unwrap();
-    std::fs::write(dir.join("theirs"), add("session_tags")).unwrap();
-    let merged = std::process::Command::new("git")
-        .args(["merge-file", "-p", "ours", "base", "theirs"])
-        .current_dir(&dir)
-        .output()
-        .unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
-    let text = String::from_utf8(merged.stdout).unwrap();
-    assert!(merged.status.success(), "a conflict:\n{text}");
-    assert!(
-        text.contains("\"batched_reads\"") && text.contains("\"session_tags\""),
-        "{text}"
-    );
 }
 
 /// Issue #332: the current client reads a response tolerantly. Every

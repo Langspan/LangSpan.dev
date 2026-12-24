@@ -14,7 +14,6 @@ macro_rules! vectors {
         fn fixture(event: &Event) -> &'static str {
             match event {
                 $(Event::$variant { .. } => $file,)*
-                Event::Opaque { .. } => "opaque",
             }
         }
 
@@ -24,11 +23,9 @@ macro_rules! vectors {
 
 vectors! {
     Booted => "booted-event-v10.json",
-    ConflictTableLoaded => "conflict-table-loaded-event-v10.json",
     ClockAnchored => "clock-anchored-event-v10.json",
     WriteRefused => "write-refused-event-v10.json",
     WriteWaited => "write-waited-event-v10.json",
-    UsageRecorded => "usage-recorded-event-v10.json",
     RefusalSettled => "refusal-settled-event-v10.json",
     PolicySet => "policy-set-event-v10.json",
     WorkspaceRegistered => "workspace-registered-event-v10.json",
@@ -40,7 +37,6 @@ vectors! {
     SessionSeen => "session-seen-event-v10.json",
     IntentSet => "intent-set-event-v10.json",
     IntentEnded => "intent-ended-event-v10.json",
-    Reserved => "reserved-event-v10.json",
     LeaseGranted => "lease-granted-event-v10.json",
     LeaseCompleted => "lease-completed-event-v10.json",
     LeaseExpired => "lease-expired-event-v10.json",
@@ -48,17 +44,13 @@ vectors! {
     DiskObserved => "disk-observed-event-v10.json",
     BranchObserved => "branch-observed-event-v10.json",
     WorkspaceGitObserved => "workspace-git-observed-event-v10.json",
-    GitTroubleObserved => "git-trouble-observed-event-v10.json",
     SessionPrompted => "session-prompted-event-v10.json",
     PromptTargetsSet => "prompt-targets-set-event-v10.json",
     PresenceObserved => "presence-observed-event-v10.json",
     PresenceSet => "presence-set-event-v10.json",
     SessionEnded => "session-ended-event-v10.json",
     SessionAdopted => "session-adopted-event-v10.json",
-    TrailRecorded => "trail-recorded-event-v10.json",
-    TrailTaken => "trail-taken-event-v10.json",
     SessionStopped => "session-stopped-event-v10.json",
-    SessionLimited => "session-limited-event-v10.json",
     ToolBatchObserved => "tool-batch-observed-event-v10.json",
     BriefingDelivered => "briefing-delivered-event-v10.json",
     ContextAdded => "context-added-event-v10.json",
@@ -66,16 +58,7 @@ vectors! {
     InflightDelivered => "inflight-delivered-event-v10.json",
     InterfaceAlerted => "interface-alerted-event-v10.json",
     InterfaceNoticesTold => "interface-notices-told-event-v10.json",
-    ReadOutlined => "read-outlined-event-v10.json",
     SourceObserved => "source-observed-event-v10.json",
-    KeysRecorded => "keys-recorded-event-v10.json",
-    RemoteEnabled => "remote-enabled-event-v10.json",
-    RemoteDisabled => "remote-disabled-event-v10.json",
-    RemotePublished => "remote-published-event-v10.json",
-    RemoteObserved => "remote-observed-event-v10.json",
-    RemoteForgotten => "remote-forgotten-event-v10.json",
-    RemoteWithdrawn => "remote-withdrawn-event-v10.json",
-    RemoteMessageDelivered => "remote-message-delivered-event-v10.json",
     CheckRecorded => "check-recorded-event-v10.json",
     AutoCheckEnabled => "auto-check-enabled-event-v10.json",
     AutoCheckDisabled => "auto-check-disabled-event-v10.json",
@@ -95,13 +78,6 @@ vectors! {
     SwarmEnded => "swarm-ended-event-v10.json",
     SwarmStopped => "swarm-stopped-event-v10.json",
     SessionWaitingObserved => "session-waiting-observed-event-v10.json",
-    WakeEnabled => "wake-enabled-event-v10.json",
-    WakeDisabled => "wake-disabled-event-v10.json",
-    WakeStarted => "wake-started-event-v10.json",
-    WakeBound => "wake-bound-event-v10.json",
-    WakeAnswered => "wake-answered-event-v10.json",
-    WakeFinished => "wake-finished-event-v10.json",
-    WakeFailed => "wake-failed-event-v10.json",
     CheckReported => "check-reported-event-v10.json",
     CheckDelivered => "check-delivered-event-v10.json",
     TestsRecorded => "tests-recorded-event-v10.json",
@@ -118,7 +94,6 @@ vectors! {
     MessagesRead => "messages-read-event-v10.json",
     MessageAcknowledged => "message-acknowledged-event-v10.json",
     MessageRetracted => "message-retracted-event-v10.json",
-    RetractionDelivered => "retraction-delivered-event-v10.json",
     ScanFailed => "scan-failed-event-v10.json",
     ScanRecovered => "scan-recovered-event-v10.json",
     ScanCoverageObserved => "scan-coverage-observed-event-v10.json",
@@ -128,9 +103,6 @@ vectors! {
     UncoordinatedDelivered => "uncoordinated-delivered-event-v10.json",
     HostNotInstalled => "host-not-installed-event-v10.json",
     HostCleared => "host-cleared-event-v10.json",
-    ExampleRecorded => "example-recorded-event-v10.json",
-    ExampleShown => "example-shown-event-v10.json",
-    ExampleRetired => "example-retired-event-v10.json",
 }
 
 #[test]

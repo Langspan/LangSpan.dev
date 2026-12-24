@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::sessions::finished;
 use crate::shared::{live_lease, related_workspace};
-use crate::state::Removed;
 use crate::validate::{current_session, error, normalized_paths, validate_summary};
 use crate::{
     BRIEF_HORIZON_MS, Command, CoreError, Decision, Event, Intent, Outcome, Session, State,
@@ -166,9 +165,6 @@ pub(crate) fn decide_intent(
         summary: summary.clone(),
         generation: state.generation,
         expires_at_ms: ttl_ms.map(|ttl| now_ms.saturating_add(ttl)),
-        changes: Removed,
-        reads: Removed,
-        parts: Removed,
     };
     let overlaps = intent_overlaps(state, session, &intent, now_ms);
     let events = (state.intents.get(session_id) != Some(&intent))

@@ -441,9 +441,7 @@ cursor, so every page follows the same lineage.
 A notice's request ID includes the index pass that found it, so a move or
 content change that repeats an earlier one (`a → b → a → b`) is recorded
 again, and a redelivery of one notice is still a replay.
-`graph symbol OLD --renamed` follows recorded renames of one kind to the
-newest name. A
-rename across files other than such a move is never inferred.
+A rename across files other than such a move is never inferred.
 
 Signatures are compared in a normalized form and shown as written (added 24
 November 2026, backlog item 15). The comparison removes whitespace next to

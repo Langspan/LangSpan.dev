@@ -689,7 +689,7 @@ fn idle_pidless_writer_stops_holding_a_peers_formatter_at_the_deadline() {
                 "{result:?}"
             );
         }
-        store.maintain(start + age).unwrap();
+        store.refresh(start + age).unwrap();
         drop(store);
         f.start(&[]);
         let run = f.claude_bash(BOB, "PreToolUse", "bob-format", "rustfmt src/api.rs");

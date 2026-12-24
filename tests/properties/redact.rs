@@ -43,7 +43,7 @@ fn field() -> impl Strategy<Value = (Value, &'static str, usize)> {
         (
             json!({
                 "op": "record_check", "workspace_id": "w", "name": "test", "tree_oid": "t",
-                "head_oid": null, "inputs": [], "result": {"type": "passed"}, "duration_ms": 1,
+                "head_oid": null, "result": {"type": "passed"}, "duration_ms": 1,
             }),
             "command",
             MAX_CHECK_COMMAND_BYTES,
@@ -107,7 +107,7 @@ proptest! {
         let text = near_the_limit(&written, MAX_CHECK_COMMAND_BYTES, slack);
         let mut check: CheckRecord = serde_json::from_value(json!({
             "check_id": "c1", "workspace_id": "w", "name": "test", "command": text,
-            "tree_oid": "t", "head_oid": null, "inputs": [], "result": {"type": "passed"},
+            "tree_oid": "t", "head_oid": null, "result": {"type": "passed"},
             "duration_ms": 1, "recorded_ms": 1, "generation": 1,
         }))
         .map_err(|e| TestCaseError::fail(e.to_string()))?;

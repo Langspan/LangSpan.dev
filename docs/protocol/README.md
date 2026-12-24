@@ -18,25 +18,22 @@ appear in all capitals, as shown here.
 
 ## Status
 
-Protocol 1 is wire version 10 plus the capabilities below (ADR 0043,
-"Versioning"). The reference coordinator answers wire version 10 today and
-grants them all:
+Protocol 1 is wire version 10 with the additions below (ADR 0043,
+"Versioning"). The reference coordinator has them all:
 
-| Capability | Status | What it adds | Slice |
+| Addition | Status | What it adds | Slice |
 | --- | --- | --- | --- |
-| `subscriptions` | Built | [`subscribe`](#subscriptions), its `subscribed` and `event` frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
-| `chained_events` | Built, on event pages and subscription frames | [The chain](#the-chain): `digest`, `prev_digest` and `stored` on each event | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
+| `subscribe` | Built | [Subscriptions](#subscriptions): its `subscribed` and `event` frames, `resync` frames | [#628](https://github.com/Langspan/LangSpan.dev/issues/628) |
+| `chained` | Built, on event pages and subscription frames | [The chain](#the-chain): `digest`, `prev_digest` and `stored` on each event | [#91](https://github.com/Langspan/LangSpan.dev/issues/91), [#631](https://github.com/Langspan/LangSpan.dev/issues/631) |
 
 This document specifies every frame of protocol 1, with schemas and, for the
 request and answer frames, scenario vectors. A coordinator conforms to
-protocol 1 when it grants all of them and answers the scenario
+protocol 1 when it has all of them and answers the scenario
 vectors as they say. The reference coordinator does.
 
 The test in `tests/protocol_conformance.rs` replays the vectors against the
 reference coordinator's decision core, so this document cannot drift from the
-code without a failing test. That test also fails when the reference
-coordinator gains one of these capabilities while this table still says
-"Not built".
+code without a failing test.
 
 ## Scope
 
@@ -86,28 +83,15 @@ A request frame is an object with these fields
 | `version` | integer, REQUIRED | The wire version the client speaks: 10. |
 | `request_id` | string, REQUIRED | 1 to 128 ASCII letters, digits, `.`, `_` or `-`. Identifies the request for an identical retry. |
 | `command` | object, REQUIRED | The operation. Its `op` field names it; [Commands](#commands) lists each. |
-| `capabilities` | array of strings, OPTIONAL | The capabilities the client reads (ADR 0037). |
+| `chained` | boolean, OPTIONAL | Give each event of a page or a stream its [link in the chain](#the-chain). |
 
 The coordinator MUST refuse a request with a field that its version does not
 define, or a command with a field that its `op` does not define, with
 `invalid_request`. It MUST answer `unsupported_version` to any other
 `version`.
 
-**Capabilities.** When a request names `capabilities`, the coordinator grants
-the named capabilities it knows and ignores the names it does not know. A
-coordinator MAY send a client fields and events of a capability it did not
-name, and the client MUST ignore those it does not know. The links of
-`chained_events` and the intent frames of `intent_frames` are sent only to a
-client that names them. When a request names a capability the coordinator does not know, the response MUST carry
-`capabilities`, the names it granted.
-
-**Versioning.** Protocol 1 adds no wire version: it is wire version 10 with
-the capabilities of [Status](#status) (ADR 0043, "Versioning"), and a
-protocol 1 client names them all. A coordinator that does not know one of
-them answers with `capabilities`, as for any name it does not know. The
-client MUST treat each capability left out of that list as not granted, and
-use the wire version 10 form of what it gates, such as pages of `events`
-instead of a subscription. A breaking change becomes protocol
+**Versioning.** Protocol 1 adds no wire version: it is wire version 10 with the
+additions of [Status](#status) (ADR 0043, "Versioning"). A breaking change becomes protocol
 2 and wire version 11.
 
 **Retries.** A request ID identifies one operation. A client that retries an
@@ -131,11 +115,9 @@ A response frame is an object with these fields
 | `generation` | integer | The coordinator's current generation. `0` when the request was refused before the coordinator's state was read. |
 | `lease_valid` | boolean or `null` | For an outcome that names a lease (`admitted`, `completed`, an `observed` naming one), whether that lease is active, of the current generation and unexpired at the time of the answer. Otherwise `null`. |
 | `outcome` | object | What happened. Its `type` field names it. |
-| `capabilities` | array of strings | Present only as [Requests](#requests) says. |
 
 A client MUST ignore a response field it does not know, in the response, its
-outcome and each object only responses carry (capability
-`tolerant_responses`, ADR 0015).
+outcome and each object only responses carry (ADR 0015).
 
 **Errors.** An `error` outcome has a `code` and a `message`. The code is
 stable: a client MAY act on it. The message is for people: it says what
@@ -306,17 +288,15 @@ The reference coordinator also holds, before step 3, a tool write to a file
 that another session's interface notice lists, when the session was not yet
 told of that notice. It answers `interface_held` with the notices'
 `changes` and logs `interface_notices_told` with `via` `admission`, so the
-retry is admitted (capability `interface_held`, issue #881). A request's
+retry is admitted (issue #881). A request's
 optional `called`, the names its written text calls (at most 64, each 1 to
 128 bytes without control characters), holds a write the same way when a
-notice changed one of them, whether or not it lists the file (capability
-`interface_calls`, issue #917). This too is outside protocol 1.
+notice changed one of them, whether or not it lists the file (issue #917). This too is outside protocol 1.
 
 A hook in a swarm pane sends `git_ignored`, the requested paths Git ignores.
 With it, the reference coordinator refuses a tool write by the lead of a
 running swarm when any other path is requested. It answers `lead_write` with
-the swarm, those paths and the workers to hand them to, and logs nothing
-(capability `lead_writes`, issue #1207). This is outside protocol 1.
+the swarm, those paths and the workers to hand them to, and logs nothing (issue #1207). This is outside protocol 1.
 
 After a refusal, the session's next admitted tool write logs
 `refusal_settled` (see [The log](#the-log)).
@@ -333,8 +313,7 @@ that path and every pair of their regions is one of these:
 
 Every other pair conflicts: a path held whole on either side, a symbol with
 a line region, line regions of different file versions, and overlapping
-line ranges. A lease MAY carry `renamed_to` and `rebased_over`, which a removed
-feature stored: they hold nothing.
+line ranges.
 
 ### `observe_source`
 
@@ -389,12 +368,9 @@ Fields: `after` (a `seq`, 0 for the start) and `limit` (1 to 1,000).
 
 The coordinator answers `events` with up to `limit` entries of the log with
 a `seq` greater than `after`, in `seq` order. Each entry is `seq` and
-`event`, and with `chained_events` its [link in the chain](#the-chain). It
-MUST leave out the events of a type the client cannot read under
-its granted capabilities; those count against neither `limit` nor the
-page's size. It MAY return fewer than `limit` entries to keep the frame
-within its limit. An empty page means that no later event the client reads
-exists yet. A client reads the next page from the last `seq` it received.
+`event`, and with `chained` its [link in the chain](#the-chain). It MAY return fewer than `limit` entries to keep the frame
+within its limit. An empty page means that no later event exists
+yet. A client reads the next page from the last `seq` it received.
 The command is a read: it logs nothing and is never recorded.
 
 A coordinator MUST refuse a `limit` outside 1 to 1,000 with
@@ -402,7 +378,7 @@ A coordinator MUST refuse a `limit` outside 1 to 1,000 with
 
 ### `state_summary` (reference coordinator extension)
 
-Clients request the `state_summary` capability to read current session counts
+A client reads current session counts
 and the count of refused writes and held commits since `from_ms`
 (Unix milliseconds). An optional `root` scopes both to the repository and its
 linked worktrees. Omit it to include all workspaces. The coordinator returns a
@@ -427,9 +403,8 @@ know, and still read the rest of the page.
 | `lease_completed` | `lease_id` | `complete` succeeds. |
 | `lease_expired` | `lease_id` | A lease's expiry passes, before the next decision. |
 | `source_observed` | `session_id`, `files`, `origin`, `at_ms`, `generation` | `observe_source` succeeds, or a stale base is refused (`origin: refused`). |
-| `keys_recorded` | `workspace_id`, `session_id`, OPTIONAL `refused: true`, `keys` | Never: a removed feature logged it. It stays readable and changes nothing. |
 | `operation_observed` | `observation` | `observe_tool` succeeds. |
-| `write_refused` | `session_id`, `workspace_id`, `kind` (`conflict`, `stale_base`, `unread_lines`, `commit_held` or, with the `rename_held` capability, `rename_held`), `paths` (at most 64, sorted), OPTIONAL `peer_session_id`, OPTIONAL `input_digest`, OPTIONAL `renamed` (`rename_held` only: 1 to 8 of `path`, `name` and, for a rename rather than a removal, `to`), `at_ms`, `generation` | A tool admission is refused, or a commit or rename is reported held. |
+| `write_refused` | `session_id`, `workspace_id`, `kind` (`conflict`, `stale_base`, `unread_lines`, `commit_held` or `rename_held`), `paths` (at most 64, sorted), OPTIONAL `peer_session_id`, OPTIONAL `input_digest`, OPTIONAL `renamed` (`rename_held` only: 1 to 8 of `path`, `name` and, for a rename rather than a removal, `to`), `at_ms`, `generation` | A tool admission is refused, or a commit, landing or rename is reported held. |
 | `refusal_settled` | `session_id`, `workspace_id`, `kind`, `paths`, `refused_at_ms`, `outcome` (`retried_admitted`, `moved_on` or `stopped`), OPTIONAL `ms_to_next_admitted`, `at_ms`, `generation` | The session's next admitted tool write, or its stop, after a refusal. |
 
 The state at `seq` N is the fold of events 1 to N. A coordinator MAY store
@@ -437,7 +412,7 @@ its state in any form, as long as it answers as this document says.
 
 ## Intent leases
 
-With the `intent_lease` capability, `intent_set` accepts
+`intent_set` accepts
 an optional unsigned `ttl_ms`. The daemon records `expires_at_ms` on its
 generation's clock. At the deadline the intent stops contributing to plan
 claims, overlaps and briefings. Zero expires immediately. Setting the intent
@@ -447,10 +422,9 @@ omits the deadline from both the reply and the event.
 
 ## Subscriptions
 
-Capability `subscriptions`
-([`schema/subscription.schema.json`](schema/subscription.schema.json)). A
-`subscribe` request has the fields of a request, and MUST name
-`subscriptions` in `capabilities`. Its command:
+Schema: [`schema/subscription.schema.json`](schema/subscription.schema.json). A
+`subscribe` request has the fields of a request, and OPTIONAL `intents`. Its
+command:
 
 | Field | Meaning |
 | --- | --- |
@@ -472,16 +446,16 @@ The coordinator writes these frames:
   starts).
 - **`event`**: `subscriptions` (the request IDs it matched), `seq`,
   `digest` (its link in the event log's chain) and `event`, and with
-  `chained_events` [`prev_digest` and `stored`](#the-chain). One frame per
+  `chained` [`prev_digest` and `stored`](#the-chain). One frame per
   committed event that a subscription on the connection watches: an
   admission (`lease_granted`, by its symbols, or its files when it holds
   lines or a whole file) or a file seen changed on disk
-  (`disk_observed`). A subscription whose request names the capability
-  `intent_frames` also gets an `intent_set` frame, and an `intent_ended`
+  (`disk_observed`). A subscription whose request sets
+  `intents` also gets an `intent_set` frame, and an `intent_ended`
   frame, for the intent of another session when its paths include a file
   the subscription watches (a file key, or a symbol key of that file) (ADR
   0047, issue #717). The feed reports planned work and decides nothing;
-  without the capability a subscriber gets no intent frame.
+  without it a subscriber gets no intent frame.
 - **`resync`**: `last_seq` and `reason` (`queue_full`, or `too_large` for
   an event that does not fit one frame). Every matching event up to
   `last_seq` was sent. The coordinator closes the connection after it; the
@@ -505,21 +479,19 @@ The rules:
   another frame, since part of one may have been written. A client that
   loses its connection, for that reason or any other, subscribes again
   with `after_seq` set to the last `seq` it read.
-- An event of a type the client cannot read under its capabilities is not
-  sent.
 - An open subscription is not liveness: it neither extends nor releases a
   lease.
 
 ## The chain
 
-Capability `chained_events` (ADR 0043, "The audit log"). The log is a hash
-chain: each event's `digest` is SHA-256, as 64 lower-case hexadecimal
+The log is a hash
+chain (ADR 0043, "The audit log"): each event's `digest` is SHA-256, as 64 lower-case hexadecimal
 characters, of the hexadecimal digest it chains from followed by the
 event's stored JSON. The first event chains from 64 zeros. An event after
 a run that a compaction deleted chains from the digest of the run's last
 event, which the coordinator keeps.
 
-To a client that names `chained_events`, each entry of an `events` page and
+For a request with `chained`, each entry of an `events` page and
 each subscription `event` frame carries, beside `seq` and `event`:
 
 | Field | Meaning |
@@ -528,11 +500,9 @@ each subscription `event` frame carries, beside `seq` and `event`:
 | `prev_digest` | The digest it chains from. |
 | `stored` | The event's JSON exactly as hashed, as a string. |
 
-A coordinator MUST send all three, except that it leaves out `digest` and
-`prev_digest` on an event it has not chained yet (the reference chains the
-events an earlier build wrote in the background), and `stored` on an event
-it shows redacted (the reference removes secrets from a check's output when
-it shows one). A client that names no `chained_events` is sent none of them
+A coordinator MUST send all three, except that it leaves out `stored` on an
+event it shows redacted (the reference removes secrets from a check's output when
+it shows one). A request without `chained` is sent none of them
 on a page.
 
 A client checks two things:
@@ -543,9 +513,8 @@ A client checks two things:
 - **That nothing between two events is missing or changed.** It checks
   that each event's `prev_digest` is the `digest` of the one before it.
   This holds only across a range with no event left out. A subscription
-  filters by key and a page leaves out the types a client cannot read, so
-  for this check the client reads `events` naming both `chained_events` and
-  `opaque_events`: such a page leaves out no type. A jump in `seq` whose
+  filters by key, so for this check the client reads `events` with `chained`,
+  which leaves out nothing. A jump in `seq` whose
   `prev_digest` is not the previous event's `digest` is where a compaction
   deleted events.
 
@@ -570,7 +539,7 @@ To replay a vector against a coordinator:
 2. For each step, at time `now_ms`, send `request`.
 3. Check that the outcome equals `reply`, and that the entries the
    coordinator appended equal the step's `log`. When the step has `frame`,
-   check the response frame's `outcome` and `capabilities` against it. For
+   check the response frame's `outcome` against it. For
    an `error` outcome of another coordinator than the reference, compare
    `code` only.
 

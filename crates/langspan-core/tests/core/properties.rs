@@ -35,9 +35,8 @@
 
 use langspan_core::{
     BRIEF_HORIZON_MS, CheckResult, Command, Decision, Event, FileKind, FileState, Lease,
-    LeaseStatus, MAX_CHECK_NOTICES, MAX_CHECKS, MAX_NOTES, 
-    MAX_UNSETTLED, ObservedFile, Outcome, SPARE_KNOWN, SnapshotRecord, SourceOrigin, State,
-    ToolIdentity, apply, decide, expiry_events,
+    LeaseStatus, MAX_CHECK_NOTICES, MAX_CHECKS, MAX_NOTES, MAX_UNSETTLED, ObservedFile, Outcome,
+    SPARE_KNOWN, SnapshotRecord, SourceOrigin, State, ToolIdentity, apply, decide, expiry_events,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -408,12 +407,6 @@ impl Run {
         Ok(())
     }
 
-    /// The ID of the push turn held for `onto` in `workspace`, if one is.
-    /// Property 10, after a step: at most one turn per workspace and
-    /// target, each of the current generation with a later deadline, and
-    /// each line within its bound, once each, of the current generation.
-    /// Property 11, for one decision: a turn taken while landings wait in
-    /// line for it goes to the first of them.
     /// Property 5, from the leases before a step to the leases after it.
     fn lifecycle(
         &self,

@@ -976,10 +976,8 @@ pub(crate) fn decide_brief(
                 .take(MAX_TOLD);
             events.push(Event::BriefingDelivered {
                 session_id: session_id.clone(),
-                signature: None,
                 told: new.collect(),
                 told_at_ms: Some(now_ms),
-                paths: Vec::new(),
             });
         }
         delivery::record_items(&mut events, &briefing, command, now_ms, state.generation);

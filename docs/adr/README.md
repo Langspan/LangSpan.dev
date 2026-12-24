@@ -62,7 +62,7 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0034](0034-langspan-skill.md): The LangSpan skill
 - [ADR 0035](0035-antigravity-adapter.md): Antigravity as a fifth host
 - [ADR 0036](0036-coordination-policies.md): A coordination policy for each kind of refusal
-- [ADR 0037](0037-protocol-capabilities.md): Named protocol capabilities instead of one version per feature
+- [ADR 0037](0037-protocol-capabilities.md): Named protocol capabilities instead of one version per feature (removed)
 - [ADR 0038](0038-store-rollback.md): Rolling back a build, and the compatibility policy
 - [ADR 0039](0039-caller-authority.md): What authority each command needs
 - [ADR 0040](0040-one-command-setup.md): One command to set up and an on-demand coordinator

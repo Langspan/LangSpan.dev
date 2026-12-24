@@ -177,7 +177,7 @@ ci_full_lane() {
 
 step "content check" gate_checks content --committed --blocklist "$policy_scripts/content-blocklist.txt" .
 
-# The lander fetches the target to its private ref while it holds the push turn.
+# The lander fetches the target to its private ref.
 # A developer running the gate directly can use the remote-tracking branch.
 frozen_decisions() (
   HEAD_SHA=$(git rev-parse HEAD) || exit 1

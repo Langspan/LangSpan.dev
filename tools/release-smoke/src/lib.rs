@@ -11,5 +11,3 @@ pub mod proc;
 pub mod sandbox;
 #[cfg(unix)]
 pub mod two_sessions;
-#[cfg(unix)]
-pub mod upgrade;

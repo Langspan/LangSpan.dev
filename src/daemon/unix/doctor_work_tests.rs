@@ -27,7 +27,7 @@ fn work_with_the_index_behind_over(events: usize) -> Work {
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
-            let Ok(frame) = protocol::read_frame(&stream) else {
+            let Ok(frame) = crate::protocol::read_frame(&stream) else {
                 continue;
             };
             let request = serde_json::from_slice(&frame).unwrap();
@@ -45,7 +45,7 @@ fn work_with_the_index_behind_over(events: usize) -> Work {
         "Coordinator reachable",
         "Workspace app: index holds",
         "Event log: source indexing is incomplete",
-        "Store writers:",
+        "Store:",
     ] {
         assert!(found.iter().any(|(_, t)| t.starts_with(text)), "{found:#?}");
     }
@@ -58,7 +58,7 @@ fn doctor_does_the_same_work_beside_the_chain_check_over_a_log_ten_times_longer(
     assert!(
         short
             .steps
-            .contains_key("SELECT version FROM oldest_writer")
+            .contains_key("SELECT version FROM newest_writer")
     );
     assert_eq!(short.steps, work_with_the_index_behind_over(20_000).steps);
 }

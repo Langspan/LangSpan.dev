@@ -13,9 +13,8 @@ pub const HELD_MESSAGES: usize = 10_000;
 
 type Listed = BTreeMap<String, Vec<Message>>;
 
-/// A snapshot writes a place in a room into `acknowledged`, where an earlier
-/// build looks for the sessions that need not be given the message: none of
-/// these is a session ID. `#3:ROOM` is the message's place, and `?SESSION`
+/// A snapshot writes a place in a room into `acknowledged`: none of these is
+/// a session ID. `#3:ROOM` is the message's place, and `?SESSION`
 /// a session whose oldest unread message it is.
 const PLACE: char = '#';
 const NEXT: char = '?';
@@ -335,13 +334,11 @@ fn place(message: &Message) -> Option<(String, usize)> {
     Some((room.to_owned(), at.parse().ok()?))
 }
 
-/// Place the messages a snapshot held. Those of an earlier build carry no
-/// place: they are owed to each session of their workspace that has not
-/// acknowledged them.
+/// Place the messages a snapshot held.
 pub(crate) fn settle(state: &mut State) {
     let mut placed = BTreeMap::new();
     for (workspace, list) in mem::take(&mut state.messages.read) {
-        for mut message in list.into_iter().rev() {
+        for message in list.into_iter().rev() {
             if nobody_waits(state, &message) {
                 continue;
             }
@@ -350,15 +347,6 @@ pub(crate) fn settle(state: &mut State) {
                 Arc::make_mut(list).push(Arc::new(message));
             } else if let Some(place) = place(&message) {
                 placed.insert(place, message);
-            } else {
-                let readers = mem::take(&mut message.acknowledged);
-                let id = message.message_id.clone();
-                post(state, workspace.clone(), message);
-                for room in state.messages.rooms.values_mut() {
-                    for reader in &readers {
-                        room.give(reader, |held| held.message_id == id);
-                    }
-                }
             }
         }
     }
@@ -431,7 +419,11 @@ fn post(state: &mut State, room: String, message: Message) {
 
 pub(crate) fn send(state: &mut State, message: Message) {
     if matches!(message.to, Recipient::Everyone {}) {
-        return post(state, message.workspace_id.clone(), message);
+        let git = state.workspace_git.get(&message.workspace_id);
+        let room = git
+            .map_or(&message.workspace_id, |git| &git.repository_id)
+            .clone();
+        return post(state, room, message);
     }
     if matches!(&message.to, Recipient::Session { session_id } if is_gone(state, session_id)) {
         return;
@@ -486,23 +478,6 @@ fn tell_dropped(state: &mut State, session: &str) {
         paths: Vec::new(),
         acknowledged: Vec::new(),
         retracted: false,
-        remote: state::Removed,
         sender_source: None,
     }));
-}
-
-pub(crate) fn widen(state: &mut State, id: &str) {
-    let found = state.messages.rooms.iter().find_map(|(name, room)| {
-        let last = room.list.back()?;
-        let repository = &state.workspace_git.get(name)?.repository_id;
-        (last.message_id == id && &last.workspace_id == name)
-            .then(|| (name.clone(), repository.clone()))
-    });
-    if let Some((name, repository)) = found
-        && let Some(room) = state.messages.rooms.get_mut(&name)
-        && let Some(message) = room.remove(room.list.len() - 1)
-    {
-        state.messages.tidy();
-        post(state, repository, message.as_ref().clone());
-    }
 }

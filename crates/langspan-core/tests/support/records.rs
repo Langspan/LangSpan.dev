@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 
 use langspan_core::{
     AnchorState, Arity, CheckReport, CheckResult, Command, Event, FileKind, FileState,
-    InflightSymbol, LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, Rebased, State,
-    TestResults, ToolIdentity, UnitKey, WrittenLines, apply, decide,
+    InflightSymbol, LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions, State,
+    TestResults, ToolIdentity, WrittenLines, apply, decide,
 };
 
 /// Decides `command`, asserts `decide` left `state` unchanged, applies its
@@ -209,8 +209,6 @@ pub struct Lease {
     pub operation: Option<ToolIdentity>,
     pub base_unknown: Vec<String>,
     pub regions: Vec<PathRegions>,
-    pub renamed_to: Vec<UnitKey>,
-    pub rebased: Vec<Rebased>,
 }
 
 impl Default for Lease {
@@ -223,8 +221,6 @@ impl Default for Lease {
             operation: None,
             base_unknown: Vec::new(),
             regions: Vec::new(),
-            renamed_to: Vec::new(),
-            rebased: Vec::new(),
         }
     }
 }
@@ -246,8 +242,6 @@ impl Lease {
             operation,
             base_unknown,
             regions,
-            renamed_to,
-            rebased,
         } = self;
         langspan_core::Lease {
             lease_id: lease_id.into(),
@@ -261,8 +255,6 @@ impl Lease {
             operation,
             base_unknown,
             regions,
-            renamed_to,
-            rebased,
         }
     }
 }
@@ -305,9 +297,6 @@ impl Intent {
             paths,
             summary,
             generation,
-            changes: Default::default(),
-            reads: Default::default(),
-            parts: Default::default(),
         }
     }
 }

@@ -1,6 +1,5 @@
 //! Withdrawing a message: it is owed to nobody any more, and each session
 //! that was given it is told to disregard it, by a message of its own.
-use crate::state::Removed;
 use crate::*;
 
 /// Someone else's words, to stand in quotation marks in a sentence of
@@ -97,7 +96,6 @@ pub fn retract(
             paths: Vec::new(),
             acknowledged: Vec::new(),
             retracted: false,
-            remote: Removed,
             sender_source: None,
         },
         at_ms: Some(now_ms),

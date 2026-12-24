@@ -158,7 +158,7 @@ session that acknowledged it (a message to one session leaves the held list once
 acknowledged, so the held list alone cannot say). Each such reader is owed a
 `RetractedMessage` with the first 120 bytes of the text, delivered once in the
 `retracted` field of its next briefing, start, prompt or mid-turn, and used up
-by a `RetractionDelivered` event in the same decision, like a message. The core
+in the same decision, like a message. The core
 selects withdrawals first, inside the same 1,500-byte message budget, which an
 uncoordinated-change notice reduces in the same way. The hook
 renders each under the messages heading as `- Session S withdrew its message
@@ -256,13 +256,9 @@ back the compaction of the log. Now:
 - A hook, or a briefing over MCP, records all the messages it placed in one
   event, `messages_read` (session, message IDs, `via`, `at_ms`, `generation`),
   and nothing when it placed none. `message_acknowledged` stays for one message:
-  a push, `langspan ack`, and the logs of earlier builds. Once a hook confirms
+  a push and `langspan ack`. Once a hook confirms
   its output, the receipt of its offer, which holds the texts, is deleted; the
   confirmation's own receipt goes after a day, as a briefing's does.
-
-A 0.70 store opens: what a session had not acknowledged stays owed to it. An
-earlier build does not open a store of this one
-([ADR 0038](0038-store-rollback.md), 24 December 2026).
 
 ## Consequences and limits
 

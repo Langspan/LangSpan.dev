@@ -612,73 +612,23 @@ fn state_dir_findings(
 ) -> impl Iterator<Item = (bool, String)> {
     [
         event_log_finding(state_dir, deadline),
-        store_writers_finding(state_dir),
+        store_writer_finding(state_dir),
         source_index_finding(state_dir),
-        removed_settings_finding(state_dir),
     ]
     .into_iter()
     .flatten()
 }
 
-/// Says which keys of `config.json` belong to removed features: this build
-/// reads past them, so what they once turned on is off.
-fn removed_settings_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
-    let bytes = crate::fs::local::read_private(&state_dir.join("config.json"), 8192).ok()??;
-    let config: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&bytes).ok()?;
-    let mut removed = crate::fs::local::REMOVED_SETTINGS.to_vec();
-    removed.retain(|key| config.contains_key(*key));
-    (!removed.is_empty()).then(|| {
-        let shown = state_dir.join("config.json");
-        let text = format!(
-            "{} still has `{}`, for a removed feature. It does nothing now; delete it.",
-            shown.display(),
-            removed.join("` and `")
-        );
-        (true, text)
-    })
-}
-
-#[cfg(test)]
-#[test]
-fn a_setting_of_a_removed_feature_is_named_and_a_current_one_is_not() {
-    let state = std::env::temp_dir().join(format!("ls-doctor-removed-{}", std::process::id()));
-    let finding = |text: &str| {
-        crate::fs::local::replace_private(&state, "config.json", text.as_bytes()).unwrap();
-        removed_settings_finding(&state)
-    };
-    assert_eq!(finding(r#"{"owner_grants":false}"#), None);
-    for key in crate::fs::local::REMOVED_SETTINGS {
-        let (ok, text) = finding(&format!(r#"{{"{key}":1}}"#)).unwrap();
-        assert!(ok && text.contains(&format!("still has `{key}`")), "{text}");
-    }
-    std::fs::remove_dir_all(state).unwrap();
-}
-
-/// What `doctor` says about the store's writer versions and compatibility floor, read-only.
-fn store_writers_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
+/// What `doctor` says about whether this build reads the store, read-only.
+fn store_writer_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
     let path = state_dir.join("state.sqlite3");
     if !path.is_file() {
         return None;
     }
-    match crate::store::inspect_store_writers(&path).ok()?? {
-        crate::store::StoreWriters::Compatible {
-            oldest: Some(oldest),
-            newest,
-        } => Some((
-            true,
-            format!("Store writers: oldest {oldest}, newest {newest}."),
-        )),
-        crate::store::StoreWriters::Compatible {
-            oldest: None,
-            newest,
-        } => Some((
-            true,
-            format!("Store writers: oldest not recorded, newest {newest}."),
-        )),
-        crate::store::StoreWriters::Unsupported(reason) => {
-            Some((false, format!("Store writers: {reason}")))
-        }
-    }
+    Some(match crate::store::last_writer(&path).ok()?? {
+        Ok(version) => (true, format!("Store: last written by LangSpan {version}.")),
+        Err(reason) => (false, format!("Store: {reason}")),
+    })
 }
 
 /// What `doctor` says about the event log's hash chain (roadmap J9): its
@@ -703,13 +653,6 @@ fn event_log_finding(
             "Event log: source indexing is incomplete and chain verification exceeded doctor's time limit. Run `langspan events verify` to check the full chain and see its head digest.".into(),
         ),
         Ok(Some(verdict)) => match &verdict.head {
-            Some(head) if verdict.unchained > 0 => (
-                true,
-                format!(
-                    "Event log: {} events chained, head {head}; the coordinator is chaining {} newer events in the background. Run `langspan events verify` once it finishes to see the full chain's head digest.",
-                    verdict.events, verdict.unchained
-                ),
-            ),
             Some(head) => (
                 true,
                 format!(

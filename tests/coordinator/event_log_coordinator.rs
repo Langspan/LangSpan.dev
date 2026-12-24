@@ -279,96 +279,6 @@ fn doctor_shows_the_chains_head_digest_and_where_it_breaks() {
     );
 }
 
-/// Issue #700, against the coordinator process, because what is verified is
-/// its loop: on a log whose newer events carry no digest, as an earlier
-/// build or an upgrade leaves it, the coordinator answers, chains them a
-/// batch at a time between requests, logs its progress, and leaves a log
-/// that checks. Until then `doctor` says they are being chained.
-#[test]
-fn the_coordinator_chains_waiting_events_in_the_background_and_logs_progress() {
-    let world = World::new();
-    let mut coordinator = support::coordinator(&world.state_dir());
-    world.call(
-        "w",
-        Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: world.0.join("work").to_str().unwrap().into(),
-        },
-    );
-    coordinator.stop();
-    let mut store = langspan::store::Store::open(&world.store()).unwrap();
-    for n in 0..1_100 {
-        let command = session(&format!("codex.s{n}"));
-        let outcome = store.execute(&format!("s{n}"), &command, &command, 0);
-        assert!(!matches!(outcome.unwrap().outcome, Outcome::Error { .. }));
-    }
-    drop(store);
-    let waiting = Connection::open(world.store())
-        .unwrap()
-        .execute("UPDATE events SET digest = NULL WHERE seq > 4", [])
-        .unwrap();
-    assert!(waiting > 1_100, "{waiting}");
-    let verdict = verify(&world.store()).unwrap();
-    let (ok, text) = event_log_finding(&world);
-    assert!(ok, "{text}");
-    assert_eq!(
-        text,
-        format!(
-            "Event log: 4 events chained, head {}; the coordinator is chaining {waiting} newer events in the background. Run `langspan events verify` once it finishes to see the full chain's head digest.",
-            verdict.head.unwrap()
-        )
-    );
-
-    let log = world.0.join("daemon.log");
-    let mut coordinator = support::Owned::spawn(
-        std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["daemon", "--state-dir"])
-            .arg(support::socket_fits(world.state_dir()))
-            .stdout(std::process::Stdio::null())
-            .stderr(fs::File::create(&log).unwrap()),
-    );
-    support::daemon_ready(&world.state_dir());
-    world.call("after", session("codex.after"));
-    support::wait_until(
-        "the coordinator to chain the log and emit event_log_chained",
-        std::time::Duration::from_secs(60),
-        || {
-            verify(&world.store()).is_ok_and(|verdict| verdict.ok && verdict.unchained == 0)
-                && fs::read_to_string(&log).is_ok_and(|text| {
-                    text.lines().any(|line| {
-                        serde_json::from_str::<Value>(line)
-                            .is_ok_and(|entry| entry["event"] == "event_log_chained")
-                    })
-                })
-        },
-    );
-    coordinator.stop();
-    let verdict = verify(&world.store()).unwrap();
-    let rows: i64 = Connection::open(world.store())
-        .unwrap()
-        .query_row("SELECT count(*) FROM events", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(verdict.events, u64::try_from(rows).unwrap());
-
-    let lines: Vec<Value> = fs::read_to_string(&log)
-        .unwrap()
-        .lines()
-        .filter_map(|line| serde_json::from_str(line).ok())
-        .collect();
-    let at = |event: &str| {
-        lines
-            .iter()
-            .position(|line| line["event"] == event)
-            .unwrap_or_else(|| panic!("no {event} line in {lines:?}"))
-    };
-    let (chaining, chained) = (at("event_log_chaining"), at("event_log_chained"));
-    assert!(chaining < chained, "{lines:?}");
-    assert_eq!(lines[chaining]["chained"], 0, "{lines:?}");
-    let total = lines[chained]["chained"].as_u64().unwrap();
-    assert!(total >= u64::try_from(waiting).unwrap(), "{lines:?}");
-}
-
 /// One raw request line over the coordinator's socket, and its answer.
 fn ask_raw(world: &World, line: &Value) -> Value {
     use std::io::{BufRead, BufReader, Write};
@@ -382,10 +292,10 @@ fn ask_raw(world: &World, line: &Value) -> Value {
 
 /// ADR 0043, "The audit log", over the real socket, since what is verified
 /// is the frame a client of another implementation reads: a page asked
-/// with `chained_events` and `opaque_events` holds every event with its
+/// with `chained` holds every event with its
 /// `digest`, the `prev_digest` it chains from and the `stored` JSON hashed,
 /// so the client checks each link and the run between them without
-/// parsing an event. A client without `chained_events` is sent none of it.
+/// parsing an event. A client without `chained` is sent none of it.
 #[test]
 fn an_event_page_carries_each_events_link_in_the_chain() {
     let world = World::new();
@@ -398,17 +308,17 @@ fn an_event_page_carries_each_events_link_in_the_chain() {
         },
     );
     world.call("a", session("claude-code.alice"));
-    let page = |id: &str, after: u64, names: &[&str]| {
+    let page = |id: &str, after: u64, chained: bool| {
         ask_raw(
             &world,
-            &serde_json::json!({"version": 10, "request_id": id, "capabilities": names,
+            &serde_json::json!({"version": 10, "request_id": id, "chained": chained,
                 "command": {"op": "events", "after": after, "limit": 1000}}),
         )["outcome"]["events"]
             .as_array()
             .unwrap()
             .clone()
     };
-    let events = page("chained", 0, &["chained_events", "opaque_events"]);
+    let events = page("chained", 0, true);
     let stored =
         Connection::open_with_flags(world.store(), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let mut previous: Option<&Value> = None;
@@ -445,11 +355,51 @@ fn an_event_page_carries_each_events_link_in_the_chain() {
         events.len() >= 4,
         "booted, clock_anchored and two registrations"
     );
-    let later = page("later", 1, &["chained_events", "opaque_events"]);
+    let later = page("later", 1, true);
     assert_eq!(later[0]["prev_digest"], events[0]["digest"]);
-    for entry in page("plain", 0, &["opaque_events"]) {
+    for entry in page("plain", 0, false) {
         let fields: Vec<&String> = entry.as_object().unwrap().keys().collect();
         assert_eq!(fields, ["seq", "event"], "{entry}");
     }
+    coordinator.stop();
+}
+
+/// A page asked with `chained` holds each event twice, as an event and as its
+/// `stored` JSON, so it takes fewer events: a full one still fits its frame.
+#[test]
+fn a_full_event_page_with_its_links_fits_the_frame() {
+    let world = World::new();
+    let mut coordinator = support::coordinator(&world.state_dir());
+    world.call(
+        "w",
+        Command::WorkspaceRegister {
+            workspace_id: "work".into(),
+            root: world.0.join("work").to_str().unwrap().into(),
+        },
+    );
+    for n in 0..60 {
+        world.call(
+            &format!("n-{n}"),
+            Command::Remember {
+                workspace_id: "work".into(),
+                author: None,
+                text: "x".repeat(400),
+                paths: Vec::new(),
+                symbol: None,
+                tags: Vec::new(),
+            },
+        );
+    }
+    let page = |chained: bool| {
+        let answer = ask_raw(
+            &world,
+            &serde_json::json!({"version": 10, "request_id": "page", "chained": chained,
+                "command": {"op": "events", "after": 0, "limit": 1000}}),
+        );
+        let events = answer["outcome"]["events"].as_array();
+        events.unwrap_or_else(|| panic!("{answer}")).len()
+    };
+    let (linked, plain) = (page(true), page(false));
+    assert!(0 < linked && linked < plain, "{linked} {plain}");
     coordinator.stop();
 }

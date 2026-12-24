@@ -2808,8 +2808,7 @@ fn inflight_output_is_bound_to_the_offered_keys_and_reader() {
     );
     let wire = |id: &str, command: Value| {
         w.raw(&json!({
-            "version":langspan::protocol::PROTOCOL_VERSION,"request_id":id,
-            "capabilities":langspan::protocol::Capabilities::ALL.names(),"command":command
+            "version":langspan::protocol::PROTOCOL_VERSION,"request_id":id,"command":command
         }))
     };
     let brief = json!({"op":"brief","session_id":session,"max_peers":4,

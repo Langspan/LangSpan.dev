@@ -184,23 +184,7 @@
         "status": {"enum": ["active", "completed", "expired", "invalidated"]},
         "operation": {"$ref": "#/$defs/tool_identity"},
         "base_unknown": {"type": "array", "items": {"$ref": "#/$defs/path"}, "minItems": 1},
-        "regions": {"type": "array", "items": {"$ref": "#/$defs/path_regions"}, "minItems": 1},
-        "renamed_to": {"type": "array", "items": {"$ref": "#/$defs/unit_key"}, "minItems": 1},
-        "rebased_over": {"type": "array", "items": {"$ref": "#/$defs/rebased"}, "minItems": 1}
-      }
-    },
-    "rebased": {
-      "description": "What a removed feature left on a stored lease, with renamed_to. A coordinator writes neither.",
-      "type": "object",
-      "required": ["key", "from_version", "to_version", "kind"],
-      "additionalProperties": false,
-      "properties": {
-        "key": {"$ref": "#/$defs/unit_key"},
-        "from_version": {"$ref": "#/$defs/count"},
-        "to_version": {"type": "integer", "minimum": 1},
-        "kind": {"$ref": "#/$defs/change_kind"},
-        "session_id": {"$ref": "#/$defs/id"},
-        "rekeyed": {"$ref": "#/$defs/unit_key"}
+        "regions": {"type": "array", "items": {"$ref": "#/$defs/path_regions"}, "minItems": 1}
       }
     },
     "symbol_names": {
@@ -232,25 +216,6 @@
           }
         }
       ]
-    },
-    "key_hash": {
-      "description": "A key's SHA-256, or 'missing' when the key does not exist.",
-      "oneOf": [
-        {"$ref": "#/$defs/digest"},
-        {"const": "missing"}
-      ]
-    },
-    "change_kind": {"enum": ["body_edit", "signature_change", "rename", "add", "remove", "replace"]},
-    "recorded_key": {
-      "type": "object",
-      "required": ["key", "hash", "version"],
-      "additionalProperties": false,
-      "properties": {
-        "key": {"$ref": "#/$defs/unit_key"},
-        "hash": {"$ref": "#/$defs/key_hash"},
-        "version": {"type": "integer", "minimum": 1},
-        "kind": {"$ref": "#/$defs/change_kind"}
-      }
     },
     "holder": {
       "type": "object",

@@ -90,41 +90,6 @@ pub(super) fn snapshot_at(connection: &Connection, at: u64) -> StoreResult<Optio
     ))
 }
 
-const UPDATE_BASE: i64 = -1;
-
-/// The first start on a store of an earlier build. Its newest snapshot, when no
-/// compaction wrote it, followed that build's rules for messages, and the log
-/// before it replayed by this build's rules gives another state: it becomes
-/// the base no compaction cuts below. No event is replayed for it.
-pub(super) fn update(connection: &mut Connection, schema: i64) -> StoreResult<()> {
-    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let (mut state, seq) = snapshot(&transaction)?;
-    if seq > compacted_seq(&transaction)? {
-        transaction.execute(
-            "UPDATE snapshots SET state_json = ?1, cutoff_ms = ?2 WHERE seq = ?3",
-            params![restored(&mut state)?, UPDATE_BASE, i64::try_from(seq)?],
-        )?;
-    }
-    transaction.pragma_update(None, "user_version", schema)?;
-    transaction.commit()?;
-    Ok(())
-}
-
-fn update_base(connection: &Connection, keep_days: u32) -> StoreResult<Option<(u64, String)>> {
-    let base: Option<(i64, i64)> = connection
-        .query_row(
-            "SELECT seq, created_at_ms FROM snapshots WHERE cutoff_ms = ?1",
-            [UPDATE_BASE],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let Some((seq, created)) = base else {
-        return Ok(None);
-    };
-    let from = u64::try_from(created)?.saturating_add(u64::from(keep_days) * DAY_MS);
-    Ok(Some((u64::try_from(seq)?, crate::time::clock::utc(from))))
-}
-
 /// Apply the events after `from`, up to `to` when given, to `state` in
 /// order, calling `before` with each event's sequence and the state just
 /// before that event is applied.
@@ -135,7 +100,6 @@ pub(super) fn replay_after(
     to: Option<u64>,
     mut before: impl FnMut(u64, &mut State) -> StoreResult<()>,
 ) -> StoreResult<()> {
-    // INVARIANT: an event or snapshot may lack a field added since 0.53.0: an upgrade keeps the events older releases wrote as they are.
     let mut statement = connection
         .prepare("SELECT seq, event_json FROM events WHERE seq > ?1 AND seq <= ?2 ORDER BY seq")?;
     let to = to.map_or(Ok(i64::MAX), i64::try_from)?;
@@ -488,15 +452,6 @@ impl Basis {
                 }
             }
         }
-        if let Some((base, from)) = update_base(connection, self.keep_days)?
-            && previous < target
-            && target < base
-        {
-            target = previous;
-            held_by.get_or_insert_with(|| {
-                format!("the update of this store at event {base}: a compaction can remove what is older from {from} on, once the {} days kept have passed it", self.keep_days)
-            });
-        }
         let target = target.max(previous);
         let snapshot = if target > previous {
             match self.verified_snapshot(connection, target) {
@@ -618,9 +573,6 @@ impl Store {
                 ),
             });
         }
-        if apply {
-            self.chain_all()?;
-        }
         let plan = match self.compaction_basis(keep_days)?.plan(&self.connection)? {
             Ok(plan) => plan,
             Err(refused) => return Ok(refused),
@@ -651,10 +603,9 @@ impl Store {
     }
 
     /// Start applying `plan` a slice at a time, by [`Self::compaction_step`].
-    /// Refused when the log was compacted, or left with rows to chain, since
-    /// the plan was worked out.
+    /// Refused when the log was compacted since the plan was worked out.
     pub(crate) fn begin_compaction(&mut self, plan: Plan) -> StoreResult<()> {
-        if self.compacted_seq != plan.previous || self.chain_pending() || self.deleting.is_some() {
+        if self.compacted_seq != plan.previous || self.deleting.is_some() {
             return Err("the log changed while its compaction was worked out".into());
         }
         let created = (self.wall_ms)();
