@@ -602,6 +602,20 @@ pub(crate) fn takes_value(name: &str) -> Option<bool> {
     }
 }
 
+/// A hook's words without each option `hook` does not take and the word
+/// after it: a setup of another version may have written it, and an error
+/// here would end every event unprotected. `doctor` names it.
+pub(crate) fn without_unknown(mut input: Vec<String>) -> Vec<String> {
+    let hook = flags_of(&["hook"], &[]).values;
+    let takes = |name: &str| EVERY_COMMAND.contains(&name) || hook.contains(&name);
+    let mut keep = true;
+    input.retain(|word| {
+        keep = takes(word) || keep && !word.starts_with("--");
+        keep
+    });
+    input
+}
+
 pub(crate) struct ParsedOptions {
     pub(crate) args: Vec<String>,
     /// Everything after a literal `--`: a check's command line.

@@ -295,8 +295,6 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["hook", "codex", "--mode", "between-steps"],
     &["hook", "claude-code", "--ttl-ms", "0"],
     &["hook", "claude-code", "--presence", "maybe"],
-    &["hook", "claude-code", "--bogus"],
-    &["hook", "claude-code", "--limit", "5"],
     &["request", "not json"],
 ];
 

@@ -309,25 +309,6 @@ impl Presence {
         }
         words
     }
-
-    /// Take one presence option of an installed command, in the order
-    /// `words` writes them; false for anything else.
-    fn parse(&mut self, option: &str, value: &str) -> bool {
-        match (option, value) {
-            ("--presence", "off") if self.shown && self.minutes.is_none() => {
-                self.shown = false;
-                true
-            }
-            ("--presence-minutes", value) if self.minutes.is_none() => match Self::minutes(value) {
-                Ok(Some(minutes)) => {
-                    self.minutes = Some(minutes);
-                    true
-                }
-                _ => false,
-            },
-            _ => false,
-        }
-    }
 }
 
 /// Whether two paths name the same directory: compared in canonical form,
@@ -568,8 +549,8 @@ fn on_words(option: &str, on: bool) -> Vec<String> {
     }
 }
 
-/// The user-level registration a hook entry carries, if LangSpan wrote it.
-/// Only the marked, exactly generated form is ours.
+/// The user-level registration a hook entry carries, if LangSpan wrote it:
+/// marked, and the generated words with any options after them.
 pub fn parse_user_hook(vendor: Vendor, hook: &Value) -> Option<UserRegistration> {
     parse_user_hook_naming(vendor, hook).map(|(parsed, _)| parsed)
 }
@@ -603,29 +584,47 @@ pub(crate) fn parse_user_hook_naming(
         false if follows_state_dir_variable(vendor) => unnamed_state_dir()?,
         false => return None,
     };
-    let (mut share_prompt, mut presence) = (true, Presence::default());
-    let mut outline_reads = false;
-    let mut options = &words[if named { 5 } else { 3 }..];
-    while let [option, value, rest @ ..] = options {
-        match (option.as_str(), value.as_str()) {
-            ("--prompt-summary", "off") if share_prompt => share_prompt = false,
-            ("--outline-reads", "on") if !outline_reads => outline_reads = true,
-            (option, value) if presence.parse(option, value) => {}
-            _ => return None,
-        }
-        options = rest;
-    }
-    if !options.is_empty() || words[1] != "hook" || words[2] != vendor.name() {
-        return None;
-    }
-    let parsed = UserRegistration {
+    let mut parsed = UserRegistration {
         executable: words[0].clone().into(),
         state_dir,
-        share_prompt,
-        presence,
-        outline_reads,
+        share_prompt: true,
+        presence: Presence::default(),
+        outline_reads: false,
     };
-    (parsed.body(vendor, event.as_deref(), named) == body).then_some((parsed, named))
+    let fixed = parsed.body(vendor, event.as_deref(), named);
+    let options = Options::after(&fixed, body)?;
+    parsed.share_prompt = !options.say("--prompt-summary", "off");
+    parsed.presence = options.presence();
+    parsed.outline_reads = options.say("--outline-reads", "on");
+    Some((parsed, named))
+}
+
+/// The options of an installed command, after the words every install
+/// writes. An option this version does not write leaves the entry LangSpan's,
+/// so the next setup rewrites it; other shell text, or the watcher's
+/// `--mode`, does not.
+struct Options<'a>(Vec<&'a str>);
+
+impl<'a> Options<'a> {
+    fn after(fixed: &str, body: &'a str) -> Option<Self> {
+        let rest = body.strip_prefix(fixed)?;
+        let plain = |b: u8| b.is_ascii_alphanumeric() || b" -_.".contains(&b);
+        let words: Vec<_> = rest.split_whitespace().collect();
+        let options = rest.is_empty() || rest.starts_with(" --") && rest.bytes().all(plain);
+        (options && !words.contains(&"--mode")).then_some(Self(words))
+    }
+
+    fn say(&self, option: &str, value: &str) -> bool {
+        self.0.windows(2).any(|pair| pair == [option, value])
+    }
+
+    fn presence(&self) -> Presence {
+        let minutes = self.0.windows(2).find(|p| p[0] == "--presence-minutes");
+        Presence {
+            shown: !self.say("--presence", "off"),
+            minutes: minutes.and_then(|p| Presence::minutes(p[1]).ok().flatten()),
+        }
+    }
 }
 
 pub fn is_user_managed_for(vendor: Vendor, hook: &Value) -> bool {
@@ -654,6 +653,18 @@ fn entries_of(group: &Value) -> Vec<&Value> {
         Some(entries) => entries.iter().collect(),
         None => vec![group],
     }
+}
+
+/// An option in `ours` that no install of this version writes, as one from
+/// another version or a hand can leave it.
+pub fn unwritten_option(settings: &Value, ours: impl Fn(&Value) -> bool) -> Option<String> {
+    let written = "--event --state-dir --workspace --root --prompt-summary --code-briefing \
+                   --presence --presence-minutes --outline-reads";
+    managed_hooks(settings, ours)
+        .iter()
+        .filter_map(|hook| words(hook["command"].as_str()?))
+        .flatten()
+        .find(|word| word.starts_with("--") && !written.split(' ').any(|known| known == word))
 }
 
 /// Whether the settings switch LangSpan's hooks off as a whole: an
@@ -786,7 +797,7 @@ pub fn is_managed_for(vendor: Vendor, hook: &Value) -> bool {
 }
 
 /// The project-level registration a hook entry carries, if LangSpan wrote
-/// it. Only the exactly generated form is ours.
+/// it: the generated words with any options after them.
 pub fn parse_project_hook(vendor: Vendor, hook: &Value) -> Option<Registration> {
     if hook.get("type").and_then(Value::as_str) != Some("command") {
         return None;
@@ -800,43 +811,24 @@ pub fn parse_project_hook(vendor: Vendor, hook: &Value) -> Option<Registration> 
     if words.len() < 9 {
         return None;
     }
-    let (mut share_prompt, mut code_briefing) = (true, true);
-    let mut presence = Presence::default();
-    let mut outline_reads = false;
-    let mut options = &words[9..];
-    while let [option, value, rest @ ..] = options {
-        match (option.as_str(), value.as_str()) {
-            ("--prompt-summary", "off") if share_prompt => share_prompt = false,
-            ("--code-briefing", "off") if code_briefing => code_briefing = false,
-            ("--outline-reads", "on") if !outline_reads => outline_reads = true,
-            (option, value) if presence.parse(option, value) => {}
-            _ => return None,
-        }
-        options = rest;
-    }
-    if !options.is_empty()
-        || words[1] != "hook"
-        || words[2] != vendor.name()
-        || words[3] != "--state-dir"
-        || words[5] != "--workspace"
-        || words[7] != "--root"
-    {
-        return None;
-    }
-    let parsed = Registration {
+    let mut parsed = Registration {
         executable: words[0].clone().into(),
         state_dir: words[4].clone().into(),
         workspace_id: words[6].clone(),
         root: words[8].clone().into(),
-        share_prompt,
-        code_briefing,
-        presence,
-        outline_reads,
+        share_prompt: true,
+        code_briefing: true,
+        presence: Presence::default(),
+        outline_reads: false,
     };
-    let ours = parsed.command_body(vendor, event.as_deref()) == body
-        && (marked
-            || vendor == Vendor::ClaudeCode
-                && Path::new(&words[0]).file_name().and_then(|n| n.to_str()) == Some("langspan"));
+    let options = Options::after(&parsed.command_body(vendor, event.as_deref()), body)?;
+    parsed.share_prompt = !options.say("--prompt-summary", "off");
+    parsed.code_briefing = !options.say("--code-briefing", "off");
+    parsed.presence = options.presence();
+    parsed.outline_reads = options.say("--outline-reads", "on");
+    let ours = marked
+        || vendor == Vendor::ClaudeCode
+            && Path::new(&words[0]).file_name().and_then(|n| n.to_str()) == Some("langspan");
     ours.then_some(parsed)
 }
 
@@ -1296,7 +1288,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_exact_user_level_form_is_recognised() {
+    fn the_user_level_form_is_recognised_with_any_options_and_no_other_words() {
         let private = UserRegistration {
             share_prompt: false,
             ..user("/opt/it's/langspan")
@@ -1337,15 +1329,31 @@ mod tests {
             }
         }
         let body = "'/opt/bin/langspan' hook claude-code --state-dir '/s'";
+        for options in [
+            "--from-another-version on",
+            "--from-another-version",
+            "--ttl-ms 1",
+            "--presence-minutes 3 --presence off",
+            "--presence-minutes 31",
+            "--presence on",
+            "--presence off --presence off",
+        ] {
+            let command = format!("{body} {options} # langspan-managed:claude-code:user:v1");
+            assert!(
+                is_user_managed_for(
+                    Vendor::ClaudeCode,
+                    &json!({"type": "command", "command": command})
+                ),
+                "{command}"
+            );
+        }
         for command in [
             body.to_owned(),
             format!("{body} # langspan-managed:claude-code:v1"),
-            format!("{body} --ttl-ms 1 # langspan-managed:claude-code:user:v1"),
-            format!("{body} --presence-minutes 3 --presence off # langspan-managed:claude-code:user:v1"),
-            format!("{body} --presence-minutes 10 # langspan-managed:claude-code:user:v1"),
-            format!("{body} --presence-minutes 31 # langspan-managed:claude-code:user:v1"),
-            format!("{body} --presence on # langspan-managed:claude-code:user:v1"),
-            format!("{body} --presence off --presence off # langspan-managed:claude-code:user:v1"),
+            format!("{body} word # langspan-managed:claude-code:user:v1"),
+            format!("{body} --mode between-steps # langspan-managed:claude-code:user:v1"),
+            format!("{body} --option $(id) # langspan-managed:claude-code:user:v1"),
+            format!("{body} --option on; id # langspan-managed:claude-code:user:v1"),
             format!("{body} && rm -rf / # langspan-managed:claude-code:user:v1"),
             "'/opt/bin/langspan' hook codex --state-dir '/s' # langspan-managed:claude-code:user:v1".into(),
         ] {
