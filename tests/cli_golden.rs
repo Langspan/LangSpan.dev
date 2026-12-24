@@ -417,7 +417,7 @@ fn result_of(form: &str, option: Option<(&str, Option<&str>)>, dir: &Path) -> op
 /// The binary reaches each driver the in-process table checks: alone, its
 /// command line keeps the table's rules and is not refused as an unknown
 /// command, `--help` prints the help, and an option no command takes is
-/// refused by name. Started as a process because `main`'s wiring, exit
+/// refused by name, except by a hook (see `option_matrix`). Started as a process because `main`'s wiring, exit
 /// code and stderr are the subject.
 #[test]
 fn the_binary_reaches_each_driver_and_keeps_the_table_rules() {
@@ -442,6 +442,9 @@ fn the_binary_reaches_each_driver_and_keeps_the_table_rules() {
                     let help = result_of(form, Some(("--help", None)), &dir.join("help"));
                     if let Some(why) = option_table::broken(form, Some("--help"), &help) {
                         panic!("langspan {form} --help: {why}");
+                    }
+                    if form.starts_with("hook ") {
+                        continue;
                     }
                     let bogus = result_of(form, Some(("--bogus", None)), &dir.join("bogus"));
                     let refused = bogus.code == 1 && bogus.stderr.contains("--bogus");

@@ -177,7 +177,6 @@ impl Fixture {
             }),
         )
     }
-    /// `messages status WORKSPACE MESSAGE --json`: the status it reports.
     /// The unacknowledged messages of the workspace, newest first.
     fn pending(&self) -> Value {
         let (code, text) = self.cli(&["status", "--json"]);
@@ -185,6 +184,7 @@ impl Fixture {
         let reply: Value = serde_json::from_str(&text).unwrap();
         reply["outcome"]["state"]["messages"]["work"].clone()
     }
+    /// `messages status WORKSPACE MESSAGE --json`: the status it reports.
     fn status(&self, message: &str) -> Value {
         let (code, text) = self.cli(&["messages", "status", "work", message, "--json"]);
         assert_eq!(code, 0, "{text}");
@@ -503,7 +503,7 @@ fn the_owner_messages_a_claude_code_session_which_hears_it_at_its_next_prompt_on
         ("no_briefing", ""),
         "delivered once"
     );
-    assert_eq!(f.pending(), json!(null), "acknowledged");
+    assert_eq!(f.pending(), json!([]), "acknowledged");
 
     let (code, text) = f.cli(&[
         "message",
@@ -559,7 +559,7 @@ fn a_message_cut_in_a_briefing_is_shown_in_full_even_after_it_is_acknowledged() 
         cut.contains(&r#"- From the owner: "short""#),
         "a short message has no suffix: {context}"
     );
-    assert_eq!(f.pending(), json!(null), "acknowledged");
+    assert_eq!(f.pending(), json!([]), "acknowledged");
 
     let (code, shown) = f.cli(&["messages", "show", "work", "m-9", "--json"]);
     assert_eq!(code, 0, "{shown}");
@@ -1475,6 +1475,13 @@ fn stored_bytes(path: &Path, bytes: &mut Vec<u8>) {
 fn the_words_of_a_final_reply_never_reach_the_store() {
     let f = Fixture::new();
     f.start_session("claude-code", ALICE);
+    let mut read = recorded("claude-code-2.1.330/subagent-stop", ALICE, &f.root());
+    read["hook_event_name"] = json!("PostToolUse");
+    read["tool_name"] = json!("Read");
+    read["tool_use_id"] = json!("read-1");
+    read["tool_input"] = json!({"file_path": f.root().join("a.txt")});
+    fs::write(f.root().join("a.txt"), "line 1\n").unwrap();
+    f.run("claude-code", &read);
     for (fixture, coverage) in [
         ("subagent-stop", "subagent_ended"),
         ("session-end", "session_ended"),

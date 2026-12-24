@@ -120,8 +120,9 @@ fn only_a_successful_edit_without_admission_counts_as_unadmitted() {
             *written = paths(files);
         }
         run(&mut state, command, "obs-1", 20);
-        let counted = state.activity()["alice"].edits_observed_unadmitted;
-        assert_eq!(counted, Some(expected), "{edit} {lease:?} {files:?}");
+        let activity = state.activity().get("alice");
+        let counted = activity.and_then(|activity| activity.edits_observed_unadmitted);
+        assert_eq!(counted.unwrap_or(0), expected, "{edit} {lease:?} {files:?}");
     }
 }
 

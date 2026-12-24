@@ -147,7 +147,6 @@ time:
 | `internal` | No | A request reached a part of the coordinator that does not answer it; report it as a bug. |
 | `invalid_adoption` | No | A session cannot adopt its own work. |
 | `invalid_alert` | No | An interface alert names 1 to 8 notices. |
-| `invalid_away` | No | The away gap is outside 1 ms to 30 days. |
 | `invalid_base` | No | A base version or changed file names a path the request does not cover. |
 | `invalid_batch` | No | A tool batch names too few or too many operations. |
 | `invalid_branch_oids` | No | A branch's head and tree are supplied together, or not at all. |

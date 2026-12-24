@@ -520,7 +520,6 @@ fn a_watcher_that_cannot_run_exits_0_and_says_why() {
     for (options, why) in [
         (&["--ttl-ms", "0"][..], "hook limits"),
         (&["--budget-ms", "x"][..], "--budget-ms"),
-        (&["--unknown", "1"][..], "--unknown"),
         (&["--event", "Stop"][..], "--event"),
     ] {
         let mut args = vec!["--mode", "between-steps"];

@@ -30,12 +30,12 @@ A status says how far a feature has gone:
 
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
-| [Getting started](#getting-started) | 12 | 11 | 1 | 0 |
-| [Agent coordination](#agent-coordination) | 12 | 12 | 0 | 0 |
+| [Getting started](#getting-started) | 11 | 10 | 1 | 0 |
+| [Agent coordination](#agent-coordination) | 11 | 11 | 0 | 0 |
 | [Swarms](#swarms) | 5 | 2 | 0 | 3 |
-| [Live workspace](#live-workspace) | 3 | 3 | 0 | 0 |
+| [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 7 | 6 | 1 | 0 |
-| [Product value](#product-value) | 6 | 5 | 0 | 1 |
+| [Product value](#product-value) | 1 | 0 | 0 | 1 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
 ## Getting started
@@ -110,29 +110,18 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 ### State summary
 
-`state-summary`: Current session buckets across workspaces and recorded checks, collisions and landings since local midnight.
+`state-summary`: Current session buckets across workspaces and the refusals since local midnight.
 
 - **Status:** released
 - **Where you meet it:** `langspan status --json`
 - **Code:** `crates/langspan-core/src/summary.rs`, `src/store/reads.rs`
-- **Docs:** [docs/usage/the-day-so-far.md#follow-state-changes](usage/the-day-so-far.md#follow-state-changes)
+- **Docs:** [docs/usage/the-live-dashboard.md#read-it-from-a-script](usage/the-live-dashboard.md#read-it-from-a-script)
 - **Tests:** `crates/langspan-core/tests/state_summary.rs`, `tests/status_line.rs`, `tests/swarm_launch/steps.rs`
 - **Verify:** cargo nextest run -p langspan-core --test state_summary -E 'test(summary_partitions_local_dashboard_sessions)'
 
-### Watch persisted events
-
-`watch-ndjson`: Stream a snapshot and subsequent event sequence numbers with a state summary for each page.
-
-- **Status:** released
-- **Where you meet it:** `langspan watch --ndjson`
-- **Code:** `src/person/watch.rs`
-- **Docs:** [docs/usage/the-day-so-far.md#follow-state-changes](usage/the-day-so-far.md#follow-state-changes)
-- **Tests:** `tests/status_line.rs`
-- **Verify:** cargo nextest run --test status_line -E 'test(headless_status_and_watch_share_the_snapshot_and_stream_persisted_events)'
-
 ### Status line
 
-`status-line`: One line in Claude Code's status line or your shell prompt: working sessions, human waits, prevented conflicts and failed checks.
+`status-line`: One line in Claude Code's status line or your shell prompt: working sessions, human waits and today's refusals.
 
 - **Status:** released
 - **Where you meet it:** `langspan statusline`, Claude Code's status line after `install --statusline on`
@@ -197,7 +186,7 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Where you meet it:** the agent's tool result (a hook `deny`), `langspan policy WORKSPACE`, `langspan admit` and `langspan complete` for hand-driven holds
 - **Code:** `crates/langspan-core/src/admission.rs`, `crates/langspan-core/src/policy.rs`, `crates/langspan-core/src/lines.rs`, `src/hook/admit.rs`, `src/hook/deny.rs`
 - **Docs:** [docs/usage/coordination-policies.md](usage/coordination-policies.md), [docs/usage/source-versions.md](usage/source-versions.md), [docs/usage/try-the-coordination-loop-with-the-cli.md](usage/try-the-coordination-loop-with-the-cli.md)
-- **Tests:** `tests/coordination_policy.rs`, `tests/stale_source.rs`, `tests/line_ownership.rs`, `tests/refusal_outcomes.rs`
+- **Tests:** `tests/coordination_policy.rs`, `tests/stale_source.rs`, `tests/line_ownership.rs`
 - **Verify:** langspan demo; or two sessions: admit one path from the first, then the second's admit of it is refused
 
 ### Collisions
@@ -254,17 +243,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Docs:** [docs/usage/recap-notes-and-messages.md#notes-about-a-definition](usage/recap-notes-and-messages.md#notes-about-a-definition), [docs/usage/recap-notes-and-messages.md#standing-decisions](usage/recap-notes-and-messages.md#standing-decisions)
 - **Tests:** `tests/recall.rs`, `tests/decisions.rs`, `tests/anchored_notes.rs`
 - **Verify:** langspan remember WORKSPACE "text" --request-id ID; then langspan recall WORKSPACE text finds it
-
-### Recap and trails
-
-`recap-and-trails`: A bounded account of one workspace, and the trail each ended session left: what it read, edited, checked and left uncommitted.
-
-- **Status:** released
-- **Where you meet it:** `langspan recap WORKSPACE`, `langspan recap WORKSPACE --since-away`, `langspan trail WORKSPACE`
-- **Code:** `crates/langspan-core/src/since.rs`, `crates/langspan-core/src/trail.rs`, `src/briefing/trail.rs`
-- **Docs:** [docs/usage/recap-notes-and-messages.md#what-happened-since-the-last-session](usage/recap-notes-and-messages.md#what-happened-since-the-last-session), [docs/usage/recap-notes-and-messages.md#the-trail-a-session-leaves-when-it-ends](usage/recap-notes-and-messages.md#the-trail-a-session-leaves-when-it-ends)
-- **Tests:** `tests/messages.rs`, `tests/cli_transcript.rs`
-- **Verify:** langspan recap WORKSPACE prints sessions, edits, checks, notes and messages
 
 ### Reserved numbers
 
@@ -383,17 +361,6 @@ See what every agent is doing now, what needs you, and inspect any of it.
 - **Tests:** `tests/workspace_lifecycle.rs`, `tests/status_history.rs`, `tests/cli.rs`
 - **Verify:** langspan status --json
 
-### The day so far
-
-`today`: What each session did since local midnight, refusals by kind, checks, landings and what is still open.
-
-- **Status:** released
-- **Where you meet it:** `langspan today [WORKSPACE]`, MCP `langspan_today`
-- **Code:** `src/person/today.rs`, `crates/langspan-core/src/today.rs`
-- **Docs:** [docs/usage/the-day-so-far.md](usage/the-day-so-far.md)
-- **Tests:** `tests/today.rs`
-- **Verify:** langspan today
-
 ## Verified delivery
 
 Commit only your own lines, check the exact tree, and land and release only what passed.
@@ -478,61 +445,6 @@ Commit only your own lines, check the exact tree, and land and release only what
 ## Product value
 
 Measure throughput, rework and cost, and keep the delivery evidence.
-
-### Coordination report
-
-`coordination-report`: Per session and host: edits admitted, refusals, retries and briefings, and which briefed files sessions then used.
-
-- **Status:** released
-- **Where you meet it:** `langspan report WORKSPACE`, `langspan briefing stats WORKSPACE`
-- **Code:** `src/person/report.rs`, `crates/langspan-core/src/report.rs`, `src/person/briefing_stats.rs`, `crates/langspan-core/src/briefing_stats.rs`
-- **Docs:** [docs/usage/the-coordination-report.md](usage/the-coordination-report.md)
-- **Tests:** `tests/report.rs`
-- **Verify:** langspan report WORKSPACE
-
-### Refusals this month
-
-`refusal-count`: Refusals in one month by kind and workspace, and how many were retried and let through.
-
-- **Status:** released
-- **Where you meet it:** `langspan count [--month YYYY-MM]`
-- **Code:** `src/person/count.rs`, `crates/langspan-core/src/count.rs`
-- **Docs:** [docs/usage/refusals-this-month.md](usage/refusals-this-month.md)
-- **Tests:** `tests/count.rs`
-- **Verify:** langspan count
-
-### Tokens per session and per merged change
-
-`token-cost`: Tokens per session, host and model from the hooks, and Claude Code tokens per merged change by day.
-
-- **Status:** released
-- **Where you meet it:** `langspan usage [WORKSPACE]`, `langspan tokens --onto BRANCH`
-- **Code:** `src/usage.rs`, `src/usage`, `src/person/tokens.rs`, `crates/langspan-core/src/usage.rs`
-- **Docs:** [docs/usage/tokens-per-session.md](usage/tokens-per-session.md), [docs/usage/tokens-per-merged-change.md](usage/tokens-per-merged-change.md)
-- **Tests:** `tests/usage.rs`, `tests/usage_hook.rs`, `tests/tokens.rs`
-- **Verify:** langspan tokens --onto main --days 7
-
-### Git trouble
-
-`git-trouble`: Conflicts, reverts and rejected pushes per week, from the history and from what hooks saw in agents' shells.
-
-- **Status:** released
-- **Where you meet it:** `langspan git-trouble WORKSPACE`
-- **Code:** `src/person/git_trouble.rs`, `crates/langspan-core/src/git_trouble.rs`, `src/hook/git_trouble.rs`
-- **Docs:** [docs/usage/git-trouble.md](usage/git-trouble.md)
-- **Tests:** `tests/git_trouble_cli.rs`, `tests/git_trouble_hook.rs`
-- **Verify:** langspan git-trouble WORKSPACE --weeks 4
-
-### Person-touches per merged change
-
-`person-touches`: How often a person stepped in on each merged pull request, from GitHub.
-
-- **Status:** released
-- **Where you meet it:** `langspan report touches`
-- **Code:** `src/cli/touches.rs`, `src/cli/report.rs`
-- **Docs:** [docs/usage/person-touches-per-merged-change.md](usage/person-touches-per-merged-change.md)
-- **Tests:** `tests/report_touches.rs`
-- **Verify:** langspan report touches --from FILE --person LOGIN
 
 ### Prompt-cache effect of briefings
 
