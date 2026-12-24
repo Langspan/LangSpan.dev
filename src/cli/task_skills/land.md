@@ -31,9 +31,6 @@ Allow one heavy build per three cores; pause workers if load exceeds cores.
 LangSpan promotes nothing. If `land` refuses `"promote": true`, set it to
 `false` and `onto` to the branch to land on, and land that commit.
 
-To bring the default branch into BRANCH use `langspan ship BRANCH --sync`.
-A plain Git merge can revive removed content.
-
 ## Land named branches on an explicit target
 
 1. Check the combined branches with `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND...`

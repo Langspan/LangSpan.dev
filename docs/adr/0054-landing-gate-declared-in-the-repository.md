@@ -508,9 +508,8 @@ It was one of the largest parts of the landing code.
   and nothing reads it: no session waits for it, and no command lists or clears
   it. Land its commits again. `promote-follow/` and `promote-repair/` are left
   alone too.
-- `ship BRANCH --sync` still counts from the commit a squash merge carried.
-  The full verifier in `.langspan/promotion.json` still explains a landing's
+- `ship` is gone: the line is the way to land. The full verifier in `.langspan/promotion.json` still explains a landing's
   failed tests.
 
-Revisit if users whose default branch takes only pull requests ask for more
-than `ship --pr`.
+Revisit if users whose default branch takes only pull requests ask for a way
+to open them.
