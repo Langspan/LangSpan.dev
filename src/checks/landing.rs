@@ -39,7 +39,6 @@ pub(crate) use line_keeper::Keeper;
 mod quarantine;
 mod ready;
 mod retention;
-pub mod squash_base;
 mod submission;
 
 use crate::{

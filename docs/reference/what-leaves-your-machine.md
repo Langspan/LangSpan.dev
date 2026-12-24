@@ -16,8 +16,7 @@ up yourself.
 
 | Path | Trigger | What is sent | Where | Stop it |
 | --- | --- | --- | --- | --- |
-| Landing and shipping | `langspan land`, `ship`, `catch-up` or `integrate check` | Git fetches and pushes of your commits, without force | Your Git remote, with Git's own sign-in | Don't run the command. `land --onto` is a dry run without `--apply` |
-| Pull requests | `langspan ship --pr` | The branch, title and body you give | GitHub, through your `gh` | Leave out `--pr` |
+| Landing | `langspan land`, `catch-up` or `integrate check` | Git fetches and pushes of your commits, without force | Your Git remote, with Git's own sign-in | Don't run the command. `land --onto` is a dry run without `--apply` |
 | Issue closing | A `close_issue` command in `.langspan/land.json`, after a landing pushes | Whatever that command sends, such as `gh issue close` | Wherever the command goes | Remove `close_issue` |
 | Automatic checks | `langspan check auto WORKSPACE --name NAME -- COMMAND`, then a session's writes | Whatever your command sends | Wherever your command goes | `langspan check auto WORKSPACE --off` |
 

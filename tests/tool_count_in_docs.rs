@@ -281,7 +281,6 @@ fn the_command_name_reader_groups_subcommands_only() {
         "graph map w",
         "policy w",
         "policy set w conflict refuse --request-id r1",
-        "ship feat c1",
         "status --mine",
         "status --all",
         "land w --onto main --name n b",
@@ -290,14 +289,7 @@ fn the_command_name_reader_groups_subcommands_only() {
     .map(str::to_owned)
     .to_vec();
     let names: Vec<String> = command_names(&forms).into_iter().collect();
-    let expected = [
-        "graph map",
-        "graph symbol",
-        "land",
-        "policy",
-        "ship",
-        "status",
-    ];
+    let expected = ["graph map", "graph symbol", "land", "policy", "status"];
     assert_eq!(names, expected);
     assert!(names_command("Run `langspan land`.", "land"));
     assert!(!names_command("Run `langspan land-queue`.", "land"));

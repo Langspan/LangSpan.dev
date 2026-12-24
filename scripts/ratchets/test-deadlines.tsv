@@ -20,8 +20,8 @@ tests/coordinator/coordinator_lifetime.rs	6
 tests/coordinator/daemon.rs	3
 tests/coordinator/daemon_contract.rs	2
 tests/ownership/git_hook.rs	1
-tests/awareness/graph.rs	28
-tests/awareness/graph_golden.rs	3
+tests/awareness/graph.rs	25
+tests/awareness/graph_golden.rs	2
 tests/awareness/guidance.rs	2
 tests/hosts/hook.rs	1
 tests/hosts/hook_replies.rs	2

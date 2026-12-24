@@ -340,15 +340,15 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Tests:** `tests/land/landing.rs`, `tests/land/land_gate.rs`
 - **Verify:** langspan land WORKSPACE --onto main --name n BRANCH (a dry run) says whether it would push
 
-### Ship and catch up
+### Catch up
 
-`ship-and-catch-up`: Put your own commits on a pull-request branch without touching your checkout, optionally open or update its pull request through gh, and bring your checkout up to date file by file.
+`catch-up`: Bring your checkout up to date file by file.
 
 - **Status:** released
-- **Where you meet it:** `langspan ship BRANCH COMMIT...`, `langspan ship BRANCH COMMIT... --pr --title TEXT --body-file FILE`, `langspan ship BRANCH --sync`, `langspan catch-up`
-- **Code:** `src/checks/integrate/ship.rs`, `src/checks/integrate/ship_pr.rs`, `src/checks/integrate/catch_up.rs`
-- **Docs:** [docs/usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch](usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch), [docs/usage/checks-and-landing.md#ship-commits-and-open-a-pull-request](usage/checks-and-landing.md#ship-commits-and-open-a-pull-request), [docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch](usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch)
-- **Tests:** `tests/land/ship.rs`, `tests/ownership/catch_up.rs`
+- **Where you meet it:** `langspan catch-up`
+- **Code:** `src/checks/integrate/catch_up.rs`
+- **Docs:** [docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch](usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch)
+- **Tests:** `tests/ownership/catch_up.rs`
 - **Verify:** langspan catch-up reports each file taken or merged, or the conflict, and exits 1 on a conflict
 
 ### Releases

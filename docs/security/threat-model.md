@@ -594,22 +594,6 @@ branch file by file, so that sessions' uncommitted edits stay in place.
 | Denial of service | All Git steps share a 120 s deadline; a file version is read up to 16 MiB. Waiting for the index lock is bounded to 2 s. |
 | Elevation of privilege | It writes only inside the checkout, as the owner, with the owner's Git configuration (its clean filters run when files are hashed, as for `git status`). It fetches with the owner's credentials and no prompt, as for `land`, and never pushes. |
 
-### Shipping commits to a pull-request branch
-
-`langspan ship BRANCH COMMIT...` and `ship BRANCH --sync` (issue #683) push
-to a remote from the CLI, with no check and no coordinator: the caller names
-the commits and the branch. They run in the calling process, through the
-same Git steps as a rebase landing.
-
-| Concern | Behavior and remaining boundary |
-| --- | --- |
-| Spoofing | A shipped commit keeps its original author, date and message, read from Git's commit object; the committer is the owner's Git identity. The command does not check that the named commits are the caller's session's: any commit in the repository can be named. |
-| Tampering | Branch, remote and commit names are passed to Git as arguments, never through a shell, and refused if they could be read as an option or a revision expression, as for `land`. The default branch is what the remote's `HEAD` names (`git ls-remote --symref`); shipping to it, to `HEAD` or to a full ref is refused before anything is fetched, so ship cannot publish to the default branch. Merge commits are refused. Each commit is merged in the object database with `git merge-tree` and the settings combining sets itself; the result is written as objects and one ref under `refs/langspan/land/`. Nothing is checked out: the owner's working tree, index, `HEAD`, branches and remote-tracking refs are unchanged, so other sessions' uncommitted work in a shared checkout is never touched. The push is a plain `git push` of `COMMIT:refs/heads/BRANCH`, never forced: if the branch moved since the fetch, the remote refuses and nothing is retried. |
-| Repudiation | Nothing is recorded by LangSpan; the pushed commits and the remote's own logs are the record. |
-| Information disclosure | Conflicting paths are repository text, printed one per line as data (at most 64). The remote's refusal text is relayed as `git::said` bounds it: at most 1 KiB of its last six lines, control characters removed, redacted. |
-| Denial of service | All Git steps of one run share a 300 s deadline. Concurrent runs in one clone fetch into the same LangSpan ref; one that cannot lock it fails with an error and pushes nothing. |
-| Elevation of privilege | The push uses the owner's Git credentials and pre-push hooks, with no prompt (SSH in batch mode, no askpass), as for `land`. An agent with a shell tool can already push; ship adds a way that cannot force and cannot reach the default branch. |
-
 ### Landing commits under the repository's gate
 
 `langspan land COMMIT...` without `--onto` (issue #725,

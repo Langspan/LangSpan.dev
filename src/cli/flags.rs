@@ -287,12 +287,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| matches!(before, ["ship", _, ..]),
-        switches: &["--sync", "--pr"],
-        values: &["--remote", "--root", "--title", "--body-file", "--base"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |_, before| before == ["catch-up"],
         switches: &["--upstream-wins"],
         values: &["--remote", "--onto", "--root", "--timeout-s"],
