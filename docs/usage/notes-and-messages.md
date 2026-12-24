@@ -228,14 +228,25 @@ pushes.*
 
 | Sent from | Sender | `sender_source` |
 | --- | --- | --- |
-| An agent's shell tool (Claude Code, Codex or Antigravity with the hooks installed) | The session running it; `--from` is not needed. `--from` naming that session is accepted; naming another is refused with `sender_differs`, and nothing is sent. If several sessions run the command at once it is refused until `--from` names one of them. | `"shell_hook"` |
+| An agent's shell tool (Claude Code, Codex, Grok Build or Antigravity with the hooks installed) | The session running it; `--from` is not needed. `--from` naming that session is accepted; naming another is refused with `sender_differs`, and nothing is sent. If several sessions run the command at once it is refused until `--from` names one of them. | `"shell_hook"` |
 | A terminal, with `--from SESSION` | That session, as given; the reader's line says "sender given by hand". | `"given"` |
-| A terminal, without `--from` | The owner. | Not stated. |
-| MCP | As the call gives it. | `"mcp"` |
+| A person's own terminal, without `--from` | The owner. In tmux: only from a pane that someone looks at and that was opened for a shell, not to run a command. | `"terminal"` |
+| Below an agent's process, where no hook saw the command (a script, a changed environment), without `--from` | Refused: the answer names the live sessions of that process in this workspace and says to add `--from`, or, for a person, to use a terminal of their own. | |
+| Any other program without `--from`: no terminal, `screen`, an agent whose session is not known, a variable that an agent's tool sets (such as `CLAUDECODE`), or running programs that cannot be listed | "unknown sender", never the owner. | Not stated. |
+| MCP | The session the call must give. | `"mcp"` |
 
-`remember` and `handoff` take their session from the running call the same
-way. None of this authenticates the sender: any local process that can reach
-the owner-only socket can still send under any registered session.
+`remember`, `decide`, `messages retract`, `collision resolve`, `session end`,
+`commit --mine`, `commit --shared`, `adopt` and `land` find their session the
+same way, with `--session` in place of `--from` where that is the command's
+flag. `decide` and `messages retract` need a session or the owner's terminal;
+from an unknown sender they are refused with `sender_unknown`. Naming another
+live session from below an agent's own process is refused with
+`sender_differs`, by `release` too. A given session is taken where nothing
+contradicts it, also when the caller cannot be read. `last` without a session
+means the newest message from the owner's terminal.
+
+This protects against mistakes, not against intent: an agent runs as your
+macOS user and can imitate you or another session on purpose.
 
 ### When it arrives
 
@@ -379,7 +390,8 @@ A message or handoff that no longer holds can be withdrawn:
 ```
 
 `last` is the sender's newest message; otherwise name the message ID its send
-returned.
+returned. Without `--from`, only the owner's own terminal can withdraw one
+([who the sender is](#who-the-sender-is)).
 
 ```mermaid
 flowchart LR

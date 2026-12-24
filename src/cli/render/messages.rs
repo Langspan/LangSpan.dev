@@ -1,5 +1,6 @@
 //! Messages.
 
+use crate::shell::sender::unnamed;
 use langspan_core::{Outcome, ShownMessage};
 
 pub(super) fn print_message_sent(outcome: &Outcome) {
@@ -76,7 +77,7 @@ pub(super) fn print_message_shown(message: &ShownMessage) -> Result<(), crate::E
             .from
             .as_ref()
             .map(|session| format!("session {session}"))
-            .unwrap_or_else(|| "the owner".into()),
+            .unwrap_or_else(|| { unnamed(&message.message_id, &message.sender_source).into() }),
         match &message.to {
             langspan_core::Recipient::Session { session_id } => format!("session {session_id}"),
             langspan_core::Recipient::Everyone {} => "every session".into(),
@@ -129,7 +130,7 @@ pub(super) fn print_message_status(status: &langspan_core::MessageStatus) {
     println!(
         "{} from {} to {to}, sent {sent}{state}",
         status.message_id,
-        status.from.as_deref().unwrap_or("the owner"),
+        (status.from.as_deref()).unwrap_or(unnamed(&status.message_id, &status.sender_source)),
     );
     if status.recipients.is_empty() && matches!(status.to, Recipient::NextSession { .. }) {
         println!("- no session has taken it yet");

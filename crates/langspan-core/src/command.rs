@@ -556,13 +556,15 @@ pub enum Command {
         keep: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         avoid: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender_source: Option<String>,
     },
     /// Read-only: the workspace's standing decisions, newest first.
     Decisions {
         workspace_id: String,
     },
     /// Send one line to a session of the workspace, or with `to` absent to
-    /// every other session of it. `from` absent means the owner.
+    /// every other session of it.
     SendMessage {
         workspace_id: String,
         from: Option<String>,
@@ -582,8 +584,8 @@ pub enum Command {
         /// capability `remote_messages`).
         #[serde(default, skip_serializing_if = "is_false")]
         remote: bool,
-        /// Where `from` came from: `shell_hook`, `given` or `mcp`. Absent
-        /// in a request from before issue #64 and for the owner.
+        /// Where `from` came from: `shell_hook`, `given` or `mcp`. Without
+        /// `from`: `OWN_TERMINAL` for the owner, absent when unknown.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender_source: Option<String>,
         /// Push it into the recipient's running session at once, through
@@ -640,6 +642,8 @@ pub enum Command {
         workspace_id: String,
         from: Option<String>,
         message_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender_source: Option<String>,
     },
     /// The observer's latest attempt: a failure with its reason, or `None`
     /// for a completed scan.

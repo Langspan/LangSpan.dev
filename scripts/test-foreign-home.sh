@@ -132,8 +132,9 @@ chmod -R a-w "$home"
 foreign() {
   env -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u GEMINI_CLI_HOME \
     -u LANGSPAN_STATE_DIR -u XDG_STATE_HOME -u XDG_CONFIG_HOME \
-    -u CLAUDE_PROJECT_DIR \
-    HOME="$home" "$@"
+    -u CLAUDE_PROJECT_DIR -u CLAUDECODE -u CODEX_THREAD_ID -u GROK_AGENT \
+    -u AI_AGENT -u LANGSPAN_SWARM_MEMBER \
+    LANGSPAN_TEST_HOST_PID= HOME="$home" "$@"
 }
 failures=${LANGSPAN_GATE_FAILURES:-}
 named=

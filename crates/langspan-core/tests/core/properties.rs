@@ -40,8 +40,8 @@
 use langspan_core::{
     CheckResult, Command, Decision, Event, FileKind, FileState, Lease, LeaseStatus,
     MAX_CHECK_NOTICES, MAX_CHECKS, MAX_KNOWN, MAX_LANDINGS, MAX_MESSAGES, MAX_NOTES,
-    MAX_TURN_QUEUE, MAX_UNSETTLED, ObservedFile, Outcome, Reservation, SnapshotRecord,
-    SourceOrigin, State, ToolIdentity, TurnQueueing, apply, decide, expiry_events,
+    MAX_TURN_QUEUE, MAX_UNSETTLED, OWN_TERMINAL, ObservedFile, Outcome, Reservation,
+    SnapshotRecord, SourceOrigin, State, ToolIdentity, TurnQueueing, apply, decide, expiry_events,
 };
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, TestCaseError};
@@ -1605,6 +1605,7 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
             {
                 run.decide_fast(Command::RetractMessage {
                     workspace_id: ws.into(),
+                    sender_source: msg.from.is_none().then(|| OWN_TERMINAL.into()),
                     from: msg.from,
                     message_id: Some(msg.message_id),
                 })?;

@@ -950,9 +950,10 @@ pub fn land(
     target: &Target,
     apply: bool,
     check_again: Option<&Check>,
-    session_id: Option<&str>,
+    sender: &crate::shell::sender::Sender,
     wait_s: u64,
 ) -> Result<Landed, crate::Error> {
+    let session_id = sender.session();
     validate(request_id, target, check_again)?;
     if wait_s > MAX_TURN_WAIT_MS / 1000 {
         return Err(format!(

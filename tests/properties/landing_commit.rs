@@ -197,8 +197,8 @@ proptest! {
         message in "[a-z ]{1,30}",
     ) {
         let command = format!("langspan commit --mine --adopt {peer} -m '{message}'");
-        prop_assert!(crate::shell::runs_commit_mine(&command));
+        prop_assert!(!crate::shell::sender::sender_calls(&command).is_empty());
         let quoted = format!("printf '%s' \"{command}\"");
-        prop_assert!(!crate::shell::runs_commit_mine(&quoted));
+        prop_assert!(crate::shell::sender::sender_calls(&quoted).is_empty());
     }
 }

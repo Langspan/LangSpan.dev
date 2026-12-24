@@ -122,10 +122,12 @@ pub(super) fn print_history(history: &History) -> Result<(), crate::Error> {
             );
         }
         for message in &entry.messages {
+            let unnamed =
+                crate::shell::sender::unnamed(&message.message_id, &message.sender_source);
             println!(
                 "  message ({}, from {}): {}",
                 message.message_id,
-                message.from.as_deref().unwrap_or("the owner"),
+                message.from.as_deref().unwrap_or(unnamed),
                 serde_json::to_string(&message.text)?
             );
         }

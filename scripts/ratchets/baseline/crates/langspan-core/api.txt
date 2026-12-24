@@ -271,6 +271,7 @@ NoteAnchor
 NoteRow
 NoticeRow
 NoticeVia
+OWN_TERMINAL
 Observation
 ObservedFile
 Outcome

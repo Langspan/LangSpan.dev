@@ -5,6 +5,7 @@
 use crate::check::unique;
 use crate::flags::number;
 use langspan::cli::options::no_unused_options;
+use langspan::ownership::commit::running_session;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -13,17 +14,6 @@ pub(crate) fn root_dir(options: &mut BTreeMap<String, String>) -> Result<PathBuf
     match options.remove("--root") {
         Some(root) => Ok(PathBuf::from(root)),
         None => Ok(std::env::current_dir()?),
-    }
-}
-
-pub(crate) fn resolve_session(
-    state_dir: &Path,
-    root: &Path,
-    session: Option<String>,
-) -> Result<String, langspan::Error> {
-    match session {
-        Some(session) => Ok(session),
-        None => langspan::ownership::commit::running_session(state_dir, root),
     }
 }
 
@@ -64,12 +54,7 @@ fn commit_shared(
         None => 0,
     };
     no_unused_options(options)?;
-    let sender_source = if session.is_some() {
-        "given"
-    } else {
-        "shell_hook"
-    };
-    let session = resolve_session(state_dir, &root, session)?;
+    let session = running_session(state_dir, &root, session)?;
     let mut gate = |[checkout, workspace, base, commit, tree]: [&str; 5]| {
         use langspan::checks::landing::commit_gate::{self, Verdict};
         use langspan::ownership::commit_shared::GateRun;
@@ -90,7 +75,7 @@ fn commit_shared(
     let report = langspan::ownership::commit_shared::commit_shared(
         state_dir,
         &root,
-        (&session, sender_source),
+        &session,
         (&message, &paths),
         Duration::from_secs(wait),
         &mut gate,
@@ -134,16 +119,11 @@ fn commit_mine(
         return Err("--report goes with --handoff SESSION".into());
     }
     no_unused_options(options)?;
-    let sender_source = if session.is_some() {
-        "given"
-    } else {
-        "shell_hook"
-    };
-    let session = resolve_session(state_dir, &root, session)?;
+    let session = running_session(state_dir, &root, session)?;
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut adopted = Vec::new();
     if let Some(from) = &adopt {
-        let request_id = unique("adopt", &[&session, from]);
+        let request_id = unique("adopt", &[session.named()?.0, from]);
         adopted.push(langspan::ownership::adopt::adopt(
             state_dir,
             &request_id,
@@ -157,19 +137,14 @@ fn commit_mine(
             state_dir, &root, &session, deadline,
         )?);
     }
-    let report = langspan::ownership::commit::commit_mine(
-        state_dir,
-        &root,
-        (&session, sender_source),
-        &message,
-        &paths,
-    )?;
+    let report =
+        langspan::ownership::commit::commit_mine(state_dir, &root, &session, &message, &paths)?;
     let handed = handoff.map(|to| {
         langspan::ownership::commit::hand_off(
             state_dir,
             &root,
             &report,
-            (sender_source, &to),
+            (&session, &to),
             report_path.as_deref(),
             Instant::now() + Duration::from_secs(30),
         )
@@ -498,8 +473,9 @@ pub(crate) fn adopt(
     let session = options.remove("--session");
     let request_id = options.remove("--request-id");
     no_unused_options(options)?;
-    let session = resolve_session(state_dir, &root, session)?;
-    let request_id = request_id.unwrap_or_else(|| unique("adopt", &[&session, from]));
+    let session = running_session(state_dir, &root, session)?;
+    let (me, _) = session.named()?;
+    let request_id = request_id.unwrap_or_else(|| unique("adopt", &[me, from]));
     let deadline = Instant::now() + Duration::from_secs(30);
     let report =
         langspan::ownership::adopt::adopt(state_dir, &request_id, &session, from, deadline)?;
@@ -516,8 +492,8 @@ pub(crate) fn status_mine(
     let root = root_dir(options)?;
     let session = options.remove("--session");
     no_unused_options(options)?;
-    let session = resolve_session(state_dir, &root, session)?;
-    let status = langspan::ownership::commit::status_mine(state_dir, &root, &session)?;
+    let session = running_session(state_dir, &root, session)?;
+    let status = langspan::ownership::commit::status_mine(state_dir, &root, session.named()?.0)?;
     print_output(&status, json, |s| s.text())?;
     Ok(0)
 }

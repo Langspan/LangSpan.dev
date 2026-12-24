@@ -416,7 +416,7 @@ flowchart LR
     Files -->|"uncommitted edit"| Merge["Incoming change merged<br/>into the working copy"]
     Take -->|"index takes those files only"| Move["Branch moves"]
     Merge -->|"edit stays uncommitted"| Move
-    Move -->|"message from the owner"| Told["Sessions whose edits<br/>were merged into"]
+    Move -->|"message from LangSpan"| Told["Sessions whose edits<br/>were merged into"]
 ```
 
 *Figure 4. `catch-up` merges in memory, then handles each changed file on its
@@ -449,7 +449,7 @@ A file or the branch that changes while it runs also stops it before it moves
 the branch; run it again.
 
 The sessions whose edits were merged into, or whose edits hold the round back,
-get a message from the owner through the coordinator, naming the files and
+get a message from LangSpan through the coordinator, naming the files and
 what to do. They are found from the
 [line journal](../adr/0026-commit-guard-and-commit-mine.md).
 

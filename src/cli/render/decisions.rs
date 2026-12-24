@@ -19,9 +19,12 @@ pub(super) fn print_decisions(decisions: &[RecordedDecision]) {
     for held in decisions {
         let decision = &held.decision;
         println!(
-            "{} (session {}, {}): {:?} in {}",
+            "{} ({}, {}): {:?} in {}",
             decision.decision_id,
-            decision.author.as_deref().unwrap_or("owner"),
+            (decision.author.as_ref()).map_or_else(
+                || "recorded without a session".into(),
+                |author| format!("session {author}")
+            ),
             now.checked_sub(held.recorded_ms)
                 .map_or_else(|| "age unknown".into(), super::ago),
             decision.text,

@@ -93,7 +93,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.starts_with(&["swarm", "message"]),
-        values: &["--to"],
+        values: &["--to", "--from"],
         ..Flags::NONE
     },
     Flags {

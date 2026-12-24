@@ -52,8 +52,10 @@ pub struct HistoryNote {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HistoryMessage {
     pub message_id: String,
-    /// The sending session; `None` for the owner.
+    /// As in `Message`, with `sender_source`.
     pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_source: Option<String>,
     pub text: String,
 }
 
@@ -397,6 +399,7 @@ fn collect_related(
                 messages.push(HistoryMessage {
                     message_id: message.message_id.clone(),
                     from: message.from.clone(),
+                    sender_source: message.sender_source.clone(),
                     text: message.text.clone(),
                 });
             }

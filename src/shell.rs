@@ -35,6 +35,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -90,13 +91,9 @@ pub struct Record {
     /// as a running command does.
     #[serde(default)]
     pub background: bool,
-    /// The command runs `langspan commit --mine` or `langspan status
-    /// --mine`: while it runs, that command may take its session from this
-    /// record (ADR 0026).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub commit_mine: bool,
-    /// The command runs `langspan message`, `handoff` or `remember`: while
-    /// it runs, that command takes its sender from this record (issue #64).
+    /// The command runs `langspan` as someone (`message`, `commit --mine`,
+    /// `land`): while it runs, that command takes its sender from this
+    /// record (issue #64, ADR 0026).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub names_sender: bool,
     /// Host process that launched the pre-tool hook when `names_sender` is
@@ -180,22 +177,6 @@ impl Record {
     }
 }
 
-/// Whether a shell command runs `langspan commit --mine`, `langspan status
-/// --mine` or `langspan adopt`, which take their session from the running
-/// call.
-pub fn runs_commit_mine(command: &str) -> bool {
-    sender::runs_commit_mine(command)
-}
-
-/// The sessions with a `langspan commit --mine` (or `status --mine`)
-/// command running now in the physical workspace `workspace`, from their
-/// run records. A session's open
-/// records are closed when its reply or the session ends (`close_session`),
-/// so an ended session is not among them.
-pub fn committing_sessions(state_dir: &Path, workspace: &Path) -> BTreeSet<String> {
-    running_sessions(state_dir, workspace, |record| record.commit_mine)
-}
-
 /// Open shell records for sender-taking commands running now in `workspace`.
 pub(crate) fn sending_records(state_dir: &Path, workspace: &Path) -> Vec<Record> {
     let now = now_ms();
@@ -206,23 +187,6 @@ pub(crate) fn sending_records(state_dir: &Path, workspace: &Path) -> Vec<Record>
         .filter(|record| {
             record.names_sender && record.finished_ms.is_none() && record.workspace == workspace
         })
-        .collect()
-}
-
-fn running_sessions(
-    state_dir: &Path,
-    workspace: &Path,
-    wanted: impl Fn(&Record) -> bool,
-) -> BTreeSet<String> {
-    let now = now_ms();
-    listing(state_dir)
-        .into_iter()
-        .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
-        .filter_map(|(path, _, _)| read_json::<Record>(&path))
-        .filter(|record| {
-            wanted(record) && record.finished_ms.is_none() && record.workspace == workspace
-        })
-        .map(|record| record.session_id)
         .collect()
 }
 
@@ -251,7 +215,7 @@ pub fn commit_command_running(state_dir: &Path, workspace: &Path) -> bool {
 /// of a session's reply is still running once the reply has ended. Each is
 /// finished with its changes unknown, so until it is old it still contests
 /// overlapping runs as an unobserved run does, but it no longer counts as
-/// running (`committing_sessions`). Returns how many were closed.
+/// running (`sending_records`). Returns how many were closed.
 pub fn close_session(state_dir: &Path, session_id: &str, why: &str) -> usize {
     let now = now_ms();
     let mut closed = 0;
@@ -285,7 +249,9 @@ pub fn workspace_identity(root: &Path) -> PathBuf {
 }
 
 pub(crate) fn run_nonce() -> String {
-    format!("{}-{}", std::process::id(), now_ms())
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
+    format!("{}-{}-{call}", std::process::id(), now_ms())
 }
 
 pub fn now_ms() -> u64 {
@@ -1852,7 +1818,6 @@ mod diff {
             writes_only_named: false,
             process_unseen: false,
             background: false,
-            commit_mine: false,
             names_sender: false,
             caller: None,
             sender_calls: Vec::new(),
