@@ -30,9 +30,8 @@ pub fn run(
     let log = gate_log::start(state_dir, tree)?;
     let file = crate::fs::local::private_file(&log, true)?;
     let limit = Duration::from_secs(config.timeout_s);
-    let env = [("LANGSPAN_GATE_CHECKOUT", root)];
     let ran = with_checkout(root, commit, deadline, |dir| {
-        checkout::run_policy(dir, base, &config.gate, limit, &file, &env)
+        checkout::run_policy(dir, base, &config.gate, limit, &file, &[])
     })?;
     Ok(match ran {
         Ran::Exited(0) => Verdict::Passed(log),

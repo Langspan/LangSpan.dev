@@ -1243,7 +1243,7 @@ fn commit_shared_takes_a_live_sessions_lines_credits_and_tells_it_after_the_gate
     fs::write(
         f.work().join("gate.sh"),
         format!(
-            "echo \"gate checkout=$LANGSPAN_GATE_CHECKOUT\" >> '{}'\n{}",
+            "echo \"gate ran\" >> '{}'\n{}",
             seen.display(),
             fs::read_to_string(f.work().join("gate.sh")).unwrap()
         ),
@@ -1251,7 +1251,7 @@ fn commit_shared_takes_a_live_sessions_lines_credits_and_tells_it_after_the_gate
     .unwrap();
     git(
         &f.work(),
-        &["commit", "-q", "-am", "gate notes its checkout"],
+        &["commit", "-q", "-am", "gate notes that it ran"],
     );
     let hook = f.work().join(".git/hooks/pre-commit");
     fs::write(
@@ -1300,11 +1300,10 @@ fn commit_shared_takes_a_live_sessions_lines_credits_and_tells_it_after_the_gate
     let committed = git(&f.work(), &["show", "HEAD:shared.txt"]);
     assert!(committed.contains("line 3, by Alice") && committed.contains("line 18, by Bob"));
     assert_eq!(f.status(), "", "the shared index and tree match the commit");
-    let top = fs::canonicalize(f.work()).unwrap();
     assert_eq!(
         fs::read_to_string(&seen).unwrap(),
-        format!("hook gate=declared\ngate checkout={}\n", top.display()),
-        "the hook is told a gate follows; the gate where the checkout is"
+        "hook gate=declared\ngate ran\n",
+        "the hook is told a gate follows"
     );
     assert!(
         report["notices"]

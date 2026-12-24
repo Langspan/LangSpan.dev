@@ -419,10 +419,8 @@ the owner's hooks as `commit --mine`, and:
 Its reflog message is `langspan commit --shared SESSION`, not `--mine`: a
 reflog move names who made a commit, not whose its lines are, so the revert
 hold leaves it out; otherwise a co-author's next edit of its own committed
-line was held as reverting the committing session. `land --session` still
-finds the session's shared commits. The gate gets `LANGSPAN_GATE_CHECKOUT`
-(the checkout, to copy a cache from) and, when one is declared, the commit
-hooks get `LANGSPAN_COMMIT_GATE=declared`, so the same checks need not run
+line was held as reverting the committing session. When a gate is declared,
+the commit hooks get `LANGSPAN_COMMIT_GATE=declared`, so the same checks need not run
 twice. A hook should skip only the checks the gate repeats, never a privacy
 or secrets check the gate lacks. An agent can export that variable before a
 plain `git commit` too: it is a hint to cooperative hooks, at the trust level

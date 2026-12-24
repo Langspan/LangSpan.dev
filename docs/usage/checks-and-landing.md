@@ -95,9 +95,7 @@ LangSpan uses one checkout for every check of a repository. It discards tracked
 edits and removes untracked and ignored files there before each run, so keep
 reusable build output outside it. A check that needs a file Git ignores must
 fail when that file is missing; one that skips passes without checking
-anything. `commit --shared` runs the same check, on top of your `HEAD`, and sets
-`$LANGSPAN_GATE_CHECKOUT` to the checkout it commits from, so that its check can
-copy files from there; `land` doesn't set it.
+anything. `commit --shared` runs the same check, on top of your `HEAD`.
 
 ## An agent's push to the default branch
 

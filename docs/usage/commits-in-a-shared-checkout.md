@@ -517,9 +517,8 @@ moves, with the policy read from `HEAD`; if it fails or runs out of time,
 nothing is committed (result `gate_failed`, exit 1), and the report gives
 the log. Without a declared gate only the repository's commit hooks run.
 
-The gate runs in a temporary checkout of the commit. `LANGSPAN_GATE_CHECKOUT`
-names your checkout, so a gate script can copy a build or import cache from
-it (copy, don't share it). The repository's commit hooks still run first, on
+The gate runs in a temporary checkout of the commit and sees nothing else, as
+it does under `land`. The repository's commit hooks still run first, on
 the same tree; when a gate is declared they get
 `LANGSPAN_COMMIT_GATE=declared`, so a hook can skip the checks the gate runs
 again. Skip only those: keep every check the gate doesn't run, above all a
