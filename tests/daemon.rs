@@ -12,10 +12,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[path = "daemon/semantic.rs"]
-mod semantic;
 #[path = "daemon/slow_reads.rs"]
 mod slow_reads;
+#[path = "daemon/waiting.rs"]
+mod waiting;
 #[path = "daemon/wcp.rs"]
 mod wcp;
 
@@ -40,7 +40,6 @@ impl Fixture {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env_remove("LANGSPAN_TEST_SCAN_EVERY_MS")
-                .env_remove("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF")
                 .envs(env.iter().copied())
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(self.state_dir()))
@@ -105,28 +104,6 @@ impl Drop for Fixture {
         self.stop();
         let _ = fs::remove_dir_all(&self.root);
     }
-}
-
-#[test]
-fn semantic_cold_literal_refusal() {
-    let mut f = Fixture::new();
-    f.start_with(&[("LANGSPAN_TEST_INDEX_FILES_PER_PASS", "0")]);
-    std::fs::write(f.root.join("workspace/api.rs"), "pub struct Clock;").unwrap();
-    f.setup();
-    assert!(matches!(f.call("cold-status", Command::Status).outcome,
-        Outcome::Status { summary: Some(summary), .. } if summary.semantic_status.get("w") == Some(&langspan_core::SemanticStatus::Cold)));
-    let admit = |id: &str| Command::Admit {
-        session_id: id.into(),
-        paths: vec!["api.rs".into()],
-        ttl_ms: 60_000,
-    };
-    assert_eq!(f.call("first", admit("alice")).lease_valid, Some(true));
-    let conflict = f.call("second", admit("bob"));
-    assert!(matches!(conflict.outcome, Outcome::Conflict { .. }));
-    assert_eq!(
-        serde_json::to_value(conflict.outcome).unwrap()["semantic_status"],
-        "cold"
-    );
 }
 
 #[test]

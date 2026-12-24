@@ -39,7 +39,6 @@ mod plan;
 mod policy;
 mod protocol;
 mod push;
-mod semantic;
 pub use push::{Delivery, PushReason};
 mod ledger;
 mod rank;
@@ -105,7 +104,7 @@ pub use dashboard::{
     AgentRow, AgentState, ChangeRow, CheckRow, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DASHBOARD_PATHS,
     DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DenialRecord, DenialRow, Denials, EditRow,
     LandingRow, MessageRow, NoteRow, NoticeRow, OverlapRow, PublishRow, RecentFile, ScanRow,
-    SemanticDenial, WorkspaceRow, dashboard_denials,
+    WorkspaceRow, dashboard_denials,
 };
 pub use decisions::{
     DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,
@@ -177,8 +176,6 @@ pub use report::{
 pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;
-pub(crate) use semantic::SemanticAdmission;
-pub use semantic::{SemanticClaims, SemanticEdge, SemanticStatus};
 pub(crate) use sessions::activity::*;
 pub use sessions::*;
 pub use shared::live_lease;
@@ -304,7 +301,20 @@ pub struct Decision {
 /// The caller persists the returned events and receipt atomically before applying
 /// them. Receipt replay and request-id ownership are storage responsibilities.
 pub fn decide(state: &State, command: &Command, request_id: &str, now_ms: u64) -> Decision {
-    semantic::decide_with_semantics(state, command, request_id, now_ms, Default::default())
+    match decide_checked(state, command, request_id, now_ms) {
+        Ok(mut decision) => {
+            let settled = policy::settle(state, &decision.events, now_ms);
+            decision.events.extend(settled);
+            decision
+        }
+        Err(error) => Decision {
+            events: Vec::new(),
+            outcome: Outcome::Error {
+                code: error.code,
+                message: error.message,
+            },
+        },
+    }
 }
 
 fn decide_checked(
@@ -312,7 +322,6 @@ fn decide_checked(
     command: &Command,
     request_id: &str,
     now_ms: u64,
-    semantic: SemanticAdmission<'_>,
 ) -> Result<Decision, CoreError> {
     validate_request_id(request_id)?;
     command.require_core_route()?;
@@ -349,7 +358,6 @@ fn decide_checked(
             },
             request_id,
             now_ms,
-            semantic,
         ),
         Command::ObserveNoteAnchors { workspace_id } => {
             messages::decide_observe_note_anchors(state, workspace_id)
@@ -870,7 +878,7 @@ fn decide_checked(
         } => sessions::decide_session_stop(state, session_id, failure, prompt_id, now_ms),
         Command::Adopt { .. } => adopt(state, command, now_ms),
         Command::Admit { .. } | Command::AdmitExpected { .. } | Command::AdmitTool { .. } => {
-            admission::decide_admit(state, command, request_id, now_ms, semantic)
+            admission::decide_admit(state, command, request_id, now_ms)
         }
         Command::Complete {
             session_id,
@@ -901,7 +909,7 @@ fn decide_checked(
             paths,
             base,
             regions,
-        } => admission::decide_holders(state, session_id, paths, base, regions, now_ms, semantic),
+        } => admission::decide_holders(state, session_id, paths, base, regions, now_ms),
         Command::RecordWait { .. }
         | Command::RecordRefusal { .. }
         | Command::RecordUsage { .. } => records::decide(state, command, now_ms),

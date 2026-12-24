@@ -565,10 +565,10 @@ flowchart LR
 
 *Figure 5. The hook checks calls after admission.*
 
-With a warm index, the daemon refuses a write to a direct importer while
-another session holds a claim or signature change on an exported symbol the
-importer uses. The refusal names the symbol and its holder. A cold index
-falls back to literal locks. See [coordination policies](coordination-policies.md).
+A file that uses a symbol another session is changing stays open to every
+session. The change is told, not blocked: a write to a file that names the
+changed symbol is held once, with the change, until its session has been told,
+and the retry goes through.
 
 If a call's argument count does not fit a function signature that another live
 session changed in the last 30 minutes, the write's reply carries an alert in

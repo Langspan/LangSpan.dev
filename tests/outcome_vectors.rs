@@ -37,7 +37,6 @@ vectors! {
     Reserved => "reserved-outcome-v10.json",
     Admitted => "admitted-outcome-v10.json",
     Conflict => "conflict-outcome-v10.json",
-    SemanticConflict => "semantic-conflict-outcome-v10.json",
     Completed => "completed-outcome-v10.json",
     Observed => "observed-outcome-v10.json",
     DiskObserved => "disk-observed-outcome-v10.json",

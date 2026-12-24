@@ -225,7 +225,6 @@ cases! {
     Reserved => "reserve",
     Admitted => "admit",
     Conflict => "admit, conflict",
-    SemanticConflict => "admit, semantic conflict",
     Completed => "complete",
     Observed => "observe",
     DiskObserved => "observe disk",
@@ -353,7 +352,7 @@ fn every_outcome_has_a_transcript_case() {
 fn exit_code_of(response: &Value) -> i32 {
     match response["outcome"]["type"].as_str() {
         Some("error") => 1,
-        Some("conflict" | "semantic_conflict") => 2,
+        Some("conflict") => 2,
         Some("stale_base" | "unread_lines" | "interface_held" | "lead_write") => 4,
         Some("admitted") if response["lease_valid"] != Value::Bool(true) => 3,
         _ => 0,
@@ -1418,38 +1417,6 @@ impl Drop for FixtureTranscript {
         }
         let _ = std::fs::remove_dir_all(&self.base);
     }
-}
-
-#[cfg(unix)]
-#[test]
-fn semantic_conflict_transcript_verifies_summary_json_and_exit_code() {
-    let mut t = FixtureTranscript::new(
-        include_str!("../fixtures/semantic-conflict-outcome-v10.json"),
-        2,
-    );
-    let (human, outcome) = t.case(
-        "admit, semantic conflict",
-        &[
-            "admit",
-            "codex.bob",
-            "src/status.rs",
-            "--request-id",
-            "r-sem",
-        ],
-    );
-    let summary = "claude-code.alice holds exported symbol Clock in src/core.rs, which src/status.rs uses; retry after 80 ms or wait for release.";
-    assert!(human.contains(summary), "{human}");
-    assert_eq!(outcome["type"], "semantic_conflict");
-    assert_eq!(outcome["holder_session_id"], "claude-code.alice");
-    assert_eq!(outcome["symbol"], "Clock");
-    assert_eq!(
-        outcome["edge"],
-        json!({"relation": "uses", "symbol": "Clock", "hops": 1})
-    );
-    assert_eq!(outcome["requestedScope"], "src/status.rs");
-    assert_eq!(outcome["holderScope"], "src/core.rs");
-    assert_eq!(outcome["retry_after_ms"], 80);
-    assert_eq!(outcome["summary"], summary);
 }
 
 #[cfg(unix)]

@@ -24,8 +24,7 @@ There are no defined server-to-client notification methods in this version.
 Clients MUST read support from `result.structured.capabilities` for the
 running coordinator. A value of `built` identifies an available binding in
 the [bindings table](bindings.md). A value of `planned` supplies no operation.
-Task and build leases are planned. When present, `conflicts.semantic` reports
-direct-dependent blocking with `mode: "block"` and `maxHops: 1`.
+Task and build leases are planned. `conflicts` is an empty object.
 Only `wcp/initialize` has a JSON-RPC request binding.
 
 ## Results and errors

@@ -1,7 +1,6 @@
 use crate::today::Placement;
 use crate::{
-    Command, Event, Lease, LeaseStatus, Outcome, RecordedEvent, RefusalKind, SemanticClaims, State,
-    TodayQuery, WaitResult,
+    Event, Lease, LeaseStatus, Outcome, RecordedEvent, RefusalKind, State, TodayQuery, WaitResult,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,31 +15,26 @@ pub struct ConflictReceipt {
 pub struct ConflictHistory {
     pub receipts: Vec<ConflictReceipt>,
     pub reported: BTreeSet<u64>,
-    pub symbol_grants: BTreeMap<String, Command>,
     pub open: Vec<ConflictReceipt>,
 }
 
 #[derive(Default)]
 struct HeldPath<'a> {
     leases: usize,
-    seen: BTreeSet<(&'a str, Option<&'a str>)>,
+    seen: BTreeSet<&'a str>,
 }
 
 type HolderPath<'a> = (&'a str, Option<&'a str>, &'a str);
 
 #[derive(Default)]
 struct Episodes<'a> {
-    claims: SemanticClaims,
     leases: BTreeMap<&'a str, &'a Lease>,
     paths: BTreeMap<HolderPath<'a>, HeldPath<'a>>,
     sessions: BTreeMap<&'a str, &'a str>,
 }
 
 impl<'a> Episodes<'a> {
-    fn lifecycle(&mut self, event: &'a Event, state: &'a State, history: &ConflictHistory) {
-        if !history.symbol_grants.is_empty() {
-            self.claims.extend([event]);
-        }
+    fn lifecycle(&mut self, event: &'a Event, state: &'a State) {
         match event {
             Event::Booted { .. } => {
                 self.leases.clear();
@@ -51,9 +45,6 @@ impl<'a> Episodes<'a> {
                     .insert(&session.session_id, &session.workspace_id);
             }
             Event::LeaseGranted { lease } => {
-                if let Some(command) = history.symbol_grants.get(&lease.lease_id) {
-                    self.claims.record_grant_for(command, lease, |_, _, _| true);
-                }
                 self.leases.insert(&lease.lease_id, lease);
                 for path in &lease.paths {
                     let held = self
@@ -82,17 +73,6 @@ impl<'a> Episodes<'a> {
                             held.leases = held.leases.saturating_sub(1);
                             if held.leases == 0 {
                                 self.paths.remove(&key);
-                            } else {
-                                held.seen.retain(|(_, symbol)| {
-                                    symbol.is_none_or(|name| {
-                                        self.claims.holds_where(
-                                            &lease.session_id,
-                                            path,
-                                            name,
-                                            |_| true,
-                                        )
-                                    })
-                                });
                             }
                         }
                         self.paths.remove(&(key.0, None, key.2));
@@ -111,19 +91,6 @@ impl<'a> Episodes<'a> {
                 self.paths
                     .retain(|(_, holder, _), _| *holder != Some(session));
             }
-            Event::MessageSent { .. } | Event::SessionEnded { .. }
-                if !history.symbol_grants.is_empty() =>
-            {
-                for ((_, holder, path), held) in &mut self.paths {
-                    held.seen.retain(|(_, symbol)| {
-                        symbol.is_none_or(|name| {
-                            holder.is_some_and(|holder| {
-                                self.claims.holds_where(holder, path, name, |_| true)
-                            })
-                        })
-                    });
-                }
-            }
             _ => {}
         }
     }
@@ -134,10 +101,9 @@ impl<'a> Episodes<'a> {
         holder: Option<&'a str>,
         path: &'a str,
         waiter: &'a str,
-        symbol: Option<&'a str>,
     ) -> u32 {
         let held = self.paths.entry((workspace, holder, path)).or_default();
-        u32::from(held.seen.insert((waiter, symbol)))
+        u32::from(held.seen.insert(waiter))
     }
 
     fn receipt(&mut self, receipt: &'a ConflictReceipt, workspace: &'a str) -> u32 {
@@ -149,24 +115,10 @@ impl<'a> Episodes<'a> {
                     holder
                         .paths
                         .iter()
-                        .map(|path| {
-                            self.first(workspace, Some(&holder.session_id), path, waiter, None)
-                        })
+                        .map(|path| self.first(workspace, Some(&holder.session_id), path, waiter))
                         .sum::<u32>()
                 })
                 .sum(),
-            Outcome::SemanticConflict {
-                holder_session_id,
-                holder_scope,
-                symbol,
-                ..
-            } => self.first(
-                workspace,
-                Some(holder_session_id),
-                holder_scope,
-                waiter,
-                Some(symbol),
-            ),
             _ => 0,
         }
     }
@@ -258,7 +210,7 @@ impl<'a> Episodes<'a> {
         };
         let count = paths
             .iter()
-            .map(|path| self.first(workspace_id, holder.as_deref(), path, session_id, None))
+            .map(|path| self.first(workspace_id, holder.as_deref(), path, session_id))
             .sum();
         Some((count, workspace_id, *at_ms, *generation))
     }
@@ -282,7 +234,7 @@ pub(super) fn count(
         if let Event::ClockAnchored { anchor } = event {
             generation = Some(anchor.generation);
         }
-        episodes.lifecycle(event, state, history);
+        episodes.lifecycle(event, state);
         if !history.reported.contains(&record.seq)
             && let Some((new, workspace, at, generation)) = episodes.legacy(event)
             && ours(Some(workspace))

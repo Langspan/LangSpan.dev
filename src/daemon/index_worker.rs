@@ -14,87 +14,6 @@ use std::{
 };
 use tokio::sync::oneshot;
 
-pub(super) struct GraphFacts {
-    path: std::path::PathBuf,
-    reader: std::cell::RefCell<Option<crate::graph::Index>>,
-    logged: std::cell::Cell<Option<Instant>>,
-}
-
-impl GraphFacts {
-    pub(super) fn new(path: std::path::PathBuf) -> Self {
-        Self {
-            path,
-            reader: std::cell::RefCell::default(),
-            logged: std::cell::Cell::default(),
-        }
-    }
-
-    fn ask(
-        &self,
-        deadline: Instant,
-        question: impl Fn(&crate::graph::Index) -> Result<bool, crate::graph::Failure>,
-    ) -> Option<bool> {
-        let mut reader = self.reader.borrow_mut();
-        let mut detail = String::from("the time for this admission's questions is over");
-        for _ in 0..2 {
-            if Instant::now() >= deadline {
-                break;
-            }
-            let answer = match reader.take() {
-                Some(index) => Ok(index),
-                None => crate::graph::Index::open_reader(&self.path),
-            }
-            .and_then(|index| question(&index).map(|found| (index, found)));
-            match answer {
-                Ok((index, found)) => {
-                    *reader = Some(index);
-                    return Some(found);
-                }
-                Err(error) => detail = error.to_string(),
-            }
-        }
-        if self
-            .logged
-            .get()
-            .is_none_or(|last| last.elapsed() >= Duration::from_secs(1))
-        {
-            self.logged.set(Some(Instant::now()));
-            crate::text::log_line::log_json(
-                &serde_json::json!({"level":"warn","event":"semantic_question_failed","detail":detail}),
-            );
-        }
-        None
-    }
-}
-
-impl crate::store::SemanticFacts for GraphFacts {
-    fn built(&self, of: &Registration, deadline: Instant) -> Option<bool> {
-        self.ask(deadline, |index| index.built_for(of))
-    }
-
-    fn public_symbol(
-        &self,
-        of: &Registration,
-        (path, name): (&str, &str),
-        base: Option<&str>,
-        deadline: Instant,
-    ) -> Option<bool> {
-        self.ask(deadline, |index| index.public_symbol(of, path, name, base))
-    }
-
-    fn direct_use(
-        &self,
-        of: &Registration,
-        (module, name): (&str, &str),
-        path: &str,
-        deadline: Instant,
-    ) -> Option<bool> {
-        self.ask(deadline, |index| {
-            index.direct_use(of, module, name, path, deadline)
-        })
-    }
-}
-
 pub(super) struct IndexJob {
     /// The registration the scan was of. A root or registration revision
     /// other than the one last indexed starts the index again.
@@ -743,50 +662,6 @@ mod tests {
             let (code, message) = refusal(answer(&transfers, command, version));
             assert_eq!(code, expected, "{message}");
         }
-    }
-
-    #[test]
-    fn a_failing_question_is_asked_again_and_then_has_no_answer() {
-        use crate::store::SemanticFacts;
-        let dir = std::env::temp_dir().join(format!("ls-index-question-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        let body = "pub struct Clock;\n";
-        fs::write(dir.join("lib.rs"), body).unwrap();
-        let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes()));
-        let scan = crate::graph::ScanView {
-            files: std::collections::BTreeMap::from([("lib.rs".to_owned(), digest)]),
-            ..crate::graph::ScanView::default()
-        };
-        let path = dir.join("graph.sqlite3");
-        let far = Instant::now() + Duration::from_secs(30);
-        let mut index = crate::graph::Index::open(&path).unwrap();
-        index.update("w", &dir, 0, &scan, 1, far).unwrap();
-        let of = Registration {
-            workspace_id: "w".into(),
-            root: dir.clone(),
-            revision: 0,
-        };
-        let facts = GraphFacts::new(path.clone());
-        let ask = |deadline| facts.public_symbol(&of, ("lib.rs", "Clock"), None, deadline);
-        assert_eq!(ask(Instant::now()), None);
-        let empty = dir.join("empty.sqlite3");
-        rusqlite::Connection::open(&empty)
-            .unwrap()
-            .execute_batch("CREATE TABLE other (id INTEGER)")
-            .unwrap();
-        *facts.reader.borrow_mut() = Some(crate::graph::Index::open_reader(&empty).unwrap());
-        assert_eq!(ask(far), Some(true));
-        let other = rusqlite::Connection::open(&path).unwrap();
-        other
-            .execute_batch("ALTER TABLE symbols RENAME TO hidden")
-            .unwrap();
-        assert_eq!(ask(far), None);
-        other
-            .execute_batch("ALTER TABLE hidden RENAME TO symbols")
-            .unwrap();
-        assert_eq!(ask(far), Some(true));
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -25,7 +25,6 @@ import type {
   ReservedOutcome,
   AdmittedOutcome,
   ConflictOutcome,
-  SemanticConflictOutcome,
   CompletedOutcome,
   ObservedOutcome,
   DiskObservedOutcome,
@@ -217,7 +216,6 @@ export const OUTCOME_TYPES = [
   "report",
   "reserved",
   "scan_observed",
-  "semantic_conflict",
   "session",
   "session_ended",
   "session_liveness",
@@ -286,7 +284,6 @@ export type Outcome =
   | ReservedOutcome
   | AdmittedOutcome
   | ConflictOutcome
-  | SemanticConflictOutcome
   | CompletedOutcome
   | ObservedOutcome
   | DiskObservedOutcome

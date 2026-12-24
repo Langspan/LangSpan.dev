@@ -134,7 +134,7 @@ async fn perform(context: &Context, action: Action) -> Step {
 }
 
 fn discover(context: &Context, frame: &Value) -> Step {
-    let bytes = super::answer(frame, context.semantic_blocking);
+    let bytes = super::answer(frame);
     if bytes.is_empty() {
         return Step::None;
     }
@@ -217,31 +217,7 @@ fn render(id: &Value, shape: &Shape, door: &str, response: &Response) -> Value {
     let now_ms = unix::now_ms();
     match &response.outcome {
         Outcome::Error { code, message } => mapped_error(id, shape, door, response, code, message),
-        Outcome::Conflict {
-            holders,
-            semantic_status,
-        } => conflict_error(id, response, holders, semantic_status.as_ref()),
-        Outcome::SemanticConflict {
-            holder_session_id,
-            symbol,
-            edge,
-            requested_scope,
-            holder_scope,
-            retry_after_ms,
-            summary,
-            semantic_status,
-        } => semantic_error(
-            id,
-            response,
-            holder_session_id,
-            symbol,
-            edge,
-            requested_scope,
-            holder_scope,
-            *retry_after_ms,
-            summary,
-            semantic_status.as_ref(),
-        ),
+        Outcome::Conflict { holders } => conflict_error(id, response, holders),
         Outcome::StaleBase { .. } => {
             stale_error(id, shape, door, response, "The admission base is stale.")
         }
@@ -552,71 +528,15 @@ fn map_code(code: &str, message: &str) -> (i32, &'static str, &'static str) {
     (-32603, "INTERNAL_ERROR", "two-way")
 }
 
-fn conflict_error(
-    id: &Value,
-    response: &Response,
-    holders: &[langspan_core::Conflict],
-    semantic_status: Option<&langspan_core::SemanticStatus>,
-) -> Value {
+fn conflict_error(id: &Value, response: &Response, holders: &[langspan_core::Conflict]) -> Value {
     let mut structured = serde_json::Map::new();
     structured.insert("holders".into(), json_of(holders));
     structured.insert("retry_after_ms".into(), json!(DEFAULT_WAIT_MS));
-    if let Some(status) = semantic_status {
-        structured.insert("semantic_status".into(), json_of(status));
-    }
     wcp::failure(
         id,
         -32001,
         "LEASE_CONFLICT",
         "Another session holds an overlapping path.",
-        "two-way",
-        Value::Object(structured),
-        Some(response),
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn semantic_error(
-    id: &Value,
-    response: &Response,
-    holder_session_id: &str,
-    symbol: &str,
-    edge: &langspan_core::SemanticEdge,
-    requested_scope: &str,
-    holder_scope: &str,
-    retry_after_ms: u64,
-    summary: &str,
-    semantic_status: Option<&langspan_core::SemanticStatus>,
-) -> Value {
-    let mut structured = serde_json::Map::new();
-    structured.insert(
-        "holder_session_id".into(),
-        Value::String(holder_session_id.to_string()),
-    );
-    structured.insert("symbol".into(), Value::String(symbol.to_string()));
-    structured.insert("edge".into(), json_of(edge));
-    structured.insert(
-        "requestedScope".into(),
-        Value::String(requested_scope.to_string()),
-    );
-    structured.insert(
-        "holderScope".into(),
-        Value::String(holder_scope.to_string()),
-    );
-    structured.insert("retry_after_ms".into(), json!(retry_after_ms));
-    if let Some(status) = semantic_status {
-        structured.insert("semantic_status".into(), json_of(status));
-    }
-    let summary = if summary.is_empty() {
-        "A semantic conflict blocks this admission."
-    } else {
-        summary
-    };
-    wcp::failure(
-        id,
-        -32005,
-        "SEMANTIC_CONFLICT",
-        summary,
         "two-way",
         Value::Object(structured),
         Some(response),

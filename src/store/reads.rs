@@ -13,8 +13,8 @@ use super::{
 };
 use langspan_core::{
     ClockAnchor, Command, DASHBOARD_ITEMS, DENIAL_WINDOW, DenialRecord, Denials, Event,
-    HISTORY_EVENTS, HISTORY_MOVES, HistoryQuery, LeaseStatus, Outcome, RecordedEvent, ReportQuery,
-    TodayQuery, TodayWindow, dashboard_denials, definition_history,
+    HISTORY_EVENTS, HISTORY_MOVES, HistoryQuery, Outcome, RecordedEvent, ReportQuery, TodayQuery,
+    TodayWindow, dashboard_denials, definition_history,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
@@ -89,8 +89,7 @@ impl Store {
     pub(super) fn denials(&self, now_ms: u64) -> StoreResult<Denials> {
         let page = i64::try_from(DASHBOARD_ITEMS / 2 + 1)?;
         let window = i64::from(DENIAL_WINDOW);
-        let conflicts = self.refused_receipts("conflict", window, page)?;
-        let semantic = self.refused_receipts("semantic_conflict", window, -1)?;
+        let conflicts = self.refused_conflicts(window, page)?;
         let mut statement = self.connection.prepare(
             r#"SELECT event_json FROM events
              WHERE seq > (SELECT coalesce(max(seq), 0) FROM events) - ?1
@@ -115,21 +114,10 @@ impl Store {
                     holders: Vec::new(),
                     at_ms: Some(at_ms),
                     generation: Some(generation),
-                    semantic: None,
-                    receipt: None,
                 });
             }
         }
-        Ok(dashboard_denials(
-            &self.state,
-            &self.semantic_claims,
-            now_ms,
-            conflicts,
-            refusals,
-            semantic,
-            &self.lease_grants()?,
-        )
-        .0)
+        Ok(dashboard_denials(&self.state, now_ms, conflicts, refusals).0)
     }
 
     pub(super) fn deferred_landings(&self) -> BTreeSet<String> {
@@ -141,8 +129,7 @@ impl Store {
     }
 
     pub(super) fn paused(&self, now_ms: u64) -> StoreResult<BTreeSet<String>> {
-        let semantic = self.refused_receipts("semantic_conflict", i64::from(DENIAL_WINDOW), -1)?;
-        let mut conflicts = self.refused_receipts("conflict", i64::from(DENIAL_WINDOW), -1)?;
+        let mut conflicts = self.refused_conflicts(i64::from(DENIAL_WINDOW), -1)?;
         for collision in self.all_collisions(true)?.items {
             if collision.kind == langspan_core::CollisionKind::Conflict
                 && collision.state == langspan_core::CollisionState::Open
@@ -154,54 +141,20 @@ impl Store {
                     paths: collision.paths,
                     at_ms: None,
                     generation: None,
-                    semantic: None,
-                    receipt: None,
                 });
             }
         }
-        let (_, mut paused) = dashboard_denials(
-            &self.state,
-            &self.semantic_claims,
-            now_ms,
-            conflicts,
-            Vec::new(),
-            semantic,
-            &self.lease_grants()?,
-        );
+        let (_, mut paused) = dashboard_denials(&self.state, now_ms, conflicts, Vec::new());
         paused.extend(self.deferred_landings());
         Ok(paused)
     }
 
-    fn lease_grants(&self) -> StoreResult<BTreeMap<String, u64>> {
-        let mut statement = self
-            .connection
-            .prepare("SELECT rowid FROM receipts WHERE request_id = ?1")?;
-        let mut grants = BTreeMap::new();
-        for lease in self.state.leases().values() {
-            if lease.status != LeaseStatus::Active {
-                continue;
-            }
-            let found = statement
-                .query_row(params![lease.lease_id], |row| row.get::<_, i64>(0))
-                .optional()?;
-            if let Some(rowid) = found {
-                grants.insert(lease.lease_id.clone(), u64::try_from(rowid)?);
-            }
-        }
-        Ok(grants)
-    }
-
-    fn refused_receipts(
-        &self,
-        kind: &str,
-        window: i64,
-        page: i64,
-    ) -> StoreResult<Vec<DenialRecord>> {
+    fn refused_conflicts(&self, window: i64, page: i64) -> StoreResult<Vec<DenialRecord>> {
         let mut statement = self.connection.prepare(
-            r#"SELECT command_json, outcome_json, request_id, rowid FROM receipts
+            r#"SELECT command_json, outcome_json, request_id FROM receipts
              WHERE rowid > (SELECT coalesce(max(rowid), 0) FROM receipts) - ?1
-               AND outcome_json LIKE '{"type":"' || ?3 || '"%'
-               AND json_extract(outcome_json, '$.type') = ?3
+               AND outcome_json LIKE '{"type":"conflict"%'
+               AND json_extract(outcome_json, '$.type') = 'conflict'
              ORDER BY rowid DESC LIMIT ?2"#,
         )?;
         let mut later = self.connection.prepare_cached(
@@ -209,7 +162,7 @@ impl Store {
                OR (request_id = ?2
                    AND json_extract(command_json, '$.result') != 'refused_conflict'))",
         )?;
-        let mut rows = statement.query(params![window, page, kind])?;
+        let mut rows = statement.query(params![window, page])?;
         let mut conflicts = Vec::new();
         while let Some(row) = rows.next()? {
             let first = row.get::<_, String>(2)?;
@@ -239,44 +192,19 @@ impl Store {
             else {
                 continue;
             };
-            let (holders, semantic) = match outcome {
-                Outcome::Conflict { holders, .. } => (
-                    holders
-                        .into_iter()
-                        .map(|holder| holder.session_id)
-                        .collect::<std::collections::BTreeSet<_>>()
-                        .into_iter()
-                        .collect(),
-                    None,
-                ),
-                Outcome::SemanticConflict {
-                    holder_session_id,
-                    symbol,
-                    edge,
-                    holder_scope,
-                    requested_scope,
-                    retry_after_ms,
-                    ..
-                } => (
-                    vec![holder_session_id],
-                    Some(langspan_core::SemanticDenial {
-                        symbol,
-                        edge,
-                        holder_scope,
-                        requested_scope,
-                        retry_after_ms,
-                    }),
-                ),
-                _ => continue,
+            let Outcome::Conflict { holders } = outcome else {
+                continue;
             };
+            let holders: BTreeSet<_> = holders
+                .into_iter()
+                .map(|holder| holder.session_id)
+                .collect();
             conflicts.push(DenialRecord {
                 session_id,
                 paths,
-                holders,
+                holders: holders.into_iter().collect(),
                 at_ms: None,
                 generation: None,
-                semantic,
-                receipt: Some(u64::try_from(row.get::<_, i64>(3)?)?),
             });
         }
         Ok(conflicts)

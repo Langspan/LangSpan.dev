@@ -1,6 +1,6 @@
 
 import type {
-  FileState, LedgerTask, PathRegions, Rebased, SemanticStatus, Stamp, SwarmEnd, SwarmMember, SwarmTerminal, ToolIdentity, UnitKey,
+  FileState, LedgerTask, PathRegions, Rebased, Stamp, SwarmEnd, SwarmMember, SwarmTerminal, ToolIdentity, UnitKey,
 } from "./values.ts";
 
 /**
@@ -227,7 +227,7 @@ export type State = Fields & {
   swarms?: Record<string, Swarm>;
 };
 export type StatusLine = Fields;
-export type StatusSummary = Fields & { readonly semantic_status?: Record<string, SemanticStatus> };
+export type StatusSummary = Fields;
 export type StatusRecord = Fields;
 export type SymbolPath = Fields;
 export type SymbolRef = Fields;

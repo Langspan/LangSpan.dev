@@ -293,7 +293,9 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
         _ => return Err(error("invalid_command", "Not a wake command")),
     };
     let mut after = state.clone();
-    semantic::replay_events(&mut after, &events, None)?;
+    for event in &events {
+        apply(&mut after, event)?;
+    }
     Ok(Decision {
         events,
         outcome: Outcome::Wake {

@@ -902,7 +902,6 @@ pub(crate) fn decide_admit(
     command: &Command,
     request_id: &str,
     now_ms: u64,
-    semantic: crate::SemanticAdmission<'_>,
 ) -> Result<Decision, CoreError> {
     let args = parse_admit(command)?;
     crate::swarm::check_replaced(state, args.session_id)?;
@@ -981,10 +980,7 @@ pub(crate) fn decide_admit(
                 })
                 .into_iter()
                 .collect(),
-            outcome: Outcome::Conflict {
-                holders,
-                semantic_status: None,
-            },
+            outcome: Outcome::Conflict { holders },
         });
     }
     let (base_unknown, check) = match check_admit_base(
@@ -1002,7 +998,6 @@ pub(crate) fn decide_admit(
         &paths,
         tool_call.then_some(args.called),
         now_ms,
-        semantic,
     ) {
         return Ok(held);
     }
@@ -1223,14 +1218,13 @@ pub(crate) fn decide_holders(
     base: &Vec<ObservedFile>,
     regions: &Vec<PathRegions>,
     now_ms: u64,
-    semantic: crate::SemanticAdmission<'_>,
 ) -> Result<Decision, CoreError> {
     crate::swarm::check_replaced(state, session_id)?;
     let session = current_session(state, session_id)?;
     let paths = normalized_paths(paths)?;
     let base = normalized_files(base)?;
     let regions = trusted_regions(regions, &paths, base.iter())?;
-    let mut holders = holders_of(
+    let holders = holders_of(
         state,
         &SessionId::from(session_id.as_str()),
         &WorkspaceId::from(session.workspace_id.as_str()),
@@ -1239,14 +1233,6 @@ pub(crate) fn decide_holders(
         true,
         now_ms,
     );
-    for conflict in semantic.conflicts(state, session, &paths, now_ms) {
-        if holders
-            .iter()
-            .all(|held| held.lease_id != conflict.lease_id)
-        {
-            holders.push(conflict);
-        }
-    }
     Ok(Decision {
         events: Vec::new(),
         outcome: Outcome::Holders { holders },

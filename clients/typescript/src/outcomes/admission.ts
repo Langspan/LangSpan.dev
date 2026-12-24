@@ -12,7 +12,7 @@ import type {
   Reservation,
   StaleFile,
 } from "../records.ts";
-import type { KeyVersion, SemanticEdge, SemanticStatus, StaleKey, SwarmReservation, SwarmWaitingMember, U64, WrittenLines } from "../values.ts";
+import type { KeyVersion, StaleKey, SwarmReservation, SwarmWaitingMember, U64, WrittenLines } from "../values.ts";
 
 export interface IntentOutcome {
   type: "intent";
@@ -43,20 +43,7 @@ export interface AdmittedOutcome {
 
 export interface ConflictOutcome {
   type: "conflict";
-  semantic_status?: SemanticStatus;
   holders: Conflict[];
-}
-
-export interface SemanticConflictOutcome {
-  type: "semantic_conflict";
-  semantic_status?: SemanticStatus;
-  holder_session_id: string;
-  symbol: string;
-  edge: SemanticEdge;
-  requestedScope: string;
-  holderScope: string;
-  retry_after_ms: U64;
-  summary: string;
 }
 
 export interface CompletedOutcome {

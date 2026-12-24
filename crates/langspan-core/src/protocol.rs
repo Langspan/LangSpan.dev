@@ -53,7 +53,6 @@ pub const CAPABILITIES: &[&str] = &[
     "renames",
     "reservations",
     "same_task",
-    "semantic_status",
     "sender_source",
     "session_limits",
     "session_resume",

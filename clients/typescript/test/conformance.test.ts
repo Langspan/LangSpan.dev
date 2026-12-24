@@ -223,8 +223,7 @@ async function replayVector(client: Client, vector: Vector, root: string, name: 
     }
     const { outcome } = response;
     assert.equal(response.replayed, false, what);
-    const expectedReply = reply.type === "conflict" ? { ...reply, semantic_status: "cold" } : reply;
-    assertMatchesVector(outcome, expectedReply, clock, what);
+    assertMatchesVector(outcome, reply, clock, what);
     if (outcome.type === "admitted") {
       leases.set(outcome.lease.lease_id, {
         session_id: outcome.lease.session_id,
