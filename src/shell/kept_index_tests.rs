@@ -442,6 +442,7 @@ fn a_time_put_back_hides_nothing_when_the_user_ignores_change_times() {
     let checkout = Checkout::new("trustctime");
     checkout.git(&["config", "core.trustctime", "false"]);
     checkout.git(&["config", "core.checkStat", "minimal"]);
+    fs::write(checkout.root().join("one/old1"), "n").unwrap();
     checkout.settle();
     checkout.asked();
     let folder = checkout.root().join("one");
@@ -451,7 +452,7 @@ fn a_time_put_back_hides_nothing_when_the_user_ignores_change_times() {
     while second() == asked {
         std::thread::yield_now();
     }
-    fs::write(folder.join("new1"), "n").unwrap();
+    fs::rename(folder.join("old1"), folder.join("new1")).unwrap();
     times(&folder, then);
     let seen = String::from_utf8(checkout.asked()).unwrap();
     assert!(seen.contains("? one/new1"), "{seen}");
