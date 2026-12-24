@@ -528,7 +528,7 @@ pub(super) fn queued_to_land(state_dir: &Path, root: &Path, deadline: Instant) -
 pub(super) fn refuse_promotion(config: &Config) -> Result<(), crate::Error> {
     if config.promote {
         return Err(format!(
-            "{CONFIG_PATH} sets \"promote\": true, but LangSpan no longer promotes an integration branch: set \"promote\" to false, name the branch to land on in \"onto\", commit it and land again; for a branch that takes only pull requests, use `langspan ship BRANCH COMMIT... --pr`; nothing was landed"
+            "{CONFIG_PATH} sets \"promote\": true, but LangSpan no longer promotes an integration branch: set \"promote\" to false, name the branch to land on in \"onto\", commit it and land again; nothing was landed"
         )
         .into());
     }

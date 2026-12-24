@@ -174,7 +174,7 @@ pub fn status_json(state: &Path, response: &Response) -> Result<String, crate::E
     }
     let asked = Command::StateSummary {
         root: None,
-        from_ms: crate::time::midnight_now_ms(crate::store::wall_now_ms()),
+        from_ms: crate::store::midnight_now_ms(crate::store::wall_now_ms()),
     };
     match crate::ipc::client::call(state, &Request::new("read", asked))?.outcome {
         Outcome::StateSummary { summary, .. } => {
@@ -220,7 +220,7 @@ pub fn run_for_output(
         return Answer::Unavailable;
     };
     let now = crate::store::wall_now_ms();
-    let from_ms = crate::time::midnight_now_ms(now);
+    let from_ms = crate::store::midnight_now_ms(now);
     ask_for_output(state_dir, &dir, from_ms, deadline, legacy_counts)
 }
 

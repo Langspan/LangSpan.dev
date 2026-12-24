@@ -250,7 +250,6 @@ fn write_hook(path: &Path, content: &str) -> Result<(), crate::Error> {
     fs::create_dir_all(dir)?;
     let part = path.with_extension(format!("langspan-{}", std::process::id()));
     fs::write(&part, content)?;
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&part, fs::Permissions::from_mode(0o755))?;

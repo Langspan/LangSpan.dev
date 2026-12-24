@@ -3,11 +3,12 @@ mod main_red;
 use crate::proc;
 use main_red::{MAIN_RED_SECONDS, MainRed};
 use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::Arc;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const TOTAL: u64 = 59;
@@ -381,13 +382,60 @@ fn stop(message: &str) -> ! {
     std::process::exit(137)
 }
 
-fn watchdog(after: Duration, message: &'static str, done: Arc<AtomicBool>) {
+fn watchdog(after: Duration, selected: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         std::thread::sleep(after);
-        if !done.load(Ordering::SeqCst) {
-            stop(message);
-        }
+        let phase = if selected.load(Ordering::SeqCst) {
+            ""
+        } else {
+            " in path selection"
+        };
+        stop(&format!(
+            "tier1 timed out{phase}; still running:{}",
+            running()
+        ));
     });
+}
+
+fn running() -> String {
+    let group = unsafe { libc::getpgrp() }.to_string();
+    let listed = proc::capture(
+        Command::new("ps").args(["-axww", "-o", "pgid=,etime=,command="]),
+        Duration::from_millis(500),
+    );
+    let listed = listed.map(|ran| ran.stdout).unwrap_or_default();
+    listed
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix(&group)?.strip_prefix(' '))
+        .filter(|command| !command.contains("ps -axww"))
+        .map(|command| format!("\n  {command}"))
+        .collect()
+}
+
+static OUTPUT: Mutex<()> = Mutex::new(());
+
+fn emit(to_stderr: bool, line: &[u8]) {
+    let _held = OUTPUT.lock().unwrap_or_else(PoisonError::into_inner);
+    let _ = if to_stderr {
+        std::io::stderr().lock().write_all(line)
+    } else {
+        let mut out = std::io::stdout().lock();
+        out.write_all(line).and_then(|()| out.flush())
+    };
+}
+
+fn forward(source: impl Read + Send + 'static, to_stderr: bool) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(source);
+        let mut line = Vec::new();
+        while reader
+            .read_until(b'\n', &mut line)
+            .is_ok_and(|read| read > 0)
+        {
+            emit(to_stderr, &line);
+            line.clear();
+        }
+    })
 }
 
 fn run_lane(steps: &Lane) -> Result<(), String> {
@@ -396,13 +444,22 @@ fn run_lane(steps: &Lane) -> Result<(), String> {
         let utc = utc_now();
         println!("land-gate: {utc} {step} (limit {seconds}s)");
         let start = Instant::now();
-        let mut child = match Command::new(&argv[0]).args(&argv[1..]).spawn() {
+        let spawned = Command::new(&argv[0])
+            .args(&argv[1..])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        let mut child = match spawned {
             Ok(child) => child,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Err(format!("No such file or directory: '{}'", argv[0]));
             }
             Err(error) => return Err(format!("{}: {error}", argv[0])),
         };
+        let forwarders = [
+            child.stdout.take().map(|out| forward(out, false)),
+            child.stderr.take().map(|err| forward(err, true)),
+        ];
         let deadline = start + Duration::from_secs(*seconds);
         let status = loop {
             match child.try_wait() {
@@ -414,17 +471,25 @@ fn run_lane(steps: &Lane) -> Result<(), String> {
                 Err(error) => return Err(format!("{step}: {error}")),
             }
         };
+        for forwarder in forwarders.into_iter().flatten() {
+            let _ = forwarder.join();
+        }
         if !status.success() {
             if argv.iter().any(|arg| arg.contains("tolerant_responses")) {
-                eprintln!(
-                    "land-gate: If a request or stored event accepts unknown fields, add #[serde(deny_unknown_fields)] to the type at the reported path."
+                emit(
+                    true,
+                    b"land-gate: If a request or stored event accepts unknown fields, add #[serde(deny_unknown_fields)] to the type at the reported path.\n",
                 );
             }
             return Err(format!("{step} failed ({status})"));
         }
-        println!(
-            "land-gate: {step} passed in {:.2}s",
-            start.elapsed().as_secs_f64()
+        emit(
+            false,
+            format!(
+                "land-gate: {step} passed in {:.2}s\n",
+                start.elapsed().as_secs_f64()
+            )
+            .as_bytes(),
         );
     }
     Ok(())
@@ -537,14 +602,8 @@ enum Done {
 
 fn run() -> Result<(), String> {
     lead_own_group();
-    let start = Instant::now();
-    let left = budget_left();
-    let discovered = Arc::new(AtomicBool::new(false));
-    watchdog(
-        Duration::from_secs(DISCOVERY).min(left),
-        "path selection timed out",
-        discovered.clone(),
-    );
+    let selected = Arc::new(AtomicBool::new(false));
+    watchdog(budget_left(), selected.clone());
     let policy = policy();
     let base = resolve_base(&policy)?;
     let paths = changed_paths(&base)?;
@@ -556,12 +615,7 @@ fn run() -> Result<(), String> {
     if DISCOVERY + MAIN_RED_SECONDS > TOTAL || sums.into_iter().any(|sum| DISCOVERY + sum > TOTAL) {
         return Err("declared tier1 lanes exceed the landing budget".into());
     }
-    discovered.store(true, Ordering::SeqCst);
-    watchdog(
-        left.saturating_sub(start.elapsed()),
-        "tier1 timed out",
-        Arc::new(AtomicBool::new(false)),
-    );
+    selected.store(true, Ordering::SeqCst);
     let (remote, _) = land_target(&policy)?;
     let integrity = {
         let base = base.clone();

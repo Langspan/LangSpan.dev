@@ -1,9 +1,9 @@
 # Try the coordination loop with the CLI
 
-**For:** developers who want to see admission, conflict, reservation and
+**For:** developers who want to see admission, conflict and
 briefing work without an agent.
 **Covers:** a standalone coordinator with two logical sessions, an overlapping
-request, a reserved number, and how to read `status` and `changes`.
+request, and how to read `status` and `changes`.
 **Before you start:** `langspan` [installed](../install.md). For a one-command version through
 the hook, run
 [`langspan demo`](set-up-in-one-command.md#see-a-refusal-without-an-agent).
@@ -78,21 +78,6 @@ Run admission and completion within their requested lifetime. Use a fresh
 request ID for a new attempt after a conflict. If repeating the example against
 an existing state directory, use fresh demo identities rather than expecting
 historical receipts to become new work.
-
-## Reserve a number
-
-Reserve a number before writing it, such as the next ADR
-([ADR 0044](../adr/0044-reserved-numbers.md)). `AFTER` is the highest number
-you see in your checkout; each session gets one no other session of the
-repository is given, and bob's briefing names alice's claim:
-
-```sh
-langspan reserve alice adr 39 --request-id alice-reserve-1
-# Reserved adr 40 for session alice.
-langspan reserve bob adr 39 --request-id bob-reserve-1
-# Reserved adr 41 for session bob. Also held: adr 40 by session alice.
-langspan brief bob --request-id bob-brief-demo-2
-```
 
 These commands coordinate logical participants; they do not edit the files or
 launch agents. Stop the demo coordinator with Ctrl+C when finished.

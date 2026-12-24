@@ -175,7 +175,6 @@ impl From<AdapterInput> for Command {
                 inflight,
                 inflight_partial,
                 mentioned,
-                typed: Default::default(),
             },
             AdapterInput::RememberPrepared {
                 workspace_id,
@@ -381,8 +380,8 @@ cases! {
         SetPresence, SessionStop, SessionEnd, EndDeadSession, Adopt,
     ],
     "admission" => [
-        IntentSet, IntentPlan, IntentEnd, Reserve, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
-        SetPolicy, ObserveSource, OutlineRead, Observe, ObserveTool, ObserveToolBatch,
+        IntentSet, IntentEnd, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
+        SetPolicy, ObserveSource, Observe, ObserveTool, ObserveToolBatch,
         Complete,
     ],
     "observation" => [
@@ -404,7 +403,7 @@ cases! {
     "graph" => [
         ObserveInterface, ObserveInterfaceDependents, InterfaceShown,
         AcknowledgeInterface, GraphSymbol, GraphReferences, GraphImpact, GraphBlindSpots,
-        GraphPath, GraphMap, GraphContext, GraphInflight, GraphExport, GraphImport, CheckWrite,
+        GraphPath, GraphMap, GraphContext, GraphInflight,
         CheckCalls, PlanWork,
     ],
     "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold],

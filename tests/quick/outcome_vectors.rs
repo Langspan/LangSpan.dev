@@ -34,7 +34,6 @@ vectors! {
     ToldConfirmed => "told-confirmed-outcome-v10.json",
     Intent => "intent-outcome-v10.json",
     IntentEnded => "intent-ended-outcome-v10.json",
-    Reserved => "reserved-outcome-v10.json",
     Admitted => "admitted-outcome-v10.json",
     Conflict => "conflict-outcome-v10.json",
     Completed => "completed-outcome-v10.json",
@@ -114,13 +113,9 @@ vectors! {
     GraphPath => "graph-path-outcome-v10.json",
     GraphMap => "graph-map-outcome-v10.json",
     PlanWork => "plan-work-outcome-v10.json",
-    GraphExported => "graph-exported-outcome-v10.json",
-    GraphImported => "graph-imported-outcome-v10.json",
     CallBreaks => "call-breaks-outcome-v10.json",
-    WriteCheck => "write-check-outcome-v10.json",
     GraphBlindSpots => "graph-blind-spots-outcome-v10.json",
     InterfaceAcknowledged => "interface-acknowledged-outcome-v10.json",
-    ReadOutline => "read-outline-outcome-v10.json",
     Error => "error-outcome-v10.json",
 }
 

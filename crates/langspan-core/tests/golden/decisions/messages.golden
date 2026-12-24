@@ -245,21 +245,11 @@
 }
 ## retract-bob
 {
-  "events": [
-    {
-      "type": "message_retracted",
-      "workspace_id": "app",
-      "message_id": "send-to-retract",
-      "by": "codex.bob"
-    }
-  ],
+  "events": [],
   "outcome": {
-    "type": "message_retracted",
-    "message_id": "send-to-retract",
-    "withdrawn_unread": [
-      "claude-code.alice"
-    ],
-    "told_to_disregard": []
+    "type": "error",
+    "code": "storage_operation",
+    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
   }
 }
 ## retract-not-the-sender
@@ -267,8 +257,8 @@
   "events": [],
   "outcome": {
     "type": "error",
-    "code": "not_sender",
-    "message": "Only the session that sent a message, or the owner (without a session), may withdraw it"
+    "code": "storage_operation",
+    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
   }
 }
 ## retract-unknown-message
@@ -276,8 +266,8 @@
   "events": [],
   "outcome": {
     "type": "error",
-    "code": "unknown_message",
-    "message": "No such message in this workspace: unknown, or dropped as the oldest of more than 64"
+    "code": "storage_operation",
+    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
   }
 }
 ## show-message

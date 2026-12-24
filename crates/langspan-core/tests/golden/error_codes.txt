@@ -7,8 +7,6 @@ different_repository
 different_task
 event_too_large
 host_not_offered
-index_export_failed
-index_import_refused
 index_unavailable
 internal
 invalid_adoption
@@ -35,7 +33,6 @@ invalid_graph_context
 invalid_hosts
 invalid_id
 invalid_input_digest
-invalid_key
 invalid_landing
 invalid_left
 invalid_limit
@@ -46,7 +43,6 @@ invalid_move
 invalid_name
 invalid_note
 invalid_notice
-invalid_number
 invalid_overwrites
 invalid_path
 invalid_paths
@@ -66,7 +62,6 @@ invalid_subscription
 invalid_summary
 invalid_swarm
 invalid_symbol
-invalid_symbols
 invalid_tag
 invalid_task
 invalid_test_name
@@ -101,7 +96,6 @@ recipient_not_found
 request_id_conflict
 response_too_large
 root_derived_id
-scope_unknown
 secret_in_command
 secret_in_test_name
 sender_not_in_workspace
@@ -122,7 +116,6 @@ symbol_ambiguous
 symbol_not_found
 too_many_attempts
 too_many_inputs
-too_many_keys
 too_many_paths
 too_many_related_operations
 too_many_verified_overlaps

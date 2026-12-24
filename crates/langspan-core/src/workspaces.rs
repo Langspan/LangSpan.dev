@@ -101,7 +101,7 @@ pub(crate) fn list(
                 root_exists: false,
                 sessions_current: count(current_sessions(state, id).count()),
                 notes: map_len(&state.notes, id),
-                messages_pending: map_len(&state.messages, id),
+                messages_pending: count(state.messages.pending(id)),
                 checks: map_len(&state.checks, id),
                 auto_check: state.auto_checks.contains_key(id),
             }
@@ -183,7 +183,7 @@ pub(crate) fn decide_move(
     validate_rebinding(state, &workspace)?;
     let kept = WorkspaceKept {
         notes: map_len(&state.notes, workspace_id),
-        messages_pending: map_len(&state.messages, workspace_id),
+        messages_pending: count(state.messages.pending(workspace_id)),
         checks: map_len(&state.checks, workspace_id),
         landings: map_len(&state.landings, workspace_id),
     };
@@ -278,7 +278,7 @@ pub(crate) fn decide_remove(
                 .count(),
         ),
         notes: map_len(&state.notes, workspace_id),
-        messages_pending: map_len(&state.messages, workspace_id),
+        messages_pending: count(state.messages.pending(workspace_id)),
         auto_check: state.auto_checks.get(workspace_id).map(|c| c.name.clone()),
     };
     Ok(Decision {
@@ -316,15 +316,11 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
         state.witnessed_hosts.remove(session);
         state.activity.remove(session);
         state.check_notices.remove(session);
-        state.retracted_notices.remove(session);
+        crate::messages::mail::leave(state, session);
         state.presence.remove(session);
         state.first_writes.remove(session);
         state.unsettled.remove(session);
     }
-    state.retracted_notices.retain(|_, notices| {
-        notices.retain(|n| n.workspace_id != id);
-        !notices.is_empty()
-    });
     state.intents.retain(|_, i| i.workspace_id != id);
     state.adoptions.retain(|_, a| a.workspace_id != id);
     state.leases.retain(|_, l| l.workspace_id != id);
@@ -339,9 +335,7 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
     state.interface_notices.remove(id);
     state.renames.remove(id);
     state.notes.remove(id);
-    state.messages.remove(id);
-    state.message_history.remove(id);
-    state.dropped_messages.remove(id);
+    state.messages.remove_workspace(id);
     state.auto_checks.remove(id);
     state.test_learning.remove(id);
     state.kept_tests.remove(id);

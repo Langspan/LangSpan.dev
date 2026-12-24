@@ -50,9 +50,8 @@ gen-docs`).
 | `exclusive_files` | the optional `exclusive_files` field on `admit_tool`, leases and conflict holders, which reserves each file for the duration of a tool write |
 | `inflight_output` | hook briefings with `confirm_inflight`, offered signature keys and their acknowledgement after the hook writes its reply (issue #1015) |
 | `inflight_partial` | a briefing's `inflight_partial` (issue #262) |
-| `intent_contracts` | an intent's `changes` and `reads` contracts and its typed `parts` (a rename, signature change, removal or move of a symbol), the `intent_plan` command, the `contract` overlaps of an intent outcome (ADR 0047, issue #716), and a briefing peer's `predicted` and `prediction_unavailable` (ADR 0017, issue #33) |
 | `intent_frames` | the `intent_set` and `intent_ended` events as subscription frames, for files the subscription watches (ADR 0047, issue #717) |
-| `intent_lease` | optional `ttl_ms` on `intent_set` and `intent_plan` and `expires_at_ms` on the resulting intent |
+| `intent_lease` | optional `ttl_ms` on `intent_set` and `expires_at_ms` on the resulting intent |
 | `intent_overlaps` | an intent outcome's `overlaps`, the other running sessions' work that shares a path with a new intent (ADR 0047, issue #715) |
 | `interface_calls` | `admit_tool`'s `called`: the names a tool write calls, so a write calling a name another session's interface notice changed is held once, as a write to a listed file is, before any scan lists the file (issue #917) |
 | `interface_held` | the `interface_held` outcome of `admit_tool` and the `admission` delivery of an `interface_notices_told` event: a tool write held once because it is to a file another session's interface notice lists, and its session was not yet told (issue #881) |
@@ -63,14 +62,12 @@ gen-docs`).
 | `message_paths` | the `paths` message recipient, and `send_message`'s `to_paths` and `to_symbol` (issue #63) |
 | `observed_unadmitted` | `edits_observed_unadmitted` in session activity (issue #1294) |
 | `opaque_events` | an event page keeps every event: one the client cannot read arrives as an opaque event with its type name and sequence, and none is withheld (issue #413) |
-| `outline_reads` | a session activity's `outlined` and the `read_outlined` event (roadmap A11) |
 | `output_receipts` | hook briefings with `confirm_messages`, the `handoff_offered` event and the `confirm_message_output` command (issue #1005) |
 | `place_told` | a briefing peer's `place_told` (issue #624) |
 | `push_messages` | `send_message`'s `now`, a sent message's `pushed` and `reason`, `ack_message`'s `pushed`, the `push` delivery of a `message_acknowledged` event, and a held connection that listens for pushed messages ([ADR 0048](0048-push-a-message-into-an-open-session.md), issue #21) |
 | `rename_held` | the `rename_held` kind of a `write_refused` event and of `record_refusal`, with its `renamed` names: a write held once because it renames or removes a name other worktrees' uncommitted files still use (issue #810) |
 | `rename_holds` | a call-break answer's `callers`, and `check_calls`'s `renamed` (issue #213) |
 | `renames` | the rename fields of interface changes, history entries and in-flight symbols, and private interface changes (roadmap D7) |
-| `reservations` | a briefing's `reserved`, the `reserved` event, and the `reserve` command ([ADR 0044](0044-reserved-numbers.md), issue #299) |
 | `same_task` | a briefing peer's `same_task` (issue #537) |
 | `sender_source` | a message's `sender_source`, and `send_message`'s `sender_source` (issue #64) |
 | `sender_terminal` | the `sender_source` value `terminal`, and the field on `decide` and `retract_message`: who asked without a session (24 December 2026) |

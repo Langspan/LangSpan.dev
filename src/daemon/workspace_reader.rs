@@ -14,7 +14,7 @@ pub(super) enum Inputs {
     None,
     Prepared(Box<Command>),
     Workspace(Box<WorkspaceRead>),
-    CallCheck(Standings, Option<Vec<langspan_core::PeerCallers>>),
+    CallCheck(Standings, Option<index_queries::RenameCallers>),
     Answer(Box<Response>),
 }
 
@@ -24,7 +24,7 @@ pub(super) struct WorkspaceRead {
 }
 
 impl Inputs {
-    pub(super) fn into_call_check(self) -> (Standings, Option<Vec<langspan_core::PeerCallers>>) {
+    pub(super) fn into_call_check(self) -> (Standings, Option<index_queries::RenameCallers>) {
         match self {
             Self::CallCheck(standings, callers) => (standings, callers),
             _ => Default::default(),
@@ -42,7 +42,6 @@ impl Inputs {
 
 enum Read {
     Workspace,
-    WriteCheck,
     Symbol,
     Renames,
     Standings(String, Vec<langspan_core::StandingQuestion>),
@@ -54,7 +53,6 @@ impl Read {
             Command::WorkspaceRegister { .. } | Command::WorkspaceMove { .. } => {
                 return Some(Self::Workspace);
             }
-            Command::CheckWrite { .. } => return Some(Self::WriteCheck),
             Command::CheckCalls { renamed, .. } if !renamed.is_empty() => {
                 return Some(Self::Renames);
             }
@@ -87,7 +85,6 @@ impl Read {
     fn perform(
         self,
         state: &State,
-        directory: &Path,
         graph: Option<&Index>,
         request: &crate::protocol::Request,
     ) -> Inputs {
@@ -143,20 +140,6 @@ impl Read {
                     repository,
                 }))
             }
-            (
-                Self::WriteCheck,
-                Command::CheckWrite {
-                    session_id,
-                    paths,
-                    symbols,
-                },
-            ) => Inputs::Answer(Box::new(index_queries::check_write(
-                state,
-                graph,
-                directory,
-                id.clone(),
-                (session_id, paths, symbols),
-            ))),
             (Self::Symbol, _) => Inputs::Answer(Box::new(
                 match index_queries::graph_query(graph, state, command) {
                     Ok(outcome) => Response {
@@ -188,7 +171,14 @@ impl Read {
                 };
                 let callers = match graph
                     .map(|graph| {
-                        index_queries::peer_callers(state, graph, &asking.workspace_id, renamed)
+                        let until = std::time::Instant::now() + index_queries::standing_budget();
+                        index_queries::peer_callers(
+                            state,
+                            graph,
+                            &asking.workspace_id,
+                            renamed,
+                            until,
+                        )
                     })
                     .transpose()
                 {
@@ -240,15 +230,13 @@ impl Reader {
             .name("langspan-workspace-reader".into())
             .spawn(move || {
                 let mut graph = None;
-                #[cfg(unix)]
                 let mut gate = crate::store::fixture_gate::configured(
                     &directory.join("graph.sqlite3"),
                     "LANGSPAN_TEST_WORKSPACE_READER_GATE",
                     "workspace-reading",
                 );
                 while let Ok((mut job, state, read)) = jobs.recv() {
-                    #[cfg(unix)]
-                    if matches!(read, Read::WriteCheck)
+                    if matches!(read, Read::Symbol)
                         && let Some(gate) = gate.take()
                         && let Err(error) = crate::store::fixture_gate::wait(
                             &gate,
@@ -258,12 +246,10 @@ impl Reader {
                         refuse(job, &error.to_string());
                         continue;
                     }
-                    if graph.is_none()
-                        && matches!(read, Read::WriteCheck | Read::Symbol | Read::Renames)
-                    {
+                    if graph.is_none() && matches!(read, Read::Symbol | Read::Renames) {
                         graph = Index::open_reader(&directory.join("graph.sqlite3")).ok();
                     }
-                    let inputs = read.perform(&state, &directory, graph.as_ref(), &job.request);
+                    let inputs = read.perform(&state, graph.as_ref(), &job.request);
                     job.completed = Some(Completed { state, inputs });
                     if let Err(
                         mpsc::TrySendError::Full(job) | mpsc::TrySendError::Disconnected(job),
@@ -328,14 +314,14 @@ pub(super) fn read_for_test(
 ) -> Inputs {
     Read::for_command(state, &request.command).map_or(Inputs::None, |read| {
         let graph = Index::open_reader(&directory.join("graph.sqlite3")).ok();
-        read.perform(state, directory, graph.as_ref(), request)
+        read.perform(state, graph.as_ref(), request)
     })
 }
 
 #[test]
 fn workspace_read_rejects_an_unexpected_command() {
     let request = crate::protocol::Request::new("mismatch", Command::Status);
-    let inputs = Read::Workspace.perform(&State::default(), Path::new("."), None, &request);
+    let inputs = Read::Workspace.perform(&State::default(), None, &request);
     assert!(matches!(
         inputs,
         Inputs::Workspace(read) if matches!(read.prepared, Err((ErrorCode::Internal, _)))

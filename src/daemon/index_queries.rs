@@ -1,11 +1,10 @@
 //! Source-index query answering: ranking, fitting an answer to one frame,
-//! work in flight in other worktrees, briefing enrichment, and the write and
-//! call checks.
+//! work in flight in other worktrees, briefing enrichment, and the call
+//! checks.
 
 use super::Registration;
-use super::unix::{OUTLINE_MIN, OUTLINE_MIN_BYTES, OUTLINE_MIN_LINES, error, now_ms, relayed};
+use super::unix::{error, now_ms, relayed};
 use crate::{
-    ownership::{journal, overwritten},
     protocol::{MAX_FRAME_BYTES, PROTOCOL_VERSION, Response},
     store::{Execution, Store},
 };
@@ -1240,14 +1239,14 @@ const STANDING_BUDGET: Duration = Duration::from_millis(250);
 /// (up to 10 s), so tests on a loaded runner do not time out Git's standing
 /// queries before the hook's own budget. Release builds ignore the variable.
 #[cfg(debug_assertions)]
-fn standing_budget() -> Duration {
+pub(super) fn standing_budget() -> Duration {
     crate::text::test_setting::var("LANGSPAN_TEST_STANDING_BUDGET_MS")
         .ok()
         .and_then(|text| text.trim().parse::<u64>().ok())
         .map_or(STANDING_BUDGET, |ms| Duration::from_millis(ms.min(10_000)))
 }
 #[cfg(not(debug_assertions))]
-fn standing_budget() -> Duration {
+pub(super) fn standing_budget() -> Duration {
     STANDING_BUDGET
 }
 
@@ -1330,7 +1329,7 @@ fn check_calls(
     request_id: String,
     session_id: &str,
     calls: &[langspan_core::CallSite],
-    callers: Vec<langspan_core::PeerCallers>,
+    checked: RenameCallers,
     standings: &langspan_core::Standings,
 ) -> Response {
     let now = now_ms();
@@ -1350,12 +1349,8 @@ fn check_calls(
         };
     let workspace_id = store.state().sessions()[session_id].workspace_id.clone();
     let not_ready = |coverage: Option<langspan_core::GraphCoverage>| {
-        answer(Outcome::CallBreaks {
-            breaks: Vec::new(),
-            coverage: coverage.unwrap_or_default(),
-            ready: false,
-            callers: callers.clone(),
-        })
+        let checked = checked.clone();
+        answer(checked.outcome(Vec::new(), coverage.unwrap_or_default(), false))
     };
     let (Some(graph), Some(of)) = (graph, Registration::of(store.state(), &workspace_id)) else {
         return not_ready(None);
@@ -1448,286 +1443,7 @@ fn check_calls(
     {
         return failure;
     }
-    answer(Outcome::CallBreaks {
-        breaks,
-        coverage,
-        ready: true,
-        callers,
-    })
-}
-
-/// Bytes a write check's answer takes at most, so that the MCP result,
-/// which carries it twice, fits one frame.
-const WRITE_CHECK_BYTES: usize = 24 * 1024;
-
-/// At most this many definitions in an outline (roadmap A11): the
-/// largest, when a file has more. The hook's text holds fewer.
-const OUTLINE_ENTRIES: u32 = 200;
-
-/// A whole read of a large file (roadmap A11): its outline, when the
-/// index holds the file whole at the digest the hook read and the
-/// session was not given this version's outline before. Recorded as
-/// `read_outlined` only then; every other answer records nothing.
-pub(super) fn outline_read(
-    store: &mut Store,
-    graph: Option<&crate::graph::Index>,
-    request_id: String,
-    command: Command,
-) -> Response {
-    let generation = store.state().generation();
-    let Command::OutlineRead {
-        session_id,
-        path,
-        digest,
-        lines,
-        bytes,
-    } = &command
-    else {
-        return error(
-            request_id,
-            generation,
-            ErrorCode::Internal,
-            "not an outline read",
-        );
-    };
-    let answer =
-        |outline: Option<(u32, Vec<langspan_core::OutlineEntry>)>, skipped: &str| Response {
-            version: PROTOCOL_VERSION,
-            request_id: request_id.clone(),
-            replayed: false,
-            generation,
-            lease_valid: None,
-            outcome: Outcome::ReadOutline {
-                definitions: outline.as_ref().map_or(0, |(total, _)| *total),
-                outline: outline.map(|(_, entries)| entries),
-                skipped: (!skipped.is_empty()).then(|| skipped.into()),
-            },
-        };
-    let (min_lines, min_bytes) = OUTLINE_MIN
-        .get()
-        .copied()
-        .unwrap_or((OUTLINE_MIN_LINES, OUTLINE_MIN_BYTES));
-    if *lines < min_lines && *bytes < min_bytes {
-        return answer(None, "small");
-    }
-    if langspan_core::was_outlined(store.state(), session_id, path, digest) {
-        return answer(None, "shown");
-    }
-    let Some(of) = store
-        .state()
-        .sessions()
-        .get(session_id)
-        .and_then(|session| Registration::of(store.state(), &session.workspace_id))
-    else {
-        return error(
-            request_id,
-            generation,
-            ErrorCode::SessionNotFound,
-            "the session is not registered in a known workspace",
-        );
-    };
-    let found = graph.map(|graph| {
-        graph.with_coverage(&of, |graph| {
-            graph.outline(&of.workspace_id, path, digest, OUTLINE_ENTRIES)
-        })
-    });
-    let (total, symbols) = match found {
-        Some(Ok((Some((total, symbols)), coverage))) if coverage.scanned && !symbols.is_empty() => {
-            (total, symbols)
-        }
-        Some(Ok(_)) | None => return answer(None, "not_indexed"),
-        Some(Err(failure)) => {
-            return error(
-                request_id,
-                generation,
-                ErrorCode::IndexUnavailable,
-                failure.to_string(),
-            );
-        }
-    };
-    let entries = symbols
-        .into_iter()
-        .map(|symbol| langspan_core::OutlineEntry {
-            name: symbol.name,
-            kind: symbol.kind,
-            line: symbol.line,
-            end_line: symbol.end_line,
-            exported: symbol.exported,
-        })
-        .collect();
-    match store.execute(&request_id, &command, &command, now_ms()) {
-        Ok(execution) => match execution.outcome {
-            Outcome::ReadOutline {
-                outline: Some(_), ..
-            } if !execution.replayed => answer(Some((total, entries)), ""),
-            Outcome::ReadOutline { .. } => answer(None, "shown"),
-            outcome @ Outcome::Error { .. } => Response {
-                outcome,
-                ..answer(None, "")
-            },
-            _ => answer(None, "shown"),
-        },
-        Err(e) => error(
-            request_id,
-            generation,
-            ErrorCode::StorageError,
-            e.to_string(),
-        ),
-    }
-}
-
-pub(super) fn check_write(
-    state: &State,
-    graph: Option<&crate::graph::Index>,
-    state_dir: &Path,
-    request_id: String,
-    (session_id, paths, symbols): (&str, &[String], &[String]),
-) -> Response {
-    use langspan_core::{
-        DefinitionFacts, IndexFacts, LineRange, PathFacts, WRITE_CHECK_DEFINITIONS,
-        WRITE_CHECK_PATHS,
-    };
-    let now = now_ms();
-    let generation = state.generation();
-    let request = match langspan_core::write_check_request(state, session_id, paths, symbols) {
-        Ok(request) => request,
-        Err(e) => return relayed(request_id, generation, e.code, e.message),
-    };
-    let Some(of) = Registration::of(state, &request.workspace_id) else {
-        return error(
-            request_id,
-            generation,
-            ErrorCode::WorkspaceNotFound,
-            "the session's workspace is not registered",
-        );
-    };
-    let noticed = langspan_core::write_check_noticed(state, session_id, &request, now);
-    let definitions = match graph.map(|graph| {
-        graph.with_coverage(&of, |graph| {
-            let bound = WRITE_CHECK_DEFINITIONS as usize;
-            let mut found = Vec::new();
-            let mut truncated = false;
-            let mut keep = |mut read: Vec<langspan_core::SymbolRef>| {
-                truncated |= read.len() > bound;
-                read.truncate(bound);
-                found.extend(read);
-            };
-            if request.names.is_empty() {
-                for path in &request.paths {
-                    keep(graph.symbols_in(&of.workspace_id, path, WRITE_CHECK_DEFINITIONS + 1)?);
-                }
-            } else {
-                for name in &request.names {
-                    keep(graph.symbol(&of.workspace_id, name, WRITE_CHECK_DEFINITIONS)?);
-                }
-            }
-            let mut at = Vec::new();
-            for (path, name) in &noticed {
-                at.extend(graph.symbols_at(
-                    &of.workspace_id,
-                    path,
-                    name,
-                    WRITE_CHECK_DEFINITIONS,
-                )?);
-            }
-            Ok((found, truncated, at))
-        })
-    }) {
-        Some(Ok((found, coverage))) if coverage.scanned => Some(found),
-        Some(Ok(_)) | None => None,
-        Some(Err(failure)) => {
-            return error(
-                request_id,
-                generation,
-                ErrorCode::IndexUnavailable,
-                failure.to_string(),
-            );
-        }
-    };
-    let mut files: Vec<String> = request.paths.clone();
-    for symbol in definitions.iter().flat_map(|(found, _, _)| found) {
-        if files.len() < 2 * WRITE_CHECK_PATHS && !files.contains(&symbol.path) {
-            files.push(symbol.path.clone());
-        }
-    }
-    type Read = Option<(langspan_core::FileState, Option<Vec<u8>>)>;
-    let read: std::collections::BTreeMap<&str, Read> = files
-        .iter()
-        .map(|path| (path.as_str(), journal::current_file(&of.root, path)))
-        .collect();
-    let entries = journal::entries_for(state_dir, &of.root, &files);
-    let wall = crate::shell::now_ms();
-    let path_facts: Vec<PathFacts> = request
-        .paths
-        .iter()
-        .map(|path| {
-            let found = read.get(path.as_str()).and_then(Option::as_ref);
-            PathFacts {
-                path: path.clone(),
-                current: found.map(|(version, _)| version.clone()),
-                written: found
-                    .and_then(|(_, content)| content.as_deref())
-                    .map(|content| overwritten(&entries, session_id, path, content, None, wall))
-                    .unwrap_or_default(),
-            }
-        })
-        .collect();
-    let index = definitions.map(|(found, truncated, noticed)| IndexFacts {
-        definitions: found
-            .into_iter()
-            .map(|symbol| {
-                let content = read
-                    .get(symbol.path.as_str())
-                    .and_then(Option::as_ref)
-                    .and_then(|(version, content)| match version {
-                        langspan_core::FileState::Present { digest, .. }
-                            if *digest == symbol.digest =>
-                        {
-                            content.as_deref()
-                        }
-                        _ => None,
-                    });
-                let span = [LineRange {
-                    start_line: symbol.line,
-                    end_line: symbol.end_line.max(symbol.line),
-                }];
-                DefinitionFacts {
-                    body_writers: content.map(|content| {
-                        overwritten(
-                            &entries,
-                            session_id,
-                            &symbol.path,
-                            content,
-                            Some(&span),
-                            wall,
-                        )
-                    }),
-                    symbol,
-                }
-            })
-            .collect(),
-        truncated,
-        noticed,
-    });
-    let mut check = langspan_core::write_check(
-        state,
-        session_id,
-        &request,
-        &path_facts,
-        index.as_ref(),
-        now,
-    );
-    check.shrink_until(|check| {
-        serde_json::to_vec(check).is_ok_and(|bytes| bytes.len() <= WRITE_CHECK_BYTES)
-    });
-    Response {
-        version: PROTOCOL_VERSION,
-        request_id,
-        replayed: false,
-        generation,
-        lease_valid: None,
-        outcome: Outcome::WriteCheck { check },
-    }
+    answer(checked.outcome(breaks, coverage, true))
 }
 
 fn elsewhere_failed(out: &mut impl std::io::Write, event: &str, workspace_id: &str, detail: &str) {
@@ -1758,7 +1474,7 @@ mod frame_tests;
 mod inflight_tests;
 
 mod rename_callers;
-pub(super) use rename_callers::{checked_calls, peer_callers};
+pub(super) use rename_callers::{RenameCallers, checked_calls, peer_callers};
 
 #[cfg(test)]
 #[path = "../../tests/properties/hosts_daemon.rs"]

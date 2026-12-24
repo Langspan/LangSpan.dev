@@ -42,7 +42,6 @@ only. The official Rust SDK handles initialization and stdio transport.
 | `langspan_blind_spots` | List the files the index cannot answer for (partial, never parsed cleanly, waiting, too large, unscanned) and other languages by extension |
 | `langspan_brief` | Deliver bounded, relevant peer work to the asking session |
 | `langspan_changes` | Read file and local-branch observations with scan freshness |
-| `langspan_check_write` | Before a write on a host without hooks: per path, its holder, other sessions' recent lines and whether it is stale; per symbol, a peer's recent signature change, removal or body lines, matched by name; records nothing |
 | `langspan_collision_resolve` | Mark one open collision resolved after reconciling it by hand, recording your session as the resolver |
 | `langspan_collisions` | Read the refusals nobody has reconciled yet: kind, paths, both sessions and whether each is open, resolved or expired |
 | `langspan_commit_mine` | Commit only this session's own uncommitted changes in a shared checkout, with the owner's identity and hooks |
@@ -72,7 +71,7 @@ only. The official Rust SDK handles initialization and stdio transport.
 | `langspan_references` | Find name mentions, with coverage and truncation |
 | `langspan_remember` | Keep a local note about the workspace, named files or one definition (`symbol`), with up to 4 `tags` |
 | `langspan_retract_message` | Withdraw a message this session sent, by ID or `"last"`; its readers are told to disregard it |
-| `langspan_send_message` | Send a local message to one session or every other session in the workspace |
+| `langspan_send_message` | Send a local message to one session or every other session at work in the repository |
 | `langspan_session_register` | Register or reattach a logical participant |
 | `langspan_show_message` | Read one message in full as it was sent, also after acknowledgement; for a briefing line marked `(cut; …)` |
 | `langspan_status` | Inspect open admissions, live or recent sessions, liveness observations and each session's last hook run (`summary.last_hook_age_ms`); `all` and `after` page through every record |

@@ -354,10 +354,15 @@ fn an_admin_opener_covers_unknown_authors_on_an_internal_promotion() {
     for permission in [
         json!({"permission":"admin","user":{"id":71}}),
         json!({"permission":"write","user":{"id":70}}),
+        json!({"user":{"id":70}}),
+        json!({"permission":"admin"}),
     ] {
         check(&pr, &permission, &unknown, "failure");
     }
     pr["head"]["repo"]["id"] = json!(32);
+    check(&pr, &admin, &unknown, "failure");
+    pr["base"] = json!({"repo":{}});
+    pr["head"] = pr["base"].clone();
     check(&pr, &admin, &unknown, "failure");
 }
 

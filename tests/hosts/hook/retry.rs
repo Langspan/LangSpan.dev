@@ -89,10 +89,15 @@ fn with_full_reader(f: &Fixture, test: impl FnOnce(&mut (dyn FnMut() + Send))) {
     let fill = |index| {
         f.call(
             &format!("fill-{index}"),
-            Command::CheckWrite {
-                session_id: "probe".into(),
-                paths: vec!["a.txt".into()],
-                symbols: vec![],
+            Command::GraphSymbol {
+                workspace_id: "demo".into(),
+                name: "a".into(),
+                limit: 1,
+                detail: true,
+                blind_in_scope: false,
+                rank: false,
+                session_id: None,
+                renamed: false,
             },
         )
     };

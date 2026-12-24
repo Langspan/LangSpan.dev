@@ -52,9 +52,6 @@ impl Command {
             | Command::PlanWork { .. }
             | Command::GraphContext { .. }
             | Command::GraphInflight { .. }
-            | Command::GraphExport { .. }
-            | Command::GraphImport { .. }
-            | Command::CheckWrite { .. }
             | Command::CheckCalls { .. } => Route::Index,
             Command::Events { .. }
             | Command::StateSummary { .. }
@@ -65,6 +62,7 @@ impl Command {
             | Command::Changes { .. }
             | Command::Compact { .. }
             | Command::ConfirmMessageOutput { .. }
+            | Command::RetractMessage { .. }
             | Command::ShowMessage { .. }
             | Command::MessageStatus { .. } => Route::Store,
             Command::WorkspaceRemove { apply: false, .. } => Route::Read,
@@ -95,9 +93,7 @@ impl Command {
             | Command::ForgetTold { .. }
             | Command::ConfirmTold { .. }
             | Command::IntentSet { .. }
-            | Command::IntentPlan { .. }
             | Command::IntentEnd { .. }
-            | Command::Reserve { .. }
             | Command::Admit { .. }
             | Command::AdmitExpected { .. }
             | Command::AdmitTool { .. }
@@ -129,7 +125,6 @@ impl Command {
             | Command::SendMessage { .. }
             | Command::AckMessage { .. }
             | Command::Handoff { .. }
-            | Command::RetractMessage { .. }
             | Command::ObserveScan { .. }
             | Command::ObserveCheckout { .. }
             | Command::ObserveCheckoutRun { .. }
@@ -140,7 +135,6 @@ impl Command {
             | Command::RecordWait { .. }
             | Command::AcknowledgeInterface { .. }
             | Command::InterfaceShown { .. }
-            | Command::OutlineRead { .. }
             | Command::Complete { .. }
             | Command::Observe { .. }
             | Command::ObserveTool { .. }

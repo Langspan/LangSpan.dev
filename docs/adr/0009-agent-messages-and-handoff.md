@@ -2,7 +2,10 @@
 
 **Status:** Implementation decision for the owner-directed coordination work,
 24 November 2026. Builds on the briefing paths of
-[ADR 0004](0004-automatic-peer-briefing.md). It adds a way to tell another
+[ADR 0004](0004-automatic-peer-briefing.md). Changed on 24 December 2026:
+[nothing owed is dropped](#change-of-24-december-2026-nothing-owed-is-dropped)
+replaces what is said below about the 64-message limit, the history, the order
+and the sessions of a message to everyone. It adds a way to tell another
 session something; it holds no file and changes no admission.
 
 ## Context
@@ -220,6 +223,46 @@ read. A message neither held nor in the log is `unknown_message`, or
 `message_not_kept` once retention has deleted events. Wire protocol stays
 version 3: the command, outcome, event fields and the flag are additions, with
 golden vectors in `fixtures/`.
+
+## Change of 24 December 2026: nothing owed is dropped
+
+The 65th message pushed out the first, unread; a message to everyone reached
+one folder only, so the landing sent it to each; and an unread message held
+back the compaction of the log. Now:
+
+- A message to one session, a handoff and a message to files wait in a list
+  per workspace. A message to everyone waits in one list per repository (per
+  workspace outside Git), where each session at work has a position. The
+  message goes once the smallest position is past it. No count of readers is
+  kept: the smallest position is worked out when a position moves or a session
+  ends (24 microseconds with 500 sessions and 9,900 messages).
+- A session that starts later begins at the end of that list. One that ends,
+  or is ended by the coordinator, leaves it.
+- One agent at work in two folders has an ID in each (`ID` and `ID.w` with 8 or
+  12 hexadecimal digits). It is one reader and one sender to everyone, and
+  leaves the list when it has ended in every folder. A subagent is its own.
+- A message to one session waits for it after its end, since a person can resume
+  it. A subagent that ended does not come back, so what was sent to it goes.
+- A briefing takes what is owed oldest first, first what was sent to that
+  session, and says in `more_messages` how many still wait.
+- Each list holds at most 10,000 messages; past that the oldest is dropped and
+  each session that was still owed it is told once.
+- The lists are part of the snapshot, so the log can be compacted under them.
+- Withdrawing reads the readers from the log. Each is sent an ordinary message
+  from LangSpan to disregard the text, unless it has ended; there is no list of
+  withdrawals. In a sentence of LangSpan's own, another's words stand in
+  quotation marks and hold none.
+
+- A hook, or a briefing over MCP, records all the messages it placed in one
+  event, `messages_read` (session, message IDs, `via`, `at_ms`, `generation`),
+  and nothing when it placed none. `message_acknowledged` stays for one message:
+  a push, `langspan ack`, and the logs of earlier builds. Once a hook confirms
+  its output, the receipt of its offer, which holds the texts, is deleted; the
+  confirmation's own receipt goes after a day, as a briefing's does.
+
+A 0.70 store opens: what a session had not acknowledged stays owed to it. An
+earlier build does not open a store of this one
+([ADR 0038](0038-store-rollback.md), 24 December 2026).
 
 ## Consequences and limits
 

@@ -338,9 +338,9 @@ Decided and built 25 November 2026.
   compaction aborts with `snapshot_mismatch`, logs the fields that differ and
   deletes nothing. A crash before the commit leaves the previous log.
 - **N never cuts inside open work.** N stops before the event that opened
-  any admission, push turn, waiting landing or unacknowledged message still
-  open; the report names it (`held_by`). An unacknowledged message therefore
-  holds retention until it is acknowledged or leaves the workspace's 64.
+  any admission, push turn or waiting landing still open; the report names it
+  (`held_by`). A message waiting to be read is in the state, and since
+  24 December 2026 does not hold the log.
 - **The clock anchor of what is left stays.** A daemon start writes
   `booted` and `clock_anchored`, by which `today` places a generation's
   events on a day. A compaction keeps the start of the generation of the
@@ -457,7 +457,7 @@ and replays only the events after it; the first start after the upgrade
 replays the log once and writes the first one.
 
 - **Same table and format.** It is a `snapshots` row with `cutoff_ms` zero,
-  in the snapshot format compaction writes; no schema or marker change. A
+  in the snapshot format compaction writes. A
   compaction that deletes events always writes a nonzero `cutoff_ms`, so the
   store is compacted through the newest row with a nonzero one, or nowhere.
   That, not the newest row, is what refuses a retry or a `replay --at`
@@ -468,6 +468,16 @@ replays the log once and writes the first one.
   answered as before: from its receipt, or, when the receipt cannot be read,
   from the newest snapshot at or below the retry's position and the events
   after it.
+- **An update starts from it** (24 December 2026, schema marker 5). The rules
+  for messages changed, so the log before such a snapshot, replayed, gives
+  another list of messages than the snapshot does. The first start therefore
+  reads the newest one by the new rules, writes it back with `cutoff_ms` -1 in
+  the transaction that sets the marker, and replays nothing before it: 2.66
+  million events would have been 24 to 36 s without a coordinator. A
+  compaction does not cut below this base until the window has passed it, and
+  names the base and that time in `held_by`; until then the file keeps those
+  events. The first compaction that passes it starts from it, is checked as
+  always, and removes it. An older build refuses marker 5 before it writes.
 - **Checked as compaction's is.** The snapshot is read back from its JSON and
   must equal the state the coordinator holds, or it is not written and a
   `snapshot_skipped` line names the fields that differ. A failed write is
@@ -479,10 +489,8 @@ replays the log once and writes the first one.
   under 0.7 s. Start also reads every receipt once to count those this build
   cannot read: 0.7 s (2.3 s cold) for those 348 MB, so roughly 13 to 43 s for
   the customer's 6.5 GB. That scan is not bounded by this change.
-- **Rolling back.** An earlier build opens the store and starts from the
-  newest snapshot correctly, but takes it for a compaction: it refuses a
-  retry with an unreadable receipt from before it, refuses `replay --at`
-  below it, and reads `report`'s open intents from it.
+- **Rolling back.** An earlier build stops at a store with marker 5 and says
+  so; going back needs a copy of the store made before the update.
 
 ## Roadmap
 
@@ -526,7 +534,8 @@ an hour. Other receipts stay for the whole window. An interrupted landing is
 recorded days later under the same ID and would be recorded twice, and the daily
 summary reads refused admissions. A briefing that changed
 nothing keeps no receipt. A briefing that offers a message or an in-flight
-symbol keeps one, which its confirmation reads.
+symbol keeps one, which its confirmation reads and deletes; the confirmation's
+own goes after a day.
 
 ## J7 amendment (24 December 2026): by hand in slices too, and new files get smaller
 

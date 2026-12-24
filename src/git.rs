@@ -3,7 +3,6 @@ pub(crate) mod github;
 #[cfg(test)]
 mod identity_tests;
 pub(crate) mod landing_policy;
-#[cfg(unix)]
 pub mod line_writer;
 pub mod observer;
 pub(crate) mod oid;
@@ -118,7 +117,7 @@ pub fn identity_if_repository(cwd: &Path, deadline: Instant) -> Result<Option<Id
         )));
     }
     if !errors.is_empty() {
-        return Err(GitError::Failed("read-only Git operation emitted a warning; observation is incomplete, check repository state".into()));
+        return Err(warned());
     }
     identity_from(cwd, &paths, deadline).map(Some)
 }
@@ -222,11 +221,22 @@ pub fn output_with_env(
     if status.success() {
         return Ok(bytes);
     }
-    // Repository-controlled stderr can contain private values; do not relay it.
-    Err(GitError::Failed(format!(
+    Err(unanswered(args, status))
+}
+
+/// Repository-controlled stderr can contain private values; it is not relayed.
+fn unanswered(args: &[&str], status: std::process::ExitStatus) -> GitError {
+    GitError::Failed(format!(
         "read-only Git operation `git {}` failed ({status}); check repository state",
         args.first().copied().unwrap_or_default()
-    )))
+    ))
+}
+
+fn warned() -> GitError {
+    GitError::Failed(
+        "read-only Git operation emitted a warning; observation is incomplete, check repository state"
+            .into(),
+    )
 }
 
 /// Run Git and return its exit status with its bounded standard output, for
@@ -241,7 +251,7 @@ pub fn run_with_env(
 ) -> Result<(std::process::ExitStatus, Vec<u8>), GitError> {
     let (status, bytes, errors) = run_with_errors(cwd, args, env, deadline, limit)?;
     if status.success() && !errors.is_empty() {
-        return Err(GitError::Failed("read-only Git operation emitted a warning; observation is incomplete, check repository state".into()));
+        return Err(warned());
     }
     Ok((status, bytes))
 }
@@ -367,7 +377,7 @@ pub(crate) const BATCH_SSH: &str = "ssh -o BatchMode=yes";
 /// What Git runs when it would ask a person for a username or password: a
 /// command that fails, so Git gives up at once. Credential helpers are asked
 /// before it and still answer.
-const NO_ASKPASS: &str = "/usr/bin/false";
+pub(crate) const NO_ASKPASS: &str = "/usr/bin/false";
 
 /// As `run_with_env`, for commands that talk to a remote. A server may print
 /// progress or notices on standard error when nothing is wrong, so only the
@@ -736,6 +746,29 @@ fn run_fed(
         Err(RunError::Read(e)) => Err(GitError::Io(format!("cannot read Git output: {e}"))),
         Err(RunError::Wait(e)) => Err(GitError::Io(e.to_string())),
     }
+}
+
+/// Hand each NUL-ended record of Git's answer, however long that is, to `each`.
+pub(crate) fn records(
+    cwd: &Path,
+    args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
+    deadline: Instant,
+    mut each: impl FnMut(&[u8]) -> Result<(), String>,
+) -> Result<(), GitError> {
+    let (status, bytes, errors) = run_with_errors(cwd, args, env, deadline, usize::MAX)?;
+    if !status.success() {
+        return Err(unanswered(args, status));
+    }
+    if !errors.is_empty() {
+        return Err(warned());
+    }
+    for record in bytes.split_inclusive(|byte| *byte == 0) {
+        let whole = record.strip_suffix(b"\0");
+        each(whole.ok_or_else(|| corrupt("Git NUL enumeration is incomplete"))?)
+            .map_err(GitError::Corrupt)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

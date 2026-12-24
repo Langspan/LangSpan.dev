@@ -13,8 +13,7 @@ records the local foundation. The derived source index lives in
 
 Wire protocol is version 10, the only one answered (a new wire field adds a
 named capability, not a version, ADR 0037), and the SQLite schema
-marker version 4 (retention, J7 in
-[ADR 0025](adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md));
+marker version 5 ([ADR 0038](adr/0038-store-rollback.md));
 older persisted records remain readable. The
 [coordination protocol specification](protocol/README.md) states the part of
 the wire protocol another coordinator or client implements (ADR 0043), with JSON
@@ -34,7 +33,7 @@ namespace may depend on lower layers.
 | --- | --- | --- |
 | utility | `text` | text helpers, redaction, source tokens and signature arity |
 | | `ids` | ids, `sha256`, `registration` |
-| | `time` | `clock`, `local_day`, `zone` |
+| | `time` | `clock` |
 | | `protocol` | the wire protocol and page budgets |
 | | `regions` | `regions`, `breaks` |
 | | `hosts` | the host catalog and the hook's port types: `vendor`, `tool_names`, the hosts' session namespaces (`SOURCE`) and `HOST_DIRS` |
@@ -43,7 +42,7 @@ namespace may depend on lower layers.
 | | `process` | child processes |
 | | `ipc` | `client`, `autostart` |
 | | `store` | the SQLite event store |
-| | `graph` | the source index: `graph`, `index_file` |
+| | `graph` | the source index: `graph` |
 | | `shell` | shell command parsing and snapshots |
 | | `tmux` | the terminal multiplexer adapter |
 | | `install` | `install`, install detection (`user_install::detect`), `user_install`, `setup_connection`, `guidance`, `service`, `binary_version` |

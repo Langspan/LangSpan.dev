@@ -51,14 +51,14 @@ pub fn handed_off(state_dir: &Path, root: &Path, lead: &str) -> Result<Vec<Hando
         .iter()
         .filter_map(|commit| git(&["rev-parse", "--verify", &format!("{commit}^{{commit}}")]))
         .collect();
-    let history = state.message_history().get(&workspace);
+    let sent = crate::store::EventReader::open(&state_dir.join("state.sqlite3"))?
+        .messages_to(&workspace, lead)?;
     let mut ready: Vec<(u64, String, String, String)> = Vec::new();
-    for message in history.into_iter().flatten().rev() {
-        let to_lead = matches!(&message.to, langspan_core::Recipient::Session { session_id } if session_id == lead);
+    for message in sent {
         let (Some(from), Some(named)) = (&message.from, handed_commit(&message.text)) else {
             continue;
         };
-        if !to_lead || message.retracted || !message.message_id.starts_with(HANDOFF_ID) {
+        if !message.message_id.starts_with(HANDOFF_ID) {
             continue;
         }
         let Some(full) = git(&["rev-parse", "--verify", &format!("{named}^{{commit}}")]) else {

@@ -1,8 +1,8 @@
-//! The source graph and write checks.
+//! The source graph.
 
 use langspan_core::{
-    BlindSpots, GraphCoverage, ImpactLevel, InflightNotice, LineRange, MapArea, MapEdge, NameRef,
-    PlanEdge, PlanLive, RankReason, Rename, ScanFailure, SymbolPath, SymbolRef, WriteCheck,
+    BlindSpots, GraphCoverage, ImpactLevel, InflightNotice, MapArea, MapEdge, NameRef, PlanEdge,
+    PlanLive, RankReason, Rename, ScanFailure, SymbolPath, SymbolRef,
 };
 
 fn index_incomplete(coverage: &GraphCoverage) -> bool {
@@ -317,114 +317,6 @@ fn print_symbol_detail(symbol: &SymbolRef) {
     }
 }
 
-/// Line ranges as `1-2, 6`.
-fn line_ranges(ranges: &[LineRange]) -> String {
-    ranges
-        .iter()
-        .map(|r| {
-            if r.start_line == r.end_line {
-                r.start_line.to_string()
-            } else {
-                format!("{}-{}", r.start_line, r.end_line)
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-/// A write check (roadmap B26). Paths, names and signatures are quoted:
-/// repository text, shown as data.
-pub(super) fn print_write_check(check: &WriteCheck) -> Result<(), crate::Error> {
-    println!("{}", langspan_core::WRITE_CHECK_LABEL);
-    let seconds = |age_ms: u64| format!("{}s ago", age_ms / 1000);
-    let q = |text: &str| serde_json::to_string(text);
-    for path in &check.paths {
-        let mut parts = vec![
-            match &path.held_by {
-                Some(holder) => format!("held by {holder}"),
-                None => "not held".to_owned(),
-            },
-            match path.stale {
-                Some(true) => "changed since this session last read it",
-                Some(false) => "as this session last read it",
-                None => "no read by this session recorded",
-            }
-            .to_owned(),
-        ];
-        for unread in &path.unread_lines {
-            let lines = if unread.lines.is_empty() {
-                "not known".to_owned()
-            } else {
-                line_ranges(&unread.lines)
-            };
-            parts.push(format!(
-                "{} wrote lines {lines} {}",
-                unread.session_id,
-                seconds(unread.age_ms)
-            ));
-        }
-        if path.omitted_writers > 0 {
-            parts.push(format!("{} more writer(s) left out", path.omitted_writers));
-        }
-        println!("{}: {}.", q(&path.path)?, parts.join("; "));
-    }
-    if !check.index_ready {
-        println!(
-            "Symbols not checked: the source index has no complete scan of this workspace yet."
-        );
-        return Ok(());
-    }
-    for symbol in &check.symbols {
-        let by = symbol.by_session.as_deref().unwrap_or("an unknown session");
-        let age = symbol.age_ms.map(seconds).unwrap_or_default();
-        let what = match symbol.change.as_str() {
-            "signature" => format!(
-                "signature changed by {by} {age}, from {} to {}",
-                q(symbol.before.as_deref().unwrap_or_default())?,
-                q(symbol.after.as_deref().unwrap_or_default())?
-            ),
-            "removed" => match &symbol.renamed_to {
-                Some(new) => format!("renamed to {} by {by} {age}", q(new)?),
-                None => format!("removed by {by} {age}"),
-            },
-            _ => format!(
-                "body lines {} written by {by} {age}",
-                line_ranges(&symbol.lines)
-            ),
-        };
-        let intents = if symbol.intents.is_empty() {
-            String::new()
-        } else {
-            format!("; intent of {} names it", symbol.intents.join(", "))
-        };
-        println!(
-            "{} ({} in {}): {what}{intents}.",
-            q(&symbol.name)?,
-            symbol.kind,
-            q(&symbol.path)?
-        );
-    }
-    if check.symbols.is_empty() {
-        println!("No recent change by another session to these symbols is recorded.");
-    }
-    if check.omitted_symbols > 0 {
-        println!("{} more symbol change(s) left out.", check.omitted_symbols);
-    }
-    if check.unchecked_bodies > 0 {
-        println!(
-            "{} definition(s) not compared with recent writes: their file is not indexed at its current content, or another session's write changed lines the journal does not know.",
-            check.unchecked_bodies
-        );
-    }
-    if check.definitions_truncated {
-        println!(
-            "More definitions matched than one check compares ({}): body changes to the rest are not shown.",
-            langspan_core::WRITE_CHECK_DEFINITIONS
-        );
-    }
-    Ok(())
-}
-
 pub(super) fn print_graph_inflight(
     inflight: &[InflightNotice],
     coverage: &GraphCoverage,
@@ -459,39 +351,6 @@ pub(super) fn print_graph_inflight(
     if !inflight.is_empty() {
         println!("Matches are by name, not resolved.");
     }
-}
-
-pub(super) fn print_graph_imported(
-    workspace_id: &str,
-    applied: &bool,
-    loaded: &u32,
-    different: &u32,
-    kept: &u32,
-    over_limits: &u32,
-    malformed: &u32,
-) {
-    let head = if *applied {
-        format!("Loaded {loaded} files into workspace {workspace_id}")
-    } else {
-        format!(
-            "Dry run: {loaded} files have the same content here and can be loaded into workspace {workspace_id}"
-        )
-    };
-    let mut parts = vec![
-        head,
-        format!("{different} differ or are missing here and are left to the indexer"),
-    ];
-    for (n, suffix) in [
-        (*kept, "are already indexed here and are kept"),
-        (*over_limits, "lines over a parse bound were skipped"),
-        (*malformed, "malformed lines were skipped"),
-    ] {
-        if n > 0 {
-            parts.push(format!("{n} {suffix}"));
-        }
-    }
-    let tail = if *applied { "" } else { " Add --apply." };
-    println!("{}.{tail}", parts.join("; "));
 }
 
 pub(super) fn print_graph(

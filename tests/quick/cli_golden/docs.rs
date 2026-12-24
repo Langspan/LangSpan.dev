@@ -43,7 +43,6 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/usage/commits-in-a-shared-checkout.md",
     "docs/usage/commits-in-a-shared-checkout.md#hold-a-commit-made-outside-an-agent-shell",
     "docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch",
-    "docs/usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch",
     "docs/usage/commits-in-a-shared-checkout.md#take-over-an-ended-sessions-uncommitted-work",
     "docs/usage/configuration-and-limits.md",
     "docs/usage/configuration-and-limits.md#retention",
@@ -93,7 +92,6 @@ const DENY: &[&str] = &[
     "demo",
     "swarm",
     "task",
-    "ship",
     "remote",
     "catch-up",
     "land",
@@ -519,12 +517,7 @@ fn denied(words: &[String]) -> bool {
                 || value.split('/').any(|part| part == "..")
                 || matches!(
                     w.split('=').next().unwrap(),
-                    "--" | "--apply"
-                        | "--allow-network"
-                        | "--sync"
-                        | "--submit"
-                        | "--open"
-                        | "--follow"
+                    "--" | "--apply" | "--allow-network" | "--submit" | "--open" | "--follow"
                 )
         })
 }

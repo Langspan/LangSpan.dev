@@ -170,8 +170,8 @@ fn a_lost_coordinator_reply_survives_restart_and_broadcast_reaches_both_readers(
     let mut q = db
         .prepare(
             "SELECT json_extract(event_json,'$.session_id'),json_extract(event_json,'$.via')
-        FROM events WHERE json_extract(event_json,'$.type')='message_acknowledged'
-        AND json_extract(event_json,'$.message_id')='restart-msg' ORDER BY seq",
+        FROM events WHERE json_extract(event_json,'$.type')='messages_read'
+        AND json_extract(event_json,'$.messages[0]')='restart-msg' ORDER BY seq",
         )
         .unwrap();
     let acks: Vec<(String, String)> = q
@@ -248,6 +248,45 @@ fn a_confirmation_names_only_placed_messages_and_replays_its_first_result() {
     );
     assert_eq!(f.status("second")["state"], "done");
     assert_eq!(f.status("first")["state"], "pending");
+}
+
+#[test]
+fn a_hook_stores_one_event_for_all_it_placed_and_nothing_when_it_placed_none() {
+    let f = Fixture::new();
+    let session = format!("codex.{BOB}");
+    f.start_session("codex", BOB);
+    for id in ["one", "two", "three"] {
+        f.send(&["message", "work", id, "--request-id", id]);
+    }
+    let db = rusqlite::Connection::open(f.state_dir().join("state.sqlite3")).unwrap();
+    let rows = || -> (i64, i64) {
+        let count = "SELECT (SELECT count(*) FROM events), (SELECT count(*) FROM receipts)";
+        db.query_row(count, [], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+    };
+    let brief = |id| {
+        let command = json!({"op":"brief","session_id":session,"max_peers":4,"deliver":true,"confirm_messages":true});
+        match wire(&f, id, command).outcome {
+            langspan_core::Outcome::Briefing { briefing } => briefing.messages.len(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let (events, receipts) = rows();
+    assert_eq!(brief("offer"), 3);
+    let confirm = json!({"op":"confirm_message_output","session_id":session,"brief_id":"offer","message_ids":["one","two","three"]});
+    let confirmed = wire(&f, "confirm", confirm.clone());
+    assert!(matches!(
+        confirmed.outcome,
+        langspan_core::Outcome::MessageOutputConfirmed { confirmed: 3, .. }
+    ));
+    assert_eq!(rows(), (events + 1, receipts + 1));
+    assert!(wire(&f, "confirm", confirm).replayed);
+    assert_eq!(brief("offer"), 0);
+    assert_eq!(brief("nothing-new"), 0);
+    assert_eq!(rows(), (events + 1, receipts + 1));
+    for id in ["one", "two", "three"] {
+        assert_eq!(f.status(id)["recipients"][0]["via"], "briefing");
+    }
 }
 
 fn start_prompt(f: &Fixture, prompt: &Value, stdout: Stdio) -> Child {
@@ -346,5 +385,51 @@ fn a_failed_handoff_stays_with_its_first_reader_after_restart() {
     assert_eq!(
         recipient_statuses(&done),
         [(format!("codex.{BOB}"), "delivered".into())]
+    );
+}
+
+#[test]
+fn a_message_to_everyone_waits_for_a_session_in_another_folder_of_the_repository() {
+    let mut f = Fixture::new();
+    let folder = f.base.join("folder");
+    let git = |arguments: &[&str]| support::git(&f.root(), arguments);
+    git(&["init", "--quiet"]);
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "one"]);
+    git(&["worktree", "add", "--quiet", folder.to_str().unwrap()]);
+    let there = |f: &Fixture, name: &str| {
+        let mut command = support::hook_command(&f.state_dir(), "codex", "folder", &folder, &[]);
+        let output = support::hook_output(&mut command, &lifecycle(name, BOB, &folder));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    f.start_session("claude-code", ALICE);
+    there(&f, "SessionStart");
+    let alice = format!("claude-code.{ALICE}");
+    let limit = Duration::from_secs(30);
+    support::wait_until("both folders are one repository", limit, || {
+        let (_, status) = f.cli(&["status", "--all", "--json"]);
+        status.matches("\"repository_id\"").count() >= 2
+    });
+    f.send(&[
+        "message",
+        "work",
+        "main has moved",
+        "--from",
+        &alice,
+        "--request-id",
+        "m1",
+    ]);
+    let mut daemon = f.child.take().unwrap();
+    daemon.kill().unwrap();
+    daemon.wait().unwrap();
+    f.start();
+    assert_eq!(f.status("m1")["state"], "pending");
+    assert!(there(&f, "UserPromptSubmit").contains("main has moved"));
+    assert!(!there(&f, "UserPromptSubmit").contains("main has moved"));
+    let status = f.status("m1");
+    assert_eq!(status["state"], "done", "{status}");
+    assert_eq!(
+        status["recipients"][0]["session_id"],
+        format!("codex.{BOB}")
     );
 }

@@ -38,7 +38,9 @@ impl Index {
             |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))),
         )?;
         let retries = Retries::load(&self.connection, workspace_id, Retries::COMPARE, pass)?;
-        let kept = |p: &String| scan.dirty.contains_key(p) || scan.unobserved.contains(p);
+        let kept = |p: &String| {
+            scan.dirty.contains_key(p) || crate::git::observer::left_out(&scan.unobserved, p)
+        };
         let tx = self.connection.transaction()?;
         for path in compared.keys().filter(|p| !kept(p)) {
             delete_for_path(&tx, &["inflight_files", "inflight"], workspace_id, path)?;
@@ -227,19 +229,15 @@ impl Index {
         name: &str,
         max_files: usize,
     ) -> Result<bool, Failure> {
-        let limit = i64::try_from(max_files.saturating_add(1)).unwrap_or(i64::MAX);
-        let count: i64 = self.query_one(
-            "SELECT COUNT(*) FROM (
-                 SELECT path FROM symbols INDEXED BY symbols_by_name
-                 WHERE workspace_id = ?1 AND name = ?2
-                 UNION
-                 SELECT path FROM refs WHERE workspace_id = ?1 AND name = ?2
-                 LIMIT ?3
-             )",
-            params![workspace_id, name, limit],
+        let enough = max_files.saturating_add(1);
+        let mut files: BTreeSet<String> = self.query_all(
+            "SELECT DISTINCT path FROM symbols INDEXED BY symbols_by_name
+             WHERE workspace_id = ?1 AND name = ?2 LIMIT ?3",
+            params![workspace_id, name, enough as i64],
             |r| r.get(0),
         )?;
-        Ok(count >= limit)
+        files.extend(self.files_mentioning(workspace_id, name, enough)?);
+        Ok(files.len() > max_files)
     }
 }
 

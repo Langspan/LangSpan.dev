@@ -1159,3 +1159,55 @@ fn no_test_here_gives_the_parse_engine_a_deadline_a_slow_host_can_run_out() {
         short.join("\n")
     );
 }
+
+#[test]
+fn a_check_killed_while_it_reads_a_changed_checkout_leaves_no_index_lock_behind() {
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+    let repo = Repo::new("trunk");
+    repo.write(".gitattributes", "touched filter=hold\n");
+    repo.write("touched", "same\n");
+    repo.write("changed", "before\n");
+    repo.commit("base");
+    for fifo in ["reached", "never"] {
+        let made = Command::new("mkfifo")
+            .arg(repo.join(".git").join(fifo))
+            .status();
+        assert!(made.unwrap().success());
+    }
+    let hold_while_git_has_the_index_locked = "if [ -e \"${GIT_INDEX_FILE:-.git/index}.lock\" ]; then echo > .git/reached; cat .git/never; fi; cat";
+    repo.git(&[
+        "config",
+        "filter.hold.clean",
+        hold_while_git_has_the_index_locked,
+    ]);
+    repo.write("touched", "same\n");
+    repo.write("changed", "after\n");
+    let mut check = Command::new(env!("CARGO_BIN_EXE_gate-checks"))
+        .args([
+            "test-integrity",
+            "diff",
+            "--base",
+            "HEAD",
+            "--deadline",
+            "60",
+        ])
+        .current_dir(repo.path())
+        .env_remove("GIT_INDEX_FILE")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let (sender, reached) = std::sync::mpsc::channel();
+    let fifo = repo.join(".git/reached");
+    std::thread::spawn(move || sender.send(std::fs::read(fifo)));
+    let held = reached.recv_timeout(std::time::Duration::from_secs(20));
+    let group = libc::pid_t::try_from(check.id()).unwrap();
+    unsafe { libc::killpg(group, libc::SIGKILL) };
+    check.wait().unwrap();
+    assert!(held.is_ok(), "the check never locked an index");
+    let locked = repo.join(".git/index.lock").exists();
+    assert!(!locked, "the killed check left .git/index.lock");
+    repo.git(&["config", "--unset", "filter.hold.clean"]);
+    repo.git(&["add", "changed"]);
+    assert_eq!(repo.git(&["diff", "--cached", "--name-only"]), "changed");
+}

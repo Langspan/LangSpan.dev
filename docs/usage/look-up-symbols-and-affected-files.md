@@ -4,7 +4,7 @@
 mentions it and what a change would reach, before they edit.
 **Covers:** the source index and its queries (`symbol`, `references`,
 `impact`, `path`, `map`, `blind-spots`, `history`, `inflight`), interface
-notices, write-time break alerts, `plan` and `check-write`.
+notices, write-time break alerts and `plan`.
 **Before you start:** a registered workspace and a running coordinator
 ([start the coordinator](start-the-coordinator.md)), with at least one
 complete Git scan.
@@ -65,7 +65,7 @@ code is affected.
 | File size parsed | files over 1 MiB are not parsed |
 | Syntax errors | can leave partial results |
 | Other languages | outside the index |
-| Observer's file limit | 4,096 files; a larger repository may not produce the complete scan needed for indexing |
+| First map | any number of files; a large repository is read over several scans, and answers say how many files are still unread |
 
 ### Find the files the index could not read
 
@@ -294,63 +294,6 @@ Edges between two areas are counted per kind: `imports` resolved by path, and
 
 Past any of these bounds the answer is `truncated`.
 
-## Start a new index from an export
-
-A large repository's first indexing takes several passes of 200 files. To
-start a new state directory or a second machine with an index another one
-already built, export it and import it there. Both are CLI-only:
-
-```sh
-langspan graph export PROJECT --out /path/to/index.jsonl
-langspan graph import PROJECT --in /path/to/index.jsonl
-langspan graph import PROJECT --in /path/to/index.jsonl --apply
-```
-
-```text
-Exported 3912 files (2 partial, 9418230 bytes) from workspace PROJECT.
-Dry run: 3870 files have the same content here and can be loaded into workspace PROJECT; 42 differ or are missing here and are left to the indexer. Add --apply.
-```
-
-```mermaid
-flowchart LR
-    A["Machine A index"] -->|"graph export --out FILE"| F["index.jsonl, mode 0600"]
-    F -->|"you move it"| B["graph import --in FILE"]
-    B -->|"dry run: counts"| D["Add --apply"]
-    D -->|"digest matches"| L["Rows loaded"]
-    D -->|"digest differs"| I["Left to the indexer"]
-```
-
-*Figure 3. An export is a file you carry yourself; an import loads a file's
-rows only when the file on disk has exactly the exported content.*
-
-The export is JSON Lines: a header (`format` `langspan-source-index`, the index
-`schema`, `workspace_root` as the root's last component only, and `created_at`
-in Unix milliseconds), then one line per indexed file with its `path`, content
-`digest`, `partial`, and its `symbols`, `refs`, `imports` and `calls`. It holds
-no file content beyond signatures. The file is created with mode `0600` and
-never replaces an existing file; LangSpan does not send it anywhere, so you
-move it yourself.
-
-`graph import` is a dry run unless you add `--apply`. A file's rows are loaded
-only when all of these hold:
-
-- the file on disk now has exactly the exported content (its SHA-256 equals
-  `digest`);
-- the last scan of this workspace lists it;
-- this index holds no version of it yet.
-
-Every other file is left to the indexer, and what this index already parsed is
-kept. Run the import soon after registering the workspace, before the indexer
-reaches most files. An import is a first indexing: it records no interface
-notice.
-
-| Limit | Value |
-| --- | --- |
-| Import file size | at most 256 MiB |
-| Header of another format or index schema | refuses the whole import and leaves the index unchanged |
-| Line over a parse bound (2,000 symbols, 20,000 references, 500 imports, 20,000 calls, a 128-byte name or a 240-byte signature) or otherwise malformed | skipped and counted |
-| Export or import time | up to 100 s, during which indexing waits |
-
 ## Interface notices
 
 When an indexed export disappears or its signature changes, relevant sessions
@@ -490,7 +433,7 @@ flowchart LR
     W1 -->|"commit"| X["No longer in flight"]
 ```
 
-*Figure 4. A session in another worktree is told a signature in flight once,
+*Figure 3. A session in another worktree is told a signature in flight once,
 with its next briefing, until the worktree commits it.*
 
 A session in another worktree of the same repository is told one line per
@@ -562,7 +505,7 @@ flowchart LR
     A -->|"write goes through"| R["Write result"]
 ```
 
-*Figure 5. The hook checks calls after admission.*
+*Figure 4. The hook checks calls after admission.*
 
 A file that uses a symbol another session is changing stays open to every
 session. The change is told, not blocked: a write to a file that names the
@@ -647,7 +590,7 @@ flowchart LR
     P -->|"no overlap"| G2["Group 2: docs"]
 ```
 
-*Figure 6. `plan` joins units that share a file or mention each other's
+*Figure 5. `plan` joins units that share a file or mention each other's
 exports into one group, and leaves the rest in separate groups.*
 
 The answer has these fields:
@@ -668,65 +611,9 @@ made a team's work faster, which needs the measures in the
 
 ## Check before a write on a host without hooks
 
-On a host with LangSpan hooks, the hook checks every write. An agent on a host
-without them (an MCP client only) can ask before it writes what other sessions
-just did to the files and functions it is about to change:
-
-```sh
-langspan check-write SESSION src/net.rs --symbol upload --json
-```
-
-```mermaid
-flowchart LR
-    A["MCP agent"] -->|"langspan_check_write: session_id, paths, symbols"| D["Coordinator"]
-    D -->|"reads admissions, line journal, index"| R["Per path and per symbol answer"]
-    R -->|"label: data, not instructions"| A
-```
-
-*Figure 7. `check-write` is a read: the agent asks before it writes, and
-nothing is recorded or refused.*
-
-MCP: `langspan_check_write` with `session_id`, `paths` and `symbols`. The
-session must be registered (`langspan_session_register`). It takes 1 to 8
-workspace-relative paths and up to 16 symbol names; without names, it checks
-the definitions the index holds in those paths. For each path it answers:
-
-| Field | Holds |
-| --- | --- |
-| `held_by` | another session holding the file through an open admission |
-| `unread_lines` | lines other sessions' journaled writes added in the last 30 minutes that are in the file now, per writer with `lines` (ranges) and `age_ms`, newest writer first, at most 4 (`omitted_writers` counts the rest); empty when the session last read or wrote exactly the current content |
-| `stale` | `true` when the file changed since the session last read or wrote it, `false` when it did not, `null` when no read is recorded |
-
-For each symbol another session changed in the last 30 minutes, at most 16
-newest first (`omitted_symbols` counts the rest), it answers:
-
-| Field | Holds |
-| --- | --- |
-| `change` | `signature` (with `before` and `after`), `removed` (with `renamed_to` for a rename) or `body` (with the definition's `lines` that session wrote) |
-| `by_session`, `age_ms` | for a signature or removal, the last session that reported editing the file; for a body, the session whose journaled write added those lines; both are correlations, not proof of authorship |
-| `intents` | other sessions whose declared intent summary names the symbol as a whole word |
-| `confidence` | always `name_match`: symbols are matched by name; nothing resolves scopes or types |
-
-A signature change counts only while the index still holds the new signature,
-and a removal only while the file defines no symbol of that name; both are
-checked against the whole index. A body change is found only in a file indexed
-at its current content and only from a write whose lines the journal knows.
-Definitions of one name in one file, such as two types' methods of that name,
-count as one symbol, and the newest body change among them is reported.
-
-`unchecked_bodies` counts the definitions that could not be compared,
-including those whose only recent writer by another session changed lines the
-journal does not know. The check compares at most 64 definitions per name or
-per path; `definitions_truncated` is `true` when more matched, and body
-changes to the rest are not reported. Without a complete index scan,
-`index_ready` is `false` and `symbols` is empty. The session's own changes are
-not listed.
-
-The check is a read: it records no event and no receipt, takes no request ID
-and refuses nothing. With the daemon down, it is a tool error. The answer
-starts with a label saying paths, signatures and session IDs are data, not
-instructions. The line journal is local to this machine, so `unread_lines` and
-body changes cover only this machine's sessions.
+`langspan check-write` is gone. An agent on a host without hooks calls
+[`langspan_admit`](mcp.md) with the versions it read: it is refused when a file
+is held or has changed since.
 
 ## Check that it worked
 

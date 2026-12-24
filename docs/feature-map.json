@@ -82,8 +82,8 @@
           "id": "doctor",
           "name": "Doctor",
           "status": "released",
-          "summary": "Say what is and isn't working, each line `ok` or `FIX` with the fix, and restore working copies that lost lines `HEAD` gained.",
-          "where": ["`langspan doctor`", "`langspan doctor restore`", "the last step of `langspan setup`"],
+          "summary": "Say what is and isn't working, each line `ok` or `FIX` with the fix, and name working copies that lost lines `HEAD` gained.",
+          "where": ["`langspan doctor`", "the last step of `langspan setup`"],
           "commands": ["doctor"],
           "modules": ["src/cli/doctor.rs", "src/cli/doctor"],
           "docs": ["docs/troubleshooting.md"],
@@ -129,7 +129,7 @@
           "commands": ["brief", "intent"],
           "modules": ["src/briefing.rs", "src/briefing", "crates/langspan-core/src/briefing.rs", "src/hook/prompt.rs"],
           "docs": ["docs/usage/automatic-peer-briefings.md"],
-          "tests": ["tests/awareness/briefing.rs", "tests/awareness/briefing_delta.rs", "tests/awareness/code_briefing.rs", "tests/coordinator/typed_intents.rs", "tests/swarm_launch/steps.rs"],
+          "tests": ["tests/awareness/briefing.rs", "tests/awareness/briefing_delta.rs", "tests/awareness/code_briefing.rs", "tests/swarm_launch/steps.rs"],
           "verify": "with two sessions in one workspace, langspan brief SESSION names the other session's files"
         },
         {
@@ -169,18 +169,6 @@
           "verify": "cargo nextest run --locked --test awareness -E 'test(/^break_alerts::/)'"
         },
         {
-          "id": "check-before-write",
-          "name": "Check before a write",
-          "status": "released",
-          "summary": "On a host without hooks, ask before a write who holds the file, which lines peers wrote recently and whether it changed since you read it.",
-          "where": ["`langspan check-write SESSION PATH...`", "MCP `langspan_check_write`"],
-          "commands": ["check-write"],
-          "modules": ["crates/langspan-core/src/write_check.rs"],
-          "docs": ["docs/usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks"],
-          "tests": ["tests/quick/cli.rs", "tests/hosts/mcp.rs"],
-          "verify": "langspan check-write SESSION PATH prints each path's holder and recent lines; records nothing"
-        },
-        {
           "id": "messages",
           "name": "Messages and handoffs",
           "status": "released",
@@ -203,18 +191,6 @@
           "docs": ["docs/usage/notes-and-messages.md#notes-about-a-definition", "docs/usage/notes-and-messages.md#standing-decisions"],
           "tests": ["tests/coordinator/recall.rs", "tests/coordinator/decisions.rs", "tests/coordinator/anchored_notes.rs"],
           "verify": "langspan remember WORKSPACE \"text\" --request-id ID; then langspan recall WORKSPACE text finds it"
-        },
-        {
-          "id": "reserved-numbers",
-          "name": "Reserved numbers",
-          "status": "released",
-          "summary": "Take the next number of a counter, such as the next ADR, so two sessions never pick the same one.",
-          "where": ["`langspan reserve SESSION KEY [AFTER]`", "the claim line in other sessions' briefings"],
-          "commands": ["reserve"],
-          "modules": ["crates/langspan-core/src/reservations.rs"],
-          "docs": ["docs/adr/0044-reserved-numbers.md"],
-          "tests": ["crates/langspan-core/tests/core/reservations.rs", "tests/shipped/cli_transcript.rs"],
-          "verify": "langspan reserve SESSION adr --request-id ID prints a number above every one given out"
         },
         {
           "id": "code-index",
@@ -370,15 +346,15 @@
           "verify": "langspan land WORKSPACE --onto main --name n BRANCH (a dry run) says whether it would push"
         },
         {
-          "id": "ship-and-catch-up",
-          "name": "Ship and catch up",
+          "id": "catch-up",
+          "name": "Catch up",
           "status": "released",
-          "summary": "Put your own commits on a pull-request branch without touching your checkout, optionally open or update its pull request through gh, and bring your checkout up to date file by file.",
-          "where": ["`langspan ship BRANCH COMMIT...`", "`langspan ship BRANCH COMMIT... --pr --title TEXT --body-file FILE`", "`langspan ship BRANCH --sync`", "`langspan catch-up`"],
-          "commands": ["ship", "catch-up"],
-          "modules": ["src/checks/integrate/ship.rs", "src/checks/integrate/ship_pr.rs", "src/checks/integrate/catch_up.rs"],
-          "docs": ["docs/usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch", "docs/usage/checks-and-landing.md#ship-commits-and-open-a-pull-request", "docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch"],
-          "tests": ["tests/land/ship.rs", "tests/ownership/catch_up.rs"],
+          "summary": "Bring your checkout up to date file by file.",
+          "where": ["`langspan catch-up`"],
+          "commands": ["catch-up"],
+          "modules": ["src/checks/integrate/catch_up.rs"],
+          "docs": ["docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch"],
+          "tests": ["tests/ownership/catch_up.rs"],
           "verify": "langspan catch-up reports each file taken or merged, or the conflict, and exits 1 on a conflict"
         },
         {

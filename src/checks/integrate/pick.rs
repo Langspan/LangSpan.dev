@@ -1,4 +1,4 @@
-//! Named commits replayed onto a tip in the object database, for `ship` and
+//! Named commits replayed onto a tip in the object database, for
 //! `land COMMIT...` (issues #683 and #725). Each commit is cherry-picked
 //! with `git merge-tree` from its own parent, its author and message kept;
 //! a commit whose change the tip already has is left out, and one whose

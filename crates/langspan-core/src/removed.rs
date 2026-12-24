@@ -243,3 +243,15 @@ pub(crate) struct RemoteMessage {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paths: Vec<String>,
 }
+
+/// A number `reserve` gave a session.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Reservation {
+    pub scope: String,
+    pub key: String,
+    pub number: u64,
+    pub session_id: String,
+    pub workspace_id: String,
+    pub at_ms: u64,
+}

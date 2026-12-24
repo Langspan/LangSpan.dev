@@ -29,8 +29,6 @@ mod mcp;
 mod mcp_doctor;
 #[path = "hosts/mcp_hooked.rs"]
 mod mcp_hooked;
-#[path = "hosts/outline_reads.rs"]
-mod outline_reads;
 #[path = "hosts/shell_cd_workspace.rs"]
 mod shell_cd_workspace;
 #[path = "hosts/shell_concurrent_edits.rs"]

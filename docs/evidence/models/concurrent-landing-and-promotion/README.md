@@ -12,7 +12,7 @@ Three landings and a promotion share one push turn on `trunk`. A promotion can m
 | Join, Grant, ReleaseTurn | `crates/langspan-core/src/checks.rs::decide_take_turn` decides a request against the holder and eligible queue. `crates/langspan-core/src/checks/turn_queue.rs::waiting_for` preserves ticket order. `crates/langspan-core/src/checks.rs::decide_release_turn` releases the holder. |
 | Build, Gate, Push | `src/checks/landing.rs::attempt` fetches and combines after taking the turn. `src/checks/landing.rs::readiness` looks up the combined tree and `src/checks/landing.rs::run_check` records a gate result. `src/checks/integrate/transport.rs::push_candidate` pushes that commit without force. |
 | Build, Gate, Push for promotion | Removed with promotion. |
-| OpenPromotion, MoveMain, SquashMerge, Placed | Removed with promotion. `src/checks/landing/squash_base.rs::promoted_commit_tip_lacks_back` keeps the squash placement for `langspan ship BRANCH --sync`. |
+| OpenPromotion, MoveMain, SquashMerge, Placed | Removed with promotion. |
 
 ## Bounds and results
 

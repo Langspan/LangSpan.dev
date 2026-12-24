@@ -43,7 +43,6 @@ mod records;
 mod removed;
 mod rename_holds;
 mod replying;
-mod reservations;
 mod retention;
 mod route;
 mod sessions;
@@ -55,10 +54,8 @@ mod summary;
 pub use summary::{StateSummary, state_summary};
 mod subscription;
 mod swarm;
-mod typed_parts;
 mod validate;
 mod workspaces;
-mod write_check;
 pub use admission::*;
 pub use anchors::{
     ANCHOR_CANDIDATES, AnchorIndex, AnchorLookup, AnchorState, MAX_TAGS, NoteAnchor, SYMBOL_BYTES,
@@ -130,8 +127,6 @@ pub use recent::{
 };
 pub use removed::*;
 pub use rename_holds::{HeldRename, MAX_RENAMED, PeerCallers, live_sessions, validate_renamed};
-pub(crate) use reservations::Counter;
-pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use retention::*;
 pub use route::Route;
 pub(crate) use sessions::activity::*;
@@ -149,7 +144,6 @@ pub use status_line::{
 };
 pub use subscription::{KeyPattern, MAX_KEYS, MAX_SUBSCRIPTION_DEPTH, Subscription, UnitKey};
 pub use swarm::*;
-pub use typed_parts::{IntentPart, MAX_INTENT_PARTS, PartKind};
 pub use validate::{MAX_BATCH_OPERATIONS, validate_observed_file, validate_request_id};
 pub(crate) use validate::{
     current_session, error, is_hex_digest, known_session, normalized_paths, normalized_related_ids,
@@ -162,12 +156,6 @@ pub(crate) use validate::{
 };
 pub use workspaces::{
     MAX_ENDING_SESSIONS, MAX_WORKSPACE_PAGE, WorkspaceEnding, WorkspaceKept, WorkspaceSummary,
-};
-pub use write_check::{
-    DefinitionFacts, IndexFacts, PathFacts, UnreadLines, WRITE_CHECK_DEFINITIONS,
-    WRITE_CHECK_LABEL, WRITE_CHECK_PATHS, WRITE_CHECK_SYMBOLS, WRITE_CHECK_WRITERS, WriteCheck,
-    WriteCheckPath, WriteCheckRequest, WriteCheckSymbol, write_check, write_check_noticed,
-    write_check_request,
 };
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -276,12 +264,6 @@ fn decide_checked(
             paths,
         } => messages::decide_handoff(state, session_id, text, paths, request_id, now_ms),
         Command::AckMessage { .. } => push::decide_ack(state, command, now_ms),
-        Command::RetractMessage {
-            workspace_id,
-            from,
-            message_id,
-            sender_source,
-        } => retract(state, workspace_id, (from, sender_source), message_id),
         Command::Remember {
             workspace_id,
             author,
@@ -643,12 +625,6 @@ fn decide_checked(
             session_id,
             notice_ids,
         } => notices::decide_interface_shown(state, session_id, notice_ids),
-        Command::OutlineRead {
-            session_id,
-            path,
-            digest,
-            ..
-        } => notices::decide_outline_read(state, session_id, path, digest),
         Command::ObserveInterface {
             workspace_id,
             path,
@@ -712,15 +688,8 @@ fn decide_checked(
         Command::ConfirmTold { session_id, keys } => {
             sessions::decide_confirm_told(state, session_id, keys)
         }
-        Command::IntentSet { .. } | Command::IntentPlan { .. } => {
-            intent_overlaps::decide_intent(state, command, now_ms)
-        }
+        Command::IntentSet { .. } => intent_overlaps::decide_intent(state, command, now_ms),
         Command::IntentEnd { session_id } => sessions::decide_intent_end(state, session_id),
-        Command::Reserve {
-            session_id,
-            key,
-            after,
-        } => reservations::decide_reserve(state, session_id, key, *after, now_ms),
         Command::SessionPrompt {
             session_id,
             summary,
@@ -820,6 +789,7 @@ fn decide_checked(
         | Command::Compact { .. }
         | Command::Version
         | Command::ConfirmMessageOutput { .. }
+        | Command::RetractMessage { .. }
         | Command::ShowMessage { .. }
         | Command::MessageStatus { .. }
         | Command::GraphSymbol { .. }
@@ -831,9 +801,6 @@ fn decide_checked(
         | Command::PlanWork { .. }
         | Command::GraphContext { .. }
         | Command::GraphInflight { .. }
-        | Command::GraphExport { .. }
-        | Command::GraphImport { .. }
-        | Command::CheckWrite { .. }
         | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),
     }
 }
@@ -873,9 +840,9 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             messages::apply_note_anchor_changed(state, workspace_id, note_id, anchor, anchor_state)?
         }
         Event::MessageSent { message, .. } => messages::apply_message_sent(state, message)?,
-        Event::HandoffOffered { .. } | Event::MessageAcknowledged { .. } => {
-            messages::apply_message_output(state, event)?
-        }
+        Event::HandoffOffered { .. }
+        | Event::MessagesRead { .. }
+        | Event::MessageAcknowledged { .. } => messages::apply_message_output(state, event)?,
         Event::MessageRetracted {
             workspace_id,
             message_id,
@@ -1044,11 +1011,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             notice_ids,
             via,
         } => notices::apply_interface_notices_told(state, session_id, notice_ids, via)?,
-        Event::ReadOutlined {
-            session_id,
-            path,
-            digest,
-        } => notices::apply_read_outlined(state, session_id, path, digest)?,
+        Event::ReadOutlined { .. } => {}
         Event::InflightDelivered { session_id, keys } => {
             notices::apply_inflight_delivered(state, session_id, keys)?
         }
@@ -1073,7 +1036,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         } => sessions::apply_session_seen(state, session_id, at_ms, generation)?,
         Event::IntentSet { intent } => sessions::apply_intent_set(state, intent)?,
         Event::IntentEnded { session_id } => sessions::apply_intent_ended(state, session_id)?,
-        Event::Reserved { reservation } => reservations::apply_reserved(state, reservation)?,
+        Event::Reserved { .. } => {}
         Event::SessionPrompted {
             session_id,
             summary,

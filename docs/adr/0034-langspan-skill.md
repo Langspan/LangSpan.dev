@@ -85,7 +85,7 @@ is in every call's context, where it was a large part of what a session read
 extra. The evidence was removed on 23 December 2026 and is in the Git history.
 It now keeps only what a session needs for its next action, within 3,500
 bytes in every form (down from 7,165 for Claude Code). The commands
-those sessions did not run (`reserve`, `adopt`, `ship`, `integrate check`,
+those sessions did not run (`adopt`, `ship`, `integrate check`,
 `land`, and the MCP tools `langspan_recall` and `langspan_history`) are left
 to the task skills, `langspan --help` and each tool's own description, and a
 test requires the skill to name each command those sessions did run.

@@ -35,7 +35,6 @@ fn promote_true_refuses_until_a_commit_sets_it_to_false() {
         assert!(
             said.contains(r#"sets "promote": true, but LangSpan no longer promotes"#)
                 && said.contains(r#"set "promote" to false"#)
-                && said.contains("`langspan ship BRANCH COMMIT... --pr`")
                 && said.contains("nothing was landed"),
             "{said}"
         );

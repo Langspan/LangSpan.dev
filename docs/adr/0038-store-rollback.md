@@ -146,7 +146,7 @@ without the new data where ignoring it is safe. The refusal is:
 ```
 
 It never names the state directory. Paths are relative to the state
-directory, except the repository files and the index export. A file a person
+directory, except the repository files. A file a person
 edits by hand keeps its parse error and adds "; if a newer LangSpan wrote it,
 upgrade, or move FILE aside", since an unknown key there may be a typo;
 `config.json` names the key to remove instead. A repository file is read from
@@ -177,7 +177,6 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 | `rename-continuations/…`, `rename-receipts/…`, `waited-refused/…`, `setup-connections/…` | Skipped | Skipped |
 | `config.json` | Refused, naming the key to remove | None to meet |
 | `.langspan/land.json` (repository) | Hand-edited: the parse error, with the revision advice added | Refused, naming the revision |
-| A source index export (`langspan graph import`) | Header refused: "the export was written by a newer LangSpan (…); upgrade, or export it again with this build"; a file record with a new field is counted as malformed | Header schema refused the same way |
 
 On 23 December 2026 `langspan dispatch` was removed. No build after 0.70.0
 reads `dispatch/`, `worker-commit-policy.json`, `issue-areas.json`,
@@ -199,9 +198,7 @@ the files, with the session that wrote them, whose lines it counted as no
 session's because their entry was skipped. A spool entry is
 owed for at most an hour. A skipped rename continuation or receipt, wait
 refusal, issue-area list or setup receipt makes the hook say less or ask
-again, never act on what it can't read. A file record of an index export
-that this build can't read is left out and counted, like any malformed one,
-so the import still says how much it loaded.
+again, never act on what it can't read.
 
 The five rows in `src/checks/landing/` were changed by owner decision while
 that code is otherwise frozen, in their refusal text only: the receipt goes
@@ -219,3 +216,10 @@ result logs its warning through `text::log_line`.
 - A build with no release version (not `X.Y.Z`) never records itself.
 - Releases up to 0.5.1 still fail with a parse error on a newer store; the
   usage guide says so.
+
+**Amended 24 December 2026 (schema marker 5).** This build sets the marker to 5
+when it opens a store, before it writes anything else there. A build before it
+does not know the event `messages_read` ([ADR 0009](0009-agent-messages-and-handoff.md))
+and stops at the marker: `unsupported SQLite schema version 5; expected at most
+4`. It has read and written nothing by then. To go back, put back a copy of the
+store made before the update.

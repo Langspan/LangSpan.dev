@@ -25,7 +25,6 @@ pub enum Authority {
 pub fn authority(command: &Command) -> Authority {
     match command {
         Command::AutoCheckEnable { .. } => Authority::OwnerGrant,
-        Command::GraphExport { .. } | Command::GraphImport { .. } => Authority::OwnerGrant,
         Command::SetPolicy { .. } => Authority::OwnerGrant,
         Command::WorkspaceRemove { .. } | Command::Compact { .. } => Authority::OwnerGrant,
         Command::SwarmStop { .. } => Authority::Coordination,
@@ -53,9 +52,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ForgetTold { .. }
         | Command::ConfirmTold { .. }
         | Command::IntentSet { .. }
-        | Command::IntentPlan { .. }
         | Command::IntentEnd { .. }
-        | Command::Reserve { .. }
         | Command::Admit { .. }
         | Command::AdmitExpected { .. }
         | Command::AdmitTool { .. }
@@ -109,11 +106,9 @@ pub fn authority(command: &Command) -> Authority {
         | Command::PlanWork { .. }
         | Command::GraphContext { .. }
         | Command::GraphInflight { .. }
-        | Command::CheckWrite { .. }
         | Command::CheckCalls { .. }
         | Command::AcknowledgeInterface { .. }
         | Command::InterfaceShown { .. }
-        | Command::OutlineRead { .. }
         | Command::Complete { .. }
         | Command::Observe { .. }
         | Command::ObserveTool { .. }
@@ -150,8 +145,6 @@ pub fn owner_grant_effect(command: &Command) -> Option<&'static str> {
     }
     Some(match command {
         Command::AutoCheckEnable { .. } => "runs a program after a session's writes",
-        Command::GraphExport { .. } => "writes a file at the path it names",
-        Command::GraphImport { .. } => "reads a file at the path it names",
         Command::SetPolicy { .. } => "changes the policy every session's admission meets",
         Command::WorkspaceRemove { .. } => "ends a workspace's sessions, notes and messages",
         Command::Compact { .. } => "deletes events and receipts",
@@ -171,8 +164,6 @@ mod tests {
     fn owner_grants_are_the_commands_that_act_beyond_coordination_state() {
         for json in [
             r#"{"op":"auto_check_enable","workspace_id":"w","name":"t","argv":["true"],"timeout_s":1}"#,
-            r#"{"op":"graph_export","workspace_id":"w","path":"/tmp/x"}"#,
-            r#"{"op":"graph_import","workspace_id":"w","path":"/tmp/x"}"#,
             r#"{"op":"set_policy","workspace_id":"w","case":"conflict","policy":"refuse"}"#,
             r#"{"op":"workspace_remove","workspace_id":"w"}"#,
             r#"{"op":"compact","keep_days":30}"#,

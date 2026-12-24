@@ -5,7 +5,6 @@
 //! closes it.
 
 use super::endpoint::{EndpointReader, EndpointWriter, Listener};
-use super::index_worker::{TRANSFER_WAIT, is_transfer};
 use super::subscriptions::{Hub, Open, QUEUE_FRAMES, Subscribe, resync_line};
 use super::unix::{Activity, Config, Job, error, relayed, unsupported_version};
 use crate::protocol::{
@@ -279,7 +278,6 @@ pub(super) fn owner_grant_refusal(
         Ok(Config {
             owner_grants: true, ..
         }) => None,
-        #[cfg(unix)]
         Ok(_) if matches!(path.try_exists(), Ok(false)) => Some(format!(
             "Owner: create the missing file with mode 0600.\n{display}\n\
              From its directory, run:\n\
@@ -290,7 +288,6 @@ pub(super) fn owner_grant_refusal(
         Ok(_) => Some(format!(
             "this command {effect}, which needs the owner's own action: set \"owner_grants\": true in {display}, run the command again, then set it back to false"
         )),
-        #[cfg(unix)]
         Err(error)
             if let Some(mode) = error
                 .downcast_ref::<crate::fs::local::StatePermissions>()
@@ -336,16 +333,11 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                     request.command,
                     Command::Status | Command::StatusRecords { .. }
                 );
-                let transfer = is_transfer(&request.command);
                 let (tx, rx) = oneshot::channel();
                 let queued_at = Instant::now();
                 match sender.try_send(Job::new(request, tx)) {
                     Ok(()) => {
-                        let wait = if transfer {
-                            TRANSFER_WAIT
-                        } else {
-                            Duration::from_millis(config.request_timeout_ms)
-                        };
+                        let wait = Duration::from_millis(config.request_timeout_ms);
                         match timeout(wait, rx).await {
                             Ok(Ok(reply)) => reply,
                             outcome => {

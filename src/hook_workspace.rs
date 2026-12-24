@@ -170,7 +170,6 @@ pub(crate) fn resolve_event_workspace(
             resolved.share_prompt &= registration.share_prompt;
             resolved.code_briefing &= registration.code_briefing;
             resolved.presence &= registration.presence.shown;
-            resolved.outline_reads &= registration.outline_reads;
             resolved.presence_window_ms = registration.presence.window_ms();
         }
         _ => {

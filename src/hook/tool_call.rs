@@ -70,6 +70,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     if let Some(reply) = not_here(&operation, config, &ids, deadline) {
         return reply;
     }
+    let followed = super::own_folder::after(&operation, config, deadline);
     let identity = langspan_core::ToolIdentity {
         operation_id: ids.operation_id.clone(),
         source: operation.source,
@@ -285,6 +286,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     if operation.mid_turn_context && completed && reply.stdout.is_empty() && answered(&reply) {
         place_news(&session, &ids, &mut reply);
     }
+    followed.inspect(|said| super::own_folder::tell(&mut reply, said));
     session.record_context(
         wire_id(
             "context-tool",

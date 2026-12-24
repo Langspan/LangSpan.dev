@@ -6,9 +6,8 @@ pub(crate) mod push_hook {
     };
 }
 pub(crate) use super::head_files::unchanged as unchanged_since;
-#[cfg(unix)]
 pub(crate) use super::own_folder::{
-    Own, Touch, folder_for, freshen, settle as settle_folder, touched,
+    Own, Touch, folder_for, follow_after_shell, freshen, settle as settle_folder, touched,
 };
 pub(crate) use super::shell_credit::{Candidate, reformat_authors};
 use super::{liveness::live_in, uncommitted};
@@ -323,7 +322,6 @@ mod journal_lookup {
             code_briefing: false,
             presence: false,
             presence_window_ms: 0,
-            outline_reads: false,
         };
         let written = |path: &str, age_ms: u64| WrittenLines {
             path: path.into(),

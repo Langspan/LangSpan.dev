@@ -21,6 +21,10 @@ pub(crate) const CALLED: &str = "waiting";
 pub(crate) const GIVEN: &str = "langspan-given";
 pub(crate) const SESSION: &str = "langspan-session";
 pub(crate) const PLAN: &str = "langspan-move";
+pub(crate) const NO_HOOK_IN_OLD_GIT: &str = "no-hook-in-old-git";
+pub(crate) const HOOK: &str = "hook.langspan-line";
+pub(crate) const HOOK_IS_SET_IN: &str = "hook-is-set-in";
+pub(crate) const FOLLOWED: &str = "langspan-followed";
 
 fn short(text: &str) -> String {
     let mut digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes()));
@@ -153,12 +157,24 @@ fn is_cache(place: &Path) -> bool {
     is_dir && (place.ends_with("node_modules") || tag().starts_with(CACHE))
 }
 
-fn holds_files(place: &Path) -> bool {
+fn is_the_persons(person: &Path, folder: &Path, file: &Path) -> bool {
+    let same = || {
+        let theirs = person.join(file.strip_prefix(folder).ok()?);
+        let regular = |file: &Path| file.symlink_metadata().ok().filter(|file| file.is_file());
+        let same = regular(&theirs)?.len() == regular(file)?.len();
+        Some(same && fs::read(theirs).ok()? == fs::read(file).ok()?)
+    };
+    same().unwrap_or(false)
+}
+
+fn holds_files(place: &Path, is_known: &dyn Fn(&Path) -> bool) -> bool {
     if !place.symlink_metadata().is_ok_and(|place| place.is_dir()) {
-        return true;
+        return !is_known(place);
     }
     fs::read_dir(place).map_or(true, |mut all| {
-        all.any(|one| one.is_ok_and(|one| !is_cache(&one.path()) && holds_files(&one.path())))
+        all.any(|one| {
+            one.is_ok_and(|one| !is_cache(&one.path()) && holds_files(&one.path(), is_known))
+        })
     })
 }
 
@@ -174,7 +190,11 @@ pub(crate) fn outside_git(folder: &Path) -> Result<(Vec<PathBuf>, bool), Error> 
     let all = String::from_utf8(crate::git::output(folder, &ask, soon(), LISTED)?)?;
     let all = all.split_terminator('\0').map(|one| folder.join(one));
     let (caches, others): (Vec<_>, Vec<_>) = all.partition(|place| is_cache(place));
-    Ok((caches, others.iter().any(|place| holds_files(place))))
+    let common = crate::git::identity(folder, soon())?.common_dir;
+    let person = common.parent().ok_or("a repository without a checkout")?;
+    let known = |file: &Path| is_the_persons(person, folder, file);
+    let mut others = others.iter();
+    Ok((caches, others.any(|place| holds_files(place, &known))))
 }
 
 /// The line makes a piece again under a new commit id when main moves. Its name
@@ -320,6 +340,38 @@ pub(crate) fn folder_for(
     Some(Own::Ready(folder))
 }
 
+pub(crate) fn head_log(git: &Path) -> Vec<u8> {
+    fs::read(git.join("logs/HEAD")).unwrap_or_default()
+}
+
+fn has_new_commit(git: &Path) -> bool {
+    let followed = fs::read_to_string(git.join(FOLLOWED)).unwrap_or_default();
+    let log = head_log(git);
+    let new = log.get(followed.parse().unwrap_or(0)..).unwrap_or(&log);
+    String::from_utf8_lossy(new).lines().any(|line| {
+        let what = line.split_once('\t').map_or("", |(_, what)| what);
+        ["commit", "cherry-pick", "revert"]
+            .iter()
+            .any(|made| what.starts_with(made))
+    })
+}
+
+pub(crate) fn follow_after_shell(
+    state_dir: &Path,
+    session: &str,
+    until: Instant,
+) -> Option<String> {
+    let asks = lines(state_dir).filter(|(own, _)| own.join(NO_HOOK_IN_OLD_GIT).exists());
+    let made = asks.flat_map(|(_, root)| made_for(&root).collect::<Vec<_>>());
+    let mut mine = made.filter(|(git, _, of)| of == session && has_new_commit(git));
+    let (_, folder, _) = mine.next()?;
+    match line(state_dir, &folder, &["follow".as_ref()], until) {
+        Ok(Some((_, said))) => Some(said).filter(|said| !said.is_empty()),
+        Ok(None) => Some("langspan: your commit is still on its way to the line.".into()),
+        Err(why) => Some(format!("langspan: your commit is not on the line: {why}")),
+    }
+}
+
 fn make(
     state_dir: &Path,
     root: &Path,
@@ -363,7 +415,7 @@ fn line(
     let said = [ended.stdout, ended.stderr].concat();
     Ok(Some((
         ended.status.success(),
-        crate::text::clean(&String::from_utf8_lossy(&said), 400),
+        crate::text::clean(&String::from_utf8_lossy(&said), 1500),
     )))
 }
 

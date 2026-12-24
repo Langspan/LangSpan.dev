@@ -9,7 +9,6 @@
 //! replace it, and uninstall leaves it alone.
 
 pub mod detect;
-#[cfg(unix)]
 pub(crate) mod own_folders;
 
 use crate::hosts::vendor::Vendor;

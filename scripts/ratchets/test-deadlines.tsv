@@ -20,15 +20,15 @@ tests/coordinator/coordinator_lifetime.rs	6
 tests/coordinator/daemon.rs	3
 tests/coordinator/daemon_contract.rs	2
 tests/ownership/git_hook.rs	1
-tests/awareness/graph.rs	28
-tests/awareness/graph_golden.rs	3
+tests/awareness/graph.rs	25
+tests/awareness/graph_golden.rs	2
 tests/awareness/guidance.rs	2
 tests/hosts/hook.rs	1
 tests/hosts/hook_replies.rs	2
 tests/land/landing.rs	5
 tests/live/antigravity_whole_file_write.rs	1
 tests/live/claude_interface_calls.rs	1
-tests/hosts/mcp.rs	13
+tests/hosts/mcp.rs	7
 tests/hosts/mcp_doctor.rs	1
 tests/shipped/mcp_frame.rs	1
 tests/hosts/mcp_hooked.rs	2
@@ -37,7 +37,6 @@ tests/coordinator/messages/output.rs	2
 tests/land/moments_landed.rs	1
 tests/ownership/network_git.rs	1
 tests/coordinator/operations.rs	2
-tests/hosts/outline_reads.rs	1
 tests/coordinator/refused_roots.rs	1
 tests/ownership/regions.rs	1
 tests/ownership/repository_shapes.rs	2
@@ -51,7 +50,6 @@ tests/coordinator/status_history.rs	2
 tests/quick/store_invariants.rs	2
 tests/swarm_launch/stop.rs	1
 tests/swarm/tmux.rs	2
-tests/coordinator/typed_intents.rs	2
 tests/hosts/user_install.rs	4
 tests/awareness/wider_checks.rs	3
 tests/coordinator/workspace_lifecycle.rs	3

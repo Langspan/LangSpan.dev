@@ -25,7 +25,6 @@ use crate::fs::settings_file::{MAX_SETTINGS_BYTES, read_bytes};
 pub use crate::hosts::port::{PRESENCE_MINUTES, Presence};
 pub use crate::hosts::vendor::{HOST_TABLE, Hooks, HostRow, Vendor, display_name, quote};
 pub use plan::{plan, plan_for, plan_user_for};
-#[cfg(unix)]
 pub(crate) use settings::change_json;
 pub use settings::{
     Applied, LeftEmpty, Planner, install_at, json_bytes, json_left_empty, parse_json,
@@ -42,9 +41,6 @@ pub const MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash";
 /// session saw can be compared when it later edits the file, and a Read or
 /// Grep shows peers where the session is looking (roadmap A13).
 pub const POST_MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash|Read|Grep";
-/// `PreToolUse` with `--outline-reads on`: a `Read` too, so a whole read of a
-/// large file can be outlined first (roadmap A11).
-pub const OUTLINE_MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash|Read";
 pub const CODEX_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
 pub const CODEX_MATCHER: &str = "^(apply_patch|Bash)$";
 /// Antigravity's tool hooks (<https://antigravity.google/docs/hooks/>), matched
@@ -156,15 +152,6 @@ impl Vendor {
         match self {
             Self::Codex if event == "SessionEnd" => CODEX_SESSION_END_TIMEOUT_SECONDS,
             _ => HOST_TIMEOUT_SECONDS,
-        }
-    }
-
-    /// The matcher of one event's group. With `--outline-reads on`
-    /// (roadmap A11), Claude Code's pre-tool matcher names its read tool too.
-    fn matcher_for(self, event: &str, outline_reads: bool) -> Option<&'static str> {
-        match (self, event, outline_reads) {
-            (Self::ClaudeCode, "PreToolUse", true) => Some(OUTLINE_MATCHER),
-            _ => self.matcher(event),
         }
     }
 
@@ -295,9 +282,6 @@ pub struct Registration {
     /// Where this session looks is shown to peers; false adds `--presence
     /// off`, and a window other than the default adds `--presence-minutes`.
     pub presence: Presence,
-    /// True adds `--outline-reads on` (roadmap A11), and the host's read
-    /// tool to its pre-tool matcher.
-    pub outline_reads: bool,
 }
 
 impl Presence {
@@ -457,7 +441,6 @@ impl Registration {
             words.extend(["--code-briefing".into(), "off".into()]);
         }
         words.extend(self.presence.words());
-        words.extend(on_words("--outline-reads", self.outline_reads));
         words.join(" ")
     }
 }
@@ -501,8 +484,6 @@ pub struct UserRegistration {
     pub state_dir: PathBuf,
     pub share_prompt: bool,
     pub presence: Presence,
-    /// As `Registration::outline_reads`.
-    pub outline_reads: bool,
 }
 
 impl UserRegistration {
@@ -531,18 +512,7 @@ impl UserRegistration {
             words.extend(["--prompt-summary".into(), "off".into()]);
         }
         words.extend(self.presence.words());
-        words.extend(on_words("--outline-reads", self.outline_reads));
         words.join(" ")
-    }
-}
-
-/// The words an opt-in such as `--outline-reads on` adds to an installed
-/// command, after the opt-outs.
-fn on_words(option: &str, on: bool) -> Vec<String> {
-    if on {
-        vec![option.into(), "on".into()]
-    } else {
-        Vec::new()
     }
 }
 
@@ -586,13 +556,11 @@ pub(crate) fn parse_user_hook_naming(
         state_dir,
         share_prompt: true,
         presence: Presence::default(),
-        outline_reads: false,
     };
     let fixed = parsed.body(vendor, event.as_deref(), named);
     let options = Options::after(&fixed, body)?;
     parsed.share_prompt = !options.say("--prompt-summary", "off");
     parsed.presence = options.presence();
-    parsed.outline_reads = options.say("--outline-reads", "on");
     Some((parsed, named))
 }
 
@@ -656,7 +624,7 @@ fn entries_of(group: &Value) -> Vec<&Value> {
 /// another version or a hand can leave it.
 pub fn unwritten_option(settings: &Value, ours: impl Fn(&Value) -> bool) -> Option<String> {
     let written = "--event --state-dir --workspace --root --prompt-summary --code-briefing \
-                   --presence --presence-minutes --outline-reads";
+                   --presence --presence-minutes";
     managed_hooks(settings, ours)
         .iter()
         .filter_map(|hook| words(hook["command"].as_str()?))
@@ -692,30 +660,12 @@ pub fn stale_matchers(
                 .flatten()
                 .filter(|group| entries_of(group).into_iter().any(&ours))
                 .any(|group| {
-                    let outline = entries_of(group)
-                        .into_iter()
-                        .filter(|hook| ours(hook))
-                        .any(outline_reads_on);
                     vendor
-                        .matcher_for(event, outline)
+                        .matcher(event)
                         .is_some_and(|expected| group["matcher"] != json!(expected))
                 })
         })
         .collect()
-}
-
-/// Whether a hook entry LangSpan wrote runs with `--outline-reads on`: the
-/// option is two words of the generated command (`on_words`).
-fn outline_reads_on(hook: &Value) -> bool {
-    hook.get("command")
-        .and_then(Value::as_str)
-        .is_some_and(|command| {
-            command
-                .split(' ')
-                .collect::<Vec<_>>()
-                .windows(2)
-                .any(|pair| pair == ["--outline-reads", "on"])
-        })
 }
 
 /// The events an install registers that hold none of `ours` in `settings`:
@@ -814,13 +764,11 @@ pub fn parse_project_hook(vendor: Vendor, hook: &Value) -> Option<Registration> 
         share_prompt: true,
         code_briefing: true,
         presence: Presence::default(),
-        outline_reads: false,
     };
     let options = Options::after(&parsed.command_body(vendor, event.as_deref()), body)?;
     parsed.share_prompt = !options.say("--prompt-summary", "off");
     parsed.code_briefing = !options.say("--code-briefing", "off");
     parsed.presence = options.presence();
-    parsed.outline_reads = options.say("--outline-reads", "on");
     let ours = marked
         || vendor == Vendor::ClaudeCode
             && Path::new(&words[0]).file_name().and_then(|n| n.to_str()) == Some("langspan");
@@ -911,7 +859,6 @@ mod tests {
             state_dir: state_dir.to_path_buf(),
             share_prompt: false,
             presence: Presence::default(),
-            outline_reads: false,
         };
         for vendor in [Vendor::ClaudeCode, Vendor::Codex] {
             let event = Some(vendor.hook_events()[0]);
@@ -969,7 +916,6 @@ mod tests {
             share_prompt: true,
             code_briefing: true,
             presence: Presence::default(),
-            outline_reads: false,
         }
     }
 
@@ -1210,7 +1156,6 @@ mod tests {
             state_dir: "/home/u/.local/state/langspan".into(),
             share_prompt: true,
             presence: Presence::default(),
-            outline_reads: false,
         }
     }
 
@@ -1515,7 +1460,6 @@ mod tests {
             share_prompt: true,
             code_briefing: true,
             presence: Presence::default(),
-            outline_reads: false,
         };
         for vendor in Vendor::ALL {
             let ours = |hook: &Value| is_managed_for(vendor, hook);
@@ -1534,51 +1478,6 @@ mod tests {
                 "{vendor:?}"
             );
         }
-    }
-
-    /// Roadmap A11: `--outline-reads on` is in every command, parses back,
-    /// and adds the read tool to the pre-tool matcher of the hosts that
-    /// outline; the install with it on is not stale, nor the one without.
-    #[test]
-    fn outline_reads_on_adds_the_read_tool_before_it_runs() {
-        let registration = Registration {
-            outline_reads: true,
-            ..registration("/work/repo")
-        };
-        for vendor in Vendor::ALL {
-            let ours = |hook: &Value| is_managed_for(vendor, hook);
-            let settings = plan_for(vendor, None, Some(&registration)).unwrap();
-            assert!(
-                stale_matchers(vendor, &settings, ours).is_empty(),
-                "{vendor:?}"
-            );
-            for hook in managed_hooks(&settings, ours) {
-                assert!(outline_reads_on(&hook), "{hook}");
-                assert!(parse_project_hook(vendor, &hook).unwrap().outline_reads);
-            }
-            if vendor == Vendor::ClaudeCode {
-                let group = &settings["hooks"]["PreToolUse"][0];
-                assert_eq!(group["matcher"], OUTLINE_MATCHER);
-            }
-            let off = plan_for(vendor, Some(settings), Some(&registration_off())).unwrap();
-            assert!(stale_matchers(vendor, &off, ours).is_empty(), "{vendor:?}");
-            assert!(!managed_hooks(&off, ours).iter().any(outline_reads_on));
-        }
-        let user = UserRegistration {
-            outline_reads: true,
-            ..user("/opt/bin/langspan")
-        };
-        let command = user.command_for_event(Vendor::ClaudeCode, Some("PreToolUse"));
-        let hook = json!({"type": "command", "command": command});
-        assert!(
-            parse_user_hook(Vendor::ClaudeCode, &hook)
-                .unwrap()
-                .outline_reads
-        );
-    }
-
-    fn registration_off() -> Registration {
-        registration("/work/repo")
     }
 
     #[test]
@@ -1779,14 +1678,5 @@ mod tests {
             entry(&project, true, "between-steps-2"),
         ]}]}});
         assert_eq!(plan(Some(owners.clone()), None).unwrap(), owners);
-    }
-
-    #[test]
-    fn only_outline_reads_adds_the_read_tool_to_claude_codes_matcher() {
-        assert_eq!(Vendor::ClaudeCode.matcher("PreToolUse"), Some(MATCHER));
-        assert_eq!(
-            Vendor::ClaudeCode.matcher_for("PreToolUse", true),
-            Some(OUTLINE_MATCHER)
-        );
     }
 }

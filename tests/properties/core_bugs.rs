@@ -6,7 +6,7 @@ use langspan::hook::PromptLines;
 use langspan_core::{
     BRIEF_HORIZON_MS, BuildError, CheckReport, CheckResult, Command, Event, FileKind, FileState,
     InflightSymbol, MAX_BUILD_ERRORS, MAX_TOUCHED, MAX_WRITERS_NAMED, ObservedFile, Outcome,
-    SourceOrigin, State, ToolResult, TypedMentions, apply, briefing_concern, briefing_keys, decide,
+    SourceOrigin, State, ToolResult, apply, briefing_concern, briefing_keys, decide,
 };
 use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -532,7 +532,6 @@ proptest! {
             inflight: inflight.clone(),
             inflight_partial,
             mentioned: BTreeSet::new(),
-            typed: TypedMentions::default(),
         };
         if already_briefed {
             let mut setup_cmd = make_cmd(false);
