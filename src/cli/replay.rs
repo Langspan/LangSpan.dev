@@ -138,7 +138,8 @@ impl Told {
             "messages pending",
             (self.messages.iter())
                 .map(|message| {
-                    let from = message.from.as_deref().map_or("the owner".into(), label);
+                    let unnamed = crate::protocol::unnamed_sender(&message.message_id);
+                    let from = message.from.as_deref().map_or(unnamed.into(), label);
                     format!(
                         "from {from}: {}{}",
                         quoted(&message.text),

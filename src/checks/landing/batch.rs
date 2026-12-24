@@ -742,10 +742,8 @@ mod tests {
 
 /// Send `session` a message; one that can't be sent is logged.
 fn tell(state_dir: &Path, workspace_id: &str, session: &str, text: String, id: &str) {
-    let request = crate::protocol::Request::new(
-        crate::ids::wire_id("queued-landing-told", &[id]),
-        crate::protocol::message_to(workspace_id, None, session, text, Vec::new()),
-    );
+    let (id, to) = (("landing", &[id][..]), (workspace_id, session));
+    let request = crate::protocol::notice(id, to, text, Vec::new());
     let deadline = Instant::now() + TELL_BUDGET;
     let answer = crate::ipc::client::call_until(state_dir, &request, deadline).map(|r| r.outcome);
     if !matches!(answer, Ok(langspan_core::Outcome::MessageSent { .. })) {

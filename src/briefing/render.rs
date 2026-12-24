@@ -4,6 +4,7 @@ mod messages;
 mod placement;
 use placement::{keep_placed, none_placed};
 mod tasks;
+use crate::protocol::unnamed_sender;
 use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
 pub(crate) use crate::text::session_label;
 use crate::text::{age, clean, kept_bytes, quoted, truncate};
@@ -710,7 +711,7 @@ pub(crate) fn message_line(message: &langspan_core::Message) -> String {
             clean(session, 128)
         ),
         Some(session) => format!("- From session {}", clean(session, 128)),
-        None => "- From the owner".into(),
+        None => format!("- From {}", unnamed_sender(&message.message_id)),
     };
     match &message.to {
         langspan_core::Recipient::Everyone {} => line.push_str(" to every session"),

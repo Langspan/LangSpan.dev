@@ -151,6 +151,9 @@ fn request_id(
     optional: bool,
 ) -> Result<String, langspan::Error> {
     match options.remove("--request-id") {
+        Some(id) if langspan::protocol::is_notice(&id) => {
+            Err("--request-id lsh1-notice-... marks LangSpan's own messages; choose another".into())
+        }
         Some(id) => Ok(id),
         None if optional => Ok("read".into()),
         None => {

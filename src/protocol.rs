@@ -36,6 +36,28 @@ pub(crate) fn message_to(
     }
 }
 
+/// LangSpan's own message: like the owner's it names no session, so its ID says whose it is.
+pub(crate) fn notice(
+    (kind, fields): (&str, &[&str]),
+    (workspace_id, to): (&str, &str),
+    text: String,
+    paths: Vec<String>,
+) -> Request {
+    let id = crate::ids::wire_id(&format!("notice-{kind}"), fields);
+    Request::new(id, message_to(workspace_id, None, to, text, paths))
+}
+
+pub fn is_notice(message_id: &str) -> bool {
+    message_id.starts_with("lsh1-notice-")
+}
+
+pub(crate) fn unnamed_sender(message_id: &str) -> &'static str {
+    match is_notice(message_id) {
+        true => "LangSpan",
+        false => "the owner",
+    }
+}
+
 /// `tags` of a note, with the tag that makes it a tripwire (roadmap B12)
 /// when asked. The coordinator reads the tag by name.
 pub fn with_tripwire(tags: &[String], tripwire: bool) -> Vec<String> {

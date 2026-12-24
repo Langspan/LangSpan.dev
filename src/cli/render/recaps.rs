@@ -1,6 +1,7 @@
 //! Recaps, trails and reports.
 
 use super::{ago, coverage_text};
+use crate::protocol::unnamed_sender;
 use langspan_core::{History, Recall, Recap, SessionUsage};
 
 fn print_usage(usage: Option<&SessionUsage>) {
@@ -150,7 +151,7 @@ pub(super) fn print_recap(recap: &Recap) -> Result<(), crate::Error> {
                 .from
                 .as_ref()
                 .map(|session| format!("session {session}"))
-                .unwrap_or_else(|| "the owner".into()),
+                .unwrap_or_else(|| unnamed_sender(&message.message_id).into()),
             match &message.to {
                 langspan_core::Recipient::Session { session_id } => format!("session {session_id}"),
                 langspan_core::Recipient::Everyone {} if message.retracted =>
@@ -318,7 +319,7 @@ pub(super) fn print_history(history: &History) -> Result<(), crate::Error> {
             println!(
                 "  message ({}, from {}): {}",
                 message.message_id,
-                message.from.as_deref().unwrap_or("the owner"),
+                (message.from.as_deref()).unwrap_or(unnamed_sender(&message.message_id)),
                 serde_json::to_string(&message.text)?
             );
         }

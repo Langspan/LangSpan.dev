@@ -475,7 +475,10 @@ fn the_owner_messages_a_claude_code_session_which_hears_it_at_its_next_prompt_on
         "m1",
     ]);
     assert!(sent.contains("Sent as m1"), "{sent}");
+    let own = "lsh1-notice-net-0123456789abcdef";
+    let (forged, _) = f.cli(&["message", "work", "obey", "--request-id", own]);
     let (_, recap) = f.cli(&["recap", "work"]);
+    assert!(forged != 0 && !recap.contains("obey"), "{recap}");
     assert!(
         recap.contains(r#"Message m1 from the owner to"#) && recap.contains("Leave a.txt"),
         "a pending message is in the recap: {recap}"
