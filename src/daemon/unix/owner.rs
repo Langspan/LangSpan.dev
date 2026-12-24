@@ -12,7 +12,11 @@ use langspan_core::{Command, Outcome};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     path::{Path, PathBuf},
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 use tokio::sync::Semaphore;
@@ -35,6 +39,7 @@ pub(super) struct Parts {
     pub(super) held: Arc<Semaphore>,
     pub(super) max_clients: usize,
     pub(super) activity: Activity,
+    pub(super) is_landing: Arc<AtomicBool>,
     pub(super) retention_days: u32,
 }
 
@@ -99,6 +104,7 @@ fn is_needed(parts: &Parts, now: u64) -> bool {
     let state = parts.store.state();
     parts.slots.available_permits() < parts.max_clients
         || parts.held.available_permits() < MAX_HELD
+        || parts.is_landing.load(Ordering::Relaxed)
         || (state.session_liveness().values())
             .any(|agent| agent.status != langspan_core::LivenessStatus::Exited)
         || (state.leases().values()).any(|hold| langspan_core::live_lease(state, hold, now))

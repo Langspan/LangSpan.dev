@@ -118,6 +118,7 @@ impl Harness {
             held: Arc::new(Semaphore::new(MAX_HELD)),
             max_clients,
             activity: Activity::new(),
+            is_landing: Arc::default(),
             retention_days: langspan_core::MIN_RETENTION_DAYS,
         };
         let owner = Owner::start(parts, &clock);

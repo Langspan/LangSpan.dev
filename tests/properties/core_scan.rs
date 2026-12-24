@@ -146,6 +146,7 @@ fn prompted(
         held: Arc::new(Semaphore::new(MAX_HELD)),
         max_clients: 8,
         activity: Activity::new(),
+        is_landing: Arc::default(),
         retention_days: langspan_core::MIN_RETENTION_DAYS,
     };
     let mut owner = Owner::start(parts, &clock);
