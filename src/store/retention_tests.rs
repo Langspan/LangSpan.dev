@@ -206,7 +206,7 @@ fn a_slice_deletes_only_after_the_one_before() {
 }
 
 #[test]
-fn a_compaction_overtaken_by_a_manual_one_leaves_what_that_one_leaves() {
+fn a_compaction_under_way_refuses_a_second_one_and_ends_as_planned() {
     let log = Log::new("overtaken");
     let path = log.path("store");
     log.fill("store");
@@ -215,16 +215,18 @@ fn a_compaction_overtaken_by_a_manual_one_leaves_what_that_one_leaves() {
     let Ok(plan) = basis.plan_beside(&path).unwrap() else {
         panic!("the compaction was refused")
     };
+    let planned = plan.report(true);
     store.begin_compaction(plan).unwrap();
     assert!(store.compaction_step().unwrap().is_none());
+    let under_way = kept(&path, i64::MAX);
+    assert!(store.compact(7, true).is_err());
+    assert_eq!(kept(&path, i64::MAX), under_way);
+    let workspaces = store.state().workspaces().clone();
+    assert_eq!(finish(&mut store).1, planned);
     let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
-        panic!("the manual compaction was refused")
+        panic!("the compaction after it was refused")
     };
     assert!(report.applied && report.events > 0);
-    let manual = kept(&path, i64::MAX);
-    let workspaces = store.state().workspaces().clone();
-    finish(&mut store);
-    assert_eq!(kept(&path, i64::MAX), manual);
     assert!(super::super::chain::verify(&path).unwrap().ok);
     drop(store);
     assert_eq!(log.open("store").state().workspaces(), &workspaces);
