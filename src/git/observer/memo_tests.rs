@@ -507,20 +507,18 @@ fn a_partial_scan_asks_git_for_changes_without_running_repository_filters() {
     );
     fs::write(&program, script).unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-    repo.write(".gitattributes", "*.rs filter=probe\n");
-    repo.git(&["add", "."]);
-    repo.commit("attributes");
     for key in ["filter.probe.clean", "filter.probe.process"] {
         repo.git(&["config", key, program.to_str().unwrap()]);
     }
     repo.git(&["config", "filter.probe.required", "true"]);
     repo.write("src/deep/c.rs", "pub fn d() {}\n");
-    let part = stopped_at(&repo.root, 2, Limits::default());
-    assert!(part.files["src/deep/c.rs"].dirty);
-    assert!(
-        !marker.exists(),
-        "observer executed repository-specified code"
-    );
+    for named_in in [".gitattributes", ".git/info/attributes"] {
+        repo.write(named_in, "*.rs filter=probe\n");
+        let part = stopped_at(&repo.root, 2, Limits::default());
+        assert!(part.files["src/deep/c.rs"].dirty, "{named_in}");
+        assert!(!marker.exists(), "a filter named in {named_in} was run");
+        fs::remove_file(repo.root.join(named_in)).unwrap();
+    }
 }
 
 #[test]

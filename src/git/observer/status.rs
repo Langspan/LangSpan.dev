@@ -126,8 +126,11 @@ pub(super) fn ask(place: &Place, at: &Path, deadline: Instant) -> Result<Status,
     } else {
         "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904"
     };
+    let filters = crate::git::filter_overrides(root, deadline)?;
+    let mut options: Vec<&str> = filters.iter().map(String::as_str).collect();
     if !OLDER.load(Ordering::Relaxed) {
-        let told = ask_with(root, &[empty], at, deadline);
+        options.push(empty);
+        let told = ask_with(root, &options, at, deadline);
         let refuses = || {
             let probe = crate::git::run_with_env(root, &[empty, "version"], &[], deadline, 4096);
             probe.is_ok_and(|(status, _)| status.code() == Some(129))
@@ -136,10 +139,9 @@ pub(super) fn ask(place: &Place, at: &Path, deadline: Instant) -> Result<Status,
             return told;
         }
         OLDER.store(true, Ordering::Relaxed);
+        options.pop();
     }
-    let filters = crate::git::filter_overrides(root, deadline)?;
-    let filters: Vec<&str> = filters.iter().map(String::as_str).collect();
-    ask_with(root, &filters, at, deadline)
+    ask_with(root, &options, at, deadline)
 }
 
 fn ask_with(
