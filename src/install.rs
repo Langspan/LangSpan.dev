@@ -132,7 +132,6 @@ impl Vendor {
                 "SubagentStart",
                 "SubagentStop",
                 "SessionEnd",
-                "PermissionRequest",
             ],
             Self::Antigravity => &["SessionStart", "PreInvocation"],
         }

@@ -123,7 +123,7 @@ fn replacing_a_registration_keeps_existing_settings_and_event_positions() {
 }
 
 #[test]
-fn codex_registration_covers_patch_shell_session_and_permission_events_only() {
+fn codex_registration_covers_patch_shell_and_session_events_only() {
     let registration = registration("/opt/langspan-0.2.0", "/installed project");
     let planned = install::plan_for(install::Vendor::Codex, None, Some(&registration)).unwrap();
     let hooks = planned["hooks"].as_object().unwrap();
@@ -138,8 +138,7 @@ fn codex_registration_covers_patch_shell_session_and_permission_events_only() {
             "Stop",
             "SubagentStart",
             "SubagentStop",
-            "SessionEnd",
-            "PermissionRequest"
+            "SessionEnd"
         ]
     );
     for (event, groups) in hooks {

@@ -68,68 +68,6 @@ pub fn render_briefing(briefing: &langspan_core::Briefing) -> String {
     render_briefing_within(briefing, BRIEFING_LIMIT)
 }
 
-/// The room a start briefing keeps for a swarm member's brief: a lead's
-/// brief for four members with UUID session IDs and a 64-byte workspace ID
-/// fits it. Longer IDs are still shown whole.
-pub(crate) const SWARM_BRIEF_ROOM: usize = 1100;
-
-/// The brief every swarm member gets at its start
-/// ([ADR 0063](../../docs/adr/0063-start-a-crew-from-langspan.md) item 6):
-/// fixed text around the roster's IDs, `own` (the reader's session) and the
-/// workspace ID. Nothing a peer, an agent or the repository wrote is in it.
-pub fn render_swarm_brief(brief: &langspan_core::SwarmBrief, own: &str, workspace: &str) -> String {
-    let name = |id: &str| {
-        brief
-            .members
-            .iter()
-            .find(|m| m.session_id == id)
-            .map_or_else(|| clean(id, 128), |m| clean(&m.name, 128))
-    };
-    let me = name(own);
-    let mut text = if brief.is_lead {
-        format!(
-            "LangSpan swarm {}. You are {me} and you lead it.\n",
-            clean(&brief.swarm_id, 128)
-        )
-    } else {
-        format!(
-            "LangSpan swarm {}. You are {me}, a member; {} leads.\n",
-            clean(&brief.swarm_id, 128),
-            name(&brief.lead)
-        )
-    };
-    for member in &brief.members {
-        let role = match (member.lead, member.session_id == own) {
-            (true, true) => " (lead, you)",
-            (true, false) => " (lead)",
-            (false, true) => " (you)",
-            (false, false) => "",
-        };
-        text.push_str(&format!(
-            "- {}{role}: {}\n",
-            clean(&member.name, 128),
-            clean(&member.session_id, 128)
-        ));
-    }
-    text.push_str(&format!(
-        "`langspan message {} \"TEXT\" --to SESSION --request-id ID` (omit `--to` for all). `langspan handoff {} \"TEXT\" --request-id ID` briefs the next session.\n",
-        clean(workspace, 128),
-        clean(own, 128),
-    ));
-    text.push_str("Ledger: `langspan task list --session SESSION`, add, claim, block, verify, done, reopen.\n");
-    text.push_str(&format!(
-        "Work until checks pass. Max {} agents incl. lead. Share checkout and build cache. Once clean and landed, remove your isolated tree/cache. Allow ~1 heavy build/3 cores. Pause starts if load > cores or coordination slows.\n",
-        brief.max_members
-    ));
-    text.push_str("Record lessons in a check, test, type, issue or guide, with dated evidence or why none apply.\n");
-    text.push_str(if brief.is_lead {
-        "Split the goal. Send each joined worker its part with --to and --from YOUR_SESSION. Take your part. Only you ask the owner."
-    } else {
-        "Ask the lead about blockers and questions. Only the lead asks the owner."
-    });
-    text
-}
-
 /// The share of the briefing cap an automatic check's results may take.
 pub(crate) const CHECKS_LIMIT: usize = 1200;
 const CHECK_LINE_LIMIT: usize = 300;

@@ -80,9 +80,8 @@ pub(crate) fn lifecycle_event(
         Err(reply) => return Some(reply),
     };
     let (host_session, _) = enter_session(&config, source, host_session, None, deadline);
-    let prompted = matches!(kind, LifecycleKind::Prompt { .. });
     let event_id = prompt_event_id(event.prompt_id.or(event.turn_id).as_deref())
-        .filter(|_| prompted)
+        .filter(|_| matches!(kind, LifecycleKind::Prompt { .. }))
         .map(str::to_owned);
     let start_source = event
         .source
@@ -92,7 +91,7 @@ pub(crate) fn lifecycle_event(
     if kind == LifecycleKind::Start {
         crate::ownership::worktree::freshen(&config.state_dir, &config.root);
     }
-    let mut reply = lifecycle(
+    let reply = lifecycle(
         source,
         (&host_session, derived_parent(source, &host_session)),
         kind,
@@ -104,17 +103,6 @@ pub(crate) fn lifecycle_event(
     if owes {
         let session = format!("{source}.{host_session}");
         let _ = held_once::mark(&config.state_dir.join(OWED_STARTS), &[session], "");
-    }
-    if prompted {
-        super::swarm::observe_for_reply(
-            &config.state_dir,
-            source,
-            &host_session,
-            false,
-            (&event.hook_event_name, None),
-            deadline,
-            &mut reply.message_output,
-        );
     }
     Some(reply)
 }
@@ -352,8 +340,6 @@ fn lifecycle(
             &ids.session_id,
         );
     }
-    let join_event = super::swarm::join_event(&kind, source, event_name);
-    let (in_swarm, swarm_room) = super::swarm::attach(&step, join_event, source, &ids.session_id);
     let (ask, prompt_recorded) = match kind {
         LifecycleKind::End => {
             return match step(
@@ -380,7 +366,7 @@ fn lifecycle(
     };
     session.count_turn(&ids, event_name != "PostToolUse");
     let (own_id, id_room) = own_id_line(starting, &ids.session_id, (room, &session));
-    let room = room.saturating_sub(id_room + swarm_room);
+    let room = room.saturating_sub(id_room);
     let (upstream, room) = super::main_moved::section(config, &ids.session_id, room, upstream);
     // The code section is looked up before the briefing, so that the files
     // this prompt points at are compared with other sessions' in it.
@@ -441,7 +427,7 @@ fn lifecycle(
     // Delivery acknowledges messages and checks. Preview a reduced budget first.
     // If the briefing grows after preview, show everything already delivered.
     let own = config.root.to_str(); // Peers' worktrees are named from it (#674).
-    let preview = if room.saturating_add(id_room + swarm_room) >= BRIEFING_LIMIT {
+    let preview = if room.saturating_add(id_room) >= BRIEFING_LIMIT {
         None
     } else {
         match brief("brief-preview", false) {
@@ -486,12 +472,8 @@ fn lifecycle(
         .map_or((None, None), |(text, placed)| (Some(text), placed));
     let told_upstream = upstream.is_some();
     let context = joined(upstream.as_ref().map(|up| up.text.clone()), context);
-    let roster = || match &delivered {
-        Some(briefing) => briefing.swarm.clone(),
-        None => brief("swarm-roster", false).ok()?.swarm,
-    };
-    let (context, briefed, told_swarm) =
-        super::swarm::open(own_id, context, in_swarm, roster, &ids, config);
+    let briefed = context.is_some();
+    let context = joined(own_id, context);
     if let Some(delivered) = &delivered {
         session.forget_unplaced(
             wire_id("forget", &[source, &ids.operation_id]),
@@ -517,7 +499,7 @@ fn lifecycle(
         placed: placed.filter(|_| deliver),
         upstream,
         output,
-        coverage: if deliver || told_upstream || told_swarm {
+        coverage: if deliver || told_upstream {
             "briefed"
         } else {
             "code_briefed"
@@ -741,7 +723,7 @@ fn turn_event(
         return Reply::none("timeout", "hook deadline elapsed before coordination");
     }
     let session = Session::new(&config, deadline, source, parent.as_deref(), false);
-    let mut reply = match kind {
+    let reply = match kind {
         TurnKind::Batch { calls, total } => session.batch(&own, &calls, total),
         TurnKind::Stop { failure, .. } => session.stop(&own, failure, false),
         TurnKind::SubagentStop => session.stop(&own, None, true),
@@ -749,15 +731,6 @@ fn turn_event(
     if let Some(plain) = worker.filter(|_| reply.coverage == "subagent_ended") {
         super::ended_workers::settled(&config.state_dir, &plain);
     }
-    super::swarm::observe_for_reply(
-        &config.state_dir,
-        source,
-        &own,
-        event.agent_id.is_some(),
-        (&event.hook_event_name, None),
-        deadline,
-        &mut reply.message_output,
-    );
     reply
 }
 

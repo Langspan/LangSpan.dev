@@ -98,7 +98,6 @@ impl Session<'_> {
             .deadline
             .checked_sub(self.config.budget / 2)
             .unwrap_or(self.deadline);
-        let (git_ignored, unchecked) = super::swarm::git_ignored(self.root, &keys, half);
         let write = WaitingWrite {
             ids,
             operation,
@@ -128,7 +127,7 @@ impl Session<'_> {
                     overwrites: overwrites.clone(),
                     whole_file: whole_file.clone(),
                     called: called.clone(),
-                    git_ignored: git_ignored.clone(),
+                    git_ignored: None,
                 },
             )
         };
@@ -225,24 +224,6 @@ impl Session<'_> {
                 }
                 Outcome::UnreadLines { lines } => deny_unread(&lines),
                 Outcome::InterfaceHeld { changes } => deny_interface(&changes),
-                Outcome::LeadWrite {
-                    swarm_id,
-                    paths,
-                    workers,
-                    waits,
-                    starting,
-                } => super::swarm::deny_lead(
-                    &super::swarm::LeadWrite {
-                        swarm_id: &swarm_id,
-                        paths: &paths,
-                        workers: &workers,
-                        waits: &waits,
-                        starting: &starting,
-                        unchecked: &unchecked,
-                    },
-                    &self.config.workspace_id,
-                    &ids.session_id,
-                ),
                 Outcome::Conflict { .. } => Reply::none(
                     "unknown",
                     "historical conflict; retry as a new tool attempt",

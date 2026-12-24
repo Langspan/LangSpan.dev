@@ -5,9 +5,7 @@ pub(crate) use super::preview::shows_all_inflight;
 #[cfg(test)]
 pub(crate) use super::recent::HEADING as RECENT_HEADING;
 pub(crate) use super::recent::confirm_left;
-pub use super::render::{
-    BRIEFING, UNCOORDINATED, render_briefing, render_code_briefing, render_swarm_brief,
-};
+pub use super::render::{BRIEFING, UNCOORDINATED, render_briefing, render_code_briefing};
 #[cfg(test)]
 pub(crate) use super::render::{
     CHECK_RESULT, CHECKS_LIMIT, CODE_SHARE, CODE_SKIPPED, COMPARISON_LIMIT, INFLIGHT_PARTIAL,
@@ -16,7 +14,7 @@ pub(crate) use super::render::{
     render_comparison, render_peers_placed,
 };
 pub(crate) use super::render::{
-    CONFLICT, STALE_SOURCE, SWARM_BRIEF_ROOM, UNREAD_LINES, compose_context_placed, has_content,
+    CONFLICT, STALE_SOURCE, UNREAD_LINES, compose_context_placed, has_content,
     interface_impact_line, name_line, partial_note, render_briefing_placed, reply_context_bytes,
     session_label, shown_notice_ids, unplaced_keys,
 };

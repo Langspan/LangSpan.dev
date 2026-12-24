@@ -43,9 +43,6 @@ struct HostEvent {
     input_cut: bool,
     #[serde(default, rename = "isBackgrounded")]
     backgrounded: bool,
-    /// A Notification's kind, such as `permission_prompt` or `idle_prompt`;
-    /// its message text is never read.
-    notification_type: Option<String>,
 }
 
 fn unsupported(detail: impl Into<String>) -> Reply {
@@ -254,20 +251,6 @@ fn dispatch(
         .map_err(|_| Reply::none("unknown", "malformed host event"))?;
     if config.native_grok {
         from_grok(&mut event);
-    }
-    if let Some(host_session) = event.session_id.as_deref() {
-        let detail = match event.hook_event_name.as_str() {
-            "Notification" => event.notification_type.as_deref(),
-            _ => event.tool_name.as_deref(),
-        };
-        crate::hook::swarm::observe_now(
-            &config.state_dir,
-            config.source(),
-            host_session,
-            event.agent_id.is_some(),
-            (&event.hook_event_name, detail),
-            deadline,
-        );
     }
     let worked = match config.native_grok && event.hook_event_name == "PostToolUse" {
         true => grok_worked(&event),

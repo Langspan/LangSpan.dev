@@ -36,7 +36,6 @@ mod search_context;
 mod shell_hooks;
 mod shell_overwrite;
 mod spool;
-pub(crate) mod swarm;
 mod tool_call;
 pub mod unknown_tool;
 mod wait;
@@ -59,9 +58,7 @@ pub(crate) use crate::text::{SUMMARY_LIMIT, clean, quoted, truncate};
 use admit::{BREAK_FILES, add_alert};
 #[cfg(test)]
 use context::interface_change_text;
-pub use context::{
-    BRIEFING, UNCOORDINATED, render_briefing, render_code_briefing, render_swarm_brief,
-};
+pub use context::{BRIEFING, UNCOORDINATED, render_briefing, render_code_briefing};
 #[cfg(test)]
 use context::{
     CHECK_RESULT, CHECKS_LIMIT, CODE_SHARE, CODE_SKIPPED, COMPARISON_LIMIT, INFLIGHT_PARTIAL,

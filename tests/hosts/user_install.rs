@@ -114,7 +114,6 @@ impl Home {
             .unwrap();
         for (event, groups) in installed["hooks"].as_object().unwrap() {
             let event = match event.as_str() {
-                "PermissionRequest" => "permission_request",
                 "PreToolUse" => "pre_tool_use",
                 "PostToolUse" => "post_tool_use",
                 "SessionStart" => "session_start",

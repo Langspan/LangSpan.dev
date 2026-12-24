@@ -70,7 +70,6 @@ Codex runs `langspan hook codex` at these events:
 | `UserPromptSubmit` | | Adds what changed since the last briefing, messages, and where the names in the prompt are defined. |
 | `PreToolUse` | `apply_patch`, `Bash` | Admits or refuses the edit; holds a commit that would take another session's work; routes a push to the default branch to landing. |
 | `PostToolUse` | `apply_patch`, `Bash` | Records the edit and a shell command's changes. |
-| `PermissionRequest` | | Reports a swarm member's permission request. The owner answers it in Codex. |
 | `Stop` | | Ends the holds the reply still has open, and runs the automatic check when it is on. |
 | `SubagentStart` | | Registers the subagent below your session, tells it its own session ID and adds the full briefing. |
 | `SubagentStop` | | Ends the subagent's own session, not its parent's. |
