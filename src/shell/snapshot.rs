@@ -305,18 +305,16 @@ pub fn checkout_left(
     })
 }
 
-/// The files whose content differs between two snapshots of one workspace.
-/// One listed only before is compared as it is now. One listed only after
-/// changed when Git tells so, and else when it differs from `committed`, the
-/// files asked for in the `HEAD` of before. One listed in neither is as
-/// committed: the checkout's change tells of what Git brought.
+/// The files whose content differs between two snapshots of one workspace,
+/// and those of them the command may not have changed. One listed only before
+/// is compared as it is now, one listed only after with `committed`, the
+/// files asked for in the `HEAD` of before, unless Git tells that it changed.
 pub fn changed(
     before: &Snapshot,
     after: &Snapshot,
     current: impl Fn(&str) -> Option<FileState>,
     committed: impl Fn(&[&str]) -> BTreeMap<String, FileState>,
-) -> Result<Vec<String>, String> {
-    const NOT_READ: &str = "a changed file could not be compared with the commit of before";
+) -> Result<(Vec<String>, Vec<String>), String> {
     let stayed = before.head == after.head;
     let told = |entry: &Entry| match entry.codes.as_slice() {
         [code] => stayed && (code == "??" || code.starts_with(' ') || code.ends_with(' ')),
@@ -328,19 +326,25 @@ pub fn changed(
         .filter(|(path, entry)| !before.files.contains_key(*path) && !told(entry));
     let committed = committed(&new.map(|(path, _)| path.as_str()).collect::<Vec<_>>());
     let paths: BTreeSet<&String> = before.files.keys().chain(after.files.keys()).collect();
-    let mut changed = Vec::new();
+    let (mut changed, mut unsure) = (Vec::new(), Vec::new());
     for path in paths {
-        let differs = match (before.files.get(path), after.files.get(path)) {
-            (Some(old), Some(new)) => old.state != new.state,
-            (Some(old), None) => current(path).ok_or(UNVERSIONED)? != old.state,
-            (None, Some(new)) => told(new) || *committed.get(path).ok_or(NOT_READ)? != new.state,
-            (None, None) => false,
+        let (differs, sure) = match (before.files.get(path), after.files.get(path)) {
+            (Some(old), Some(new)) => (old.state != new.state, true),
+            (Some(old), None) => (current(path).ok_or(UNVERSIONED)? != old.state, stayed),
+            (None, Some(new)) => match committed.get(path) {
+                Some(old) => (*old != new.state, true),
+                None => (true, told(new)),
+            },
+            (None, None) => (false, true),
         };
         if differs {
             changed.push(path.clone());
         }
+        if differs && !sure {
+            unsure.push(path.clone());
+        }
     }
-    Ok(changed)
+    Ok((changed, unsure))
 }
 
 #[cfg(test)]
