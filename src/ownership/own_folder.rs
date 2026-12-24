@@ -18,6 +18,7 @@ pub(crate) const OFF: &str = "off";
 pub(crate) const STARTING: &str = "starting";
 pub(crate) const NOT_ON: &str = "not-on";
 const NOT_ON_TOLD: &str = "not-on-told";
+pub(crate) const YES: &str = "agreed";
 const AGREED: &str = "landing-agreed";
 const NEWS_TOLD: &str = "landing-news-told";
 const STARTS_IN: Duration = Duration::from_secs(60);
@@ -56,6 +57,14 @@ pub(crate) fn places(state_dir: &Path) -> Vec<PathBuf> {
 pub(crate) fn own_place(state_dir: &Path, common_dir: &Path) -> PathBuf {
     let id = crate::ids::wire_id("line", &[&common_dir.to_string_lossy()]);
     state_dir.join("line").join(id)
+}
+
+pub(crate) fn agreed_check(state_dir: &Path, root: &Path) -> Option<Vec<String>> {
+    let deadline = Instant::now() + std::time::Duration::from_secs(10);
+    let common = crate::git::identity(root, deadline).ok()?.common_dir;
+    let own = own_place(&std::path::absolute(state_dir).ok()?, &common);
+    let yes: serde_json::Value = serde_json::from_slice(&fs::read(own.join(YES)).ok()?).ok()?;
+    serde_json::from_value(yes.get("gate")?.clone()).ok()
 }
 
 pub(crate) fn lines(state_dir: &Path) -> impl Iterator<Item = (PathBuf, PathBuf)> {

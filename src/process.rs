@@ -474,6 +474,19 @@ pub(crate) fn may_be_an_agents() -> bool {
     marker() || started_by_agent() != Some(false)
 }
 
+pub(crate) fn host_is_an_agents() -> bool {
+    if let Ok(chain) = crate::text::test_setting::var("LANGSPAN_TEST_PARENTS") {
+        return agents_host(chain.split(','));
+    }
+    let above = ancestors(64, LISTING_TIMEOUT);
+    above.is_none_or(|above| agents_host(above.iter().map(|(_, name)| name.as_str())))
+}
+
+fn agents_host<'a>(above: impl Iterator<Item = &'a str>) -> bool {
+    let mut above = above.skip_while(|name| !is_agent(name));
+    above.by_ref().find(|name| !is_agent(name)).is_some() && above.any(is_agent)
+}
+
 fn parent_named(depth: usize, wanted: impl Fn(&str) -> bool) -> Option<ProcessIdentity> {
     if let Ok(pid) = crate::text::test_setting::var("LANGSPAN_TEST_HOST_PID") {
         return identify(pid.parse().ok()?).ok();

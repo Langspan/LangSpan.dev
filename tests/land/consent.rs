@@ -1,0 +1,382 @@
+#![cfg(unix)]
+
+use crate::{
+    own_folders::{World, said},
+    support::{self, git},
+};
+use rmcp::{
+    ClientHandler, ClientLifecycleMode, ClientServiceExt, ErrorData, RoleClient,
+    model::{
+        CallToolRequestParams, ClientConfig, ElicitRequestParams, ElicitResult, ProtocolVersion,
+    },
+    service::RequestContext,
+    transport::TokioChildProcess,
+};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+const ASKS: &str = "Push to main of ";
+
+impl World {
+    fn lands_now(&self, file: &str) -> (bool, String) {
+        let person = self.person();
+        git(&person, &["pull", "-q", "--rebase", "origin", "main"]);
+        fs::write(person.join(file), "x\n").unwrap();
+        self.commit(&person, file, file);
+        let mut land = self.command(support::langspan_executable(), &person);
+        said(land.args(["land", "HEAD"]))
+    }
+
+    fn has_run(&self) -> bool {
+        self.base.join("ran").exists()
+    }
+
+    fn line_on(&self, more: &[&str]) -> String {
+        fs::write(self.base.join("state/landing-agreed"), "").unwrap();
+        let (on, text) = self.line(&self.person(), &[&["on"], more].concat());
+        assert!(on, "{text}");
+        text
+    }
+}
+
+fn never_asked() -> World {
+    let world = World::new();
+    world.never_asked();
+    world.during("touch \"$HOME/ran\"\n");
+    world
+}
+
+#[test]
+fn nothing_is_checked_or_pushed_before_the_person_agreed() {
+    let world = never_asked();
+    let person = fs::canonicalize(world.person()).unwrap();
+    let text = world.line_on(&[]);
+    for part in [
+        ASKS,
+        &format!("Repository: {}\n", person.display()),
+        "Push to main of ../hub? \n",
+        "Check before each push: sh check.sh \n",
+        "From then on, finished work that passes goes there by itself.",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    world.piece(&world.folder("one"), "a.txt");
+    let (_, text) = world.line(&world.person(), &["land"]);
+    assert!(text.contains(ASKS), "{text}");
+    let (done, text) = world.lands_now("b.txt");
+    assert!(!done && text.contains(ASKS), "{text}");
+    assert!(!world.has_run() && world.on_main() == ["base"]);
+
+    world.line_on(&["--yes"]);
+    let (landed, text) = world.line(&world.person(), &["land"]);
+    assert!(landed && world.has_run(), "{text}");
+    assert_eq!(world.on_main(), ["a.txt", "base"]);
+    assert!(!world.line_on(&[]).contains(ASKS), "asked twice");
+}
+
+#[test]
+fn another_address_or_check_is_asked_about_again_but_not_one_that_passed_the_check() {
+    let world = World::new();
+    let person = world.person();
+    git(&world.base, &["clone", "-q", "--bare", "hub", "other"]);
+    git(
+        &person,
+        &["remote", "set-url", "--push", "origin", "../other"],
+    );
+    let (done, text) = world.lands_now("a.txt");
+    assert!(!done && text.contains("../hub and ../other"), "{text}");
+    git(
+        &person,
+        &["remote", "set-url", "--push", "origin", "../hub"],
+    );
+    let (done, text) = world.lands_now("b.txt");
+    assert!(done, "{text}");
+
+    let gate = |more: &str| {
+        let gate = format!(r#"{{"version":1,"onto":"main","gate":["sh","check.sh"{more}]}}"#);
+        fs::write(person.join(".langspan/land.json"), gate).unwrap();
+        world.commit(&person, ".langspan/land.json", "gate");
+    };
+    git(&person, &["pull", "-q", "--rebase", "origin", "main"]);
+    gate(r#","one""#);
+    let mut land = world.command(support::langspan_executable(), &person);
+    let (done, text) = said(land.args(["land", "HEAD"]));
+    assert!(done, "{text}");
+    for file in ["c.txt", "d.txt"] {
+        let (done, text) = world.lands_now(file);
+        assert!(done, "{file}: {text}");
+    }
+    git(&person, &["pull", "-q", "--rebase", "origin", "main"]);
+    gate(r#","two""#);
+    git(&person, &["push", "-q", "origin", "HEAD:main"]);
+    let (done, text) = world.lands_now("e.txt");
+    assert!(
+        !done && text.contains("each push: sh check.sh two \n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_target_is_the_one_in_the_file_and_no_piece_brings_its_own_check() {
+    let world = never_asked();
+    let person = world.person();
+    git(&person, &["rm", "-rq", ".langspan"]);
+    world.project(&[]);
+    world.line_on(&["--yes"]);
+    let folder = world.folder("one");
+    let brings = |onto: &str| {
+        let own = format!(r#"{{"version":1,"onto":"{onto}","gate":["true"]}}"#);
+        fs::create_dir_all(folder.join(".langspan")).unwrap();
+        fs::write(folder.join(".langspan/land.json"), own).unwrap();
+        let text = world.commit(&folder, ".langspan/land.json", onto);
+        text + &world.line(&world.person(), &["land"]).1
+    };
+    let text = brings("main");
+    assert!(text.contains("each push: true \n"), "{text}");
+    world.piece(&folder, "a.txt");
+    let before = world.on_main();
+    fs::create_dir_all(person.join(".langspan")).unwrap();
+    let develop = r#"{"version":1,"onto":"develop","gate":["true"]}"#;
+    fs::write(person.join(".langspan/land.json"), develop).unwrap();
+    world.commit(&person, ".langspan/land.json", "develop");
+    git(&person, &["push", "-q", "origin", "main"]);
+    let (_, text) = world.line(&person, &["land"]);
+    assert!(text.contains("names develop of origin"), "{text}");
+    assert_eq!(world.on_main()[1..], before);
+}
+
+#[test]
+fn the_yes_to_setup_covers_the_repository_it_runs_in() {
+    let world = never_asked();
+    fs::create_dir_all(world.base.join(".claude")).unwrap();
+    let setup = |more: &[&str]| {
+        let mut setup = world.command(support::langspan_executable(), &world.person());
+        setup.args(["setup", "--hosts", "claude-code", "--home"]);
+        setup.arg(&world.base).arg("--state-dir");
+        said(setup.arg(world.base.join("state")).args(more)).1
+    };
+    let plan = setup(&[]);
+    for part in ["main of ../hub?", "each push: sh check.sh \n"] {
+        assert!(plan.contains(part), "{part}: {plan}");
+    }
+    assert!(!world.lands_now("a.txt").0 && !world.has_run());
+    let done = setup(&["--yes"]);
+    let (landed, text) = world.lands_now("b.txt");
+    assert!(landed && world.has_run(), "{done}{text}");
+    assert!(!setup(&[]).contains(ASKS));
+}
+
+#[derive(Clone)]
+struct Person {
+    says: Value,
+    can_be_asked: bool,
+    asked: Arc<Mutex<Vec<String>>>,
+    meanwhile: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl ClientHandler for Person {
+    fn get_info(&self) -> ClientConfig {
+        let mut info = ClientConfig::default();
+        info.capabilities.elicitation = self.can_be_asked.then(Default::default);
+        info
+    }
+
+    async fn create_elicitation(
+        &self,
+        request: ElicitRequestParams,
+        _: RequestContext<RoleClient>,
+    ) -> Result<ElicitResult, ErrorData> {
+        let ElicitRequestParams::FormElicitationParams {
+            message,
+            requested_schema,
+            ..
+        } = request
+        else {
+            panic!("not a form")
+        };
+        assert_eq!(json!(requested_schema)["required"], json!(["agree"]));
+        self.asked.lock().unwrap().push(message);
+        (self.meanwhile)();
+        Ok(serde_json::from_value(self.says.clone()).unwrap())
+    }
+}
+
+struct Host<'a> {
+    world: &'a World,
+    person: Person,
+    parents: &'static str,
+    is_new: bool,
+    read_in: &'static str,
+}
+
+impl<'a> Host<'a> {
+    fn of(world: &'a World, says: Value) -> Self {
+        let person = Person {
+            says,
+            can_be_asked: true,
+            asked: Arc::default(),
+            meanwhile: Arc::new(|| ()),
+        };
+        let (parents, is_new) = ("claude,claude,zsh,login", false);
+        Self {
+            world,
+            person,
+            parents,
+            is_new,
+            read_in: "0",
+        }
+    }
+
+    fn asks(&self, times: usize) -> Vec<Value> {
+        let world = self.world;
+        let mut server = world.command(support::langspan_executable(), &world.person());
+        server.env("LANGSPAN_TEST_PARENTS", self.parents);
+        server.env("LANGSPAN_TEST_READ_IN_MS", self.read_in);
+        server.arg("mcp");
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let server = TokioChildProcess::new(tokio::process::Command::from(server)).unwrap();
+            let mode = match self.is_new {
+                true => ClientLifecycleMode::Discover {
+                    preferred_versions: vec![ProtocolVersion::V_2026_07_28],
+                },
+                false => ClientLifecycleMode::Initialize,
+            };
+            let person = self.person.clone();
+            let client = person.serve_with_lifecycle(server, mode).await.unwrap();
+            let call = async |tool: &'static str, arguments: Value| {
+                let call = CallToolRequestParams::new(tool)
+                    .with_arguments(arguments.as_object().unwrap().clone());
+                let reply = tokio::time::timeout(Duration::from_secs(60), client.call_tool(call));
+                let reply = reply.await.unwrap().unwrap();
+                reply
+                    .structured_content
+                    .unwrap_or_else(|| json!(reply.content))
+            };
+            let root = fs::canonicalize(world.person()).unwrap();
+            let registers = json!({"request_id": "register", "workspace_id": "w", "root": root});
+            call("langspan_workspace_register", registers).await;
+            let mut all = Vec::new();
+            for _ in 0..times {
+                let asks = json!({"request_id": "ask", "workspace_id": "w"});
+                all.push(call("langspan_ask_to_land", asks).await);
+            }
+            client.cancel().await.unwrap();
+            all
+        })
+    }
+
+    fn questions(&self) -> usize {
+        self.person.asked.lock().unwrap().len()
+    }
+}
+
+fn yes() -> Value {
+    json!({"action": "accept", "content": {"agree": "Yes"}})
+}
+
+#[test]
+fn the_persons_yes_in_their_tools_own_dialog_lets_the_work_land() {
+    for is_new in [false, true] {
+        let world = never_asked();
+        let _daemon = world.coordinator();
+        let mut host = Host::of(&world, yes());
+        host.is_new = is_new;
+        let answers = host.asks(2);
+        assert_eq!(answers[0]["result"], "agreed", "{answers:?}");
+        assert_eq!(answers[1]["result"], "agreed", "{answers:?}");
+        let asked = host.person.asked.lock().unwrap().clone();
+        assert!(asked.len() == 1 && asked[0].contains(ASKS), "{asked:?}");
+        let (done, text) = world.lands_now("a.txt");
+        assert!(done, "{text}");
+    }
+}
+
+#[test]
+fn a_no_is_kept_and_a_closed_dialog_is_not_shown_twice_in_a_session() {
+    let world = never_asked();
+    let _daemon = world.coordinator();
+    let closed = Host::of(&world, json!({"action": "cancel"}));
+    for answer in closed.asks(2) {
+        assert_eq!(answer["result"], "not_answered", "{answer}");
+    }
+    assert_eq!(closed.questions(), 1);
+    let mut unseen = Host::of(&world, json!({"action": "decline"}));
+    unseen.read_in = "1000";
+    assert_eq!(unseen.asks(1)[0]["result"], "not_answered");
+    let empty = Host::of(&world, json!({"action": "accept"}));
+    assert_eq!(empty.asks(1)[0]["result"], "not_answered");
+
+    for (says, result) in [
+        (json!({"action": "decline"}), "declined"),
+        (yes(), "not_asked"),
+    ] {
+        let host = Host::of(&world, says);
+        let answers = host.asks(1);
+        assert_eq!(answers[0]["result"], result, "{answers:?}");
+        assert_eq!(host.questions(), usize::from(result == "declined"));
+        let message = answers[0]["message"].as_str().unwrap();
+        assert!(message.contains("`langspan line on`"), "{message}");
+    }
+    let (done, text) = world.lands_now("a.txt");
+    assert!(!done && text.contains("Do not ask again"), "{text}");
+    assert!(text.contains("`langspan line on`"), "{text}");
+    assert!(!world.has_run());
+    assert!(world.line_on(&["--yes"]).contains("agreed"));
+    let (done, text) = world.lands_now("b.txt");
+    assert!(done, "{text}");
+}
+
+#[test]
+fn an_answer_counts_only_for_what_was_shown() {
+    let world = never_asked();
+    let _daemon = world.coordinator();
+    git(&world.base, &["clone", "-q", "--bare", "hub", "other"]);
+    let mut host = Host::of(&world, yes());
+    let person = world.person();
+    host.person.meanwhile = Arc::new(move || {
+        git(&person, &["remote", "set-url", "origin", "../other"]);
+    });
+    let answers = host.asks(1);
+    assert_eq!(answers[0]["result"], "not_stored", "{answers:?}");
+    let (done, text) = world.lands_now("a.txt");
+    assert!(!done && !world.has_run(), "{text}");
+}
+
+#[test]
+fn nobody_is_asked_where_the_answer_would_not_be_the_persons() {
+    let world = never_asked();
+    let _daemon = world.coordinator();
+    let mut silent = Host::of(&world, yes());
+    silent.person.can_be_asked = false;
+    let mut below_an_agent = Host::of(&world, yes());
+    below_an_agent.parents = "codex,codex,zsh,claude,zsh";
+    for host in [silent, below_an_agent] {
+        let answers = host.asks(1);
+        assert_eq!(answers[0]["result"], "terminal", "{answers:?}");
+        let message = answers[0]["message"].as_str().unwrap();
+        assert!(message.contains("langspan line on"), "{message}");
+        assert_eq!(host.questions(), 0);
+    }
+    assert!(!world.lands_now("a.txt").0 && !world.has_run());
+}
+
+#[test]
+fn landing_waits_for_nobody_while_the_question_is_open() {
+    let world = Arc::new(never_asked());
+    let _daemon = world.coordinator();
+    let landed = Arc::new(Mutex::new(None));
+    let mut host = Host::of(&world, json!({"action": "decline"}));
+    let (while_open, result) = (world.clone(), landed.clone());
+    host.person.meanwhile = Arc::new(move || {
+        let done = while_open.lands_now("a.txt");
+        *result.lock().unwrap() = Some(done);
+    });
+    host.asks(1);
+    let (_, text) = landed.lock().unwrap().take().unwrap();
+    assert!(text.contains(ASKS), "{text}");
+}

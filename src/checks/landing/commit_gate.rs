@@ -3,6 +3,7 @@ use crate::{
     Error,
     checks::integrate::{Ran, with_checkout},
     git::landing_policy::Policy,
+    ownership::own_folder::agreed_check,
 };
 use std::{
     path::{Path, PathBuf},
@@ -11,6 +12,7 @@ use std::{
 
 pub enum Verdict {
     NotDeclared,
+    NotAgreed,
     Passed(PathBuf),
     Failed(PathBuf),
     Unfinished(PathBuf),
@@ -25,6 +27,9 @@ pub fn run(
     let Some(config) = Policy::find(root, base, deadline)? else {
         return Ok(Verdict::NotDeclared);
     };
+    if agreed_check(state_dir, root).as_ref() != Some(&config.gate) {
+        return Ok(Verdict::NotAgreed);
+    }
     disk::has_room(state_dir)?;
     let log = gate_log::start(state_dir, tree)?;
     let file = crate::fs::local::private_file(&log, true)?;

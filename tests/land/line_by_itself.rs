@@ -47,7 +47,7 @@ impl World {
 
     pub(crate) fn switches_on(&self, how: &[&str]) -> (bool, String) {
         fs::write(self.base.join("state/landing-agreed"), "").unwrap();
-        self.line(&self.person(), &[&["on"], how].concat())
+        self.line(&self.person(), &[&["on", "--yes"], how].concat())
     }
 
     pub(crate) fn lands(&self, what: &str, piece: &str) {

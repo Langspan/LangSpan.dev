@@ -213,9 +213,14 @@ const PREVIEW: &str = "LangSpan is not set up yet.";
 const APPLY: &str = "To set this up, run: langspan setup";
 
 fn set_up(base: &Base) {
+    set_up_at(base, &base.home());
+}
+
+fn set_up_at(base: &Base, cwd: &std::path::Path) {
     let home = base.home();
     let args = ["setup", "--hosts", "claude-code", "--yes", "--home"];
-    let installed = base.run(&[&args[..], &[home.to_str().unwrap()]].concat(), None);
+    let mut setup = base.command(&[&args[..], &[home.to_str().unwrap()]].concat(), None);
+    let installed = setup.current_dir(cwd).output().unwrap();
     assert!(installed.status.success(), "{}", text(&installed));
 }
 

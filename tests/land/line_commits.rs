@@ -159,6 +159,7 @@ fn the_check_is_the_one_of_main_and_not_of_what_it_checks() {
             "cd \"$(dirname \"$0\")/..\"\nsh check.sh\n",
         ),
     ]);
+    world.agrees();
     let (done, said) = world.land(&[&world.made("one.txt", "1\n")]);
     assert!(!done && said.contains("main itself fails"), "{said}");
 
@@ -170,6 +171,7 @@ fn the_check_is_the_one_of_main_and_not_of_what_it_checks() {
         ),
         ("tools/all.sh", "! grep -rn BROKEN --include='*.txt' .\n"),
     ]);
+    world.agrees();
     let main = world.on_main();
     let person = world.person();
     git(&person, &["fetch", "-q", "origin"]);
@@ -276,6 +278,9 @@ fn without_a_check_file_the_answer_names_the_check_that_was_found() {
     let file = said.lines().find(|line| line.starts_with('{')).unwrap();
     fs::create_dir_all(world.person().join(".langspan")).unwrap();
     let check = world.made(".langspan/land.json", file);
+    let (done, said) = world.land(&[&good, &check]);
+    assert!(!done && said.contains("each push: make test \n"), "{said}");
+    world.on();
     let (done, said) = world.land(&[&good, &check]);
     assert!(done, "{said}");
     let (done, said) = world.land(&[&world.made("bad.txt", "1\n")]);

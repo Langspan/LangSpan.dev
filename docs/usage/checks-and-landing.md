@@ -28,12 +28,13 @@ secrets through the environment, which is never recorded.
 After the yes to `langspan setup`, landing is on in every repository where
 agents work: each agent works in a folder of its own, what it commits goes into
 one line, is checked together with what else waits, and is pushed to the main
-branch when it passes.
+branch when it passes. Before the first check and push in a repository LangSpan
+asks you once more.
 
 | Command | What it does |
 | --- | --- |
 | `langspan line off` | Turns it off for this repository. It stays off after updates, restarts and another setup. |
-| `langspan line on` | Turns it on again. |
+| `langspan line on` | Turns it on again, and asks for your yes to the check and the push if it is missing. |
 
 Only a person can run these two, in a terminal of their own.
 
@@ -42,6 +43,33 @@ missing, commits wait on the line and the agent asks you once which command
 checks the project. If the repository already shows one, such as `cargo test`,
 the agent proposes it. The commit that adds the file is itself checked with the
 command it names.
+
+### Your yes, once per repository
+
+LangSpan runs no command from `land.json` and pushes nothing until you agree to
+exactly four things: the repository, the remote with its address, the branch and
+the check.
+
+```text
+Push to main of https://github.com/you/shop.git?
+Check before each push: npm test
+Repository: /Users/you/work/shop
+From then on, finished work that passes goes there by itself.
+```
+
+| Where you are asked | How |
+| --- | --- |
+| `langspan setup`, run in the repository | The question is part of the plan, and your yes to the plan covers it. |
+| Your agent's tool | The agent calls `langspan_ask_to_land`. LangSpan writes the question and your tool shows it in its own dialog. The agent can't word or answer it. With approvals set to never, Codex shows no dialog and declines by itself; that doesn't count as your answer. Seen in Claude Code, Codex and Grok Build; not tried in Antigravity, where `langspan line on` is the way to rely on. |
+| A terminal of your own | `langspan line on` asks. This always works, also where your tool shows no dialog. |
+
+- If the remote's address, the branch or the check changes, you are asked
+  again. A change to the check that itself passed the check you agreed to needs
+  no new question.
+- After a no, nothing goes out and no agent asks again. `langspan line on`
+  brings the question back.
+- `langspan land` and `commit --shared` follow the same yes. Without it `land`
+  refuses, and `commit --shared` commits without running the check and says so.
 
 A repository without a remote or without a commit is left alone. If landing
 can't start for another reason, such as submodules or a signing key that is

@@ -1225,6 +1225,23 @@ fn declare_gate(f: &Fixture) {
     .unwrap();
     git(&work, &["add", "."]);
     git(&work, &["commit", "-q", "-m", "gate"]);
+    let place = support::line_place(&f.state(), &work);
+    support::person_agreed(&place, "", "trunk", json!(["sh", "gate.sh"]));
+}
+
+#[test]
+fn a_shared_commit_does_not_run_a_check_the_person_never_agreed_to() {
+    let f = Fixture::new();
+    declare_gate(&f);
+    fs::remove_file(support::line_place(&f.state(), &f.work()).join("agreed")).unwrap();
+    let hook = f.work().join(".git/hooks/pre-commit");
+    support::write_executable(hook, "#!/bin/sh\ntest -z \"$LANGSPAN_COMMIT_GATE\"\n");
+    f.lifecycle(ALICE, "UserPromptSubmit", Some(TASK));
+    f.edit(ALICE, "alice-1", "shared.txt", "line 3\n", "broken\n");
+    let shared = f.langspan(ALICE, "alice-2", "commit --shared -m 'Mine' shared.txt");
+    let shown = said(&shared);
+    assert!(shared.status.success(), "{shown}");
+    assert!(shown.contains("the person has not agreed to it"), "{shown}");
 }
 
 fn head(f: &Fixture) -> String {

@@ -92,7 +92,23 @@ impl World {
             person.join(".git/hooks/pre-commit"),
             "#!/bin/sh\necho ran >> \"$(git rev-parse --git-common-dir)/project-hook\"\n",
         );
+        world.agrees();
         world
+    }
+
+    fn own_place(&self) -> PathBuf {
+        support::line_place(&self.base.join("state"), &self.person())
+    }
+
+    pub(crate) fn agrees(&self) {
+        let ask = ["show", "main:.langspan/land.json"];
+        let policy = git(&self.base.join("hub"), &ask);
+        let policy: serde_json::Value = serde_json::from_str(&policy).unwrap();
+        support::person_agreed(&self.own_place(), "../hub", "main", policy["gate"].clone());
+    }
+
+    pub(crate) fn never_asked(&self) {
+        fs::remove_file(self.own_place().join("agreed")).unwrap();
     }
 
     pub(crate) fn person(&self) -> PathBuf {

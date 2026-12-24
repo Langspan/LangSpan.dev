@@ -501,7 +501,8 @@ lines are committed, so they don't commit them again.
 It is refused (result `held`, exit 1) while another session is writing a
 named file, so a half-finished edit is never taken; `--wait-s` waits for
 the write to end. When the repository declares a gate in
-`.langspan/land.json`, the gate runs on exactly the commit before the branch
+`.langspan/land.json` and you
+[agreed to it](checks-and-landing.md#your-yes-once-per-repository), the gate runs on exactly the commit before the branch
 moves, with the policy read from `HEAD`; if it fails or runs out of time,
 nothing is committed (result `gate_failed`, exit 1), and the report gives
 the log. Without a declared gate only the repository's commit hooks run.

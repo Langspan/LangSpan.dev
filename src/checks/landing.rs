@@ -2,6 +2,8 @@ mod checkout;
 pub mod commit_gate;
 #[cfg(unix)]
 mod commits;
+#[cfg(unix)]
+pub(crate) mod consent;
 mod disk;
 #[cfg(unix)]
 mod folder_move;
@@ -19,7 +21,7 @@ mod own_folder;
 #[cfg(unix)]
 pub use commits::land_commits;
 #[cfg(unix)]
-pub use line::line;
+pub(crate) use line::line;
 #[cfg(unix)]
 pub(crate) use line_keeper::Keeper;
 

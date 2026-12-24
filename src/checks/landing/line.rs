@@ -1,3 +1,4 @@
+use super::consent::Agreed;
 use super::found_check::{self, Packages};
 use super::included::{commit_checks_left_out, copy_included, persons};
 use super::own_folder::{back, follow, make, set_hook, settle};
@@ -46,7 +47,7 @@ const ASKS_AGAIN: Duration = Duration::from_secs(60 * 60);
 const LISTED: usize = 64 << 20;
 
 pub(super) struct Place {
-    state_dir: PathBuf,
+    pub(super) state_dir: PathBuf,
     pub(super) root: PathBuf,
     pub(super) own: PathBuf,
     pub(super) remote: String,
@@ -85,7 +86,7 @@ pub(super) fn named(at: &Path, commit: &str) -> String {
     crate::text::clean(&named, 200)
 }
 
-fn from_head(root: &Path) -> Result<(String, String), Error> {
+pub(super) fn from_head(root: &Path) -> Result<(String, String), Error> {
     match Policy::find(root, "HEAD", soon())? {
         Some(config) => Ok((config.remote, config.onto)),
         None => found_check::target_the_remote_names(root),
@@ -112,10 +113,19 @@ impl Place {
         cwd: &Path,
         lands: impl FnOnce(&Path, &Path) -> Result<(String, String), Error>,
     ) -> Result<Self, Error> {
+        let place = Self::seen(state_dir, cwd, lands)?;
+        local::private_directory(&place.own)?;
+        Ok(place)
+    }
+
+    pub(super) fn seen(
+        state_dir: &Path,
+        cwd: &Path,
+        lands: impl FnOnce(&Path, &Path) -> Result<(String, String), Error>,
+    ) -> Result<Self, Error> {
         let found = git::identity(cwd, soon())?;
         let state_dir = std::path::absolute(state_dir)?;
         let own = own_place(&state_dir, &found.common_dir);
-        local::private_directory(&own)?;
         let (remote, onto) = lands(&own, &found.root)?;
         Ok(Self {
             state_dir,
@@ -203,16 +213,16 @@ impl Place {
             .ok()
             .and_then(|note| note.modified().ok()?.elapsed().ok());
         let is_known = earlier.lines().any(|one| one == by);
-        if is_known
-            || age.is_some_and(|age| age < ASKS_AGAIN)
-            || found_check::policy_at(&self.root, &main, &self.tip()?).is_some()
-        {
+        if is_known || age.is_some_and(|age| age < ASKS_AGAIN) {
             return Ok(None);
         }
+        let Err(missing) = self.agreed(&main, &[])? else {
+            return Ok(None);
+        };
         std::fs::write(asked, format!("{earlier}{by}\n"))?;
-        let missing = found_check::is_missing(&self.root, &main, (&self.remote, &self.onto));
         Ok(Some(format!(
-            "langspan: your piece waits: {missing}\nAsk the person once which command it is. Then commit that file here, and all that waits is checked and lands."
+            "langspan: your piece waits: {}",
+            missing.says()
         )))
     }
 
@@ -279,8 +289,13 @@ impl Place {
         self.own.join(CALLED).metadata().ok()?.modified().ok()
     }
 
-    fn check(&self, by: (&Policy, &str, &str), commit: &str) -> Result<Option<Passed>, Error> {
-        let config = by.0;
+    fn check(
+        &self,
+        (agreed, main): (&Agreed, &str),
+        commit: &str,
+    ) -> Result<Option<Passed>, Error> {
+        let (config, from) = agreed.check();
+        let by = (config, from, main);
         let log = self.own.join("check.log");
         let limit = Duration::from_secs(config.timeout_s);
         let process = self.own.join(CHECK);
@@ -332,6 +347,7 @@ impl Place {
             }
             Some(refusal) => return Err(refusal.cause.into()),
         }
+        self.follows_its_check(&commit)?;
         if is_one_place(&self.root, remote, soon()) {
             run(&self.root, &["update-ref", &self.main, &commit])?;
             return Ok(Some(commit));
@@ -406,7 +422,7 @@ pub(super) struct Waiting {
     commit: String,
 }
 
-pub fn line(
+pub(crate) fn line(
     state_dir: &Path,
     cwd: &Path,
     form: &[&str],
@@ -582,7 +598,8 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
             return Ok(());
         }
         let (started, called) = (Instant::now(), place.called());
-        let landed = place.rounds(None, &mut taken, &is_off, say);
+        let waits = place.rounds(None, &mut taken, &is_off, say);
+        let landed = waits.map(|waits| waits.map_or((), &mut *say));
         if until == Until::Tried || is_gone() {
             return landed;
         }
@@ -631,7 +648,7 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
 }
 
 enum Next {
-    Rest,
+    Rest(Option<String>),
     Again,
     On(String),
 }
@@ -656,17 +673,17 @@ impl Place {
         taken: &mut bool,
         is_off: &dyn Fn() -> bool,
         say: &mut dyn FnMut(String),
-    ) -> Result<(), Error> {
+    ) -> Result<Option<String>, Error> {
         while !is_off() {
             let now = main.take().map_or_else(|| self.fetch(), Ok)?;
             match self.round(&now, taken, say)? {
-                Next::Rest => break,
+                Next::Rest(why) => return Ok(why),
                 Next::Again => {}
                 Next::On(pushed) if self.tip()? == pushed => break,
                 Next::On(pushed) => main = Some(pushed),
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     fn end_checks_with_the_project(&self, lock: PathBuf) -> Result<(), Error> {
@@ -726,16 +743,13 @@ impl Place {
     ) -> Result<Next, Error> {
         let pieces = self.waiting(main, &[], say)?;
         let Some(last) = pieces.last() else {
-            return Ok(Next::Rest);
+            return Ok(Next::Rest(None));
         };
-        let find = |at| Ok::<_, Error>(Policy::find(&self.root, at, soon())?.map(|by| (by, at)));
-        let found = find(main)?.map_or_else(|| find(&last.commit), |one| Ok(Some(one)))?;
-        let Some((policy, from)) = &found else {
-            let target = (&*self.remote, &*self.onto);
-            say(found_check::is_missing(&self.root, main, target));
-            return Ok(Next::Rest);
+        let agreed = match self.agreed(main, &[])? {
+            Ok(agreed) => agreed,
+            Err(missing) => return Ok(Next::Rest(Some(missing.says()))),
         };
-        let by = (policy, *from, main);
+        let by = (&agreed, main);
         let mut push = |passed: Passed, count: usize| {
             let onto = &self.onto;
             let commit = passed.0.clone();

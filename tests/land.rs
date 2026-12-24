@@ -4,6 +4,8 @@ mod support;
 mod any_repository;
 #[path = "land/check_run.rs"]
 mod check_run;
+#[path = "land/consent.rs"]
+mod consent;
 #[path = "land/land_gate_ci.rs"]
 mod land_gate_ci;
 #[path = "land/line_by_itself.rs"]
