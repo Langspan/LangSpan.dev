@@ -233,7 +233,7 @@ impl Index {
                  SELECT path FROM symbols INDEXED BY symbols_by_name
                  WHERE workspace_id = ?1 AND name = ?2
                  UNION
-                 SELECT path FROM refs WHERE workspace_id = ?1 AND name = ?2
+                 SELECT path FROM mentioned WHERE workspace_id = ?1 AND name = ?2
                  LIMIT ?3
              )",
             params![workspace_id, name, limit],

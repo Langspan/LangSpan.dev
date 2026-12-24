@@ -12,7 +12,6 @@ use std::{
     path::Path,
 };
 
-const EXTRACTOR: i64 = 1;
 const PAGE_BYTES: i64 = 8192;
 const CACHE_KIB: i64 = 32 * 1024;
 const MANY_FILES: usize = 100;
@@ -23,10 +22,8 @@ pub(super) const WORKSPACE_TABLES: &[&str] = &[
     "unread",
     "scan_summary",
     "symbols",
-    "refs",
     "imports",
     "baselines",
-    "calls",
     "inflight_files",
     "inflight",
     "retries",
@@ -91,6 +88,121 @@ fn written(graph: &FileGraph, name: &str, kind: SymbolKind) -> Option<String> {
     (!shown.is_empty()).then_some(shown)
 }
 
+const TABLES: &str = "
+CREATE TABLE files (
+    workspace_id TEXT NOT NULL, path TEXT NOT NULL,
+    scan_digest TEXT NOT NULL, digest TEXT, partial INTEGER NOT NULL DEFAULT 0,
+    baseline_digest TEXT, partial_since INTEGER, oversize_digest TEXT, dirty INTEGER,
+    content INTEGER, PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
+CREATE INDEX files_by_content ON files(content, workspace_id);
+CREATE TABLE contents (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE);
+CREATE TABLE mentions (
+    name TEXT NOT NULL, content INTEGER NOT NULL, lines TEXT NOT NULL, calls TEXT NOT NULL,
+    PRIMARY KEY (name, content)) WITHOUT ROWID;
+CREATE INDEX mentions_by_content ON mentions(content, calls);
+CREATE TRIGGER content_left AFTER DELETE ON files
+WHEN NOT EXISTS (SELECT 1 FROM files WHERE content = old.content) BEGIN
+    DELETE FROM mentions WHERE content = old.content;
+    DELETE FROM contents WHERE id = old.content;
+END;
+CREATE TRIGGER content_replaced AFTER UPDATE OF content ON files
+WHEN NOT EXISTS (SELECT 1 FROM files WHERE content = old.content) BEGIN
+    DELETE FROM mentions WHERE content = old.content;
+    DELETE FROM contents WHERE id = old.content;
+END;
+CREATE VIEW mentioned AS
+    SELECT f.workspace_id, f.path, f.digest, m.name, m.lines
+    FROM mentions m CROSS JOIN files f INDEXED BY files_by_content ON f.content = m.content
+    WHERE m.lines != '[]';
+CREATE VIEW called AS
+    SELECT f.workspace_id, f.path, m.name AS callee, c.value AS line
+    FROM files f CROSS JOIN mentions m ON m.content = f.content CROSS JOIN json_each(m.calls) c
+    WHERE m.calls != '[]';
+CREATE TABLE unread (
+    workspace_id TEXT NOT NULL, path TEXT NOT NULL, reason TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
+CREATE TABLE scan_summary (
+    workspace_id TEXT NOT NULL PRIMARY KEY, too_large INTEGER NOT NULL,
+    unscanned INTEGER NOT NULL, languages TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE symbols (
+    workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
+    kind TEXT NOT NULL, line INTEGER NOT NULL, end_line INTEGER NOT NULL,
+    signature TEXT NOT NULL, exported INTEGER NOT NULL, body_digest TEXT NOT NULL);
+CREATE INDEX symbols_by_name ON symbols(workspace_id, name);
+CREATE INDEX symbols_by_path ON symbols(workspace_id, path);
+CREATE TABLE imports (
+    workspace_id TEXT NOT NULL, path TEXT NOT NULL, target TEXT NOT NULL,
+    line INTEGER NOT NULL);
+CREATE INDEX imports_by_path ON imports(workspace_id, path);
+CREATE TABLE baselines (
+    workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
+    kind TEXT NOT NULL, signature TEXT NOT NULL, block_digest TEXT,
+    line INTEGER NOT NULL, end_line INTEGER NOT NULL);
+CREATE INDEX baselines_by_path ON baselines(workspace_id, path);
+CREATE TABLE roots (
+    workspace_id TEXT NOT NULL PRIMARY KEY, root TEXT NOT NULL,
+    revision INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE inflight_files (
+    workspace_id TEXT NOT NULL, path TEXT NOT NULL, digest TEXT NOT NULL,
+    head_object TEXT, PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
+CREATE TABLE inflight (
+    workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
+    kind TEXT NOT NULL, signature TEXT NOT NULL, fresh INTEGER, renamed_from TEXT);
+CREATE INDEX inflight_by_path ON inflight(workspace_id, path);
+CREATE TABLE retries (
+    workspace_id TEXT NOT NULL, path TEXT NOT NULL, stage TEXT NOT NULL,
+    version TEXT NOT NULL, failures INTEGER NOT NULL, next_pass INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, path, stage)) WITHOUT ROWID;
+CREATE TABLE passes (
+    workspace_id TEXT NOT NULL PRIMARY KEY, count INTEGER NOT NULL) WITHOUT ROWID;";
+
+fn writer(path: &Path) -> Result<Connection, Failure> {
+    let connection = Connection::open(path)?;
+    connection.busy_timeout(std::time::Duration::from_millis(250))?;
+    connection.pragma_update(None, "page_size", PAGE_BYTES)?;
+    let _: String = connection.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
+    connection.pragma_update(None, "synchronous", "NORMAL")?;
+    connection.pragma_update(None, "journal_size_limit", 64 * 1024 * 1024)?;
+    connection.pragma_update(None, "cache_size", -CACHE_KIB)?;
+    Ok(connection)
+}
+
+/// The row of `contents` for these bytes read as this language, written with
+/// its mentions and calls when no checkout had it yet.
+fn content_of(tx: &Connection, key: &str, file: &super::parse::ParsedFile) -> Result<i64, Failure> {
+    let known = tx
+        .prepare_cached("SELECT id FROM contents WHERE key = ?1")?
+        .query_row([key], |r| r.get(0))
+        .optional()?;
+    if let Some(id) = known {
+        return Ok(id);
+    }
+    tx.prepare_cached("INSERT INTO contents(key) VALUES (?1)")?
+        .execute([key])?;
+    let id = tx.last_insert_rowid();
+    let mut names: BTreeMap<&str, (Vec<u32>, Vec<u32>)> = BTreeMap::new();
+    for reference in &file.graph.references {
+        names
+            .entry(&reference.name)
+            .or_default()
+            .0
+            .push(reference.line);
+    }
+    for call in &file.calls {
+        names.entry(&call.name).or_default().1.push(call.line);
+    }
+    let mut insert = tx.prepare_cached("INSERT INTO mentions VALUES (?1, ?2, ?3, ?4)")?;
+    for (name, (lines, calls)) in names {
+        insert.execute(params![
+            name,
+            id,
+            serde_json::to_string(&lines)?,
+            serde_json::to_string(&calls)?
+        ])?;
+    }
+    Ok(id)
+}
+
 impl Index {
     pub(super) fn query_all<T, C: FromIterator<T>>(
         &self,
@@ -133,138 +245,40 @@ impl Index {
     /// The single writer. A file from another schema version is discarded
     /// and rebuilt: it holds nothing that cannot be derived again.
     pub fn open(path: &Path) -> Result<Self, Failure> {
-        let mut connection = Connection::open(path)?;
-        connection.busy_timeout(std::time::Duration::from_millis(250))?;
-        connection.pragma_update(None, "page_size", PAGE_BYTES)?;
-        let _: String = connection.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
-        connection.pragma_update(None, "synchronous", "NORMAL")?;
-        connection.pragma_update(None, "journal_size_limit", 64 * 1024 * 1024)?;
-        connection.pragma_update(None, "cache_size", -CACHE_KIB)?;
+        let mut connection = writer(path)?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version != SCHEMA {
-            let tx = connection.transaction()?;
-            for table in WORKSPACE_TABLES {
-                tx.execute(&format!("DROP TABLE IF EXISTS {table}"), [])?;
+            drop(connection);
+            for end in ["-wal", "-shm"] {
+                let mut file = path.as_os_str().to_owned();
+                file.push(end);
+                match fs::remove_file(file) {
+                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                        return Err(error.into());
+                    }
+                    _ => {}
+                }
             }
-            tx.execute_batch(
-                "CREATE TABLE files (
-                    workspace_id TEXT NOT NULL, path TEXT NOT NULL,
-                    scan_digest TEXT NOT NULL, digest TEXT, partial INTEGER NOT NULL DEFAULT 0,
-                    baseline_digest TEXT, partial_since INTEGER, oversize_digest TEXT,
-                    PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
-                 CREATE TABLE unread (
-                    workspace_id TEXT NOT NULL, path TEXT NOT NULL, reason TEXT NOT NULL,
-                    PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
-                 CREATE TABLE scan_summary (
-                    workspace_id TEXT NOT NULL PRIMARY KEY, too_large INTEGER NOT NULL,
-                    unscanned INTEGER NOT NULL, languages TEXT NOT NULL) WITHOUT ROWID;
-                 CREATE TABLE symbols (
-                    workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
-                    kind TEXT NOT NULL, line INTEGER NOT NULL, end_line INTEGER NOT NULL,
-                    signature TEXT NOT NULL, exported INTEGER NOT NULL,
-                    body_digest TEXT NOT NULL);
-                 CREATE INDEX symbols_by_name ON symbols(workspace_id, name);
-                 CREATE INDEX symbols_by_path ON symbols(workspace_id, path);
-                 CREATE TABLE refs (
-                    workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
-                    line INTEGER NOT NULL);
-                 CREATE INDEX refs_by_name ON refs(workspace_id, name, path);
-                 CREATE INDEX refs_by_path ON refs(workspace_id, path);
-                 CREATE TABLE imports (
-                    workspace_id TEXT NOT NULL, path TEXT NOT NULL, target TEXT NOT NULL,
-                    line INTEGER NOT NULL);
-                 CREATE INDEX imports_by_path ON imports(workspace_id, path);
-                 CREATE TABLE baselines (
-                    workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
-                    kind TEXT NOT NULL, signature TEXT NOT NULL);
-                 CREATE INDEX baselines_by_path ON baselines(workspace_id, path);
-                 CREATE TABLE calls (
-                    workspace_id TEXT NOT NULL, path TEXT NOT NULL,
-                    callee TEXT NOT NULL, line INTEGER NOT NULL);
-                 CREATE INDEX calls_by_callee ON calls(workspace_id, callee, path, line);
-                 CREATE INDEX calls_by_path ON calls(workspace_id, path, line);
-                 PRAGMA user_version = 6;",
-            )?;
+            fs::File::create(path)?;
+            connection = writer(path)?;
+            let tx = connection.transaction()?;
+            tx.execute_batch(TABLES)?;
+            tx.pragma_update(None, "user_version", SCHEMA)?;
             tx.commit()?;
         }
         connection.execute("DELETE FROM scan_summary", [])?;
-        // Tables added without a schema bump; older index files gain them in place.
-        connection.execute_batch(
-            "CREATE TABLE IF NOT EXISTS extractor (revision INTEGER NOT NULL);
-             CREATE TABLE IF NOT EXISTS roots (
-                workspace_id TEXT NOT NULL PRIMARY KEY, root TEXT NOT NULL,
-                revision INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
-             CREATE TABLE IF NOT EXISTS inflight_files (
-                workspace_id TEXT NOT NULL, path TEXT NOT NULL, digest TEXT NOT NULL,
-                head_object TEXT, PRIMARY KEY (workspace_id, path)) WITHOUT ROWID;
-             CREATE TABLE IF NOT EXISTS inflight (
-                workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
-                kind TEXT NOT NULL, signature TEXT NOT NULL);
-             CREATE INDEX IF NOT EXISTS inflight_by_path ON inflight(workspace_id, path);
-             CREATE TABLE IF NOT EXISTS retries (
-                workspace_id TEXT NOT NULL, path TEXT NOT NULL, stage TEXT NOT NULL,
-                version TEXT NOT NULL, failures INTEGER NOT NULL, next_pass INTEGER NOT NULL,
-                PRIMARY KEY (workspace_id, path, stage)) WITHOUT ROWID;
-             CREATE TABLE IF NOT EXISTS passes (
-                workspace_id TEXT NOT NULL PRIMARY KEY, count INTEGER NOT NULL) WITHOUT ROWID;",
-        )?;
-        // Columns added without a schema bump (roadmaps B10, C7, D7).
-        for (table, column, kind) in [
-            ("baselines", "block_digest", "TEXT"),
-            ("baselines", "line", "INTEGER"),
-            ("baselines", "end_line", "INTEGER"),
-            ("files", "dirty", "INTEGER"),
-            ("inflight", "fresh", "INTEGER"),
-            ("inflight", "renamed_from", "TEXT"),
-        ] {
-            let has: bool = connection.query_row(
-                "SELECT COUNT(*) > 0 FROM pragma_table_info(?1) WHERE name = ?2",
-                [table, column],
-                |r| r.get(0),
-            )?;
-            if !has {
-                connection
-                    .execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind};"))?;
-            }
-        }
-        let tx = connection.transaction()?;
-        let revision: i64 = tx.query_row(
-            "SELECT COALESCE(MAX(revision), 0) FROM extractor",
-            [],
-            |r| r.get(0),
-        )?;
-        if revision < EXTRACTOR {
-            let files = tx
-                .prepare("SELECT workspace_id, path FROM files")?
-                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
-                .collect::<Result<Vec<_>, _>>()?;
-            let mut invalidate = tx.prepare(
-                "UPDATE files SET digest = NULL, baseline_digest = NULL
-                 WHERE workspace_id = ?1 AND path = ?2",
-            )?;
-            let mut clear_baseline =
-                tx.prepare("DELETE FROM baselines WHERE workspace_id = ?1 AND path = ?2")?;
-            for (workspace_id, path) in files {
-                if matches!(
-                    Language::for_path(&path),
-                    Some(Language::Rust | Language::Python | Language::TypeScript | Language::Tsx)
-                ) {
-                    invalidate.execute([&workspace_id, &path])?;
-                    clear_baseline.execute([&workspace_id, &path])?;
-                }
-            }
-            tx.execute("DELETE FROM extractor", [])?;
-            tx.execute("INSERT INTO extractor (revision) VALUES (?1)", [EXTRACTOR])?;
-        }
-        tx.commit()?;
-        Ok(Self {
+        Ok(Self::on(connection))
+    }
+
+    fn on(connection: Connection) -> Self {
+        Self {
             connection,
             checkpoint_pending: false,
             log_held: false,
             files_per_pass: FILES_PER_PASS,
             settled: HashMap::new(),
             unfinished: false,
-        })
+        }
     }
 
     pub(super) fn cache_for(&self, files: usize) -> Result<(), Failure> {
@@ -289,14 +303,7 @@ impl Index {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         connection.busy_timeout(std::time::Duration::from_millis(100))?;
-        Ok(Self {
-            connection,
-            checkpoint_pending: false,
-            log_held: false,
-            files_per_pass: FILES_PER_PASS,
-            settled: HashMap::new(),
-            unfinished: false,
-        })
+        Ok(Self::on(connection))
     }
 
     /// The exported symbols of the last version of `path` that parsed
@@ -326,8 +333,8 @@ impl Index {
                     name: r.get(0)?,
                     kind: SymbolKind::parse(&r.get::<_, String>(1)?)
                         .unwrap_or(SymbolKind::Function),
-                    line: r.get::<_, Option<u32>>(4)?.unwrap_or(0),
-                    end_line: r.get::<_, Option<u32>>(5)?.unwrap_or(0),
+                    line: r.get(4)?,
+                    end_line: r.get(5)?,
                     signature: r.get(2)?,
                     exported: true,
                     bytes: 0..0,
@@ -589,7 +596,7 @@ impl Index {
     }
 
     /// Forget what was indexed for `workspace_id` when its root or registration
-    /// revision changed (or when upgraded from an index with no `roots` row).
+    /// revision changed.
     pub(super) fn start_again_at(
         &mut self,
         workspace_id: &str,
@@ -654,7 +661,7 @@ pub(super) fn write_file(
     now_ms: u64,
 ) -> Result<(), Failure> {
     let graph = &file.graph;
-    for table in ["symbols", "refs", "imports", "calls"] {
+    for table in ["symbols", "imports"] {
         tx.prepare_cached(&format!(
             "DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"
         ))?
@@ -677,22 +684,16 @@ pub(super) fn write_file(
             body
         ])?;
     }
-    let mut insert = tx.prepare_cached("INSERT INTO calls VALUES (?1, ?2, ?3, ?4)")?;
-    for call in &file.calls {
-        insert.execute(params![workspace_id, path, call.name, call.line])?;
-    }
-    let mut insert = tx.prepare_cached("INSERT INTO refs VALUES (?1, ?2, ?3, ?4)")?;
-    for reference in &graph.references {
-        insert.execute(params![workspace_id, path, reference.name, reference.line])?;
-    }
     let mut insert = tx.prepare_cached(
         "INSERT INTO imports(workspace_id,path,target,line) VALUES (?1, ?2, ?3, ?4)",
     )?;
     for import in &graph.imports {
         insert.execute(params![workspace_id, path, import.name, import.line])?;
     }
+    let language = Language::for_path(path).map_or("", Language::name);
+    let content = content_of(tx, &format!("{digest} {language}"), file)?;
     tx.prepare_cached(
-        "UPDATE files SET digest = ?3, partial = ?4, oversize_digest = NULL,
+        "UPDATE files SET digest = ?3, partial = ?4, oversize_digest = NULL, content = ?6,
             partial_since = CASE WHEN NOT ?4 THEN NULL
                 WHEN partial = 1 AND partial_since IS NOT NULL THEN partial_since
                 ELSE ?5 END
@@ -703,7 +704,8 @@ pub(super) fn write_file(
         path,
         digest,
         graph.partial,
-        now_ms as i64
+        now_ms as i64,
+        content
     ])?;
     if graph.partial {
         return Ok(());

@@ -32,10 +32,10 @@ impl Index {
             return Ok(Vec::new());
         }
         self.query_all(
-            "SELECT DISTINCT +path FROM refs
+            "SELECT DISTINCT path FROM mentioned
              WHERE workspace_id = ?1 AND name IN (SELECT value FROM json_each(?2))
                AND (?3 IS NULL OR path != ?3)
-             ORDER BY +path LIMIT ?4",
+             ORDER BY path LIMIT ?4",
             params![
                 workspace_id,
                 serde_json::to_string(names)?,
@@ -55,9 +55,11 @@ impl Index {
             return Ok(false);
         }
         self.query_one(
-            "SELECT EXISTS(SELECT 1 FROM inflight_files f WHERE f.workspace_id = ?1
-             AND EXISTS(SELECT 1 FROM refs r WHERE r.workspace_id = f.workspace_id
-             AND r.path = f.path AND r.name IN (SELECT value FROM json_each(?2))))",
+            "SELECT EXISTS(SELECT 1 FROM inflight_files i
+             CROSS JOIN files f USING (workspace_id, path)
+             CROSS JOIN mentions m USING (content)
+             WHERE i.workspace_id = ?1 AND m.lines != '[]'
+             AND m.name IN (SELECT value FROM json_each(?2)))",
             params![of.workspace_id, serde_json::to_string(names)?],
             |row| row.get(0),
         )
@@ -72,8 +74,8 @@ impl Index {
         self.query_all(
             "SELECT f.path, f.digest FROM json_each(?3) d CROSS JOIN files f
              WHERE f.workspace_id = ?1 AND f.path = d.value
-             AND EXISTS (SELECT 1 FROM refs r WHERE r.workspace_id = ?1
-                         AND r.name = ?2 AND r.path = f.path) ORDER BY f.path",
+             AND EXISTS (SELECT 1 FROM mentions m WHERE m.name = ?2
+                         AND m.content = f.content AND m.lines != '[]') ORDER BY f.path",
             params![of.workspace_id, name, serde_json::to_string(dirty)?],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -91,7 +93,7 @@ impl Index {
     ) -> Result<Vec<String>, Failure> {
         let module = module_name(path);
         let mut found: BTreeSet<String> = self.query_all(
-            "SELECT DISTINCT path FROM refs WHERE workspace_id = ?1 AND name = ?2
+            "SELECT path FROM mentioned WHERE workspace_id = ?1 AND name = ?2
              ORDER BY path LIMIT 4096",
             params![workspace_id, name],
             |r| r.get(0),
@@ -405,7 +407,7 @@ impl Index {
             |r| r.get(0),
         )?;
         let calls = self.query_all(
-            "SELECT callee, count(*), min(line) FROM calls
+            "SELECT callee, count(*), min(line) FROM called
              WHERE workspace_id = ?1 AND path = ?2 AND line BETWEEN ?3 AND ?4
              GROUP BY callee ORDER BY min(line), callee LIMIT ?5",
             params![
@@ -423,15 +425,16 @@ impl Index {
                 })
             },
         )?;
-        const OUTSIDE: &str = "FROM calls WHERE workspace_id = ?1 AND callee = ?5
-             AND NOT (path = ?2 AND line BETWEEN ?3 AND ?4)";
+        const OUTSIDE: &str = "FROM mentions m CROSS JOIN files f
+             ON f.content = m.content AND f.workspace_id = ?1 CROSS JOIN json_each(m.calls) c
+             WHERE m.name = ?5 AND NOT (f.path = ?2 AND c.value BETWEEN ?3 AND ?4)";
         let count: u32 = self.query_one(
             &format!("SELECT count(*) {OUTSIDE}"),
             params![workspace_id, path, line, end, symbol.name],
             |r| r.get(0),
         )?;
         let sites = self.query_all(
-            &format!("SELECT path, line {OUTSIDE} ORDER BY path, line LIMIT ?6"),
+            &format!("SELECT f.path, c.value {OUTSIDE} ORDER BY f.path, c.value LIMIT ?6"),
             params![
                 workspace_id,
                 path,
@@ -518,10 +521,10 @@ impl Index {
         limit: u32,
     ) -> Result<Vec<NameRef>, Failure> {
         self.query_all(
-            "SELECT r.path, r.name, r.line, f.digest FROM refs r
-             JOIN files f ON f.workspace_id = r.workspace_id AND f.path = r.path
-             WHERE r.workspace_id = ?1 AND r.name = ?2 AND r.path != ?3
-             ORDER BY r.path, r.line LIMIT ?4",
+            "SELECT m.path, m.name, l.value, m.digest
+             FROM (SELECT * FROM mentioned WHERE workspace_id = ?1 AND name = ?2 AND path != ?3
+                   ORDER BY path LIMIT ?4) m, json_each(m.lines) l
+             ORDER BY m.path, l.value LIMIT ?4",
             params![workspace_id, name, except.unwrap_or(""), limit + 1],
             |r| {
                 Ok(NameRef {
@@ -542,7 +545,7 @@ impl Index {
         limit: u32,
     ) -> Result<Vec<String>, Failure> {
         self.query_all(
-            "SELECT DISTINCT path FROM refs WHERE workspace_id = ?1 AND name = ?2
+            "SELECT path FROM mentioned WHERE workspace_id = ?1 AND name = ?2
              ORDER BY path LIMIT ?3",
             params![workspace_id, name, limit + 1],
             |r| r.get(0),
@@ -608,20 +611,21 @@ impl Index {
         paths: &[String],
     ) -> Result<(Vec<(String, u32)>, u32), Failure> {
         let mut files: BTreeMap<String, u32> = self.query_all(
-            "SELECT path, count(*) AS mentions FROM refs WHERE workspace_id = ?1 AND name = ?2
-             GROUP BY path ORDER BY mentions DESC, path LIMIT ?3",
+            "SELECT path, json_array_length(lines) AS mentions FROM mentioned
+             WHERE workspace_id = ?1 AND name = ?2 ORDER BY mentions DESC, path LIMIT ?3",
             params![workspace_id, name, langspan_core::RANK_CANDIDATES],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         let listed: Vec<(String, u32)> = self.query_all(
-            "SELECT path, count(*) FROM refs WHERE workspace_id = ?1 AND name = ?2
-             AND path IN (SELECT value FROM json_each(?3)) GROUP BY path",
+            "SELECT path, json_array_length(lines) FROM mentioned
+             WHERE workspace_id = ?1 AND name = ?2
+             AND path IN (SELECT value FROM json_each(?3))",
             params![workspace_id, name, serde_json::to_string(paths)?],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         files.extend(listed);
         let total = self.query_one(
-            "SELECT count(DISTINCT path) FROM refs WHERE workspace_id = ?1 AND name = ?2",
+            "SELECT count(*) FROM mentioned WHERE workspace_id = ?1 AND name = ?2",
             params![workspace_id, name],
             |r| r.get(0),
         )?;
@@ -865,7 +869,7 @@ impl Index {
     /// Callees within `def`'s lines, each with its first call's line.
     fn callees(&self, workspace_id: &str, def: &Definition) -> Result<Vec<(String, u32)>, Failure> {
         self.query_all(
-            "SELECT callee, min(line) FROM calls
+            "SELECT callee, min(line) FROM called
              WHERE workspace_id = ?1 AND path = ?2 AND line BETWEEN ?3 AND ?4
              GROUP BY callee ORDER BY min(line), callee",
             params![workspace_id, def.path, def.line, def.end_line],
@@ -961,8 +965,8 @@ impl Index {
         }
         let calls: Vec<(String, String, u32)> = self.query_all(
             "SELECT c.path, s.path, count(*)
-             FROM (SELECT path, callee FROM calls WHERE workspace_id = ?1
-                   ORDER BY path, line LIMIT ?2) c
+             FROM (SELECT path, callee FROM called WHERE workspace_id = ?1
+                   ORDER BY path LIMIT ?2) c
              JOIN (SELECT name, min(path) AS path FROM symbols WHERE workspace_id = ?1
                    AND kind IN ('function', 'method', 'type')
                    GROUP BY name HAVING count(*) = 1) s ON s.name = c.callee
@@ -974,7 +978,7 @@ impl Index {
             count(from, to, "calls", *n);
         }
         truncated |= self.query_one(
-            "SELECT count(*) > ?2 FROM (SELECT 1 FROM calls WHERE workspace_id = ?1 LIMIT ?2 + 1)",
+            "SELECT count(*) > ?2 FROM (SELECT 1 FROM called WHERE workspace_id = ?1 LIMIT ?2 + 1)",
             params![workspace_id, MAP_ROWS],
             |r| r.get::<_, bool>(0),
         )?;
@@ -1329,9 +1333,10 @@ mod tests {
         let index = Index::open(&db).unwrap();
         index
             .connection
-            .execute(
-                "INSERT INTO refs(workspace_id, path, name, line) VALUES ('w', 'a.rs', 'foo', 1), ('w', 'b.rs', 'foo', 2)",
-                [],
+            .execute_batch(
+                "INSERT INTO files(workspace_id, path, scan_digest, content)
+                    VALUES ('w', 'a.rs', '', 1), ('w', 'b.rs', '', 2);
+                 INSERT INTO mentions VALUES ('foo', 1, '[1]', '[]'), ('foo', 2, '[2]', '[]');",
             )
             .unwrap();
         assert_eq!(

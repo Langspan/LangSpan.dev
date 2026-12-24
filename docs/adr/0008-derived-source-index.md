@@ -124,12 +124,28 @@ type checker knows, and it over-reports rather than under-reports.
 
 **Storage.** A second SQLite file, `graph.sqlite3`, beside the event store.
 It is derived: deleting it loses nothing, and a file from another schema
-version is dropped and rebuilt. Rows are keyed by workspace and path and
-carry the digest of the exact content they came from. Each worktree is
+version is emptied, with its log, and built again before the first request is
+answered. Rows are keyed by workspace and path and
+carry the digest of the exact content they came from, except mentions and
+calls, which are kept once per content (below). Each worktree is
 therefore indexed as it is on disk, uncommitted changes included, which is
 the revision-aware overlay: the index never describes a version other than
 the one whose digest it names. No separate graph engine: a few indexed tables
 answer every query here.
+
+**Mentions and calls once per content (24 December 2026).** `contents` has a
+row for each distinct pair of file digest and language, and `files` names the
+content of each file of each workspace. `mentions` has one row for a name in a
+content, with the lines it is mentioned on and the lines it is called on, as
+JSON lists. A second checkout of the same commit therefore adds a row per file
+and nothing more. The views `mentioned` and `called` join them back to
+workspace and path, so an answer names only files of the workspace asked
+about. A trigger on `files` deletes a content with its mentions when the last
+file that has it is changed or removed, in the same transaction. The number in
+`user_version` (`SCHEMA`) covers the extractor too: raise it when the same
+bytes would give other rows. A build with schema 5 or 6 that finds a newer file
+drops the tables it knows, starts its own and leaves `mentions` and `contents`
+unread; the next newer build replaces the file again.
 
 **Updating.** After each complete Git scan, the daemon hands the indexer the
 supported files and their digests. The indexer, the index's only writer, runs
@@ -153,11 +169,8 @@ every answer:
 indexer also stores, per definition, `body_digest`: the SHA-256 of the
 definition's own bytes (its Tree-sitter node, without leading comments or
 attributes), so an edit elsewhere in the file changes the file's `digest`
-but not this one. It stores every call site `calls()` finds (ADR 0029) in a
-`calls` table: workspace, path, the innermost definition whose lines hold
-the call, callee name, line and argument count, replaced with the file's
-other rows. The schema marker went from 2 to 3, so an older file is dropped
-and rebuilt. A lookup with `detail` adds to each definition:
+but not this one. It stores the name and line of every call site `calls()`
+finds (ADR 0029). A lookup with `detail` adds to each definition:
 
 - `calls`: the distinct names called within its lines, with a count and the
   first line, first call first, at most 32;
@@ -306,9 +319,9 @@ in `tests/awareness/graph.rs`; `stdio_impact_with_depth_returns_levels_by_name` 
 **Paths between symbols and a repository map (added 26 November 2026,
 roadmap D3).** Two read-only queries use four edge kinds, each with a
 `resolution`. The kinds are `defines` (file to symbol), `calls` (a
-definition to the names called within its lines, from the `calls` table),
-`imports` (file to target as written) and `mentions` (file to name, the
-`refs` table that the earlier queries use).
+definition to the names called within its lines),
+`imports` (file to target as written) and `mentions` (file to name, which the
+earlier queries use).
 
 - **Import resolution.** `langspan_graph::resolve_import` resolves an import
   to a workspace file by path alone: the target as written, the importing
@@ -884,10 +897,8 @@ Rust enum variants are definitions of kind `variant`. Their signatures identify 
 
 The Rust grammar treats macro inputs as token trees. The extractor parses the comparison operands of `assert_eq!`, `assert_ne!` and their debug forms, and the condition of `assert!` and `debug_assert!`, as Rust expressions. It recognizes ordinary spellings and explicit `std::` or `core::` paths. It records written call sites by name, including receiver calls. The extractor does not resolve methods, macro shadowing or expansions. Other macro inputs and assertion message operands remain opaque.
 
-The derived index and export schema advance from 4 to 5. An older stored index is rebuilt on subsequent scans so unchanged source files acquire the new rows. An old export cannot silently restore stale caller or variant data.
-
 ### Nested definitions (13 December 2026)
 
 A Rust definition is still exported when it carries any visibility modifier, because `pub(crate)`, `pub(super)` and `pub(in path)` all reach callers in other files. Rename holds and interface notices depend on that. A TypeScript declaration inside a function or namespace body is exported only when it has its own `export`. A `private` or `#private` class member is never exported, and neither is a Python definition inside a function.
 
-The schema stays at 5. A stored index records its extractor revision in an `extractor` table. When the revision is older, later scans re-parse the index's Rust, Python and TypeScript files even when their content is unchanged. Their baselines are dropped first, so the re-parse raises no notices. An imported index file keeps its `exported` flags as written until the file's content changes.
+An index of an earlier extractor is replaced like one of another schema. Its files are read again without a baseline, so that raises no notices.
