@@ -1,7 +1,6 @@
 use super::common::{Outcome, git, land_target, new_sites_with_base};
 use crate::lex::{self, block_comment_end, strip};
 use crate::py::{self, char_before, is_space, read_text, write_text};
-use crate::pylex::Tokenizer;
 use crate::tables::load_crate_rows;
 use crate::{re, re_at};
 use std::collections::BTreeMap;
@@ -130,6 +129,30 @@ fn js_comments(src: &str) -> Spans {
     spans
 }
 
+fn py_comments(src: &str) -> Spans {
+    let b = src.as_bytes();
+    let (mut spans, mut i) = (Vec::new(), 0);
+    while i < b.len() {
+        let c = b[i];
+        if c == b'#' {
+            let end = line_end(src, i);
+            spans.push((i, end));
+            i = end;
+        } else if matches!(c, b'\'' | b'"') {
+            let long = b[i..].starts_with(&[c; 3]);
+            let close = if long { &[c; 3][..] } else { &[c][..] };
+            i += close.len();
+            while i < b.len() && !b[i..].starts_with(close) && (long || b[i] != b'\n') {
+                i += if b[i] == b'\\' { 2 } else { 1 };
+            }
+            i += close.len();
+        } else {
+            i += 1;
+        }
+    }
+    spans
+}
+
 fn html_comments(src: &str) -> Spans {
     let script = re!(r"(?is)<script(?:[\s/][^>]*)?>(.*?)(?:</script\s*>|\Z)");
     let mut out = Vec::new();
@@ -217,12 +240,11 @@ fn rust_kind(text: &str) -> &'static str {
     if doc { "rs-doc" } else { "rs" }
 }
 
-pub fn comment_lines(path: &str, src: &str) -> Result<Vec<(usize, &'static str)>, String> {
+pub fn comment_lines(path: &str, src: &str) -> Vec<(usize, &'static str)> {
     let kind = kind_of(extension(path)).unwrap_or("js");
     let spans = match kind {
         "rs" => rust_comments(src),
-        "py" => Tokenizer::comments(src)
-            .map_err(|e| format!("{path}: Python that tokenize can't read: {e}"))?,
+        "py" => py_comments(src),
         "sh" => sh_comments(src),
         "html" => html_comments(src),
         _ => js_comments(src),
@@ -251,7 +273,7 @@ pub fn comment_lines(path: &str, src: &str) -> Result<Vec<(usize, &'static str)>
             counted.entry(line).or_insert(what);
         }
     }
-    Ok(counted.into_iter().collect())
+    counted.into_iter().collect()
 }
 
 fn counted_sources(root: &str) -> Result<Vec<String>, String> {
@@ -283,7 +305,7 @@ pub fn census(root: &str) -> Result<Census, String> {
     let mut census: Census = KEYS.iter().map(|k| (*k, BTreeMap::new())).collect();
     for path in counted_sources(root)? {
         let text = read_text(&py::join(root, &path))?;
-        for (line, kind) in comment_lines(&path, &text)? {
+        for (line, kind) in comment_lines(&path, &text) {
             census
                 .entry(kind)
                 .or_default()
@@ -401,4 +423,17 @@ pub fn tighten(root: &str) -> Result<(), String> {
         ));
     }
     write_text(&full, &rows.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn python_comments_end_strings_first_and_count_every_other_mark() {
+        let src = "x = 1#a\ns = '#' + \"\\\"#\" # b\nd = \"\"\"it's\n# no\n\"\"\"\nr = '#\n# c\n";
+        let lines: Vec<usize> = super::comment_lines("a.py", src)
+            .into_iter()
+            .map(|(line, _)| line)
+            .collect();
+        assert_eq!(lines, [1, 2, 7]);
+    }
 }

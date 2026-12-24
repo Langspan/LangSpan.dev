@@ -1,0 +1,12 @@
+exit 0
+@@@@ stdout
+https://github.com/o/r/issues/7
+Main is green. #9 remains open for prevention.
+@@@@ argv
+gh [issue] [list] [--repo] [o/r] [--state] [open] [--search] ["main-red: Linux checks failing on main" in:title] [--limit] [20] [--json] [number,title]
+gh [issue] [view] [9] [--repo] [o/r] [--json] [body,labels,comments]
+gh [label] [create] [main-red-followup] [--repo] [o/r] [--force] [--color] [FBCA04] [--description] [Main is green and prevention is pending]
+gh [issue] [edit] [9] [--repo] [o/r] [--add-label] [main-red-followup]
+gh [issue] [edit] [9] [--repo] [o/r] [--remove-label] [main-red]
+gh [issue] [comment] [9] [--repo] [o/r] [--body] [Main is green again. This issue stays open until someone adds a `Prevented-by: <test path, check or PR>` line naming what now stops this class of failure. Closing it without that line reopens it. <!-- main-red-followup -->]
+@@@@ body

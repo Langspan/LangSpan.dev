@@ -13,7 +13,7 @@ fn sized(bytes: u64) -> String {
 
 pub(super) fn print_compaction(report: &langspan_core::CompactionReport) {
     let verb = if report.applied {
-        "deleted"
+        "deleting"
     } else {
         "would delete"
     };

@@ -36,6 +36,11 @@ pub fn doctor(
     Ok(report(&findings, json))
 }
 
+fn status_timeout() -> std::time::Duration {
+    let real = std::time::Duration::from_secs(6);
+    crate::text::test_setting::at_most("LANGSPAN_TEST_CALL_MS", real)
+}
+
 fn status_failure(
     state_dir: &std::path::Path,
     home: &UserHome,
@@ -109,7 +114,7 @@ pub(crate) fn findings(
     let coordinator_state = match crate::ipc::client::status_with(
         |command| {
             let request = crate::protocol::Request::new("read", command);
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
+            let deadline = std::time::Instant::now() + status_timeout();
             crate::ipc::client::call_until(state_dir, &request, deadline).map(|reply| reply.outcome)
         },
         REQUIRED_STATUS_PARTS,

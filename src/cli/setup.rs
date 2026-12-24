@@ -3,6 +3,7 @@
 mod brand;
 mod grok_flag;
 mod overview;
+mod own_folders;
 mod repository;
 pub use overview::overview;
 pub use repository::setup_repository;
@@ -532,7 +533,7 @@ pub fn user_install(
     let hosts = options.remove("--hosts");
     let purge = options.remove("--purge").is_some();
     let leftover =
-        user_install::Leftover::check(&home.home, &state_dir, purge, install, hosts.is_none())?;
+        own_folders::leftover(&home.home, &state_dir, purge, (install, hosts.is_none()))?;
     let with_skill = options.remove("--skill").is_some();
     if with_skill && !install {
         return Err(
@@ -1390,6 +1391,7 @@ fn push_hook(
     } else {
         let mut removed = hook::remove_push_entry(&hook::settings_files(explicit), apply)?;
         removed.extend(hook::remove_push_files(program.1, apply)?);
+        removed.extend(own_folders::folders_not_allowed(home, program.1, apply)?);
         removed
     };
     for change in &changes {
@@ -1456,7 +1458,7 @@ fn remove_service(home: &UserHome, apply: bool) -> Result<usize, crate::Error> {
 /// On uninstall, stops the coordinator for `state_dir`, however it was
 /// started. Returns 1 when one runs, else 0.
 fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, crate::Error> {
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
     if !apply {
         let runs = crate::ipc::client::running(state_dir)?;
         if runs {
@@ -1464,7 +1466,10 @@ fn stop_coordinator(state_dir: &std::path::Path, apply: bool) -> Result<usize, c
         }
         return Ok(usize::from(runs));
     }
-    let stopped = crate::ipc::autostart::stop(state_dir, Instant::now() + Duration::from_secs(5))?;
+    let stopped = crate::ipc::autostart::stop(
+        state_dir,
+        Instant::now() + crate::ipc::client::call_timeout(),
+    )?;
     if stopped {
         println!("Stopped the coordinator.");
     }

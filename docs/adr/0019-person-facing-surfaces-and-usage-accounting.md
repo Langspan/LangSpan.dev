@@ -1,6 +1,7 @@
 # ADR 0019: Person-facing surfaces and usage accounting wait
 
-**Status:** Not now. Decided 25 November 2026.
+**Status:** Superseded in part, 24 December 2026: desktop notices, `today`, `watch` and usage reports were removed; the status line stays.
+Not now. Decided 25 November 2026.
 
 ## Context
 

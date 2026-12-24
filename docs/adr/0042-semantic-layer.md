@@ -2,8 +2,7 @@
 
 **Number:** This ADR was 0035, a number two others shared, until 28 November
 2026 (issue #633). Earlier text that cites "ADR 0035" for the semantic layer,
-symbol matching by name or its amendment means this one; the old path
-redirects here.
+symbol matching by name or its amendment means this one.
 
 **Status:** Accepted. Decided by the owner, 25 November 2026. Places the
 derived source index ([ADR 0008](0008-derived-source-index.md)) and its

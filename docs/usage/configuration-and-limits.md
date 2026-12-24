@@ -14,19 +14,18 @@ Optional `config.json` in the state directory must be owner-only (`0600`):
 
 ```json
 {"io_timeout_ms":2000,"request_timeout_ms":4000,"max_clients":32,"auto_check_debounce_ms":2000,
- "flaky_rerun_max_s":30,"host_check_ms":3600000,"notify":false,"notify_sound":false,
- "notify_kind_interval_ms":300000,"notify_hourly_limit":10,"notify_handoff_after_ms":600000,
+ "flaky_rerun_max_s":30,"host_check_ms":3600000,
  "recent_window_ms":14400000}
 ```
 
 ```mermaid
 flowchart LR
     File["config.json<br/>owner-only, 0600"] -->|"read at start"| Daemon["Coordinator"]
-    File -->|"read again per use"| Again["notify settings, owner_grants, tokens"]
+    File -->|"read again per use"| Again["owner_grants"]
     Daemon -->|"out of range or older build"| Refuse["Refuses to start"]
 ```
 
-*Figure 1. The coordinator reads `config.json` when it starts; a few keys are
+*Figure 1. The coordinator reads `config.json` when it starts; `owner_grants` is
 read again at use. A value out of range stops the start.*
 
 | Key | Range | Meaning and when it is read |
@@ -38,21 +37,9 @@ read again at use. A value out of range stops the start.*
 | `flaky_rerun_max_s` | 0–3600 | `0`: a failing automatic check is never run again. |
 | `host_check_ms` | 100–86400000 | How often the coordinator looks for agent hosts with no LangSpan install. |
 | `recent_window_ms` | 60000–86400000 | How far back a starting session's "Recently in this repository" section looks; read when the coordinator starts. |
-| `retention_days` | 7–3650, unset by default | Described under [Retention](#retention). |
-| `notify`, `notify_sound`, `notify_kind_interval_ms`, `notify_hourly_limit`, `notify_handoff_after_ms` | Anything | Desktop notices were removed and this build ignores the keys. Delete them. |
-| `outline_min_lines`, `outline_min_bytes` | Anything | The outline given for a first whole read was removed and this build ignores the keys. Delete them. |
-| `dispatch` | on or off | `langspan dispatch` was removed and this build ignores the key. A loop still running from an older version reads it before each pass, so `false` still stops new starts. After upgrading, end such a loop: find it with `pgrep -fl "langspan.*dispatch run"` and `kill` its process ID. Agents it already started go on until they finish or you stop them. [`langspan swarm start`](start-a-swarm.md) runs several agents at once. |
-| `websocket` | An address | The loopback WebSocket was removed and this build ignores the key: no port is opened. Delete the key, and `websocket-clients.json` beside it, which held its clients' token digests. `langspan doctor` names the key while it is there. |
+| `retention_days` | 7–3650, default 7 | Described under [Retention](#retention). |
 
-An older build refuses to start with a `config.json` that has keys it does not
-know:
-
-| Build before | Refuses |
-| --- | --- |
-| Notices | The notice keys. |
-| C3 | `recent_window_ms`. |
-| A11 | `outline_min_lines` or `outline_min_bytes`. |
-| Issue #883 | `dispatch`. |
+A build refuses to start with a `config.json` that has keys it does not know.
 
 ## Message and request limits
 
@@ -97,7 +84,7 @@ limits, and the cooperative boundary.
 
 ## Commands that need the owner's own action
 
-Seven commands make the coordinator act with your own authority beyond
+Six commands make the coordinator act with your own authority beyond
 coordination state ([ADR 0039](../adr/0039-caller-authority.md)). It carries
 them out only while `"owner_grants": true` is in `config.json`, and otherwise
 refuses each one with `owner_grant_off`, an error that says what the command
@@ -153,7 +140,6 @@ isn't what grants the command: writing the state directory is
 | Risk while on | Any process running as you can send these commands, including an agent that can reach the socket; the setting protects only against an agent that can reach the socket but can't write the state directory. |
 | Bad `config.json` | One that can't be read or isn't valid refuses them. |
 | Never refused | Turning a grant off (`check auto --off`) and every other command; the coordinator's own compaction under `retention_days` doesn't need the setting. |
-| Older builds | A build before this setting refuses to start with a `config.json` that has `owner_grants`. |
 
 ## Subscriptions
 
@@ -174,8 +160,8 @@ first request is `subscribe` stays open.
 
 Events and receipts are kept until they are compacted
 ([ADR 0025](../adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md)).
-Nothing is ever deleted unless you run `langspan compact --apply` or set
-`retention_days`. For example (the numbers are illustrative):
+The daemon keeps 7 days unless `retention_days` says more. `langspan compact`
+shows and does the same by hand. For example (the numbers are illustrative):
 
 ```text
 $ langspan compact --keep-days 90
@@ -197,10 +183,12 @@ state the daemon holds.*
 
 `compact` (default 90 days, 7–3650) is a dry run: it deletes nothing and
 reports what would go. With `--apply` the daemon writes the state those events
-built into a snapshot and, in the same transaction, deletes the events and
-receipts recorded before the window. With `retention_days` in `config.json`
-the daemon does the same when it starts and then once a day, logging a
-`compacted` line.
+built into a snapshot, answers, and then deletes the events and receipts
+recorded before the window in small steps between requests. The daemon does the same when it starts
+and then once a day, logging a `compacted` line. It keeps 7 days; to keep more,
+set `retention_days` in `config.json`, for example `{"retention_days": 90}`,
+and restart the daemon. The receipts of registrations, briefings and scans go
+after 1 day.
 
 The daemon also writes a snapshot every 50,000 events, which deletes nothing,
 so a start replays at most about that many events, however old the store. The
@@ -212,10 +200,9 @@ newest snapshot and replays only the events after it.
 | Snapshot check | Read back, with the later events applied, it must give the state the daemon holds, or the compaction stops with `snapshot_mismatch` and deletes nothing. |
 | Stops before | Anything still open: an admission, a push turn, a waiting landing or an unacknowledged message. The report says which (`held_by`). |
 | Retries | A retry whose receipt was removed is answered as a new request. |
-| `today` | The daemon start that dates the oldest event left is kept, so `today` can still place every remaining event on a day. |
 | Ages | Wall-clock times recorded with each event and receipt. |
-| Disk | The freed space is reused by SQLite; the file does not shrink. |
-| Cost | The daemon does nothing else while it compacts: about 0.6 s for 500,000 small events on one laptop (see the ADR). |
+| Disk | The file gets smaller after the deletions, down to a fifth of free space. A file made by 0.70.0 or earlier keeps its size and reuses the freed space. |
+| Cost | The daemon goes on answering while it compacts. |
 | Snapshots that delete nothing | Checked the same way; one that differs is not written, and a `snapshot_skipped` line says why. A retry from before one is answered as before. Writing a 2.4 MB state took 13 ms on one laptop. |
 
 ## Checking the event log

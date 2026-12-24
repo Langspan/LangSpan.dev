@@ -205,12 +205,16 @@ also keeps a session current where no process is bound (row J12).
 ### Bounded, passive Git observations
 
 One background worker reads Git metadata and file contents outside the state
-owner. It uses one two-second scan budget and a round-robin scan opportunity
-every two seconds at most (since 23 December 2026, fifty times as long after a
-scan as it took, from 50 ms: an unchanged checkout is scanned in milliseconds; a
-checkout an agent works in never takes two turns while another's is due). With N
-workspaces, nominal revisit time is up to about N × two seconds before load and scan overruns; no global two-second freshness guarantee
-is implied.
+owner. Every checkout has its turn. From one turn to the next is fifty times
+what the scan took, divided by the number of checkouts up to five, and at most
+two seconds, or five times what it took where that is longer. Once no scan has
+found anything and no session has asked for one for two minutes, it is fifty
+times as long, with a rest of at most 30 s or of thirty times the scan, so that
+looking at idle repositories takes about two percent of one core, or three.
+Every rest counts from the end of a scan. One that is not read whole yet goes on out of its turn,
+at half of a core at most, for as long as each scan leaves less unread. A checkout an agent works in never takes two scans while another's turn
+is due. No global freshness guarantee is implied: an edit made
+outside any hook in a checkout at rest is seen by its next turn.
 
 The scanner uses fixed read-only Git operations with optional locks disabled.
 `GIT_NO_LAZY_FETCH=1` prevents missing promisor objects from triggering a fetch;
@@ -218,8 +222,51 @@ missing required local data fails the scan instead.
 It hashes regular-file bytes and symlink target text without following symlinks
 outside the workspace. It retains file kind as well as digest, so a same-digest
 regular-file/symlink transition remains a change. Incomplete reads, warnings,
-metadata movement, Git output over 4 MiB or more than 1,024 local branches fail
-the scan; they do not manufacture deletions or replace the last complete view.
+metadata that keeps moving or more than 4 MiB from Git in an answer that lists
+neither files nor branches fail the scan; they do not manufacture deletions or
+replace the last complete view.
+
+#### A scan asks only about what moved
+
+Amended 23 December 2026. The worker keeps, for each checkout, what it last read
+and asks `git status` which files differ from the index.
+
+- Before it asks Git it looks at the stamps of the folders and `.gitignore`
+  files it knows, of the index, `HEAD`, the packed refs and the folders of the
+  branches, and of the folders below them that hold no file yet. When none moved, Git's last listing stands and no Git process
+  starts, also after a file was edited. A setting, or a file in a folder that
+  held only ignored ones, does not show there. For those a second thread asks
+  Git for the untracked files alone, one checkout at a time, with half a percent
+  of a core for all of them: each about once a minute, or later where Git is slow
+  in that checkout, but every half hour. No scan waits for it; where it names other files than those known, the next scan asks Git.
+- When Git is asked, it answers from a copy of the index made for that scan,
+  `<state>/scanned-index`, so that all it says is about the same index. The
+  user's index is only read.
+- A file keeps the content that was read while its stamp is the same, if that
+  was three seconds old when it was read. Every other file is read.
+- The branches are listed by name and commit; only a commit not seen before is
+  opened for its tree.
+- When `HEAD`, a branch or the index moved during a scan, it begins anew, so that
+  a merge is seen whole. The third time what was read is published, and the next
+  scan asks again.
+- Every half hour, after that thread asked, everything is asked and, as time allows, read again, for what
+  no stamp shows.
+
+Git's listings may have any length. A scan reads files for half a second, or
+as long as it took to find out which, at most four seconds. What is left is counted
+as `omitted`, the scan is partial and says so, and the next goes on from there:
+first what changed, then what was never read. When Git takes longer than the
+deadline (four seconds), what is known is kept and the scans of that checkout
+may take twice as long from then on, up to 32 s; a session that asked for the
+scan need not ask again. However long looking at the files took, a scan that got
+there reads for half a second. A file that changes while it is
+read is left for the next scan.
+
+The last scan stays in memory for the comparison with the next. A scan of more
+than 4,096 files is stored in `git_snapshots` as its own row and up to 256 rows
+beside it, named after the workspace, a slash and a number, each with the files
+whose paths fall in it, so that a change rewrites one or two of them. An older
+coordinator reads such a scan as a partial one that versioned no file.
 
 #### Content bounds make a scan partial, not failed
 
@@ -228,19 +275,17 @@ repository over 4,096 files, one file over 4 MiB, 64 MiB of content, a single
 submodule or a sparse checkout failed every scan, so LangSpan observed nothing
 there at all.
 
-- **Versioning order.** When the listing has more than 4,096 file keys, the
-  observer asks `git status` which paths changed (staged, modified, unmerged,
-  untracked) and versions those first, then clean files in path order until
-  4,096 are versioned. Within the count bound, clean files are versioned in
-  path order while they fit; the first time one does not fit the byte budget,
-  `git status` is asked and only changed files are versioned after that.
-- **Bounds.** At most 4,096 files are versioned. A file over 4 MiB is listed,
-  not read, and counted as too large. Clean files may use at most half of the
-  64 MiB content budget, so changed files always have the other half. Clean
-  files are versioned only in the first half of the scan's deadline, so the
-  changed files and the final consistency listing fit in the rest. The
-  two-second daemon deadline still bounds the whole scan; exceeding it still
-  fails the scan.
+- **Bounds** (amended 23 December 2026). Neither the number of files nor their
+  total size is bounded; both were, at 4,096 files and 64 MiB. A file over 4 MiB
+  is listed, not read, and counted as too large. Time bounds one scan: what it
+  does not reach the next one reads, changed files first.
+- **Odd files.** A file with a hard link, one that cannot be read, a special
+  file, and a name that is no file key (over 512 bytes, with a backslash, or not
+  UTF-8) are left out and counted as `unreadable`; the first eight are named, a
+  name that is no file key is not. The last version known of a file left out is
+  kept for the comparison, so a change made meanwhile is told afterwards. A
+  folder replaced by a symbolic link, and one that cannot be listed, still fail
+  the scan.
 - **No process per file.** A clean file is compared with its indexed blob by
   computing the Git blob ID of its working bytes (SHA-1 or SHA-256, as the
   repository's object IDs are), not by `git cat-file`. Before this, each clean
@@ -263,31 +308,34 @@ there at all.
   the driver names are read from the configuration.
 - **Coverage is stated.** The snapshot carries counts of what was left out
   (`omitted`), not versioned because too large (`too_large`, first eight
-  paths), submodules and skip-worktree entries. A scan with `omitted` or
-  `too_large` above zero is partial. The counts are in the scan summary
+  paths), `unreadable` files, submodules and skip-worktree entries. A scan with
+  `omitted`, `too_large` or `unreadable` above zero is partial. The counts are in the scan summary
   (`changes`), in state for `recap` and `doctor`, which call such a scan
   partial and say what that means. A partial scan does not make `doctor` exit
   non-zero: it is a stated limit, not something to fix.
 - **Nothing left out is a change.** A path the current scan listed but did not
-  version is not reported deleted. After a partial scan, a path it did not
-  version is treated like a first baseline: reported only if it is dirty, with
-  its earlier version unknown. The source index keeps such paths as they were
-  indexed and does not report their exports as removed.
-- **Limits.** In a partial scan, a clean file that is left out is not
-  watched: a change that leaves it clean (a checkout that rewrites thousands
-  of files) is seen only for the files that were versioned. Which clean
-  files are versioned can differ from one scan to the next, as the changed
-  set and the time taken change. Tests: `tests/ownership/git_observer.rs`
-  (`a_repository_over_the_file_bound_scans_changed_files_first_and_reports_coverage`,
-  `the_byte_budget_leaves_clean_files_out_before_changed_ones`,
-  `a_partial_scan_asks_git_for_changes_without_running_repository_filters`,
+  version is not reported deleted. A path it had no time for keeps the version
+  last known, so a change made meanwhile is found when it is read. One that no
+  scan versioned yet is treated like a first baseline: reported only if it is
+  dirty, with its earlier version unknown. The source index keeps such paths as they were
+  indexed and does not report their exports as removed. Files a scan had no time
+  for when it saw a branch switch count to that switch, and are not told as edits
+  nobody reported once they are read.
+- **Limits.** Until a first pass has read a clean file, a change that leaves it
+  clean (a checkout that rewrites thousands of files) is not seen in it. Tests:
+  `src/git/observer/memo_tests.rs` (a remembering scan equals a fresh one after
+  every kind of change,
+  `a_scan_out_of_time_reads_changed_files_first_and_reports_coverage`,
+  `a_scan_out_of_time_leaves_clean_files_out_before_changed_ones`,
+  `a_partial_scan_asks_git_for_changes_without_running_repository_filters`),
+  `tests/ownership/git_observer.rs` (`every_file_is_versioned_however_many_there_are`,
   `a_submodule_is_recorded_as_present_and_never_read_into`,
   `a_sparse_checkout_scans_without_reporting_files_outside_it_as_deleted`,
   `a_scan_during_a_conflicted_merge_or_rebase_completes_and_marks_the_conflicts`),
-  `tests/coordinator/store_scan_integration.rs`
+  `src/store/scan.rs`
   (`a_partial_scan_is_recorded_with_its_coverage_and_omissions_are_not_deletions`)
   and, through the real daemon with its own bounds, `tests/ownership/repository_shapes.rs`
-  (`a_repository_over_the_scan_bounds_is_scanned_partially_and_says_so`: 4,202
+  (`a_large_repository_is_scanned_whole_but_for_a_file_over_the_bound`: 4,202
   files and a 5 MiB file).
 
 #### Checkout changes under a shared checkout

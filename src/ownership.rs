@@ -14,6 +14,7 @@ pub mod journal;
 pub(crate) mod lines;
 pub(crate) mod liveness;
 mod overwrites;
+pub(crate) mod own_folder;
 mod placement;
 pub(crate) mod reformat;
 pub(crate) use overwrites::overwritten;

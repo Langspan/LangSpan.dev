@@ -119,7 +119,7 @@ sequenceDiagram
 is refused as stale, the retry with a new request ID is admitted, and the
 completion records the version the client wrote.*
 
-The following calls and replies come from langspan 0.16.2 serving
+The following calls and replies come from
 `langspan mcp` in a temporary repository. Session `hookless` read
 `src/notes.txt` when it held `one`, and the file then changed to `two`.
 The admission names the version the session read:

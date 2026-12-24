@@ -4,55 +4,54 @@
 briefing work without an agent.
 **Covers:** a standalone coordinator with two logical sessions, an overlapping
 request, a reserved number, and how to read `status` and `changes`.
-**Before you start:** a release build at `./target/release/langspan`
-([build from source](build-from-source.md)). For a one-command version through
+**Before you start:** `langspan` [installed](../install.md). For a one-command version through
 the hook, run
 [`langspan demo`](set-up-in-one-command.md#see-a-refusal-without-an-agent).
 
 ## Start a coordinator of its own
 
 This standalone example uses a fresh state directory, so its demo workspace
-cannot collide with an existing hook setup. In a new terminal at the LangSpan
-repository root, create the private directory, note its printed path, and run a
+cannot collide with an existing hook setup. In a new terminal at the root of a
+Git checkout, create the private directory, note its printed path, and run a
 separate coordinator:
 
 ```sh
 LANGSPAN_DEMO_STATE="$(mktemp -d)"
 printf '%s\n' "$LANGSPAN_DEMO_STATE"
-./target/release/langspan daemon --state-dir "$LANGSPAN_DEMO_STATE"
+langspan daemon --state-dir "$LANGSPAN_DEMO_STATE"
 ```
 
 ## Register two sessions
 
-In another terminal at the same repository root, set `LANGSPAN_STATE_DIR` to the
+In another terminal at the same checkout, set `LANGSPAN_STATE_DIR` to the
 path printed above, then register two logical sessions:
 
 ```sh
 export LANGSPAN_STATE_DIR=/path/printed/by/the/first/terminal
-./target/release/langspan workspace add demo "$PWD" --request-id workspace-1
-./target/release/langspan session start alice demo --request-id alice-session-1
-./target/release/langspan session start bob demo --request-id bob-session-1
-./target/release/langspan intent set alice src/lib.rs --summary "Review shared operations" --request-id alice-intent-1
-./target/release/langspan status
-./target/release/langspan brief bob --request-id bob-brief-demo-1
+langspan workspace add demo "$PWD" --request-id workspace-1
+langspan session start alice demo --request-id alice-session-1
+langspan session start bob demo --request-id bob-session-1
+langspan intent set alice src/lib.rs --summary "Review shared operations" --request-id alice-intent-1
+langspan status
+langspan brief bob --request-id bob-brief-demo-1
 ```
 
 ## Request an overlapping file, then unrelated work
 
 ```sh
-./target/release/langspan admit alice src/lib.rs --ttl-ms 60000 --request-id alice-edit-1
-./target/release/langspan admit bob src/lib.rs --ttl-ms 60000 --request-id bob-edit-1
+langspan admit alice src/lib.rs --ttl-ms 60000 --request-id alice-edit-1
+langspan admit bob src/lib.rs --ttl-ms 60000 --request-id bob-edit-1
 # The second request reports a conflict and exits with code 2.
 
-./target/release/langspan admit bob src/main.rs --ttl-ms 60000 --request-id bob-other-1
+langspan admit bob src/main.rs --ttl-ms 60000 --request-id bob-other-1
 # The unrelated file can be admitted.
 
-./target/release/langspan complete alice alice-edit-1 --request-id alice-complete-1
-./target/release/langspan complete bob bob-other-1 --request-id bob-other-complete-1
-./target/release/langspan admit bob src/lib.rs --ttl-ms 60000 --request-id bob-edit-2
-./target/release/langspan complete bob bob-edit-2 --request-id bob-complete-2
-./target/release/langspan events --after 0 --limit 20 --json
-./target/release/langspan changes demo --after 0 --limit 20 --json
+langspan complete alice alice-edit-1 --request-id alice-complete-1
+langspan complete bob bob-other-1 --request-id bob-other-complete-1
+langspan admit bob src/lib.rs --ttl-ms 60000 --request-id bob-edit-2
+langspan complete bob bob-edit-2 --request-id bob-complete-2
+langspan events --after 0 --limit 20 --json
+langspan changes demo --after 0 --limit 20 --json
 ```
 
 ```mermaid
@@ -111,9 +110,9 @@ recognising a retried landing, `doctor` judging a workspace's scan,
 To read every record, history included, page through it:
 
 ```sh
-./target/release/langspan status --all --json
+langspan status --all --json
 # Each page's outcome holds `records` and `next`; pass `next` back for the following page.
-./target/release/langspan status --all --after 'lease:0:alice-edit-1' --json
+langspan status --all --after 'lease:0:alice-edit-1' --json
 ```
 
 Each record is `{"kind": ..., "key": ..., ...}` with the record's state-map key.

@@ -67,6 +67,30 @@ pub fn parse_text(path: &Path, bytes: Option<&[u8]>) -> Result<Option<String>, c
     })?))
 }
 
+pub(crate) fn change_json(
+    path: &Path,
+    plan: &dyn Fn(&mut Value) -> Result<(), crate::Error>,
+    apply: bool,
+) -> Result<bool, crate::Error> {
+    let Some(from) = read_bytes(path)? else {
+        return Ok(false);
+    };
+    let planned = |from: Option<&[u8]>| {
+        let was = parse_json(path, from)?.unwrap_or_else(|| json!({}));
+        let mut now = was.clone();
+        plan(&mut now).map_err(|why| format!("{}: {why}", path.display()))?;
+        if now == was {
+            return Ok(from.unwrap_or_default().to_vec());
+        }
+        json_bytes(&now)
+    };
+    let changes = planned(Some(&from))? != from;
+    if changes && apply {
+        write_planned(path, Some(&from), &planned)?;
+    }
+    Ok(changes)
+}
+
 /// The bytes LangSpan writes for a planned JSON file.
 pub fn json_bytes(value: &Value) -> Result<Vec<u8>, crate::Error> {
     let mut bytes = serde_json::to_vec_pretty(value)?;

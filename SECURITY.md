@@ -16,7 +16,7 @@ Include:
 
 - the version (`langspan --version`) and how you installed it;
 - your operating system and architecture;
-- the host and its version (Claude Code, Codex, Antigravity or Cursor), if one
+- the host and its version (Claude Code, Codex, Grok Build or Antigravity), if one
   is involved;
 - the steps that show the problem, and what you expected instead.
 
@@ -35,8 +35,8 @@ are credited in the advisory.
 ## Scope
 
 In scope: the `langspan` binary, the hooks and MCP entries it installs, the
-local coordinator and its socket, the dashboard, and the release archives published on this repository's Releases
-page.
+local coordinator and its socket, landing through your Git remote, and the
+release archives published on this repository's Releases page.
 
 Out of scope: Claude Code, Codex, Grok Build, Antigravity and other hosts
 themselves; report those to their vendors.

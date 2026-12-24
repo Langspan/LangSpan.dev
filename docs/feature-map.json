@@ -203,13 +203,19 @@
           "docs": ["docs/usage/look-up-symbols-and-affected-files.md"],
           "tests": ["tests/awareness/graph.rs", "tests/awareness/graph_golden.rs", "tests/awareness/graph_arrival.rs"],
           "verify": "langspan graph symbol WORKSPACE NAME names its file and line, with index coverage"
-        },
+        }
+      ]
+    },
+    {
+      "name": "Swarms",
+      "summary": "Start agents together on one task, track their tasks and keep work moving while you decide.",
+      "features": [
         {
           "id": "start-a-swarm",
           "name": "Start a swarm",
           "status": "released",
           "issue": 1146,
-          "summary": "Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.",
+          "summary": "Start a lead and up to three other agents in tmux panes. Choose the tool for each role, watch the swarm and stop it.",
           "where": ["`langspan swarm start --lead claude-code [--with ...] [--goal TEXT]`", "`langspan swarm start --headless --lead SESSION`", "`langspan swarm join --session SESSION --request-id ID`", "`langspan swarm attach [SWARM]` (goes to the waiting agent)", "Claude Code `/clear` in a member pane", "`langspan swarm stop`", "`langspan swarm end [SWARM]`", "`langspan swarm view [SWARM] [--follow]`"],
           "commands": ["swarm"],
           "modules": ["src/swarm.rs", "src/cli/swarm.rs", "src/tmux.rs", "src/cli/swarm_view.rs", "crates/langspan-core/src/swarm.rs", "crates/langspan-core/src/swarm/headless.rs"],
@@ -229,32 +235,6 @@
           "docs": ["docs/usage/start-a-swarm.md", "docs/reference/cli.md#swarms-and-their-tasks"],
           "tests": ["tests/swarm/swarm_control.rs", "tests/swarm/swarm_hook.rs"],
           "verify": "inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S"
-        },
-        {
-          "id": "swarm-lifecycle",
-          "name": "Add agents, leave and reattach",
-          "status": "proposed",
-          "issue": 1151,
-          "summary": "Let the lead add agents, let you leave and reattach to a swarm, and end a run.",
-          "where": [],
-          "commands": [],
-          "modules": [],
-          "docs": ["docs/adr/0063-start-a-crew-from-langspan.md"],
-          "tests": [],
-          "verify": ""
-        },
-        {
-          "id": "swarm-harnesses",
-          "name": "Codex and Antigravity as swarm agents",
-          "status": "proposed",
-          "issue": 1152,
-          "summary": "Offer Codex and agy as swarm agents beside Claude Code.",
-          "where": [],
-          "commands": [],
-          "modules": [],
-          "docs": ["docs/adr/0063-start-a-crew-from-langspan.md"],
-          "tests": [],
-          "verify": ""
         },
         {
           "id": "swarm-run-limits",
@@ -320,7 +300,7 @@
         {
           "id": "check-mine",
           "name": "Check your own lines",
-          "status": "on trunk",
+          "status": "released",
           "summary": "Run a command against HEAD plus only this session's uncommitted lines, in a temporary tree, and leave the shared checkout untouched.",
           "where": ["`langspan check --mine [--session ID] [--root DIR] -- COMMAND...`"],
           "commands": ["check"],
@@ -448,7 +428,7 @@
           "modules": ["src/protocol.rs", "src/protocol", "src/cli/request.rs"],
           "docs": ["docs/protocol/README.md"],
           "tests": ["tests/quick/protocol.rs", "tests/protocol_conformance.rs", "docs/protocol/vectors"],
-          "verify": "cargo nextest run --test protocol_conformance"
+          "verify": "cargo nextest run --locked --test protocol_conformance"
         }
       ]
     }

@@ -18,7 +18,7 @@
     "scripts/ci-shard-results.sh", ".github/workflows/test-integrity.yml",
     "scripts/verify-promotion.sh", "scripts/land-gate.sh",
     "scripts/green-sha.sh",
-    ".github/workflows/incident-guard.yml",
+    ".github/workflows/incident-guard.yml", "scripts/main-red.sh",
     ".github/workflows/prune-landed-branches.yml"
   ],
   "jobs": [

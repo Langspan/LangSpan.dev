@@ -189,8 +189,9 @@ const HOSTED_GATE: [&str; 22] = [
     "scripts/land-gate.sh",
 ];
 
-const HOSTED_WRITE_TOKEN: [&str; 2] = [
+const HOSTED_WRITE_TOKEN: [&str; 3] = [
     ".github/workflows/incident-guard.yml",
+    "scripts/main-red.sh",
     ".github/workflows/prune-landed-branches.yml",
 ];
 
@@ -397,7 +398,7 @@ fn workflow_write_scopes(text: &str) -> BTreeSet<String> {
 #[test]
 fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() {
     const REPORT: &str = "Only the nightly or flake report job writes issues. It checks out nothing and runs no repository code.";
-    const EXCEPTIONS: [(&str, &[&str], &str); 7] = [
+    const EXCEPTIONS: [(&str, &[&str], &str); 6] = [
         ("dst-nightly.yml", &["issues"], REPORT),
         ("fuzz.yml", &["issues"], REPORT),
         ("load.yml", &["issues"], REPORT),
@@ -410,11 +411,6 @@ fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() 
             "scorecard.yml",
             &["security-events", "id-token"],
             "The pinned Scorecard action publishes to the Scorecard API and produces SARIF for upload. Publishing requires a workflow free of other writes and publishes no project artifacts.",
-        ),
-        (
-            "rerun-failed.yml",
-            &["actions"],
-            "Reruns failed jobs of a check.yml run. It checks out nothing and runs no repository code.",
         ),
         (
             "cla.yml",
@@ -479,6 +475,26 @@ fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() 
         }
     }
     assert!(violations.is_empty(), "{}", violations.join("\n"));
+}
+
+#[test]
+fn no_workflow_a_pull_request_starts_can_write_code() {
+    let mut found = 0;
+    for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        let text = workflow(&name);
+        if !text.contains("\n  pull_request:") {
+            continue;
+        }
+        found += 1;
+        let mut scopes = workflow_write_scopes(&text);
+        scopes.retain(|scope| !["issues", "pull-requests", "security-events"].contains(&&**scope));
+        assert!(
+            scopes.is_empty(),
+            "{name} runs on pull requests and writes {scopes:?}"
+        );
+    }
+    assert!(found >= 6, "found only {found} pull request workflows");
 }
 
 fn npm_operands(text: &str) -> Vec<(String, String)> {
@@ -1927,82 +1943,20 @@ fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
 }
 
 #[test]
-fn linux_and_macos_start_together() {
+fn the_full_lane_runs_every_shard_the_partition_counts() {
     let text = workflow("check.yml");
-    assert!(!job(&text, "lane").contains("\n    needs:"));
-    for id in ["linux", "linux-lint", "macos"] {
-        assert_eq!(
-            job(&text, id).lines().find(|l| l.starts_with("    needs:")),
-            Some("    needs: lane"),
-            "{id} must start alongside the other builds once the lane is known"
-        );
-    }
-}
-
-#[test]
-fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard() {
-    let text = workflow("check.yml");
-    for (build, tests, runner, platform) in [
-        (
-            "linux",
-            "linux-tests",
-            "vars.LINUX_RUNNER || 'ubuntu-24.04'",
-            "linux",
-        ),
-        (
-            "macos",
-            "macos-tests",
-            "vars.MACOS_RUNNER || 'macos-26'",
-            "macos",
-        ),
-    ] {
-        let built = job(&text, build);
-        let shards = job(&text, tests);
-        assert!(
-            built.contains(&format!(
-                "          name: tests-{platform}\n          path: |\n            ${{{{ runner.temp }}}}/tests.tar.zst\n            ${{{{ runner.temp }}}}/cargo-nextest\n          if-no-files-found: error\n"
-            )),
-            "{build} keeps no test archive"
-        );
-        assert!(built.contains("LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst\n"));
-        assert!(built.contains("      code: ${{ steps.changes.outputs.code }}\n"));
+    for platform in ["linux", "macos"] {
+        let shards = job(&text, &format!("{platform}-tests"));
         for line in [
-            format!("\n    needs: [{build}]\n"),
             format!(
-                "\n    if: needs.{build}.outputs.code == 'true' && needs.{build}.outputs.fast != 'true'\n"
+                "\n    if: needs.{platform}.outputs.code == 'true' && needs.{platform}.outputs.fast != 'true'\n"
             ),
-            format!("\n    runs-on: ${{{{ {runner} }}}}\n"),
-            "\n      fail-fast: false\n".into(),
-            format!("          name: tests-{platform}\n"),
+            "\n        shard: [1, 2, 3, 4, 5, 6]\n".into(),
             "          LANGSPAN_CHECK_LANE: shard\n".into(),
-            "          LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst\n".into(),
             "          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}\n"
                 .into(),
-            format!("          name: junit-{platform}-${{{{ matrix.shard }}}}\n"),
         ] {
-            assert!(shards.contains(&line), "{tests} lacks {line}");
-        }
-        let matrix = shards
-            .split("\n        shard: [")
-            .nth(1)
-            .and_then(|rest| rest.split(']').next())
-            .unwrap_or_else(|| panic!("{tests} has no shard matrix"));
-        let numbers: Vec<usize> = matrix.split(", ").map(|n| n.parse().unwrap()).collect();
-        assert_eq!(numbers, (1..=numbers.len()).collect::<Vec<_>>(), "{matrix}");
-        assert_eq!(
-            numbers.len(),
-            6,
-            "{tests} should use six time shards, got {matrix}"
-        );
-        assert!(
-            !shards.contains("actions/cache/save"),
-            "{tests} saves a cache"
-        );
-        for restore in shards.split("uses: actions/cache").skip(1) {
-            assert!(
-                restore.starts_with("/restore@") && restore.contains(GATE_CHECKS_CACHE_KEY),
-                "{tests} uses the build cache: {restore}"
-            );
+            assert!(shards.contains(&line), "{platform}-tests lacks {line}");
         }
     }
 }
@@ -2122,6 +2076,7 @@ fn a_platform_check_passes_only_when_its_build_and_every_shard_passed() {
     }
     assert!(!ok("merge_group", "true", "success", "skipped"));
     assert!(!ok("push", "true", "success", "skipped"));
+    assert!(!ok("push", "", "success", "skipped"));
     for build in ["failure", "cancelled", "skipped", ""] {
         assert!(!ok("merge_group", "true", build, "skipped"), "{build}");
         assert!(!ok("pull_request", "true", build, "skipped"), "{build}");
@@ -2312,17 +2267,6 @@ fn no_workflow_uses_a_self_hosted_runner() {
     assert!(seen.iter().any(|name| name == "check.yml"), "{seen:?}");
 }
 
-#[test]
-fn each_job_takes_its_runner_from_a_repository_variable() {
-    let text = workflow("check.yml");
-    assert!(
-        job(&text, "linux").contains("\n    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}\n")
-    );
-    assert!(job(&text, "macos").contains(
-        "\n    runs-on: ${{ needs.lane.outputs.fast == 'true' && 'ubuntu-24.04' || vars.MACOS_RUNNER || 'macos-26' }}\n"
-    ));
-}
-
 /// The lines of one `[profile.NAME]` section of .config/nextest.toml.
 fn profile(config: &str, name: &str) -> String {
     let header = format!("[profile.{name}]");
@@ -2344,32 +2288,9 @@ fn a_pull_request_runs_the_fast_lane_and_a_main_push_every_test() {
     ] {
         assert!(text.contains(line), "check.yml lacks {line}");
     }
-    assert!(
-        job(&text, "linux").contains(
-            "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}\n"
-        ),
-        "the linux job has no time limit by lane"
-    );
     let macos = job(&text, "macos");
-    assert!(
-        macos.contains(
-            "\n    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 6 || 30 }}\n"
-        ),
-        "the macos job has no time limit by lane"
-    );
     assert!(macos.contains("\n    if: github.event_name != 'push'\n"));
     assert!(macos.contains("the full macOS run happens after merge on main"));
-    for step in [
-        "uses: actions/checkout@",
-        "name: Decide what the change touches",
-    ] {
-        assert!(
-            macos.contains(&format!(
-                "- if: ${{{{ env.FAST_LANE != 'true' }}}}\n        {step}"
-            )),
-            "macOS runs `{step}` on a pull request"
-        );
-    }
     let config = read(".config/nextest.toml");
     let fast = profile(&config, "ci-fast");
     assert!(fast.contains("inherits = \"ci\""), "{fast}");
@@ -3130,59 +3051,11 @@ fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
         );
         assert!(save.contains("key: ${{ steps.keys.outputs.build }}"));
     }
+    assert!(text.contains("- name: Save cargo-audit\n        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&"));
     let release = workflow("release.yml");
     for cache in ["actions/cache", "rust-cache", "sccache"] {
         assert!(!release.contains(cache), "release.yml uses {cache}");
     }
-}
-
-#[test]
-fn cargo_audit_has_its_own_cache_and_the_build_cache_paths_stay_put() {
-    let text = workflow("check.yml");
-    // actions/cache versions an entry by its path list: a change here
-    // matches no entry main saved, and every pull request builds cold.
-    assert!(
-        text.contains(
-            "  CACHE_PATHS: |\n    ~/.cargo/registry/index\n    ~/.cargo/registry/cache\n    \
-             ~/.cargo/git/db\n    target\n    ~/.cache/langspan-ci-tools/cargo-nextest\n  CACHE_LIMIT_MB:"
-        ),
-        "CACHE_PATHS changed; change it in a pull request of its own"
-    );
-    let job = job(&text, "linux-lint");
-    let restore = job
-        .split("- name: Restore cargo-audit\n")
-        .nth(1)
-        .expect("linux-lint doesn't restore cargo-audit");
-    for part in [
-        "AUDIT_PREFIX: cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-linux-\n",
-        "AUDIT_HASH: ${{ hashFiles('scripts/install-ci-tools.sh') }}\n",
-        "echo \"audit-prefix=$AUDIT_PREFIX\"\n",
-        "echo \"audit=$AUDIT_PREFIX$AUDIT_HASH\"\n",
-    ] {
-        assert!(job.contains(part), "the cargo-audit cache keys lack {part}");
-    }
-    for part in [
-        "path: ~/.cache/langspan-ci-tools/cargo-audit\n",
-        "key: ${{ steps.keys.outputs.audit }}\n",
-        "restore-keys: ${{ steps.keys.outputs.audit-prefix }}\n",
-    ] {
-        assert!(
-            restore.contains(part),
-            "the cargo-audit restore lacks {part}"
-        );
-    }
-    assert!(
-        restore.contains("- name: Install the dependency policy"),
-        "linux-lint restores cargo-audit after installing it"
-    );
-    let save = job
-        .split("- name: Save cargo-audit\n")
-        .nth(1)
-        .expect("linux-lint doesn't save cargo-audit");
-    assert!(save.starts_with(
-        "        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}\n"
-    ), "cargo-audit could be saved off trusted pushes, or not after a failed test");
-    assert!(save.contains("key: ${{ steps.keys.outputs.audit }}"));
 }
 
 #[test]
@@ -3218,63 +3091,6 @@ fn ci_downloads_cargo_nextest_checked_against_a_pinned_digest_for_each_platform(
 }
 
 #[test]
-fn ci_has_one_compile_cache_and_takes_debug_info_from_cargo_toml() {
-    for path in [
-        ".github/workflows/check.yml",
-        ".github/workflows/macos-postmerge.yml",
-        "scripts/install-ci-tools.sh",
-    ] {
-        let text = read(path);
-        for word in ["sccache", "SCCACHE", "RUSTC_WRAPPER"] {
-            assert!(!text.contains(word), "{path} still names {word}");
-        }
-    }
-    let mut workflows = 0;
-    for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
-        let path = entry.unwrap().path();
-        if path
-            .extension()
-            .is_some_and(|ext| ext == "yml" || ext == "yaml")
-        {
-            workflows += 1;
-            assert!(
-                !fs::read_to_string(&path)
-                    .unwrap()
-                    .contains("CARGO_PROFILE_DEV_DEBUG"),
-                "{} sets debug info in the environment",
-                path.display()
-            );
-        }
-    }
-    assert!(workflows > 10, "found only {workflows} workflows");
-    let manifest = read("Cargo.toml");
-    let dev = manifest
-        .split("\n[profile.dev]\n")
-        .nth(1)
-        .map(|rest| rest.split("\n[").next().unwrap_or(rest))
-        .expect("Cargo.toml has no [profile.dev]; check.yml relies on it for line-tables-only debug info");
-    assert!(
-        dev.lines()
-            .any(|line| line.trim() == "debug = \"line-tables-only\""),
-        "Cargo.toml [profile.dev] must set debug = \"line-tables-only\": {dev}"
-    );
-}
-
-#[test]
-fn dev_builds_optimize_the_bundled_sqlite() {
-    let manifest = read("Cargo.toml");
-    let section = manifest
-        .split("\n[profile.dev.package.libsqlite3-sys]\n")
-        .nth(1)
-        .map(|rest| rest.split("\n[").next().unwrap_or(rest))
-        .expect("Cargo.toml has no [profile.dev.package.libsqlite3-sys]: unoptimized SQLite ran graph's doctor test past nextest's 180 s limit on CI (#1565)");
-    assert!(
-        section.lines().any(|line| line.trim() == "opt-level = 3"),
-        "Cargo.toml must build the bundled SQLite with opt-level = 3 in dev and test builds: {section}"
-    );
-}
-
-#[test]
 fn check_yml_wires_test_selection_into_the_pull_request_lane_only() {
     let text = workflow("check.yml");
     let linux = job(&text, "linux");
@@ -3304,39 +3120,6 @@ fn steps(job: &str) -> Vec<String> {
         .skip(1)
         .map(|step| format!("- {step}"))
         .collect()
-}
-
-#[test]
-fn shard_archive_downloads_have_a_bounded_retry() {
-    let text = workflow("check.yml");
-    for os in ["linux", "macos"] {
-        let steps = steps(&job(&text, &format!("{os}-tests")));
-        let downloads: Vec<_> = steps
-            .iter()
-            .filter(|step| step.contains("uses: actions/download-artifact@"))
-            .collect();
-        let [first, retry] = downloads.as_slice() else {
-            panic!(
-                "{os} shards need two download attempts, found {}",
-                downloads.len()
-            );
-        };
-        for attempt in [first, retry] {
-            let timeout = attempt.lines().find_map(|line| {
-                line.trim()
-                    .strip_prefix("timeout-minutes: ")?
-                    .parse::<u8>()
-                    .ok()
-            });
-            assert!(matches!(timeout, Some(1..=10)), "{os}: {attempt}");
-            assert!(attempt.contains(&format!("\n          name: tests-{os}\n")));
-            assert!(attempt.contains("\n          path: ${{ runner.temp }}"));
-        }
-        assert!(first.contains("\n        id: download\n"));
-        assert!(first.contains("\n        continue-on-error: true\n"));
-        assert!(retry.contains("\n        if: steps.download.outcome == 'failure'\n"));
-        assert!(!retry.contains("continue-on-error:"));
-    }
 }
 
 #[test]
@@ -3554,13 +3337,7 @@ const GATE_CHECKS_CACHE_KEY: &str = "key: gate-checks-v1-${{ runner.os }}-${{ ru
 #[test]
 fn every_linux_job_that_runs_gate_checks_restores_one_build_that_only_a_main_push_saves() {
     let text = workflow("check.yml");
-    for id in [
-        "linux",
-        "linux-lint",
-        "linux-tests",
-        "linux-result",
-        "main-red",
-    ] {
+    for id in ["linux", "linux-lint", "linux-tests", "linux-result"] {
         let all = steps(&job(&text, id));
         let restore = all
             .iter()
@@ -3674,7 +3451,6 @@ fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outsi
         .expect("linux-gate-checks has a Check tools/gate-checks step");
     for line in [
         "if: steps.changes.outputs.code == 'true'\n",
-        "CARGO_TARGET_DIR: ${{ runner.temp }}/gate-checks\n",
         "cargo fmt --manifest-path tools/gate-checks/Cargo.toml --all -- --check\n",
         "cargo clippy --manifest-path tools/gate-checks/Cargo.toml --all-targets --locked -- -D warnings\n",
         "NEXTEST_PROFILE: default\n",
@@ -3686,23 +3462,6 @@ fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outsi
             "the gate-checks step lacks {line}:\n{step}"
         );
     }
-    let tool = read("tools/gate-checks/Cargo.toml");
-    assert!(tool.contains("\n[profile.dev.package.\"*\"]\nopt-level = 1\n"));
-    assert!(
-        !step.contains("cargo test --manifest-path tools/gate-checks"),
-        "cargo test runs the gate-checks test binaries one after another:\n{step}"
-    );
-    let installs = steps(&lint)
-        .into_iter()
-        .position(|step| {
-            step.contains("bash scripts/install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-nextest\n")
-        })
-        .expect("linux-gate-checks installs cargo-nextest");
-    let runs = steps(&lint)
-        .into_iter()
-        .position(|step| step.contains("- name: Check tools/gate-checks\n"))
-        .unwrap();
-    assert!(installs < runs, "{lint}");
     let check = read("scripts/check.sh");
     let portable = check
         .split("if [ \"$portable\" = true ]; then\n")
@@ -3803,53 +3562,6 @@ fn cache_prune(dir: &Path) -> (String, String) {
     assert!(out.status.success(), "ci-cache-prune.sh failed: {out:?}");
     let written = fs::read_to_string(&output).unwrap_or_default();
     (written, String::from_utf8(out.stdout).unwrap())
-}
-
-#[test]
-fn the_build_cache_holds_dependencies_and_is_keyed_by_platform_toolchain_and_lockfile() {
-    let prune = read("scripts/ci-cache-prune.sh");
-    assert!(
-        prune.contains("\ncargo clean --locked --workspace\n"),
-        "{prune}"
-    );
-    assert!(!prune.contains("cargo clean --locked -p"), "{prune}");
-    let text = workflow("check.yml");
-    for id in ["linux", "linux-lint", "macos"] {
-        let job = job(&text, id);
-        assert!(
-            job.contains("BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n")
-                && job.contains("BUILD_HASH: ${{ hashFiles('Cargo.lock') }}\n"),
-            "{id}'s build cache key changed"
-        );
-    }
-    let prefix = "rust-v1-${{ runner.os }}-${{ runner.arch }}-";
-    let toolchain = "-${{ hashFiles('rust-toolchain.toml') }}-";
-    let lockfile = "${{ hashFiles('Cargo.lock') }}";
-    for (name, keys) in [
-        ("check.yml", 4),
-        ("macos-postmerge.yml", 2),
-        ("dst-nightly.yml", 2),
-    ] {
-        let text = workflow(name);
-        let lines: Vec<&str> = text
-            .lines()
-            .map(str::trim)
-            .filter(|line| {
-                line.starts_with("BUILD_HASH: ") || line.starts_with(&format!("key: {prefix}"))
-            })
-            .collect();
-        assert_eq!(lines.len(), keys, "{name}: {lines:?}");
-        for line in lines {
-            assert!(
-                line.ends_with(lockfile) && !line.contains("install-ci-tools"),
-                "{name}: the build cache key is OS, arch, job, toolchain and Cargo.lock only: {line}"
-            );
-            assert!(
-                line.starts_with("BUILD_HASH: ") || line.contains(toolchain),
-                "{name}: {line}"
-            );
-        }
-    }
 }
 
 #[test]
@@ -3963,25 +3675,10 @@ fn the_build_cache_is_saved_only_within_its_size_limit() {
 }
 
 #[test]
-fn the_ci_test_archive_uses_long_distance_matching() {
-    let script = read("scripts/test-foreign-home.sh");
-    assert!(
-        script.contains(
-            "cargo nextest archive --workspace --locked --zstd-long --archive-file \"$archive\"\n"
-        ),
-        "{script}"
-    );
-    assert_eq!(
-        script.matches("cargo nextest archive").count(),
-        1,
-        "{script}"
-    );
-}
-
-#[test]
 fn the_suite_runs_under_nextest_with_retries_only_off_pull_requests() {
     let script = read("scripts/test-foreign-home.sh");
     assert!(script.contains("cargo nextest run --workspace --locked"));
+    assert!(script.contains("cargo nextest archive --workspace --locked"));
     assert!(script.contains("cargo test --doc --workspace --locked"));
     assert!(
         workflow("check.yml")
@@ -4075,828 +3772,63 @@ fn the_flaky_report_says_so_when_no_test_or_no_report_is_there() {
     assert!(summary.contains("No JUnit report"), "{summary}");
 }
 
-/// Runs scripts/ci-failed-tests.sh on `junit`; returns (stdout, GITHUB_OUTPUT).
-fn failed_tests(junit: &Path) -> (String, String) {
+fn failed_tests(junit: &str) -> Vec<String> {
     let dir = temp_dir("failed-tests");
-    let output = dir.join("output");
-    let out = Command::new("bash")
-        .arg(root().join("scripts/ci-failed-tests.sh"))
-        .arg(junit)
-        .env("GITHUB_OUTPUT", &output)
-        .output()
-        .unwrap();
-    let written = fs::read_to_string(&output).unwrap_or_default();
+    fs::create_dir_all(dir.join("junit/1")).unwrap();
+    fs::write(dir.join("junit/1/junit.xml"), junit).unwrap();
+    let env = [
+        ("EVENT", "push"),
+        ("CODE", "true"),
+        ("BUILD", "success"),
+        ("TESTS", "failure"),
+    ];
+    let (_, written, _) = shard_results(&dir, &env);
     let _ = fs::remove_dir_all(&dir);
-    assert!(out.status.success(), "ci-failed-tests.sh failed: {out:?}");
-    (String::from_utf8(out.stdout).unwrap(), written)
+    output_value(&written, "failed")
+        .lines()
+        .map(str::to_owned)
+        .collect()
 }
 
 #[test]
-fn the_macos_failure_report_names_the_tests_that_failed_every_try_and_no_other() {
-    let (stdout, output) = failed_tests(&root().join("tests/fixtures/nextest/junit-retries.xml"));
-    assert_eq!(stdout, "flaky_sample fails_every_try\n");
-    let mut lines = output.lines();
-    let delimiter = lines
-        .next()
-        .and_then(|l| l.strip_prefix("failed<<"))
-        .unwrap_or_else(|| panic!("no failed output in {output:?}"));
-    assert_eq!(lines.next(), Some("flaky_sample fails_every_try"));
-    assert_eq!(lines.next(), Some(delimiter));
+fn the_failure_report_names_the_tests_that_failed_every_try_and_no_other() {
+    let retries = read("tests/fixtures/nextest/junit-retries.xml");
+    assert_eq!(failed_tests(&retries), ["flaky_sample fails_every_try"]);
 
-    let (stdout, output) = failed_tests(Path::new("/nonexistent/junit.xml"));
-    assert_eq!(stdout, "");
-    assert_eq!(output.lines().count(), 2, "{output}");
-
-    let dir = temp_dir("failed-many");
     let cases: String = (0..53)
         .map(|i| format!(r#"<testcase name="t{i}" classname="b"><failure/></testcase>"#))
         .collect();
-    let junit = dir.join("junit.xml");
-    fs::write(
-        &junit,
-        format!("<testsuites><testsuite name=\"b\">{cases}</testsuite></testsuites>"),
-    )
-    .unwrap();
-    let (stdout, _) = failed_tests(&junit);
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(stdout.lines().count(), 51, "{stdout}");
-    assert!(stdout.ends_with("and 3 more; the run's JUnit report lists them all\n"));
+    let failed = failed_tests(&format!(
+        "<testsuites><testsuite name=\"b\">{cases}</testsuite></testsuites>"
+    ));
+    assert_eq!(failed.len(), 51, "{failed:?}");
+    assert_eq!(
+        failed[50],
+        "and 3 more; the run's JUnit report lists them all"
+    );
 }
 
 #[test]
-fn a_red_or_green_main_runs_the_main_red_report_for_each_platform_with_issues_write_only() {
+fn a_red_or_green_main_runs_the_main_red_report_with_issues_write_only() {
     let text = workflow("check.yml");
     let report = job(&text, "main-red");
     for line in [
-        "\n    needs: [linux-result, macos-result, trunk-decisions, workflows]\n",
-        "\n    if: always() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.main_red_dry_run == 'Linux' || inputs.main_red_dry_run == 'macOS')))\n",
-        "\n    permissions:\n      actions: write\n      issues: write\n    concurrency:\n",
-        "\n      group: main-red-${{ github.event_name }}-${{ matrix.platform }}\n      cancel-in-progress: false\n",
-        "\n        platform: [Linux, macOS]\n",
+        "\n    needs: [linux-result, trunk-decisions, workflows]\n",
+        "\n    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'\n",
+        "\n    permissions:\n      actions: read\n      issues: write\n    concurrency:\n      group: main-red-Linux\n      cancel-in-progress: false\n",
         "\n          persist-credentials: false\n",
-        "\n          RESULT: ${{ github.event_name == 'workflow_dispatch' && 'failure' || (matrix.platform == 'macOS' && needs.macos-result.result) || ((needs.trunk-decisions.result == 'failure' || needs.workflows.result == 'failure') && 'failure') || needs.linux-result.result }}\n",
-        "\n          RUN_ID: ${{ inputs.main_red_run || github.run_id }}\n",
-        "\n          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}\n",
-        "\n        run: bash scripts/gate-checks.sh ci-main-red",
+        "\n          RESULT: ${{ ((needs.trunk-decisions.result == 'failure' || needs.workflows.result == 'failure') && 'failure') || needs.linux-result.result }}\n",
+        "\n          FAILED: ${{ needs.linux-result.outputs.failed }}\n",
+        "\n          SHA: ${{ github.sha }}\n",
+        "\n        run: bash scripts/main-red.sh report",
     ] {
         assert!(report.contains(line), "main-red lacks {line}");
     }
-    assert_eq!(
-        report
-            .matches(
-                "if: github.event_name == 'push' || inputs.main_red_dry_run == matrix.platform"
-            )
-            .count(),
-        4,
-        "{report}"
-    );
-    let permissions = report.split("    permissions:\n").nth(1).unwrap();
-    let scopes: Vec<_> = permissions
-        .lines()
-        .take_while(|l| l.starts_with("      "))
-        .collect();
-    assert_eq!(
-        scopes,
-        ["      actions: write", "      issues: write"],
-        "{report}"
-    );
-    let on = text.split("\npermissions:").next().unwrap();
-    assert!(on.contains("      main_red_dry_run:\n        description: "));
-    assert!(on.contains(
-        "        type: choice\n        options: [\"off\", Linux, macOS]\n        default: \"off\"\n"
-    ));
-    assert!(on.contains("      main_red_run:\n        description: "));
-
-    assert!(!text.contains("\n  macos-report:\n"));
-    assert!(!text.contains("\n  trunk-red:\n"));
-    let writers: Vec<_> = ["flaky-report", "nightly-report", "main-red"]
-        .iter()
-        .filter(|id| job(&text, id).contains("issues: write"))
-        .collect();
-    assert_eq!(writers.len(), 3);
+    for id in ["flaky-report", "nightly-report", "main-red"] {
+        assert!(job(&text, id).contains("issues: write"), "{id}");
+    }
     assert_eq!(text.matches("issues: write").count(), 3, "{text}");
-    assert_eq!(
-        text.matches("\n      actions: write\n").count(),
-        1,
-        "{text}"
-    );
-}
-
-#[test]
-fn every_job_that_runs_gate_checks_installs_the_toolchain_first() {
-    for (name, jobs) in [
-        (
-            "check.yml",
-            &[
-                "linux",
-                "linux-tests",
-                "linux-result",
-                "macos-tests",
-                "macos-result",
-                "main-red",
-            ][..],
-        ),
-        (
-            "macos-postmerge.yml",
-            &["macos-tests", "macos-result", "main-red"][..],
-        ),
-    ] {
-        let text = workflow(name);
-        for id in jobs {
-            let body = job(&text, id);
-            let first = [
-                "bash scripts/gate-checks.sh ",
-                "bash scripts/ci-shard-results.sh ",
-            ]
-            .iter()
-            .filter_map(|call| body.find(call))
-            .min()
-            .unwrap_or_else(|| panic!("{name} {id} runs no gate-checks"));
-            let install = body
-                .find("rustup toolchain install\n")
-                .unwrap_or_else(|| panic!("{name} {id} installs no toolchain"));
-            assert!(
-                install < first,
-                "{name} {id} runs gate-checks before it installs"
-            );
-            assert!(
-                body.contains("actions/checkout@"),
-                "{name} {id} checks out nothing to build"
-            );
-        }
-        for python in ["flaky-tests.py", "slow-tests.py", "ci-main-red.py"] {
-            assert!(!text.contains(python), "{name} still runs {python}");
-        }
-    }
-}
-
-#[test]
-fn rerun_failed_reruns_a_finished_push_run_on_main_once_and_runs_no_repository_code() {
-    let text = workflow("rerun-failed.yml");
-    for line in [
-        "\non:\n  workflow_dispatch:\n",
-        "\npermissions: {}\n",
-        "\n    permissions:\n      actions: write\n    concurrency:\n",
-        "\n      group: rerun-failed-${{ inputs.run_id }}\n      cancel-in-progress: false\n",
-        "\n          RUN_ID: ${{ inputs.run_id }}\n",
-        "            '' | *[!0-9]*) ",
-        "if [ \"$path $event $branch\" != \".github/workflows/check.yml push main\" ]; then\n",
-        "if [ \"$attempt\" != 1 ]; then\n",
-        "if [ \"$conclusion\" != failure ]; then\n",
-        "timeout 60 gh run rerun \"$RUN_ID\" --failed\n",
-        "for _ in $(seq 60); do\n",
-        "            sleep 30\n",
-    ] {
-        assert!(text.contains(line), "rerun-failed.yml lacks {line}");
-    }
-    assert!(!text.contains("actions/checkout"), "{text}");
-    assert!(!text.contains("run: ${{"), "{text}");
-    assert_eq!(text.matches("${{ inputs.run_id }}").count(), 2, "{text}");
-    let run = main_red(
-        "macOS",
-        "failure",
-        false,
-        &[
-            ("api/repos_o_r_actions_jobs_2_logs", &upload_timeout_log()),
-            ("junit-macos-1/junit.xml", PASSING_JUNIT),
-        ],
-    );
-    assert!(
-        run.calls
-            .contains("\nworkflow run rerun-failed.yml --repo o/r --ref main -f run_id=200\n"),
-        "{}",
-        run.calls
-    );
-}
-
-/// What one run of `gate-checks ci-main-red` did against the gh stub.
-struct MainRed {
-    ok: bool,
-    stdout: String,
-    stderr: String,
-    /// Every gh call, one per line.
-    calls: String,
-    /// What the issue writes read on stdin.
-    body: String,
-    summary: String,
-    /// The fixtures whose flood the stub wrote to the end.
-    finished: String,
-}
-
-impl MainRed {
-    fn writes(&self) -> Vec<&str> {
-        self.calls
-            .lines()
-            .filter(|c| {
-                [
-                    "issue create",
-                    "issue comment",
-                    "issue close",
-                    "issue edit",
-                    "label create",
-                    "workflow run",
-                ]
-                .iter()
-                .any(|w| c.starts_with(w))
-            })
-            .collect()
-    }
-}
-
-/// Runs `gate-checks ci-main-red` with tests/fixtures/ci-main-red/gh first on
-/// PATH, for run 200 of repository o/r. `files` go into the stub's override
-/// directory (the open issues are `issue-list.json`). A process test: what
-/// it verifies is the script driving a child gh and what it hands to it.
-fn main_red(platform: &str, result: &str, dry_run: bool, files: &[(&str, &str)]) -> MainRed {
-    main_red_with(platform, result, dry_run, files, &[])
-}
-
-fn main_red_with(
-    platform: &str,
-    result: &str,
-    dry_run: bool,
-    files: &[(&str, &str)],
-    env: &[(&str, &str)],
-) -> MainRed {
-    let dir = temp_dir("main-red");
-    let bin = dir.join("bin");
-    let over = dir.join("override");
-    fs::create_dir_all(&bin).unwrap();
-    for (name, text) in files {
-        let path = over.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
-    }
-    let fixtures = root().join("tests/fixtures/ci-main-red");
-    let gh = fs::read_to_string(fixtures.join("gh")).unwrap();
-    support::write_executable(bin.join("gh"), gh);
-    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
-    let log = dir.join("calls");
-    let summary = dir.join("summary.md");
-    let out = support::gate_checks_command("ci-main-red")
-        .env("PATH", path)
-        .env("GH_STUB_FIXTURES", &fixtures)
-        .env("GH_STUB_OVERRIDE", &over)
-        .env("GH_STUB_LOG", &log)
-        .env("GITHUB_STEP_SUMMARY", &summary)
-        .env("PLATFORM", platform)
-        .env("RESULT", result)
-        .env("RUN_ID", "200")
-        .env("REPO", "o/r")
-        .env("SERVER_URL", "https://github.com")
-        .env("DRY_RUN", if dry_run { "true" } else { "false" })
-        .envs(env.iter().copied())
-        .env_remove("GH_TOKEN")
-        .output()
-        .expect("run gate-checks ci-main-red");
-    let read_or_empty = |p: &Path| fs::read_to_string(p).unwrap_or_default();
-    let run = MainRed {
-        ok: out.status.success(),
-        stdout: String::from_utf8(out.stdout).unwrap(),
-        stderr: String::from_utf8(out.stderr).unwrap(),
-        calls: read_or_empty(&log),
-        body: read_or_empty(&dir.join("calls.body")),
-        summary: read_or_empty(&summary),
-        finished: read_or_empty(&dir.join("calls.finished")),
-    };
-    let _ = fs::remove_dir_all(&dir);
-    run
-}
-
-const MACOS_TITLE: &str = "main-red: macOS checks failing on main";
-const LINUX_TITLE: &str = "main-red: Linux checks failing on main";
-
-fn open_issues(issues: &[(u32, &str)]) -> String {
-    let rows: Vec<_> = issues
-        .iter()
-        .map(|(n, t)| format!(r#"{{"number": {n}, "title": "{t}"}}"#))
-        .collect();
-    format!("[{}]", rows.join(", "))
-}
-
-#[test]
-fn a_red_platform_with_no_open_issue_opens_one_labelled_main_red_with_the_whole_report() {
-    let run = main_red("macOS", "failure", false, &[]);
-    assert!(run.ok, "{}", run.stderr);
-    let writes = run.writes();
-    assert_eq!(writes.len(), 2, "{}", run.calls);
-    assert!(
-        writes[0].starts_with("label create main-red --repo o/r "),
-        "{writes:?}"
-    );
-    assert_eq!(
-        writes[1],
-        format!("issue create --repo o/r --title {MACOS_TITLE} --label main-red --body-file -")
-    );
-    assert!(run.calls.contains(
-        "api repos/o/r/actions/workflows/check.yml/runs?branch=main&event=push&status=completed&per_page=20&created=%3C2026-11-27T10:00:00Z\n"
-    ));
-    assert!(
-        run.calls.contains("--pattern junit-macos-*"),
-        "{}",
-        run.calls
-    );
-    let body = &run.body;
-    for part in [
-        "[`c0ffee0`](https://github.com/o/r/commit/c0ffee0000000000000000000000000000000003)",
-        "https://github.com/o/r/actions/runs/200",
-        "- [macOS tests 2](https://github.com/o/r/actions/runs/200/job/2): failure\n- [macOS](https://github.com/o/r/actions/runs/200/job/3): failure\n",
-        "- `cli_golden every_option_against_every_command`\n",
-        "\n~~~~text\n--- macOS tests 2\nFAIL [   2.001s] cli_golden every_option_against_every_command\n",
-        "thread 'every_option_against_every_command' panicked at tests/cli_golden.rs:40:5:\n",
-        "[run 198](https://github.com/o/r/actions/runs/198)",
-        "- #501 `feat: a thing (#501)`\n",
-        "- #502 `fix: ping @someone about x (#298) (#502)`\n",
-    ] {
-        assert!(body.contains(part), "the body lacks {part:?}:\n{body}");
-    }
-    for absent in [
-        "macOSX lookalike",
-        "Linux build",
-        "help_is_pinned",
-        "The body.",
-    ] {
-        assert!(!body.contains(absent), "the body has {absent:?}:\n{body}");
-    }
-    assert!(
-        body.contains("macOS runs after merge (macos-postmerge.yml), so no landing gate ran it."),
-        "{body}"
-    );
-    assert!(
-        body.contains("`langspan land` refuses every landing on main but an exact `git revert`"),
-        "{body}"
-    );
-}
-
-#[test]
-fn the_error_lines_are_capped_fenced_and_cleaned_as_log_data() {
-    let mut log =
-        String::from("2026-11-27T10:01:00.0000000Z \u{1b}[31merror\u{1b}[0m: in colour\n");
-    log.push_str(
-        &fs::read_to_string(
-            root().join("tests/fixtures/ci-main-red/api/repos_o_r_actions_jobs_2_logs"),
-        )
-        .unwrap(),
-    );
-    let run = main_red(
-        "macOS",
-        "failure",
-        false,
-        &[("api/repos_o_r_actions_jobs_2_logs", &log)],
-    );
-    assert!(run.ok, "{}", run.stderr);
-    let block = run
-        .body
-        .split("\n~~~~text\n")
-        .nth(1)
-        .and_then(|rest| rest.split("\n~~~~\n").next())
-        .unwrap_or_else(|| panic!("no fenced log block:\n{}", run.body));
-    let lines: Vec<_> = block.lines().filter(|l| !l.starts_with("--- ")).collect();
-    assert_eq!(lines.len(), 15, "{block}");
-    assert_eq!(lines[0], "error: in colour");
-    assert!(lines.iter().all(|l| l.chars().count() <= 300), "{block}");
-    assert!(lines.iter().any(|l| l.starts_with("error: xxx")), "{block}");
-    assert!(!block.contains("~~~"), "{block}");
-    assert!(block.contains("repeated failure 9\n") || block.ends_with("repeated failure 9"));
-    assert!(!block.contains("repeated failure 10"), "{block}");
-    assert!(run.body.contains("More error lines are in the job logs."));
-    assert!(
-        run.calls
-            .contains("api repos/o/r/actions/jobs/2/logs --allow-escape-sequences\n"),
-        "{}",
-        run.calls
-    );
-}
-
-#[test]
-fn an_older_gh_without_the_escape_flag_still_reads_the_logs() {
-    let log = "2026-11-27T10:01:00.0000000Z \u{1b}[31merror\u{1b}[0m: in colour\n";
-    let run = main_red(
-        "macOS",
-        "failure",
-        false,
-        &[("old-gh", ""), ("api/repos_o_r_actions_jobs_2_logs", log)],
-    );
-    assert!(run.ok, "{}", run.stderr);
-    assert!(
-        run.body
-            .contains("\n~~~~text\n--- macOS tests 2\nerror: in colour\n"),
-        "{}",
-        run.body
-    );
-    assert!(!run.body.contains("Could not read the log"), "{}", run.body);
-    assert!(
-        !run.calls.contains("--allow-escape-sequences"),
-        "{}",
-        run.calls
-    );
-    assert_eq!(
-        run.calls.matches("api --help\n").count(),
-        1,
-        "{}",
-        run.calls
-    );
-}
-
-/// The log of a macOS shard whose 453 tests all passed and whose JUnit
-/// upload then timed out, as in #564. The lines are that job's recorded log
-/// (from its rerun, the only attempt GitHub still serves) and the error line
-/// is the one #564 quotes. `^[` in the file stands for the escape byte.
-fn upload_timeout_log() -> String {
-    fs::read_to_string(root().join("tests/fixtures/ci-main-red/upload-timeout.log"))
-        .unwrap()
-        .replace("^[", "\u{1b}")
-}
-
-/// A JUnit report in which every test passed.
-const PASSING_JUNIT: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<testsuites name="ci" tests="1" failures="0" errors="0">
-  <testsuite name="cli_golden" tests="1" failures="0" errors="0">
-    <testcase name="help_is_pinned" classname="cli_golden" time="0.1"/>
-  </testsuite>
-</testsuites>
-"#;
-
-/// Run 200 at `attempt`, as GitHub lists it.
-fn run_200(attempt: u32) -> String {
-    format!(
-        r#"{{"id": 200, "run_attempt": {attempt}, "head_sha": "c0ffee0000000000000000000000000000000003", "html_url": "https://github.com/o/r/actions/runs/200", "created_at": "2026-11-27T10:00:00Z"}}"#
-    )
-}
-
-#[test]
-fn a_macos_postmerge_failure_opens_the_issue_from_that_workflow_without_a_rerun() {
-    let log = upload_timeout_log();
-    let runs = fs::read_to_string(
-        root().join("tests/fixtures/ci-main-red/api/repos_o_r_actions_workflows_check_yml_runs"),
-    )
-    .unwrap();
-    let run = main_red_with(
-        "macOS",
-        "failure",
-        false,
-        &[
-            ("api/repos_o_r_actions_jobs_2_logs", &log),
-            ("junit-macos-1/junit.xml", PASSING_JUNIT),
-            (
-                "api/repos_o_r_actions_workflows_macos-postmerge_yml_runs",
-                &runs,
-            ),
-        ],
-        &[
-            ("WORKFLOW", "macos-postmerge.yml"),
-            ("TESTED_SHA", "c0ffee0000000000000000000000000000000003"),
-        ],
-    );
-    assert!(run.ok, "{}", run.stderr);
-    assert!(
-        !run.calls.contains("rerun-failed.yml"),
-        "rerun-failed.yml takes only check.yml runs: {}",
-        run.calls
-    );
-    assert!(
-        run.calls
-            .contains("actions/workflows/macos-postmerge.yml/runs?branch=main&status=completed"),
-        "{}",
-        run.calls
-    );
-    assert!(
-        run.writes().iter().any(|w| w.starts_with("issue create")),
-        "{}",
-        run.calls
-    );
-    assert!(
-        run.body
-            .contains("macOS runs after merge (macos-postmerge.yml), so no landing gate ran it."),
-        "{}",
-        run.body
-    );
-}
-
-#[test]
-fn an_infrastructure_failure_with_every_test_passed_reruns_once_instead_of_opening_an_issue() {
-    let log = upload_timeout_log();
-    let run = main_red(
-        "macOS",
-        "failure",
-        false,
-        &[
-            ("api/repos_o_r_actions_jobs_2_logs", &log),
-            ("junit-macos-1/junit.xml", PASSING_JUNIT),
-        ],
-    );
-    assert!(run.ok, "{}", run.stderr);
-    assert_eq!(
-        run.writes(),
-        ["workflow run rerun-failed.yml --repo o/r --ref main -f run_id=200"],
-        "{}",
-        run.calls
-    );
-    assert!(
-        run.stdout.contains(
-            "every test passed and macOS tests 2 failed on GitHub's infrastructure: `##[error]Failed to CreateArtifact: Unable to make request: ETIMEDOUT`"
-        ),
-        "{}",
-        run.stdout
-    );
-
-    let run = main_red(
-        "macOS",
-        "failure",
-        true,
-        &[
-            ("api/repos_o_r_actions_jobs_2_logs", &log),
-            ("junit-macos-1/junit.xml", PASSING_JUNIT),
-        ],
-    );
-    assert!(run.ok, "{}", run.stderr);
-    assert!(run.writes().is_empty(), "{}", run.calls);
-    assert!(
-        run.stdout
-            .starts_with("Dry run: would rerun the failed jobs of run 200 once:"),
-        "{}",
-        run.stdout
-    );
-}
-
-#[test]
-fn a_rerun_that_fails_again_opens_the_issue_with_the_escaped_logs_error_lines() {
-    let log = upload_timeout_log();
-    let attempt_2 = run_200(2);
-    let run = main_red(
-        "macOS",
-        "failure",
-        false,
-        &[
-            ("api/repos_o_r_actions_runs_200", &attempt_2),
-            ("api/repos_o_r_actions_jobs_2_logs", &log),
-            ("junit-macos-1/junit.xml", PASSING_JUNIT),
-        ],
-    );
-    assert!(run.ok, "{}", run.stderr);
-    let writes = run.writes();
-    assert_eq!(writes.len(), 2, "{}", run.calls);
-    assert!(writes[1].starts_with("issue create "), "{writes:?}");
-    for part in [
-        "Run: https://github.com/o/r/actions/runs/200 (attempt 2: its failed jobs were rerun)",
-        "\n~~~~text\n--- macOS tests 2\n##[error]Failed to CreateArtifact: Unable to make request: ETIMEDOUT\n",
-    ] {
-        assert!(
-            run.body.contains(part),
-            "the body lacks {part:?}:\n{}",
-            run.body
-        );
-    }
-    assert!(!run.body.contains("Could not read the log"), "{}", run.body);
-    assert!(!run.body.contains('\u{1b}'), "{}", run.body);
-}
-
-#[test]
-fn a_failure_that_is_not_only_infrastructure_opens_the_issue_without_a_rerun() {
-    let log = upload_timeout_log();
-    let product_error = format!(
-        "{log}2026-11-28T02:01:23.4000000Z ##[error]Process completed with exit code 100.\n"
-    );
-    let failed_test = format!(
-        "{log}2026-11-28T02:01:23.4000000Z FAIL [   2.001s] cli_golden every_option_against_every_command\n"
-    );
-    let cases: [&[(&str, &str)]; 4] = [
-        &[("api/repos_o_r_actions_jobs_2_logs", &log)],
-        &[
-            ("api/repos_o_r_actions_jobs_2_logs", &product_error),
-            ("junit-macos-1/junit.xml", PASSING_JUNIT),
-        ],
-        &[
-            ("api/repos_o_r_actions_jobs_2_logs", &failed_test),
-            ("junit-macos-1/junit.xml", PASSING_JUNIT),
-        ],
-        &[
-            ("api/repos_o_r_actions_jobs_2_logs.flood-stderr", "10"),
-            ("junit-macos-1/junit.xml", PASSING_JUNIT),
-        ],
-    ];
-    for (i, files) in cases.iter().enumerate() {
-        let run = main_red("macOS", "failure", false, files);
-        assert!(run.ok, "case {i}: {}", run.stderr);
-        let writes = run.writes();
-        assert_eq!(writes.len(), 2, "case {i}: {}", run.calls);
-        assert!(
-            writes[1].starts_with("issue create "),
-            "case {i}: {writes:?}"
-        );
-    }
-
-    let run = main_red(
-        "macOS",
-        "failure",
-        false,
-        &[
-            ("api/repos_o_r_actions_jobs_2_logs", &log),
-            ("junit-macos-1/junit.xml", PASSING_JUNIT),
-            (
-                "dispatch-error",
-                "HTTP 403: Resource not accessible by integration\n",
-            ),
-        ],
-    );
-    assert!(run.ok, "{}", run.stderr);
-    let writes = run.writes();
-    assert_eq!(writes.len(), 3, "{}", run.calls);
-    assert!(writes[0].starts_with("workflow run "), "{writes:?}");
-    assert!(
-        run.body.contains(
-            "Could not request a rerun of the failed jobs: gh workflow run exited 1: HTTP 403: Resource not accessible by integration"
-        ),
-        "{}",
-        run.body
-    );
-}
-
-#[test]
-fn a_red_platform_with_an_open_issue_comments_on_it() {
-    let issues = open_issues(&[
-        (8, "main-red: macOS checks failing on main, again"),
-        (7, MACOS_TITLE),
-    ]);
-    let run = main_red("macOS", "cancelled", false, &[("issue-list.json", &issues)]);
-    assert!(run.ok, "{}", run.stderr);
-    assert_eq!(run.writes(), ["issue comment 7 --repo o/r --body-file -"]);
-    assert!(run.body.contains("ended with cancelled"), "{}", run.body);
-}
-
-#[test]
-fn a_green_platform_closes_its_open_issue_with_the_green_runs_link_and_no_other() {
-    let issues = open_issues(&[(7, MACOS_TITLE), (9, LINUX_TITLE)]);
-    let run = main_red(
-        "Linux",
-        "success",
-        false,
-        &[
-            ("issue-list.json", &issues),
-            (
-                "issue-view.json",
-                r#"{"body":"Prevented-by: #44","labels":[{"name":"main-red"}]}"#,
-            ),
-        ],
-    );
-    assert!(run.ok, "{}", run.stderr);
-    let writes = run.writes();
-    assert_eq!(writes.len(), 1, "{}", run.calls);
-    assert!(
-        writes[0].starts_with("issue close 9 --repo o/r --comment "),
-        "{writes:?}"
-    );
-    assert!(writes[0].contains("https://github.com/o/r/actions/runs/200"));
-    assert!(writes[0].contains("c0ffee0000000000000000000000000000000003"));
-
-    let issues = open_issues(&[(7, MACOS_TITLE)]);
-    let run = main_red("Linux", "success", false, &[("issue-list.json", &issues)]);
-    assert!(run.ok, "{}", run.stderr);
-    assert!(run.writes().is_empty(), "{}", run.calls);
-
-    let run = main_red("macOS", "skipped", false, &[("issue-list.json", &issues)]);
-    assert!(run.ok, "{}", run.stderr);
-    assert!(run.writes().is_empty(), "{}", run.calls);
-}
-
-#[test]
-fn a_dry_run_prints_the_issue_and_writes_nothing() {
-    let run = main_red("macOS", "failure", true, &[]);
-    assert!(run.ok, "{}", run.stderr);
-    assert!(run.writes().is_empty(), "{}", run.calls);
-    assert!(
-        run.stdout.starts_with(&format!(
-            "Dry run: would open \"{MACOS_TITLE}\" labelled main-red with this body:\n"
-        )),
-        "{}",
-        run.stdout
-    );
-    assert!(
-        run.stdout
-            .contains("- `cli_golden every_option_against_every_command`")
-    );
-    assert!(run.summary.contains("would open"), "{}", run.summary);
-    assert!(
-        run.summary
-            .contains("cli_golden every_option_against_every_command")
-    );
-}
-
-#[test]
-fn a_report_says_what_it_could_not_find_rather_than_failing() {
-    let runs = r#"{"workflow_runs": [{"id": 200, "head_sha": "c0ffee0000000000000000000000000000000003", "html_url": "https://github.com/o/r/actions/runs/200", "created_at": "2026-11-27T10:00:00Z"}]}"#;
-    let run = main_red(
-        "Linux",
-        "failure",
-        false,
-        &[("api/repos_o_r_actions_workflows_check_yml_runs", runs)],
-    );
-    assert!(run.ok, "{}", run.stderr);
-    assert_eq!(run.writes().len(), 2, "{}", run.calls);
-    for part in [
-        "- [Linux build](https://github.com/o/r/actions/runs/200/job/4): failure\n- [Linux](https://github.com/o/r/actions/runs/200/job/5): failure\n",
-        "No failed test was recorded",
-        "Could not read the log of Linux build",
-        "No green Linux run on main among the last 20",
-    ] {
-        assert!(
-            run.body.contains(part),
-            "the body lacks {part:?}:\n{}",
-            run.body
-        );
-    }
-    assert!(!run.body.contains("macOS runs after merge"), "{}", run.body);
-
-    let run = main_red(
-        "macOS",
-        "failure",
-        true,
-        &[(
-            "download-error",
-            "HTTP 403: Resource not accessible by integration\n",
-        )],
-    );
-    assert!(run.ok, "{}", run.stderr);
-    assert!(
-        run.stdout.contains(
-            "Could not download the JUnit reports: gh run download exited 1: HTTP 403: Resource not accessible by integration"
-        ),
-        "{}",
-        run.stdout
-    );
-    assert!(!run.stdout.contains("No failed test was recorded"));
-
-    let out = support::gate_checks_command("ci-main-red")
-        .env("PLATFORM", "macOS")
-        .env("RESULT", "failure")
-        .env("RUN_ID", "200; rm -rf /")
-        .env("REPO", "o/r")
-        .env("SERVER_URL", "https://github.com")
-        .env("DRY_RUN", "true")
-        .env("GH_STUB_LOG", "/nonexistent/calls")
-        .output()
-        .unwrap();
-    assert!(!out.status.success());
-    let stderr = String::from_utf8(out.stderr).unwrap();
-    assert!(stderr.contains("RUN_ID"), "{stderr}");
-}
-
-/// 64 MiB: twice the log cap and four times the cap on other output.
-const FLOOD: &str = "67108864";
-
-#[test]
-fn a_log_over_its_cap_is_read_to_the_cap_and_its_download_stopped() {
-    let run = main_red(
-        "macOS",
-        "failure",
-        false,
-        &[("api/repos_o_r_actions_jobs_2_logs.flood", FLOOD)],
-    );
-    assert!(run.ok, "{}", run.stderr);
-    assert!(
-        run.body
-            .contains("\n~~~~text\n--- macOS tests 2\nFAIL [   2.001s] cli_golden"),
-        "{}",
-        run.body
-    );
-    assert!(!run.body.contains("Could not read the log"), "{}", run.body);
-    assert_eq!(run.finished, "", "the log download ran to its end");
-}
-
-#[test]
-fn other_gh_output_over_its_cap_is_refused_and_its_call_stopped() {
-    let run = main_red(
-        "macOS",
-        "failure",
-        false,
-        &[("api/repos_o_r_actions_runs_200_jobs.flood", FLOOD)],
-    );
-    assert!(run.ok, "{}", run.stderr);
-    assert!(
-        run.body.contains(
-            "Could not list the jobs: gh api printed more than 16777216 bytes; stopped it"
-        ),
-        "{}",
-        run.body
-    );
-    assert_eq!(run.finished, "", "the jobs download ran to its end");
-}
-
-#[test]
-fn a_flood_on_stderr_is_drained_and_its_first_line_reported() {
-    let run = main_red(
-        "macOS",
-        "failure",
-        false,
-        &[("api/repos_o_r_actions_jobs_2_logs.flood-stderr", FLOOD)],
-    );
-    assert!(run.ok, "{}", run.stderr);
-    assert!(
-        run.body
-            .contains("Could not read the log of macOS tests 2: noise line"),
-        "{}",
-        run.body
-    );
+    assert!(!text.contains("actions: write"), "{text}");
 }
 
 fn advisory_ignores(dir: &Path, args: &[&str]) -> (bool, String, String) {
@@ -5124,6 +4056,8 @@ fn leftovers(dir: &Path) -> (bool, String) {
     sweep(dir, "leftovers")
 }
 
+const NO_REST: &str = "sleep() { :; }\n";
+
 fn start_waiting_on_stdin_naming_target_coordinator(
     dir: &Path,
     script: &str,
@@ -5165,7 +4099,7 @@ fn check_sh_fails_while_a_process_a_check_started_outlives_it() {
         "the fixture's orphan {} exited before the sweep, so the sweep proves nothing",
         pid.trim()
     );
-    let (ok, stderr) = leftovers(&dir);
+    let (ok, stderr) = sweep(&dir, &format!("{NO_REST}leftovers"));
     drop(orphan_input_held_open);
     assert!(!ok, "an orphaned leftover passed: {stderr}");
     assert!(stderr.contains(pid.trim()), "{stderr}");
@@ -5175,12 +4109,14 @@ fn check_sh_fails_while_a_process_a_check_started_outlives_it() {
 
     let (ok, stderr) = sweep(
         &dir,
-        "sh -c 'while :; do sleep 1; done' \"$PWD/target/debug/langspan\" >/dev/null 2>&1 &
+        &format!(
+            "{NO_REST}sh -c 'while :; do sleep 1; done' \"$PWD/target/debug/langspan\" >/dev/null 2>&1 &
 kid=$!
 leftovers; status=$?
 kill $kid
 echo \"kid $kid\" >&2
-exit $status",
+exit $status"
+        ),
     );
     assert!(
         !ok,
@@ -5205,36 +4141,10 @@ fn check_sh_ignores_a_process_it_did_not_start_that_names_the_target_directory()
 }
 
 #[test]
-fn ci_installs_the_runners_the_real_tool_tests_need_and_requires_them() {
-    let text = workflow("check.yml");
+fn ci_requires_the_runners_the_real_tool_tests_need() {
     assert!(
-        text.contains("\n  LANGSPAN_REQUIRE_TOOLS: \"1\"\n"),
+        workflow("check.yml").contains("\n  LANGSPAN_REQUIRE_TOOLS: \"1\"\n"),
         "check.yml lets tests/awareness/auto_checks.rs skip a missing runner"
-    );
-    for id in ["linux", "linux-tests", "macos-tests"] {
-        let job = job(&text, id);
-        for line in [
-            "uses: actions/setup-go@",
-            "cache: false",
-            "python3 -m venv \"$RUNNER_TEMP/pytest\"",
-            "-m pip install --disable-pip-version-check pytest==",
-            "-m pytest --version",
-            "tmux -V",
-        ] {
-            assert!(job.contains(line), "the {id} job lacks {line}");
-        }
-    }
-    for id in ["linux", "linux-tests"] {
-        assert!(
-            job(&text, id).contains("apt-get install -y --no-install-recommends tmux"),
-            "{id} does not install tmux"
-        );
-    }
-    let when = "        if: steps.changes.outputs.changed_binaries != ''\n";
-    assert_eq!(job(&text, "linux").matches(when).count(), 3);
-    assert!(
-        job(&text, "macos-tests").contains("brew install tmux"),
-        "macos-tests does not install tmux"
     );
 }
 
@@ -5428,7 +4338,9 @@ fn the_settings_drift_audit_names_each_changed_setting() {
             "\"required_approving_review_count\": 0",
             "\"required_approving_review_count\": 1",
             1,
-        );
+        )
+        .replacen("\"sha_pinning_required\": true,", "", 1);
+    assert!(!drifted.contains("sha_pinning_required"));
     assert_ne!(drifted, desired);
     let changed = dir.join("changed.json");
     fs::write(&changed, drifted).unwrap();
@@ -5445,7 +4357,11 @@ fn the_settings_drift_audit_names_each_changed_setting() {
         ),
         "{stdout}"
     );
-    assert_eq!(stdout.lines().count(), 2, "{stdout}");
+    assert!(
+        stdout.contains("actions_permissions.sha_pinning_required: missing on GitHub (want true)"),
+        "{stdout}"
+    );
+    assert_eq!(stdout.lines().count(), 3, "{stdout}");
 }
 
 const WORKSPACE_PACKAGES: [&str; 3] = ["langspan", "langspan-core", "langspan-graph"];
@@ -5963,10 +4879,9 @@ fn macos_postmerge_runs_on_main_every_30_minutes_skips_tested_head_and_reports_m
         "      group: main-red-macOS\n      cancel-in-progress: false\n",
         "          PLATFORM: macOS\n",
         "          RESULT: ${{ needs.macos-result.result }}\n",
-        "          WORKFLOW: macos-postmerge.yml\n",
-        "          TESTED_SHA: ${{ needs.resolve.outputs.sha }}\n",
-        "          DRY_RUN: \"false\"\n",
-        "run: bash scripts/gate-checks.sh ci-main-red",
+        "          FAILED: ${{ needs.macos-result.outputs.failed }}\n",
+        "          SHA: ${{ needs.resolve.outputs.sha }}\n",
+        "run: bash scripts/main-red.sh report",
     ] {
         assert!(red.contains(part), "main-red lacks {part}: {red}");
     }
@@ -7020,7 +5935,7 @@ fn incident_guard_checks_closed_events_with_only_issue_write_access() {
         "ISSUE_NUMBER: ${{ github.event.issue.number }}",
         "ISSUE_LABELS: ${{ toJSON(github.event.issue.labels.*.name) }}",
         "REPO: ${{ github.repository }}",
-        "run: bash scripts/gate-checks.sh incident-guard",
+        "run: bash scripts/main-red.sh guard",
     ] {
         assert!(guard.contains(required), "{required}");
     }

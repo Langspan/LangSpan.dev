@@ -2,7 +2,7 @@
 
 **Number:** This ADR was 0035, a number two others shared, until 28 November
 2026 (issue #633). Earlier text that cites "ADR 0035" for setup, the login
-service or the on-demand start means this one; the old path redirects here.
+service or the on-demand start means this one.
 
 **Status:** Implementation decision, 26 November 2026. Issue
 [#159](https://github.com/Langspan/LangSpan.dev/issues/159), part 1:
@@ -89,7 +89,8 @@ directory, starts `langspan daemon --state-dir DIR` itself:
   makes a second one exit before it touches the socket. On top of that, a
   caller starts a process only while it holds `autostart.lock`, checks again
   under it, and records the start on the sleep-inclusive monotonic clock
-  (`crate::time::clock`). Within 30 seconds of a recorded start, no caller starts
+  (`crate::time::clock`). A coordinator that became ready clears
+  the record. Within 30 seconds of a start that never did, no caller starts
   another, so a coordinator that cannot start costs each hook a lock and a
   small read, not a process and a wait. A record from before a reboot is
   larger than the clock and is ignored.

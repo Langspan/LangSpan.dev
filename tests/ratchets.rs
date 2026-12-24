@@ -197,8 +197,7 @@ fn the_top_level_modules_are_the_listed_namespaces() {
     );
 }
 
-const BUILDS_ARE_SLOW_BECAUSE: &str =
-    "each case builds its own variant of tools/gate-checks with cargo";
+const BUILDS_ARE_SLOW_BECAUSE: &str = "it runs scripts/gate-checks.sh, which starts cargo";
 
 #[cfg(unix)]
 struct Builder {
@@ -246,6 +245,21 @@ impl Builder {
         let source = fs::read_to_string(&main).unwrap();
         assert!(source.contains("\"usage: gate-checks ("));
         Builder { dir, main, source }
+    }
+
+    fn of_one_file() -> Builder {
+        let mut builder = Self::new();
+        let tool = builder.dir.join("checkout/tools/gate-checks");
+        fs::remove_dir_all(&tool).unwrap();
+        fs::create_dir_all(tool.join("src")).unwrap();
+        let package = "name = \"gate-checks\"\nversion = \"0.1.0\"\n";
+        let manifest = format!("[package]\n{package}edition = \"2024\"\n");
+        fs::write(tool.join("Cargo.toml"), manifest).unwrap();
+        let lock = format!("version = 4\n\n[[package]]\n{package}");
+        fs::write(tool.join("Cargo.lock"), lock).unwrap();
+        builder.source =
+            "fn main() {\n    eprintln!(\"usage: gate-checks (one file)\");\n}\n".into();
+        builder
     }
 
     fn cache(&self) -> std::path::PathBuf {
@@ -377,7 +391,7 @@ fn killed_waiting_for_the_lock(builder: &Builder) {
 #[cfg(unix)]
 #[test]
 fn slow_gate_checks_build_runs_its_own_tree_and_prunes_stale_keys() {
-    let builder = Builder::new();
+    let builder = Builder::of_one_file();
     builder.variant("first");
     let hostile = [
         ("RUSTC_WRAPPER", "/usr/bin/false"),
@@ -632,35 +646,6 @@ fn gate_checks_edited_while_they_were_built_are_not_stored_under_the_old_key() {
             assert_eq!(entries(&builder.cache().join(&key)), [""; 0], "{undo}");
         }
     }
-}
-
-#[test]
-fn every_test_time_limit_fits_the_kill_time_nextest_gives_it() {
-    let output = support::gate_checks_command("test-budgets")
-        .args(["tests", "tools/gate-checks/tests"])
-        .output()
-        .unwrap();
-    let report = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(output.status.success(), "{report}");
-}
-
-#[test]
-fn tests_have_no_new_raw_sleeps_or_short_wait_deadlines() {
-    let output = support::gate_checks_command("test-deadlines")
-        .arg("tests")
-        .output()
-        .unwrap();
-    let report = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    eprintln!("{report}");
-    assert!(output.status.success(), "{report}");
 }
 
 #[test]

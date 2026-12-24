@@ -1,13 +1,11 @@
 # Using LangSpan
 
 This page lists every usage guide and the error codes a refused request can
-return. Each topic has its own page under [usage/](usage/). The headings below
-link to those pages and keep the anchors this guide had as a single page.
-Examples run `langspan` from your `PATH`; to install it, see the
+return. Examples run `langspan` from your `PATH`; to install it, see the
 [install guide](install.md). For where to start, see the
 [documentation index](README.md).
-The [feature map](feature-map.md) lists every feature by the name people and
-agents share, with where you meet it and a check that shows it working.
+The [feature map](feature-map.md) lists every feature, with where you meet it
+and a check that shows it working.
 
 ## [Set up in one command](usage/set-up-in-one-command.md)
 
@@ -55,7 +53,7 @@ agents share, with where you meet it and a check that shows it working.
 
 ### [Notes about a definition](usage/notes-and-messages.md#notes-about-a-definition)
 
-## [The live dashboard](usage/the-live-dashboard.md)
+## [Status in the terminal](usage/the-live-dashboard.md)
 
 ## [Collisions to reconcile](usage/collisions.md)
 
@@ -64,8 +62,6 @@ agents share, with where you meet it and a check that shows it working.
 ## [Look up symbols and affected files](usage/look-up-symbols-and-affected-files.md)
 
 ### [Check before a write on a host without hooks](usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks)
-
-## [Deliver value first](usage/value-first-delivery.md)
 
 ## [Checks and landing](usage/checks-and-landing.md)
 

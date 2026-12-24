@@ -215,6 +215,29 @@ pub(crate) fn complete(dir: &Path, state_dir: &Path, until: Instant) -> bool {
     write_push_file(&path, &command, state_dir).is_ok()
 }
 
+pub(crate) fn follow_file(
+    dir: &Path,
+    state_dir: &Path,
+    command: &str,
+    until: Instant,
+) -> Result<Option<PathBuf>, crate::Error> {
+    let place = crate::git::hook_place(dir, "post-commit", until)?;
+    let (path, inside) = place.ok_or("this is not a Git repository")?;
+    let content = format!(
+        "#!/bin/sh\n{MARKER}\n# Written by `langspan line on`; `langspan uninstall` removes it.\n{command}\n"
+    );
+    match fs::read_to_string(&path) {
+        Ok(text) if text.contains(command) => Ok(None),
+        Ok(text) if !text.contains(MARKER) => Ok(Some(path)),
+        Err(_) if !inside || path.exists() || path.is_symlink() => Ok(Some(path)),
+        _ => {
+            remember(state_dir, &path)?;
+            write_hook(&path, &content)?;
+            Ok(None)
+        }
+    }
+}
+
 fn write_push_file(path: &Path, command: &str, state_dir: &Path) -> Result<(), crate::Error> {
     remember(state_dir, path)?;
     let file = command.strip_suffix(ENTRY).unwrap_or(command);

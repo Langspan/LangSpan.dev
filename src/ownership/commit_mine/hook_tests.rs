@@ -5,9 +5,19 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+fn with_a_limit_the_hook_can_start_in(case: impl Fn(Duration) -> Result<(), String>) {
+    assert_eq!(COMMIT_TIMEOUT, Duration::from_secs(600));
+    if case(Duration::from_secs(1)).is_err() {
+        case(Duration::from_secs(10)).unwrap();
+    }
+}
+
 #[test]
 fn each_hook_gets_a_fresh_deadline() {
-    assert_eq!(COMMIT_TIMEOUT, Duration::from_secs(600));
+    with_a_limit_the_hook_can_start_in(three_hooks_that_together_outlast);
+}
+
+fn three_hooks_that_together_outlast(timeout: Duration) -> Result<(), String> {
     let dir = std::env::temp_dir().join(private_name());
     fs::create_dir(&dir).unwrap();
     let names = ["pre-commit", "prepare-commit-msg", "commit-msg"];
@@ -46,8 +56,7 @@ fn each_hook_gets_a_fresh_deadline() {
             ),
         );
     }
-    let timeout = Duration::from_secs(10);
-    let step = Duration::from_secs(4);
+    let step = timeout * 2 / 5;
     let started_all = Instant::now();
     let done = AtomicBool::new(false);
     let approve_result = std::thread::scope(|scope| {
@@ -97,7 +106,10 @@ fn each_hook_gets_a_fresh_deadline() {
         run.join().unwrap()
     });
     drop(gates);
-    approve_result.unwrap();
+    if let Err(error) = approve_result {
+        fs::remove_dir_all(dir).unwrap();
+        return Err(format!("within {timeout:?}: {error:?}"));
+    }
     assert!(
         started_all.elapsed() > timeout,
         "all three hooks finished inside one {} budget ({:?})",
@@ -109,16 +121,17 @@ fn each_hook_gets_a_fresh_deadline() {
         "pre-commit\nprepare-commit-msg msg message\ncommit-msg msg\n"
     );
     fs::remove_dir_all(dir).unwrap();
+    Ok(())
 }
 
 #[test]
 fn timed_out_hook_stops_its_descendant_and_reports_the_observed_head() {
-    check_hook_timeout(|_| Hooks::GitHookRun);
+    with_a_limit_the_hook_can_start_in(|limit| check_hook_timeout(|_| Hooks::GitHookRun, limit));
 }
 
 #[test]
 fn timed_out_directory_hook_stops_its_descendant_and_reports_the_observed_head() {
-    check_hook_timeout(Hooks::Directory);
+    with_a_limit_the_hook_can_start_in(|limit| check_hook_timeout(Hooks::Directory, limit));
 }
 
 #[test]
@@ -154,8 +167,10 @@ fn hook_timeout_message_names_the_real_deadline() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-fn check_hook_timeout(hooks: impl FnOnce(PathBuf) -> Hooks) {
-    assert_eq!(COMMIT_TIMEOUT, Duration::from_secs(600));
+fn check_hook_timeout(
+    hooks: impl FnOnce(PathBuf) -> Hooks,
+    timeout: Duration,
+) -> Result<(), String> {
     let root = std::env::temp_dir().join(private_name());
     fs::create_dir(&root).unwrap();
     let git = |args: &[&str]| {
@@ -201,7 +216,6 @@ fn check_hook_timeout(hooks: impl FnOnce(PathBuf) -> Hooks) {
             index.display()
         ),
     );
-    let timeout = Duration::from_secs(10);
     let pids_path = root.join("pids");
     let done = AtomicBool::new(false);
     let (result, pids_appeared) = std::thread::scope(|scope| {
@@ -232,12 +246,14 @@ fn check_hook_timeout(hooks: impl FnOnce(PathBuf) -> Hooks) {
         .unwrap_or(false);
         (run.join().unwrap(), appeared)
     });
-    assert!(
-        pids_appeared && pids_path.exists(),
-        "pre-commit hook never wrote {} before its {} deadline; approve returned: {result:?}",
-        pids_path.display(),
-        format_timeout(timeout)
-    );
+    if !pids_appeared {
+        fs::remove_dir_all(root).unwrap();
+        return Err(format!(
+            "pre-commit hook never wrote {} before its {} deadline; approve returned: {result:?}",
+            pids_path.display(),
+            format_timeout(timeout)
+        ));
+    }
     let pids = fs::read_to_string(&pids_path).unwrap_or_else(|error| {
         panic!(
             "could not read {} after hook timeout: {error}; approve returned: {result:?}",
@@ -273,10 +289,11 @@ fn check_hook_timeout(hooks: impl FnOnce(PathBuf) -> Hooks) {
     let error = format!("{:?}", result.unwrap_err());
     assert!(
         error.contains("pre-commit")
-            && error.contains("within 10 seconds")
+            && error.contains(&format!("within {}", format_timeout(timeout)))
             && !error.contains("10 minutes")
             && error.contains(&new),
         "{error}"
     );
     fs::remove_dir_all(root).unwrap();
+    Ok(())
 }

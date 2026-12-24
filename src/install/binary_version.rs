@@ -5,7 +5,7 @@
 
 use std::{
     cmp::Ordering,
-    io::{self, Read},
+    io::{self, BufRead, Read},
     path::Path,
 };
 
@@ -91,14 +91,8 @@ fn scan(mut reader: impl Read, chunk: usize) -> io::Result<Option<String>> {
         };
         let mut at = 0;
         while at < complete {
-            let Some(offset) = buffer[at..complete]
-                .iter()
-                .position(|byte| *byte == prefix[0])
-            else {
-                break;
-            };
-            let start = at + offset;
-            at = start + 1;
+            at += (&buffer[at..complete]).skip_until(prefix[0])?;
+            let start = at - 1;
             if !buffer[start..].starts_with(prefix) {
                 continue;
             }
