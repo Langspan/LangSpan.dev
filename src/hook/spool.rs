@@ -442,7 +442,6 @@ mod tests {
         assert!(!path.exists());
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_kept_shell_report_syncs_its_run_record_once() {
         use std::os::unix::fs::MetadataExt;

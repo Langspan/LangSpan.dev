@@ -287,7 +287,6 @@ fn missing(
             state_dir: state.to_owned(),
             share_prompt: true,
             presence: Default::default(),
-            outline_reads: false,
         };
         let existing = Some(settings).filter(|settings| !settings.is_null());
         settings = install::plan_user_for(vendor, existing, Some(&registration))?;
@@ -435,7 +434,6 @@ mod tests {
             share_prompt: false,
             code_briefing: false,
             presence: Default::default(),
-            outline_reads: true,
         };
         let hooks = install::plan_for(Vendor::Codex, None, Some(&registration)).unwrap();
         let home = detect::UserHome::new(Some(base.join("home"))).unwrap();
@@ -452,7 +450,7 @@ mod tests {
         }
         let old = why(&old);
         let command = format!(
-            "`'/opt/bin/langspan' hooks install codex --state-dir {} --workspace 'demo' --root {} --prompt-summary off --code-briefing off --outline-reads on --apply`",
+            "`'/opt/bin/langspan' hooks install codex --state-dir {} --workspace 'demo' --root {} --prompt-summary off --code-briefing off --apply`",
             install::quote(&registration.state_dir.to_string_lossy()),
             install::quote(&base.to_string_lossy())
         );

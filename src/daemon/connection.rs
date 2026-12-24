@@ -278,7 +278,6 @@ pub(super) fn owner_grant_refusal(
         Ok(Config {
             owner_grants: true, ..
         }) => None,
-        #[cfg(unix)]
         Ok(_) if matches!(path.try_exists(), Ok(false)) => Some(format!(
             "Owner: create the missing file with mode 0600.\n{display}\n\
              From its directory, run:\n\
@@ -289,7 +288,6 @@ pub(super) fn owner_grant_refusal(
         Ok(_) => Some(format!(
             "this command {effect}, which needs the owner's own action: set \"owner_grants\": true in {display}, run the command again, then set it back to false"
         )),
-        #[cfg(unix)]
         Err(error)
             if let Some(mode) = error
                 .downcast_ref::<crate::fs::local::StatePermissions>()

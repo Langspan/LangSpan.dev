@@ -271,7 +271,7 @@ fn an_upgrade_chains_old_events_a_batch_at_a_time_after_the_store_opens() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, 5);
 }
 
 /// A compaction records the digest of each run it deletes, so one asked for

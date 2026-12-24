@@ -108,7 +108,7 @@ fn every_checkout_layout_is_placed_as_git_places_it() {
     let main = scratch.repo("main");
     for dir in [&main, &main.join("src"), &main.join("src/deep")] {
         assert_eq!(agrees(dir).unwrap().root, main);
-        assert_eq!(without_git(dir), cfg!(unix), "unset GIT_ variables");
+        assert!(without_git(dir), "unset GIT_ variables");
     }
 
     let linked = scratch.0.join("linked");
@@ -133,7 +133,7 @@ fn every_checkout_layout_is_placed_as_git_places_it() {
     );
     for dir in [&main, &linked, &detached, &detached.join("src")] {
         agrees(dir).unwrap();
-        assert_eq!(without_git(dir), cfg!(unix), "unset GIT_ variables");
+        assert!(without_git(dir), "unset GIT_ variables");
     }
     let link = scratch.0.join("by-link");
     git(&main, &["worktree", "add", "-q", link.to_str().unwrap()]);
@@ -237,7 +237,7 @@ fn a_repository_git_cannot_read_gets_no_answer() {
     ];
     for (name, damage) in broken {
         let root = scratch.repo(name);
-        assert_eq!(without_git(&root), cfg!(unix), "unset GIT_ variables");
+        assert!(without_git(&root), "unset GIT_ variables");
         damage(&root);
         agrees(&root);
         assert!(!without_git(&root), "{name}");
@@ -274,7 +274,7 @@ fn answers_as_git_does_in_this_environment() {
     if let Some(cwd) = std::env::var_os(CHILD_CWD) {
         agrees(Path::new(&cwd));
         let harmless = std::env::var_os(HARMLESS).is_some();
-        assert_eq!(without_git(Path::new(&cwd)), harmless && cfg!(unix));
+        assert_eq!(without_git(Path::new(&cwd)), harmless);
     }
 }
 

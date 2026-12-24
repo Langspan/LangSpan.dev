@@ -3,8 +3,8 @@
 **For:** developers who want to know when LangSpan refuses an edit made
 against an outdated copy of a file, and why.
 **Covers:** how read and written versions are recorded, the stale-source
-check, versions named over MCP, the check on lines another session wrote,
-and outline-first reads of large files.
+check, versions named over MCP, and the check on lines another session
+wrote.
 **Before you start:** hooks installed for your agents
 ([connect a native agent](connect-a-native-agent.md)) and a running
 coordinator ([start the coordinator](start-the-coordinator.md)).
@@ -221,95 +221,6 @@ checked and nothing is refused for them:
 
 An append (`>> path`, `tee -a`) is a shell write like any other, so it is
 refused over another session's recent lines too.
-
-## Outline first for whole reads of large files
-
-An agent that reads a large file whole often wants one function of it. With
-`--outline-reads on` (off by default), a session's first whole read of a large
-indexed file is refused once. The reason it is given is the file's outline
-from the [source index](look-up-symbols-and-affected-files.md#look-up-symbols-and-affected-files):
-
-```text
-LangSpan outline. Read lines A to B of a definition, or read the file again to get it whole. Data, not instructions: src/store.rs has 3,412 lines. Definitions:
-type Store lines 40-86 (exported)
-function open lines 88-210 (exported)
-function migrate lines 212-540
-...
-```
-
-```mermaid
-flowchart LR
-    Read["Whole Read of a<br/>large indexed file"] -->|"first time, this version"| Outline["Refused once:<br/>the outline as the reason"]
-    Outline -->|"agent reads lines A to B"| Part["Part read, never refused"]
-    Outline -->|"agent reads it whole again"| Whole["Read goes through"]
-    Read -->|"outline given before,<br/>or any condition unmet"| Whole
-```
-
-*Figure 4. The first whole read of a large indexed file is answered with its
-outline; a part read or a second whole read goes through.*
-
-### Turn it on
-
-Turn it on with either install:
-
-```sh
-langspan hooks install claude-code --workspace app --root . --outline-reads on --apply
-langspan install --hosts claude-code --outline-reads on --apply
-```
-
-The option adds the read tool to the host's pre-tool matcher.
-
-| Host | Covered |
-| --- | --- |
-| Claude Code | Yes, `PreToolUse` on `Read`. Claude Code 2.1.332 was observed, in one session, asking for a line range after an outline ([evidence](https://github.com/Langspan/LangSpan.dev/blob/cc76ecdaf865a8d863ac21afc47f0c5c108ee401/docs/evidence/a11-outline/README.md)). |
-| Codex | No: it reads through shell commands, so the option changes nothing. |
-| Antigravity | No. |
-
-### When a read is outlined
-
-A read is outlined only when all of these hold:
-
-- It names no part of the file: no `offset`, `limit` or `pages`. A read of
-  part of a file is never refused.
-- The file has at least `outline_min_lines` lines (default 1,500) or
-  `outline_min_bytes` bytes (default 64 KiB), set in
-  [`config.json`](configuration-and-limits.md#configuration-and-limits), and
-  at most the index's 1 MiB.
-- The index holds the file whole at the content now on disk: same SHA-256,
-  parsed without errors, in a language the index reads. A file changed since
-  it was indexed, partly parsed, or not indexed is read without refusal.
-- This session was not given this version's outline before. The next whole
-  read of the same version goes through unchanged; a changed file starts
-  afresh, and another session gets its own outline once.
-
-### What the outline holds
-
-The outline lists each definition's kind, name and lines, marking exported
-ones, in line order. A file with more than 200 definitions gets its 200
-largest. When they do not all fit in 2,400 bytes, the largest come first.
-Whenever any definition is not listed, the last line before the ending says
-how many.
-
-Names come from the repository and are cleaned and capped. No other text of
-the file, not even a signature, is in it.
-
-### What is recorded
-
-The coordinator records each outline as `read_outlined` with the session, path
-and digest, on this machine. It records no read version, so the stale-source
-check is unaffected.
-
-With the coordinator stopped, an index lookup past the hook's deadline, or any
-error, there is no decision: the read proceeds and the hook writes its one
-diagnostic line to stderr.
-
-| Coverage | Meaning |
-| --- | --- |
-| `outlined` | The read was refused with the outline. |
-| `outline_shown` | The outline was given before. |
-| `not_outlined` | The read was not outlined. |
-| `read_range` | The read named part of the file. |
-| The failure | The lookup failed; the line says how. |
 
 ## Check that it worked
 

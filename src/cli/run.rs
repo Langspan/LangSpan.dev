@@ -7,7 +7,7 @@ use crate::land::{integrate, landing_queue, ship};
 use crate::local::{adopt, demo, events_verify, git, replay, status_line, status_mine};
 use crate::request::request;
 use crate::serve::{daemon, mcp};
-use langspan::cli::doctor::{doctor, restore as doctor_restore};
+use langspan::cli::doctor::doctor;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup};
 use langspan::install::user_install::detect::UserHome;
@@ -19,7 +19,6 @@ fn run_doctor(
     rest: &[&str],
     home_option: Option<PathBuf>,
     options: &mut std::collections::BTreeMap<String, String>,
-    apply: bool,
     json: bool,
 ) -> Result<u8, langspan::Error> {
     let root = options.remove("--root").map(PathBuf::from);
@@ -30,8 +29,7 @@ fn run_doctor(
             let home = UserHome::new(home_option)?;
             doctor(state_dir, root.as_deref(), &home, every, json)
         }
-        ["restore", paths @ ..] => doctor_restore(state_dir, root.as_deref(), paths, apply, json),
-        _ => Err("usage: langspan doctor [--root DIR] [--home DIR] [--all] or doctor restore [--root DIR] [--apply] [PATH...]".into()),
+        _ => Err("usage: langspan doctor [--root DIR] [--home DIR] [--all]; `doctor restore` is gone: doctor names the Git command".into()),
     }
 }
 
@@ -216,10 +214,8 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     let state_option = options.get("--state-dir").cloned();
     let state_dir = state_dir(&mut options)?;
     match before_command {
-        ["doctor", rest @ ..]
-            if command.is_empty() && (rest.is_empty() || rest.first() == Some(&"restore")) =>
-        {
-            return run_doctor(&state_dir, rest, home_option, &mut options, apply, json);
+        ["doctor", rest @ ..] if command.is_empty() => {
+            return run_doctor(&state_dir, rest, home_option, &mut options, json);
         }
         ["hosts"] => {
             no_unused_options(&options)?;
@@ -252,7 +248,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
                 json,
             );
         }
-        #[cfg(unix)]
         ["line", form @ ..] if command.is_empty() => {
             return crate::land::line(&state_dir, form, &options);
         }

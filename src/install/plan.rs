@@ -70,7 +70,6 @@ pub fn plan_for(
         command.as_ref().map(|c| c as &dyn Fn(&str) -> String),
         &|hook| is_managed_for(vendor, hook),
         HookFile::Project,
-        registration.is_some_and(|r| r.outline_reads),
     )
 }
 
@@ -88,7 +87,6 @@ pub fn plan_user_for(
         command.as_ref().map(|c| c as &dyn Fn(&str) -> String),
         &|hook| is_user_managed_for(vendor, hook),
         HookFile::User,
-        registration.is_some_and(|r| r.outline_reads),
     )
 }
 
@@ -122,7 +120,6 @@ pub(super) fn plan_hooks(
     command: Option<&dyn Fn(&str) -> String>,
     ours: &dyn Fn(&Value) -> bool,
     file: HookFile,
-    outline_reads: bool,
 ) -> Result<Value, String> {
     let user = file != HookFile::Project;
     let events = match file {
@@ -193,7 +190,7 @@ pub(super) fn plan_hooks(
                 &mut group
             };
             if index < tool_events
-                && let Some(matcher) = vendor.matcher_for(event, outline_reads)
+                && let Some(matcher) = vendor.matcher(event)
             {
                 holder.insert("matcher".into(), matcher.into());
             }

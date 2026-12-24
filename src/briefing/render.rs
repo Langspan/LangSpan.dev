@@ -631,11 +631,7 @@ pub(crate) fn render_briefing_placed(
         return render_peers_placed(briefing, limit, own_root);
     }
     let room = limit.saturating_sub(checks.len() + 1);
-    if briefing.messages.is_empty()
-        && briefing.retracted.is_empty()
-        && briefing.uncoordinated.is_empty()
-        && room < PEERS_MINIMUM
-    {
+    if briefing.messages.is_empty() && briefing.uncoordinated.is_empty() && room < PEERS_MINIMUM {
         return (
             format!("{checks}\n{PEERS_NOT_SHOWN}"),
             none_placed(briefing),
@@ -719,39 +715,6 @@ pub(crate) fn message_line(message: &langspan_core::Message) -> String {
 /// items that text shows in full (review comment 4711375989): a line left
 /// out or cut short, a path past a cut, and presence that did not fit are
 /// not in it, so the hook can have them told again.
-/// Appends a line for each number other sessions reserved (ADR 0044) that
-/// fits whole under `limit` with `reserve` bytes to spare, keeps only those
-/// in `placed`, and returns how many were left out. The key is plain by
-/// construction; the session and workspace IDs are cleaned.
-fn place_reserved(
-    text: &mut String,
-    placed: &mut langspan_core::Briefing,
-    reserve: usize,
-    limit: usize,
-) -> usize {
-    let mut skipped = 0;
-    let mut shown = Vec::new();
-    for claim in &placed.reserved {
-        let line = format!(
-            "Session {} reserved {} {} in workspace {}; take another with `langspan reserve` rather than reusing it.",
-            clean(&claim.session_id, 128),
-            claim.key,
-            claim.number,
-            clean(&claim.workspace_id, 128)
-        );
-        let fits = text.len() + line.len() + 1 + reserve <= limit;
-        if fits {
-            text.push_str(&line);
-            text.push('\n');
-        } else {
-            skipped += 1;
-        }
-        shown.push(fits);
-    }
-    keep_placed(&mut placed.reserved, &shown);
-    skipped
-}
-
 pub(crate) fn render_peers_placed(
     briefing: &langspan_core::Briefing,
     limit: usize,
@@ -856,7 +819,6 @@ pub(crate) fn render_peers_placed(
             keep_placed(&mut placed.stale_reads, &shown);
         }
     }
-    skipped += place_reserved(&mut text, &mut placed, footer.len() + 96, limit);
     let mut shown = Vec::new();
     for change in &briefing.checkout_changes {
         let by = match (&change.by_session, &change.command) {
@@ -975,8 +937,6 @@ pub(crate) fn render_peers_placed(
         if peer.same_task {
             line.push_str(" same task as yours: take a different part or agree who does it;");
         }
-        line.push_str(&super::contracts::clauses(peer));
-        line.push_str(&super::typed::clauses(peer));
         let mut placing = PeerPlacing::default();
         let push_list = |line: &mut String, label: &str, parts: Vec<String>| {
             let mut ends = Vec::new();
@@ -1104,7 +1064,7 @@ pub(crate) fn render_peers_placed(
         text.push('\n');
     }
     if unshown > 0 {
-        text.push_str(&format!("({unshown} more message(s) not shown.)\n"));
+        text.push_str(&format!("({unshown} more message(s) waiting.)\n"));
     }
     if skipped > 0 {
         text.push_str(&format!("({skipped} more notice(s) not shown.)\n"));
@@ -1474,9 +1434,7 @@ pub(crate) fn has_peer_content(briefing: &langspan_core::Briefing) -> bool {
         || !briefing.inflight.is_empty()
         || !briefing.notes.is_empty()
         || !briefing.messages.is_empty()
-        || !briefing.retracted.is_empty()
         || !briefing.checkout_changes.is_empty()
-        || !briefing.reserved.is_empty()
         || briefing
             .recent
             .as_ref()

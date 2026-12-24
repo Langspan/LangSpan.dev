@@ -9,12 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::HeldRename;
 use crate::{
-    AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, IntentPart,
-    InterfaceChange, LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions,
-    PlanUnit, Policy, PolicyCase, PresenceKind, ProcessIdentity, RefusalKind, Rewritten,
-    ScanCoverage, SourceOrigin, SymbolFindings, TestResults, ToSymbol, ToolIdentity, ToolResult,
-    TurnQueueing, WaitResult, WiderCheck, WrittenLines, default_path_hops, is_false, is_one,
-    is_zero_u64, one,
+    AnchorIndex, CallSite, CheckReport, CheckResult, FileState, InflightSymbol, InterfaceChange,
+    LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, PlanUnit, Policy,
+    PolicyCase, PresenceKind, ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin,
+    SymbolFindings, TestResults, ToSymbol, ToolIdentity, ToolResult, TurnQueueing, WaitResult,
+    WiderCheck, WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
 };
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 
@@ -169,30 +168,8 @@ pub enum Command {
         paths: Vec<String>,
         summary: String,
     },
-    /// `IntentSet` that also names the contracts the work changes and
-    /// reads (capability `intent_contracts`, ADR 0047, issue #716).
-    IntentPlan {
-        session_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        ttl_ms: Option<u64>,
-        paths: Vec<String>,
-        summary: String,
-        #[serde(default)]
-        changes: Vec<String>,
-        #[serde(default)]
-        reads: Vec<String>,
-        /// Typed parts (capability `intent_contracts`, issue #33).
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        parts: Vec<IntentPart>,
-    },
     IntentEnd {
         session_id: String,
-    },
-    Reserve {
-        session_id: String,
-        key: String,
-        #[serde(default, skip_serializing_if = "is_zero_u64")]
-        after: u64,
     },
     Admit {
         session_id: String,
@@ -506,7 +483,7 @@ pub enum Command {
         workspace_id: String,
     },
     /// Send one line to a session of the workspace, or with `to` absent to
-    /// every other session of it.
+    /// every other session at work in its repository.
     SendMessage {
         workspace_id: String,
         from: Option<String>,
@@ -858,17 +835,6 @@ pub enum Command {
     GraphInflight {
         workspace_id: String,
     },
-    /// Answered by the daemon from its records, the line journal and its
-    /// source index (roadmap B26): whether `paths` are held, which of their
-    /// lines peers wrote recently and whether they are stale for the
-    /// session, and what a peer just changed in `symbols` (or, without
-    /// any, in the definitions of `paths`). A read: never recorded.
-    CheckWrite {
-        session_id: String,
-        paths: Vec<String>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        symbols: Vec<String>,
-    },
     /// Answered by the daemon with its source index: the calls among
     /// `calls` whose argument count does not fit a signature another live
     /// session changed, from notices not yet alerted to this session. The
@@ -894,18 +860,6 @@ pub enum Command {
     InterfaceShown {
         session_id: String,
         notice_ids: Vec<String>,
-    },
-    /// A whole read by the session of `path`, whose content on disk has
-    /// SHA-256 `digest` and is `lines` lines and `bytes` bytes long
-    /// (roadmap A11). The daemon answers with the file's outline when the
-    /// file is large, indexed whole at that digest, and the session was not
-    /// given this version's outline before; otherwise with none.
-    OutlineRead {
-        session_id: String,
-        path: String,
-        digest: String,
-        lines: u64,
-        bytes: u64,
     },
     Complete {
         session_id: String,
@@ -1091,9 +1045,6 @@ pub enum Command {
         /// Names of anchored notes that the session's files mention, as
         /// the index found them (roadmap E1).
         mentioned: BTreeSet<String>,
-        /// The files that mention each typed intent symbol (issue #33).
-        #[serde(default)]
-        typed: crate::TypedMentions,
     },
     /// Prepared adapter input only: the receipt stores the original
     /// `Remember`. `index` is what the daemon's source index holds of

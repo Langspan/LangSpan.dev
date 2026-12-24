@@ -53,20 +53,18 @@ fn root() -> &'static PathBuf {
 fn config(vendor: Vendor, native_grok: bool) -> Config {
     let root = root();
     Config {
-        state_dir: root.join("not-a-dir"),
-        workspace_id: "fuzz-work".into(),
-        root: root.clone(),
-        ttl_ms: 30_000,
         budget: Duration::from_millis(50),
         share_prompt: false,
         code_briefing: false,
         presence: false,
         presence_window_ms: 0,
-        outline_reads: false,
-        vendor,
-        user_level: false,
         native_grok,
-        registered: false,
+        ..Config::new(
+            root.join("not-a-dir"),
+            "fuzz-work".to_owned(),
+            root.clone(),
+            vendor,
+        )
     }
 }
 

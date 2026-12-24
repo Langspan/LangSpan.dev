@@ -353,9 +353,6 @@ pub(super) fn prepare(
         Command::IntentSet {
             session_id, paths, ..
         }
-        | Command::IntentPlan {
-            session_id, paths, ..
-        }
         | Command::Admit {
             session_id, paths, ..
         }

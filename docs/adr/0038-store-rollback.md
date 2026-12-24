@@ -217,3 +217,10 @@ result logs its warning through `text::log_line`.
 - A build with no release version (not `X.Y.Z`) never records itself.
 - Releases up to 0.5.1 still fail with a parse error on a newer store; the
   usage guide says so.
+
+**Amended 24 December 2026 (schema marker 5).** This build sets the marker to 5
+when it opens a store, before it writes anything else there. A build before it
+does not know the event `messages_read` ([ADR 0009](0009-agent-messages-and-handoff.md))
+and stops at the marker: `unsupported SQLite schema version 5; expected at most
+4`. It has read and written nothing by then. To go back, put back a copy of the
+store made before the update.

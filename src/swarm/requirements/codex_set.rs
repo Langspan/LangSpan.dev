@@ -150,7 +150,6 @@ mod tests {
             state_dir: state_dir.into(),
             share_prompt: true,
             presence: Default::default(),
-            outline_reads: false,
         };
         json!({"type": "command", "command": registration.command_for(Vendor::Codex)})
     }

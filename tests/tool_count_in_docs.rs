@@ -388,7 +388,7 @@ fn the_feature_map_names_every_command() {
         .iter()
         .filter_map(|form| form.split_whitespace().next().map(str::to_owned))
         .collect();
-    assert!(commands.len() > 50, "read only {} commands", commands.len());
+    assert!(commands.len() > 48, "read only {} commands", commands.len());
 
     let mut problems = Vec::new();
     let (missing, unknown) = held_to(&map, "commands", &commands);

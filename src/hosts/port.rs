@@ -29,9 +29,6 @@ pub struct Config {
     /// How old a peer's presence this session is shown, in milliseconds
     /// (`--presence-minutes`).
     pub presence_window_ms: u64,
-    /// A whole read of a large indexed file is refused once with the
-    /// file's outline (`--outline-reads on`, roadmap A11). Off by default.
-    pub outline_reads: bool,
     /// The host whose hook this is.
     pub vendor: Vendor,
     /// Installed once per user: `workspace_id` and `root` come from each event's cwd.
@@ -73,7 +70,6 @@ impl Config {
                 minutes: None,
             }
             .window_ms(),
-            outline_reads: false,
             vendor,
             user_level: false,
             native_grok: false,

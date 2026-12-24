@@ -221,20 +221,10 @@ pub(crate) fn request(
                 status: langspan_core::LivenessStatus::Alive,
             },
             ["intent", "set", session, paths @ ..] if !paths.is_empty() => {
-                intent_command(session, paths, &symbols, &mut options)?
+                intent_command(session, paths, &mut options)?
             }
             ["intent", "end", session] => Command::IntentEnd {
                 session_id: (*session).into(),
-            },
-            ["reserve", session, key, after @ ..] if after.len() <= 1 => Command::Reserve {
-                session_id: (*session).into(),
-                key: (*key).into(),
-                after: after
-                    .first()
-                    .map(|n| n.parse())
-                    .transpose()
-                    .map_err(|_| "AFTER must be an unsigned integer, the highest number you see")?
-                    .unwrap_or(0),
             },
             ["admit", session, paths @ ..] if !paths.is_empty() => {
                 admit(session, paths, &mut options)?
@@ -331,11 +321,6 @@ pub(crate) fn request(
                         .transpose()?,
                 }
             }
-            ["check-write", session, paths @ ..] if !paths.is_empty() => Command::CheckWrite {
-                session_id: (*session).into(),
-                paths: paths.iter().map(|path| (*path).into()).collect(),
-                symbols: symbols.clone(),
-            },
             ["graph", "blind-spots", workspace] => Command::GraphBlindSpots {
                 workspace_id: (*workspace).into(),
                 limit: u32::try_from(number(&mut options, "--limit", 50)?)
@@ -476,7 +461,6 @@ pub(crate) fn request(
                 | Command::GraphMap { .. }
                 | Command::PlanWork { .. }
                 | Command::GraphInflight { .. }
-                | Command::CheckWrite { .. }
                 | Command::ShowMessage { .. }
                 | Command::MessageStatus { .. }
                 | Command::Recall { .. }
@@ -571,8 +555,6 @@ fn call(
     Ok(client::call(state_dir, request)?)
 }
 
-/// `intent set`: an `IntentPlan` when it names contracts (`--changes` and
-/// `--reads`, comma-separated keys), else the plain `IntentSet`.
 /// `decide WORKSPACE TEXT PATH… [--keep LINE]… [--avoid LINE]…` (issue
 /// #30). The parser joins a repeated option's values with a line break,
 /// which no line holds.
@@ -649,64 +631,22 @@ fn decide_command(
 fn intent_command(
     session: &str,
     paths: &[&str],
-    symbols: &[String],
     options: &mut BTreeMap<String, String>,
 ) -> Result<Command, langspan::Error> {
-    let keys = |value: Option<String>| -> Vec<String> {
-        value
-            .map(|list| list.split(',').map(str::to_owned).collect())
-            .unwrap_or_default()
-    };
-    let (changes, reads) = (options.remove("--changes"), options.remove("--reads"));
     let (session_id, summary) = (
         session.to_owned(),
         options.remove("--summary").unwrap_or_default(),
     );
     let paths = paths.iter().map(|path| (*path).to_owned()).collect();
-    let parts = typed_part(symbols, options)?;
     let ttl_ms = options
         .remove("--ttl-ms")
         .map(|value| value.parse())
         .transpose()
         .map_err(|_| "--ttl-ms must be an unsigned integer")?;
-    if changes.is_none() && reads.is_none() && parts.is_empty() {
-        return Ok(Command::IntentSet {
-            ttl_ms,
-            session_id,
-            paths,
-            summary,
-        });
-    }
-    Ok(Command::IntentPlan {
+    Ok(Command::IntentSet {
         ttl_ms,
         session_id,
         paths,
         summary,
-        changes: keys(changes),
-        reads: keys(reads),
-        parts,
     })
-}
-
-/// `--kind rename|change_signature|remove|move --symbol NAME [--to NAME]`: the
-/// one typed part a command line names (issue #33); the MCP tool takes several.
-fn typed_part(
-    symbols: &[String],
-    options: &mut BTreeMap<String, String>,
-) -> Result<Vec<langspan_core::IntentPart>, langspan::Error> {
-    let (kind, symbol, to) = (
-        options.remove("--kind"),
-        symbols.first().cloned(),
-        options.remove("--to"),
-    );
-    let (Some(kind), Some(symbol)) = (kind.as_deref(), symbol) else {
-        return if to.is_some() || kind.is_some() {
-            Err("--kind and --symbol go together, and --to needs both".into())
-        } else {
-            Ok(Vec::new())
-        };
-    };
-    let kind = serde_json::from_value(serde_json::Value::String(kind.to_owned()))
-        .map_err(|_| "--kind is rename, change_signature, remove or move")?;
-    Ok(vec![langspan_core::IntentPart { kind, symbol, to }])
 }

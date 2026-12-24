@@ -109,7 +109,6 @@ fn new_policy_preserves_an_existing_policy_and_rejects_directory_symlinks() {
     let config = inspect::policy_at(&case.0, "HEAD").unwrap().unwrap();
     assert_eq!(config.onto, "trunk");
     assert!(!config.promote);
-    #[cfg(unix)]
     {
         let other = Checkout::new();
         fs::remove_dir_all(case.0.join(".langspan")).unwrap();

@@ -321,7 +321,6 @@ fn tool_call(
         }
         (Some(SEARCH_TOOL), phase) => return grep(event, phase, config, deadline, started),
         (Some(READ_TOOL), Phase::Post(ToolResult::Succeeded)) => (READ_TOOL, Phase::Read),
-        (Some(READ_TOOL), Phase::Pre) => return pre_read(event, config, deadline, started),
         (Some(READ_TOOL), _) => return Err(unsupported("only a completed Read is recorded")),
         (Some("AskUserQuestion"), _) => return Err(unsupported("a question changes no file")),
         (Some(tool), phase) if SUPPORTED_TOOLS.contains(&tool) => (tool, phase),
@@ -389,38 +388,6 @@ fn grep(
         crate::hook::search_inputs(event.tool_input.as_ref()),
         event.cwd.as_deref(),
         config,
-        deadline,
-    )
-    .timed(started))
-}
-
-/// Refuses a whole read of a large indexed file once with its outline when `--outline-reads on`
-/// (roadmap A11). Anything else is no decision.
-fn pre_read(
-    event: &HostEvent,
-    config: &Config,
-    deadline: Instant,
-    started: Instant,
-) -> Result<Reply, Reply> {
-    if !config.outline_reads {
-        return Err(unsupported("only a completed Read is recorded"));
-    }
-    let (host_session, parent, tool_use_id) = event_identity(event, config.source(), false)?;
-    let (config, host_session, parent, key, input) = resolve_file(
-        event,
-        &["file_path"],
-        (host_session, parent),
-        config,
-        deadline,
-    )?;
-    Ok(crate::hook::outline_read(
-        config.source(),
-        &host_session,
-        parent.as_deref(),
-        tool_use_id,
-        &key,
-        input,
-        &config,
         deadline,
     )
     .timed(started))

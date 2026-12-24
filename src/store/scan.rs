@@ -438,7 +438,6 @@ mod tests {
     }
 
     /// What a partial scan left out is never a deletion.
-    #[cfg(unix)]
     #[test]
     fn a_partial_scan_is_recorded_with_its_coverage_and_omissions_are_not_deletions() {
         use crate::git::observer::{Limits, memo::tests::stopped_at};

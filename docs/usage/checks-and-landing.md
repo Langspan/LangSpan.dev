@@ -216,7 +216,7 @@ lead's own landing. While any handed-off commit is ready, `land` without
 ready commit by short ID and producing session and gives the `--ready`
 command, and with `--json` lists them under `ready`. `--alone` lands only
 the named commits, or the session's own, anyway. Handoffs are read from the
-coordinator's latest 64 messages of the workspace; one older than that, or
+coordinator's event log; one older than the log keeps, or
 withdrawn, is not counted, and you land it by name. The handoff's text is
 the sender's claim, not authentication: a ready commit lands only through
 the gate. The repository declares the branch and the gate once, in a

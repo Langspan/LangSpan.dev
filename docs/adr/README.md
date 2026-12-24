@@ -1,8 +1,7 @@
 # Architecture decisions
 
 Each record states a decision's context, the decision and its consequences.
-Take the next free number for a new record (`langspan reserve SESSION adr`,
-[ADR 0044](0044-reserved-numbers.md)) and add it here;
+Take the next free number for a new record and add it here;
 `tests/adr_numbers.rs` checks that every record has a number of its own and
 is listed below.
 
