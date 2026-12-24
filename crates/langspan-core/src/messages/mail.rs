@@ -25,9 +25,7 @@ const NEXT: char = '?';
 pub(crate) struct Mail {
     /// Per workspace, oldest first: to one session, a handoff, or to files.
     direct: BTreeMap<String, Arc<Vec<Arc<Message>>>>,
-    /// To everyone, per repository, or per workspace outside one.
     rooms: BTreeMap<String, Room>,
-    /// As read, until `settle` places them; all there is in a client's view.
     read: Listed,
 }
 

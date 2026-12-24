@@ -403,9 +403,6 @@ fn an_older_file_keeps_its_size() {
     assert!(!store.give_space_back().unwrap());
 }
 
-/// A store as a build before schema marker 5 left it: a snapshot that deleted
-/// nothing, in which a session that ended has the newest 64 of 70 messages.
-/// Returns the state it holds once this build has opened it.
 fn updated(log: &Log) -> (Store, i64) {
     use serde_json::json;
     let run = |store: &mut Store, id: &str, command: serde_json::Value| {
