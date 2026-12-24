@@ -44,6 +44,14 @@ impl Repo {
         repo
     }
 
+    fn beside(&self, name: &str) -> Self {
+        Self {
+            base: self.base.join(name),
+            root: self.base.join(name),
+            limits: self.limits,
+        }
+    }
+
     fn git(&self, args: &[&str]) {
         let out = std::process::Command::new("git")
             .args(["-c", "user.name=T", "-c", "user.email=t@example.invalid"])
@@ -357,11 +365,7 @@ fn a_scan_over_its_bound_covers_what_a_fresh_one_does() {
 fn a_linked_worktree_sees_a_branch_moved_from_the_main_checkout() {
     let repo = Repo::new("linked");
     repo.git(&["worktree", "add", "-q", "-b", "linked", "../w"]);
-    let linked = Repo {
-        root: repo.base.join("w"),
-        base: repo.base.join("w"),
-        limits: repo.limits,
-    };
+    let linked = repo.beside("w");
     let mut memo = quick();
     linked.warm(&mut memo);
     repo.commit("from the main checkout");
@@ -545,6 +549,27 @@ fn a_file_written_where_a_sparse_checkout_has_none_is_seen_and_missed_again() {
     let fresh = repo.fresh();
     assert!(!fresh.files.contains_key("src/a.rs"));
     assert_eq!(repo.remembering(&mut memo), fresh);
+}
+
+/// Once another worktree has settings of its own, this one's are written to
+/// `config.worktree` and the shared configuration does not move.
+#[test]
+fn a_checkout_made_sparse_after_another_worktree_was_is_known_to_be_sparse() {
+    let repo = Repo::new("two-sparse");
+    repo.git(&["worktree", "add", "-q", "-b", "first", "../v"]);
+    repo.git(&["worktree", "add", "-q", "-b", "second", "../w"]);
+    let (first, second) = (repo.beside("v"), repo.beside("w"));
+    first.git(&["sparse-checkout", "set", "--no-cone", "/*", "!/src/b.rs"]);
+    for made in [&repo, &second] {
+        let mut memo = quick();
+        made.warm(&mut memo);
+        made.git(&["sparse-checkout", "set", "--no-cone", "/*", "!/src/a.rs"]);
+        made.warm(&mut memo);
+        made.write("src/a.rs", "pub fn written() {}\n");
+        let fresh = made.fresh();
+        assert!(fresh.files.contains_key("src/a.rs"));
+        assert_eq!(made.remembering(&mut memo), fresh);
+    }
 }
 
 /// Looking at every file takes longer than the slice for reading them.

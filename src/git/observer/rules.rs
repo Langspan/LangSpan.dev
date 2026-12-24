@@ -103,6 +103,22 @@ pub(super) fn configuration(
     Ok(included(root, deadline, limits, paths)?.map(|()| sparse))
 }
 
+/// Where Git keeps what belongs to this checkout alone.
+fn git_dir(identity: &crate::git::Identity) -> Option<PathBuf> {
+    let dot_git = identity.root.join(".git");
+    if dot_git.is_dir() {
+        std::fs::canonicalize(&dot_git).ok()
+    } else {
+        let link = std::fs::read_to_string(&dot_git).ok()?;
+        std::fs::canonicalize(
+            identity
+                .root
+                .join(link.strip_prefix("gitdir:")?.trim_matches([' ', '\n'])),
+        )
+        .ok()
+    }
+}
+
 /// Where Git keeps this checkout's HEAD, index and branches, and the object
 /// store, without which it reads nothing. A branch that names another ref
 /// moves when that one does, so it cannot be stamped.
@@ -111,19 +127,8 @@ pub(super) fn repository(
     deadline: Instant,
 ) -> Option<Vec<PathBuf>> {
     let mut paths = Vec::new();
-    let dot_git = identity.root.join(".git");
-    let git_dir = if dot_git.is_dir() {
-        std::fs::canonicalize(&dot_git).ok()?
-    } else {
-        let link = std::fs::read_to_string(&dot_git).ok()?;
-        std::fs::canonicalize(
-            identity
-                .root
-                .join(link.strip_prefix("gitdir:")?.trim_matches([' ', '\n'])),
-        )
-        .ok()?
-    };
-    paths.push(dot_git);
+    let git_dir = git_dir(identity)?;
+    paths.push(identity.root.join(".git"));
     let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
     if head
         .strip_prefix("ref:")
@@ -135,7 +140,6 @@ pub(super) fn repository(
         "HEAD",
         "index",
         "commondir",
-        "config.worktree",
         "info/sparse-checkout",
         "reftable/tables.list",
     ] {
@@ -193,5 +197,6 @@ pub(super) fn of_repository(identity: &crate::git::Identity) -> Vec<PathBuf> {
         .iter()
         .map(|name| common.join(name))
         .chain([identity.root.join(".git")])
+        .chain(git_dir(identity).map(|own| own.join("config.worktree")))
         .collect()
 }
