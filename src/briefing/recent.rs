@@ -143,8 +143,13 @@ pub(crate) fn render(recent: &RecentChanges, limit: usize) -> (String, usize) {
     for change in &recent.interface_changes {
         let changes: Vec<String> = change.changes.iter().map(interface_change_text).collect();
         let mut line = format!(
-            "\n- Interface change in {}, {}: {}",
+            "\n- Interface change in {}, {}{}: {}",
             quoted(&change.path),
+            if change.by_session.is_none() {
+                "found "
+            } else {
+                ""
+            },
             ago(change.age_ms),
             changes.join("; ")
         );

@@ -920,7 +920,7 @@ pub(crate) fn decide_observe_interface(
     workspace_id: &String,
     path: &String,
     changes: &Vec<InterfaceChange>,
-    dependents: &Vec<String>,
+    (dependents, unwatched): (&Vec<String>, bool),
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
@@ -932,12 +932,12 @@ pub(crate) fn decide_observe_interface(
         changes: changes.clone(),
         dependents: dependents.clone(),
         elsewhere: Vec::new(),
-        by_session: delivery::interface_change_author(
-            state,
-            &WorkspaceId::from(workspace_id.as_str()),
-            path,
-            now_ms,
-        ),
+        by_session: (!unwatched)
+            .then(|| {
+                let workspace = WorkspaceId::from(workspace_id.as_str());
+                delivery::interface_change_author(state, &workspace, path, now_ms)
+            })
+            .flatten(),
         at_ms: now_ms,
         generation: state.generation,
     };

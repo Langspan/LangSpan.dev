@@ -298,6 +298,7 @@ impl Node {
                     path: FILES[path].into(),
                     changes: changes.collect(),
                     dependents: called.map(|file| FILES[file].into()).collect(),
+                    unwatched: false,
                 }
             }
             Action::Found { path } => {

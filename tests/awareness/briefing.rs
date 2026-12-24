@@ -1329,6 +1329,7 @@ fn a_busy_hour(f: &Fixture) {
                     after_count: None,
                 }],
                 dependents: vec!["src/main.rs".into()],
+                unwatched: false,
             },
         ),
     )

@@ -537,13 +537,19 @@ impl Owner {
     /// in the state it has in a new process: nothing is claimed as current.
     fn leave_unlooked(&mut self, now: Instant) {
         let live = langspan_core::live_workspaces(self.parts.store.state());
+        let mut left = Vec::new();
         self.looked.retain(|id, at| {
-            live.contains(id.as_str())
+            let stays = live.contains(id.as_str())
                 || now < *at + LONGEST_REST
                 || (self.parts.index_sender)
                     .try_send(IndexWork::Unlooked(id.clone()))
-                    .is_err()
+                    .is_err();
+            left.extend((!stays).then(|| id.clone()));
+            stays
         });
+        for id in left {
+            self.parts.store.unlook(&id);
+        }
     }
 
     fn drop_workspace_tracking(&mut self, workspace_id: &str) {

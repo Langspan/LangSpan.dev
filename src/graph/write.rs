@@ -262,6 +262,7 @@ impl Index {
             log_held: false,
             files_per_pass: FILES_PER_PASS,
             settled: HashMap::new(),
+            watched: Default::default(),
             unfinished: false,
         }
     }
@@ -439,6 +440,7 @@ impl Index {
             .flatten()
             .collect();
         Ok(Some(Notice {
+            unwatched: false,
             path: path.into(),
             pass: 0,
             before_digest,
@@ -567,6 +569,7 @@ impl Index {
             .collect();
         let names: Vec<&str> = changes.iter().map(|c| c.name.as_str()).collect();
         Ok(Some(Notice {
+            unwatched: false,
             path: to.into(),
             pass: 0,
             dependents: if exports {
@@ -771,6 +774,8 @@ pub struct ScanView {
     pub vs_head: bool,
     /// Paths gone from the worktree but still in `HEAD` or the Git index.
     pub missing: BTreeSet<String>,
+    /// Whether files are left for the next scan to read.
+    pub reads_on: bool,
 }
 
 impl ScanView {
@@ -806,6 +811,7 @@ impl ScanView {
             dirty,
             vs_head: true,
             missing,
+            reads_on: snapshot.coverage.omitted > 0,
         }
     }
 }

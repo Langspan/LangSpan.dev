@@ -43,6 +43,7 @@ impl Index {
     /// until its next scan, as `Index::open` does for all.
     pub(crate) fn unlook(&mut self, workspace_id: &str) -> Result<(), Failure> {
         self.settled.remove(workspace_id);
+        self.watched.remove(workspace_id);
         self.connection.execute(
             "DELETE FROM scan_summary WHERE workspace_id = ?1",
             [workspace_id],

@@ -69,6 +69,7 @@ impl Store {
             .is_some_and(|old| old.head != snapshot.head);
         let mut left = known_but_unread(previous.as_deref(), snapshot);
         let to_come = (left.len() as u64).saturating_sub(snapshot.coverage.unreadable);
+        let watched = self.behind.contains_key(workspace_id);
         let behind = self.behind.get(workspace_id).cloned().unwrap_or_default();
         let unknown = |path: &String| !self.known_by_session(workspace_id, path, None);
         let mut unexplained = head_moved && to_come > 0 && left.iter().any(unknown);
@@ -138,11 +139,11 @@ impl Store {
                 files: file_changes.saturating_add(u32::try_from(to_come).unwrap_or(u32::MAX)),
             });
             checkout_changed = true;
-        } else {
+        } else if watched {
             left.retain(|path| behind.contains(path));
         }
         content_changes.retain(|file| !behind.contains(&file.path));
-        if !checkout_changed && !content_changes.is_empty() {
+        if watched && !checkout_changed && !content_changes.is_empty() {
             commands.push(Command::ObserveUncoordinated {
                 workspace_id: workspace_id.into(),
                 files: content_changes,
@@ -193,6 +194,12 @@ impl Store {
         };
         self.scans.insert(workspace_id.into(), recorded);
         Ok(observed)
+    }
+
+    /// Nobody watches the checkout from now on: what its next scan finds is
+    /// laid to no session.
+    pub(crate) fn unlook(&mut self, workspace_id: &str) {
+        self.behind.remove(workspace_id);
     }
 
     fn validate_branches(

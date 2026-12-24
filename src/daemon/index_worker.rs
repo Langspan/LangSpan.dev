@@ -268,6 +268,7 @@ pub(super) fn index_worker(
                             path: notice.path,
                             changes: notice.changes,
                             dependents: notice.dependents,
+                            unwatched: notice.unwatched,
                         },
                     );
                 }

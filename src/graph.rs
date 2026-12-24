@@ -35,6 +35,8 @@ pub struct Index {
     settled: HashMap<String, Settled>,
     /// Whether the last `update` parsed files and left others untried.
     unfinished: bool,
+    /// The workspaces indexed in full since they were last left unlooked at.
+    watched: std::collections::HashSet<String>,
 }
 
 type Indexed = BTreeMap<String, (Option<String>, Option<String>)>;
@@ -59,6 +61,8 @@ pub struct Notice {
     /// tells each occurrence apart, and stays the same for every delivery
     /// of one.
     pub pass: i64,
+    /// It changed while nobody watched.
+    pub unwatched: bool,
     pub changes: Vec<InterfaceChange>,
     pub dependents: Vec<String>,
 }
@@ -234,6 +238,10 @@ impl Index {
         })?;
         batch.commit()?;
         self.unfinished = tried > 0 && tried < untried;
+        let unwatched = !self.watched.contains(workspace_id);
+        if tried == untried && !scan.reads_on {
+            self.watched.insert(workspace_id.to_owned());
+        }
         settled &= self.update_inflight(workspace_id, root, scan, pass, deadline)?;
         self.checkpoint_after_batch();
         if settled {
@@ -247,7 +255,7 @@ impl Index {
             );
         }
         for notice in &mut notices {
-            notice.pass = pass;
+            (notice.pass, notice.unwatched) = (pass, unwatched);
         }
         Ok(notices)
     }

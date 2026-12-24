@@ -834,3 +834,49 @@ fn checkouts_without_a_session_are_not_looked_at_and_say_so_until_they_are_asked
     }
     assert_eq!(current, [(0, true), (1, false)]);
 }
+
+#[test]
+fn what_changed_while_nobody_watched_is_laid_to_no_session() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let (mut h, dirs) = Harness::new("nobody-saw", &[("work", "pub fn one_fn() {}\n")]);
+    let look = |h: &mut Harness, body: &str, edits: Option<&str>| {
+        fs::write(dirs["work"].join("src/lib.rs"), body).unwrap();
+        let (_, of) = h.next_job();
+        let previous = h.owner.as_ref().unwrap().parts.store.previous_scan("work");
+        let mut snapshot = snapshot_of(&dirs["work"], body);
+        snapshot.files.get_mut("src/lib.rs").unwrap().dirty = true;
+        h.deliver_after(previous.unwrap(), of, snapshot);
+        let store = &mut h.owner.as_mut().unwrap().parts.store;
+        let suspects = store.state().uncoordinated().len();
+        if let Some(session) = edits {
+            let id = crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes()));
+            let admit = Command::Admit {
+                session_id: session.into(),
+                paths: vec!["src/lib.rs".into()],
+                ttl_ms: 60_000,
+            };
+            let admitted = store.execute(&id, &admit, &admit, now_ms()).unwrap();
+            let admitted = admitted.outcome;
+            assert!(!matches!(admitted, Outcome::Error { .. }), "{admitted:?}");
+        }
+        h.wait_indexed("work");
+        let notices = h.owner.as_ref().unwrap().parts.store.state();
+        let notices = notices.interface_notices().get("work");
+        let last = notices.and_then(|notices| notices.first());
+        (suspects, last.map(|notice| notice.by_session.clone()))
+    };
+    assert_eq!(look(&mut h, "pub fn one_fn() {}\n", None), (0, None));
+    let ends = Command::SessionEnd {
+        session_id: "in-work".into(),
+    };
+    h.request("ends", ends);
+    looks_unasked(&mut h, 60);
+    h.request("begins", begins("codex.new", "work"));
+    let by_hand = look(&mut h, "pub fn one_fn(x: u32) {}\n", Some("codex.new"));
+    assert_eq!(by_hand, (0, Some(None)));
+    let watched = look(&mut h, "pub fn one_fn(x: u64) {}\n", Some("codex.new"));
+    assert_eq!(watched, (0, Some(Some("codex.new".into()))));
+}

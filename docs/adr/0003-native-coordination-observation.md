@@ -216,9 +216,12 @@ A checkout without a live session is not looked at. Thirty seconds after its las
 scan it is in the state it has in a new coordinator: an answer from its map says
 that the scan is still to come and counts no file as current. A call that names
 such a checkout, or one whose last scan is two seconds old, has it scanned at once;
-a check of a renamed name does so for every worktree of the repository.
+a check of a renamed name does so for every worktree of the repository, and the
+hook waits for it while it has time. What that first scan finds changed while
+nobody watched: no session is named for it.
 Every rest counts from the end of a scan. One that is not read whole yet goes on out of its turn,
-at half of a core at most, for as long as each scan leaves less unread. A checkout an agent works in never takes two scans while another's turn
+without a rest, for as long as each scan leaves less unread, and each of these
+scans may take 32 s: somebody waits for the map, and a scan that is cut off begins again. A checkout an agent works in never takes two scans while another's turn
 is due. No global freshness guarantee is implied: an edit made
 outside any hook in a checkout with a session at rest is seen by its next turn, about 30 s
 later at most, or ten times what a look takes there. A write waits for none: the hook reads the file itself.

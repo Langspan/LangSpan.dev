@@ -2024,6 +2024,7 @@ fn an_interface_change_appears_even_when_the_new_sessions_files_do_not_mention_i
                 "fn save(x: &Item, sync: bool)",
             )],
             dependents: vec!["src/api.rs".into()],
+            unwatched: false,
         },
         HOUR + 1,
     ));
@@ -2504,6 +2505,7 @@ fn an_interface_change_to_a_name_a_file_written_long_ago_uses_is_told() {
                 "fn save(x: &Item, sync: bool)",
             )],
             dependents: vec!["src/api.rs".into()],
+            unwatched: false,
         },
         later + 1,
     ));
