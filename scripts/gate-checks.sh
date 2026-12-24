@@ -20,7 +20,7 @@ expired() {
   kill -KILL 0
 }
 
-key=$(
+fingerprint() (
   cd "$root"
   inputs=$(
     for input in tools/gate-checks/Cargo.toml tools/gate-checks/Cargo.lock rust-toolchain.toml; do
@@ -31,9 +31,9 @@ key=$(
   {
     printf '%s\n' "$inputs"
     printf '%s\n' "$inputs" | git hash-object --no-filters --stdin-paths
-  } | git hash-object --stdin
+  } | git hash-object --stdin | cut -c1-20
 )
-key=$(printf '%s' "$key" | cut -c1-20)
+key=$(fingerprint)
 if [ -z "$key" ]; then
   echo "gate-checks: could not compute the cache key of tools/gate-checks" >&2
   exit 1
@@ -57,11 +57,21 @@ if [ -x "$binary" ]; then run "$@"; fi
 
 deadline=$(($(date +%s) + limit))
 lock=$dir/build.lock
+
+only_this_waiter_removes_lock_of() {
+  mkdir "$lock/over-$1" 2>/dev/null || return 1
+  if [ "$(cat "$lock/pid" 2>/dev/null || :)" != "$1" ]; then
+    rmdir "$lock/over-$1" 2>/dev/null || :
+    return 1
+  fi
+  mv "$lock" "$lock.$$"
+  rm -rf "$lock.$$"
+}
+
 while ! mkdir "$lock" 2>/dev/null; do
   holder=$(cat "$lock/pid" 2>/dev/null || :)
   if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-    rm -rf "$lock"
-    continue
+    if only_this_waiter_removes_lock_of "$holder"; then continue; fi
   fi
   if [ "$(date +%s)" -ge "$deadline" ]; then
     expired "waited past its deadline for the build lock"
@@ -98,6 +108,11 @@ if [ ! -x "$binary" ]; then
   kill "$watchdog" 2>/dev/null || :
   wait "$watchdog" 2>/dev/null || :
   if [ "$built" != 0 ]; then exit "$built"; fi
+  if [ "$(fingerprint)" != "$key" ]; then
+    rm -rf "$target"
+    echo "gate-checks: tools/gate-checks changed while it was built; run it again" >&2
+    exit 1
+  fi
   temp=$dir/.gate-checks-$$
   cp "$target/release/gate-checks" "$temp"
   mv -f "$temp" "$binary"
