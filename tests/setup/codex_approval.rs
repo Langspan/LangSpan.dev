@@ -312,7 +312,8 @@ fn on_a_terminal_only_an_answer_about_the_hooks_approves_them() {
     );
     assert!(!shown.contains("Choose"), "{shown}");
     assert_eq!(codex.writes(), Vec::<Value>::new(), "{shown}");
-    let shown = on_terminal(&codex, &["setup", "--home", &home], &[(ASKS, "1\n")]);
+    let answers = [("Set this up? [Y/n]", "y\n"), (ASKS, "1\n")];
+    let shown = on_terminal(&codex, &["setup", "--home", &home], &answers);
     assert!(
         shown.contains("Codex now trusts LangSpan's hooks"),
         "{shown}"

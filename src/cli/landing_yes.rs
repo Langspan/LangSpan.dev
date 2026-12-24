@@ -5,34 +5,30 @@ use crate::{
         consent::{Question, Standing, standing},
     },
 };
-use std::{collections::BTreeMap, io::IsTerminal, path::Path};
+use std::path::Path;
 
-pub fn line(
-    state_dir: &Path,
-    form: &[&str],
-    options: &mut BTreeMap<String, String>,
-) -> Result<u8, Error> {
+pub fn line(state_dir: &Path, form: &[&str]) -> Result<u8, Error> {
     let is_on = form.first() == Some(&"on");
-    let yes = is_on && options.remove("--yes").is_some();
     let here = std::env::current_dir()?;
     let done = landing::line(state_dir, &here, form, &mut |said| println!("{said}"))?;
     if is_on
         && form.last() != Some(&"everywhere")
         && let Standing::Asks(question) = standing(state_dir, &here, true)?
     {
-        asks(&question, yes)?;
+        asks(&question)?;
     }
     Ok(done)
 }
 
-fn asks(question: &Question, yes: bool) -> Result<(), Error> {
+fn asks(question: &Question) -> Result<(), Error> {
     println!("\n{}", question.text);
-    let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-    if !yes && !terminal {
-        println!("Until you agree, nothing is checked or pushed. To agree: langspan line on --yes");
+    if !super::ready::on_a_terminal() {
+        println!(
+            "Until you agree, nothing is checked or pushed. To agree, run `langspan line on` where you can answer: with its output on your terminal too."
+        );
         return Ok(());
     }
-    let agrees = yes || super::confirmed("Agree? [y/N] ", false)?;
+    let agrees = super::confirmed("Agree? [y/N] ", false)?;
     println!("{}", question.answer(agrees)?);
     Ok(())
 }

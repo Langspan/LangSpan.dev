@@ -57,9 +57,10 @@ without them.
 
 After a yes, setup applies the install, turns on
 [landing](checks-and-landing.md#landing-by-itself), starts the coordinator and
-runs `langspan doctor`. When an agent runs setup, landing stays off until you
-run `langspan setup` in a terminal of your own; an installation from before
-landing was part of setup is told so once. Later a hook starts the coordinator when it finds none
+runs `langspan doctor`. Only an answer you type agrees to landing. After
+`--yes`, or when an agent runs setup, landing stays off until you run
+`langspan setup` in a terminal of your own; an installation from before landing
+was part of setup is told so once. Later a hook starts the coordinator when it finds none
 ([how it starts](start-the-coordinator.md)).
 
 On Claude Code, setup also installs task skills for landing, recovery and
@@ -73,7 +74,7 @@ setup wrote.
 | Option | Effect |
 | --- | --- |
 | `--verbose` | Also shows each file's full text; the skill's text is shown once, however many hosts get a copy. |
-| `--yes` | Applies the plan without asking, for scripts. It does not approve Codex's hooks. |
+| `--yes` | Applies the plan without asking, for scripts. It does not approve Codex's hooks, and landing stays unanswered. |
 | `--trust-codex-hooks SET` | Approves exactly the Codex hooks setup showed under that name. If they differ by then, it changes nothing, approves none and shows the new set. It fails when `codex` is not on `PATH`. |
 | `--hosts` | As for `install`: names the hosts to set up. |
 | `--statusline off` | Leaves out the status line. Setup never replaces one you already have. |

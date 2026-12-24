@@ -230,7 +230,7 @@ fn above() -> Option<&'static [(ProcessIdentity, String)]> {
     use crate::process::{STOP_LISTING_TIMEOUT, ancestors};
     static ABOVE: OnceLock<Option<Vec<(ProcessIdentity, String)>>> = OnceLock::new();
     ABOVE
-        .get_or_init(|| ancestors(64, STOP_LISTING_TIMEOUT))
+        .get_or_init(|| ancestors(64, STOP_LISTING_TIMEOUT).map(|(above, _)| above))
         .as_deref()
 }
 

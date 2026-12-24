@@ -181,8 +181,8 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         ["check", "run", workspace] => {
             return evidence(&state_dir, workspace, &command, &mut options, json);
         }
-        ["line", form @ ..] if command.is_empty() => {
-            return langspan::cli::line(&state_dir, form, &mut options);
+        ["line", form @ ..] if command.is_empty() && options.is_empty() => {
+            return langspan::cli::line(&state_dir, form);
         }
         ["statusline"] => return status_line(&state_dir, &mut options, json),
         ["events", "verify"] if command.is_empty() => {

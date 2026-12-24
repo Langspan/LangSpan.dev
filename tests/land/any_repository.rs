@@ -638,7 +638,7 @@ fn a_signing_program_that_hangs_holds_nobody_up() {
     fs::write(world.base.join("state/landing-agreed"), "").unwrap();
     let mut on = world.command(support::langspan_executable(), &world.person());
     on.env("LANGSPAN_TEST_SIGN_LIMIT_MS", "2000");
-    let (on, text) = said(on.args(["line", "on"]));
+    let (on, text) = support::terminal::answered(on.args(["line", "on"]), "");
     assert!(!on && !world.is_on(), "{text}");
     assert!(
         text.contains("could not sign one without asking you"),

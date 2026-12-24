@@ -41,7 +41,8 @@ the way to send one of your commits on purpose.
 | `langspan line on everywhere` | Ends that. A repository you turned off on its own stays off. |
 | `langspan line on` | Turns it on again, and asks for your yes to the check and the push if it is missing. |
 
-Only a person can run these, in a terminal of their own.
+Only a person can run these, in a terminal of their own. No flag gives the yes:
+you type the answer there, or give it in your tool's own dialog.
 
 Nothing reaches the main branch without a check. While `.langspan/land.json` is
 missing, commits wait on the line and the agent asks you once which command

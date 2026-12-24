@@ -464,8 +464,12 @@ pub(crate) fn line(
     form: &[&str],
     say: &mut dyn FnMut(String),
 ) -> Result<u8, Error> {
-    if matches!(form, ["on" | "off", ..]) && crate::process::may_be_an_agents() {
-        return Err("Only the owner can switch the line on or off. An agent started this. Use your own terminal.".into());
+    let by_a_person = || {
+        use std::io::IsTerminal;
+        std::io::stdin().is_terminal() && !crate::process::may_be_an_agents()
+    };
+    if matches!(form, ["on" | "off", ..]) && !by_a_person() {
+        return Err("Only the owner can switch the line on or off, in a terminal of their own. An agent started this, or nobody can tell who did.".into());
     }
     match form {
         [switch @ ("on" | "off"), "everywhere"] => {
