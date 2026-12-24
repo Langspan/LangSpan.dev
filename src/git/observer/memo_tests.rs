@@ -620,6 +620,13 @@ fn only_a_commit_not_seen_before_is_opened_for_its_tree() {
         scan(&repo.root, far()).is_err(),
         "a new scan did not miss it"
     );
+    repo.git(&["worktree", "add", "-q", "--detach", "../w"]);
+    let other = repo.beside("w");
+    let mut new = other.quick();
+    new.begin(crate::store::wall_now_ms(), true);
+    let found = scan_with_memo(&other.root, far(), &mut new, true, &[&memo]);
+    let error = found.map(drop).map_err(String::from);
+    assert_eq!(error, Ok(()), "it opened what another folder had seen");
 }
 
 #[test]
@@ -930,7 +937,7 @@ fn an_edit_read_by_a_scan_that_was_dropped_is_in_the_next_one() {
     repo.write("src/a.rs", "pub fn edited() {}\n");
     std::thread::sleep(Duration::from_millis(15));
     memo.begin(crate::store::wall_now_ms(), true);
-    memo.look(&repo.root, far()).unwrap();
+    memo.look(&repo.root, far(), &[]).unwrap();
     assert!(memo.read(far(), &[]).unwrap().is_some());
     assert_eq!(repo.remembering(&mut memo), repo.fresh());
 }
@@ -1011,7 +1018,7 @@ fn a_scan_in_slices_reads_one_even_when_looking_took_all_its_time() {
         ..repo.quick()
     };
     memo.begin(crate::store::wall_now_ms(), true);
-    memo.look(&repo.root, far()).unwrap();
+    memo.look(&repo.root, far(), &[]).unwrap();
     let read = memo.read(Instant::now(), &[]).map(Option::unwrap);
     assert_eq!(read.map_err(String::from), Ok(repo.fresh()));
 }
@@ -1021,7 +1028,7 @@ fn a_scan_that_had_no_time_to_read_is_not_a_success() {
     let repo = Repo::new("no-time");
     let mut memo = repo.quick();
     memo.begin(crate::store::wall_now_ms(), true);
-    memo.look(&repo.root, far()).unwrap();
+    memo.look(&repo.root, far(), &[]).unwrap();
     let nothing = memo.read(Instant::now() + Duration::from_micros(1), &[]);
     assert!(nothing.is_err(), "a scan that read nothing succeeded");
 }
@@ -1392,7 +1399,7 @@ fn unfinished_scan(repo: &Repo, memo: &mut Memo, dice: &mut Dice) -> String {
     if way == 2 {
         met = random_step(repo, dice);
     }
-    if memo.look(&repo.root, far()).is_ok() {
+    if memo.look(&repo.root, far(), &[]).is_ok() {
         if way == 3 {
             met = random_step(repo, dice);
         }
@@ -1556,6 +1563,20 @@ fn a_new_folder_reads_only_what_no_other_folder_has_read() {
     let (other, found, reads) = first_scan_and_reads_of_new_worktree(&repo, &known, "ahead", &[]);
     assert_eq!(found, other.fresh());
     assert_eq!(reads, 2, "the link and the file that differs");
+}
+
+#[test]
+fn a_clone_that_shares_objects_borrows_like_a_worktree() {
+    let repo = Repo::new("lent-clone");
+    let mut known = repo.quick();
+    repo.remembering(&mut known);
+    repo.git(&["clone", "-q", "--shared", ".", "../clone"]);
+    let clone = repo.beside("clone");
+    std::thread::sleep(Duration::from_millis(15));
+    let mut memo = clone.quick();
+    let found = clone.borrowing(&mut memo, &known);
+    assert_eq!(found, clone.fresh());
+    assert_eq!(memo.reads, 1, "only the symbolic link is read");
 }
 
 #[test]

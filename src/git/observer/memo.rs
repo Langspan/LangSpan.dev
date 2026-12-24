@@ -6,8 +6,8 @@
 //! tick as the read would otherwise leave no trace.
 
 use super::{
-    Candidates, Content, FileKind, Indexed, Limits, Listing, Mode, ReadFile, Snapshot, Unread,
-    branches, check_deadline, head_tree, index, observe_file, open_root, sparse,
+    Candidates, Content, FileKind, Limits, Listing, Mode, ReadFile, Snapshot, Unread, branches,
+    check_deadline, head_tree, index, observe_file, open_root,
     status::{self, Place},
 };
 use crate::git::GitError;
@@ -100,9 +100,6 @@ struct Found {
     place: Place,
     dot_git: Seen,
     index: Seen,
-    /// Git then takes a file it left out as there once it is, and says nothing
-    /// of it in the index.
-    sparse: bool,
 }
 
 pub(crate) struct Memo {
@@ -226,7 +223,12 @@ impl Memo {
         }
     }
 
-    pub(super) fn look(&mut self, root: &Path, deadline: Instant) -> Result<(), GitError> {
+    pub(super) fn look(
+        &mut self,
+        root: &Path,
+        deadline: Instant,
+        others: &[&Self],
+    ) -> Result<(), GitError> {
         self.asked_ms = self.now_ms;
         let within = (deadline, self.limits);
         let dot_git = stamp_of(&root.join(".git"));
@@ -241,7 +243,6 @@ impl Memo {
                 place: Place::of(root, within)?,
                 dot_git: self.seen(dot_git),
                 index: self.seen(None),
-                sparse: false,
             },
         };
         let stamp = stamp_of(&found.place.index);
@@ -251,13 +252,11 @@ impl Memo {
         let still = |found: &Found| stamp_of(&found.place.index) == stamp;
         let moved = !known || !found.index.still(stamp) || !still(&found);
         let at = aside.unwrap_or(&found.place.index).clone();
-        if moved {
-            found.sparse = sparse(&found.place.identity.root, within)?;
-        }
         let place = &found.place;
         let root = &place.identity.root;
+        let settings = crate::git::settings(root, deadline)?;
         let same = |old: &&Listing| {
-            !moved && !found.sparse && !old.index.values().any(|entry| entry.skip_worktree)
+            !moved && !settings.sparse && !old.index.values().any(|entry| entry.skip_worktree)
         };
         let index = match old.as_ref().filter(same) {
             Some(old) => old.index.clone(),
@@ -267,9 +266,13 @@ impl Memo {
                 same.filter(|old| **old == new).cloned().unwrap_or(new)
             }
         };
-        let known = old.as_ref().map_or(&[][..], |old| &old.branches);
-        let mut branches = branches(root, known, deadline)?;
-        let status = status::ask(place, &at, deadline)?;
+        let last = others.iter().filter_map(|other| other.listing.as_ref());
+        let known: Vec<_> = match &old {
+            Some(old) => vec![&*old.branches],
+            None => last.map(|listing| &*listing.branches).collect(),
+        };
+        let mut branches = branches(root, &known, deadline)?;
+        let status = status::ask(place, &settings.no_filters, &at, deadline)?;
         let head_tree = head_tree(root, status.head.as_ref(), &branches, within)?;
         let on = branches
             .iter_mut()

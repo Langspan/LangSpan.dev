@@ -354,7 +354,7 @@ pub(crate) fn scan_with_memo(
         let refs = memo.refs();
         let before = memo::stamps(&refs);
         if ask {
-            memo.look(root, deadline)?;
+            memo.look(root, deadline, others)?;
         }
         let read = memo.read(deadline, others)?;
         (ask, looks) = (true, looks - 1);
@@ -370,7 +370,8 @@ pub(crate) fn untracked(
     deadline: Instant,
 ) -> Result<BTreeSet<String>, crate::git::GitError> {
     let place = status::Place::of(root, (deadline, Limits::default()))?;
-    Ok(status::ask(&place, &place.index, deadline)?.untracked)
+    let filters = crate::git::filter_overrides(&place.identity.root, deadline)?;
+    Ok(status::ask(&place, &filters, &place.index, deadline)?.untracked)
 }
 
 pub(crate) fn regular_content(
@@ -545,7 +546,7 @@ struct Listing {
 /// a commit that `known` has not is opened for its tree.
 fn branches(
     root: &Path,
-    known: &[BranchRecord],
+    known: &[&[BranchRecord]],
     deadline: Instant,
 ) -> Result<Vec<BranchRecord>, crate::git::GitError> {
     let arguments = [
@@ -556,9 +557,8 @@ fn branches(
     ];
     let listed = crate::git::output(root, &raw(&arguments), deadline, usize::MAX)?;
     let mut branches = parse_branches(&listed)?;
-    let known = known
-        .iter()
-        .map(|old| (old.commit.clone(), old.tree.clone()));
+    let known = known.iter().copied().flatten();
+    let known = known.map(|old| (old.commit.clone(), old.tree.clone()));
     let mut trees: BTreeMap<String, String> = known.collect();
     let commits = branches.iter().map(|branch| &branch.commit);
     let new: BTreeSet<_> = commits
@@ -713,12 +713,6 @@ fn fields(record: &[u8]) -> Result<(Vec<&str>, &[u8]), String> {
         metadata.split_ascii_whitespace().collect(),
         path.strip_prefix(b"\t").unwrap_or(path),
     ))
-}
-
-fn sparse(root: &Path, within: (Instant, Limits)) -> Result<bool, String> {
-    let name = "core.sparseCheckout";
-    let arguments = ["config", "--type=bool", "--default=false", "--get", name];
-    Ok(git_output(root, &arguments, within)? == b"true\n")
 }
 
 fn index(

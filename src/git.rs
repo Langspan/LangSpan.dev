@@ -168,6 +168,18 @@ fn identity_from(cwd: &Path, paths: &[u8], deadline: Instant) -> Result<Identity
 /// Content is then hashed as the raw bytes on disk, as the observer reads it.
 /// Only the driver names are read from the configuration, never the values.
 pub fn filter_overrides(cwd: &Path, deadline: Instant) -> Result<Vec<String>, GitError> {
+    settings(cwd, deadline).map(|settings| settings.no_filters)
+}
+
+pub(crate) struct Settings {
+    /// See [`filter_overrides`].
+    pub(crate) no_filters: Vec<String>,
+    /// Git may then take a file it left out as there once it is, and says
+    /// nothing of it in the index.
+    pub(crate) sparse: bool,
+}
+
+pub(crate) fn settings(cwd: &Path, deadline: Instant) -> Result<Settings, GitError> {
     let (status, bytes) = run_with_env(
         cwd,
         &[
@@ -175,7 +187,7 @@ pub fn filter_overrides(cwd: &Path, deadline: Instant) -> Result<Vec<String>, Gi
             "--null",
             "--name-only",
             "--get-regexp",
-            r"^filter\.",
+            r"^(filter\.|core\.sparsecheckout$)",
         ],
         &[],
         deadline,
@@ -183,7 +195,7 @@ pub fn filter_overrides(cwd: &Path, deadline: Instant) -> Result<Vec<String>, Gi
     )?;
     match status.code() {
         Some(0) => {}
-        Some(1) => return Ok(Vec::new()),
+        Some(1) => {}
         _ => {
             return Err(GitError::Failed(
                 "Git could not list the configured filters".into(),
@@ -191,7 +203,12 @@ pub fn filter_overrides(cwd: &Path, deadline: Instant) -> Result<Vec<String>, Gi
         }
     }
     let mut names = std::collections::BTreeSet::new();
+    let mut sparse = false;
     for record in bytes.split(|byte| *byte == 0).filter(|r| !r.is_empty()) {
+        if record == b"core.sparsecheckout" {
+            sparse = true;
+            continue;
+        }
         let key =
             std::str::from_utf8(record).map_err(|_| corrupt("Git filter name is not UTF-8"))?;
         let name = key
@@ -205,14 +222,14 @@ pub fn filter_overrides(cwd: &Path, deadline: Instant) -> Result<Vec<String>, Gi
             return Err(corrupt("more than 64 Git filter drivers are configured"));
         }
     }
-    let mut arguments = Vec::new();
+    let mut no_filters = Vec::new();
     for name in names {
         for setting in ["clean=", "smudge=", "process=", "required=false"] {
-            arguments.push("-c".to_owned());
-            arguments.push(format!("filter.{name}.{setting}"));
+            no_filters.push("-c".to_owned());
+            no_filters.push(format!("filter.{name}.{setting}"));
         }
     }
-    Ok(arguments)
+    Ok(Settings { no_filters, sparse })
 }
 
 pub fn output(
