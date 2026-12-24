@@ -19,7 +19,10 @@ use crate::{
     ownership::own_folder::{
         CALLED, LANDS, ON, folders_of, made_for, own_place, retention_days, sender_of, unfinished,
     },
-    process::bounded::poll_until,
+    process::{
+        bounded::{poll_until, wait_for_deadline},
+        group::{end_noted, noted},
+    },
 };
 use std::{
     fs::File,
@@ -510,8 +513,16 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
     if only.try_lock().is_err() {
         return Err("another lander is at work on this repository".into());
     }
-    crate::process::group::end_noted(&place.own.join(CHECK));
+    only.set_len(0)?;
+    std::io::Write::write_all(&mut &only, std::process::id().to_string().as_bytes())?;
+    if let Some(check) = noted(&place.own.join(CHECK)) {
+        end_noted(&check);
+    }
+    if until != Until::Tried {
+        place.end_checks_with_the_project(lock.clone())?;
+    }
     let (mut taken, mut wait, mut last) = (false, WATCH, String::new());
+    let is_gone = || !lock.exists() || !place.root.exists();
     let is_off = || place.is_off() && (place.was_on || until == Until::NothingWaits);
     loop {
         if is_off() {
@@ -533,7 +544,7 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
                 Err(why) => break Err(why),
             }
         };
-        if until == Until::Tried || !lock.exists() || !place.root.exists() {
+        if until == Until::Tried || is_gone() {
             return landed;
         }
         if landed.is_ok() {
@@ -563,7 +574,7 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
             }
         }
         let long = wait.max(started.elapsed() * TIMES_A_FAILED_ROUND);
-        let more = || Ok((place.called() != called || is_off()).then_some(()));
+        let more = || Ok((place.called() != called || is_off() || is_gone()).then_some(()));
         poll_until(Instant::now() + long, WATCH, more)?;
         if !last.is_empty() {
             wait = WATCH_AT_MOST.min(wait * 2);
@@ -572,6 +583,22 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
 }
 
 impl Place {
+    fn end_checks_with_the_project(&self, lock: PathBuf) -> Result<(), Error> {
+        let (root, note) = (self.root.clone(), self.own.join(CHECK));
+        let watch = move || {
+            let mut check = None;
+            loop {
+                check = noted(&note).or(check);
+                if let Some(check) = check.as_ref().filter(|_| !lock.exists() || !root.exists()) {
+                    end_noted(check);
+                }
+                wait_for_deadline(Instant::now() + WATCH);
+            }
+        };
+        let thread = std::thread::Builder::new().name("langspan-line-end".into());
+        Ok(thread.spawn(watch).map(drop)?)
+    }
+
     fn waiting(
         &self,
         main: &str,

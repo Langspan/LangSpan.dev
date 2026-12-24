@@ -1,7 +1,7 @@
 #![cfg(unix)]
 
 use crate::{
-    line_by_itself::{Agent, LIMIT},
+    line_by_itself::{Agent, LIMIT, number},
     own_folders::{World, said},
     support::{self, git},
 };
@@ -233,6 +233,28 @@ fn a_commit_right_after_the_push_does_not_hear_that_nothing_lands() {
     let told = fs::read_to_string(world.base.join("told")).unwrap();
     assert!(told.contains("is on the line."), "{told}");
     assert!(!told.contains("nothing lands now"), "{told}");
+}
+
+#[test]
+fn a_lander_and_its_check_end_when_the_project_is_deleted() {
+    for (check, says) in [
+        ("sleep 300\n", ""),
+        ("sleep 1\nexit 1\n", "itself fails its check"),
+    ] {
+        let world = World::new();
+        world.on();
+        let _daemon = world.coordinator();
+        let who = "echo $PPID > \"$HOME/lander\"\necho $$ > \"$HOME/check\"\n";
+        world.during(&(who.to_owned() + check));
+        piece(&world.agent(ONE), "a.txt");
+        let [lander, check] = ["lander", "check"].map(|file| number(&world.base.join(file)));
+        support::wait_until("the lander to say so", LIMIT, || {
+            world.lander_said().contains(says)
+        });
+        fs::remove_dir_all(world.person()).unwrap();
+        support::process_gone(lander);
+        support::process_gone(check);
+    }
 }
 
 const NO_TWO: &str = "#!/bin/sh\ngit diff --cached | grep -q '^+two' && { echo 'project check: no two' >&2; exit 1; }\nexit 0\n";
