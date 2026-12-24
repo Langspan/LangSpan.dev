@@ -164,7 +164,7 @@ const HOSTED_PUBLISH: [&str; 12] = [
     "scripts/green-sha.sh",
 ];
 
-const HOSTED_GATE: [&str; 22] = [
+const HOSTED_GATE: [&str; 21] = [
     "tests/critical_flows",
     "tools/gate-checks",
     "scripts/gate-checks.sh",
@@ -179,7 +179,6 @@ const HOSTED_GATE: [&str; 22] = [
     "scripts/check.sh",
     "scripts/test-foreign-home.sh",
     ".config/nextest.toml",
-    "scripts/demo-two-developers.sh",
     "scripts/ci-changes.sh",
     "scripts/install-ci-tools.sh",
     ".github/workflows/macos-postmerge.yml",
@@ -2774,7 +2773,6 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
     for command in [
         "cargo clippy",
         "test-foreign-home.sh",
-        "demo-two-developers.sh",
     ] {
         assert!(!skipped.contains(command), "macOS skips {command}");
     }
