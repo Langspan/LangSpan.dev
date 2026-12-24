@@ -238,12 +238,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |_, before| before.first() == Some(&"doctor") && before.get(1) == Some(&"restore"),
-        values: &["--root"],
-        apply: true,
-        ..Flags::NONE
-    },
-    Flags {
         form: |_, before| before == ["hosts"],
         values: &["--home"],
         ..Flags::NONE

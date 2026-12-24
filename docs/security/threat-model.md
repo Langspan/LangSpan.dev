@@ -52,7 +52,6 @@ repository instructions.
 
 | Boundary | Treatment |
 | --- | --- |
-| Owner running `doctor restore --apply` → working tree and private backup | The command checks the coordinator for file holds, saves each selected working copy and its patch under the state directory, then reverses the saved patch in the working tree. Git checks the patch context and preserves the index. The backup can contain uncommitted source and stays accessible to the local owner. |
 | CLI/MCP JSON → daemon | Protocol 10 (no other version is answered; a new wire field adds a named capability, not a version, [ADR 0037](../adr/0037-protocol-capabilities.md)), typed commands, strict internal request fields, bounded frames and durable mutation identity. MCP uses the SDK lifecycle and the same operations. |
 | Native host event → hook | Bounded envelope, vendor-specific supported shapes, usable native IDs and a typed semantic input digest. Unknown host fields grant no authority. |
 | Supplied paths → filesystem/Git identity | Canonical roots and paths, traversal/escape checks, verified worktree relationships and registered-descendant exclusions. |

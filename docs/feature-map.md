@@ -109,10 +109,10 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 ### Doctor
 
-`doctor`: Say what is and isn't working, each line `ok` or `FIX` with the fix, and restore working copies that lost lines `HEAD` gained.
+`doctor`: Say what is and isn't working, each line `ok` or `FIX` with the fix, and name working copies that lost lines `HEAD` gained.
 
 - **Status:** released
-- **Where you meet it:** `langspan doctor`, `langspan doctor restore`, the last step of `langspan setup`
+- **Where you meet it:** `langspan doctor`, the last step of `langspan setup`
 - **Code:** `src/cli/doctor.rs`, `src/cli/doctor`
 - **Docs:** [docs/troubleshooting.md](troubleshooting.md)
 - **Tests:** `tests/quick/doctor_library.rs`, `tests/coordinator/doctor_stale_copy.rs`, `tests/hosts/mcp_doctor.rs`

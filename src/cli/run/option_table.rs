@@ -100,7 +100,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "messages status w last",
     "messages retract w last --request-id r1",
     "doctor",
-    "doctor restore --root ROOT",
     "hosts",
     "guidance",
     "guidance install --root ROOT --file AGENTS.md",

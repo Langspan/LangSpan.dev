@@ -416,17 +416,6 @@ Usage: langspan --help
                                  each with whether the LangSpan skill is installed
                                  and current, and whether the coordinator's version
                                  matches the binary each hook names (read, never run).
-                                 For DIR's repository: each checkout's age, changes
-                                 and whether it landed, the build caches and their
-                                 sizes, and the heavy builds running now on this
-                                 machine
-  doctor restore [--root DIR] [--apply] [PATH...]
-                                 Dry run: show flagged working copies that lack lines
-                                 HEAD gained. With --apply, save each leftover copy
-                                 and its diff against HEAD under STATE/backups/
-                                 before restoring HEAD. Skips files held by an active
-                                 lease, and skips files whose last writer is still
-                                 live unless PATH is named explicitly
   hosts [--home DIR]             Show each host's detection and user-level install
                                  status (none, current, outdated, other_state_dir,
                                  unknown) and its install command. Reads only
