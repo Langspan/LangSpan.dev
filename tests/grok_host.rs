@@ -323,6 +323,11 @@ fn grok_native_hook_groups_round_trip_without_the_claude_watcher_or_post_tool_ba
         .unwrap();
     expected["SubagentStart"] = expected["SubagentStop"].clone();
     expected["PermissionDenied"] = expected["PreToolUse"].clone();
+    for groups in expected.as_object_mut().unwrap().values_mut() {
+        if let Some(matcher) = groups[0]["matcher"].as_str() {
+            groups[0]["matcher"] = format!("{matcher}|StrReplace").into();
+        }
+    }
     let watcher = h.prompt_command(CLAUDE, true);
     assert!(watcher.contains("--mode between-steps"));
 

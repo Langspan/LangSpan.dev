@@ -213,8 +213,12 @@ pub(super) fn plan_hooks(
             } else {
                 &mut group
             };
+            let matcher = match file {
+                HookFile::Grok => super::grok::matcher(event, outline_reads),
+                _ => vendor.matcher_for(event, outline_reads).map(str::to_owned),
+            };
             if index < tool_events
-                && let Some(matcher) = vendor.matcher_for(event, outline_reads)
+                && let Some(matcher) = matcher
             {
                 holder.insert("matcher".into(), matcher.into());
             }

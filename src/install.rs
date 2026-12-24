@@ -680,13 +680,25 @@ pub fn stale_matchers(
     settings: &Value,
     ours: impl Fn(&Value) -> bool,
 ) -> Vec<&'static str> {
-    let table = vendor.installed_table(settings);
-    vendor
-        .events()
+    stale_of(
+        vendor.events(),
+        &settings[vendor.installed_table(settings)],
+        |event, outline| vendor.matcher_for(event, outline).map(str::to_owned),
+        ours,
+    )
+}
+
+fn stale_of(
+    events: &[&'static str],
+    hooks: &Value,
+    matcher: impl Fn(&str, bool) -> Option<String>,
+    ours: impl Fn(&Value) -> bool,
+) -> Vec<&'static str> {
+    events
         .iter()
         .copied()
         .filter(|event| {
-            settings[table][*event]
+            hooks[*event]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -696,8 +708,7 @@ pub fn stale_matchers(
                         .into_iter()
                         .filter(|hook| ours(hook))
                         .any(outline_reads_on);
-                    vendor
-                        .matcher_for(event, outline)
+                    matcher(event, outline)
                         .is_some_and(|expected| group["matcher"] != json!(expected))
                 })
         })
