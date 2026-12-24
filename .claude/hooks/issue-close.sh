@@ -52,7 +52,7 @@ seen() {
 
 if ! seen '[^ -~[:space:]]' && ! seen -F -e '\u' -e '\\\n'; then
   seen -iE "${edge}gh${tail}" || allow
-  seen -iE "close|${edge}api${tail}|${edge}comment${tail}|${edge}review${tail}|${edge}create${tail}|${edge}edit${tail}|body-file|--body" || allow
+  seen -iE "close|${edge}api${tail}|${edge}comment${tail}|${edge}review${tail}|${edge}create${tail}|${edge}edit${tail}|${edge}new${tail}|${edge}merge${tail}|body-file|--body" || allow
 fi
 
 out=$(mktemp "${TMPDIR:-/tmp}/issue-close.XXXXXX") || refuse "no temporary file for the guard's answer."

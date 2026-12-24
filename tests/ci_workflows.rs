@@ -1377,8 +1377,10 @@ fn land_selection_covers_the_candidate_since_main_on_every_push() {
     for previous in ["0000000000000000000000000000000000000000", &before] {
         assert_eq!(repo.decide("land", previous, &head), "true");
         let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
-        assert_eq!(changes_value(&output, "select_mode"), "selected");
-        assert!(changes_value(&output, "select_filter").contains("binary_id(langspan::setup)"));
+        assert_eq!(
+            changes_value(&output, "changed_binaries"),
+            "langspan::setup"
+        );
     }
 }
 
@@ -1422,56 +1424,25 @@ fn a_pull_request_still_decides_from_head_parent() {
 
 #[test]
 fn a_diff_touching_task_skills_selects_the_setup_binary() {
-    for path in [
-        "src/cli/task_skills.rs",
-        "src/cli/task_skills/land.md",
-        "src/skill.md",
-        "src/cli/skill.rs",
-        "src/cli/setup/plan.rs",
+    for (path, binaries) in [
+        ("src/cli/task_skills.rs", "langspan::setup"),
+        ("src/cli/task_skills/land.md", "langspan::setup"),
+        ("src/skill.md", "langspan::setup"),
+        ("src/cli/skill.rs", "langspan::setup"),
+        ("src/cli/setup/plan.rs", "langspan::setup"),
+        ("src/mcp.rs", ""),
     ] {
         let repo = Repo::new();
         repo.commit("README.md");
         repo.commit(path);
         let written = pull_request_output(&repo);
-        let filter = changes_value(&written, "select_filter");
-        let targets = changes_value(&written, "select_targets");
         assert_eq!(changes_value(&written, "code"), "true", "{path}: {written}");
         assert_eq!(
-            changes_value(&written, "select_mode"),
-            "selected",
-            "{path}: {written}"
+            changes_value(&written, "changed_binaries"),
+            binaries,
+            "{path}"
         );
-        assert!(
-            filter.contains("binary_id(langspan::setup)"),
-            "{path}: {filter}"
-        );
-        assert!(filter.contains("kind(lib)"), "{path}: {filter}");
-        assert!(filter.contains("slow_"), "{path}: {filter}");
-        assert!(targets.contains("--test setup"), "{path}: {targets}");
     }
-    let repo = Repo::new();
-    repo.commit("README.md");
-    fs::create_dir_all(repo.0.join("src")).unwrap();
-    fs::write(repo.0.join("src/mcp.rs"), "fn mcp() {}\n").unwrap();
-    repo.commit("src/cli/task_skills.rs");
-    let written = pull_request_output(&repo);
-    let filter = changes_value(&written, "select_filter");
-    assert_eq!(
-        changes_value(&written, "select_mode"),
-        "selected",
-        "{written}"
-    );
-    assert!(filter.contains("binary_id(langspan::setup)"), "{filter}");
-    assert!(filter.contains("kind(lib)"), "{filter}");
-    let repo = Repo::new();
-    repo.commit("README.md");
-    repo.commit("src/mcp.rs");
-    let written = pull_request_output(&repo);
-    assert_eq!(changes_value(&written, "select_mode"), "full", "{written}");
-    assert!(
-        !changes_value(&written, "select_filter").contains("langspan::setup"),
-        "{written}"
-    );
 }
 
 fn ci_fast_default_filter() -> String {
@@ -1514,6 +1485,7 @@ mkdir -p "$report"
 cat > "$report/junit.xml" <<XML
 <testsuites>
   <testsuite name="langspan::swarm_control"><testcase name="navigation">${{TERMINAL_SKIP:-}}</testcase></testsuite>
+  <testsuite name="langspan::setup"><testcase name="sets_up"/></testsuite>
   <testsuite name="langspan-core::report"><testcase name="reports"/></testsuite>
   <testsuite name="langspan::ignored"><testcase name="ignored"><skipped/></testcase></testsuite>
 </testsuites>
@@ -1572,9 +1544,6 @@ exit "${result:-0}"
         .env_remove("GITHUB_EVENT_NAME")
         .env_remove("EVENT")
         .env_remove("NEXTEST_PROFILE")
-        .env_remove("LANGSPAN_SELECT_MODE")
-        .env_remove("LANGSPAN_SELECT_TARGETS")
-        .env_remove("LANGSPAN_SELECT_FILTER")
         .env_remove("LANGSPAN_CHANGED_BINARIES")
         .envs(env.iter().copied())
         .output()
@@ -1614,9 +1583,6 @@ fn changed_owner_run_test_is_reported_as_all_ignored() {
         "changed-owner-run",
         &[
             ("LANGSPAN_CHANGED_BINARIES", &value("changed_binaries")),
-            ("LANGSPAN_SELECT_MODE", &value("select_mode")),
-            ("LANGSPAN_SELECT_TARGETS", &value("select_targets")),
-            ("LANGSPAN_SELECT_FILTER", &value("select_filter")),
             ("GITHUB_STEP_SUMMARY", summary.to_str().unwrap()),
         ],
     );
@@ -1706,12 +1672,7 @@ fn a_changed_test_runs_even_outside_the_fast_profile() {
     let value = |key| changes_value(&output, key);
     let args = check_sh_fast_args(
         "check-fast-changed-test",
-        &[
-            ("LANGSPAN_SELECT_MODE", &value("select_mode")),
-            ("LANGSPAN_SELECT_TARGETS", &value("select_targets")),
-            ("LANGSPAN_SELECT_FILTER", &value("select_filter")),
-            ("LANGSPAN_CHANGED_BINARIES", &value("changed_binaries")),
-        ],
+        &[("LANGSPAN_CHANGED_BINARIES", &value("changed_binaries"))],
     );
     assert!(
         args.windows(2)
@@ -1723,11 +1684,7 @@ fn a_changed_test_runs_even_outside_the_fast_profile() {
         .filter(|p| p[0] == "-E")
         .map(|p| p[1].as_str())
         .collect();
-    assert!(
-        filters
-            .iter()
-            .any(|f| f.contains("default()") && f.contains("ratchets"))
-    );
+    assert!(filters.contains(&"default()"));
     assert!(filters.contains(&"binary_id(=langspan::swarm_control) - test(/(^|::)slow_/)"));
     assert!(
         workflow("check.yml")
@@ -1745,7 +1702,6 @@ fn land_keeps_changed_test_owners_when_a_mixed_diff_uses_the_fast_defaults() {
     let head = repo.commit("src/lib.rs");
     repo.decide("land", &base, &head);
     let output = fs::read_to_string(repo.0.with_extension("github-output")).unwrap();
-    assert_eq!(changes_value(&output, "select_mode"), "full");
     let ids = changes_value(&output, "changed_binaries");
     assert_eq!(ids, "langspan-core::report langspan::swarm_control");
     let args = check_sh_fast_args("check-fast-mixed", &[("LANGSPAN_CHANGED_BINARIES", &ids)]);
@@ -1783,92 +1739,42 @@ fn changed_binary_filter_keeps_slow_tests_for_the_full_lane() {
 }
 
 #[test]
-fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
-    let default_filter = ci_fast_default_filter();
-    assert!(
-        !default_filter.contains("binary_id(langspan::setup)"),
-        "{default_filter}"
-    );
+fn a_task_skills_diff_runs_the_fast_lane_and_setup() {
+    assert!(!ci_fast_default_filter().contains("binary_id(langspan::setup)"));
     assert!(
         read("tests/setup.rs").contains("fn setup_verbose_shows_each_file_once_in_full("),
         "tests/setup.rs no longer defines setup_verbose_shows_each_file_once_in_full"
     );
-
     let repo = Repo::new();
     repo.commit("README.md");
     repo.commit("src/cli/task_skills.rs");
+    let binaries = changes_value(&pull_request_output(&repo), "changed_binaries");
     let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
-    let fast_targets = fast_targets_for(&pull_request, &repo);
-    assert!(!fast_targets.iter().any(|arg| arg == "setup"));
-    let written = pull_request_output(&repo);
-    let mode = changes_value(&written, "select_mode");
-    let targets = changes_value(&written, "select_targets");
-    let filter = changes_value(&written, "select_filter");
-    assert_eq!(mode, "selected", "{written}");
-
-    let expected_targets: Vec<String> = fast_targets
-        .iter()
-        .cloned()
-        .chain(["--test".to_owned(), "setup".to_owned()])
-        .collect();
-    let actual_targets: Vec<String> = targets.split_whitespace().map(str::to_owned).collect();
-    assert_eq!(actual_targets, expected_targets);
-
-    let expected_filter =
-        default_filter.replacen(") - test(", " | binary_id(langspan::setup)) - test(", 1);
-    let normalized_filter = filter.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert_eq!(normalized_filter, expected_filter);
-    assert!(normalized_filter.contains("- test(/(^|::)slow_/)"));
-
-    let widened = check_sh_fast_args(
-        "check-fast-setup",
-        &[
-            ("LANGSPAN_SELECT_MODE", &mode),
-            ("LANGSPAN_SELECT_TARGETS", &targets),
-            ("LANGSPAN_SELECT_FILTER", &filter),
-        ],
-    );
-    let mut expected_widened = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
-    expected_widened.extend(expected_targets);
-    expected_widened.extend([
-        "--ignore-default-filter".to_owned(),
-        "-E".to_owned(),
-        filter.clone(),
-    ]);
-    assert_eq!(widened, expected_widened);
-
-    let narrow = check_sh_fast_args(
-        "check-fast-narrow",
-        &[
-            ("LANGSPAN_SELECT_MODE", "selected"),
-            ("LANGSPAN_SELECT_TARGETS", "--test claims"),
-            ("LANGSPAN_SELECT_FILTER", "binary_id(langspan::claims)"),
-        ],
-    );
-    assert_eq!(
-        narrow,
-        vec![
-            "NEXTEST_PROFILE=ci-fast",
-            "--test",
-            "claims",
-            "-E",
-            "binary_id(langspan::claims)",
-        ]
-    );
-
+    let mut expected = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
+    expected.extend(fast_targets_for(&pull_request, &repo));
+    assert!(!expected.iter().any(|arg| arg == "setup"));
     let git_dir = repo.0.join(".git");
-    let full = check_sh_fast_args(
-        "check-fast-full",
-        &[
-            ("LANGSPAN_SELECT_MODE", "full"),
-            ("GITHUB_EVENT_NAME", "pull_request"),
-            ("EVENT", ""),
-            ("GIT_DIR", git_dir.to_str().unwrap()),
-        ],
+    let fast = [
+        ("GITHUB_EVENT_NAME", "pull_request"),
+        ("EVENT", ""),
+        ("GIT_DIR", git_dir.to_str().unwrap()),
+    ];
+    assert_eq!(check_sh_fast_args("check-fast", &fast), expected);
+    let with_setup = [("LANGSPAN_CHANGED_BINARIES", binaries.as_str())];
+    let added = [
+        "--ignore-default-filter",
+        "-E",
+        "default()",
+        "--test",
+        "setup",
+        "-E",
+        "binary_id(=langspan::setup) - test(/(^|::)slow_/)",
+    ];
+    expected.extend(added.map(String::from));
+    assert_eq!(
+        check_sh_fast_args("check-fast-setup", &with_setup),
+        expected
     );
-    let mut expected_full = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
-    expected_full.extend(fast_targets_for(&pull_request, &repo));
-    assert_eq!(full, expected_full);
 }
 
 fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
@@ -1953,12 +1859,113 @@ fn the_full_lane_runs_every_shard_the_partition_counts() {
             ),
             "\n        shard: [1, 2, 3, 4, 5, 6]\n".into(),
             "          LANGSPAN_CHECK_LANE: shard\n".into(),
-            "          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}\n"
+            "          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/${{ strategy.job-total }}\n"
                 .into(),
         ] {
             assert!(shards.contains(&line), "{platform}-tests lacks {line}");
         }
     }
+}
+
+fn write_test_workspace(dir: &Path) -> Vec<String> {
+    let package = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n")
+    };
+    let tests = |file: &str, count: usize| {
+        let names: Vec<String> = (0..count).map(|n| format!("{file}_{n}")).collect();
+        let bodies = names.iter().map(|name| {
+            format!(
+                "#[test]\nfn {name}() {{\n    use std::io::Write;\n    let ran = std::env::var(\"RAN\").unwrap();\n    let mut ran = std::fs::OpenOptions::new().append(true).open(ran).unwrap();\n    ran.write_all(b\"{name}\\n\").unwrap();\n}}\n"
+            )
+        });
+        (bodies.collect::<String>(), names)
+    };
+    let mut all = Vec::new();
+    for (path, name, count) in [
+        ("src/lib.rs", "lib", 1),
+        ("tests/many.rs", "many", 5),
+        ("crates/inner/src/lib.rs", "inner", 3),
+    ] {
+        let (text, names) = tests(name, count);
+        let path = dir.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+        all.extend(names);
+    }
+    let root = format!(
+        "{}[workspace]\nmembers = [\"crates/inner\"]\n",
+        package("langspan")
+    );
+    fs::write(dir.join("Cargo.toml"), root).unwrap();
+    fs::write(dir.join("crates/inner/Cargo.toml"), package("inner")).unwrap();
+    let lock = "version = 4\n\n[[package]]\nname = \"inner\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"langspan\"\nversion = \"0.0.0\"\n";
+    fs::write(dir.join("Cargo.lock"), lock).unwrap();
+    fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    all.sort();
+    all
+}
+
+#[cfg(unix)]
+#[test]
+fn slow_every_test_of_the_workspace_runs_in_exactly_one_shard() {
+    let dir = temp_dir("shards-cover");
+    let every_test = write_test_workspace(&dir);
+    fs::create_dir_all(dir.join("scripts")).unwrap();
+    for script in ["check.sh", "test-foreign-home.sh"] {
+        fs::copy(
+            root().join("scripts").join(script),
+            dir.join("scripts").join(script),
+        )
+        .unwrap();
+    }
+    fs::write(
+        dir.join("scripts/gate-checks.sh"),
+        "echo /cache/key/gate-checks\n",
+    )
+    .unwrap();
+    let ran = dir.join("ran");
+    let run = |script: &str, archive: &Path, env: &[(&str, &str)]| {
+        let mut command = Command::new("sh");
+        for (name, _) in std::env::vars_os() {
+            let name = name.to_string_lossy().into_owned();
+            if name.starts_with("NEXTEST") || name.starts_with("LANGSPAN_") {
+                command.env_remove(name);
+            }
+        }
+        let out = command
+            .arg(format!("scripts/{script}"))
+            .current_dir(&dir)
+            .env("CARGO_TARGET_DIR", dir.join("target"))
+            .env("LANGSPAN_TEST_ARCHIVE", archive)
+            .env("RAN", &ran)
+            .envs(env.iter().copied())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{script} {env:?}: {out:?}");
+    };
+    let built_in_place = dir.join("archive");
+    fs::create_dir_all(&built_in_place).unwrap();
+    for archive in [built_in_place, dir.join("tests.tar.zst")] {
+        let archive_stage = [
+            ("LANGSPAN_TEST_STAGE", "archive"),
+            ("LANGSPAN_GATE_ONLY", "1"),
+        ];
+        run("test-foreign-home.sh", &archive, &archive_stage);
+        fs::write(&ran, "").unwrap();
+        for shard in 1..=2 {
+            let partition = format!("slice:{shard}/2");
+            let lane = [
+                ("LANGSPAN_CHECK_LANE", "shard"),
+                ("LANGSPAN_TEST_PARTITION", partition.as_str()),
+            ];
+            run("check.sh", &archive, &lane);
+        }
+        let ran = fs::read_to_string(&ran).unwrap();
+        let mut ran: Vec<&str> = ran.lines().collect();
+        ran.sort();
+        assert_eq!(ran, every_test, "{}", archive.display());
+    }
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -2513,7 +2520,7 @@ fn check_sh_refuses_a_build_or_shard_lane_without_its_archive_or_partition() {
             "{stderr}"
         );
     }
-    for partition in ["", "1/4", "count:1/4", "hash:1/4", "time:0/4", "time:1"] {
+    for partition in ["", "1/4", "count:1/4", "hash:1/4", "slice:0/4", "slice:1"] {
         let (code, stderr) = check_sh_refusal(
             "check-partition",
             &[
@@ -2525,7 +2532,7 @@ fn check_sh_refuses_a_build_or_shard_lane_without_its_archive_or_partition() {
         assert_eq!(code, Some(2), "{partition}: {stderr}");
         assert!(
             stderr.contains(&format!(
-                "LANGSPAN_TEST_PARTITION is '{partition}'; the shard lane needs time:K/N"
+                "LANGSPAN_TEST_PARTITION is '{partition}'; the shard lane needs slice:K/N"
             )),
             "{stderr}"
         );
@@ -2533,7 +2540,7 @@ fn check_sh_refuses_a_build_or_shard_lane_without_its_archive_or_partition() {
 }
 
 #[test]
-fn the_shard_stage_refuses_to_run_without_its_shard_and_checks_what_nextest_selects() {
+fn the_shard_stage_refuses_to_run_without_its_shard() {
     let dir = temp_dir("foreign-home-shard");
     let out = Command::new("sh")
         .arg(root().join("scripts/test-foreign-home.sh"))
@@ -2550,13 +2557,6 @@ fn the_shard_stage_refuses_to_run_without_its_shard_and_checks_what_nextest_sele
             .contains("the shard stage needs LANGSPAN_TEST_SHARD, the shard as K/N"),
         "{out:?}"
     );
-    let script = read("scripts/test-foreign-home.sh");
-    for line in [
-        "    if [ \"$selected\" != \"$expected\" ]; then\n",
-        "      exit 1\n    fi\n    set -- \"$@\" -E \"$filter\"\n",
-    ] {
-        assert!(script.contains(line), "test-foreign-home.sh lacks {line}");
-    }
 }
 
 #[cfg(unix)]
@@ -2581,417 +2581,6 @@ fn the_suite_does_not_follow_the_git_variables_of_the_hook_that_runs_it() {
     let seen = seen.unwrap_or_else(|e| panic!("cargo was not started: {e}: {out:?}"));
     let followed: Vec<_> = seen.lines().filter(|l| l.starts_with("GIT_")).collect();
     assert!(followed.is_empty(), "{followed:?}");
-}
-
-/// Runs `gate-checks ci-shards` with `args`; returns (success, stdout, stderr).
-/// It is a child process because CI runs it as one, from the shell.
-fn ci_shards(args: &[&std::ffi::OsStr]) -> (bool, String, String) {
-    let out = support::gate_checks_command("ci-shards")
-        .args(args)
-        .output()
-        .expect("run gate-checks ci-shards");
-    (
-        out.status.success(),
-        String::from_utf8(out.stdout).unwrap(),
-        String::from_utf8(out.stderr).unwrap(),
-    )
-}
-
-/// `cargo nextest list --message-format json` output for `binaries` of
-/// (binary id, [(test, matches)]): the fields `gate-checks ci-shards` reads.
-fn nextest_list(binaries: &[(&str, &[(&str, bool)])]) -> String {
-    let mut suites = serde_json::Map::new();
-    for (binary, tests) in binaries {
-        let mut cases = serde_json::Map::new();
-        for (test, matches) in *tests {
-            let status = if *matches {
-                serde_json::json!({"status": "matches"})
-            } else {
-                serde_json::json!({"status": "mismatch", "reason": "ignored"})
-            };
-            cases.insert(
-                (*test).into(),
-                serde_json::json!({"kind": "test", "ignored": !matches, "filter-match": status}),
-            );
-        }
-        suites.insert(
-            (*binary).into(),
-            serde_json::json!({"binary-id": binary, "testcases": cases}),
-        );
-    }
-    serde_json::json!({"test-count": 0, "rust-suites": suites}).to_string()
-}
-
-/// Whether one filterset `gate-checks ci-shards assign` printed selects `test` of
-/// `binary`. It reads only the three forms the command writes, joined by
-/// ` | `, and `none()` for a shard given nothing, so a form it doesn't know
-/// fails here.
-fn selects(filter: &str, binary: &str, test: &str) -> bool {
-    if filter == "none()" {
-        return false;
-    }
-    let mut terms = Vec::new();
-    let (mut depth, mut start) = (0, 0);
-    for (i, c) in filter.char_indices() {
-        match c {
-            '(' => depth += 1,
-            ')' => depth -= 1,
-            '|' if depth == 0 => {
-                terms.push(filter[start..i].trim());
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    terms.push(filter[start..].trim());
-    terms.iter().any(|term| {
-        let is = |b: &str| b == binary;
-        if let Some(rest) = term
-            .strip_prefix("(binary_id(=")
-            .and_then(|t| t.strip_suffix("))"))
-        {
-            let (b, inner) = rest.split_once(") & ").unwrap();
-            if let Some(t) = inner.strip_prefix("test(=") {
-                return is(b) && t == test;
-            }
-            let others = inner
-                .strip_prefix("not (test(=")
-                .and_then(|t| t.strip_suffix(')'))
-                .unwrap();
-            return is(b) && !others.split(") | test(=").any(|t| t == test);
-        }
-        let b = term
-            .strip_prefix("binary_id(=")
-            .and_then(|t| t.strip_suffix(')'))
-            .unwrap_or_else(|| panic!("unknown filterset form {term}"));
-        is(b)
-    })
-}
-
-#[test]
-fn measured_shards_give_every_test_to_exactly_one_shard() {
-    let dir = temp_dir("ci-shards-cover");
-    let times = dir.join("times.tsv");
-    fs::write(
-        &times,
-        "# fixture\n\
-         linux\tlangspan::a\tslow_one\t60.0\t1\n\
-         linux\tlangspan::a\tslow_two\t40.0\t1\n\
-         linux\tlangspan::a\t*\t9.0\t3\n\
-         linux\tlangspan::b\tgone\t30.0\t1\n\
-         linux\tlangspan::b\t*\t20.0\t2\n\
-         linux\tlangspan\t*\t5.0\t10\n\
-         macos\tlangspan::a\tslow_one\t90.0\t1\n",
-    )
-    .unwrap();
-    let binaries: &[(&str, &[(&str, bool)])] = &[
-        (
-            "langspan",
-            &[("m::tests::one", true), ("m::tests::two", true)],
-        ),
-        (
-            "langspan::a",
-            &[
-                ("slow_one", true),
-                ("slow_two", true),
-                ("l1", true),
-                ("l2", true),
-                ("new_test", true),
-                ("ignored_one", false),
-            ],
-        ),
-        ("langspan::b", &[("b1", true), ("b2", true)]),
-        ("langspan::c", &[("c1", true), ("c2", true)]),
-        ("langspan::d", &[("only_ignored", false)]),
-    ];
-    let list = dir.join("list.json");
-    fs::write(&list, nextest_list(binaries)).unwrap();
-    let running: Vec<(&str, &str)> = binaries
-        .iter()
-        .flat_map(|(b, tests)| tests.iter().filter(|t| t.1).map(move |t| (*b, t.0)))
-        .collect();
-    let mut seen = vec![0; running.len()];
-    let mut counted = 0;
-    for k in 1..=4 {
-        let shard = format!("{k}/4");
-        let mut args: Vec<&std::ffi::OsStr> = vec![
-            "--times".as_ref(),
-            times.as_os_str(),
-            "assign".as_ref(),
-            "--platform".as_ref(),
-            "linux".as_ref(),
-            "--threads".as_ref(),
-            "2".as_ref(),
-            "--shard".as_ref(),
-            shard.as_ref(),
-        ];
-        args.push(list.as_os_str());
-        let (ok, stdout, stderr) = ci_shards(&args);
-        assert!(ok, "{stderr}");
-        let (count, filter) = stdout.trim_end().split_once('\n').unwrap();
-        let count: usize = count.parse().unwrap();
-        let mine = running
-            .iter()
-            .filter(|(b, t)| selects(filter, b, t))
-            .count();
-        assert_eq!(count, mine, "shard {k}: {filter}");
-        counted += count;
-        for (i, (b, t)) in running.iter().enumerate() {
-            if selects(filter, b, t) {
-                seen[i] += 1;
-            }
-        }
-    }
-    assert_eq!(counted, running.len());
-    for (i, n) in seen.iter().enumerate() {
-        assert_eq!(*n, 1, "{:?} runs in {n} shards", running[i]);
-    }
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn measured_shards_are_the_same_on_every_shard_whatever_the_list_order() {
-    let dir = temp_dir("ci-shards-same");
-    let times = dir.join("times.tsv");
-    fs::write(
-        &times,
-        "linux\tlangspan::a\tx\t10.0\t1\nlinux\tlangspan::a\ty\t10.0\t1\nlinux\tlangspan::b\t*\t10.0\t2\n",
-    )
-    .unwrap();
-    let forward: &[(&str, &[(&str, bool)])] = &[
-        ("langspan::a", &[("x", true), ("y", true)]),
-        ("langspan::b", &[("p", true), ("q", true)]),
-    ];
-    let backward: &[(&str, &[(&str, bool)])] = &[
-        ("langspan::b", &[("q", true), ("p", true)]),
-        ("langspan::a", &[("y", true), ("x", true)]),
-    ];
-    let mut outputs = Vec::new();
-    for (name, binaries) in [("f", forward), ("f", forward), ("b", backward)] {
-        let list = dir.join(format!("{name}.json"));
-        fs::write(&list, nextest_list(binaries)).unwrap();
-        let shards: Vec<String> = (1..=2)
-            .map(|k| {
-                let shard = format!("{k}/2");
-                let (ok, stdout, stderr) = ci_shards(&[
-                    "--times".as_ref(),
-                    times.as_os_str(),
-                    "assign".as_ref(),
-                    "--platform".as_ref(),
-                    "linux".as_ref(),
-                    "--threads".as_ref(),
-                    "1".as_ref(),
-                    "--shard".as_ref(),
-                    shard.as_ref(),
-                    list.as_os_str(),
-                ]);
-                assert!(ok, "{stderr}");
-                stdout
-            })
-            .collect();
-        outputs.push(shards);
-    }
-    let mut times_rows = String::from("linux\tlangspan::a\tslow\t40.0\t1\n");
-    let mut binaries: Vec<(String, Vec<(&str, bool)>)> =
-        vec![("langspan::a".into(), vec![("slow", true)])];
-    for b in 0..20 {
-        times_rows.push_str(&format!("linux\tlangspan::b{b}\t*\t10.0\t1\n"));
-        binaries.push((format!("langspan::b{b}"), vec![("t", true)]));
-    }
-    fs::write(&times, times_rows).unwrap();
-    let list = dir.join("threads.json");
-    let borrowed: Vec<(&str, &[(&str, bool)])> = binaries
-        .iter()
-        .map(|(b, t)| (b.as_str(), t.as_slice()))
-        .collect();
-    fs::write(&list, nextest_list(&borrowed)).unwrap();
-    let first = |threads: Option<&str>| {
-        let mut args: Vec<&std::ffi::OsStr> = vec![
-            "--times".as_ref(),
-            times.as_os_str(),
-            "assign".as_ref(),
-            "--platform".as_ref(),
-            "linux".as_ref(),
-            "--shard".as_ref(),
-            "1/2".as_ref(),
-        ];
-        if let Some(threads) = threads {
-            args.push("--threads".as_ref());
-            args.push(threads.as_ref());
-        }
-        args.push(list.as_os_str());
-        let (ok, stdout, stderr) = ci_shards(&args);
-        assert!(ok, "{stderr}");
-        stdout
-    };
-    let standard = first(Some("4"));
-    assert_ne!(standard, first(Some("3")));
-    assert_ne!(standard, first(Some("8")));
-    assert_eq!(first(None), standard);
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(outputs[0], outputs[1]);
-    assert_eq!(outputs[0], outputs[2]);
-    assert_eq!(
-        outputs[0],
-        [
-            "3\n(binary_id(=langspan::a) & test(=x)) | binary_id(=langspan::b)\n",
-            "1\n(binary_id(=langspan::a) & test(=y))\n",
-        ]
-    );
-}
-
-#[test]
-fn measured_shards_refuse_a_bad_shard_or_a_name_a_filterset_cannot_hold() {
-    let dir = temp_dir("ci-shards-refuse");
-    let list = dir.join("list.json");
-    fs::write(&list, nextest_list(&[("langspan::a", &[("x", true)])])).unwrap();
-    let times = dir.join("none.tsv");
-    for shard in ["0/4", "5/4", "1", "a/4"] {
-        let (ok, _, stderr) = ci_shards(&[
-            "--times".as_ref(),
-            times.as_os_str(),
-            "assign".as_ref(),
-            "--platform".as_ref(),
-            "linux".as_ref(),
-            "--shard".as_ref(),
-            shard.as_ref(),
-            list.as_os_str(),
-        ]);
-        assert!(!ok, "{shard}");
-        assert!(
-            stderr.contains(&format!(
-                "--shard is '{shard}'; expected K/N with 1 <= K <= N"
-            )),
-            "{stderr}"
-        );
-    }
-    fs::write(&list, nextest_list(&[("langspan::a", &[("x(y)", true)])])).unwrap();
-    let (ok, _, stderr) = ci_shards(&[
-        "--times".as_ref(),
-        times.as_os_str(),
-        "assign".as_ref(),
-        "--platform".as_ref(),
-        "linux".as_ref(),
-        "--shard".as_ref(),
-        "1/4".as_ref(),
-        list.as_os_str(),
-    ]);
-    let _ = fs::remove_dir_all(&dir);
-    assert!(!ok);
-    assert!(
-        stderr.contains("the test name 'x(y)' has a character a nextest filterset can't hold"),
-        "{stderr}"
-    );
-}
-
-#[test]
-fn measured_times_are_recorded_from_a_runs_junit_reports() {
-    let dir = temp_dir("ci-shards-record");
-    let times = dir.join("times.tsv");
-    fs::write(
-        &times,
-        "macos\tlangspan::a\t*\t3.0\t2\nlinux\tlangspan::old\t*\t9.0\t9\n",
-    )
-    .unwrap();
-    let junit = |name: &str, body: &str| {
-        let path = dir.join(name);
-        fs::write(
-            &path,
-            format!("<?xml version=\"1.0\"?><testsuites name=\"nextest-run\">{body}</testsuites>"),
-        )
-        .unwrap();
-        path
-    };
-    let one = junit(
-        "1.xml",
-        "<testsuite name=\"langspan::a\"><testcase name=\"slow\" time=\"12.34\"/>\
-         <testcase name=\"quick\" time=\"0.5\"/><testcase name=\"quicker\" time=\"0.3\"/></testsuite>",
-    );
-    let two = junit(
-        "2.xml",
-        "<testsuite name=\"langspan\"><testcase name=\"m::tests::t\" time=\"1.999\"/></testsuite>\
-         <testsuite name=\"langspan::a\"><testcase name=\"edge\" time=\"2.0\"/></testsuite>",
-    );
-    let again = junit(
-        "3.xml",
-        "<testsuite name=\"langspan::a\"><testcase name=\"slow\" time=\"7.66\"/>\
-         <testcase name=\"quick\" time=\"1.5\"/></testsuite>\
-         <testsuite name=\"langspan\"><testcase name=\"m::tests::t\" time=\"2.001\"/></testsuite>",
-    );
-    let record = |reports: &[&std::path::Path]| {
-        let mut args: Vec<&std::ffi::OsStr> = vec![
-            "--times".as_ref(),
-            times.as_os_str(),
-            "record".as_ref(),
-            "--platform".as_ref(),
-            "linux".as_ref(),
-        ];
-        args.extend(reports.iter().map(|r| r.as_os_str()));
-        let (ok, _, stderr) = ci_shards(&args);
-        assert!(ok, "{stderr}");
-        let text = fs::read_to_string(&times).unwrap();
-        assert!(
-            text.starts_with("# Measured test time per CI platform"),
-            "{text}"
-        );
-        text.lines()
-            .filter(|l| !l.starts_with('#'))
-            .map(String::from)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        record(&[&one, &two]),
-        [
-            "linux\tlangspan\t*\t2.0\t1",
-            "linux\tlangspan::a\t*\t0.8\t2",
-            "linux\tlangspan::a\tedge\t2.0\t1",
-            "linux\tlangspan::a\tslow\t12.3\t1",
-            "macos\tlangspan::a\t*\t3.0\t2",
-        ]
-    );
-    let rows = record(&[&one, &two, &again]);
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(
-        rows,
-        [
-            "linux\tlangspan\tm::tests::t\t2.0\t1",
-            "linux\tlangspan::a\t*\t1.3\t2",
-            "linux\tlangspan::a\tedge\t2.0\t1",
-            "linux\tlangspan::a\tslow\t10.0\t1",
-            "macos\tlangspan::a\t*\t3.0\t2",
-        ]
-    );
-}
-
-#[test]
-fn measured_shards_balance_the_recorded_times_on_both_platforms() {
-    for (platform, threads) in [("linux", "4"), ("macos", "3")] {
-        for shards in ["4", "6"] {
-            let args: Vec<&std::ffi::OsStr> = vec![
-                "balance".as_ref(),
-                "--platform".as_ref(),
-                platform.as_ref(),
-                "--threads".as_ref(),
-                threads.as_ref(),
-                "--shards".as_ref(),
-                shards.as_ref(),
-            ];
-            let (ok, stdout, stderr) = ci_shards(&args);
-            assert!(ok, "{stderr}");
-            let seconds: Vec<f64> = stdout
-                .lines()
-                .map(|l| l.split('\t').nth(1).unwrap().parse().unwrap())
-                .collect();
-            let n: usize = shards.parse().unwrap();
-            assert_eq!(seconds.len(), n, "{stdout}");
-            let mean = seconds.iter().sum::<f64>() / n as f64;
-            let slowest = seconds.iter().copied().fold(0.0, f64::max);
-            assert!(
-                slowest <= mean * 1.2,
-                "{platform}, shards {shards}: the slowest shard takes {slowest} s against a mean of {mean} s\n{stdout}"
-            );
-        }
-    }
 }
 
 #[test]
@@ -3088,30 +2677,6 @@ fn ci_downloads_cargo_nextest_checked_against_a_pinned_digest_for_each_platform(
         !script.contains("build cargo-nextest"),
         "the installer still compiles cargo-nextest"
     );
-}
-
-#[test]
-fn check_yml_wires_test_selection_into_the_pull_request_lane_only() {
-    let text = workflow("check.yml");
-    let linux = job(&text, "linux");
-    for part in [
-        "LANGSPAN_SELECT_MODE: ${{ steps.changes.outputs.select_mode }}\n",
-        "LANGSPAN_SELECT_TARGETS: ${{ steps.changes.outputs.select_targets }}\n",
-        "LANGSPAN_SELECT_FILTER: ${{ steps.changes.outputs.select_filter }}\n",
-    ] {
-        assert!(linux.contains(part), "linux lacks {part}");
-    }
-    assert!(
-        !job(&text, "linux-tests").contains("LANGSPAN_SELECT"),
-        "the full lane's shards must never narrow"
-    );
-    let check = read("scripts/check.sh");
-    assert!(
-        check.contains(
-            "if [ \"$lane\" = fast ] && [ \"${LANGSPAN_SELECT_MODE:-full}\" = selected ]"
-        )
-    );
-    assert!(!read("scripts/test-foreign-home.sh").contains("LANGSPAN_SELECT"));
 }
 
 /// The steps of a job, each from its `- ` line to the next.
@@ -4029,7 +3594,7 @@ fn check_sh_denies_doc_warnings_and_ends_each_lane_with_no_process_left() {
     );
     assert!(check.contains("  leftovers\n  echo \"check.sh: fast lane done"));
     assert!(check.contains(
-        "  LANGSPAN_TEST_SHARD=${partition#time:} sh \"$policy_scripts/test-foreign-home.sh\"\n  if [ \"${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}\" != true ]; then\n    leftovers\n  fi\n  exit 0\n"
+        "  LANGSPAN_TEST_SHARD=${partition#slice:} sh \"$policy_scripts/test-foreign-home.sh\"\n  if [ \"${LANGSPAN_CHECK_SKIP_LEFTOVERS:-}\" != true ]; then\n    leftovers\n  fi\n  exit 0\n"
     ));
     assert!(check.trim_end().ends_with("\nleftovers"), "{check}");
 }

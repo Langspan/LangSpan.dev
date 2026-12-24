@@ -5,7 +5,6 @@
 //! closes it.
 
 use super::endpoint::{EndpointReader, EndpointWriter, Listener};
-use super::index_worker::{TRANSFER_WAIT, is_transfer};
 use super::subscriptions::{Hub, Open, QUEUE_FRAMES, Subscribe, resync_line};
 use super::unix::{Activity, Config, Job, error, relayed, unsupported_version};
 use crate::protocol::{
@@ -334,16 +333,11 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                     request.command,
                     Command::Status | Command::StatusRecords { .. }
                 );
-                let transfer = is_transfer(&request.command);
                 let (tx, rx) = oneshot::channel();
                 let queued_at = Instant::now();
                 match sender.try_send(Job::new(request, tx)) {
                     Ok(()) => {
-                        let wait = if transfer {
-                            TRANSFER_WAIT
-                        } else {
-                            Duration::from_millis(config.request_timeout_ms)
-                        };
+                        let wait = Duration::from_millis(config.request_timeout_ms);
                         match timeout(wait, rx).await {
                             Ok(Ok(reply)) => reply,
                             outcome => {

@@ -52,8 +52,6 @@ impl Command {
             | Command::PlanWork { .. }
             | Command::GraphContext { .. }
             | Command::GraphInflight { .. }
-            | Command::GraphExport { .. }
-            | Command::GraphImport { .. }
             | Command::CheckCalls { .. } => Route::Index,
             Command::Events { .. }
             | Command::StateSummary { .. }

@@ -260,13 +260,6 @@ Usage: langspan --help
   graph inflight WORKSPACE       Exported names other worktrees of the repository
                                  added or changed and not committed, that this
                                  workspace's files mention or import
-  graph export WORKSPACE --out FILE
-                                 Write the source index to a new owner-only FILE
-                                 (JSON Lines); it never replaces an existing file
-  graph import WORKSPACE --in FILE [--apply]
-                                 Dry run: how many exported files have the same
-                                 content here. --apply loads those the index does
-                                 not hold yet; the rest are indexed from disk
   graph history WORKSPACE NAME [--path PATH] [--limit N] [--before SEQ]
                                  The recorded interface changes of definitions named
                                  NAME, newest first (--limit 1 to 50, default 10):

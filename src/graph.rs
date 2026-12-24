@@ -18,7 +18,7 @@ use std::{
 };
 use write::{write_file, write_scan_blind};
 
-const SCHEMA: i64 = 5;
+const SCHEMA: i64 = 7;
 /// Files parsed in one pass. The rest wait for the next.
 pub const FILES_PER_PASS: usize = 1000;
 pub const MAX_RESULTS: u32 = 200;
@@ -46,24 +46,6 @@ struct Settled {
     scan: ScanView,
 }
 
-/// What an export wrote.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Exported {
-    pub files: u32,
-    pub partial_files: u32,
-    pub bytes: u64,
-}
-
-/// What an import found, one count per file line after the header.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Imported {
-    pub loaded: u32,
-    pub different: u32,
-    pub kept: u32,
-    pub over_limits: u32,
-    pub malformed: u32,
-}
-
 /// An exported symbol of `path` changed between two indexed versions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
@@ -85,7 +67,6 @@ pub(crate) type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 mod compact;
 mod head;
-pub mod index_file;
 mod parse;
 mod query;
 mod write;
@@ -286,7 +267,7 @@ impl Index {
     ) -> Result<(), Failure> {
         let transaction = self.connection.transaction()?;
         for path in removed {
-            for table in ["files", "symbols", "refs", "imports", "baselines", "calls"] {
+            for table in ["files", "symbols", "imports", "baselines"] {
                 match moved.get(path) {
                     Some(to) => transaction.execute(
                         &format!(
@@ -551,25 +532,6 @@ mod review_regressions {
     }
 
     const BROKEN: (&str, &str) = ("src/broken.rs", "pub fn half( {{{\n");
-
-    #[test]
-    fn an_index_written_before_roots_were_kept_starts_again_at_its_next_pass() {
-        let (dir, mut index) = setup("unrooted");
-        let api = ("src/api.rs", "pub fn upload() {}\n");
-        assert!(pass(&dir, &mut index, &[api, CALLER]).is_empty());
-        index.connection.execute_batch("DROP TABLE roots;").unwrap();
-        drop(index);
-        let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
-        let other = setup("unrooted-other").0;
-        let changed = ("src/api.rs", "pub fn upload(x: u8) {}\n");
-        let notices = pass(&other, &mut index, &[changed, CALLER]);
-        assert!(notices.is_empty(), "{notices:?}");
-        let found = index.symbol("w", "upload", 10).unwrap();
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].signature, "pub fn upload(x: u8)");
-        let again = ("src/api.rs", "pub fn upload(x: u16) {}\n");
-        assert_eq!(pass(&other, &mut index, &[again, CALLER]).len(), 1);
-    }
 
     #[test]
     fn blind_spots_name_partial_never_clean_and_waiting_files() {
@@ -1286,83 +1248,6 @@ mod review_regressions {
     }
 
     #[test]
-    fn an_index_from_before_baseline_lines_tells_a_same_signature_rename_as_a_removal() {
-        let (dir, mut index) = setup("lines");
-        let before = (
-            "src/api.rs",
-            "pub fn fetch_user(id: u32) -> u32 {\n    id\n}\n",
-        );
-        pass(&dir, &mut index, &[before, CALLER]);
-        index
-            .connection
-            .execute_batch(
-                "ALTER TABLE baselines DROP COLUMN line;
-                 ALTER TABLE baselines DROP COLUMN end_line;",
-            )
-            .unwrap();
-        drop(index);
-        let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
-        let after = (
-            "src/api.rs",
-            "pub fn load_user(id: u32) -> u32 {\n    id + 1\n}\n",
-        );
-        let notices = pass(&dir, &mut index, &[after, CALLER]);
-        let labels: Vec<&str> = notices[0]
-            .changes
-            .iter()
-            .map(|change| change.change.as_str())
-            .collect();
-        assert_eq!(labels, ["removed", "added"], "{notices:?}");
-    }
-
-    #[test]
-    fn an_index_from_before_block_digests_is_kept_and_tells_its_next_rename_as_a_removal() {
-        let (dir, mut index) = setup("blocks");
-        let before = (
-            "src/api.rs",
-            "pub fn fetch_user(id: u32) -> u32 {\n    id\n}\n",
-        );
-        pass(&dir, &mut index, &[before, CALLER]);
-        index
-            .connection
-            .execute_batch(
-                "ALTER TABLE baselines DROP COLUMN block_digest;
-                 ALTER TABLE baselines DROP COLUMN line;
-                 ALTER TABLE baselines DROP COLUMN end_line;
-                 INSERT INTO files(workspace_id, path, scan_digest) VALUES ('w', 'kept', 'x');",
-            )
-            .unwrap();
-        drop(index);
-        let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
-        let kept: i64 = index
-            .connection
-            .query_row(
-                "SELECT COUNT(*) FROM files WHERE path = 'kept'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(kept, 1, "the index was kept, not rebuilt");
-        let after = (
-            "src/api.rs",
-            "pub fn load_user(id: u32) -> u32 {\n    id\n}\n",
-        );
-        let notices = pass(&dir, &mut index, &[after, CALLER]);
-        let labels: Vec<&str> = notices[0]
-            .changes
-            .iter()
-            .map(|change| change.change.as_str())
-            .collect();
-        assert_eq!(labels, ["removed", "added"], "{notices:?}");
-        let again = (
-            "src/api.rs",
-            "pub fn get_user(id: u32) -> u32 {\n    id\n}\n",
-        );
-        let notices = pass(&dir, &mut index, &[again, CALLER]);
-        assert_eq!(notices[0].changes[0].change, "renamed", "{notices:?}");
-    }
-
-    #[test]
     fn coverage_describes_the_same_snapshot_as_the_results_it_comes_with() {
         let (dir, mut writer) = setup("snapshot");
         pass(&dir, &mut writer, &[CALLER]);
@@ -1432,123 +1317,11 @@ mod review_regressions {
                 ],
             })
         );
-        let caller: String = index
-            .connection
-            .query_row(
-                "SELECT caller FROM calls WHERE callee = 'hash'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(caller, "upload");
         let plain = index.symbol("w", "upload", 10).unwrap().remove(0);
         assert_eq!(
             (plain.body_digest, plain.calls, plain.callers),
             (None, None, None)
         );
-    }
-
-    #[test]
-    fn upgrading_a_version_four_index_refreshes_unchanged_rust_sources() {
-        let (dir, mut index) = setup("variant-upgrade");
-        let fixture = [(
-            "src/status.rs",
-            "pub enum Command { Status }\nstruct A;\nimpl A { fn status(&self) -> bool { true } }\nfn inspect(a: A) { assert!(a.status()); }",
-        )];
-        pass(&dir, &mut index, &fixture);
-        index.connection.execute_batch(
-            "DELETE FROM symbols WHERE kind = 'variant'; DELETE FROM calls; PRAGMA user_version = 4;"
-        ).unwrap();
-        drop(index);
-        let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
-        pass(&dir, &mut index, &fixture);
-        let variant = index.symbol("w", "Status", 10).unwrap().remove(0);
-        assert_eq!(variant.signature, "Command::Status");
-        let mut method = index.symbol("w", "status", 10).unwrap().remove(0);
-        index.add_detail("w", &mut method).unwrap();
-        assert_eq!(method.callers.unwrap().sites, ["src/status.rs:4"]);
-    }
-
-    #[test]
-    fn an_index_from_an_older_extractor_reparses_unchanged_sources_without_notices() {
-        let (dir, mut index) = setup("extractor-upgrade");
-        let fixture = [
-            (
-                "src/store.rs",
-                "pub(crate) fn inside(a: u8) -> u8 { a }\npub fn open(a: u8) {}\n",
-            ),
-            (
-                "src/lib.py",
-                "def outer():\n    def inner():\n        pass\n",
-            ),
-            ("README.md", "# store\n"),
-        ];
-        pass(&dir, &mut index, &fixture);
-        index
-            .connection
-            .execute_batch(
-                "UPDATE symbols SET exported = 1;
-                 INSERT INTO baselines(workspace_id, path, name, kind, signature)
-                    VALUES ('w', 'src/lib.py', 'inner', 'function', 'def inner()');
-                 DROP TABLE IF EXISTS extractor;",
-            )
-            .unwrap();
-        drop(index);
-        let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
-        let notices = pass(&dir, &mut index, &fixture);
-        assert!(notices.is_empty(), "{notices:?}");
-        let flags = |index: &Index| -> Vec<(String, bool)> {
-            index
-                .query_all(
-                    "SELECT name, exported FROM symbols ORDER BY name",
-                    [],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .unwrap()
-        };
-        let row = |name: &str, exported| (name.to_owned(), exported);
-        assert_eq!(
-            flags(&index),
-            [
-                row("inner", false),
-                row("inside", true),
-                row("open", true),
-                row("outer", true),
-            ]
-        );
-        let baselines: Vec<String> = index
-            .query_all(
-                "SELECT name FROM baselines WHERE path = 'src/lib.py' ORDER BY name",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(baselines, ["outer"]);
-        drop(index);
-        let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
-        index
-            .connection
-            .execute("UPDATE symbols SET exported = 1 WHERE name = 'inner'", [])
-            .unwrap();
-        pass(&dir, &mut index, &fixture);
-        assert_eq!(
-            flags(&index)[0],
-            row("inner", true),
-            "a current index is not parsed again"
-        );
-    }
-
-    #[test]
-    fn an_index_of_the_previous_schema_is_discarded() {
-        let (dir, index) = setup("schema");
-        index
-            .connection
-            .execute_batch("DROP TABLE calls; PRAGMA user_version = 2;")
-            .unwrap();
-        drop(index);
-        let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
-        pass(&dir, &mut index, &[UPLOAD, CLI]);
-        assert_eq!(upload_with_detail(&index).callers.unwrap().count, 1);
     }
 
     /// Run Git in `dir` and return its trimmed standard output.
@@ -1936,104 +1709,6 @@ mod review_regressions {
             update(&dir, &mut index, &scan);
         }
         assert_eq!(in_flight(&index), ["src/zz.rs: gate"], "starved");
-    }
-
-    fn scan_of(files: &[(&str, &str)]) -> ScanView {
-        ScanView {
-            files: files
-                .iter()
-                .map(|(path, text)| {
-                    (
-                        (*path).to_owned(),
-                        crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes())),
-                    )
-                })
-                .collect(),
-            ..ScanView::default()
-        }
-    }
-
-    fn transfer(from: &Index, root: &Path) -> Vec<u8> {
-        let mut out = Vec::new();
-        from.export(
-            &of(root),
-            &mut out,
-            NOW,
-            Instant::now() + Duration::from_secs(10),
-        )
-        .unwrap();
-        out
-    }
-
-    #[test]
-    fn an_import_never_replaces_a_version_this_index_parsed_and_sets_the_baseline() {
-        let (dir, mut source) = setup("import-source");
-        let a = ("src/api.rs", "pub fn upload() {}\n");
-        let b = ("src/api.rs", "pub fn upload(x: u8) {}\n");
-        pass(&dir, &mut source, &[a, CALLER]);
-        let exported = transfer(&source, &dir.0);
-
-        let local = dir.0.join("local.sqlite3");
-        let mut index = Index::open(&local).unwrap();
-        pass(&dir, &mut index, &[b, CALLER]);
-        fs::write(dir.0.join(a.0), a.1).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let counts = index
-            .import(
-                &of(&dir.0),
-                &scan_of(&[a, CALLER]),
-                &mut &exported[..],
-                true,
-                NOW,
-                deadline,
-            )
-            .unwrap();
-        assert_eq!((counts.loaded, counts.kept), (0, 2), "{counts:?}");
-        let notices = pass(&dir, &mut index, &[a, CALLER]);
-        assert_eq!(notices.len(), 1, "b to a is still a change: {notices:?}");
-
-        let fresh = dir.0.join("fresh.sqlite3");
-        let mut index = Index::open(&fresh).unwrap();
-        let counts = index
-            .import(
-                &of(&dir.0),
-                &scan_of(&[a, CALLER]),
-                &mut &exported[..],
-                true,
-                NOW,
-                deadline,
-            )
-            .unwrap();
-        assert_eq!(counts.loaded, 2, "{counts:?}");
-        assert!(
-            pass(&dir, &mut index, &[a, CALLER]).is_empty(),
-            "no parse, no notice"
-        );
-        assert_eq!(upload_with_detail(&index), upload_with_detail(&source));
-        let notices = pass(&dir, &mut index, &[b, CALLER]);
-        assert_eq!(notices.len(), 1, "a to b against the imported baseline");
-        assert_eq!(notices[0].dependents, ["src/main.rs"]);
-    }
-
-    #[test]
-    fn a_path_missing_from_the_scan_is_not_imported() {
-        let (dir, mut source) = setup("import-unscanned");
-        let a = ("src/api.rs", "pub fn upload() {}\n");
-        pass(&dir, &mut source, &[a, CALLER]);
-        let exported = transfer(&source, &dir.0);
-        let mut index = Index::open(&dir.0.join("fresh.sqlite3")).unwrap();
-        let counts = index
-            .import(
-                &of(&dir.0),
-                &scan_of(&[CALLER]),
-                &mut &exported[..],
-                true,
-                NOW,
-                Instant::now() + Duration::from_secs(10),
-            )
-            .unwrap();
-        assert_eq!((counts.loaded, counts.different), (1, 1), "{counts:?}");
-        assert!(pass(&dir, &mut index, &[CALLER]).is_empty());
     }
 }
 
