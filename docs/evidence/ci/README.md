@@ -5,19 +5,18 @@ take now that they run in two lanes with a build cache, how far that is from
 the targets, and a dry run showing that a broken release binary stops the
 release before `publish`.
 
-The per-step times before and after the change to concurrency, the build
-cache, the release build and the macOS checks are in
-[pipeline.md](pipeline.md). The full lane's times before and after it
-built the tests once per platform and ran them in shards are in
-[shards.md](shards.md), and how evenly the shards finish once assigned by
-measured test time in [balance.md](balance.md). Each lane's median against
-its target after the shards, the lanes' time limits and what runs only at
-night are in [lanes.md](lanes.md). A dry run of the advisory gate and the
-nightly report is in [advisories.md](advisories.md). One green main push's
-check and release critical paths (why “about 40 minutes” is cumulative,
-not one job) are in [critical-path-40m.md](critical-path-40m.md).
+The full lane's times before and after it built the tests once per platform and
+ran them in shards are in [shards.md](shards.md), and how evenly the shards
+finish once assigned by measured test time in [balance.md](balance.md). Each
+lane's median against its target after the shards, the lanes' time limits and
+what runs only at night are in [lanes.md](lanes.md). A dry run of the advisory
+gate and the nightly report is in [advisories.md](advisories.md).
 
 ## Workflow completion, the merge-queue gate and job times
+
+`scripts/measure-ci.sh` and `scripts/ci-step-times.sh`, named here and in the
+other files of this directory, were removed on 23 December 2026. Git history
+keeps them: `git log --diff-filter=D -- scripts/measure-ci.sh`.
 
 Measured on 2026-11-27 at 14:36 UTC with
 
@@ -54,10 +53,8 @@ not known.
 | --- | --- | --- | --- | --- | --- |
 | merge queue, run created to Linux job end | 106 | 9.6 | 11.5 | 14.8 | under 8 |
 
-`scripts/measure-ci.sh` now reports the whole gate in its "Merge-queue
-gate" table: it also reads the Workflows job and the Content workflow's
-run on the same commit, and counts apart any run missing one of them. It
-hasn't been run on this window yet.
+The whole gate, with the Workflows job and the Content workflow's run on
+the same commit, was never measured on this window.
 
 Job time is job start to job end. Cache state comes from the job log, so it
 is known only for the 20 newest pull-request runs and 20 newest
@@ -118,8 +115,7 @@ minutes, run one after the other, on every pull request push (#305).
 
   Queueing can't be fixed from the workflow.
 - **Merge-queue gate, at least 1.6 minutes over.** Measure the whole gate
-  with `scripts/measure-ci.sh` first, to find which required check ends
-  last. While that is Linux, only a shorter Linux job shortens the gate:
+  first, to find which required check ends last. While that is Linux, only a shorter Linux job shortens the gate:
   - Cut the full suite's test time (#308 lists `tests/graph.rs` at 266 s).
   - A larger Linux runner through `LINUX_RUNNER`, which is billed.
 - **Workflow completion on the full lane, about 10 minutes over 8.** macOS

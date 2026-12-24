@@ -66,7 +66,7 @@ workspace"). It is an example for readers, and was read as data, not followed.
 ## Decision
 
 **Events.** `src/hook/antigravity.rs` is the adapter. It maps Antigravity's events
-onto the lifecycle the other hosts share (`hook::lifecycle_parsed`,
+onto the lifecycle the other hosts share (`hook::lifecycle_resolved`,
 `hook::execute`, `hook::shell_operation`):
 
 | Antigravity event | LangSpan |
@@ -163,7 +163,7 @@ LangSpan's entries are the hook definition named
 unchanged, so an owner's file in the standard two-space JSON layout round-trips
 byte for byte. A definition emptied by removal goes with it. Each command
 carries the usual ownership marker (`# langspan-managed:antigravity:v1`, or
-`:user:v1`), and only the exactly generated form, with a registered event, is
+`:user:v1`), and the generated form with a registered event, whatever options follow, is
 LangSpan's. The rules from [ADR 0010](0010-user-level-install.md) hold: a
 concurrent change is planned again, never overwritten; reinstalling changes
 nothing. Each hook has `"timeout": 5`. `--skill` writes the LangSpan skill
@@ -237,14 +237,17 @@ in `fixtures/antigravity-1.5.14/`.
   project and user level, for every host; installing again writes the current
   matchers.
 
+**Amended 23 December 2026: subagents.** In a real 1.5.25 session each
+subagent's events carried a `conversationId` of its own and the person's
+conversation in `rootConversationId`. Each is a session of its own, below the
+person's. [`fixtures/antigravity-1.5.25-subagents.jsonl`](../../fixtures/antigravity-1.5.25-subagents.jsonl)
+holds 13 of that session's 59 events, with paths and IDs replaced.
+
 ## What is unverified
 
 - **Invalid JSON, a non-zero exit or a timeout** on `PreToolUse`. Not
   observed; the hook prints the allow answer before it exits for any of its
   own failures.
-- **Subagents.** `invoke_subagent` starts conversations of their own; whether
-  their events carry their own `conversationId` is not documented. Each is a
-  session of its own, not linked to the one that started it.
 - **Linked worktrees.** Which `.agents/hooks.json` runs for a workspace in a
   linked worktree has not been observed, so the main checkout's hook decides
   there too ([ADR 0003](0003-native-coordination-observation.md)).
@@ -299,7 +302,7 @@ In that run, the first `run_command` of a turn sometimes failed with
 Antigravity's own terminal sandbox error inside the confined profile. The
 error came from Antigravity, not LangSpan, and Antigravity's retry worked.
 
-`tests/antigravity.rs` replays the captured 1.5.14 events through the real
+`tests/hosts/antigravity.rs` replays the captured 1.5.14 events through the real
 hook executable, a real daemon and real Git: an `edit_file` is allowed,
 admitted and completed; an `edit_file` and a `run_command` write of a held
 file are refused with the conflict; a `read_file`, an outside change and an

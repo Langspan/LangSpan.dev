@@ -1,6 +1,7 @@
 # ADR 0019: Person-facing surfaces and usage accounting wait
 
-**Status:** Not now. Decided 25 November 2026.
+**Status:** Superseded in part, 24 December 2026: desktop notices, `today`, `watch` and usage reports were removed; the status line stays.
+Not now. Decided 25 November 2026.
 
 ## Context
 
@@ -21,17 +22,17 @@ such numbers to be measured.
 | Row | Capability | Decision | Reason |
 | --- | --- | --- | --- |
 | H2 | Status line: agents here, catches today | Built (amended below) | First not now: the launch is about coordination between agents; `status` and the local page cover the owner |
-| H3 | Desktop pings and a sound | Built 25 November 2026 ([issue #77](https://github.com/Langspan/LangSpan.dev/issues/77)): `langspan notify on\|off\|status [--sound on\|off]`; see "Desktop notices (H3)" below. Not yet run on a macOS or Linux desktop | First not now: needs OS integration outside the state directory |
-| H4 | A daily summary | Built 25 November 2026 ([issue #78](https://github.com/Langspan/LangSpan.dev/issues/78)): `langspan today` and MCP `langspan_today`; see "Daily summary (H4)" below. Not yet run on a host over a working day | |
-| C10 | A "since you left" briefing | Built 27 November 2026 ([issue #47](https://github.com/Langspan/LangSpan.dev/issues/47)): `recap --since-away\|--since-seq SEQ`, MCP `langspan_recap`'s `since_away` and `since_seq`, and a section at session start; see "Since the last session (C10)" below. Not yet run on a host after an overnight gap | First not now: can be derived from events, and briefings already carry current peer work. Built when wanted, derived from the event log on request |
-| H5 | Monthly refusal count | Built 25 November 2026 ([issue #79](https://github.com/Langspan/LangSpan.dev/issues/79)): `langspan count`, a line in `langspan today` and on the local page; see "Monthly refusal count (H5)" below. Not yet run on a host | First not now: a count of refusals is not evidence of rework avoided. Built as a count of what LangSpan did, which claims no outcome |
+| H3 | Desktop pings and a sound | Removed 24 December 2026. Built 25 November 2026 ([issue #77](https://github.com/Langspan/LangSpan.dev/issues/77)): `langspan notify on\|off\|status [--sound on\|off]`; see "Desktop notices (H3)" below. Not yet run on a macOS or Linux desktop | First not now: needs OS integration outside the state directory |
+| H4 | A daily summary | Withdrawn 23 December 2026. Built 25 November 2026 ([issue #78](https://github.com/Langspan/LangSpan.dev/issues/78)): `langspan today` and MCP `langspan_today`; see "Daily summary (H4)" below. Not yet run on a host over a working day | |
+| C10 | A "since you left" briefing | Withdrawn 23 December 2026. Built 27 November 2026 ([issue #47](https://github.com/Langspan/LangSpan.dev/issues/47)): `recap --since-away\|--since-seq SEQ`, MCP `langspan_recap`'s `since_away` and `since_seq`, and a section at session start; see "Since the last session (C10)" below. Not yet run on a host after an overnight gap | First not now: can be derived from events, and briefings already carry current peer work. Built when wanted, derived from the event log on request |
+| H5 | Monthly refusal count | Withdrawn 23 December 2026. Built 25 November 2026 ([issue #79](https://github.com/Langspan/LangSpan.dev/issues/79)): `langspan count`, a line in `langspan today` and on the local page; see "Monthly refusal count (H5)" below. Not yet run on a host | First not now: a count of refusals is not evidence of rework avoided. Built as a count of what LangSpan did, which claims no outcome |
 | H6 | Daily "tokens saved" line | Not now | No such number is shown until it is measured |
-| E3 | Recap with tokens, model and cost | Built in part 29 November 2026 ([issue #62](https://github.com/Langspan/LangSpan.dev/issues/62)): `recap` shows each session's recorded tokens and model; no billing kind or cost | `usage::read_new` reads a transcript's new lines and keeps only the model and counts. The setting, the hook's read and the event are J10's (below); the recap field is built (below) |
-| J10 | Token and cost accounting from host transcripts | Built 29 November 2026 for Claude Code ([issue #92](https://github.com/Langspan/LangSpan.dev/issues/92)), accepted with its STRIDE review: see "Token accounting (J10)" below. Run on a real Claude Code host ([evidence](../evidence/token-accounting/README.md)); other hosts wait for a recorded transcript each | Reading transcripts is a new trust boundary over private text; its review is the threat model's "Usage from a host transcript". Subscription sessions store no dollars |
+| E3 | Recap with tokens, model and cost | Withdrawn 23 December 2026. Built in part 29 November 2026 ([issue #62](https://github.com/Langspan/LangSpan.dev/issues/62)): `recap` shows each session's recorded tokens and model; no billing kind or cost | `usage::read_new` reads a transcript's new lines and keeps only the model and counts. The setting, the hook's read and the event are J10's (below); the recap field is built (below) |
+| J10 | Token and cost accounting from host transcripts | Withdrawn 23 December 2026. Built 29 November 2026 for Claude Code ([issue #92](https://github.com/Langspan/LangSpan.dev/issues/92)), accepted with its STRIDE review: see "Token accounting (J10)" below. Run on a real Claude Code host; other hosts wait for a recorded transcript each | Reading transcripts is a new trust boundary over private text; its review is the threat model's "Usage from a host transcript". Subscription sessions store no dollars |
 | J11 | Detecting that an agent ran out of quota | Not now | Depends on J10. Claude Code's StopFailure event is hooked (below), but nothing reads it for quota or usage |
-| H8 | `compliance_report`: how often each person's and agent's writes were checked first, intents completed or abandoned, collisions, blocks and overrides (added by the second review) | Built 26 November 2026 ([issue #81](https://github.com/Langspan/LangSpan.dev/issues/81)): `langspan report` and MCP `langspan_report`, per session and host kind, from LangSpan's own events; see "Coordination report (H8)" below. Not yet run with both hosts on a shared task | First not now: on a hooked host every write is checked by construction, so the rate says little. Built when the rest was wanted counted from LangSpan's events; it gives counts, not a checked-first rate |
-| H9 | Block outcomes: each refusal settled as adapted, overrode, waited or abandoned (added by the second review) | Built 26 November 2026 ([issue #82](https://github.com/Langspan/LangSpan.dev/issues/82)): `refusal_outcomes` in `langspan report`, derived from the event log; see "Refusal outcomes (H9)" below. No retained real-host run holds a `write_refused` event to compare with yet | First not now: a product figure would need the benchmark's definition first, as for H5. Built as counts of recorded events per outcome, which claim no saving and give no rate |
-| H10 | Git trouble baseline: conflicts, rejected pushes and reverts seen in agents' shells, and 26 weeks of `git log` counts (added by the second review) | Built 29 November 2026 ([issue #83](https://github.com/Langspan/LangSpan.dev/issues/83)): `langspan git-trouble`, weekly `git log` counts and the conflicts, rejected pushes and reverts hooks saw in Claude Code and Codex shells; see "Git trouble (H10)" below. Not in `report` or the local page | First not now: a new read of the owner's Git history for a figure nothing uses yet. A report built from the counts by a hosted service is out of scope ([ADR 0016](0016-hosted-service-features-out-of-scope.md)) |
+| H8 | `compliance_report`: how often each person's and agent's writes were checked first, intents completed or abandoned, collisions, blocks and overrides (added by the second review) | Withdrawn 23 December 2026. Built 26 November 2026 ([issue #81](https://github.com/Langspan/LangSpan.dev/issues/81)): `langspan report` and MCP `langspan_report`, per session and host kind, from LangSpan's own events; see "Coordination report (H8)" below. Not yet run with both hosts on a shared task | First not now: on a hooked host every write is checked by construction, so the rate says little. Built when the rest was wanted counted from LangSpan's events; it gives counts, not a checked-first rate |
+| H9 | Block outcomes: each refusal settled as adapted, overrode, waited or abandoned (added by the second review) | Withdrawn 23 December 2026. Built 26 November 2026 ([issue #82](https://github.com/Langspan/LangSpan.dev/issues/82)): `refusal_outcomes` in `langspan report`, derived from the event log; see "Refusal outcomes (H9)" below. No retained real-host run holds a `write_refused` event to compare with yet | First not now: a product figure would need the benchmark's definition first, as for H5. Built as counts of recorded events per outcome, which claim no saving and give no rate |
+| H10 | Git trouble baseline: conflicts, rejected pushes and reverts seen in agents' shells, and 26 weeks of `git log` counts (added by the second review) | Withdrawn 23 December 2026. Built 29 November 2026 ([issue #83](https://github.com/Langspan/LangSpan.dev/issues/83)): `langspan git-trouble`, weekly `git log` counts and the conflicts, rejected pushes and reverts hooks saw in Claude Code and Codex shells; see "Git trouble (H10)" below. Not in `report` or the local page | First not now: a new read of the owner's Git history for a figure nothing uses yet. A report built from the counts by a hosted service is out of scope ([ADR 0016](0016-hosted-service-features-out-of-scope.md)) |
 
 **StopFailure (row A2), amended 25 November 2026.** This record first left
 the Claude Code StopFailure hook out, since its only uses were J10 and J11.
@@ -48,6 +49,28 @@ verification share separately from what the host measured. Keep missing usage an
 unknown purpose visible. Session totals alone cannot attribute tokens to
 verification. Revisit when a host reports usage by task or phase.
 [Engineering standard](../engineering-standard.md#organic-engineering)
+
+**The day and the recap withdrawn, 23 December 2026.** `langspan today`,
+`recap` and `watch`, their MCP tools and the status line's counts of prevented
+conflicts, landings and failed checks (H4) are removed: they counted the past.
+`langspan status` shows what is open now, and the status line counts today's
+refusals from the state, without reading the event log. The records below are
+kept as history.
+
+**"Since you left" withdrawn, 23 December 2026.** `recap --since-away`,
+`--since-seq` and the section at session start (C10) are removed: a session
+starts with the recent change (ADR 0023, C3). Its record below is kept as
+history.
+
+**Reports withdrawn, 23 December 2026.** `langspan report`, `count`,
+`git-trouble` and `briefing stats` (H5, H8, H9, H10) counted the past and
+changed no edit or landing, so they are removed. No hook reads a shell
+command's result for Git trouble; `git_trouble_observed` in an older log is
+read and changes nothing. Their records below are kept as history.
+
+**Token accounting withdrawn, 23 December 2026.** Nobody used it. `--usage`,
+`langspan usage`, `langspan tokens` and the recap's token counts are removed,
+and no transcript is read. The next record is kept as history.
 
 **Token accounting (J10), 29 November 2026.** The condition for revisiting
 J10, an accepted STRIDE review of reading transcripts, is met: the threat
@@ -93,7 +116,9 @@ model's "Usage from a host transcript" section is that review. Decided:
 - *Built for J11 (issue #93).* A Claude Code `StopFailure` whose error type is `rate_limit` appends `session_limited` (capability `session_limits`) and marks the session limited. A peer's briefing line names it once; `recap` and `today` list it under the session and under open items; the session's next prompt clears the mark. Its intent stays set and nothing is held or refused.
 - *Not built.* Reading a limit notice from the transcript for other hosts or other error types, which needs J10 and its accepted STRIDE review. No real Claude Code run that reached a limit has been captured; the evidence is the hook's recorded `StopFailure` event through a real daemon.
 
-**Desktop notices (H3), built 25 November 2026.** The daemon shows a
+**Desktop notices (H3), built 25 November 2026, removed 24 December 2026.**
+Nobody had switched them on, and the hosts and the status line already say
+what needs a person. What follows is history. The daemon shows a
 desktop notice for facts it already records, so no host integration is
 needed and every host is covered:
 
@@ -139,7 +164,7 @@ needed and every host is covered:
   key it does not know.
 
 Tests: `src/person/notify.rs` (limits on an injected clock, body length, path
-and session shortening, notifier arguments) and `tests/notify.rs` (a real
+and session shortening, notifier arguments) and `tests/coordinator/notify.rs` (a real
 daemon and hook executables with a stand-in notifier first on the daemon's
 `PATH` that records its arguments: none started with notices off, exactly
 one per refusal and the second dropped, a sound only when switched on, a
@@ -193,7 +218,7 @@ acknowledgement. Three choices were needed:
 
 The two event kinds are read by this build only: an older build that opens a
 store holding them stops at the first, as for any event kind it does not know
-([ADR 0015](0015-version-tolerance.md)). Tests: `crates/langspan-core/tests/today.rs`
+([ADR 0015](0015-version-tolerance.md)). Tests: `crates/langspan-core/tests/core/today.rs`
 (injected clocks across a simulated midnight, a restart without an anchor and
 a reboot), `tests/today.rs` (real daemon, Git, hooks and MCP adapter).
 
@@ -221,19 +246,10 @@ holds the text against a list of words that would claim an outcome. Choices:
   hours long. Finding them takes about a hundred offsets from the zone's
   rules, read once; the local page finds them once per month per run and
   keeps them.
-- *Zone rules read in-process.* Offsets first came from one `date` child per
-  instant. A month needs about a hundred, and on a loaded macOS CI runner
-  they did not all finish within the 2 s deadline, even 32 at a time, so
-  `today` and `count` refused the month. `local_day` now reads the zone the
-  way the C library does: the TZif file (RFC 8536) that `TZ` or
-  `/etc/localtime` names, its 64-bit transitions and footer rule, or a POSIX
-  `TZ` rule. Unlike the C library, a `TZ` that is neither is refused rather
-  than taken as UTC. No child process is started, so no `date` arguments
-  differ between GNU and BSD, and no deadline applies. Reading a file
-  that is no zone file, or one of more than 256 KiB, gives no offset.
-  Leap-second zones are read as plain Unix time, at most half a minute off
-  at their changes. A Linux test compares the reader with GNU `date` in ten
-  zones and rules every 5 hours of 2024 to 2027. The
+- *Zone rules read in-process.* `local_day` asks SQLite, already a
+  dependency, for the local midnight; SQLite asks the C library. No `date`
+  child is started. Until 24 December 2026 (0.71.0) LangSpan read the
+  zone files itself. The
   core places each refusal in wall time by its generation's anchor and on a
   day by those instants; a refusal of a generation without an anchor is
   `undated`, in no month.
@@ -257,7 +273,7 @@ holds the text against a list of words that would claim an outcome. Choices:
   `today` shows that the count could not be read; the local page says so in
   place of the line.
 
-Tests: `crates/langspan-core/tests/count.rs` (injected days and anchors,
+Tests: `crates/langspan-core/tests/core/count.rs` (injected days and anchors,
 a New York day across a UTC midnight, the month's edges to the millisecond),
 `src/person/count.rs` (a month with a clock change, the word list), and
 `tests/count.rs` (a real daemon, Git and Claude Code hook events; the first
@@ -322,7 +338,7 @@ acknowledgement. Four choices were needed:
 The new field is read by this build only where it is present; an older build
 that opens a store holding it stops at the first such event, as for any field
 it does not know ([ADR 0015](0015-version-tolerance.md)). Tests:
-`crates/langspan-core/tests/report.rs` (decided events with injected clocks)
+`crates/langspan-core/tests/core/report.rs` (decided events with injected clocks)
 and `tests/report.rs` (a real daemon, Git, hooks fed with recorded Claude Code
 and Codex events, and the MCP adapter with 40 sessions). A run of both real
 hosts over a shared task is still to be retained.
@@ -373,26 +389,9 @@ is not among the events read. An outcome not settled yet is counted as
   setting; tests shorten it with an undocumented environment variable that
   can only shorten it.
 - *Held commits* open no outcome: no write answers them.
-- *Wire protocol version 5.* A CLI or MCP adapter of an earlier build reads a
-  report's counts with `deny_unknown_fields`, so an answer carrying the new
-  field would fail to read as a whole. The protocol is version 5 instead. The
-  daemon answers a version 4 or version 3 request in that version, with the
-  counts' `refusal_outcomes` left out (`protocol_4_shape` in
-  `src/protocol.rs`, applied before version 3's shape). Requests are the
-  same in all three. A version 5 client refused with `unsupported_version` by
-  a daemon of an earlier build asks once more in the version that daemon
-  answered in. Tests:
-  `clients_of_protocol_4_and_3_get_reports_without_refusal_outcomes`
-  (`tests/refusal_outcomes.rs`),
-  `v5_report_response_and_its_version_4_and_3_forms_match_the_golden_vectors`
-  (`tests/protocol.rs`, against `fixtures/report-response-v5.json` and
-  `fixtures/report-response-v4.json`) and
-  `a_daemon_of_an_earlier_build_is_asked_again_in_its_version`
-  (`src/ipc/client.rs`, for a daemon of version 4 and of version 3).
-
 Nothing reaches a model, and nothing is held or refused because of an
 outcome. The cost is bounded by the events the report already reads. Tests:
-`crates/langspan-core/tests/report.rs` (the window's edge to the
+`crates/langspan-core/tests/core/report.rs` (the window's edge to the
 millisecond, shell writes on each host kind, a restart between a conflict
 and its retry, the unknown cases, a held
 commit, a refusal before the window) and `tests/refusal_outcomes.rs` (a real
@@ -451,14 +450,14 @@ or fill in what it left open:
   a version: a client that does not name it is answered without `since`, and
   a recap asked for `since` is not sent to a daemon without it.
 
-Tests: `crates/langspan-core/tests/recap.rs` (a three-hour gap with a
+Tests: `crates/langspan-core/tests/core/recap.rs` (a three-hour gap with a
 landing and a failed check, activity in the last two hours, a restart and a
 reboot in the gap, the gap ending, a point older than the events read,
 inherited times, the range of the setting, the list bounds and the cut),
 `src/since.rs` (the section's byte bound at every limit, quoting, the full
-form), `tests/briefing.rs` (a real daemon and real `SessionStart` events)
-and `tests/protocol.rs` (the capability's vectors in
-`fixtures/capabilities/recap_since/`). Not yet run on a host after an
+form), `tests/awareness/briefing.rs` (a real daemon and real `SessionStart` events)
+and `tests/quick/protocol.rs` (the capability's vectors in
+`fixtures/recap-since-response-v10.json`). Not yet run on a host after an
 overnight gap.
 
 **Status line (row H2), amended 25 November 2026.** H2 is built
@@ -477,8 +476,8 @@ Code only, the one launch host with a status-line command:
   with the refusal's receipt, so a retried request adds none; a manual
   `admit` refused is not a write and records none. A held commit is decided
   by the hook, which reports it with `record_refusal` under a request ID made
-  from the hold's fingerprint; the core accepts only that kind there. H4, H5,
-  H8 and H9 can read the same event.
+  from the hold's fingerprint; the core accepts only that kind there. H4 can
+  read the same event.
 - "Today" starts at local midnight. Event times are on the daemon's
   monotonic clock, so each daemon start appends `clock_anchored` (that clock
   with the wall clock); a refusal is placed in wall time by its generation's
@@ -490,7 +489,8 @@ Code only, the one launch host with a status-line command:
   the last 48 hours are kept in memory for the count; they are derived from the events on replay.
 - Failure mode: socket calls within 200 ms (100 to 5000); when the
   coordinator is down or slow it prints
-  `◆ langspan  paused · run langspan to restart` and exits 0. `checks ✓`
+  `◆ langspan  paused · run langspan to restart`, or with a coordinator that
+  starts or is busy `◆ langspan  starting or busy · wait a moment`, and exits 0. `checks ✓`
   shows only when no check failed and at least one passed today in this
   checkout (the `today` read), so a workspace with no checks shows nothing. It never starts the coordinator, uses no network and writes
   nothing. The line shows counts only, never paths, and nothing reaches the
@@ -552,10 +552,9 @@ Decided for the history counts and the command:
 
 ## Consequences
 
-- At launch the owner sees coordination through `status`, `recap`, `doctor`
+- At launch the owner sees coordination through `status`, `doctor`
   and `langspan dashboard`, and no usage or savings figure. Claude Code users
-  can add the status line (H2), which counts refusals but claims no saving;
-  `langspan count` (H5) counts a month's refusals, also without a saving.
+  can add the status line (H2), which counts refusals but claims no saving.
 - Adding transcript reading later needs its own ADR and an update to the
   [threat model](../security/threat-model.md).
 
@@ -563,4 +562,4 @@ Decided for the history counts and the command:
 
 These rows are on the public roadmap. They are worked on in the open after the first
 release of `Langspan/LangSpan.dev`, by many agent sessions developing LangSpan with
-LangSpan itself; the release does not wait for them. What would change it: users asking for a notice or summary that `status`, `recap` and the local page do not give; for J10, J11 and E3, an accepted STRIDE review of reading transcripts; for H6, a measurement that ties a figure to avoided rework (H5 is built as a count that claims no outcome).
+LangSpan itself; the release does not wait for them. What would change it: users asking for a notice or summary that `status` and the local page do not give; for J10, J11 and E3, an accepted STRIDE review of reading transcripts; for H6, a measurement that ties a figure to avoided rework (H5 is built as a count that claims no outcome).

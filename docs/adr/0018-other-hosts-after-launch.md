@@ -2,6 +2,10 @@
 
 **Status:** Not now. Decided 25 November 2026.
 
+**Amended 23 December 2026.** Cursor and Hermes support was removed
+([ADR 0032](0032-cursor-adapter.md), [ADR 0053](0053-hermes-agent-adapter.md)),
+and with it `langspan guidance --format cursor-rules`.
+
 ## Context
 
 The launch hosts were Claude Code, Codex, Gemini CLI and Cursor. Claude Code
@@ -23,7 +27,7 @@ an edit, and nothing tells LangSpan whether the agent followed it.
 | A7 | Detecting agent tools installed after setup | Superseded: built (see below) | Install is still an explicit owner step ([ADR 0010](0010-user-level-install.md)); LangSpan now tells the owner when a host it would install is present and uncovered |
 | I7 | An AGENTS.md block and rules-file text | Superseded: built (see below) | Built ahead of the rules-file hosts: an agent without trusted hooks had no way to learn that LangSpan coordinates the repository. It changes the owner's repository only when asked, one marked block at a time |
 | I8 | A LangSpan skill that teaches agents how to work with it: a general skill for every host, then task skills | General and task skills built for supported hosts ([ADR 0034](0034-langspan-skill.md)) | The maintainers asked for it, and running LangSpan on its own development showed every agent needed the same instructions by hand |
-| I11 | MCP menu trimming: tools hidden from read-only members, and bookkeeping tools hidden once hooks report (added by the second review) | Superseded: hooked-host part built (see below); role-based hiding not now | The cost was measured first ([benchmarks/mcp-tools](../../benchmarks/mcp-tools/README.md)); the list is shortened only on an owner's opt-in and only while the host's hooks are seen reporting. There are still no read-only members to hide tools from ([ADR 0016](0016-hosted-service-features-out-of-scope.md)) |
+| I11 | MCP menu trimming: tools hidden from read-only members, and bookkeeping tools hidden once hooks report (added by the second review) | Superseded: hooked-host part built (see below); role-based hiding not now | The cost was measured first (evidence removed on 23 December 2026, in the Git history); the list is shortened only on an owner's opt-in and only while the host's hooks are seen reporting. There are still no read-only members to hide tools from ([ADR 0016](0016-hosted-service-features-out-of-scope.md)) |
 
 **Amended 4 December 2026.** The Hermes user-level adapter has a v0.23.5 host
 capture (A5). Guidance and skills (I7 and I8) tell a host without hooks how to
@@ -33,13 +37,9 @@ hookless host gains a mediated write boundary or a capture changes the install o
 event contract. [ADR 0053](0053-hermes-agent-adapter.md)
 [ADR 0034](0034-langspan-skill.md)
 
-On 3 December 2026, Claude Code (Sonnet 5.5) and Codex (`gpt-6.2-sol`, low
-reasoning) each ran six fixture tasks once in each of four conditions with
-runner `5bfc11f6`. Claude Code measured before editing on zero of six
-tasks with the skill alone, five with visible checkpoints and six with enforced
-checkpoints. All 48 submissions passed the independent final checks. The measured
-difference was in when the agents checked their work.
-[Trial and results](../../benchmarks/skills/outcomes/results/2026-12-03/README.md)
+A trial of 3 December 2026 on six fixture tasks found that enforced checkpoints
+change when an agent checks its work. The evidence was removed on 23
+December 2026 and is in the Git history.
 
 The Gemini CLI part of row A6 was launch track L10, not this ADR; it was
 dropped with the removal of Gemini CLI support.
@@ -123,10 +123,9 @@ nothing is held or refused through the text.
 
 ### I11, as built
 
-On 25 November 2026, one macOS comparison of LangSpan 0.1.0 (debug) measured
-32,334 bytes for the full tool list and server instructions. With `--tools hooked`
-and hooks reporting, the shorter list and its instructions totaled 29,731 bytes, 8.1% fewer.
-[MCP tool-list measurement](../../benchmarks/mcp-tools/README.md).
+The shorter list and its instructions are smaller than the full ones. The
+evidence of the comparison was removed on 23 December 2026 and is in the Git
+history.
 
 - `langspan mcp --tools all|hooked --host claude-code|codex`. The default is
   `all`. `hooked` is accepted only for Claude Code and Codex; Cursor follows
@@ -152,9 +151,15 @@ and hooks reporting, the shorter list and its instructions totaled 29,731 bytes,
 
 ## Consequences
 
-The opt-in WCP profile selects a fixed list from the same router. Hosts can
-request workspace coordination schemas without polling for hook activity.
-Direct calls use the full router in every profile.
+The opt-in WCP profile, a fixed list of six tools, was removed on 24 December
+2026 with the rest of WCP. Direct calls use the full router in every profile.
+
+**Amended 24 December 2026.** MCP serves only what an agent needs to announce
+its work, write, commit, land and talk to a peer: the names in `TOOL_NAMES`
+(`src/hosts/tool_names.rs`). Older decision records name tools that are gone;
+each has a `langspan` command. An agent with a shell can run it, and one list
+is cheaper in every session than one kept twice. A host whose sandbox closes
+the coordinator's socket to the shell has only these tools.
 
 - At launch, LangSpan coordinates only hooked hosts. The README and usage
   guide name them and no others.

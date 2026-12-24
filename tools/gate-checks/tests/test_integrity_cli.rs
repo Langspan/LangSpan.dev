@@ -124,7 +124,7 @@ fn a_base_that_does_not_resolve_writes_no_report_and_fails() {
     ]);
     assert_ne!(run.code, Some(0), "{}", run.all());
     assert!(!fx.repo.join("error.json").exists(), "{}", run.all());
-    assert!(!run.stderr.trim().is_empty(), "{}", run.all());
+    assert!(run.stderr.contains("fatal: "), "{}", run.all());
 }
 
 #[test]
@@ -463,96 +463,6 @@ fn approval_requires_collaborator_author_association() {
         );
         assert_eq!(as_bot.code, Some(1), "{}", as_bot.all());
     }
-}
-
-#[test]
-fn merge_group_pr_parses_queue_head_ref() {
-    let fx = Fixture::new();
-    for (head_ref, expected) in [
-        ("refs/heads/gh-readonly-queue/main/pr-42-deadbeef1234", "42"),
-        (
-            "gh-readonly-queue/release/1.0/pr-999-0123456789abcdef",
-            "999",
-        ),
-    ] {
-        let run = fx.run(&["merge-group-pr", head_ref]);
-        assert_eq!(run.code, Some(0), "{}", run.all());
-        assert_eq!(run.stdout.trim(), expected);
-    }
-    for bad in [
-        "refs/heads/main",
-        "refs/heads/gh-readonly-queue/main/not-a-pr",
-        "",
-    ] {
-        let run = fx.run(&["merge-group-pr", bad]);
-        assert_eq!(run.code, Some(1), "{bad:?}: {}", run.all());
-    }
-}
-
-#[test]
-fn merge_group_pr_names_the_last_pull_request_of_a_batched_group() {
-    let fx = Fixture::new();
-    fx.repo.write("src/pr1.rs", "pub fn one() {}\n");
-    let one_pr = fx.repo.commit("pr 42");
-    fx.repo.write("src/pr2.rs", "pub fn two() {}\n");
-    let two_prs = fx.repo.commit("pr 43");
-    let queue = |n: &str| format!("refs/heads/gh-readonly-queue/main/pr-{n}-deadbeef1234");
-
-    let ok = fx.run(&[
-        "merge-group-pr",
-        &queue("42"),
-        "--base",
-        &fx.base,
-        "--head",
-        &one_pr,
-    ]);
-    assert_eq!(ok.code, Some(0), "{}", ok.all());
-    assert_eq!(ok.stdout.trim(), "42");
-
-    let multi = fx.run(&[
-        "merge-group-pr",
-        &queue("43"),
-        "--base",
-        &fx.base,
-        "--head",
-        &two_prs,
-    ]);
-    assert_eq!(multi.code, Some(0), "{}", multi.all());
-    assert_eq!(multi.stdout.trim(), "43");
-
-    let empty = fx.run(&[
-        "merge-group-pr",
-        &queue("42"),
-        "--base",
-        &fx.base,
-        "--head",
-        &fx.base,
-    ]);
-    assert_eq!(empty.code, Some(1), "{}", empty.all());
-
-    fx.repo.git(&["checkout", "-qb", "feature", &fx.base]);
-    fx.repo.write("src/f1.rs", "pub fn a() {}\n");
-    fx.repo.commit("feature commit 1");
-    fx.repo.write("src/f2.rs", "pub fn b() {}\n");
-    fx.repo.commit("feature commit 2");
-    fx.repo.git(&["checkout", "-q", &fx.base]);
-    fx.repo
-        .git(&["merge", "--no-ff", "-qm", "Merge PR #44", "feature"]);
-    let merge = fx.repo.git(&["rev-parse", "HEAD"]);
-    let merged = fx.run(&[
-        "merge-group-pr",
-        &queue("44"),
-        "--base",
-        &fx.base,
-        "--head",
-        &merge,
-    ]);
-    assert_eq!(merged.code, Some(0), "{}", merged.all());
-    assert_eq!(merged.stdout.trim(), "44");
-
-    let bad = fx.run(&["merge-group-pr", &queue("42"), "--base"]);
-    assert_eq!(bad.code, Some(2), "{}", bad.all());
-    no_traceback(&bad);
 }
 
 #[test]
@@ -1248,4 +1158,56 @@ fn no_test_here_gives_the_parse_engine_a_deadline_a_slow_host_can_run_out() {
          timeout itself, or a deadline of at least 60 s:\n{}",
         short.join("\n")
     );
+}
+
+#[test]
+fn a_check_killed_while_it_reads_a_changed_checkout_leaves_no_index_lock_behind() {
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+    let repo = Repo::new("trunk");
+    repo.write(".gitattributes", "touched filter=hold\n");
+    repo.write("touched", "same\n");
+    repo.write("changed", "before\n");
+    repo.commit("base");
+    for fifo in ["reached", "never"] {
+        let made = Command::new("mkfifo")
+            .arg(repo.join(".git").join(fifo))
+            .status();
+        assert!(made.unwrap().success());
+    }
+    let hold_while_git_has_the_index_locked = "if [ -e \"${GIT_INDEX_FILE:-.git/index}.lock\" ]; then echo > .git/reached; cat .git/never; fi; cat";
+    repo.git(&[
+        "config",
+        "filter.hold.clean",
+        hold_while_git_has_the_index_locked,
+    ]);
+    repo.write("touched", "same\n");
+    repo.write("changed", "after\n");
+    let mut check = Command::new(env!("CARGO_BIN_EXE_gate-checks"))
+        .args([
+            "test-integrity",
+            "diff",
+            "--base",
+            "HEAD",
+            "--deadline",
+            "60",
+        ])
+        .current_dir(repo.path())
+        .env_remove("GIT_INDEX_FILE")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let (sender, reached) = std::sync::mpsc::channel();
+    let fifo = repo.join(".git/reached");
+    std::thread::spawn(move || sender.send(std::fs::read(fifo)));
+    let held = reached.recv_timeout(std::time::Duration::from_secs(20));
+    let group = libc::pid_t::try_from(check.id()).unwrap();
+    unsafe { libc::killpg(group, libc::SIGKILL) };
+    check.wait().unwrap();
+    assert!(held.is_ok(), "the check never locked an index");
+    let locked = repo.join(".git/index.lock").exists();
+    assert!(!locked, "the killed check left .git/index.lock");
+    repo.git(&["config", "--unset", "filter.hold.clean"]);
+    repo.git(&["add", "changed"]);
+    assert_eq!(repo.git(&["diff", "--cached", "--name-only"]), "changed");
 }

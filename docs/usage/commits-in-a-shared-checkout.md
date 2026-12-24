@@ -3,7 +3,7 @@
 **For:** developers whose agents share one checkout and one Git index, and
 who want each session to commit only its own work.
 **Covers:** the commit guard, `commit --mine` and `status --mine`,
-`check --mine`, `ship`, `catch-up`, `adopt`, how formatters keep
+`check --mine`, `catch-up`, `adopt`, how formatters keep
 authorship, and the Git `pre-commit` hook.
 **Before you start:** hooks installed for your agents
 ([connect a native agent](connect-a-native-agent.md)) and a running
@@ -13,7 +13,7 @@ coordinator ([start the coordinator](start-the-coordinator.md)).
 
 When several sessions work in one checkout they share one Git index, and a
 commit takes whole files. The shell pre-tool hook (Claude Code and Codex
-`Bash`, Cursor `Shell`) holds a command that would stage or commit another
+`Bash`) holds a command that would stage or commit another
 live session's uncommitted changes.
 
 ```mermaid
@@ -124,13 +124,27 @@ writes since `HEAD`, or a removed line is both sessions'.
 
 | Run from | Session |
 | --- | --- |
-| An agent's shell (Claude Code `Bash`, Codex `Bash`, Cursor `Shell`) | The one running the command. |
+| An agent's shell (Claude Code `Bash`, Codex `Bash`) | The one running the command. |
 | A terminal | Pass `--session`. A session's first briefing says "Your LangSpan session ID is …", and so does `status --mine`. |
 
 It looks for the running command in its own state directory, so with hooks
 installed under `--state-dir`, pass the same `--state-dir`. When it finds no
 running session, the error names the directory it looked in and, if a
 LangSpan hook installed in the checkout names another one, that one.
+
+### Files a running subagent changed
+
+A file that one of the session's subagents changed is left out whole while
+that subagent runs, and the result names the subagent (`partial`, exit 3).
+Wait until the subagent ends, then commit again. To take the file anyway, name
+it: `langspan commit --mine -m "..." PATH`. The result then says whose lines
+went along. A plain `git commit` is held once if it would take uncommitted
+lines of a subagent known to run, and again only after the subagent writes.
+
+| Subagent of | Once it has ended |
+| --- | --- |
+| Claude Code, Codex | The parent's next `commit --mine` takes its files. |
+| Grok Build, Antigravity | It is a session of its own: take its work with `langspan commit --mine --adopt ID -m "..."`. |
 
 ### Files no session wrote
 
@@ -208,8 +222,9 @@ it runs. If `pre-commit`, `prepare-commit-msg` or `commit-msg` refuses,
 LangSpan stops before creating the commit and names the hook. With Git before
 2.36, hooks run from `core.hooksPath` or the Git directory's `hooks`.
 
-If a hook times out, LangSpan stops its process group. If it loses the result
-of a hook before the commit, it checks `HEAD` and stops. If Git loses the
+If a hook times out, LangSpan stops its process group. Slow checks belong
+in the landing check: take them out of the commit hook, then commit again. If
+it loses the result of a hook before the commit, it checks `HEAD` and stops. If Git loses the
 result of the branch update, LangSpan checks whether the branch contains the
 new commit. When it cannot establish the outcome, inspect `git reflog` before
 running `commit --mine` again.
@@ -254,7 +269,7 @@ they share an `unknown` hunk with this session's. At most 200 files are listed
 It runs the same attribution as `commit --mine` and finds its session the same
 way. It changes nothing: no private index, no commit, and Git reads run with
 `--no-optional-locks`. The MCP tool `langspan_my_changes` does the same. Other
-worktrees and machines are not included.
+worktrees are not included.
 
 ## Check only this session's lines
 
@@ -280,93 +295,10 @@ reported and the command is not run. Hunks `commit --mine` would refuse stay as 
 `HEAD`. With nothing of this session's to take, the command runs against
 `HEAD`.
 
-## Ship your commits to a pull-request branch
-
-Every session in a shared checkout commits to the one branch checked out
-there. A team that merges through pull requests needs each task's commits on
-a branch of its own. To put them there without a checkout:
-
-```sh
-langspan ship BRANCH COMMIT... [--remote NAME] [--root DIR] [--json]
-langspan ship BRANCH COMMIT... --pr --title TEXT --body-file FILE [--base BRANCH] [--remote NAME] [--root DIR] [--json]
-```
-
-```text
-Shipped 2 commit(s) to origin/feat/upload at 4f1c… (a new branch from origin/main). Your checkout was not changed. Open its pull request once with: gh pr create --head feat/upload
-```
-
-```mermaid
-flowchart LR
-    Commits["commit --mine commits,<br/>oldest first"] -->|"git merge-tree, in memory"| Onto["Remote BRANCH, or its<br/>default branch if new"]
-    Onto -->|"applies cleanly"| Pushed["Pushed as a fast-forward"]
-    Onto -->|"conflict"| Listed["Nothing pushed;<br/>paths listed, exit 1"]
-```
-
-*Figure 3. `ship` cherry-picks the named commits onto the remote branch in
-memory and pushes a fast-forward, without touching the checkout.*
-
-Name the commits `commit --mine` printed, oldest first. Each is cherry-picked
-in memory (`git merge-tree`) onto the remote's `BRANCH`, or onto its default
-branch when `BRANCH` does not exist yet, keeping its author and message; one
-whose parent is already that tip is kept as it is, with its ID. The
-result is pushed as a fast-forward, and the push is never forced. A commit
-whose change the branch already has is left out, so shipping the same commits
-again pushes nothing.
-
-Nothing is checked out: your working tree, index, `HEAD`, branches and
-remote-tracking branches stay as they were, and other sessions' uncommitted
-work is not touched.
-
-| Case | Result |
-| --- | --- |
-| The remote's default branch (use [`land`](checks-and-landing.md) for that), `HEAD`, a full ref or merge commits | Refused before anything is fetched. |
-| A commit does not apply cleanly | Nothing is pushed and the conflicting paths are listed (exit 1). Edit those files in the checkout so your change fits, commit with `commit --mine` and ship that commit too. |
-| The remote refuses the push (the branch moved since the fetch, or a hook or protection rule refused it) | The reason is what Git and the remote said; run ship again to build on the branch's new tip. |
-
-### Bring a pull-request branch up to date
-
-To bring a pull-request branch that is behind the default branch up to date,
-the same way:
-
-```sh
-langspan ship BRANCH --sync [--remote NAME] [--root DIR] [--json]
-```
-
-It merges the remote's default branch into the remote's `BRANCH` in memory and
-pushes the merge as a fast-forward, or says the branch already contains it. On
-a conflict it pushes nothing and lists the paths; fix them in the checkout and
-ship a commit instead.
-
-On the integration branch `.langspan/land.json` names, after a squash
-promotion the branch doesn't have yet, it counts the merge from the branch's
-commit that promotion carried, read from GitHub through `gh`, and says so.
-Files the branch changed again since then don't conflict, and what it
-removed stays removed. Without `gh`, or when that commit can't be found, it
-merges as Git would.
-
-With `--pr --title TEXT --body-file FILE`, `ship` also opens the GitHub pull
-request for `BRANCH` through `gh` (or updates the title and body of an already
-open one), targeting `--base` or the remote's default branch, prints the pull
-request number and URL, and never merges. If the branch already exists on the
-remote with those commits (`nothing_to_ship`), `--pr` still opens or updates
-its pull request.
-
-### JSON
-
-| Field | Holds |
-| --- | --- |
-| `result` | `pushed`, `nothing_to_ship`, `conflict` or `refused`. |
-| `branch` | The branch. |
-| `commit`, `onto`, `new_branch`, `commits`, `paths`, `said` | As they apply. |
-| `pr` | Present with `--pr` when the branch exists on the remote: `number`, `url` and `action` (`created` or `updated`). |
-
-Naming the commits is required for now; a later version is to default to the
-session's own `commit --mine` commits since its last ship.
-
 ## Keep the checkout current with the integration branch
 
-When the integration branch moves (another session landed, or a promotion was
-merged back), bring the shared checkout's branch up to date without
+When the integration branch moves (another session landed, or the default
+branch was merged into it), bring the shared checkout's branch up to date without
 disturbing the edits sessions have in progress:
 
 ```sh
@@ -374,7 +306,7 @@ langspan catch-up [--onto BRANCH] [--remote NAME] [--root DIR]
                   [--upstream-wins] [--timeout-s N] [--json]
 ```
 
-In this run of langspan 0.16.0, a teammate had pushed a new file and a line
+In this run, a teammate had pushed a new file and a line
 at the top of `notes.txt` to `main`, while session `claude-code.carol` had an
 uncommitted line at the bottom of `notes.txt`:
 
@@ -402,7 +334,7 @@ flowchart LR
     Files -->|"uncommitted edit"| Merge["Incoming change merged<br/>into the working copy"]
     Take -->|"index takes those files only"| Move["Branch moves"]
     Merge -->|"edit stays uncommitted"| Move
-    Move -->|"message from the owner"| Told["Sessions whose edits<br/>were merged into"]
+    Move -->|"message from LangSpan"| Told["Sessions whose edits<br/>were merged into"]
 ```
 
 *Figure 4. `catch-up` merges in memory, then handles each changed file on its
@@ -435,7 +367,7 @@ A file or the branch that changes while it runs also stops it before it moves
 the branch; run it again.
 
 The sessions whose edits were merged into, or whose edits hold the round back,
-get a message from the owner through the coordinator, naming the files and
+get a message from LangSpan through the coordinator, naming the files and
 what to do. They are found from the
 [line journal](../adr/0026-commit-guard-and-commit-mine.md).
 
@@ -542,13 +474,13 @@ it, or a handoff it took) or a `Task:` line both share. Neither is required, so
 the person or agent decides.
 
 The adopting session is found as for `commit
---mine`. The MCP tool `langspan_adopt` does the same. `recap` names the
-transfer under both sessions, as do `status` and the dashboard.
+--mine`. The MCP tool `langspan_adopt` does the same. `status`
+names the transfer.
 
 ### Adopt and commit in one step
 
 `commit --mine` can adopt first, so the continuing session commits the ended
-session's lines in one step (issue #729):
+session's lines in one step:
 
 ```sh
 langspan commit --mine -m MESSAGE --adopt SESSION   # as langspan adopt SESSION, then the commit
@@ -683,9 +615,9 @@ A reformat that changes tokens still leaves lines nobody's. So before such a
 command runs, the Bash pre-tool hook holds it, once, when other live sessions
 have uncommitted changes in files it may rewrite. The hold is a `deny` with
 coverage `denied_rewrite`, on every host. Its text is "LangSpan held this
-command: it may rewrite files that another live session in this checkout has
-not committed.", then each session and at most eight of its files, then how
-many more, then how to scope the command to your own files.
+command: scope it to the files you changed, or coordinate with the other
+session (langspan_send_message).", then each session and at most eight of its
+files, then how many more, then how to scope the command to your own files.
 
 | Command | Held |
 | --- | --- |
@@ -779,5 +711,4 @@ commits those and prints the commit it made.
 ## Next steps
 
 - [Checks and landing](checks-and-landing.md)
-- [Collisions to reconcile](collisions.md)
 - [Source versions](source-versions.md)

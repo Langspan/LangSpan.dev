@@ -9,7 +9,7 @@ pub(crate) const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
 fn settings_metadata(path: &Path) -> Result<Option<fs::Metadata>, crate::Error> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_symlink() => Err(format!(
-            "refusing settings symlink {}; choose its intended target explicitly with --settings; nothing was changed",
+            "refusing settings symlink {}; put a regular file there or edit its target by hand; nothing was changed",
             path.display()
         )
         .into()),
@@ -24,6 +24,19 @@ fn settings_metadata(path: &Path) -> Result<Option<fs::Metadata>, crate::Error> 
     }
 }
 
+/// Refuses a link where a command takes `--settings`, which can name the
+/// file it leads to.
+pub(crate) fn refuse_link(settings: &Path) -> Result<(), crate::Error> {
+    if settings.is_symlink() {
+        return Err(format!(
+            "refusing settings symlink {}; choose its intended target explicitly with --settings; nothing was changed",
+            settings.display()
+        )
+        .into());
+    }
+    Ok(())
+}
+
 /// The file's exact bytes, with the symlink, type and size refusals.
 pub(crate) fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, crate::Error> {
     if settings_metadata(path)?.is_none() {
@@ -31,7 +44,6 @@ pub(crate) fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, crate::Error> {
     }
     let mut options = fs::OpenOptions::new();
     options.read(true);
-    #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
@@ -59,22 +71,20 @@ pub(crate) enum Written {
 }
 
 /// Replaces `path` with `bytes` by renaming an owner-only temporary file
-/// over it. On Unix the file keeps its mode (0600 when new); on Windows it
-/// ends owner-only, since nothing carries the old file's ACL over.
+/// over it. The file keeps its mode (0600 when new).
 pub(crate) fn write_bytes(
     path: &Path,
     from: Option<&[u8]>,
     bytes: &[u8],
     before_rename: &mut dyn FnMut(),
 ) -> Result<Written, crate::Error> {
-    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let parent = path.parent().ok_or("settings path has no parent")?;
-    #[cfg(unix)]
     let mode = settings_metadata(path)?
         .map(|metadata| metadata.permissions().mode() & 0o777)
         .unwrap_or(0o600);
-    crate::fs::local::private_directories(parent)?;
+    let named = |error| format!("cannot write in {}: {error}", parent.display());
+    crate::fs::local::private_directories(parent).map_err(named)?;
     let temporary = parent.join(format!(
         ".{}.langspan-{}",
         path.file_name()
@@ -96,13 +106,11 @@ pub(crate) fn write_bytes(
         }
     }
 
-    let mut file = crate::fs::local::new_private_file(&temporary)?;
+    let mut file = crate::fs::local::new_private_file(&temporary).map_err(named)?;
     let mut guard = TempFileGuard(Some(temporary.clone()));
     file.write_all(bytes)?;
-    #[cfg(unix)]
     file.set_permissions(fs::Permissions::from_mode(mode))?;
     file.sync_all()?;
-    // Closed before the rename: Windows can refuse to rename an open file.
     drop(file);
     before_rename();
     let now = read_bytes(path)?;

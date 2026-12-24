@@ -16,16 +16,17 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::state::Removed;
 use crate::{
-    CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, CoreError, Decision, Event, KnownVersion,
-    MAX_STOPPED_PROMPTS, Outcome, Recipient, State, ToldNotice, TrailFacts, activity_mut,
-    current_session, error, is_false, is_zero_u64, known_session, look, normalized_workspace_links,
-    presence_paths, presence_setting, prompt_target_paths, trail, validate_canonical_paths,
-    validate_failure, validate_id, validate_presence_setting, validate_prompt_summary,
-    validate_request_id, validate_session_registration, validate_summary, validate_workspace,
+    CONTEXT_DEFINITIONS, CONTEXT_NAMES, Command, CoreError, Decision, Event, KnownVersion, Outcome,
+    State, ToldNotice, activity_mut, current_session, error, is_false, is_zero_u64, kept_prompt,
+    known_session, look, normalized_workspace_links, presence_paths, presence_setting,
+    prompt_target_paths, validate_canonical_paths, validate_failure, validate_id,
+    validate_presence_setting, validate_prompt_summary, validate_request_id,
+    validate_session_registration, validate_summary, validate_workspace,
     validate_workspace_link_targets, workspaces, wrote_since_boundary,
 };
-use crate::{IntentPart, SessionId, TouchedPath, WorkspaceId};
+use crate::{SessionId, TouchedPath};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -97,16 +98,13 @@ pub struct Intent {
     pub generation: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at_ms: Option<u64>,
-    /// Contracts the work changes and reads (ADR 0047, issue #716); older
-    /// stored intents have neither.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub changes: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reads: Vec<String>,
-    /// Typed parts of the work: a rename, signature change, removal or move
-    /// of a named symbol (issue #33); older stored intents have none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub parts: Vec<IntentPart>,
+    /// Of removed features, like `reads` and `parts`.
+    #[serde(default, skip_serializing)]
+    pub changes: Removed,
+    #[serde(default, skip_serializing)]
+    pub reads: Removed,
+    #[serde(default, skip_serializing)]
+    pub parts: Removed,
 }
 
 impl Intent {
@@ -179,19 +177,15 @@ pub struct SessionActivity {
     /// first, at most `MAX_ALERTED`. Each is alerted once (ADR 0029).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alerted: Vec<String>,
-    /// Interface notices told to this session by a briefing or between
-    /// steps, newest first, at most `MAX_TOLD_NOTICES` (issue #214).
+    /// Interface notices told to this session by a briefing or a hold,
+    /// newest first, at most `MAX_TOLD_NOTICES` (issue #214).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notices_told: Vec<ToldNotice>,
-    /// Replies the session finished in this generation: a between-step
-    /// watcher started in one turn stops once this moves (issue #214).
-    #[serde(default, skip_serializing_if = "is_zero_u64")]
-    pub stops: u64,
-    /// The host's IDs of the prompts whose replies finished in this
-    /// generation, newest first, at most `MAX_STOPPED_PROMPTS`: a watcher
-    /// started for one of them has no turn left (issue #214).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub stopped_prompts: Vec<String>,
+    /// This and the next are a removed watcher's: read past, not kept.
+    #[serde(default, skip_serializing)]
+    pub stops: Removed,
+    #[serde(default, skip_serializing)]
+    pub stopped_prompts: Removed,
     /// In-flight signatures told to this session, newest first, at most
     /// `MAX_INFLIGHT_TOLD` (roadmap C7).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -219,39 +213,17 @@ pub struct SessionActivity {
     /// started from one template apart (issue #114). Never the words.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub line_digests: Vec<String>,
-    /// File versions whose whole read this session was given an outline
-    /// for instead (roadmap A11), newest first, one per path, at most
-    /// `MAX_OUTLINED`. Its next whole read of the same version goes through.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub outlined: Vec<OutlinedRead>,
+    /// Of a removed feature.
+    #[serde(default, skip_serializing)]
+    pub outlined: Removed,
     /// The last reply ended on a usage or rate limit (issue #93); the
     /// session's next prompt clears it. Its intent stays set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limited: Option<Limited>,
-}
-
-/// A file version a session was given an outline of (roadmap A11).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct OutlinedRead {
-    pub path: String,
-    pub digest: String,
-}
-
-/// How many outlined file versions a session keeps. One past it is
-/// forgotten, and its next whole read is outlined again.
-pub const MAX_OUTLINED: usize = 64;
-
-/// One definition in a file's outline (roadmap A11): what the source index
-/// holds, without its signature or any other text of the file.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct OutlineEntry {
-    pub name: String,
-    pub kind: String,
-    /// One-based, inclusive.
-    pub line: u32,
-    pub end_line: u32,
-    pub exported: bool,
+    /// The host's error type when the last reply ended on one; the next
+    /// reply and the next prompt clear it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
 }
 
 /// Which limit stopped a session (issue #93).
@@ -322,7 +294,7 @@ pub struct PresenceSetting {
 }
 
 /// Looked-at paths kept per session.
-pub const MAX_LOOKING: usize = 16;
+pub(crate) const MAX_LOOKING: usize = 16;
 /// Looked-at paths shown per peer, and named by one presence observation.
 pub const PRESENCE_PATHS: usize = 4;
 /// Presence older than this is not shown, unless the asking session chose
@@ -406,13 +378,11 @@ pub fn acting_session(command: &Command) -> Option<&str> {
         | Command::ObserveSessionLiveness { session_id, .. }
         | Command::SessionResume { session_id, .. }
         | Command::IntentSet { session_id, .. }
-        | Command::IntentPlan { session_id, .. }
         | Command::IntentEnd { session_id }
         | Command::Admit { session_id, .. }
         | Command::AdmitExpected { session_id, .. }
         | Command::AdmitTool { session_id, .. }
         | Command::ObserveSource { session_id, .. }
-        | Command::ReportKeys { session_id, .. }
         | Command::ObservePresence { session_id, .. }
         | Command::SetPresence { session_id, .. }
         | Command::ConfirmMessageOutput { session_id, .. }
@@ -463,7 +433,7 @@ pub const MAX_PROMPT_LINE_DIGEST: usize = 64;
 
 /// The definition paths a prompt's code briefing found, and when. Compared
 /// with other sessions' targets and work while within `BRIEF_HORIZON_MS`;
-/// never a hold, an admission or a publication.
+/// never a hold or an admission.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PromptTargets {
@@ -522,7 +492,7 @@ pub struct LeftWork {
 }
 
 /// Ended sessions one briefing names as having left work, at most.
-pub const BRIEF_LEFT_WORK: usize = 4;
+const BRIEF_LEFT_WORK: usize = 4;
 
 fn validate_line_digests(digests: &[String]) -> Result<(), CoreError> {
     if digests.len() > MAX_PROMPT_LINES
@@ -726,12 +696,8 @@ pub(crate) fn adopt(state: &State, command: &Command, now_ms: u64) -> Result<Dec
         from: from.to_owned(),
         session_id: session_id.to_owned(),
         workspace_id: me.workspace_id.clone(),
-        reason: adopt_reason(
-            state,
-            &WorkspaceId::from(me.workspace_id.as_str()),
-            &SessionId::from(session_id),
-            from,
-        ),
+        reason: adoptable::same_task_line(state, session_id, from)
+            .then_some(AdoptReason::SameTask {}),
         at_ms: now_ms,
         generation: state.generation,
     };
@@ -750,42 +716,9 @@ pub(crate) fn adopt(state: &State, command: &Command, now_ms: u64) -> Result<Dec
     })
 }
 
-/// Why `session_id` may be continuing `from`'s task, newest evidence
-/// first: a message `from` sent it (addressed to it, or a handoff it took),
-/// then the same task line.
-fn adopt_reason(
-    state: &State,
-    workspace_id: &WorkspaceId,
-    session_id: &SessionId,
-    from: &str,
-) -> Option<AdoptReason> {
-    let (workspace_id, session_id) = (workspace_id.as_str(), session_id.as_str());
-    let mut messages = [&state.messages, &state.message_history]
-        .into_iter()
-        .filter_map(|records| records.get(workspace_id))
-        .flatten();
-    let handoff = messages.find(|message| {
-        message.from.as_deref() == Some(from)
-            && !message.retracted
-            && match &message.to {
-                Recipient::Session { session_id: to } => to == session_id,
-                Recipient::NextSession { .. } => {
-                    message.acknowledged.iter().any(|taker| taker == session_id)
-                }
-                Recipient::Everyone {} | Recipient::Paths { .. } => false,
-            }
-    });
-    if let Some(message) = handoff {
-        return Some(AdoptReason::Handoff {
-            message_id: message.message_id.clone(),
-        });
-    }
-    adoptable::same_task_line(state, session_id, from).then_some(AdoptReason::SameTask {})
-}
-
 /// Of `left`, the sessions a briefing names as having left uncommitted
-/// work: of `session_id`'s workspace, over, not adopted, and neither the
-/// session nor one of its own subagents.
+/// work: of `session_id`'s workspace, over, not adopted, and none whose ID
+/// begins with its own: its commit takes those lines already.
 pub(crate) fn left_work(
     state: &State,
     session_id: &str,
@@ -809,8 +742,7 @@ pub(crate) fn left_work(
         let Some(session) = state.sessions.get(id) else {
             continue;
         };
-        if id == session_id
-            || session.parent.as_deref() == Some(session_id)
+        if matches!(id.strip_prefix(session_id), Some(own) if own.is_empty() || own.starts_with('.'))
             || session.workspace_id != me.workspace_id
             || !finished(state, id)
             || state.adoptions.contains_key(id)
@@ -899,16 +831,15 @@ pub(crate) fn decide_session_register(
     headless: &bool,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
-    let previous = state
-        .sessions
-        .get(session_id)
-        .filter(|old| old.workspace_id == *workspace_id && old.generation == state.generation);
+    let known = state.sessions.get(session_id);
+    let previous =
+        known.filter(|old| old.workspace_id == *workspace_id && old.generation == state.generation);
     let anchor = state.clock_anchor;
     let session = Session {
         session_id: session_id.clone(),
         workspace_id: workspace_id.clone(),
         generation: state.generation,
-        parent: parent.clone(),
+        parent: parent.clone().or_else(|| known?.parent.clone()),
         headless: *headless,
         last_contact_wall_ms: previous.map_or_else(
             || anchor.map_or(0, |a| a.wall(now_ms.max(a.clock_ms))),
@@ -1112,19 +1043,19 @@ pub(crate) fn decide_session_prompt(
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     current_session(state, session_id)?;
-    validate_prompt_summary(summary)?;
-    validate_line_digests(line_digests)?;
+    let (summary, digests) = kept_prompt(state.activity.get(session_id), summary, line_digests)?;
+    validate_line_digests(digests)?;
     Ok(Decision {
         events: vec![Event::SessionPrompted {
             session_id: session_id.clone(),
             summary: summary.clone(),
-            line_digests: line_digests.clone(),
+            line_digests: digests.clone(),
             at_ms: now_ms,
             generation: state.generation,
         }],
         outcome: Outcome::SessionPrompted {
             session_id: session_id.clone(),
-            shared_lines: shared_prompt_lines(state, session_id, line_digests),
+            shared_lines: shared_prompt_lines(state, session_id, digests),
         },
     })
 }
@@ -1213,13 +1144,9 @@ pub(crate) fn decide_set_presence(
 pub(crate) fn decide_session_end(
     state: &State,
     session_id: &String,
-    trail: &Option<TrailFacts>,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     let session = known_session(state, session_id)?;
-    if let Some(facts) = trail {
-        trail::validate_facts(facts)?;
-    }
     let ending = state
         .activity
         .get(session_id)
@@ -1233,9 +1160,6 @@ pub(crate) fn decide_session_end(
         Vec::new()
     };
     events.extend(crate::swarm::session_exit(state, session, now_ms));
-    if ending && let Some(trail) = trail::build(state, session, trail.as_ref(), now_ms) {
-        events.push(Event::TrailRecorded { trail });
-    }
     Ok(Decision {
         events,
         outcome: Outcome::SessionEnded {
@@ -1398,31 +1322,7 @@ pub(crate) fn apply_session_prompted(
     activity.line_digests = line_digests.clone();
     activity.last_ms = activity.last_ms.max(*at_ms);
     activity.limited = None;
-    Ok(())
-}
-
-pub(crate) fn apply_session_limited(
-    state: &mut State,
-    session_id: &String,
-    kind: &LimitKind,
-    resets_at_ms: &Option<u64>,
-    at_ms: &u64,
-    generation: &u64,
-) -> Result<(), CoreError> {
-    current_session(state, session_id)?;
-    if *generation != state.generation {
-        return Err(error(
-            "invalid_event",
-            "A limit record must belong to the current daemon generation",
-        ));
-    }
-    let activity = activity_mut(state, session_id);
-    activity.limited = Some(Limited {
-        kind: *kind,
-        resets_at_ms: *resets_at_ms,
-        at_ms: *at_ms,
-    });
-    activity.last_ms = activity.last_ms.max(*at_ms);
+    activity.failed = None;
     Ok(())
 }
 
@@ -1506,6 +1406,7 @@ pub(crate) fn apply_session_ended(
     }
     known_session(state, session_id)?;
     activity_mut(state, session_id).ended = true;
+    crate::messages::mail::leave(state, session_id);
     state.intents.remove(session_id);
     Ok(())
 }
@@ -1554,15 +1455,12 @@ pub(crate) fn apply_session_stopped(
             "A stop record must belong to the current daemon generation",
         ));
     }
+    if failure.is_some() {
+        activity_mut(state, session_id);
+    }
     if let Some(activity) = state.activity.get_mut(session_id) {
         activity.wrote_since_boundary = false;
-        activity.stops = activity.stops.saturating_add(1);
-        if let Some(prompt_id) = prompt_id {
-            let stopped = &mut activity.stopped_prompts;
-            stopped.retain(|held| held != prompt_id);
-            stopped.insert(0, prompt_id.clone());
-            stopped.truncate(MAX_STOPPED_PROMPTS);
-        }
+        activity.failed = failure.clone();
     }
     Ok(())
 }

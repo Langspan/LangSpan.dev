@@ -110,14 +110,6 @@ const USAGE: &str = "Check that a green test result is real.
       base (a squash). The diff must leave hosted policy untouched.
       Findings default to $RUNNER_TEMP/test-integrity-findings.json and the
       policy root defaults to $LANGSPAN_GATE_CHECKS_POLICY. Exit 1 if uncleared.
-
-  gate-checks test-integrity merge-group-pr REF [--base REV] [--head REV]
-      Print the pull request number from a GitHub merge-queue head ref
-      (gh-readonly-queue/<base>/pr-<N>-<sha>) and exit 0. With --base REV,
-      also verify that REV..HEAD (or REV..--head) contains at least one
-      first-parent commit; exit 1 otherwise. A batched merge group holds one
-      first-parent commit per queued pull request, and the named pull request
-      is the last. Test integrity scans the whole group from its base.
 ";
 
 const DEFAULT_DEADLINE: f64 = 60.0;
@@ -305,6 +297,10 @@ fn write_file(path: &str, text: &str) -> Result<(), String> {
 
 fn diff(io: &mut Io, args: &DiffArgs) -> i32 {
     let start = Instant::now();
+    let _own_index = match git::OwnIndex::copied_from_the_checkout() {
+        Ok(own) => own,
+        Err(e) => return io.crash(&e),
+    };
     let since = match git::git(&["merge-base", &args.base, "HEAD"]) {
         Ok(s) => py::strip(&s).to_string(),
         Err(e) => return io.crash(&e),
@@ -1092,87 +1088,6 @@ fn approval_with(io: &mut Io, args: &[String], apps: &[(&str, u64)]) -> i32 {
     }
 }
 
-fn merge_group_pr(io: &mut Io, args: &[String]) -> i32 {
-    let Some(head_ref) = args.first().filter(|a| !a.starts_with("--")) else {
-        return io.usage();
-    };
-    let (mut base, mut head) = (None, "HEAD".to_string());
-    let mut index = 1;
-    while index < args.len() {
-        match (args[index].as_str(), args.get(index + 1)) {
-            ("--base", Some(v)) => base = Some(v.clone()),
-            ("--head", Some(v)) => head.clone_from(v),
-            _ => return io.usage(),
-        }
-        index += 2;
-    }
-    let pr = regex::Regex::new(r"^(?:refs/heads/)?gh-readonly-queue/.+/pr-([0-9]+)-[0-9a-f]+$")
-        .ok()
-        .and_then(|re| {
-            re.captures(py::strip(head_ref))
-                .map(|c| c[1].trim_start_matches('0').to_string())
-        })
-        .map(|digits| {
-            if digits.is_empty() {
-                "0".into()
-            } else {
-                digits
-            }
-        });
-    let Some(pr) = pr else {
-        io.warn(&format!(
-            "test-integrity: merge_group ref names no pull request: {head_ref}"
-        ));
-        return 1;
-    };
-    if let Some(base) = base {
-        let argv = git::args(
-            &[
-                "git",
-                "--no-optional-locks",
-                "-c",
-                "core.attributesFile=/dev/null",
-            ],
-            &["rev-list", "--first-parent", &format!("{base}..{head}")],
-        );
-        let out = match git::run(&argv, None) {
-            Ok(o) => o,
-            Err(e) => return io.crash(&e),
-        };
-        let short = |s: &str| s.chars().take(10).collect::<String>();
-        if out.code != 0 {
-            let stderr = String::from_utf8_lossy(&out.stderr);
-            let detail = py::strip(&stderr);
-            let detail = if detail.is_empty() {
-                git::called_process_error(&argv, out.code)
-                    .trim_start_matches("CalledProcessError: ")
-                    .to_string()
-            } else {
-                detail.to_string()
-            };
-            io.warn(&format!(
-                "test-integrity: cannot inspect merge_group commits {base}..{head}: {detail}"
-            ));
-            return 1;
-        }
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        let commits = py::splitlines(&stdout)
-            .into_iter()
-            .filter(|l| !py::strip(l).is_empty())
-            .count();
-        if commits == 0 {
-            io.warn(&format!(
-                "test-integrity: merge_group contains no commits between {} and {}",
-                short(&base),
-                short(&head)
-            ));
-            return 1;
-        }
-    }
-    io.say(&pr);
-    0
-}
-
 fn dispatch(io: &mut Io, argv: &[String]) -> i32 {
     match argv.first().map(String::as_str) {
         Some("counts") if argv.len() >= 2 => {
@@ -1220,7 +1135,6 @@ fn dispatch(io: &mut Io, argv: &[String]) -> i32 {
         }
         Some("fence") if argv.len() == 2 => fence(io, &argv[1]),
         Some("approval") => approval(io, &argv[1..]),
-        Some("merge-group-pr") => merge_group_pr(io, &argv[1..]),
         _ => io.usage(),
     }
 }

@@ -124,9 +124,8 @@ a completed tool call has not been observed on the host.
 **Changes only (added 26 November 2026, issue #222).** The fingerprint above
 made a briefing all or nothing: any change, including a peer re-editing a file
 it had already edited or two peers swapping places in the order, delivered the
-whole briefing again, every turn and after every tool call. In the third K1
-pilot the `langspan` arm used 1,911k cache tokens against 516k for
-`awareness_only`, mostly from the skill and these repeats. Now a briefing at a
+whole briefing again, every turn and after every tool call. These
+repeats and the skill were most of the extra cache tokens. Now a briefing at a
 prompt or mid-turn carries only what changed since the session was last told,
 and the full view goes only to a session start (a new, resumed or compacted
 context) and to an explicit request (`langspan brief SESSION` or the MCP tool
@@ -229,11 +228,8 @@ context) and to an explicit request (`langspan brief SESSION` or the MCP tool
   `place-told-briefing-response-v10.json`); it comes only in a briefing of
   changes only, which the `briefing_memory` capability already gates, so an
   older coordinator's briefing reads as untold and says the place in full.
-  In the benchmark's dry runs (one run per family, N = 5, seed 7) this and
-  the shorter pointer cut the context added per trial from 22,961 to 14,964
-  bytes in `push_contention`, 37,927 to 24,737 in `discovered_change` and
-  25,000 to 19,314 in `rename_vs_new_caller`, with every trial's combined
-  tests passing and no refusals before or after.
+  This and the shorter pointer cut the context added per trial. The evidence
+  was removed on 23 December 2026 and is in the Git history.
 - *A worktree named from the reader's (added 28 November 2026, issue #674).*
   Where the hook names a peer's worktree, in a peer line or an in-flight
   line, it gives the path from the reader's own worktree root when that is
@@ -260,7 +256,7 @@ once per hook run and phase. The session's activity keeps the turns, the bytes,
 and the largest turn (its own context and the mid-turn notes after it).
 `langspan status` prints them per session with an estimate in tokens at 4
 bytes per token (`BYTES_PER_TOKEN`), an estimate only; `status --json` has the
-counts. The benchmark's run record reports them per task and per trial. The
+counts. The
 budget is 256 bytes, about 64 tokens, per turn on average for a typical
 session (`CONTEXT_BUDGET_BYTES_PER_TURN`), held by
 `a_typical_session_stays_within_the_context_budget_per_turn_and_status_shows_it`:
@@ -270,27 +266,6 @@ session measured 158 bytes per turn (2,054 bytes over 13 turns) with briefings
 of changes only, and 338 bytes per turn (4,397 bytes) with the full view on
 every change; one run each. The skill is in every turn's context too: its test
 keeps every form at most 90% of each host's documented limit.
-
-**Protocol version 7 (added 26 November 2026, review comments 4711375982
-and 4712860167).** A client of version 6 (roadmap F5's build, ADR 0007) or
-earlier reads session activity, briefings and events with
-`deny_unknown_fields`, so a status answer carrying `told`, `told_at_ms` or
-`context`, a briefing with `unchanged`, or an event page with the new events
-would fail to read as a whole once a newer hook had recorded them. Version 5
-already meant H9's `refusal_outcomes` and version 6 F5's landing fields, so
-these fields take version 7. To a version 6, 5, 4 or 3 client, the daemon
-answers without them: activity without `told`, `told_at_ms` and `context`, a
-briefing without `unchanged`, a `briefing_delivered` event without its keys
-and time, and an event page without `context_added` and `told_forgotten`
-events. A version 6 reply keeps a landing's `rebased` and `adapted`; version
-5, 4 and 3 replies also leave out what versions 6, 5 and 4 added (ADR 0007,
-ADR 0019, ADR 0008). A state record too large for one status page comes as
-parts of its JSON, which cannot be reshaped once cut, so the daemon cuts an
-earlier client's parts from the record in that client's version
-(`protocol::encode_record_for`). Apart from recording a rebased or adapted
-landing (ADR 0007), requests of earlier versions are requests of version 7,
-so a version 7 client that a daemon of an earlier build refuses asks again
-once in the version that daemon names.
 
 **Prompt targets (added later, roadmap C8).** A prompt's code briefing finds
 where the prompt's names are defined (at most 12 names, 3 definitions each).
@@ -402,7 +377,7 @@ not handled (it has none of its own: Start, prompt and End belong to the
 parent), so a subagent is briefed only mid-turn, after its completed tool
 calls, and never takes a handoff ([ADR 0009](0009-agent-messages-and-handoff.md)).
 The tests use events constructed in the documented shape and marked so; no
-real subagent capture existed then (`tests/stale_source.rs`, the
+real subagent capture existed then (`tests/hosts/stale_source.rs`, the
 `subagent` tests).
 
 **What a subagent is told about its parent (amended 25 November 2026).** In
@@ -437,14 +412,14 @@ The rule is now:
 `PeerRelation::Parent` is removed from the briefing: the core no longer
 produces it. The briefing is a response, never stored, and hook and daemon
 are one binary, so no stored record or version changes. Tests:
-`crates/langspan-core/tests/briefing.rs`
+`crates/langspan-core/tests/core/briefing.rs`
 (`a_recorded_subagents_first_briefing_names_no_parent` replays the recorded
 coordinator log up to the subagent's first Read and failed before the change
 with the parent and its task line in the briefing;
 `a_subagent_is_not_briefed_about_its_parent_but_still_about_siblings_and_others`,
 `a_parent_sees_its_subagents_files_but_not_their_task_lines`,
 `a_subagents_edit_of_a_file_its_parent_read_is_still_a_stale_read`) and
-`tests/stale_source.rs` through the real hook and daemon with events in the
+`tests/hosts/stale_source.rs` through the real hook and daemon with events in the
 documented shape
 (`a_subagent_is_not_briefed_about_its_parent_and_the_parent_sees_its_subagent_as_its_own`,
 `a_subagent_is_still_refused_a_file_its_parent_is_editing`,
@@ -470,16 +445,12 @@ core does with an eight-hour gap.
 - The briefing reaches the model at session start, at each prompt and, for
   Claude Code, after each completed tool call when it changed. A Codex
   session learns of mid-turn work at its next prompt.
-- On Claude Code an interface notice can also reach a session between its
-  steps, with no hook call of its own ([ADR 0002](0002-claude-code-adapter.md),
-  issue #214). A briefing placed in context records the interface notices it
-  showed (`interface_notices_told`, `via: briefing`): a hook reports the ones
-  its capped text holds (`interface_shown`), so a notice the cap left out is
-  still told between steps, and `langspan_brief` records all it returns. One
-  told between steps
-  is left out of every later briefing, so no notice is told twice through the
-  two paths. A notice a briefing told can still appear in a later briefing
-  that is delivered because something else in it changed, as before.
+- A briefing placed in context records the interface notices it showed
+  (`interface_notices_told`, `via: briefing`): a hook reports the ones its
+  capped text holds (`interface_shown`), so a notice the cap left out still
+  holds a write, and `langspan_brief` records all it returns. A notice a
+  briefing told can still appear in a later briefing that is delivered
+  because something else in it changed (issue #214).
 - A new workspace's repository is recorded as it registers. Waiting for its
   first complete scan (nominally within N × 2 s for N workspaces, longer under
   load) let a session take its first turns with no briefing of a worktree peer
@@ -532,6 +503,9 @@ core does with an eight-hour gap.
   SubagentStart and SubagentStop, so the adapter still refuses a Codex event
   that carries one. Codex has no session-end event in the
   inspected contract, so a Codex session is never marked ended.
+
+**Amended 23 December 2026.** Codex subagent events are covered as Claude
+Code's are: see [ADR 0027](0027-turn-and-batch-events.md).
 
 **Amended 4 December 2026.** The Codex contract inspected above lacked a
 session-end event. On hosts that supply them, `Stop` ends a turn and `SessionEnd`

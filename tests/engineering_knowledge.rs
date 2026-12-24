@@ -1,30 +1,13 @@
 //! The engineering knowledge (docs/engineering/maintaining.md): the catalog,
-//! the principles, the skills and the evaluation cases stay consistent, no
-//! principle disappears, and the tools the skills rely on catch what they
-//! promise to catch. Needs `python3` 3.9 or later on `PATH`.
+//! the principles and the skills stay consistent, no principle disappears,
+//! and the tools the skills rely on catch what they promise to catch.
 
 mod support;
 
 use std::fs;
-use std::process::Command;
 
 fn repo() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
-
-fn python(args: &[&str]) -> (bool, String) {
-    let output = Command::new("python3")
-        .args(["-I", "-B"])
-        .args(args)
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .expect("the knowledge check needs python3 on PATH");
-    let report = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    (output.status.success(), report)
 }
 
 fn gate_checks(args: &[&str]) -> (bool, String) {
@@ -38,18 +21,6 @@ fn gate_checks(args: &[&str]) -> (bool, String) {
         String::from_utf8_lossy(&output.stderr)
     );
     (output.status.success(), report)
-}
-
-#[test]
-fn the_skill_runner_reports_incomplete_host_sessions() {
-    let (ok, report) = python(&["benchmarks/skills/test_run.py"]);
-    assert!(ok, "{report}");
-}
-
-#[test]
-fn independent_engineering_oracles_reject_the_known_defects() {
-    let (ok, report) = python(&["benchmarks/skills/outcomes/test_fixtures.py"]);
-    assert!(ok, "{report}");
 }
 
 #[test]
@@ -73,7 +44,6 @@ fn knowledge_copy(name: &str) -> std::path::PathBuf {
         "docs/engineering/examples.md",
         "docs/engineering-standard.md",
         "docs/engineering.md",
-        "benchmarks/skills/cases.json",
     ] {
         copy(rel);
     }
@@ -375,7 +345,7 @@ fn the_knowledge_check_requires_each_principle_criterion_to_name_a_check_or_conv
     let root = knowledge_copy("crit-script");
     let standard = root.join("docs/engineering-standard.md");
     let text = fs::read_to_string(&standard).unwrap();
-    let replacement = "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | `tools/gate-checks/src/cmd/fixed_sleeps.rs`. |";
+    let replacement = "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | `tools/gate-checks/src/rules/test_waits.rs`. |";
     fs::write(&standard, text.replace(original_row, replacement)).unwrap();
     let (_, report) = gate_checks(&["knowledge-check", "--check", root.to_str().unwrap()]);
     let _ = fs::remove_dir_all(&root);

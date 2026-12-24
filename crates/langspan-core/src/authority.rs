@@ -25,14 +25,10 @@ pub enum Authority {
 pub fn authority(command: &Command) -> Authority {
     match command {
         Command::AutoCheckEnable { .. } => Authority::OwnerGrant,
-        Command::RemoteEnable { .. } => Authority::OwnerGrant,
-        Command::GraphExport { .. } | Command::GraphImport { .. } => Authority::OwnerGrant,
         Command::SetPolicy { .. } => Authority::OwnerGrant,
         Command::WorkspaceRemove { .. } | Command::Compact { .. } => Authority::OwnerGrant,
-        Command::WakeEnable { .. } | Command::ObserveWake { .. } => Authority::OwnerGrant,
         Command::SwarmStop { .. } => Authority::Coordination,
-        Command::WakeDisable { .. }
-        | Command::TaskAdd { .. }
+        Command::TaskAdd { .. }
         | Command::TaskList { .. }
         | Command::TaskUpdate { .. }
         | Command::SwarmEnd { .. }
@@ -43,8 +39,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveSwarm { .. }
         | Command::SwarmAttach { .. }
         | Command::ObserveSessionWaiting { .. }
-        | Command::WakeAttach { .. }
-        | Command::WakeAnswer { .. }
         | Command::WorkspaceRegister { .. }
         | Command::WorkspaceRegisterVerified { .. }
         | Command::WorkspaceList { .. }
@@ -58,27 +52,14 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ForgetTold { .. }
         | Command::ConfirmTold { .. }
         | Command::IntentSet { .. }
-        | Command::IntentPlan { .. }
         | Command::IntentEnd { .. }
-        | Command::Reserve { .. }
         | Command::Admit { .. }
         | Command::AdmitExpected { .. }
         | Command::AdmitTool { .. }
         | Command::ObserveSource { .. }
-        | Command::ReportKeys { .. }
-        | Command::RemoteDisable { .. }
-        | Command::RemoteOutbox { .. }
-        | Command::RemotePublished { .. }
-        | Command::RemoteSent { .. }
-        | Command::ObserveRemote { .. }
-        | Command::ForgetRemote { .. }
-        | Command::RemoteWithdrawn { .. }
         | Command::RecordCheck { .. }
         | Command::FlakyTests { .. }
         | Command::ForgetFlakyTest { .. }
-        | Command::Examples { .. }
-        | Command::RetireExample { .. }
-        | Command::ShowExample { .. }
         | Command::AutoCheckDisable { .. }
         | Command::CheckStatus { .. }
         | Command::LandingReadiness { .. }
@@ -106,46 +87,24 @@ pub fn authority(command: &Command) -> Authority {
         | Command::ObserveCheckoutRun { .. }
         | Command::ObserveUncoordinated { .. }
         | Command::ObserveHosts { .. }
-        | Command::Recap { .. }
-        | Command::Trails { .. }
         | Command::Recall { .. }
-        | Command::History { .. }
-        | Command::Today { .. }
-        | Command::GitTrouble { .. }
         | Command::StateSummary { .. }
-        | Command::Collisions { .. }
-        | Command::CollisionResolve { .. }
-        | Command::Report { .. }
-        | Command::Count { .. }
-        | Command::Usage { .. }
         | Command::StatusLine { .. }
         | Command::RecordRefusal { .. }
         | Command::Policy { .. }
         | Command::Holders { .. }
         | Command::RecordWait { .. }
-        | Command::RecordUsage { .. }
-        | Command::GraphSymbol { .. }
         | Command::GraphReferences { .. }
-        | Command::GraphImpact { .. }
-        | Command::GraphBlindSpots { .. }
-        | Command::GraphPath { .. }
-        | Command::GraphMap { .. }
-        | Command::PlanWork { .. }
         | Command::GraphContext { .. }
-        | Command::GraphInflight { .. }
-        | Command::CheckWrite { .. }
         | Command::CheckCalls { .. }
         | Command::AcknowledgeInterface { .. }
-        | Command::BetweenSteps { .. }
         | Command::InterfaceShown { .. }
-        | Command::OutlineRead { .. }
         | Command::Complete { .. }
         | Command::Observe { .. }
         | Command::ObserveTool { .. }
         | Command::ObserveDisk { .. }
         | Command::ObserveBranch { .. }
         | Command::ObserveWorkspaceGit { .. }
-        | Command::RecordGitTrouble { .. }
         | Command::SessionPrompt { .. }
         | Command::SetPromptTargets { .. }
         | Command::ObservePresence { .. }
@@ -159,7 +118,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::BriefPrepared { .. }
         | Command::RememberPrepared { .. }
         | Command::NoteAnchorsPrepared { .. }
-        | Command::RecordCheckPrepared { .. }
         | Command::Status
         | Command::StatusRecords { .. }
         | Command::Dashboard
@@ -177,14 +135,9 @@ pub fn owner_grant_effect(command: &Command) -> Option<&'static str> {
     }
     Some(match command {
         Command::AutoCheckEnable { .. } => "runs a program after a session's writes",
-        Command::RemoteEnable { .. } => "sends work metadata to a remote",
-        Command::GraphExport { .. } => "writes a file at the path it names",
-        Command::GraphImport { .. } => "reads a file at the path it names",
         Command::SetPolicy { .. } => "changes the policy every session's admission meets",
         Command::WorkspaceRemove { .. } => "ends a workspace's sessions, notes and messages",
         Command::Compact { .. } => "deletes events and receipts",
-        Command::WakeEnable { .. } => "starts an agent unattended for an owner message nobody took",
-        Command::ObserveWake { .. } => "records a step of a wake the coordinator started",
         _ => "acts with the owner's authority",
     })
 }
@@ -201,14 +154,9 @@ mod tests {
     fn owner_grants_are_the_commands_that_act_beyond_coordination_state() {
         for json in [
             r#"{"op":"auto_check_enable","workspace_id":"w","name":"t","argv":["true"],"timeout_s":1}"#,
-            r#"{"op":"remote_enable","workspace_id":"w","remote":"origin","participant":"p","name":"n","share_task":false}"#,
-            r#"{"op":"graph_export","workspace_id":"w","path":"/tmp/x"}"#,
-            r#"{"op":"graph_import","workspace_id":"w","path":"/tmp/x"}"#,
             r#"{"op":"set_policy","workspace_id":"w","case":"conflict","policy":"refuse"}"#,
             r#"{"op":"workspace_remove","workspace_id":"w"}"#,
             r#"{"op":"compact","keep_days":30}"#,
-            r#"{"op":"wake_enable","workspace_id":"w","setting":{"host":"claude-code","path":"/bin/claude","after_s":600,"max_per_day":4,"run_limit_s":1800}}"#,
-            r#"{"op":"observe_wake","workspace_id":"w","wake_id":"k","step":{"step":"finished","result":"exited"}}"#,
         ] {
             assert_eq!(authority(&command(json)), Authority::OwnerGrant, "{json}");
             let effect = owner_grant_effect(&command(json));

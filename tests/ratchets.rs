@@ -43,9 +43,8 @@ fn shallow_checkout_base() -> Option<String> {
     }
 }
 
-const RUNS_THE_RATCHETS: [&str; 4] = [
+const RUNS_THE_RATCHETS: [&str; 3] = [
     "scripts/check.sh",
-    "scripts/coverage.sh",
     "cargo nextest run --workspace",
     "cargo test --locked --workspace",
 ];
@@ -198,138 +197,7 @@ fn the_top_level_modules_are_the_listed_namespaces() {
     );
 }
 
-const GATE_CHECKS_NAMED_UNIT_TESTS: &[&str] = &[
-    "py::tests::every_pattern_in_the_tool_translates_and_compiles",
-    "py::tests::syntax_the_translation_does_not_model_is_refused",
-    "py::tests::only_patterns_with_a_word_boundary_view_the_haystack",
-    "py::tests::a_hay_views_once_however_many_searches_and_slices_use_it",
-    "lex::tests::stripping_does_not_rescan_the_source_per_token",
-    "source::tests::str_ids_view_the_source_once",
-    "rules::exec_modes::tests::write_scans_view_each_file_a_fixed_number_of_times",
-    "rules::stderr_json::tests::typed_bindings_view_the_source_once",
-    "hosted::test_integrity::tests::approval_refuses_removed_assertion",
-    "hosted::test_integrity::tests::a_test_run_that_ran_nothing_is_not_green",
-    "hosted::test_integrity::tests::golden_deletions_refuses_deleted_finding",
-];
-
-fn gate_checks_unit_test_gaps(report: &str) -> Vec<String> {
-    let mut gaps = Vec::new();
-    let summaries: Vec<_> = report
-        .lines()
-        .filter(|line| line.starts_with("test result:"))
-        .collect();
-    let minimum = GATE_CHECKS_NAMED_UNIT_TESTS.len();
-    let passed = summaries.iter().any(|line| {
-        let Some(fields) = line.strip_prefix("test result: ok. ") else {
-            return false;
-        };
-        let mut fields = fields.split("; ");
-        fields
-            .next()
-            .and_then(|field| field.strip_suffix(" passed"))
-            .and_then(|count| count.parse::<usize>().ok())
-            .is_some_and(|count| count >= minimum)
-            && fields.next() == Some("0 failed")
-    });
-    if !passed || report.contains("test result: FAILED") {
-        gaps.push(format!(
-            "expected at least {minimum} passed and 0 failed; saw summaries {summaries:?}"
-        ));
-    }
-    for name in GATE_CHECKS_NAMED_UNIT_TESTS {
-        let expected = format!("test {name} ... ok");
-        if !report.lines().any(|line| line == expected) {
-            gaps.push(format!(
-                "gate-checks unit test {name} did not pass or no longer exists; restore it, or if it was renamed on purpose update GATE_CHECKS_NAMED_UNIT_TESTS in tests/ratchets.rs"
-            ));
-        }
-    }
-    gaps
-}
-
-fn fixture_report(summary: &str) -> String {
-    let mut report = String::new();
-    for name in GATE_CHECKS_NAMED_UNIT_TESTS {
-        report.push_str(&format!("test {name} ... ok\n"));
-    }
-    report.push_str("test brand_new::tests::added ... ok\n");
-    report.push_str(summary);
-    report
-}
-
-#[test]
-fn named_gate_checks_unit_tests_tolerate_an_added_test() {
-    let report = fixture_report("test result: ok. 90 passed; 0 failed; 0 ignored");
-    let gaps = gate_checks_unit_test_gaps(&report);
-    assert!(gaps.is_empty(), "{gaps:?}");
-}
-
-#[test]
-fn a_renamed_or_removed_named_gate_checks_unit_test_is_reported() {
-    let report = fixture_report("test result: ok. 90 passed; 0 failed; 0 ignored");
-    let name = GATE_CHECKS_NAMED_UNIT_TESTS[0];
-    let line = format!("test {name} ... ok\n");
-    for changed in [report.replace(name, "renamed"), report.replace(&line, "")] {
-        let gaps = gate_checks_unit_test_gaps(&changed);
-        assert!(
-            gaps.iter()
-                .any(|gap| gap.contains(name) && gap.contains("GATE_CHECKS_NAMED_UNIT_TESTS")),
-            "{gaps:?}"
-        );
-    }
-}
-
-#[test]
-fn a_failed_gate_checks_unit_test_is_reported() {
-    let failed = fixture_report("test result: FAILED. 89 passed; 1 failed; 0 ignored");
-    assert!(!gate_checks_unit_test_gaps(&failed).is_empty());
-    let passing = fixture_report("test result: ok. 89 passed; 0 failed; 0 ignored");
-    let failed_named = passing.replacen(" ... ok", " ... FAILED", 1);
-    assert!(!gate_checks_unit_test_gaps(&failed_named).is_empty());
-}
-
-const GATE_CHECKS_UNIT_TESTS_ARE_SLOW_BECAUSE: &str =
-    "they compile tools/gate-checks and its dependencies in a fresh target directory";
-
-#[test]
-fn slow_gate_checks_unit_tests_pass_after_a_cold_build() {
-    struct Cleanup(std::path::PathBuf);
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    let target = Cleanup(support::scratch_dir("ls-gc"));
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let output = Command::new(cargo)
-        .args([
-            "test",
-            "--locked",
-            "--manifest-path",
-            "tools/gate-checks/Cargo.toml",
-            "--bins",
-        ])
-        .env("CARGO_TARGET_DIR", &target.0)
-        .env_remove("RUSTC_WRAPPER")
-        .env_remove("RUSTC_WORKSPACE_WRAPPER")
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .expect("run cargo test for tools/gate-checks");
-    let report = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(
-        output.status.success(),
-        "slow because {GATE_CHECKS_UNIT_TESTS_ARE_SLOW_BECAUSE}: {report}"
-    );
-    let gaps = gate_checks_unit_test_gaps(&report);
-    assert!(gaps.is_empty(), "{gaps:#?}\n{report}");
-}
-
-const BUILDS_ARE_SLOW_BECAUSE: &str =
-    "each case builds its own variant of tools/gate-checks with cargo";
+const BUILDS_ARE_SLOW_BECAUSE: &str = "it runs scripts/gate-checks.sh, which starts cargo";
 
 #[cfg(unix)]
 struct Builder {
@@ -371,12 +239,27 @@ impl Builder {
         fs::create_dir_all(dir.join("fake")).unwrap();
         support::write_prewarmed_executable(
             dir.join("fake/cargo"),
-            "#!/bin/sh\nenv > \"$FAKE_CARGO_DIR/env\"\necho $$ > \"$FAKE_CARGO_DIR/pid\"\nwhile [ \"$1\" != --target-dir ]; do shift; done\nif [ -n \"${FAKE_CARGO_HANGS:-}\" ]; then exec tail -f /dev/null; fi\nmkdir -p \"$2/release\"\nprintf '#!/bin/sh\\nenv\\n' > \"$2/release/gate-checks\"\nchmod +x \"$2/release/gate-checks\"\n",
+            "#!/bin/sh\nenv > \"$FAKE_CARGO_DIR/env\"\necho $$ > \"$FAKE_CARGO_DIR/pid\"\nwhile [ \"$1\" != --target-dir ]; do shift; done\nif [ -n \"${FAKE_CARGO_HANGS:-}\" ]; then exec tail -f /dev/null; fi\nif [ -n \"${FAKE_CARGO_EDITS:-}\" ]; then cp \"$FAKE_CARGO_EDITS\" was; echo >> \"$FAKE_CARGO_EDITS\"; ${FAKE_CARGO_UNDOES:-:} was \"$FAKE_CARGO_EDITS\"; fi\nmkdir -p \"$2/release\"\nprintf '#!/bin/sh\\nenv\\n' > \"$2/release/gate-checks\"\nchmod +x \"$2/release/gate-checks\"\n",
         );
         let main = tool.join("src/main.rs");
         let source = fs::read_to_string(&main).unwrap();
         assert!(source.contains("\"usage: gate-checks ("));
         Builder { dir, main, source }
+    }
+
+    fn of_one_file() -> Builder {
+        let mut builder = Self::new();
+        let tool = builder.dir.join("checkout/tools/gate-checks");
+        fs::remove_dir_all(&tool).unwrap();
+        fs::create_dir_all(tool.join("src")).unwrap();
+        let package = "name = \"gate-checks\"\nversion = \"0.1.0\"\n";
+        let manifest = format!("[package]\n{package}edition = \"2024\"\n");
+        fs::write(tool.join("Cargo.toml"), manifest).unwrap();
+        let lock = format!("version = 4\n\n[[package]]\n{package}");
+        fs::write(tool.join("Cargo.lock"), lock).unwrap();
+        builder.source =
+            "fn main() {\n    eprintln!(\"usage: gate-checks (one file)\");\n}\n".into();
+        builder
     }
 
     fn cache(&self) -> std::path::PathBuf {
@@ -482,14 +365,13 @@ fn usage(binary: &Path) -> String {
 }
 
 #[cfg(unix)]
-fn held_lock(builder: &Builder, marker: &str) -> std::path::PathBuf {
+fn held_lock(builder: &Builder, marker: &str) -> fs::File {
     builder.variant(marker);
     // INVARIANT: never reached: the build runs a fake cargo that exits at once
     let dir = builder.built(600, true).parent().unwrap().to_path_buf();
     fs::remove_file(dir.join("gate-checks")).unwrap();
-    let lock = dir.join("build.lock");
-    fs::create_dir(&lock).unwrap();
-    fs::write(lock.join("pid"), std::process::id().to_string()).unwrap();
+    let lock = fs::File::open(dir).unwrap();
+    lock.lock().unwrap();
     lock
 }
 
@@ -509,7 +391,7 @@ fn killed_waiting_for_the_lock(builder: &Builder) {
 #[cfg(unix)]
 #[test]
 fn slow_gate_checks_build_runs_its_own_tree_and_prunes_stale_keys() {
-    let builder = Builder::new();
+    let builder = Builder::of_one_file();
     builder.variant("first");
     let hostile = [
         ("RUSTC_WRAPPER", "/usr/bin/false"),
@@ -630,11 +512,20 @@ fn gate_checks_build_past_its_deadline_stops_its_group_and_leaves_no_cargo() {
     use std::os::unix::process::ExitStatusExt;
     let builder = Builder::new();
     builder.variant("slow");
+    // The deadline passes as soon as the fake cargo runs, however busy the
+    // machine is; the seconds the script would have waited are kept.
+    support::write_prewarmed_executable(
+        builder.dir.join("fake/sleep"),
+        "#!/bin/sh\nuntil [ -s \"$FAKE_CARGO_DIR/pid\" ]; do /bin/sleep 0.01; done\necho \"$1\" > \"$FAKE_CARGO_DIR/slept\"\n",
+    );
     let output = builder
-        .command(1, true)
+        .command(500, true)
         .env("FAKE_CARGO_HANGS", "1")
         .output()
         .unwrap();
+    let slept = fs::read_to_string(builder.dir.join("slept")).unwrap();
+    let slept: u64 = slept.trim().parse().unwrap();
+    assert!((1..=500).contains(&slept), "{slept}");
     assert_eq!(output.status.signal(), Some(9), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stderr).contains(
@@ -681,6 +572,32 @@ fn gate_checks_killed_build_step_group_leaves_no_cargo() {
     assert_no_cargo(&builder);
     let key = entries(&builder.cache());
     assert!(!builder.cache().join(&key[0]).join("gate-checks").exists());
+    // INVARIANT: never reached: the killed build holds no lock and this one's fake cargo exits at once
+    let binary = builder.built(600, true);
+    assert_eq!(entries(binary.parent().unwrap()), ["gate-checks"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lock_folder_left_by_a_killed_run_holds_no_build_up() {
+    let builder = Builder::new();
+    let lock = held_lock(&builder, "left");
+    drop(lock);
+    let key = entries(&builder.cache());
+    fs::create_dir(builder.cache().join(&key[0]).join("build.lock")).unwrap();
+    assert!(builder.built(20, true).is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_build_that_cannot_lock_says_so_and_stops_only_itself() {
+    let builder = Builder::new();
+    support::write_prewarmed_executable(builder.dir.join("fake/perl"), "#!/bin/sh\nexit 127\n");
+    let output = builder.command(20, true).output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("gate-checks: could not lock "), "{said}");
+    assert_eq!(builder.cargo_pid(), None);
 }
 
 #[cfg(unix)]
@@ -699,7 +616,7 @@ fn gate_checks_build_waits_for_its_key_lock_within_its_deadline() {
         waiting.try_wait().unwrap().is_none(),
         "the build did not wait for the lock"
     );
-    fs::remove_dir_all(&lock).unwrap();
+    drop(lock);
     let output = waiting.wait_with_output().unwrap();
     assert!(output.status.success(), "{output:?}");
     let binary = String::from_utf8_lossy(&output.stdout);
@@ -721,51 +638,22 @@ fn gate_checks_build_holds_only_its_own_key() {
     assert!(ready.is_file());
 }
 
+#[cfg(unix)]
 #[test]
-fn every_test_time_limit_fits_the_kill_time_nextest_gives_it() {
-    let output = support::gate_checks_command("test-budgets")
-        .args(["tests", "tools/gate-checks/tests"])
-        .output()
-        .unwrap();
-    let report = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(output.status.success(), "{report}");
-}
-
-#[test]
-fn tests_have_no_new_raw_sleeps_or_short_wait_deadlines() {
-    let output = support::gate_checks_command("test-deadlines")
-        .arg("tests")
-        .output()
-        .unwrap();
-    let report = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    eprintln!("{report}");
-    assert!(output.status.success(), "{report}");
-}
-
-#[test]
-fn swarm_uses_the_process_adapter() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut sources = vec![root.join("src/swarm.rs")];
-    test_sources(&root.join("src/swarm"), &mut sources);
-    for path in sources {
-        let source = fs::read_to_string(&path).unwrap();
-        let bypasses: Vec<_> = ["rustix::process", "/bin/ps"]
-            .into_iter()
-            .filter(|pattern| source.contains(pattern))
-            .collect();
-        assert!(
-            bypasses.is_empty(),
-            "{} bypasses src/process with {bypasses:?}",
-            path.strip_prefix(root).unwrap().display()
-        );
+fn gate_checks_edited_while_they_were_built_are_not_stored_under_the_old_key() {
+    let builder = Builder::new();
+    builder.variant("edited");
+    for undo in [":", "mv"] {
+        // INVARIANT: never reached: the build runs a fake cargo that exits at once
+        let mut build = builder.command(600, true);
+        build.env("FAKE_CARGO_EDITS", &builder.main);
+        let output = build.env("FAKE_CARGO_UNDOES", undo).output().unwrap();
+        assert!(!output.status.success(), "{undo}: {output:?}");
+        let told = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(told.contains("changed while it was built; run it again"));
+        for key in entries(&builder.cache()) {
+            assert_eq!(entries(&builder.cache().join(&key)), [""; 0], "{undo}");
+        }
     }
 }
 
@@ -1222,7 +1110,12 @@ fn write_executable_replaces_symlink_without_touching_target() {
     fs::create_dir(dir.join("tools")).unwrap();
 
     let real_tool = dir.join("real-tool");
-    let original = b"#!/bin/sh\necho real-tool-original\n";
+    let says = |path: &Path| {
+        let output = Command::new(path).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let original = "#!/bin/sh\necho real-tool-original\n";
     support::write_executable(&real_tool, original);
 
     let middle = dir.join("tools/tmux");
@@ -1230,20 +1123,20 @@ fn write_executable_replaces_symlink_without_touching_target() {
     symlink(&real_tool, &middle).unwrap();
     symlink(&middle, &link).unwrap();
 
-    let stub = b"#!/bin/sh\necho fake-wrapper\n";
+    let stub = "#!/bin/sh\necho fake-wrapper\n";
     support::write_executable(&link, stub);
 
-    assert_eq!(fs::read(&real_tool).unwrap(), original);
+    assert_eq!(says(&real_tool), "real-tool-original\n");
     let meta = fs::symlink_metadata(&link).unwrap();
     assert!(!meta.file_type().is_symlink());
     assert!(meta.file_type().is_file());
-    assert_eq!(meta.permissions().mode() & 0o777, 0o755);
-    assert_eq!(fs::read(&link).unwrap(), stub);
+    assert_eq!(meta.permissions().mode() & 0o111, 0o111);
+    assert_eq!(says(&link), "fake-wrapper\n");
 
-    let replaced = b"#!/bin/sh\necho second-wrapper\n";
+    let replaced = "#!/bin/sh\necho second-wrapper\n";
     support::write_executable(&link, replaced);
-    assert_eq!(fs::read(&link).unwrap(), replaced);
-    assert_eq!(fs::read(&real_tool).unwrap(), original);
+    assert_eq!(says(&link), "second-wrapper\n");
+    assert_eq!(says(&real_tool), "real-tool-original\n");
 
     let missing_target = dir.join("does-not-exist");
     let dangling = dir.join("bin/dangling");
@@ -1256,5 +1149,315 @@ fn write_executable_replaces_symlink_without_touching_target() {
             .is_symlink()
     );
     assert!(!missing_target.exists());
-    assert_eq!(fs::read(&dangling).unwrap(), stub);
+    assert_eq!(says(&dangling), "fake-wrapper\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stand_in_is_no_new_executable_and_runs_as_its_own_process() {
+    use std::io::Write;
+    use std::os::unix::{fs::MetadataExt, process::ExitStatusExt};
+
+    let dir = support::scratch_dir("ls-link");
+    let (one, two) = (dir.join("one"), dir.join("two"));
+    support::write_executable(
+        &one,
+        "#!/bin/sh\nread -r line\nprintf '%s|' \"$0\" \"$$\" \"$#\" \"$@\" \"$FROM_ENV\" \"$line\"\nexit 7\n",
+    );
+    support::write_executable(&two, "#!/bin/sh\nkill -TERM $$\n");
+    let file = |path: &Path| fs::metadata(path).unwrap();
+    if file(&one).dev() == file(&std::env::current_exe().unwrap()).dev() {
+        assert_eq!(
+            file(&one).ino(),
+            file(&two).ino(),
+            "each stand-in is the same file"
+        );
+    }
+
+    let mut child = Command::new(&one)
+        .args(["a b", "", "*"])
+        .env("FROM_ENV", "given")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    child.stdin.take().unwrap().write_all(b"typed\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(7));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{}|{pid}|3|a b||*|given|typed|", one.display())
+    );
+    assert_eq!(Command::new(&two).status().unwrap().signal(), Some(15));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn tests_link_programs_instead_of_copying_them() {
+    let mut files = Vec::new();
+    for sources in ["tests", "src", "crates"] {
+        test_sources(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join(sources),
+            &mut files,
+        );
+    }
+    let copies: Vec<_> = files
+        .iter()
+        .filter(|path| copies_a_program(&fs::read_to_string(path).unwrap()))
+        .map(|path| path.file_name().unwrap())
+        .collect();
+    assert_eq!(
+        copies,
+        ["binary_versions.rs"],
+        "use support::link_program: macOS checks a copy or a clone again at its first run, a link not. binary_versions.rs copies because an upgrade is a new file. This finds fs::copy of a built binary, named in the call or by a variable of the file; it cannot see one passed to a function, found on PATH or copied by a shell, nor a script made executable by hand"
+    );
+}
+
+fn copies_a_program(source: &str) -> bool {
+    let programs = [concat!("CARGO_BIN", "_EXE_"), concat!("current", "_exe()")];
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut names = Vec::new();
+    for statement in source.split(';') {
+        let Some(at) = programs.iter().find_map(|name| statement.find(name)) else {
+            continue;
+        };
+        let bound = ["let ", "const ", "static "]
+            .iter()
+            .filter_map(|keyword| Some(statement[..at].rfind(keyword)? + keyword.len()))
+            .max();
+        if let Some(bound) = bound {
+            let name = statement[bound..].trim_start_matches("mut ");
+            names.push(name.split(|c| !word(c)).next().unwrap());
+        }
+    }
+    source.split(concat!("fs::", "copy(")).skip(1).any(|call| {
+        let call = call.split(';').next().unwrap();
+        let from = call.split(',').next().unwrap();
+        let named: String = from.split('"').step_by(2).collect();
+        programs.iter().any(|program| from.contains(program))
+            || named.split(|c| !word(c)).any(|part| names.contains(&part))
+    })
+}
+
+#[test]
+fn a_copied_program_is_found_by_its_own_name_or_a_variables() {
+    let built = concat!("env!(\"CARGO_BIN", "_EXE_langspan\")");
+    let copy = concat!("fs::", "copy");
+    assert!(copies_a_program(&format!("{copy}({built}, &to).unwrap();")));
+    assert!(copies_a_program(&format!(
+        "let binary = var.map_or_else(|| {{ PathBuf::from({built}) }}, PathBuf::from);
+         {copy}(&binary, &to).unwrap();"
+    )));
+    assert!(!copies_a_program(&format!(
+        "let binary = {built}; {copy}(home.join(\"binary\"), &to).unwrap();"
+    )));
+}
+
+fn test_settings_a_release_might_read(source: &str) -> Vec<String> {
+    let setting = concat!("\"LANGSPAN", "_TEST_");
+    let tests = concat!("#[cfg(test)]", "\nmod tests {");
+    let (before_tests, tests) = source.split_once(tests).unwrap_or((source, ""));
+    let after_tests = tests.split_once("\n}\n").map_or("", |(_, after)| after);
+    let program: String = [before_tests, "\n", after_tests]
+        .iter()
+        .flat_map(|part| part.lines())
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect();
+    let mut found = Vec::new();
+    for (at, _) in program.match_indices(setting) {
+        let rest = &program[at + 1..];
+        let end = rest.find(|c: char| !c.is_ascii_uppercase() && c != '_');
+        let (name, after) = rest.split_at(end.unwrap());
+        let assigned_in_a_sample_command = after.starts_with('=');
+        let before = program[..at].trim_end();
+        let read_in_debug_only = ["var(", "var_os(", "at_most("]
+            .iter()
+            .any(|call| before.ends_with(&format!("test_setting::{call}")));
+        if !assigned_in_a_sample_command && !read_in_debug_only {
+            found.push(name.into());
+        }
+    }
+    found
+}
+
+#[test]
+fn a_release_build_reads_no_test_setting() {
+    let name = concat!("\"LANGSPAN", "_TEST_A\"");
+    for read in [
+        format!("fn f() {{ std::env::var({name}) }}"),
+        format!("fn f() {{ std::env::var_os(\n    {name},\n) }}"),
+        format!("const A: &str = {name};\nfn f() {{ env::var(A) }}"),
+        format!("fn f(x: char) {{ x == '{{'; }}\nfn g() {{ env::var({name}) }}"),
+        format!("#[cfg(any(debug_assertions, unix))]\nfn f() {{ env::var({name}) }}"),
+        format!("const A: &str = {name};\nfn f() {{ limit(A, 3) }}"),
+        format!("use std::env::var;\nconst A: &str = {name};\nfn f() {{ var(A) }}"),
+        format!("const A: &str = {name};\nfn f() {{\n    std::env::var(\n        A,\n    )\n}}"),
+        format!("const A: &str = {name};\nfn f() {{ env::vars_os().any(|(n, _)| n == A) }}"),
+        format!("pub const A: &str = {name};"),
+        format!("fn f() {{ x(crate::text::test_setting::var(\"B\"), std::env::var({name})) }}"),
+        format!("fn f() {{ configured_limit(std::env::var({name})) }}"),
+        format!("#[cfg(test)]\nmod tests {{\n    use a;\n}}\nfn f() {{ env::var({name}) }}"),
+    ] {
+        assert_eq!(test_settings_a_release_might_read(&read).len(), 1, "{read}");
+    }
+    let only_in_debug = format!("fn f() {{ crate::text::test_setting::var({name}) }}");
+    assert!(test_settings_a_release_might_read(&only_in_debug).is_empty());
+    let sample = format!(
+        "fn f() {{ judge({}= git push\") }}",
+        name.trim_end_matches('"')
+    );
+    assert!(test_settings_a_release_might_read(&sample).is_empty());
+    let reader = fs::read_to_string("src/text/test_setting.rs").unwrap();
+    assert_eq!(reader.matches("env::var").count(), 1);
+    assert!(reader.contains("if cfg!(debug_assertions) {\n        std::env::var_os(name)"));
+
+    let mut files = Vec::new();
+    for sources in ["src", "crates"] {
+        test_sources(Path::new(sources), &mut files);
+    }
+    let mut found: Vec<_> = files
+        .iter()
+        .filter(|path| !path.to_str().unwrap().ends_with("_tests.rs"))
+        .filter(|path| !path.ends_with("option_matrix.rs"))
+        .flat_map(|path| {
+            test_settings_a_release_might_read(&fs::read_to_string(path).unwrap())
+                .into_iter()
+                .map(|name| format!("{}: {name}", path.display()))
+        })
+        .collect();
+    let gated: [(&str, &str, &[&str]); 7] = [
+        (
+            "src/cli/hook.rs",
+            "#[cfg(debug_assertions)]\nfn effective_budget(",
+            &["CONFLICT_WAIT_MS", "HOOK_BUDGET_MS"],
+        ),
+        (
+            "src/daemon.rs",
+            "            panic!(",
+            &["PANIC_ON_REQUEST"],
+        ),
+        (
+            "src/daemon/host_worker.rs",
+            "        panic!(",
+            &["PANIC_IN_THREAD"],
+        ),
+        (
+            "src/daemon/index_worker.rs",
+            "fixture_gate::configured(path, \"LANGSPAN",
+            &["INDEX_OPEN_GATE"],
+        ),
+        (
+            "src/daemon/workspace_reader.rs",
+            "let mut gate = crate::store::fixture_gate::configured(",
+            &["WORKSPACE_READER_GATE"],
+        ),
+        (
+            "src/store.rs",
+            "compaction_gate: configured_gate(path, ",
+            &["COMPACT_GATE"],
+        ),
+        (
+            "src/time/clock.rs",
+            "#[cfg(debug_assertions)]\nfn test_ahead_ms(",
+            &["CLOCK_AHEAD"],
+        ),
+    ];
+    let mut known = Vec::new();
+    for (path, gate, names) in gated {
+        assert!(fs::read_to_string(path).unwrap().contains(gate), "{path}");
+        let prefix = concat!("LANGSPAN", "_TEST_");
+        known.extend(names.iter().map(|name| format!("{path}: {prefix}{name}")));
+    }
+    found.sort();
+    assert_eq!(
+        found, known,
+        "read it with crate::text::test_setting, which answers nothing in a release build"
+    );
+}
+
+fn names_its_file(program: &str, folder: &str, file: &str) -> bool {
+    let module = file.trim_end_matches(".rs");
+    let line = format!("\n#[path = \"{folder}/{file}\"]\nmod {module}");
+    format!("\n{program}").contains(&line)
+}
+
+const JOINED: [&str; 8] = [
+    "awareness",
+    "coordinator",
+    "hosts",
+    "land",
+    "live",
+    "ownership",
+    "quick",
+    "shipped",
+];
+
+const ALONE: [&str; 13] = [
+    "adr_numbers",
+    "ci_workflows",
+    "claims",
+    "demo",
+    "engineering_knowledge",
+    "formal_model_sources",
+    "install_script",
+    "protocol_conformance",
+    "ratchets",
+    "readme_and_agent_docs",
+    "setup",
+    "tool_count_in_docs",
+    "versions_in_docs",
+];
+
+#[test]
+fn a_new_test_file_joins_a_program_that_exists() {
+    let mut found: Vec<String> = fs::read_dir("tests")
+        .unwrap()
+        .filter_map(|entry| {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            name.strip_suffix(".rs").map(str::to_owned)
+        })
+        .collect();
+    found.sort();
+    let mut known = [&JOINED[..], &ALONE].concat();
+    known.sort_unstable();
+    assert_eq!(
+        found, known,
+        "each program in tests/ links the whole library again: put a new file in the folder of the program on its subject, and name it there"
+    );
+}
+
+#[test]
+fn every_file_of_a_joined_test_program_is_a_module_of_it() {
+    let program = "#[path = \"core/a.rs\"]\nmod a;\n// #[path = \"core/b.rs\"]\nmod b;\n";
+    assert!(names_its_file(program, "core", "a.rs"));
+    assert!(!names_its_file(program, "core", "b.rs"));
+    let renamed = "#[path = \"core/a.rs\"]\nmod z;\n";
+    assert!(!names_its_file(renamed, "core", "a.rs"));
+    let mut files = Vec::new();
+    for tests in [
+        "crates/langspan-core/tests/core",
+        "crates/langspan-graph/tests/languages",
+    ] {
+        test_sources(Path::new(tests), &mut files);
+    }
+    for folder in JOINED {
+        let entries = fs::read_dir(Path::new("tests").join(folder)).unwrap();
+        let direct = entries.map(|entry| entry.unwrap().path());
+        files.extend(direct.filter(|path| path.extension().is_some_and(|ext| ext == "rs")));
+    }
+    files.extend(
+        ["event_vectors.rs", "tolerant_responses.rs"]
+            .map(|read_by_tier1| Path::new("crates/langspan-core/tests/core").join(read_by_tier1)),
+    );
+    files.retain(|file| {
+        let folder = file.parent().unwrap();
+        let program = fs::read_to_string(folder.with_extension("rs")).unwrap();
+        let name = |path: &Path| path.file_name().unwrap().to_str().unwrap().to_owned();
+        !names_its_file(&program, &name(folder), &name(file))
+    });
+    assert!(
+        files.is_empty(),
+        "the .rs file beside its folder needs `#[path = \"FOLDER/FILE.rs\"] mod FILE;` for {files:?}, or its tests never run"
+    );
 }

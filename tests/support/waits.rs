@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 /// Waits for `ready` to return `Ok`, looking every 20 ms, and returns its
 /// value. After `limit` it fails, naming `what` it waited for and the last
 /// `Err` it saw. Use it, not a fixed sleep, before an assertion (issue
@@ -99,22 +97,4 @@ pub fn settles<T: PartialEq + std::fmt::Debug>(
             return value;
         }
     }
-}
-
-/// Waits until the wall clock reaches the next whole second: for a test of
-/// a window given in RFC 3339 to the second, so what happened before the
-/// call falls in an earlier second than what happens after it.
-pub fn next_wall_second() {
-    let second = || {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs()
-    };
-    let start = second();
-    wait_until(
-        "the wall clock's next second",
-        std::time::Duration::from_secs(5),
-        || second() > start,
-    );
 }

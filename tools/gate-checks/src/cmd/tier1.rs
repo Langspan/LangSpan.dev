@@ -1,13 +1,14 @@
 mod main_red;
-mod proc;
 
+use crate::proc;
 use main_red::{MAIN_RED_SECONDS, MainRed};
 use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::Arc;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const TOTAL: u64 = 59;
@@ -15,8 +16,6 @@ pub const DISCOVERY: u64 = 3;
 const TEST_INTEGRITY_SECONDS: f64 = 3.5;
 const CARGO_CHECK_SECONDS: u64 = 55;
 const GATE_CHECKS_SECONDS: u64 = 5;
-const NODE_MISSING: &str =
-    "Node.js is missing from PATH. Install Node.js 22.18 or later to check the TypeScript mirror.";
 
 type Step = (u64, Vec<String>);
 type Lane = Vec<Step>;
@@ -36,7 +35,7 @@ fn policy() -> PathBuf {
 }
 
 fn words(argv: &[&str]) -> Vec<String> {
-    proc::words(argv)
+    argv.iter().map(|word| (*word).to_owned()).collect()
 }
 
 fn gate_checks(policy: &Path, args: &[&str]) -> Vec<String> {
@@ -208,22 +207,9 @@ fn contract_steps(paths: &[&str]) -> Vec<Step> {
     let core_or_protocol = paths
         .iter()
         .any(|p| p.starts_with("crates/langspan-core/src/") || *p == "src/protocol.rs");
-    if core_or_protocol
-        || has("crates/langspan-core/tests/golden/error_codes.txt")
-        || paths.iter().any(|p| p.starts_with("clients/typescript/"))
-    {
-        steps.push((
-            3,
-            words(&[
-                "node",
-                "--test",
-                "clients/typescript/test/rust-source.test.ts",
-            ]),
-        ));
-    }
     let nextest = ["cargo", "nextest", "run", "--locked", "-p"];
-    let wire = has("crates/langspan-core/tests/event_vectors.rs")
-        || has("crates/langspan-core/tests/tolerant_responses.rs");
+    let wire = has("crates/langspan-core/tests/core/event_vectors.rs")
+        || has("crates/langspan-core/tests/core/tolerant_responses.rs");
     if core_or_protocol
         || wire
         || paths
@@ -234,9 +220,9 @@ fn contract_steps(paths: &[&str]) -> Vec<Step> {
         argv.extend(words(&[
             "langspan-core",
             "--test",
-            "event_vectors",
-            "--test",
-            "tolerant_responses",
+            "core",
+            "-E",
+            "test(/^(event_vectors|tolerant_responses)::/)",
         ]));
         steps.push((CARGO_CHECK_SECONDS, argv));
     }
@@ -281,33 +267,10 @@ fn checks(policy: &Path, macos: bool) -> Vec<(Scope, u64, Vec<String>)> {
             2,
             gate_checks(policy, &["knowledge-check", "--check"]),
         ),
-        (
-            Scope::Always,
-            2,
-            gate_checks(policy, &["fixed-sleeps", "tests"]),
-        ),
-        (
-            Scope::Always,
-            2,
-            gate_checks(
-                policy,
-                &["test-budgets", "tests", "tools/gate-checks/tests"],
-            ),
-        ),
         (Scope::Workflows, 2, words(&["actionlint", "-shellcheck="])),
         (Scope::Rust, 9, words(&["cargo", "fmt", "--all", "--check"])),
         (Scope::Always, 2, gate_checks(policy, &["model-refs"])),
         (Scope::Always, 2, gate_checks(policy, &["skill-size"])),
-        (
-            Scope::Always,
-            2,
-            gate_checks(policy, &["fixed-sleeps", "tools/release-smoke/tests"]),
-        ),
-        (
-            Scope::Always,
-            2,
-            gate_checks(policy, &["test-budgets", "tools/release-smoke/tests"]),
-        ),
     ]
 }
 
@@ -317,7 +280,7 @@ fn workflow_files() -> Vec<String> {
         .flatten()
         .flatten()
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name.ends_with(".yml") && !name.ends_with(".lock.yml"))
+        .filter(|name| name.ends_with(".yml"))
         .map(|name| format!(".github/workflows/{name}"))
         .collect();
     files.sort();
@@ -419,13 +382,60 @@ fn stop(message: &str) -> ! {
     std::process::exit(137)
 }
 
-fn watchdog(after: Duration, message: &'static str, done: Arc<AtomicBool>) {
+fn watchdog(after: Duration, selected: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         std::thread::sleep(after);
-        if !done.load(Ordering::SeqCst) {
-            stop(message);
-        }
+        let phase = if selected.load(Ordering::SeqCst) {
+            ""
+        } else {
+            " in path selection"
+        };
+        stop(&format!(
+            "tier1 timed out{phase}; still running:{}",
+            running()
+        ));
     });
+}
+
+fn running() -> String {
+    let group = unsafe { libc::getpgrp() }.to_string();
+    let listed = proc::capture(
+        Command::new("ps").args(["-axww", "-o", "pgid=,etime=,command="]),
+        Duration::from_millis(500),
+    );
+    let listed = listed.map(|ran| ran.stdout).unwrap_or_default();
+    listed
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix(&group)?.strip_prefix(' '))
+        .filter(|command| !command.contains("ps -axww"))
+        .map(|command| format!("\n  {command}"))
+        .collect()
+}
+
+static OUTPUT: Mutex<()> = Mutex::new(());
+
+fn emit(to_stderr: bool, line: &[u8]) {
+    let _held = OUTPUT.lock().unwrap_or_else(PoisonError::into_inner);
+    let _ = if to_stderr {
+        std::io::stderr().lock().write_all(line)
+    } else {
+        let mut out = std::io::stdout().lock();
+        out.write_all(line).and_then(|()| out.flush())
+    };
+}
+
+fn forward(source: impl Read + Send + 'static, to_stderr: bool) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(source);
+        let mut line = Vec::new();
+        while reader
+            .read_until(b'\n', &mut line)
+            .is_ok_and(|read| read > 0)
+        {
+            emit(to_stderr, &line);
+            line.clear();
+        }
+    })
 }
 
 fn run_lane(steps: &Lane) -> Result<(), String> {
@@ -434,16 +444,22 @@ fn run_lane(steps: &Lane) -> Result<(), String> {
         let utc = utc_now();
         println!("land-gate: {utc} {step} (limit {seconds}s)");
         let start = Instant::now();
-        let mut child = match Command::new(&argv[0]).args(&argv[1..]).spawn() {
+        let spawned = Command::new(&argv[0])
+            .args(&argv[1..])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        let mut child = match spawned {
             Ok(child) => child,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                if argv[0] == "node" {
-                    return Err(NODE_MISSING.to_owned());
-                }
                 return Err(format!("No such file or directory: '{}'", argv[0]));
             }
             Err(error) => return Err(format!("{}: {error}", argv[0])),
         };
+        let forwarders = [
+            child.stdout.take().map(|out| forward(out, false)),
+            child.stderr.take().map(|err| forward(err, true)),
+        ];
         let deadline = start + Duration::from_secs(*seconds);
         let status = loop {
             match child.try_wait() {
@@ -455,22 +471,25 @@ fn run_lane(steps: &Lane) -> Result<(), String> {
                 Err(error) => return Err(format!("{step}: {error}")),
             }
         };
+        for forwarder in forwarders.into_iter().flatten() {
+            let _ = forwarder.join();
+        }
         if !status.success() {
-            if argv[0] == "node" {
-                eprintln!(
-                    "land-gate: Update the TypeScript mirror to match the reported Rust type."
-                );
-            }
-            if argv.iter().any(|arg| arg == "tolerant_responses") {
-                eprintln!(
-                    "land-gate: If a request or stored event accepts unknown fields, add #[serde(deny_unknown_fields)] to the type at the reported path."
+            if argv.iter().any(|arg| arg.contains("tolerant_responses")) {
+                emit(
+                    true,
+                    b"land-gate: If a request or stored event accepts unknown fields, add #[serde(deny_unknown_fields)] to the type at the reported path.\n",
                 );
             }
             return Err(format!("{step} failed ({status})"));
         }
-        println!(
-            "land-gate: {step} passed in {:.2}s",
-            start.elapsed().as_secs_f64()
+        emit(
+            false,
+            format!(
+                "land-gate: {step} passed in {:.2}s\n",
+                start.elapsed().as_secs_f64()
+            )
+            .as_bytes(),
         );
     }
     Ok(())
@@ -509,8 +528,7 @@ fn integrity_record(base: &str) -> Option<String> {
         Ok(path) => path,
         Err(e) => return Some(error(e.to_string())),
     };
-    let argv = vec![
-        checker.to_string_lossy().into_owned(),
+    let argv = [
         "test-integrity".to_owned(),
         "diff".to_owned(),
         "--base".to_owned(),
@@ -520,7 +538,8 @@ fn integrity_record(base: &str) -> Option<String> {
         "--json".to_owned(),
         out_path.to_string_lossy().into_owned(),
     ];
-    let line = match proc::capture(&argv, Duration::from_secs_f64(TEST_INTEGRITY_SECONDS)) {
+    let limit = Duration::from_secs_f64(TEST_INTEGRITY_SECONDS);
+    let line = match proc::capture(Command::new(checker).args(argv), limit) {
         Ok(ran) if matches!(ran.status.code(), Some(0 | 1)) && out_path.is_file() => {
             let data = std::fs::read_to_string(&out_path)
                 .map_err(|e| e.to_string())
@@ -583,14 +602,8 @@ enum Done {
 
 fn run() -> Result<(), String> {
     lead_own_group();
-    let start = Instant::now();
-    let left = budget_left();
-    let discovered = Arc::new(AtomicBool::new(false));
-    watchdog(
-        Duration::from_secs(DISCOVERY).min(left),
-        "path selection timed out",
-        discovered.clone(),
-    );
+    let selected = Arc::new(AtomicBool::new(false));
+    watchdog(budget_left(), selected.clone());
     let policy = policy();
     let base = resolve_base(&policy)?;
     let paths = changed_paths(&base)?;
@@ -602,12 +615,7 @@ fn run() -> Result<(), String> {
     if DISCOVERY + MAIN_RED_SECONDS > TOTAL || sums.into_iter().any(|sum| DISCOVERY + sum > TOTAL) {
         return Err("declared tier1 lanes exceed the landing budget".into());
     }
-    discovered.store(true, Ordering::SeqCst);
-    watchdog(
-        left.saturating_sub(start.elapsed()),
-        "tier1 timed out",
-        Arc::new(AtomicBool::new(false)),
-    );
+    selected.store(true, Ordering::SeqCst);
     let (remote, _) = land_target(&policy)?;
     let integrity = {
         let base = base.clone();
@@ -724,7 +732,7 @@ mod tests {
             "packages": [
                 package("langspan", "", &["bin", "lib", "test"]),
                 package("langspan-core", "crates/langspan-core/", &["lib", "test"]),
-                package("langspan-windows", "crates/langspan-windows/", &["lib"]),
+                package("langspan-graph", "crates/langspan-graph/", &["lib"]),
             ],
         })
     }
@@ -749,12 +757,12 @@ mod tests {
     #[test]
     fn a_library_crate_source_change_lints_the_whole_workspace() {
         assert_workspace(&["crates/langspan-core/src/lib.rs"]);
-        assert_workspace(&["src/lib.rs", "crates/langspan-windows/src/acl.rs"]);
+        assert_workspace(&["src/lib.rs", "crates/langspan-graph/src/lib.rs"]);
     }
 
     #[test]
     fn a_library_crate_test_or_manifest_change_lints_the_whole_workspace() {
-        assert_workspace(&["crates/langspan-core/tests/event_vectors.rs"]);
+        assert_workspace(&["crates/langspan-core/tests/core/event_vectors.rs"]);
         assert_workspace(&["crates/langspan-core/Cargo.toml"]);
     }
 

@@ -75,17 +75,6 @@ fn verdict(events: u64, head: Option<String>, broken_at: Option<u64>, unchained:
     }
 }
 
-fn has_digests(connection: &Connection) -> StoreResult<bool> {
-    Ok(connection
-        .query_row(
-            "SELECT 1 FROM pragma_table_info('events') WHERE name = 'digest'",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .optional()?
-        .is_some())
-}
-
 /// The rows a compaction deleted, ending at the row whose sequence keys it.
 struct Gap {
     /// The digest of the kept row the run followed, or [`GENESIS`].
@@ -368,18 +357,26 @@ fn report(backfill: &mut Backfill, done: bool) {
 /// which followed the run's last row, now follows the run's kept row
 /// instead, so the two become one gap. `removed` selects no row above its
 /// `?1`, the snapshot's sequence, so only rows up to it are read, one at a
-/// time.
+/// time, and only those above `after`, up to which nothing is left to remove.
 pub(super) fn record_gaps(
     transaction: &Transaction<'_>,
+    after: i64,
     removed: &str,
     arguments: impl rusqlite::Params,
 ) -> StoreResult<()> {
     let existing = gaps(transaction)?;
+    let mut kept: Option<String> = transaction
+        .query_row(
+            "SELECT digest FROM events WHERE seq <= ?1 ORDER BY seq DESC LIMIT 1",
+            [after],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or_else(|| Some(GENESIS.to_string()));
     let mut statement = transaction.prepare(&format!(
-        "SELECT seq, digest, ({removed}) FROM events WHERE seq <= ?1 ORDER BY seq"
+        "SELECT seq, digest, ({removed}) FROM events WHERE seq > {after} AND seq <= ?1 ORDER BY seq"
     ))?;
     let mut rows = statement.query(arguments)?;
-    let mut kept: Option<String> = Some(GENESIS.to_string());
     let mut run: Option<(i64, Option<String>)> = None;
     let end_run = |kept: &Option<String>, run: &mut Option<(i64, Option<String>)>, next: u64| {
         if let (Some(from), Some((seq, Some(digest)))) = (kept, run.take()) {
@@ -396,7 +393,7 @@ pub(super) fn record_gaps(
         }
         StoreResult::Ok(())
     };
-    let mut last = 0;
+    let mut last = after;
     while let Some(row) = rows.next()? {
         let (seq, digest): (i64, Option<String>) = (row.get(0)?, row.get(1)?);
         last = seq;
@@ -416,10 +413,27 @@ pub(super) fn record_gaps(
     end_run(&kept, &mut run, next.map_or(Ok(u64::MAX), u64::try_from)?)
 }
 
+/// Forget each gap from `from` on that a later one, up to `last`, follows with
+/// no row left between them: only the later one is ever read.
+pub(super) fn merge_gaps(transaction: &Transaction<'_>, from: i64, last: i64) -> StoreResult<()> {
+    transaction.execute(
+        "DELETE FROM chain_gaps WHERE seq >= ?1 AND seq < ?2
+           AND EXISTS (SELECT 1 FROM chain_gaps AS later
+             WHERE later.seq > chain_gaps.seq AND later.seq <= ?2
+               AND NOT EXISTS (SELECT 1 FROM events
+                 WHERE events.seq > chain_gaps.seq AND events.seq < later.seq))",
+        [from, last],
+    )?;
+    Ok(())
+}
+
 /// Recompute the chain of the store at `path`, read-only, and report the
 /// first row whose digest is missing or wrong.
 pub fn verify(path: &Path) -> StoreResult<Verdict> {
-    read_only(path, |connection| check(connection))
+    read_only(path, |connection| {
+        super::readable_schema(connection)?;
+        check(connection)
+    })
 }
 
 pub(crate) fn verify_until(path: &Path, deadline: Instant) -> StoreResult<Option<Verdict>> {
@@ -474,6 +488,8 @@ pub(super) fn read_untouched<T>(
         && let Some(uri) = immutable_uri(path)
         && let Ok(mut connection) = Connection::open_with_flags(uri, flags)
     {
+        #[cfg(test)]
+        super::work::count(&mut connection, path);
         let result = read(&mut connection);
         drop(connection);
         if unshared_main_file(path) == Some(before) {
@@ -481,6 +497,8 @@ pub(super) fn read_untouched<T>(
         }
     }
     let mut connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    #[cfg(test)]
+    super::work::count(&mut connection, path);
     connection.busy_timeout(Duration::from_millis(250))?;
     read(&mut connection)
 }
@@ -511,7 +529,6 @@ fn unshared_main_file(path: &Path) -> Option<MainFile> {
     })
 }
 
-#[cfg(unix)]
 fn file_identity(meta: &std::fs::Metadata) -> [i64; 4] {
     use std::os::unix::fs::MetadataExt;
     [
@@ -522,22 +539,12 @@ fn file_identity(meta: &std::fs::Metadata) -> [i64; 4] {
     ]
 }
 
-#[cfg(not(unix))]
-fn file_identity(_: &std::fs::Metadata) -> [i64; 4] {
-    [0; 4]
-}
-
 fn immutable_uri(path: &Path) -> Option<String> {
     let text = path.to_str()?;
-    #[cfg(windows)]
-    let text = &text.replace('\\', "/");
     if text.starts_with("//") {
         return None;
     }
     let mut uri = String::from("file:");
-    if path.is_absolute() && !text.starts_with('/') {
-        uri.push('/');
-    }
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || b"/-._~:".contains(&byte) {
             uri.push(char::from(byte));
@@ -550,21 +557,23 @@ fn immutable_uri(path: &Path) -> Option<String> {
 }
 
 fn check(connection: &Connection) -> StoreResult<Verdict> {
-    if !has_digests(connection)? {
-        return Err("this store's events carry no digests; it was written before LangSpan 0.12.0 and LangSpan >= 0.53.0 can no longer upgrade it".into());
-    }
     let read = connection.unchecked_transaction()?;
     let gaps = gaps(&read)?;
     let mut statement = read.prepare("SELECT seq, event_json, digest FROM events ORDER BY seq")?;
     let mut rows = statement.query([])?;
     let (mut after, mut head, mut events) = (0u64, GENESIS.to_string(), 0u64);
+    let mut expected = String::new();
     while let Some(row) = rows.next()? {
         let seq = u64::try_from(row.get::<_, i64>(0)?)?;
-        let (json, stored): (String, Option<String>) = (row.get(1)?, row.get(2)?);
-        let expected = previous(&gaps, after, seq, &head).map(|from| link(from, &json));
-        match expected {
-            Some(expected) if stored.as_deref() == Some(expected.as_str()) => {
-                (after, head, events) = (seq, expected, events + 1);
+        let (json, stored) = (row.get_ref(1)?.as_str()?, row.get_ref(2)?.as_str_or_null()?);
+        let from = previous(&gaps, after, seq, &head);
+        if let Some(from) = from {
+            sha256::write_hex_of([from.as_bytes(), json.as_bytes()], &mut expected);
+        }
+        match from {
+            Some(_) if stored == Some(expected.as_str()) => {
+                std::mem::swap(&mut head, &mut expected);
+                (after, events) = (seq, events + 1);
             }
             _ if stored.is_none() => {
                 let (rows, chained): (i64, i64) = read.query_row(
@@ -638,7 +647,7 @@ mod tests {
     /// retention does.
     fn compact(connection: &mut Connection, removed: &str) {
         let transaction = connection.transaction().unwrap();
-        record_gaps(&transaction, removed, params![5]).unwrap();
+        record_gaps(&transaction, 0, removed, params![5]).unwrap();
         transaction
             .execute(&format!("DELETE FROM events WHERE {removed}"), params![5])
             .unwrap();
@@ -721,7 +730,6 @@ mod tests {
             Ok(())
         };
         read_only(&path, check_writes).unwrap();
-        #[cfg(unix)]
         {
             let link_path = dir.join("link.sqlite3");
             std::os::unix::fs::symlink(&path, &link_path).unwrap();

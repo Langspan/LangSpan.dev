@@ -25,11 +25,12 @@ records a newer build than this one, it names that build in one line instead
 ([ADR 0038](0038-store-rollback.md)).
 
 **Receipts that do not parse are skipped.** A receipt only answers a retry of
-its own request. One this build cannot read is counted at open, logged once to
-stderr (`receipts_unreadable`, with the count), and otherwise left as it is. The
+its own request. One this build cannot read is counted once the coordinator
+answers, on a thread of its own (until 23 December 2026 at open, which read every
+receipt first: 15 s for one store of 4.5 million), logged once to stderr (`receipts_unreadable`, with the count), and otherwise left as it is. The
 dashboard's denial search skips such receipts. Test:
 `a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_settled`
-(`tests/store.rs`), which failed before the change (the store did not open).
+(`tests/quick/store.rs`), which failed before the change (the store did not open).
 
 **A retry of an unreadable receipt's request is settled, never run again
 (issue #1352, 9 December 2026).** Until then such a retry was answered
@@ -69,7 +70,7 @@ Receipts are never read leniently to get an answer. The crash windows:
   error, which never repeats an effect. Only damaged bytes inside an intact page reach a retry: in a receipt the
   retry is settled as above; in an event the store does not open.
 
-Tests (`tests/store.rs`):
+Tests (`tests/quick/store.rs`):
 `a_retry_after_an_unreadable_receipt_does_not_repeat_an_effect_that_happened`
 (a message and a push turn, which ran twice before the change),
 `a_retry_the_log_cannot_settle_is_refused_without_running_again`,
@@ -78,27 +79,22 @@ Tests (`tests/store.rs`):
 `a_prepared_form_that_does_not_read_back_whole_is_not_stored_and_its_retry_is_refused`
 and `a_retry_whose_events_a_compaction_removed_is_refused`.
 
-**Golden stores.** `tests/fixtures/store-0.1.0/` holds the two coordinators'
-state files from a run of `scripts/demo-two-developers.sh` on release 0.1.0
-(compacted with `VACUUM INTO`): 115 events of 27 types and 177 receipts,
-including publication, checks, landing and push-turn events. Every later build
-must open them (`stores_written_by_earlier_releases_still_open`). Renaming the
-`turn_renewed` event made that test fail. A release that changes the event
-format adds a directory of its own stores; earlier ones are never replaced.
-Every release has one, `store-0.1.0/` through `store-0.8.0/`; each was made
-by `scripts/golden-stores.sh VERSION`, which builds `langspan` from tag
-`vVERSION` with its lockfile and runs that tag's own demonstration with it.
-`every_release_has_a_golden_store_directory` fails for a changelog version
-up to and including the current one without a directory; the release
-workflow adds it to the release pull request
-([ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md)).
+**Golden stores.** `tests/fixtures/store-0.70.0/` holds the two coordinators'
+state files from a run of `scripts/demo-two-developers.sh` on release 0.70.0,
+the oldest whose stores this build opens. Every later build must open them
+(`stores_written_by_the_release_before_still_open`). A release that changes the
+event format adds a directory of its own with `scripts/golden-stores.sh
+VERSION`, which builds `langspan` from tag `vVERSION` with its lockfile and
+runs that tag's own demonstration with it. The stores of the releases before
+0.70.0 were removed with the floor on 23 December 2026
+([ADR 0038](0038-store-rollback.md)).
 Event types the demonstration does not produce (for example `scan_failed`,
 `message_sent`, `checkout_changed`) are not covered by these fixtures.
 Each store's events, folded by the core's `apply`, must also give the state
 committed beside it, `<store>.state.json`
-(`every_golden_store_replays_to_its_committed_state`, `tests/golden_stores.rs`).
+(`every_golden_store_replays_to_its_committed_state`, `tests/quick/golden_stores.rs`).
 A synthetic log in the core's suite applies every event type
-(`crates/langspan-core/tests/replay.rs`, issue #317).
+(`crates/langspan-core/tests/core/replay.rs`, issue #317).
 
 **Peers' publications ignore fields this build does not know.** The receiving
 side parses into its own structures without `deny_unknown_fields` and keeps
@@ -110,7 +106,7 @@ removes or redefines a field bumps the payload version, which an older build
 does not read. What this build writes is unchanged, and the internal protocol
 and the event store keep rejecting unknown fields. Test:
 `a_teammates_publication_with_fields_this_build_does_not_know_is_still_shown`
-(`tests/remote.rs`): a publication with extra fields at three levels is
+(`tests/land/remote.rs`): a publication with extra fields at three levels is
 received and briefed; one over 16 KiB and one with a 33-byte host name are
 not. It failed before the change.
 
@@ -126,7 +122,7 @@ impact reads, and the like), and names `tolerant_responses` to say so
 core's other modules followed (issue #414): the dashboard, a report,
 `today`, a count, a definition's history, a recall, the workspace list, a
 write check, the recent changes a briefing carries, the status line, a
-policy row, a trail as listed, a flaky test and a `status --all` record.
+policy row, a flaky test and a `status --all` record.
 No wire-only mirror type is added: those core types simply no longer carry
 `deny_unknown_fields`. What stays strict:
 
@@ -136,7 +132,7 @@ No wire-only mirror type is added: those core types simply no longer carry
   stored. A response holding one of them with a field this build lacks still
   fails to read.
 
-Tests (`crates/langspan-core/tests/tolerant_responses.rs`): every response
+Tests (`crates/langspan-core/tests/core/tolerant_responses.rs`): every response
 vector, with a field added to each of its objects in turn, still reads, except
 at the places its list of stored objects names; a type made strict or tolerant
 without changing that list fails it. Every request and event vector rejects a
@@ -145,18 +141,12 @@ field added at any level.
 When an addition needs what:
 
 - A field added to a response-only object needs no version and no capability
-  of its own. A client without `tolerant_responses` (every release up to
-  0.5.1) is strict, so the daemon leaves the field out for it, in the one
-  place `encode_with` shapes such clients' answers.
+  of its own.
 - A field added to an object that is stored or sent in a request, a new event
   type, and a request a daemon must understand each still add a capability.
 - The version changes only when a field is removed or changes meaning, or a
-  capability is withdrawn. A request that needs something an older daemon
-  cannot do is a capability checked before it is sent (`fits_with`), not a
-  version.
-- Versions 3 to 10 stay frozen: their shapes come from the capability table,
-  and no function per version (`protocol_N_shape`) is added again. A test
-  checks for one.
+  capability is withdrawn. A daemon of an earlier build refuses a request it
+  cannot read, and the client says to restart it.
 
 An event this build cannot read in a page is kept as an opaque event
 (issue #413): its type name and sequence, without its fields (events have no
@@ -166,9 +156,7 @@ becomes `Event::Opaque`, so every event the daemon sent arrives and is
 counted, and `langspan events` shows an unknown type rather than a gap. The
 store reads `Event` strictly and never reads or replays an opaque one
 (`apply` refuses it), so a log from a newer build is still refused. The
-capability is `opaque_events`: a daemon sends every event to a client that
-names it, and withholds, as before, from one that does not, so frozen
-releases keep the withholding of ADR 0037. The fields of an opaque event
+daemon sends every event to every client. The fields of an opaque event
 stay out of reach until the client upgrades; reading them as a JSON value
 is not built.
 
@@ -186,6 +174,5 @@ is not built.
 - A field a later daemon adds to a response-only object is invisible to this
   client, not an error. One it adds to a stored type still needs a
   capability, until those readers are tolerant too.
-- The golden stores are binary SQLite files in the repository, 188 KiB for
-  0.1.0 and 2.4 MiB through 0.8.0, about 280 KiB more for each release;
-  they hold temporary demo paths and no personal data.
+- The golden stores are binary SQLite files in the repository, about 280 KiB
+  a release; they hold temporary demo paths and no personal data.

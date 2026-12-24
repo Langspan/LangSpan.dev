@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use std::{
     io::{BufRead, BufReader, Write},
     net::TcpListener,
@@ -80,4 +78,13 @@ pub fn try_git(root: &std::path::Path, args: &[&str]) -> (bool, String) {
         output.status.success(),
         String::from_utf8_lossy(&output.stdout).trim().to_owned(),
     )
+}
+
+pub fn pack_branches(root: &std::path::Path, folder: &str, count: usize) {
+    let head = git(root, &["rev-parse", "HEAD"]);
+    let mut packed = String::from("# pack-refs with: peeled fully-peeled sorted \n");
+    for at in 0..count {
+        packed += &format!("{} refs/heads/{folder}/{at:05}\n", head.trim());
+    }
+    std::fs::write(root.join(".git/packed-refs"), packed).unwrap();
 }

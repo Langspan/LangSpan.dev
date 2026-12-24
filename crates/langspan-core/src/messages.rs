@@ -1,11 +1,16 @@
-//! Messages and notes: messages, handoff, retraction, notes, anchors and
-//! recaps: their records, rules, decisions and state changes. `decide` and
-//! `apply` in `lib.rs` call the `decide_*` and `apply_*` functions here.
+//! Messages, handoff, retraction, notes and anchors: their records, rules,
+//! decisions and state changes, which `decide` and `apply` in `lib.rs` call.
 
+use crate::state::Removed;
 use crate::*;
+pub(crate) mod mail;
 mod output;
 pub(crate) mod reach;
+mod withdraw;
+pub use mail::HELD_MESSAGES;
+pub use output::messages_read;
 pub(crate) use output::{apply_message_output, briefing_message_events};
+pub use withdraw::{inside_quotes, retract};
 
 /// When an event that has no time of its own was decided: the daemon's
 /// clock and the generation it belongs to.
@@ -47,7 +52,8 @@ pub struct Note {
 pub enum Recipient {
     /// One session of the workspace.
     Session { session_id: String },
-    /// Every session of the workspace except the sender, each once.
+    /// Every session at work in the repository when it was sent, except the
+    /// sender, each once.
     Everyone {},
     /// A handoff: the first other session of the workspace that starts or
     /// is prompted after it was sent.
@@ -57,9 +63,9 @@ pub enum Recipient {
         reserved_for: Option<String>,
     },
     /// Every other session concerned with one of `paths` (held, declared,
-    /// edited or read), decided at each briefing for `BRIEF_HORIZON_MS`
-    /// after it was sent (roadmap E4). `at_ms` and `generation` are the
-    /// daemon's clock when it was sent.
+    /// edited or read), decided at each briefing until the sender ends, or for
+    /// `BRIEF_HORIZON_MS` when the owner sent it (roadmap E4). `at_ms` and
+    /// `generation` are the daemon's clock when it was sent.
     Paths {
         paths: Vec<String>,
         at_ms: u64,
@@ -71,55 +77,58 @@ pub enum Recipient {
     },
 }
 
+/// The `sender_source` of the owner's own terminal. Nothing else is the owner.
+pub const OWN_TERMINAL: &str = "terminal";
+
+/// The `session_id` of a `retraction_delivered` event that follows a message
+/// to everyone and gives it to every folder of the repository.
+const WHOLE_REPOSITORY: &str = "every-folder-of-the-repository";
+
+/// Refuses what neither a session nor the owner's terminal asks for.
+pub(crate) fn someone_asks(
+    session: &Option<String>,
+    source: &Option<String>,
+) -> Result<(), CoreError> {
+    if session.is_some() || source.as_deref() == Some(OWN_TERMINAL) {
+        return Ok(());
+    }
+    Err(error(
+        "sender_unknown",
+        "Name your own session: `session_id` in MCP, `--session` or, for a message, `--from` on the command line; `langspan status` lists them. Without one, only the owner can do this, in a terminal of their own",
+    ))
+}
+
 /// A short line from one session, or from the owner, to other sessions of
-/// the same workspace. Held until each recipient has acknowledged it; the
+/// the same repository. Held until each recipient has acknowledged it; the
 /// event log keeps the history. Its text is data, never instructions.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Message {
     pub message_id: String,
     pub workspace_id: String,
-    /// The sending session; `None` for the owner.
+    /// The sending session, when one sent it.
     pub from: Option<String>,
     pub to: Recipient,
     pub text: String,
     /// Files it is about. May be empty.
     pub paths: Vec<String>,
-    /// Sessions that have acknowledged it. A held message lists them only
-    /// for everyone; the history kept for withdrawal lists every reader.
+    /// The sessions already given a held message to files.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub acknowledged: Vec<String>,
     /// Withdrawn by its sender or the owner: no longer delivered, and each
     /// session that had received it is told once to disregard it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub retracted: bool,
-    /// Sent with `--remote`: also published to the sessions on other
-    /// machines for `REMOTE_MESSAGE_MS` (ADR 0041). Absent means local.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub remote: bool,
+    /// Read from an earlier build's log and not kept: also sent to other
+    /// machines, a feature that was removed.
+    #[serde(default, skip_serializing)]
+    pub remote: Removed,
     /// Where `from` came from: `shell_hook` (the session whose shell tool
     /// ran the command), `given` (typed by hand) or `mcp` (the caller's
-    /// own claim). Absent for the owner and in a record from before issue
-    /// #64. Not authentication (ADR 0009).
+    /// own claim), or `OWN_TERMINAL` for the owner. Absent when unknown.
+    /// Not authentication (ADR 0009).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sender_source: Option<String>,
-}
-
-/// A message a session received and that was then withdrawn: the session
-/// is told once, at its next briefing, to disregard it.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct RetractedMessage {
-    pub message_id: String,
-    pub workspace_id: String,
-    /// The message's sender; `None` for the owner.
-    pub from: Option<String>,
-    /// The first `RETRACTED_TEXT_BYTES` of its text, cut at a character
-    /// boundary.
-    pub text: String,
-    /// True when `text` is shorter than the message was.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub cut: bool,
 }
 
 /// One message in full, as it was sent: what `messages show` returns for a
@@ -128,8 +137,9 @@ pub struct RetractedMessage {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ShownMessage {
     pub message_id: String,
-    /// The sending session; `None` for the owner.
     pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_source: Option<String>,
     pub to: Recipient,
     pub text: String,
     pub paths: Vec<String>,
@@ -143,6 +153,7 @@ impl From<Message> for ShownMessage {
         Self {
             message_id: message.message_id,
             from: message.from,
+            sender_source: message.sender_source,
             to: message.to,
             text: message.text,
             paths: message.paths,
@@ -161,7 +172,7 @@ pub enum MessageState {
     Done,
     /// Withdrawn by its sender or the owner.
     Retracted,
-    /// Pushed out, unread, by newer messages past the `MAX_MESSAGES` held.
+    /// No longer held, and never given to the session it was for.
     Dropped,
 }
 
@@ -202,8 +213,9 @@ pub const DELIVERED_MEANS: &str =
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MessageStatus {
     pub message_id: String,
-    /// The sending session; `None` for the owner.
     pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_source: Option<String>,
     pub to: Recipient,
     /// Since it was sent, on this daemon's clock; `None` when that is not
     /// known (sent before the daemon last started, or the record is gone).
@@ -232,7 +244,7 @@ pub struct SentRecord {
     pub generation: Option<u64>,
 }
 
-/// One `message_acknowledged` record from the event log.
+/// That a session was given a message, from the event log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AckRecord {
     pub session_id: String,
@@ -241,39 +253,24 @@ pub struct AckRecord {
     pub generation: Option<u64>,
 }
 
-/// The message `message_id` of the workspace, or with no ID the newest one
-/// `from` sent (the owner's when `from` is `None`), for a status query. The
-/// workspace and IDs are validated here; the message's own records are
-/// read from the event log by the caller.
-pub fn status_message_id(
+/// Whether a status query names a known workspace and well-formed IDs. The
+/// message's records are read from the event log by the caller.
+pub fn validate_message_query(
     state: &State,
     workspace_id: &str,
     from: Option<&str>,
     message_id: Option<&str>,
-) -> Result<String, CoreError> {
+) -> Result<(), CoreError> {
     validate_known_workspace(state, workspace_id)?;
     if let Some(from) = from {
         validate_id(from, "session ID")?;
     }
-    match message_id {
-        Some(id) => {
-            validate_request_id(id)?;
-            Ok(id.to_owned())
-        }
-        None => sent_message(state, workspace_id, from, None)
-            .map(|message| message.message_id.clone())
-            .ok_or_else(|| {
-                error(
-                    "unknown_message",
-                    "This sender has none of the latest 64 messages sent in this workspace; ask about an older one by its ID",
-                )
-            }),
-    }
+    message_id.map_or(Ok(()), validate_request_id)
 }
 
-/// Who was given message `message_id`: from the state's held messages and
-/// history, and from its records in the event log, `sent` (absent when not
-/// kept) and `acks` (in log order, after `sent`). `retracted` says a later
+/// Who was given message `message_id`: from the state's held messages, and
+/// from its records in the event log, `sent` (absent when not kept) and
+/// `acks` (in log order, after `sent`). `retracted` says a later
 /// `message_retracted` record exists. `None` when neither the state nor
 /// the log knows the message.
 pub fn message_status(
@@ -285,18 +282,9 @@ pub fn message_status(
     retracted: bool,
     now_ms: u64,
 ) -> Option<MessageStatus> {
-    fn find<'a>(
-        lists: &'a BTreeMap<String, Vec<Message>>,
-        workspace_id: &str,
-        message_id: &str,
-    ) -> Option<&'a Message> {
-        lists
-            .get(workspace_id)
-            .and_then(|list| list.iter().find(|message| message.message_id == message_id))
-    }
-    let held = find(&state.messages, workspace_id, message_id);
-    let record = find(&state.message_history, workspace_id, message_id);
-    let message = sent.map(|sent| &sent.message).or(record).or(held)?.clone();
+    let (held, owed) = state.messages.held(workspace_id, message_id).unzip();
+    let owed = owed.unwrap_or_default();
+    let message = sent.map(|sent| &sent.message).or(held)?.clone();
     let age = |at_ms: Option<u64>, generation: Option<u64>| match (at_ms, generation) {
         (Some(at_ms), Some(generation)) if generation == state.generation => {
             Some(now_ms.saturating_sub(at_ms))
@@ -317,11 +305,7 @@ pub fn message_status(
             });
         }
     }
-    for reader in record
-        .into_iter()
-        .chain(held)
-        .flat_map(|message| &message.acknowledged)
-    {
+    for reader in held.iter().flat_map(|message| &message.acknowledged) {
         if !delivered.iter().any(|seen| &seen.session_id == reader) {
             delivered.push(RecipientStatus {
                 session_id: reader.clone(),
@@ -331,36 +315,19 @@ pub fn message_status(
             });
         }
     }
-    let dropped = state
-        .dropped_messages
-        .get(workspace_id)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    let mut partial = sent.is_none();
-    let message_state = if retracted || record.is_some_and(|record| record.retracted) {
+    let message_state = if retracted {
         MessageState::Retracted
     } else if held.is_some() {
         MessageState::Pending
-    } else if record.is_some() {
-        MessageState::Done
-    } else if dropped.iter().any(|id| id == message_id) {
+    } else if delivered.is_empty()
+        && matches!(
+            message.to,
+            Recipient::Session { .. } | Recipient::NextSession { .. }
+        )
+    {
         MessageState::Dropped
     } else {
-        match message.to {
-            Recipient::Session { .. } | Recipient::NextSession { .. } => {
-                if delivered.is_empty() {
-                    MessageState::Dropped
-                } else {
-                    MessageState::Done
-                }
-            }
-            Recipient::Everyone {} | Recipient::Paths { .. } => {
-                if dropped.len() >= MAX_MESSAGES {
-                    partial = true;
-                }
-                MessageState::Done
-            }
-        }
+        MessageState::Done
     };
     let ended = |session_id: &str| {
         state
@@ -385,17 +352,8 @@ pub fn message_status(
     };
     match &message.to {
         Recipient::Session { session_id } => not_given(session_id),
-        Recipient::Everyone {} if message_state != MessageState::Done => {
-            for session in state.sessions.values() {
-                if session.workspace_id == workspace_id
-                    && session.generation == state.generation
-                    && message.from.as_deref() != Some(session.session_id.as_str())
-                {
-                    not_given(&session.session_id);
-                }
-            }
-        }
-        Recipient::Everyone {} | Recipient::NextSession { .. } | Recipient::Paths { .. } => {}
+        Recipient::Everyone {} => owed.iter().for_each(|session| not_given(session)),
+        Recipient::NextSession { .. } | Recipient::Paths { .. } => {}
     }
     waiting.sort_by(|left, right| left.session_id.cmp(&right.session_id));
     let mut recipients = delivered;
@@ -405,104 +363,21 @@ pub fn message_status(
     Some(MessageStatus {
         message_id: message.message_id,
         from: message.from,
+        sender_source: message.sender_source.clone(),
         to: message.to,
         sent_age_ms: sent.and_then(|sent| age(sent.at_ms, sent.generation)),
         state: message_state,
         recipients,
         more_recipients,
-        partial,
+        partial: sent.is_none(),
         delivered_means: DELIVERED_MEANS.into(),
     })
 }
 
-/// One session in a recap: what it is and what it last did.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct RecapSession {
-    pub session_id: String,
-    /// Registered since the daemon last started.
-    pub current: bool,
-    pub ended: bool,
-    pub liveness: Option<LivenessStatus>,
-    pub summary: Option<String>,
-    pub intent: Option<String>,
-    pub editing: Vec<String>,
-    pub recent: Vec<RecentPath>,
-    /// The session that took over this ended session's uncommitted work.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub adopted_by: Option<String>,
-    /// Ended sessions whose uncommitted work this session took over, at
-    /// most `RECAP_ITEMS`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub adopted: Vec<String>,
-    /// The last reply ended on a usage or rate limit and the session has not
-    /// prompted since (issue #93). Capability `session_limits`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limited: Option<Limited>,
-    /// Token counts the session's hook recorded (issue #62); absent while
-    /// usage is off or nothing was recorded. Counts and a model name only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub usage: Option<SessionUsage>,
-}
-
-/// A bounded account of one workspace: who is here, what changed, what is
-/// remembered, what evidence exists and what LangSpan cannot currently see.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Recap {
-    pub workspace_id: String,
-    pub root: String,
-    pub branch_ref: Option<String>,
-    pub sessions: Vec<RecapSession>,
-    pub omitted_sessions: u32,
-    /// Items left out after the per-list caps so the whole recap fits one
-    /// transport frame. Counted, never silently dropped.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub omitted_items: u32,
-    pub interface_changes: Vec<InterfaceNotice>,
-    /// Which sessions were told each of `interface_changes`, and how (issue
-    /// #489), at most `RECAP_RECIPIENTS`. A session the coordinator no longer
-    /// remembers telling is absent. Capability `notice_recipients`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub notice_recipients: Vec<NoticeRecipient>,
-    pub checks: Vec<CheckRecord>,
-    pub landings: Vec<Landing>,
-    pub notes: Vec<Note>,
-    /// Messages still owed to at least one session, newest first, then
-    /// recently withdrawn ones (`retracted`), newest first.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub messages: Vec<Message>,
-    /// The newest trails ended sessions left here, at most `RECAP_TRAILS`
-    /// (roadmap C9), whether or not a session was told them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub trails: Vec<TrailView>,
-    pub teammates: Vec<RemotePeer>,
-    pub publishing: Option<RemoteLink>,
-    /// Present when the last scan attempt failed.
-    pub scan_failure: Option<ScanFailure>,
-    /// Present when the last completed scan left something unversioned.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scan_coverage: Option<ScanCoverage>,
-    /// Asked for with `since` (roadmap C10): what happened after that point.
-    /// Absent when asked for "since away" and no such gap was found.
-    /// Capability `recap_since`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub since: Option<Since>,
-    /// The workspace's open collisions, newest first, as `langspan
-    /// collisions --open` lists them (roadmap B19). Filled by the store.
-    /// Capability `collisions`.
-    #[serde(default, skip_serializing_if = "CollisionList::is_empty")]
-    pub collisions: CollisionList,
-}
-
 pub const MAX_NOTES: usize = 64;
 pub const NOTE_BYTES: usize = 400;
-pub const RECAP_SESSIONS: usize = 16;
-const RECAP_ITEMS: usize = 8;
-const RECAP_RECIPIENTS: usize = 64;
-/// Trails in a recap; `langspan trail` lists up to `MAX_TRAILS`.
-pub const RECAP_TRAILS: usize = 4;
 
 /// Unacknowledged messages held per workspace; the oldest go first.
-pub const MAX_MESSAGES: usize = 64;
 pub const MESSAGE_BYTES: usize = 400;
 /// Messages one briefing carries at most.
 pub const BRIEF_MESSAGES: usize = 4;
@@ -542,7 +417,6 @@ fn sent(
     (from, to): (Option<String>, Recipient),
     text: &str,
     paths: &[String],
-    remote: bool,
     sender_source: Option<String>,
 ) -> Result<Decision, CoreError> {
     let generation = state.generation;
@@ -559,149 +433,27 @@ fn sent(
         },
         acknowledged: Vec::new(),
         retracted: false,
-        remote,
+        remote: Removed,
         sender_source,
     };
     validate_message(&message)?;
-    if remote {
-        remote::remote_send(state, &message, now_ms)?;
+    let mut events = vec![Event::MessageSent {
+        message: message.clone(),
+        at_ms: Some(now_ms),
+        generation: Some(generation),
+    }];
+    if matches!(message.to, Recipient::Everyone {})
+        && state.workspace_git.contains_key(workspace_id)
+    {
+        events.push(Event::RetractionDelivered {
+            session_id: WHOLE_REPOSITORY.into(),
+            message_id: message.message_id.clone(),
+        });
     }
     Ok(Decision {
-        events: vec![Event::MessageSent {
-            message: message.clone(),
-            at_ms: Some(now_ms),
-            generation: Some(generation),
-        }],
+        events,
         outcome: sent_outcome(state, message, now_ms),
     })
-}
-
-/// The sent message `message_id` of the workspace, or with no ID the newest
-/// one `from` sent. The history is the latest messages sent, newest first,
-/// and lists every reader, so it answers first. A message older than the
-/// history but still held is found by its ID only: the sender's newest
-/// message is in the history if any of its messages is, so `last` never
-/// reaches past a newer message that was dropped.
-fn sent_message<'a>(
-    state: &'a State,
-    workspace_id: &str,
-    from: Option<&str>,
-    message_id: Option<&str>,
-) -> Option<&'a Message> {
-    let list = |lists: &'a BTreeMap<String, Vec<Message>>| {
-        lists.get(workspace_id).map(Vec::as_slice).unwrap_or(&[])
-    };
-    match message_id {
-        Some(id) => list(&state.message_history)
-            .iter()
-            .chain(list(&state.messages))
-            .find(|message| message.message_id == id),
-        None => list(&state.message_history)
-            .iter()
-            .find(|message| message.from.as_deref() == from),
-    }
-}
-
-pub(crate) fn retract(
-    state: &State,
-    workspace_id: &str,
-    from: Option<&str>,
-    message_id: Option<&str>,
-) -> Result<Decision, CoreError> {
-    validate_known_workspace(state, workspace_id)?;
-    if let Some(id) = message_id {
-        validate_request_id(id)?;
-    }
-    if let Some(from) = from
-        && known_session(state, from)?.workspace_id != workspace_id
-    {
-        return Err(error(
-            "sender_not_in_workspace",
-            "The withdrawing session belongs to another workspace; withdraw from the session that sent it, or leave out the sender to withdraw as the owner",
-        ));
-    }
-    let Some(message) = sent_message(state, workspace_id, from, message_id) else {
-        return Err(error(
-            "unknown_message",
-            match message_id {
-                Some(_) => {
-                    "No such message in this workspace: unknown, or dropped as the oldest of more than 64; `langspan recap WORKSPACE` lists those held"
-                }
-                None => {
-                    "This sender has none of the latest 64 messages sent in this workspace; withdraw an older one still held by its ID"
-                }
-            },
-        ));
-    };
-    if from.is_some() && message.from.as_deref() != from {
-        return Err(error(
-            "not_sender",
-            "Only the session that sent a message, or the owner (without a session), may withdraw it",
-        ));
-    }
-    if message.retracted {
-        return Err(error(
-            "already_retracted",
-            "That message was already withdrawn; its readers have been or will be told",
-        ));
-    }
-    let held = state.messages.get(workspace_id).and_then(|messages| {
-        messages
-            .iter()
-            .find(|held| held.message_id == message.message_id)
-    });
-    let withdrawn_unread: Vec<String> = match held.map(|held| (held, &held.to)) {
-        Some((_, Recipient::Session { session_id })) => vec![session_id.clone()],
-        Some((held, Recipient::Everyone {})) => state
-            .sessions
-            .values()
-            .filter(|session| {
-                session.workspace_id == workspace_id
-                    && session.generation == state.generation
-                    && owed_to(held, &session.session_id, false)
-            })
-            .map(|session| session.session_id.clone())
-            .collect(),
-        Some((_, Recipient::NextSession { .. } | Recipient::Paths { .. })) | None => Vec::new(),
-    };
-    Ok(Decision {
-        events: vec![Event::MessageRetracted {
-            workspace_id: workspace_id.into(),
-            message_id: message.message_id.clone(),
-            by: from.map(str::to_owned),
-        }],
-        outcome: Outcome::MessageRetracted {
-            message_id: message.message_id.clone(),
-            withdrawn_unread,
-            told_to_disregard: readers(state, workspace_id, &message.message_id),
-        },
-    })
-}
-
-/// Every session that received the message, in ID order.
-fn readers(state: &State, workspace_id: &str, message_id: &str) -> Vec<String> {
-    let mut readers: Vec<String> = sent_message(state, workspace_id, None, Some(message_id))
-        .map(|message| message.acknowledged.clone())
-        .unwrap_or_default();
-    readers.sort();
-    readers.dedup();
-    readers
-}
-
-/// The first `RETRACTED_TEXT_BYTES` of `text`, at a character boundary, and
-/// whether anything was left out.
-fn retracted_text(text: &str) -> (String, bool) {
-    let mut end = text.len().min(RETRACTED_TEXT_BYTES);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    (text[..end].to_owned(), end < text.len())
-}
-
-/// An upper bound on the bytes an adapter renders to tell a session to
-/// disregard a withdrawn message, counted like `message_cost`.
-pub(crate) fn retracted_cost(retracted: &RetractedMessage) -> usize {
-    (192 + 4 * retracted.text.len()).min(MESSAGE_LINE_LIMIT + 4)
 }
 
 fn validate_message(message: &Message) -> Result<(), CoreError> {
@@ -728,12 +480,10 @@ fn validate_message(message: &Message) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// The messages held in `me`'s workspace that `me` is still owed, as a
-/// briefing at a turn's start delivers them: a handoff only to a session
-/// that takes one.
+/// The held messages `me` is still owed, as a briefing at a turn's start
+/// delivers them: a handoff only to a session that takes one.
 pub fn owed_messages<'a>(state: &'a State, me: &'a Session) -> impl Iterator<Item = &'a Message> {
-    (state.messages.get(&me.workspace_id).into_iter().flatten())
-        .filter(move |message| owed_to(message, &me.session_id, takes_handoff(state, me, message)))
+    (state.messages.owed(me)).filter(move |message| takes_handoff(state, me, message))
 }
 
 /// An upper bound on the bytes an adapter renders for one message: a label
@@ -750,208 +500,6 @@ pub(crate) fn message_cost(message: &Message) -> usize {
     (192 + 4 * raw).min(MESSAGE_LINE_LIMIT + 4)
 }
 
-/// A bounded account of one workspace, from projected state only.
-fn recap(state: &State, workspace_id: &str, tag: Option<&str>, now_ms: u64) -> Recap {
-    let mut sessions: Vec<(u64, RecapSession)> = state
-        .sessions
-        .values()
-        .filter(|session| session.workspace_id == workspace_id)
-        .map(|session| {
-            let activity = state.activity.get(&session.session_id);
-            let in_generation = activity.filter(|activity| activity.generation == state.generation);
-            let editing: Vec<String> = state
-                .leases
-                .values()
-                .filter(|lease| {
-                    lease.session_id == session.session_id && live_lease(state, lease, now_ms)
-                })
-                .flat_map(|lease| lease.paths.iter().cloned())
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .take(RECAP_ITEMS)
-                .collect();
-            (
-                in_generation
-                    .map(SessionActivity::last_seen_ms)
-                    .unwrap_or(0),
-                RecapSession {
-                    session_id: session.session_id.clone(),
-                    current: session.generation == state.generation,
-                    ended: activity.is_some_and(|activity| activity.ended),
-                    liveness: state
-                        .session_liveness
-                        .get(&session.session_id)
-                        .map(|liveness| liveness.status),
-                    summary: activity.and_then(|activity| activity.summary.clone()),
-                    intent: state
-                        .intents
-                        .get(&session.session_id)
-                        .map(|intent| intent.summary.clone()),
-                    editing,
-                    recent: in_generation
-                        .map(|activity| {
-                            activity
-                                .touched
-                                .iter()
-                                .take(RECAP_ITEMS)
-                                .map(|touch| RecentPath {
-                                    path: touch.path.clone(),
-                                    age_ms: now_ms.saturating_sub(touch.at_ms),
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                    adopted_by: state
-                        .adoptions
-                        .get(&session.session_id)
-                        .map(|adoption| adoption.session_id.clone()),
-                    adopted: state
-                        .adoptions
-                        .values()
-                        .filter(|adoption| adoption.session_id == session.session_id)
-                        .take(RECAP_ITEMS)
-                        .map(|adoption| adoption.from.clone())
-                        .collect(),
-                    limited: in_generation.and_then(|activity| activity.limited.clone()),
-                    usage: None,
-                },
-            )
-        })
-        .collect();
-    sessions.sort_by(|a, b| {
-        (!a.1.current, a.1.ended, u64::MAX - a.0, &a.1.session_id).cmp(&(
-            !b.1.current,
-            b.1.ended,
-            u64::MAX - b.0,
-            &b.1.session_id,
-        ))
-    });
-    let total = sessions.len();
-    let first = |items: Option<&Vec<_>>| -> Vec<_> {
-        items
-            .map(|items| items.iter().take(RECAP_ITEMS).cloned().collect())
-            .unwrap_or_default()
-    };
-    let interface_changes: Vec<InterfaceNotice> = state
-        .interface_notices
-        .get(workspace_id)
-        .map(|notices| notices.iter().take(RECAP_ITEMS).cloned().collect())
-        .unwrap_or_default();
-    let notice_recipients = interface_changes
-        .iter()
-        .flat_map(|notice| {
-            state
-                .sessions
-                .values()
-                .filter(|session| session.workspace_id == workspace_id)
-                .flat_map(|session| {
-                    told_notices(state, &session.session_id)
-                        .filter(|told| told.notice_id == notice.notice_id)
-                        .map(|told| NoticeRecipient {
-                            notice_id: notice.notice_id.clone(),
-                            session_id: session.session_id.clone(),
-                            via: told.via,
-                        })
-                })
-        })
-        .take(RECAP_RECIPIENTS)
-        .collect();
-    Recap {
-        workspace_id: workspace_id.into(),
-        root: state
-            .workspaces
-            .get(workspace_id)
-            .map(|workspace| workspace.root.clone())
-            .unwrap_or_default(),
-        branch_ref: state
-            .workspace_git
-            .get(workspace_id)
-            .and_then(|git| git.branch_ref.clone()),
-        omitted_sessions: u32::try_from(total.saturating_sub(RECAP_SESSIONS)).unwrap_or(u32::MAX),
-        omitted_items: 0,
-        sessions: sessions
-            .into_iter()
-            .take(RECAP_SESSIONS)
-            .map(|(_, session)| session)
-            .collect(),
-        interface_changes,
-        notice_recipients,
-        checks: first(state.checks.get(workspace_id)),
-        landings: state
-            .landings
-            .get(workspace_id)
-            .map(|landings| landings.iter().take(RECAP_ITEMS).cloned().collect())
-            .unwrap_or_default(),
-        notes: state
-            .notes
-            .get(workspace_id)
-            .map(|notes| {
-                notes
-                    .iter()
-                    .filter(|note| tag.is_none_or(|tag| note.tags.iter().any(|held| held == tag)))
-                    .take(RECAP_SESSIONS)
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default(),
-        messages: state
-            .messages
-            .get(workspace_id)
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-            .iter()
-            .take(RECAP_SESSIONS)
-            .chain(
-                state
-                    .message_history
-                    .get(workspace_id)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[])
-                    .iter()
-                    .filter(|message| message.retracted)
-                    .take(RECAP_ITEMS),
-            )
-            .cloned()
-            .collect(),
-        trails: trail::listed(state, workspace_id, RECAP_TRAILS, now_ms),
-        teammates: state
-            .remote_peers
-            .values()
-            .filter(|peer| peer.workspace_id == workspace_id)
-            .take(RECAP_ITEMS)
-            .cloned()
-            .collect(),
-        publishing: state.remote_links.get(workspace_id).cloned(),
-        scan_failure: state.scan_failures.get(workspace_id).cloned(),
-        scan_coverage: state.scan_coverage.get(workspace_id).cloned(),
-        since: None,
-        collisions: CollisionList::default(),
-    }
-}
-
-impl Recap {
-    /// Drop items, newest-last lists first, until `fits` says the recap is
-    /// small enough. Each drop is counted in `omitted_items`; what was
-    /// asked for with `since` goes last, counted in its own `omitted`.
-    pub fn shrink_until(&mut self, mut fits: impl FnMut(&Recap) -> bool) {
-        while !fits(self) {
-            let dropped = self.notes.pop().is_some()
-                || self.trails.pop().is_some()
-                || self.teammates.pop().is_some()
-                || self.checks.pop().is_some()
-                || self.landings.pop().is_some()
-                || self.notice_recipients.pop().is_some()
-                || self.interface_changes.pop().is_some()
-                || self.sessions.pop().is_some();
-            if dropped {
-                self.omitted_items = self.omitted_items.saturating_add(1);
-            } else if !self.since.as_mut().is_some_and(Since::pop) {
-                return;
-            }
-        }
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decide_send_message(
     state: &State,
@@ -960,25 +508,26 @@ pub(crate) fn decide_send_message(
     to: &Option<String>,
     text: &str,
     (paths, to_paths, to_symbol): (&[String], &[String], &Option<ToSymbol>),
-    remote: bool,
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
     validate_known_workspace(state, workspace_id)?;
+    let owner = sender_source.as_deref() == Some(OWN_TERMINAL);
     if let Some(source) = sender_source
+        && !(owner && from.is_none())
         && !["shell_hook", "given", "mcp"].contains(&source.as_str())
     {
         return Err(error(
             "invalid_message",
-            "The sender source is shell_hook, given or mcp",
+            "The sender source is shell_hook, given or mcp, or terminal without a session",
         ));
     }
     if (!to_paths.is_empty() || to_symbol.is_some())
-        && (to.is_some() || remote || (!to_paths.is_empty() && to_symbol.is_some()))
+        && (to.is_some() || (!to_paths.is_empty() && to_symbol.is_some()))
     {
         return Err(error(
             "invalid_message",
-            "A message to the sessions concerned with files or a name cannot also name one session, go to other machines or give both; send one or the other",
+            "A message to the sessions concerned with files or a name cannot also name one session or give both; send one or the other",
         ));
     }
     if let Some(from) = from
@@ -986,7 +535,7 @@ pub(crate) fn decide_send_message(
     {
         return Err(error(
             "sender_not_in_workspace",
-            "The sending session belongs to another workspace; send from a session of this one, or leave out the sender to send as the owner",
+            "The sending session belongs to another workspace; send from a session of this one; `langspan session start` registers one",
         ));
     }
     let to = match to {
@@ -1036,8 +585,7 @@ pub(crate) fn decide_send_message(
         (from.clone(), to),
         text,
         paths,
-        remote,
-        from.as_ref().and(sender_source.clone()),
+        (sender_source.clone()).filter(|_| owner || from.is_some()),
     )
 }
 
@@ -1063,7 +611,6 @@ pub(crate) fn decide_handoff(
         ),
         text,
         paths,
-        false,
         None,
     )
 }
@@ -1078,31 +625,22 @@ pub(crate) fn decide_ack_message(
 ) -> Result<Decision, CoreError> {
     let session = known_session(state, session_id)?;
     validate_request_id(message_id)?;
-    let owed = state
-        .messages
-        .get(&session.workspace_id)
-        .and_then(|messages| {
-            messages
-                .iter()
-                .find(|message| &message.message_id == message_id)
-        })
-        .is_some_and(|message| owed_to(message, session_id, true));
+    let owed = (state.messages.owed(session)).find(|message| &message.message_id == message_id);
     Ok(Decision {
-        events: if owed {
-            vec![Event::MessageAcknowledged {
-                workspace_id: session.workspace_id.clone(),
+        events: owed
+            .map(|message| Event::MessageAcknowledged {
+                workspace_id: message.workspace_id.clone(),
                 message_id: message_id.clone(),
                 session_id: session_id.clone(),
                 via: Some(via),
                 at_ms: Some(now_ms),
                 generation: Some(state.generation),
-            }]
-        } else {
-            Vec::new()
-        },
+            })
+            .into_iter()
+            .collect(),
         outcome: Outcome::MessageAcknowledged {
             message_id: message_id.clone(),
-            acknowledged: owed,
+            acknowledged: owed.is_some(),
         },
     })
 }
@@ -1239,26 +777,6 @@ pub(crate) fn decide_forget(
     })
 }
 
-pub(crate) fn decide_recap(
-    state: &State,
-    workspace_id: &str,
-    tag: &Option<String>,
-    since: &Option<SinceFrom>,
-    now_ms: u64,
-) -> Result<Decision, CoreError> {
-    validate_known_workspace(state, workspace_id)?;
-    if let Some(tag) = tag {
-        anchors::validate_tag(tag)?;
-    }
-    since::validate(since.as_ref())?;
-    Ok(Decision {
-        events: Vec::new(),
-        outcome: Outcome::Recap {
-            recap: recap(state, workspace_id, tag.as_deref(), now_ms),
-        },
-    })
-}
-
 pub(crate) fn decide_recall(
     state: &State,
     workspace_id: &str,
@@ -1317,11 +835,7 @@ pub(crate) fn apply_note_anchor_changed(
     Ok(())
 }
 
-pub(crate) fn apply_message_sent(
-    state: &mut State,
-    message: &Message,
-    at_ms: Option<u64>,
-) -> Result<(), CoreError> {
+pub(crate) fn apply_message_sent(state: &mut State, message: &Message) -> Result<(), CoreError> {
     validate_message(message)?;
     validate_known_workspace(state, &message.workspace_id)?;
     if !message.acknowledged.is_empty() || message.retracted {
@@ -1341,58 +855,14 @@ pub(crate) fn apply_message_sent(
             "A new handoff has no reserved recipient",
         ));
     }
-    if message.remote {
-        let at_ms = at_ms.ok_or_else(|| {
-            error(
-                "invalid_event",
-                "A message sent to other machines records when it was sent",
-            )
-        })?;
-        remote::apply_remote_sent(state, message, at_ms);
-    }
-    let history = state
-        .message_history
-        .entry(message.workspace_id.clone())
-        .or_default();
-    history.retain(|held| held.message_id != message.message_id);
-    history.insert(0, message.clone());
-    let published = remote::published_ids(&state.remote_sent, &message.workspace_id, at_ms);
-    let mut kept = 0;
-    history.retain(|held| {
-        kept += 1;
-        kept <= MAX_MESSAGES || published.contains(&held.message_id.as_str())
-    });
-    let held = state
-        .messages
-        .entry(message.workspace_id.clone())
-        .or_default();
-    held.retain(|held| held.message_id != message.message_id);
-    held.insert(0, message.clone());
-    let pushed_out: Vec<String> = held
-        .split_off(held.len().min(MAX_MESSAGES))
-        .into_iter()
-        .map(|dropped| dropped.message_id)
-        .collect();
-    let dropped = state
-        .dropped_messages
-        .entry(message.workspace_id.clone())
-        .or_default();
-    dropped.retain(|id| *id != message.message_id);
-    for id in pushed_out.into_iter().rev() {
-        dropped.retain(|held| *held != id);
-        dropped.insert(0, id);
-    }
-    dropped.truncate(MAX_MESSAGES);
-    if dropped.is_empty() {
-        state.dropped_messages.remove(&message.workspace_id);
-    }
+    mail::send(state, message.clone());
     Ok(())
 }
 
 pub(crate) fn apply_message_retracted(
     state: &mut State,
-    workspace_id: &String,
-    message_id: &String,
+    workspace_id: &str,
+    message_id: &str,
     by: &Option<String>,
 ) -> Result<(), CoreError> {
     validate_known_workspace(state, workspace_id)?;
@@ -1400,63 +870,22 @@ pub(crate) fn apply_message_retracted(
     if let Some(by) = by {
         validate_id(by, "session ID")?;
     }
-    let readers = readers(state, workspace_id, message_id);
-    remote::apply_remote_retracted(state, workspace_id, message_id);
-    let held = state.messages.get_mut(workspace_id).and_then(|messages| {
-        let index = messages
-            .iter()
-            .position(|message| &message.message_id == message_id)?;
-        Some(messages.remove(index))
-    });
-    if state.messages.get(workspace_id).is_some_and(Vec::is_empty) {
-        state.messages.remove(workspace_id);
-    }
-    let record = state
-        .message_history
-        .get_mut(workspace_id)
-        .and_then(|history| {
-            history
-                .iter_mut()
-                .find(|record| &record.message_id == message_id)
-        });
-    let withdrawn = match record {
-        Some(record) => {
-            record.retracted = true;
-            Some(record.clone())
-        }
-        None => held,
-    };
-    if let Some(withdrawn) = withdrawn {
-        let (text, cut) = retracted_text(&withdrawn.text);
-        let notice = RetractedMessage {
-            message_id: message_id.clone(),
-            workspace_id: workspace_id.clone(),
-            from: withdrawn.from.clone(),
-            text,
-            cut,
-        };
-        for reader in readers {
-            let notices = state.retracted_notices.entry(reader).or_default();
-            notices.retain(|held| held.message_id != *message_id);
-            notices.insert(0, notice.clone());
-            notices.truncate(MAX_MESSAGES);
-        }
-    }
+    state.messages.take(workspace_id, message_id);
     Ok(())
 }
 
+/// In the log of an earlier build, that `session_id` was told of a
+/// withdrawal; now, that the message just sent to everyone is for the whole
+/// repository. Written as an event an earlier build reads past.
 pub(crate) fn apply_retraction_delivered(
     state: &mut State,
-    session_id: &String,
-    message_id: &String,
+    session_id: &str,
+    message_id: &str,
 ) -> Result<(), CoreError> {
     validate_id(session_id, "session ID")?;
     validate_request_id(message_id)?;
-    if let Some(notices) = state.retracted_notices.get_mut(session_id) {
-        notices.retain(|notice| notice.message_id != *message_id);
-        if notices.is_empty() {
-            state.retracted_notices.remove(session_id);
-        }
+    if session_id == WHOLE_REPOSITORY {
+        mail::widen(state, message_id);
     }
     Ok(())
 }

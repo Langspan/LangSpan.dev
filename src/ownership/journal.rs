@@ -72,8 +72,7 @@ pub struct Entry {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) partial: bool,
     /// Original writer session ID when this entry was credited to `session_id`
-    /// by `langspan adopt`. Unattended worker commits (ADR 0062) exclude
-    /// adopted entries and treat them as foreign.
+    /// by `langspan adopt`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) adopted_from: Option<String>,
 }
@@ -265,7 +264,7 @@ fn err(error: impl std::fmt::Display) -> String {
 /// Write one entry file whole, in an owner-only directory.
 fn write_private(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), crate::Error> {
     crate::fs::local::private_directory(directory)?;
-    crate::fs::local::replace_file(&directory.join(name), bytes, true).map_err(Into::into)
+    crate::fs::local::replace_file_as_store(&directory.join(name), bytes).map_err(Into::into)
 }
 
 fn read_private(path: &Path, limit: u64) -> Option<Vec<u8>> {
@@ -277,22 +276,22 @@ fn keep_blob(state_dir: &Path, content: &[u8]) -> Result<FileState, String> {
     let digest = sha256::hex(&sha256::digest(content));
     let path = blobs(state_dir).join(&digest);
     match fs::symlink_metadata(&path) {
-        Ok(meta) if meta.is_file() => {
+        Ok(meta) if meta.is_file() && meta.len() == content.len() as u64 => {
             let file = crate::fs::local::private_file(&path, true).map_err(err)?;
             let _ = file.set_modified(SystemTime::now());
         }
-        Ok(_) => {
+        Ok(meta) if !meta.is_file() => {
             return Err(err(format!(
                 "refusing to use non-regular blob {}",
                 path.display()
             )));
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(err(error)),
+        _ => {
             if content.len() as u64 <= MAX_FILE_BYTES {
                 write_private(&blobs(state_dir), &digest, content).map_err(err)?;
             }
         }
-        Err(error) => return Err(err(error)),
     }
     Ok(FileState::Present {
         digest,
@@ -320,14 +319,6 @@ pub(crate) fn kept_version(state_dir: &Path, state: &FileState) -> Option<Vec<u8
         } => blob(state_dir, digest),
         FileState::Present { .. } => None,
     }
-}
-
-/// A workspace file's version and content (`None` when it does not exist),
-/// or `None` when it is not a regular file within the bound. A symbolic
-/// link at the path itself is not read.
-pub(crate) fn current_file(root: &Path, path: &str) -> Option<(FileState, Option<Vec<u8>>)> {
-    let content = read_file(root, path)?;
-    Some((version_of(content.as_deref()), content))
 }
 
 /// A workspace file's content, `Some(None)` when it does not exist, `None`
@@ -681,9 +672,13 @@ pub(crate) fn uncommitted_lines(
     head: Option<&str>,
     deadline: Instant,
 ) -> Option<Lines> {
-    let before = head_content(root, path, head, deadline)?;
+    lines_since(root, path, &head_content(root, path, head, deadline)?)
+}
+
+/// `uncommitted_lines` of a file whose committed content is `before`.
+pub(crate) fn lines_since(root: &Path, path: &str, before: &[u8]) -> Option<Lines> {
     let after = read_file(root, path)?.unwrap_or_default();
-    diff_lines(&before, &after)
+    diff_lines(before, &after)
 }
 
 /// A file's version in `HEAD` (missing when `HEAD` does not have it), `None`
@@ -905,17 +900,7 @@ pub(crate) fn forget(
     sessions: &BTreeSet<String>,
     paths: &BTreeSet<String>,
 ) {
-    forget_filtered(state_dir, root, sessions, paths, false);
-}
-
-/// As `forget`, leaving adopted entries untouched (ADR 0062).
-pub(crate) fn forget_unadopted(
-    state_dir: &Path,
-    root: &Path,
-    sessions: &BTreeSet<String>,
-    paths: &BTreeSet<String>,
-) {
-    forget_filtered(state_dir, root, sessions, paths, true);
+    forget_where(state_dir, root, sessions, paths, |_| true);
 }
 
 /// As `forget`, for entries written at or before `until_ms` only: a commit
@@ -929,18 +914,6 @@ pub(crate) fn forget_until(
 ) {
     forget_where(state_dir, root, sessions, paths, |entry| {
         entry.at_ms <= until_ms
-    });
-}
-
-fn forget_filtered(
-    state_dir: &Path,
-    root: &Path,
-    sessions: &BTreeSet<String>,
-    paths: &BTreeSet<String>,
-    skip_adopted: bool,
-) {
-    forget_where(state_dir, root, sessions, paths, |entry| {
-        !(skip_adopted && entry.adopted_from.is_some())
     });
 }
 
@@ -976,28 +949,6 @@ pub(crate) fn discount(
     path: &str,
     committed: &Lines,
 ) {
-    discount_filtered(state_dir, root, sessions, path, committed, false);
-}
-
-/// As `discount`, leaving adopted entries untouched (ADR 0062).
-pub(crate) fn discount_unadopted(
-    state_dir: &Path,
-    root: &Path,
-    sessions: &BTreeSet<String>,
-    path: &str,
-    committed: &Lines,
-) {
-    discount_filtered(state_dir, root, sessions, path, committed, true);
-}
-
-fn discount_filtered(
-    state_dir: &Path,
-    root: &Path,
-    sessions: &BTreeSet<String>,
-    path: &str,
-    committed: &Lines,
-    skip_adopted: bool,
-) {
     let mut added = committed.added.clone();
     let mut removed = committed.removed.clone();
     let directory = path_dir(&workspace_dir(state_dir, root), path);
@@ -1005,10 +956,7 @@ fn discount_filtered(
         let Some(mut entry) = read_entry(&file) else {
             continue;
         };
-        if !sessions.contains(&entry.session_id)
-            || entry.path != path
-            || (skip_adopted && entry.adopted_from.is_some())
-        {
+        if !sessions.contains(&entry.session_id) || entry.path != path {
             continue;
         }
         let Some(lines) = entry.lines.as_mut() else {
@@ -1372,7 +1320,6 @@ mod tests {
                 !name.contains(".tmp-"),
                 "leftover temp file in journal directory: {name}"
             );
-            #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 assert_eq!(
@@ -1383,7 +1330,18 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
+    #[test]
+    fn a_version_cut_short_is_kept_again() {
+        let dirs = Dirs::new("blob-torn");
+        let content = b"the whole version\n";
+        let digest = sha256::hex(&sha256::digest(content));
+        keep_blob(&dirs.state, content).unwrap();
+        fs::write(blobs(&dirs.state).join(&digest), b"").unwrap();
+        assert_eq!(blob(&dirs.state, &digest), None);
+        keep_blob(&dirs.state, content).unwrap();
+        assert_eq!(blob(&dirs.state, &digest).as_deref(), Some(&content[..]));
+    }
+
     #[test]
     fn keep_blob_refuses_symlinks_and_widened_modes() {
         use std::os::unix::fs::{PermissionsExt, symlink};

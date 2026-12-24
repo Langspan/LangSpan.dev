@@ -1,24 +1,15 @@
 //! `langspan hook`: the driver each host's hook runs, one event per process.
 
-use crate::flags::{ParsedOptions, number, parse_options, state_dir};
-use langspan::cli::options::{no_unused_options, outline_reads, presence, switch, usage};
+use crate::flags::{ParsedOptions, number, parse_options, state_dir, without_unknown};
+use langspan::cli::options::{presence, switch};
 use langspan::cli::setup::start_coordinator;
-use langspan::hook::{antigravity, claude_code, codex, cursor, hermes};
+use langspan::hook::{antigravity, claude_code, codex};
 use langspan::install::Vendor;
 use std::{path::PathBuf, process::ExitCode};
 
 const GROK_RUNNER_INJECTED_HOOK_EVENT_ENV: &str = "GROK_HOOK_EVENT";
 
 pub(crate) fn hook(input: Vec<String>) -> ExitCode {
-    if input
-        .get(1)
-        .is_some_and(|name| langspan::install::is_gemini(name))
-    {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
-        let _ = langspan::hook::read_stdin_until(deadline);
-        crate::log_line(&langspan::install::GEMINI_REMOVED);
-        return ExitCode::FAILURE;
-    }
     let host = input.get(1).and_then(|name| Vendor::from_name(name));
     // Antigravity documents a JSON answer for every event, and 1.5.14 reads
     // `{}` on `PreToolUse` as a refusal, so it gets its event's fallback:
@@ -32,13 +23,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         )),
         _ => None,
     };
-    // The between-step watcher runs in the background, where exit 2 wakes
-    // the model: it exits 2 only to tell a notice, and 0 for every failure,
-    // its options' included (issue #288).
-    let background_watcher = host == Some(Vendor::ClaudeCode)
-        && input
-            .windows(2)
-            .any(|pair| pair[0] == "--mode" && pair[1] == langspan::hook::between_steps::MODE);
     if let Some(fallback) = fallback {
         let default = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
@@ -53,7 +37,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     let result = (|| -> Result<u8, langspan::Error> {
         let ParsedOptions {
             args, mut options, ..
-        } = parse_options(input)?;
+        } = parse_options(without_unknown(input))?;
         let vendor = match args.as_slice() {
             [hook, name] if hook == "hook" => Vendor::from_name(name),
             _ => None,
@@ -74,9 +58,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
             let _ = langspan::hook::read_stdin_until(deadline);
             return Ok(0);
-        }
-        if native_grok && background_watcher {
-            return Err("--caller grok cannot run the between-steps watcher".into());
         }
         let event = match (vendor.names_event(), options.remove("--event")) {
             (true, Some(event)) if vendor.hook_events().contains(&event.as_str()) => Some(event),
@@ -107,27 +88,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 }
             };
         let presence = presence(&mut options)?;
-        let watcher = match options.remove("--mode") {
-            None => false,
-            Some(mode)
-                if mode == langspan::hook::between_steps::MODE && vendor == Vendor::ClaudeCode =>
-            {
-                true
-            }
-            Some(mode) => {
-                return Err(format!(
-                    "--mode {mode:?} is not a hook mode for {}; only claude-code takes --mode {}",
-                    vendor.name(),
-                    langspan::hook::between_steps::MODE
-                )
-                .into());
-            }
-        };
         let mut config = langspan::hook::Config {
-            state_dir: state_dir(&mut options)?,
-            workspace_id,
-            root,
-            vendor,
             user_level,
             native_grok,
             ttl_ms: number(&mut options, "--ttl-ms", 30_000)?,
@@ -136,43 +97,10 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             code_briefing: switch(&mut options, "--code-briefing")?,
             presence: presence.shown,
             presence_window_ms: presence.window_ms(),
-            outline_reads: outline_reads(&mut options)?,
-            usage: usage(&mut options)?,
+            ..langspan::hook::Config::new(state_dir(&mut options)?, workspace_id, root, vendor)
         };
-        no_unused_options(&options)?;
         let deadline = hook_deadline(&mut config)?;
         let input = langspan::hook::read_stdin_until(deadline);
-        // A watcher starts no coordinator and writes nothing to stdout. On
-        // exit 2 its stderr is the notice Claude Code shows the model, so
-        // the log line is written only when it does not wake the session.
-        if watcher {
-            let watched = match &input {
-                Ok(bytes) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    langspan::hook::between_steps::watch(bytes, &config)
-                }))
-                .unwrap_or_else(|_| langspan::hook::between_steps::Watched {
-                    exit: 0,
-                    stderr: String::new(),
-                    detail: "the watcher stopped on an internal error (a panic); report it".into(),
-                }),
-                Err(error) => langspan::hook::between_steps::Watched {
-                    exit: 0,
-                    stderr: String::new(),
-                    detail: error.to_string(),
-                },
-            };
-            if watched.exit == langspan::hook::between_steps::WAKE {
-                let _ = std::io::Write::write_all(
-                    &mut std::io::stderr().lock(),
-                    watched.stderr.as_bytes(),
-                );
-                return Ok(langspan::hook::between_steps::WAKE);
-            }
-            crate::log_line(
-                &serde_json::json!({"level":"info","event":"langspan_between_steps","detail":watched.detail}),
-            );
-            return Ok(0);
-        }
         let now = std::time::Instant::now();
         start_coordinator(
             &config.state_dir,
@@ -181,10 +109,9 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         if let Ok(bytes) = &input {
             capture(bytes, &args[1]);
         }
-        let reply = match input {
+        let reply = match &input {
             Ok(bytes) => match vendor {
                 Vendor::Codex => codex::run_until(bytes.as_slice(), &config, deadline),
-                Vendor::Cursor => cursor::run_until(bytes.as_slice(), &config, deadline),
                 Vendor::Antigravity => antigravity::run_until(
                     bytes.as_slice(),
                     &config,
@@ -192,7 +119,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                     deadline,
                 ),
                 Vendor::ClaudeCode => claude_code::run_until(bytes.as_slice(), &config, deadline),
-                Vendor::Hermes => hermes::run_until(bytes.as_slice(), &config, deadline),
             },
             Err(error) => langspan::hook::Reply {
                 stdout: fallback.unwrap_or_default().into(),
@@ -206,18 +132,11 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 )
             },
         };
-        Ok(write_reply(reply, &config.state_dir, deadline))
+        Ok(write_reply(reply, &input, &config, deadline))
     })();
     match result {
         Ok(code) => ExitCode::from(code),
-        // Exit 1 is a non-blocking error for Claude Code. Only the background
-        // between-step watcher exits 2, to wake the model (above).
-        Err(error) if background_watcher => {
-            crate::log_line(
-                &serde_json::json!({"level":"error","event":"langspan_between_steps","detail":error.to_string()}),
-            );
-            ExitCode::SUCCESS
-        }
+        // Exit 1 is a non-blocking error for Claude Code.
         Err(error) => {
             if let Some(fallback) = fallback {
                 print!("{fallback}");
@@ -232,9 +151,11 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
 
 fn write_reply(
     reply: langspan::hook::Reply,
-    state_dir: &std::path::Path,
+    event: &std::io::Result<Vec<u8>>,
+    config: &langspan::hook::Config,
     deadline: std::time::Instant,
 ) -> u8 {
+    let reply = langspan::hook::unknown_tool::told(reply, event, config);
     if let Err(error) = write_output(reply.stdout.as_bytes()) {
         crate::log_line(
             &serde_json::json!({"level":"error","event":"langspan_hook","coverage":"output_failed","detail":format!("could not write the complete hook reply: {error}")}),
@@ -246,7 +167,7 @@ fn write_reply(
             drop(lock);
             let id = crate::check::unique("waiting", &[session_id]);
             let request = langspan::protocol::Request::new(id, command);
-            let _ = langspan::ipc::client::call_until(state_dir, &request, deadline);
+            let _ = langspan::ipc::client::call_until(&config.state_dir, &request, deadline);
             continue;
         }
         let langspan_core::Command::ConfirmMessageOutput {
@@ -271,7 +192,7 @@ fn write_reply(
             langspan::hook::wire_id(prefix, &ids),
             command.clone(),
         );
-        match langspan::ipc::client::call_until(state_dir, &request, deadline) {
+        match langspan::ipc::client::call_until(&config.state_dir, &request, deadline) {
             Ok(answer)
                 if matches!(
                     answer.outcome,
@@ -301,10 +222,7 @@ fn write_output(bytes: &[u8]) -> std::io::Result<()> {
     if bytes.is_empty() {
         return Ok(());
     }
-    #[cfg(unix)]
     let output = std::os::fd::AsFd::as_fd(&stdout).try_clone_to_owned()?;
-    #[cfg(windows)]
-    let output = std::os::windows::io::AsHandle::as_handle(&stdout).try_clone_to_owned()?;
     std::fs::File::from(output).write_all(bytes)
 }
 
@@ -327,7 +245,6 @@ fn capture(bytes: &[u8], event: &str) {
         );
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
-        #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let _ = options
             .open(dir.join(name))
@@ -444,14 +361,13 @@ mod tests {
             vendor: Vendor::ClaudeCode,
             user_level: true,
             native_grok: false,
+            registered: false,
             ttl_ms: 30_000,
             budget: Duration::from_millis(budget_ms),
             share_prompt: false,
             code_briefing: false,
             presence: false,
             presence_window_ms: 0,
-            outline_reads: false,
-            usage: false,
         }
     }
 

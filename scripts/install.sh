@@ -1,15 +1,17 @@
 #!/bin/sh
 set -eu
 
+{
 usage() {
 	cat <<'EOF'
 Installs the langspan binary from a LangSpan release into ~/.local/bin.
 
-Usage: sh install.sh [VERSION]
+Usage: sh install.sh [--yes] [VERSION]
 
 With no argument it installs the latest release; with a version such as v0.4.0
 it installs that release after verifying SHA256SUMS over HTTPS. Needs no root
 and edits no shell startup file. Set LANGSPAN_NO_SETUP=1 for an install only.
+With --yes it also sets LangSpan up, without a question.
 EOF
 }
 
@@ -90,6 +92,11 @@ sha256_of() {
 	fi
 }
 
+yes=
+if [ "${1:-}" = --yes ]; then
+	yes=1
+	shift
+fi
 if [ "$#" -gt 1 ]; then
 	fail "expected at most one argument, a version such as v0.4.0; got $#."
 fi
@@ -114,6 +121,15 @@ for tool in uname curl awk tar mktemp dirname; do
 	need "$tool"
 done
 target=$(detect_target)
+if [ -n "$yes" ]; then
+	cat <<'EOF'
+This installs LangSpan in ~/.local/bin and connects it to every supported
+coding tool it finds: Claude Code, Codex, Grok Build and Antigravity get its
+hooks, its tools and its skills. It adds a status line where there is none. Codex asks you itself before it runs the hooks.
+To undo all of it: ~/.local/bin/langspan uninstall --purge --apply
+
+EOF
+fi
 tmp=$(mktemp -d)
 
 download "$base/SHA256SUMS" "$tmp/SHA256SUMS" 65536
@@ -196,6 +212,16 @@ if [ ! -f "$binary" ] || [ -L "$binary" ]; then
 		"Report it at $repo_url/issues"
 fi
 
+if [ -n "$yes" ]; then
+	status=0
+	not_executable_in_tmp=126
+	"$binary" setup </dev/null >"$tmp/plan" 2>&1 || status=$?
+	if [ "$status" != 0 ] && [ "$status" != "$not_executable_in_tmp" ]; then
+		cat "$tmp/plan" >&2
+		fail "LangSpan can't be set up here yet, for the reason above; nothing was installed."
+	fi
+fi
+
 mkdir -p "$bin_dir"
 # Copy next to the destination, then rename, so a running langspan is
 # never overwritten in place and a failed copy leaves the old one.
@@ -207,6 +233,15 @@ printf 'Downloaded %s/%s\n' "$base" "$archive"
 printf 'SHA-256 matches SHA256SUMS: %s\n' "$actual"
 printf 'Provenance %s\n' "$provenance"
 printf 'Installed %s to %s/langspan\n\n' "$stem" "$bin_dir"
+if [ -n "$yes" ]; then
+	if ! { "$bin_dir/langspan" setup --yes && "$bin_dir/langspan" status; } </dev/null >"$tmp/setup" 2>&1; then
+		cat "$tmp/setup" >&2
+		fail "LangSpan is installed, but not set up; the lines above say why." \
+			"To try again, run the same line, or ~/.local/bin/langspan setup"
+	fi
+	printf 'LangSpan is ready. Now say to your coding tool: start a team on GOAL\n'
+	exit 0
+fi
 first=$(command -v langspan 2>/dev/null || true)
 here=$(CDPATH='' cd -- "$bin_dir" && pwd -P)
 there=
@@ -230,8 +265,8 @@ if [ "$there" != "$here" ]; then
 	printf '       echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.%src\n' "$(basename "${SHELL:-sh}")"
 	step=$((step + 1))
 fi
-# curl | sh supplies the script on stdin. Ask the installed TUI to read
-# from the controlling terminal only when this shell owns a foreground job.
+# curl | sh supplies the script on stdin. Let setup read its answer
+# from the controlling terminal, only when this shell owns a foreground job.
 # On macOS and Linux ps marks a foreground process group with '+'.
 if [ -z "${CI:-}" ] && [ "${LANGSPAN_NO_SETUP:-}" != 1 ] &&
 	[ -t 1 ] && [ -t 2 ] && { [ -t 0 ] || [ -p /dev/stdin ]; } &&
@@ -241,11 +276,12 @@ if [ -z "${CI:-}" ] && [ "${LANGSPAN_NO_SETUP:-}" != 1 ] &&
 		cleanup
 		tmp=
 		trap 'exit 0' INT
-		if ! "$bin_dir/langspan" </dev/tty; then
-			printf 'LangSpan is installed. To reopen setup, run %s.\n' "$next" >&2
+		if ! "$bin_dir/langspan" setup </dev/tty; then
+			printf 'LangSpan is installed. To set it up, run %s setup.\n' "$next" >&2
 		fi
 		exit 0
 		;;
 	esac
 fi
-printf '  %s. Choose your agents: %s\n' "$step" "$next"
+printf '  %s. Choose your agents: %s setup\n' "$step" "$next"
+}

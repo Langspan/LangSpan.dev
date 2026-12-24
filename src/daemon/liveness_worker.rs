@@ -107,7 +107,7 @@ impl Worker {
                 return None;
             }
         }
-        if !crate::protocol::answers(job.request.version)
+        if job.request.version != crate::protocol::PROTOCOL_VERSION
             || langspan_core::validate_request_id(&job.request.request_id).is_err()
         {
             return Some((job, None));
@@ -174,7 +174,7 @@ impl Worker {
 
     pub(super) fn poll_periodic(&mut self, state: &State, after: &mut Option<String>) {
         if self.periodic_pending
-            || std::env::var("LANGSPAN_TEST_MANUAL_LIVENESS").as_deref() == Ok("1")
+            || crate::text::test_setting::var("LANGSPAN_TEST_MANUAL_LIVENESS").as_deref() == Ok("1")
         {
             return;
         }

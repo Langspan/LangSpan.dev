@@ -5,7 +5,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::Example;
 use crate::HeldRename;
 use crate::TokenCounts;
 use crate::{WakeEnded, WakeRun, WakeSetting};
@@ -14,12 +13,45 @@ use crate::{
     Adoption, AnchorState, AutoCheck, BranchObservation, CheckNotice, CheckRecord, CheckoutChange,
     CheckoutRun, ClockAnchor, Delivery, DiskObservation, Intent, InterfaceNotice, KeptTests,
     Landing, LandingAttempt, Lease, LeftQueue, LimitKind, Message, Note, NoteAnchor, NoticeVia,
-    Observation, ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RecordedKey,
-    RefusalKind, RemoteLink, RemotePeer, Reservation, ScanCoverage, ScanFailure, Session,
-    SessionLiveness, SettledOutcome, SourceOrigin, Stamp, TestResults, Trail, Turn, TurnWaiter,
-    UncoordinatedChange, UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile,
-    is_false,
+    Observation, ObservedFile, Policy, PolicyCase, PresenceKind, PresenceSetting, RefusalKind,
+    RemoteLink, RemotePeer, Reservation, ScanCoverage, ScanFailure, Session, SessionLiveness,
+    SettledOutcome, SourceOrigin, Stamp, TestResults, Trail, Turn, TurnWaiter, UncoordinatedChange,
+    UninstalledHost, WaitResult, Workspace, WorkspaceGit, WorktreeFile, is_false,
 };
+
+/// A definition by its name, file and signature, as the index gave them.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ExampleDefinition {
+    pub name: String,
+    pub path: String,
+    /// The declaration up to its body, on one line. Repository text: data.
+    pub signature: String,
+}
+
+/// A finished, checked task as a build that kept worked examples logged it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Example {
+    pub example_id: String,
+    pub workspace_id: String,
+    pub session_id: String,
+    /// The session's task line: its prompt summary.
+    pub task: String,
+    /// The check that passed after its last write.
+    pub check_name: String,
+    /// Files the session changed, sorted, at most 8.
+    pub files: Vec<String>,
+    /// Definitions it added or whose signature it changed, outside test
+    /// files, sorted, at most 8.
+    pub added: Vec<ExampleDefinition>,
+    /// Definitions those call that it did not add, sorted, at most 8.
+    pub used: Vec<ExampleDefinition>,
+    /// Wall clock, for the age shown to people and for expiry.
+    pub recorded_wall_ms: u64,
+    /// Wall clock of its last offer, or of its recording before one.
+    pub offered_wall_ms: u64,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -27,14 +59,14 @@ pub enum Event {
     Booted {
         generation: u64,
     },
-    /// The conflict table a generation decides stale writes by (ADR 0043),
-    /// committed with `booted`, so a replay knows which rules decided it.
+    /// The rules a generation of an earlier build decided stale writes by, a
+    /// removed feature. It changes nothing.
     ConflictTableLoaded {
         /// SHA-256 of the table's bytes, in lowercase hexadecimal.
         sha256: String,
     },
     /// The daemon's clock read with the wall clock as a generation started,
-    /// so its times can be placed on a day (the status line, `langspan today`).
+    /// so its times can be placed on a day (the status line).
     ClockAnchored {
         anchor: ClockAnchor,
     },
@@ -49,9 +81,8 @@ pub enum Event {
         /// The other session the refusal names, when there is one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         peer_session_id: Option<String>,
-        /// The refused tool call's input digest (`ToolIdentity`), so the
-        /// coordination report can tell an identical retry from a changed
-        /// call. Absent for a held commit and from records written before it
+        /// The refused tool call's input digest (`ToolIdentity`), which
+        /// tells an identical retry from a changed call. Absent for a held commit and from records written before it
         /// was kept.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<String>,
@@ -76,8 +107,7 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    /// One turn's token counts from the session's host transcript (issue
-    /// #92). Changes no state: `langspan usage` reads these from the log.
+    /// Usage is removed: read from an earlier build's log, and changes nothing.
     UsageRecorded {
         session_id: String,
         workspace_id: String,
@@ -149,7 +179,7 @@ pub enum Event {
     IntentEnded {
         session_id: String,
     },
-    /// A session took the next number of a counter (ADR 0044).
+    /// Of a removed feature: a session took the next number of a counter.
     Reserved {
         reservation: Reservation,
     },
@@ -174,9 +204,7 @@ pub enum Event {
     WorkspaceGitObserved {
         git: WorkspaceGit,
     },
-    /// A Git command in the session's shell met trouble (issue #83). Changes
-    /// no state: `langspan git-trouble` counts these from the log. No command
-    /// text, output or commit message is kept.
+    /// Removed: read from an earlier build's log, and changes nothing.
     GitTroubleObserved {
         session_id: String,
         workspace_id: String,
@@ -286,10 +314,7 @@ pub enum Event {
         /// when it only forgot items that no longer apply.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         told_at_ms: Option<u64>,
-        /// The paths this delivery showed the session, at most
-        /// `MAX_BRIEFED_PATHS` (issue #43): what `briefing_stats` settles
-        /// against the session's later reads and writes. Absent from an
-        /// earlier delivery, which settles nothing.
+        /// No longer written: read from an earlier build's log, and unused.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         paths: Vec<String>,
     },
@@ -320,17 +345,14 @@ pub enum Event {
         notice_ids: Vec<String>,
     },
     /// These interface notices were placed in the session's context, by a
-    /// briefing, between its steps (issue #214) or by holding a write
-    /// (issue #881). Each is told once between steps or by a hold, and one
-    /// told there is left out of later briefings.
+    /// briefing (issue #214) or by holding a write (issue #881). One a hold
+    /// told is left out of later briefings.
     InterfaceNoticesTold {
         session_id: String,
         notice_ids: Vec<String>,
         via: NoticeVia,
     },
-    /// The session's whole read of this file version was refused once with
-    /// an outline (roadmap A11). No read version is recorded: stale checks
-    /// are unaffected.
+    /// Of a removed feature: a whole read answered with the file's outline.
     ReadOutlined {
         session_id: String,
         path: String,
@@ -343,26 +365,22 @@ pub enum Event {
         at_ms: u64,
         generation: u64,
     },
-    /// Key versions and hashes (ADR 0043, "The unit"): from `session_id`'s
-    /// report, an admission of keys first seen, or with `refused`, what a
-    /// refusal found and told the session, which becomes its base.
-    /// Capability `versioned_keys`.
+    /// What versioned keys, a removed feature, logged. It changes nothing.
     KeysRecorded {
         workspace_id: String,
         session_id: String,
         #[serde(default, skip_serializing_if = "is_false")]
         refused: bool,
-        keys: Vec<RecordedKey>,
+        keys: Vec<crate::RecordedKey>,
     },
+    /// What sharing with other computers, a removed feature, logged: these
+    /// seven change nothing.
     RemoteEnabled {
         link: RemoteLink,
     },
     RemoteDisabled {
         workspace_id: String,
     },
-    /// The outbound record: what left this machine for a workspace. The
-    /// payload and time are absent from records written before they were
-    /// kept.
     RemotePublished {
         workspace_id: String,
         sequence: u64,
@@ -380,9 +398,6 @@ pub enum Event {
     RemoteWithdrawn {
         workspace_id: String,
     },
-    /// A teammate's message from another machine was placed in a session's
-    /// context (ADR 0041). `text` is what was delivered, at most
-    /// `MESSAGE_BYTES`, so the owner can read what entered the context.
     RemoteMessageDelivered {
         workspace_id: String,
         participant: String,
@@ -499,42 +514,6 @@ pub enum Event {
         wait_source: Option<String>,
         at: crate::Stamp,
     },
-    /// The owner turned wake on, or changed it, for the workspace (ADR 0049).
-    WakeEnabled {
-        workspace_id: String,
-        setting: WakeSetting,
-    },
-    WakeDisabled {
-        workspace_id: String,
-    },
-    /// The coordinator started the host for an owner message nobody took.
-    WakeStarted {
-        workspace_id: String,
-        run: WakeRun,
-    },
-    /// The session the woken host started named its wake.
-    WakeBound {
-        workspace_id: String,
-        wake_id: String,
-        session_id: String,
-    },
-    /// The woken session's final reply, which the wake's handoff carries.
-    WakeAnswered {
-        workspace_id: String,
-        wake_id: String,
-        text: String,
-    },
-    /// A started wake ended: it exited, was stopped at its limit, or was
-    /// open when the coordinator stopped.
-    WakeFinished {
-        workspace_id: String,
-        ended: WakeEnded,
-    },
-    /// A wake could not start, or started and no session named it.
-    WakeFailed {
-        workspace_id: String,
-        ended: WakeEnded,
-    },
     /// An automatic check's result, to be delivered once to each of
     /// `session_ids`. Follows the `CheckRecorded` of the same record.
     CheckReported {
@@ -639,14 +618,6 @@ pub enum Event {
         decision: crate::StandingDecision,
         at: Stamp,
     },
-    /// An open collision was marked resolved by hand (roadmap B19), by
-    /// `session_id`, or by the owner's terminal when absent.
-    CollisionResolved {
-        workspace_id: String,
-        collision_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        session_id: Option<String>,
-    },
     /// A standing decision was forgotten by its ID.
     DecisionForgotten {
         workspace_id: String,
@@ -676,9 +647,18 @@ pub enum Event {
         message_id: String,
         session_id: String,
     },
-    /// The session was given the message. `via` is the path that placed it
-    /// in the session's context, and `at_ms` and `generation` when; all
-    /// three are absent in records written before roadmap E12.
+    /// The session was given these messages, all that one hook or briefing
+    /// placed in its context. `via`, `at_ms` and `generation` say how and when.
+    MessagesRead {
+        session_id: String,
+        messages: Vec<String>,
+        via: Delivery,
+        at_ms: u64,
+        generation: u64,
+    },
+    /// The session was given one message: by a push, by `langspan ack`, or in
+    /// a log written before `MessagesRead`. `via`, `at_ms` and `generation`
+    /// are absent in records written before roadmap E12.
     MessageAcknowledged {
         workspace_id: String,
         message_id: String,
@@ -741,22 +721,51 @@ pub enum Event {
     HostCleared {
         host: String,
     },
-    /// A session's finished, checked task kept as a worked example (roadmap
-    /// C11): names, paths and signatures, never a body.
+    /// Worked examples are removed. This event and the next two are read from
+    /// an earlier build's log and change nothing.
     ExampleRecorded {
         example: Example,
     },
-    /// The example was offered in `session_id`'s briefing, at `wall_ms`.
     ExampleShown {
         workspace_id: String,
         example_id: String,
         session_id: String,
         wall_ms: u64,
     },
-    /// The owner retired the example: it is offered no more.
     ExampleRetired {
         workspace_id: String,
         example_id: String,
+    },
+    /// Wake is removed: this event and the next six are read from an earlier
+    /// build's log and change nothing.
+    WakeEnabled {
+        workspace_id: String,
+        setting: WakeSetting,
+    },
+    WakeDisabled {
+        workspace_id: String,
+    },
+    WakeStarted {
+        workspace_id: String,
+        run: WakeRun,
+    },
+    WakeBound {
+        workspace_id: String,
+        wake_id: String,
+        session_id: String,
+    },
+    WakeAnswered {
+        workspace_id: String,
+        wake_id: String,
+        text: String,
+    },
+    WakeFinished {
+        workspace_id: String,
+        ended: WakeEnded,
+    },
+    WakeFailed {
+        workspace_id: String,
+        ended: WakeEnded,
     },
     /// An event of a type this build cannot read, kept as its type name
     /// (issue #413, ADR 0015). Only a client reading a page of events makes

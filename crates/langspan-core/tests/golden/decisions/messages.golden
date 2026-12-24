@@ -104,7 +104,7 @@
   "outcome": {
     "type": "error",
     "code": "recipient_not_found",
-    "message": "The recipient is not a session of this workspace; `langspan recap WORKSPACE` lists them"
+    "message": "The recipient is not a session of this workspace; `langspan status` lists them"
   }
 }
 ## send-empty-text
@@ -245,21 +245,11 @@
 }
 ## retract-bob
 {
-  "events": [
-    {
-      "type": "message_retracted",
-      "workspace_id": "app",
-      "message_id": "send-to-retract",
-      "by": "codex.bob"
-    }
-  ],
+  "events": [],
   "outcome": {
-    "type": "message_retracted",
-    "message_id": "send-to-retract",
-    "withdrawn_unread": [
-      "claude-code.alice"
-    ],
-    "told_to_disregard": []
+    "type": "error",
+    "code": "storage_operation",
+    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
   }
 }
 ## retract-not-the-sender
@@ -267,8 +257,8 @@
   "events": [],
   "outcome": {
     "type": "error",
-    "code": "not_sender",
-    "message": "Only the session that sent a message, or the owner (without a session), may withdraw it"
+    "code": "storage_operation",
+    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
   }
 }
 ## retract-unknown-message
@@ -276,8 +266,8 @@
   "events": [],
   "outcome": {
     "type": "error",
-    "code": "unknown_message",
-    "message": "No such message in this workspace: unknown, or dropped as the oldest of more than 64; `langspan recap WORKSPACE` lists those held"
+    "code": "storage_operation",
+    "message": "Event history, status pages, change projections, sent messages and index queries are answered by the daemon's stores"
   }
 }
 ## show-message
@@ -459,109 +449,6 @@
   }
 }
 ## recall-unknown-workspace
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "workspace_not_found",
-    "message": "Workspace is not registered; register it first"
-  }
-}
-## recap-app
-{
-  "events": [],
-  "outcome": {
-    "type": "recap",
-    "recap": {
-      "workspace_id": "app",
-      "root": "/work/app",
-      "branch_ref": null,
-      "sessions": [
-        {
-          "session_id": "claude-code.alice",
-          "current": true,
-          "ended": false,
-          "liveness": null,
-          "summary": null,
-          "intent": null,
-          "editing": [],
-          "recent": []
-        },
-        {
-          "session_id": "codex.bob",
-          "current": true,
-          "ended": false,
-          "liveness": null,
-          "summary": null,
-          "intent": null,
-          "editing": [],
-          "recent": []
-        }
-      ],
-      "omitted_sessions": 0,
-      "interface_changes": [],
-      "checks": [],
-      "landings": [],
-      "notes": [
-        {
-          "note_id": "remember-prepared-anchored",
-          "workspace_id": "app",
-          "author": "claude-code.alice",
-          "text": "refresh must stay idempotent",
-          "paths": [
-            "src/api.rs"
-          ],
-          "anchor": {
-            "name": "refresh"
-          },
-          "anchor_state": "unknown",
-          "tags": [
-            "auth"
-          ]
-        },
-        {
-          "note_id": "remember-bob",
-          "workspace_id": "app",
-          "author": "codex.bob",
-          "text": "Sessions refresh before they expire",
-          "paths": [
-            "src/api.rs"
-          ]
-        }
-      ],
-      "messages": [
-        {
-          "message_id": "handoff-alice",
-          "workspace_id": "app",
-          "from": "claude-code.alice",
-          "to": {
-            "kind": "next_session"
-          },
-          "text": "Finish the login form tests",
-          "paths": [
-            "tests/login.rs"
-          ]
-        },
-        {
-          "message_id": "send-to-retract",
-          "workspace_id": "app",
-          "from": "codex.bob",
-          "to": {
-            "kind": "session",
-            "session_id": "claude-code.alice"
-          },
-          "text": "Ignore the earlier note",
-          "paths": [],
-          "retracted": true
-        }
-      ],
-      "teammates": [],
-      "publishing": null,
-      "scan_failure": null
-    }
-  }
-}
-## recap-unknown-workspace
 {
   "events": [],
   "outcome": {

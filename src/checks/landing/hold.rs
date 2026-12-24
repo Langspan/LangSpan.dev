@@ -24,7 +24,7 @@ const RENEWALS_PER_TTL: u32 = 3;
 /// minute. Not a setting: it is undocumented for users and can only shorten
 /// the deadline.
 pub(super) fn ttl() -> Duration {
-    std::env::var("LANGSPAN_TEST_TURN_TTL_MS")
+    crate::text::test_setting::var("LANGSPAN_TEST_TURN_TTL_MS")
         .ok()
         .and_then(|text| text.parse::<u64>().ok())
         .map(|ms| Duration::from_millis(ms.clamp(300, TTL.as_millis() as u64)))

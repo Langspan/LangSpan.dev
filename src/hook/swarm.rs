@@ -11,10 +11,8 @@ use langspan_core::WaitKind;
 mod lead_write;
 pub(super) use lead_write::{LeadWrite, deny_lead, git_ignored};
 
-#[cfg(unix)]
 pub(super) use crate::fs::swarm_call::Step;
 
-#[cfg(unix)]
 pub(super) fn record(state: &Path, swarm: &str, session: &str, event: Step, deadline: Instant) {
     let _ = crate::process::bounded::poll_until(deadline, Duration::from_millis(2), || {
         let result = crate::fs::swarm_call::record(state, swarm, session, event);
@@ -55,7 +53,7 @@ pub(crate) fn change(event: &str, detail: Option<&str>) -> Option<Option<WaitKin
         ("Notification", Some("idle_prompt")) => Some(WaitKind::Idle),
         ("PreToolUse" | "PermissionRequest", Some("AskUserQuestion")) => Some(WaitKind::Question),
         ("PermissionRequest", Some(_)) => Some(WaitKind::Permission),
-        ("Stop", _) => Some(WaitKind::Idle),
+        ("Stop" | "StopFailure" | "Interrupt", _) => Some(WaitKind::Idle),
         ("UserPromptSubmit" | "PostToolBatch", _) => None,
         _ => return None,
     })
@@ -78,7 +76,7 @@ pub(crate) fn plan_observation(
     pending_output: &[OutputConfirmation],
 ) -> WaitingAction {
     if subagent
-        || !Vendor::from_name(source).is_some_and(Vendor::supports_swarm)
+        || !Vendor::of_source(source).is_some_and(Vendor::supports_swarm)
         || !valid_host_id(host_session)
     {
         return WaitingAction::None;
@@ -177,10 +175,10 @@ pub(super) fn join_event<'a>(
     event_name: &'a str,
 ) -> Option<&'a str> {
     match kind {
-        LifecycleKind::Start => Some("SessionStart"),
+        LifecycleKind::Start => (event_name != "SubagentStart").then_some("SessionStart"),
         LifecycleKind::Prompt {
             prompt: Some(_prompt_text_comes_only_with_its_first_model_call),
-        } if Vendor::from_name(source).is_some_and(Vendor::joins_swarm_at_first_prompt) => {
+        } if Vendor::of_source(source).is_some_and(Vendor::joins_swarm_at_first_prompt) => {
             Some(event_name)
         }
         _ => None,
@@ -200,7 +198,7 @@ pub(super) fn attach<T>(
 ) -> (bool, usize) {
     let joined = join_event.is_some_and(|join_event| {
         swarm_id()
-            .filter(|_| Vendor::from_name(source).is_some_and(Vendor::joins_swarm_on_start))
+            .filter(|_| Vendor::of_source(source).is_some_and(Vendor::joins_swarm_on_start))
             .is_some_and(|swarm_id| {
                 let member = std::env::var("LANGSPAN_SWARM_MEMBER").ok();
                 let refusal_worth_reporting = member.is_some() && join_event == "SessionStart";
@@ -277,7 +275,7 @@ mod tests {
             ),
             ("PermissionRequest", Some("Bash"), Some(Some(Permission))),
             ("Stop", None, Some(Some(Idle))),
-            ("StopFailure", None, None),
+            ("StopFailure", None, Some(Some(Idle))),
             ("UserPromptSubmit", None, Some(None)),
             ("PostToolBatch", None, Some(None)),
             ("SessionEnd", None, None),

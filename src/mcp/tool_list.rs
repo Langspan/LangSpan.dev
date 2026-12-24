@@ -12,15 +12,6 @@ pub const HIDDEN_WHEN_HOOKED: &[&str] = &[
     "langspan_workspace_register",
 ];
 
-const WCP_TOOLS: [&str; 6] = [
-    "langspan_activity",
-    "langspan_admit",
-    "langspan_complete",
-    "langspan_handoff",
-    "langspan_session_register",
-    "langspan_workspace_register",
-];
-
 /// How long without a hook event from this host before the whole list is
 /// shown again.
 pub const HOOK_QUIET_MS: u64 = 10 * 60 * 1000;
@@ -30,7 +21,7 @@ pub const HOOK_QUIET_MS: u64 = 10 * 60 * 1000;
 /// test can see the list come back without waiting ten minutes. Not a
 /// setting: it is undocumented for users and can only shorten the period.
 pub(super) fn quiet_ms() -> u64 {
-    std::env::var("LANGSPAN_TEST_HOOK_QUIET_MS")
+    crate::text::test_setting::var("LANGSPAN_TEST_HOOK_QUIET_MS")
         .ok()
         .and_then(|text| text.parse::<u64>().ok())
         .map_or(HOOK_QUIET_MS, |ms| ms.clamp(1_000, HOOK_QUIET_MS))
@@ -47,19 +38,15 @@ pub(super) fn poll_interval(quiet_ms: u64) -> std::time::Duration {
 pub enum ToolList {
     /// Every tool, always. The default.
     All,
-    Wcp,
     /// Every tool except [`HIDDEN_WHEN_HOOKED`] while `host`'s hooks report
     /// for the workspace the server was started in.
-    Hooked {
-        host: String,
-    },
+    Hooked { host: String },
 }
 
 impl ToolList {
     pub(super) fn lists(&self, name: &str, hooks_reporting: bool) -> bool {
         match self {
             Self::All => true,
-            Self::Wcp => WCP_TOOLS.contains(&name),
             Self::Hooked { .. } => !hooks_reporting || !HIDDEN_WHEN_HOOKED.contains(&name),
         }
     }
@@ -68,8 +55,7 @@ impl ToolList {
     pub fn parse(tools: Option<&str>, host: Option<&str>) -> Result<Self, String> {
         match (tools.unwrap_or("all"), host) {
             ("all", None) => Ok(Self::All),
-            ("wcp", None) => Ok(Self::Wcp),
-            ("all" | "wcp", Some(_)) => Err("--host is valid only with --tools hooked".into()),
+            ("all", Some(_)) => Err("--host is valid only with --tools hooked".into()),
             ("hooked", Some(host)) if HOOKED_HOSTS.contains(&host) => Ok(Self::Hooked {
                 host: host.to_owned(),
             }),
@@ -80,7 +66,7 @@ impl ToolList {
                 "--tools hooked needs --host claude-code or --host codex: the list is shortened only while that host's hooks report"
                     .into(),
             ),
-            (other, _) => Err(format!("--tools takes all, hooked or wcp, not {other:?}")),
+            (other, _) => Err(format!("--tools takes all or hooked, not {other:?}")),
         }
     }
 }

@@ -5,7 +5,7 @@ use crate::time::clock::Clock;
 use langspan_core::{LivenessStatus, ProcessIdentity};
 use std::sync::{
     Mutex,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 const SEEDS: u64 = 24;
@@ -62,6 +62,7 @@ struct SimProcessTable {
     entered: mpsc::Sender<()>,
     gate: Mutex<mpsc::Receiver<()>>,
     virtual_ms: Arc<AtomicU64>,
+    ended: Arc<AtomicBool>,
 }
 
 impl ProcessTable for SimProcessTable {
@@ -77,7 +78,9 @@ impl ProcessTable for SimProcessTable {
         processes
             .iter()
             .map(|_| {
-                if rng.below(1000) < self.unknown_per_mille {
+                if self.ended.load(Ordering::SeqCst) {
+                    LivenessStatus::Exited
+                } else if rng.below(1000) < self.unknown_per_mille {
                     LivenessStatus::Unknown
                 } else {
                     LivenessStatus::Alive
@@ -117,7 +120,6 @@ struct Sim {
     rng: SplitMix64,
     clock: SimClock,
     owner: Owner,
-    promotion: tokio::sync::watch::Receiver<()>,
     scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
     scan_results: mpsc::SyncSender<ScanResult>,
     scan_reply_at: Option<(u64, Registration)>,
@@ -125,6 +127,7 @@ struct Sim {
     next_scan: u64,
     next_watch: u64,
     scan_pending: bool,
+    scan_began: u64,
     scan_every: u64,
     scans: usize,
 }
@@ -136,22 +139,27 @@ impl Sim {
         let now = self.clock.ms.fetch_add(delta, Ordering::SeqCst) + delta;
         if let Some((_, of)) = self.scan_reply_at.take_if(|(at, _)| *at <= now) {
             let failed = Err("sim scan failed".into());
+            let took = Duration::from_millis(now - self.scan_began);
             self.scan_results
                 .try_send(ScanResult {
                     of,
                     snapshot: failed,
+                    took,
                 })
                 .unwrap();
             self.scan_pending = false;
+            let turn = rest_after(took, 49, Duration::from_millis(self.scan_every));
+            let rest = turn.max((took * 4).min(Duration::from_secs(30)));
+            self.next_scan = now + u64::try_from(rest.as_millis()).unwrap();
         }
+        let due = self.owner.next_liveness;
         let flow = self.owner.step(&self.clock, job);
         let spent = self.clock.ms() - now;
         assert!(
             spent <= STEP_BUDGET_MS,
             "seed {seed}: a step at {now} ms took {spent} virtual ms"
         );
-        let ticked = self.promotion.has_changed().unwrap();
-        self.promotion.borrow_and_update();
+        let ticked = self.owner.next_liveness != due;
         assert_eq!(
             ticked,
             now >= self.next_liveness,
@@ -177,6 +185,7 @@ impl Sim {
         );
         if let Some((of, _)) = scanned {
             self.scan_pending = true;
+            self.scan_began = now;
             self.next_scan = now + self.scan_every;
             self.scans += 1;
             self.scan_reply_at = Some((now + self.rng.below(3000), of));
@@ -248,7 +257,6 @@ fn run_seed(seed: u64) -> Reach {
         };
         execute(&mut store, &format!("live-{index}"), alive);
     }
-    store.tap(notify::relevant);
 
     let ending = [Ending::Signal, Ending::Removed, Ending::Idle][rng.below(3) as usize];
     let idle_limit = Duration::from_millis(2000 + rng.below(4000));
@@ -259,22 +267,20 @@ fn run_seed(seed: u64) -> Reach {
     };
     let (entered, entered_rx) = mpsc::channel();
     let (release, gate) = mpsc::channel::<()>();
+    let agents_ended = Arc::new(AtomicBool::new(false));
     let table = Arc::new(SimProcessTable {
         rng: Mutex::new(SplitMix64(rng.next())),
         unknown_per_mille: rng.below(1000),
         entered,
         gate: Mutex::new(gate),
         virtual_ms,
+        ended: agents_ended.clone(),
     });
     let (owner_tx, owner_rx) = mpsc::sync_channel::<Job>(64);
     let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
     let (scan_result_tx, scan_results) = mpsc::sync_channel(1);
-    let (promotion_tick, promotion) = tokio::sync::watch::channel(());
-    let (transfer_sender, _transfers) = mpsc::sync_channel(1);
-    let (report_sender, _reports) = mpsc::sync_channel(1);
     let (check_sender, _checks) = mpsc::sync_channel(256);
     let (index_sender, _indexes) = mpsc::sync_channel(1);
-    let (notice_sender, _notices) = mpsc::sync_channel(notify::QUEUE);
     let check_runs = auto_check::Runs::default();
     let asked_to_stop = AskedToStop::default();
     let max_clients = 8;
@@ -284,23 +290,14 @@ fn run_seed(seed: u64) -> Reach {
         hub: Hub::start(&directory, &store).unwrap(),
         liveness_worker: LivenessWorker::start(owner_tx.clone(), table).unwrap(),
         workspace_reader: Reader::start(directory.clone(), owner_tx.clone()).unwrap(),
-        wakes: crate::daemon::wake_worker::start(
-            owner_tx.clone(),
-            directory.clone(),
-            check_runs.clone(),
-        )
-        .unwrap(),
         store,
+        database: directory.join("state.sqlite3"),
         graph_path: directory.join("graph.sqlite3"),
         directory: directory.clone(),
-        transfer_sender,
-        report_sender,
         check_sender,
         scan_sender,
         scan_results,
         index_sender,
-        promotion_tick,
-        notice_sender,
         asked_to_stop: asked_to_stop.clone(),
         anchor: StateAnchor::of(&anchor_path).unwrap(),
         idle_limit: (ending == Ending::Idle).then_some(idle_limit),
@@ -310,9 +307,7 @@ fn run_seed(seed: u64) -> Reach {
         activity: activity.clone(),
         check_runs,
         write_counts: auto_check::WriteCounts::default(),
-        retention_days: None,
-        handoff_after: Duration::from_secs(60),
-        link_epochs: Default::default(),
+        retention_days: langspan_core::MIN_RETENTION_DAYS,
     };
     let connected = slots.clone().try_acquire_owned().unwrap();
     let mut sim = Sim {
@@ -320,7 +315,6 @@ fn run_seed(seed: u64) -> Reach {
         rng,
         owner: Owner::start(parts, &clock),
         clock,
-        promotion,
         scan_jobs,
         scan_results: scan_result_tx,
         scan_reply_at: None,
@@ -328,9 +322,14 @@ fn run_seed(seed: u64) -> Reach {
         next_scan: 0,
         next_watch: WATCH_EVERY.as_millis() as u64,
         scan_pending: false,
-        scan_every: scan_timing_of(std::env::var("LANGSPAN_TEST_SCAN_EVERY_MS").ok().as_deref())
-            .0
-            .as_millis() as u64,
+        scan_began: 0,
+        scan_every: scan_timing_of(
+            crate::text::test_setting::var("LANGSPAN_TEST_SCAN_EVERY_MS")
+                .ok()
+                .as_deref(),
+        )
+        .0
+        .as_millis() as u64,
         scans: 0,
     };
 
@@ -404,6 +403,15 @@ fn run_seed(seed: u64) -> Reach {
     assert_eq!(answers, statuses + probes - refusals, "seed {seed}");
 
     drop(connected);
+    agents_ended.store(true, Ordering::SeqCst);
+    let hang = Instant::now() + HANG_GUARD;
+    while (sim.owner.parts.store.state().session_liveness().values())
+        .any(|agent| agent.status != LivenessStatus::Exited)
+    {
+        assert!(Instant::now() < hang, "seed {seed}: an agent never ended");
+        sim.continues(None);
+        crate::process::bounded::wait_for_deadline(Instant::now() + Duration::from_millis(1));
+    }
     let quiet_from = sim.clock.ms();
     *activity.0.lock().unwrap() = sim.clock.at(quiet_from);
     let expected = match ending {

@@ -41,8 +41,8 @@ several actors.
 3. **Reproduce** the defect on its revision, in a scratch worktree, or by
    injecting an equivalent fault into current code.
 4. **Generalize** to a property test when the defect spans inputs or
-   schedules, following `tests/parser_properties.rs` and
-   `crates/langspan-core/tests/properties.rs`. Assert the strongest property
+   schedules, following `tests/quick/parser_properties.rs` and
+   `crates/langspan-core/tests/core/properties.rs`. Assert the strongest property
    available, in this order from weakest: no panic, type preserved, an
    invariant holds, idempotence, a round trip or an oracle. Reject a property
    that can't fail and a filter that discards most inputs. Record the seed and

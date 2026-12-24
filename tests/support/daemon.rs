@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use std::io::Write;
 
 use super::{process::Owned, scratch::socket_fits, waits::wait_for};
@@ -16,8 +14,6 @@ pub fn owner_grants(state_dir: &std::path::Path, on: bool) {
     config["owner_grants"] = serde_json::Value::Bool(on);
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
-    // On Windows the file inherits the state directory's owner-only access list.
-    #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     options
         .open(&path)
@@ -56,11 +52,18 @@ pub fn daemon_ready(state_dir: &std::path::Path) {
 /// killed when dropped.
 #[track_caller]
 pub fn coordinator(state_dir: &std::path::Path) -> Owned {
+    coordinator_with(state_dir, &[])
+}
+
+/// As [`coordinator`], with `env` added to its environment.
+#[track_caller]
+pub fn coordinator_with(state_dir: &std::path::Path, env: &[(&str, &str)]) -> Owned {
     socket_fits(state_dir);
     let stderr = std::fs::File::create(daemon_stderr(state_dir)).unwrap();
     let mut daemon = Owned::spawn(
         super::exec::gate_command()
             .env("LANGSPAN_AUTOSTART", "off")
+            .envs(env.iter().copied())
             .args(["daemon", "--state-dir"])
             .arg(state_dir)
             .stdout(std::process::Stdio::null())
@@ -69,6 +72,16 @@ pub fn coordinator(state_dir: &std::path::Path) -> Owned {
     daemon_started(state_dir, &mut daemon);
     let _ = std::fs::remove_file(daemon_stderr(state_dir));
     daemon
+}
+
+#[cfg(unix)]
+pub fn held_daemon_lock(state_dir: &std::path::Path) -> std::fs::File {
+    let path = state_dir.join("daemon.lock");
+    let lock = std::fs::File::create(&path).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+    std::fs::set_permissions(&path, mode).unwrap();
+    lock.try_lock().unwrap();
+    lock
 }
 
 fn daemon_stderr(state_dir: &std::path::Path) -> std::path::PathBuf {

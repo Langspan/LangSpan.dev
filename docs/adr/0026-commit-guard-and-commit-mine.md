@@ -5,7 +5,7 @@
 the attribution of edits to sessions in ADR 0002, ADR 0004 and ADR 0011.
 Roadmap rows B6 and B7, the shared-index guard and `commit --mine`.
 Tested with the real daemon, Git, hook executable, CLI and MCP adapter
-(`tests/commit_guard.rs`), with each host's own edit and shell events for
+(`tests/ownership/commit_guard.rs`), with each host's own edit and shell events for
 Claude Code, Codex, Cursor and Gemini CLI (issue #26; Gemini CLI support was
 later removed, [ADR 0033](0033-gemini-cli-adapter.md)). A real Codex session
 ran `commit --mine` from its shell
@@ -67,7 +67,8 @@ the files it committed.
 `git diff -U0 --no-renames` (and `git ls-files --others` for new files) and
 split into hunks. A line belongs to the sessions whose entries for that file
 added it (or, for a removed line, removed it); a session's subagents (IDs
-`PARENT.AGENT`) count as the session itself. A hunk is:
+`PARENT.AGENT`) count as the session itself. The amendment at step 2 below
+limits that for a commit. A hunk is:
 
 - this session's, when each of its lines is this session's and not every one
   is also another's;
@@ -162,8 +163,8 @@ With Git steps found, the hook runs the same Git listings the command's own
 Git would see (from its directory and with its pathspecs: staged, unstaged
 and untracked as the step takes them), reads the journal entries of only the
 paths those listings name (`journal::entries_for`, one directory per path),
-asks the coordinator which sessions of the workspace are live (the recap:
-registered, not ended, not known to have exited) when some entry there is
+asks the coordinator, by name, which of the sessions in those entries are live
+(registered, not ended, not known to have exited) when some entry there is
 another session's, and attributes each hunk. Until issue #25 the guard read
 the whole workspace's journal first; its cost now grows with the files the
 command would take, not with the journal (unit test
@@ -180,7 +181,7 @@ which prints one row per run and fails past the default 1,500 ms budget).
 The guard runs the same way on every host's shell tool; the hold's text and
 coverage are the same, in each host's reply field. Tests with each host's
 events: `a_codex_commit_all_is_held_once_naming_the_claude_sessions_lines_and_then_commits`,
-`a_cursor_shell_add_all_is_held_naming_the_claude_sessions_lines`, and
+`every_broad_form_of_staging_or_committing_is_held_and_named_paths_of_its_own_are_not`, and
 `adding_a_path_that_holds_only_the_sessions_own_lines_is_not_held`.
 
 When some hunk or whole file is another live session's, or holds lines only another live session wrote (a
@@ -207,6 +208,16 @@ untracked files); the hook detail says which.
 1. Refuse during a merge, rebase, cherry-pick or revert, and before the
    first commit.
 2. Diff `HEAD` against the working tree, add untracked files, attribute.
+   **Amended 23 December 2026:** a file that a subagent of this session
+   changed is left out whole until the subagent has ended, and the report
+   names the subagent (`running` in `--json`): an agent can name its parent's
+   ID, and a commit with it took a running sibling's half-done work. Naming
+   the file takes it anyway, so a subagent that hangs does not lock its parent
+   out. When the coordinator cannot say whether the subagent has ended, it
+   counts as running; files no subagent changed are committed as before.
+   The guard above holds the parent's plain commit once for a running
+   subagent's uncommitted lines, whatever the command's text; when the
+   coordinator cannot say whether the subagent runs, it holds nothing.
 3. Any hunk whose owner is not known is left out and listed in `refused`
    with its path, lines, reason and the other sessions that wrote some of
    it. The session's other hunks are still committed (result `partial`,
@@ -286,14 +297,13 @@ uncommitted.
 
 Every host's shell tool reaches that marking through the same shell
 operation (`hook::shell_operation`): Claude Code `Bash`, Codex `Bash` (its
-`exec_command`), Cursor `Shell` and Antigravity's shell tool; the tests cover
-the first three. Their MCP registrations call the same
+`exec_command`) and Antigravity's shell tool; the tests cover the first two. Their MCP registrations call the same
 `langspan_commit_mine`, whose result holds the CLI's `--json` fields plus
 `exit_code` and `request_id`. When anything is left or refused, the text
 output ends by pointing to `langspan status --mine`, which lists the lines
-still this session's (issue #26). Tests in `tests/commit_guard.rs`:
+still this session's (issue #26). Tests in `tests/ownership/commit_guard.rs`:
 `a_codex_shell_commit_mine_commits_only_its_hunk_of_a_file_both_changed`,
-`a_cursor_mcp_commit_mine_returns_the_cli_json_fields`,
+`a_codex_mcp_commit_mine_returns_the_cli_json_fields`,
 `each_failing_commit_hook_is_named_and_nothing_is_committed` and
 `commit_mine_text_lists_what_was_left_and_points_to_status_mine`.
 
@@ -333,6 +343,9 @@ missing grant or refused hunk, name the action available to that worker. Naming 
 file supplies no evidence that the worker owns its hunks. Revisit if a diagnostic
 sends a worker outside its grant or prevents an interactive caller from
 recovering. [ADR 0062](0062-codex-worker-commit-permission.md)
+
+**Amended 23 December 2026.** The typed commit operation for enrolled workers
+was removed. The recovery above applies to every caller.
 
 **3. `langspan status --mine` and `langspan_my_changes`** (roadmap B27,
 issue #40, added after launch). Both run `commit::status_mine`: steps 1 and 2
@@ -377,7 +390,7 @@ file, the lines and the session); run again, it commits. With the
 coordinator unreachable the check does not run, the commit goes ahead, and
 `reverts_unchecked` says why. The guard and the `pre-commit` hook do not
 apply this check yet, and a commit made with `git commit-tree` runs no
-LangSpan code at all. Tests: `tests/commit_revert.rs`, and on Claude Code
+LangSpan code at all. Tests: `tests/ownership/commit_revert.rs`, and on Claude Code
 `tests/live/claude_revert_hold.rs` ([evidence](../evidence/revert-hold/README.md)).
 
 **`commit --shared PATH...`: a commit that takes other sessions' lines
@@ -425,7 +438,7 @@ live worker's unfinished scope. This changes the rule above that a live
 session's lines are never committed by another: they are, when named in
 `commit --shared` and not being written at that moment, and their session is
 told. Requested by the lead that reported it; Jon asked that the design be
-settled with that lead. Tests: `tests/adopt.rs` (`commit_shared_*`).
+settled with that lead. Tests: `tests/coordinator/adopt.rs` (`commit_shared_*`).
 
 A passing gate is recorded as `land` records its own, so a `land` of
 exactly that tree reuses it (#1883). The gate runs with, and the record
@@ -437,7 +450,7 @@ it to the new one as the other inputs, when that tip is an ancestor of
 there as at `HEAD`. Otherwise the base is `HEAD`, and a `land` onto any
 other tip runs the gate itself, so a pass is never reused under a policy
 other than the one that ran. A record is written only after this
-command's own gate run passed. Tests: `tests/adopt.rs`
+command's own gate run passed. Tests: `tests/coordinator/adopt.rs`
 (`land_reuses_the_gate_commit_shared_*`,
 `land_runs_the_gate_again_when_an_unlanded_commit_changed_its_policy`,
 `commit_shared_runs_its_gate_on_the_integration_tip_it_records`).
@@ -474,7 +487,7 @@ command's own gate run passed. Tests: `tests/adopt.rs`
   in the file's diff, so a session's own only copy is never left behind
   (issue #141). Tests: `lines_both_sessions_wrote_go_with_the_hunk_around_them`
   and `a_line_both_wrote_stays_this_sessions_when_its_only_copy_is_by_the_others`
-  in `tests/commit_guard.rs`. A moved line is neither added nor removed by its write, so a hunk
+  in `tests/ownership/commit_guard.rs`. A moved line is neither added nor removed by its write, so a hunk
   that moves lines is nobody's or not known.
 - Changes made by anything other than a reported edit or an observed shell
   command (the owner's editor, a background job after its call returned)
@@ -539,6 +552,15 @@ Writes are recorded only by the hooks (`before_edit`, `before_shell`,
   and, for files up to 512 KiB, a copy of the file version: uncommitted file
   content is kept in the owner-only state directory for up to a week. It
   never leaves the machine and is never sent to the coordinator.
+- An entry or version is synced as `state.sqlite3` is (`synchronous=FULL`,
+  `fullfsync` and `checkpoint_fullfsync` off): by `fsync(2)`, once per file.
+  When LangSpan is killed, nothing written is lost. When the operating system
+  crashes, neither is, as it has given the bytes to the disk. When the power
+  goes, a Mac's disk may lose the last writes in its own cache: the
+  coordinator's last commits, these entries and the agent's edit itself,
+  which its host does not sync. Lost entries make their lines no session's,
+  and a torn version does not match its name and is not used. The journal
+  is never the only copy of a line in the checkout.
 - A shell call with a Git staging or commit step costs two or three Git
   listings, a read of the journal entries of the files they list, and one
   coordinator call when another session has entries there, inside the

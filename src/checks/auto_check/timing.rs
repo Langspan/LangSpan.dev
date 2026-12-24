@@ -21,7 +21,8 @@ impl Timing {
             debounce: Duration::from_millis(debounce_ms),
             rerun_max: Duration::from_secs(rerun_s),
             #[cfg(debug_assertions)]
-            fixture: (std::env::var_os("LANGSPAN_TEST_AUTO_CHECK_CLOCK").as_deref()
+            fixture: (crate::text::test_setting::var_os("LANGSPAN_TEST_AUTO_CHECK_CLOCK")
+                .as_deref()
                 == Some(std::ffi::OsStr::new("1")))
             .then(|| {
                 (
@@ -46,6 +47,14 @@ impl Timing {
             return tick;
         }
         Instant::now()
+    }
+
+    pub(super) fn wait(&self, wait: Duration) -> Duration {
+        #[cfg(debug_assertions)]
+        if self.fixture.is_some() {
+            return wait.min(Duration::from_millis(20));
+        }
+        wait
     }
 
     pub(super) fn batch_seen(&self) {

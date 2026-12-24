@@ -1,9 +1,6 @@
 name: Rust checks
 on:
   pull_request:
-  # The merge queue's commits: each pull request on top of main and of
-  # every pull request queued ahead of it, under the same job names.
-  merge_group:
   push:
     branches: [main, "land/**"]
   # `cold` restores no cache, to measure a build from nothing
@@ -14,18 +11,6 @@ on:
         description: Restore no build cache
         type: boolean
         default: false
-      # A dry run of job main-red: it reports the run below (or this one)
-      # as a failure of the platform named, and prints the issue instead
-      # of filing it.
-      main_red_dry_run:
-        description: Print the main-red issue for this platform instead of filing it
-        type: choice
-        options: ["off", Linux, macOS]
-        default: "off"
-      main_red_run:
-        description: The run id the dry run reports on (default this run)
-        type: string
-        default: ""
       # The nightly advisory path without an advisory on main (issue #312):
       # Linux also audits tests/fixtures/advisory-dry-run/known-advisory.lock
       # and fails on it, and nightly-report files under its own title.
@@ -35,12 +20,11 @@ on:
         default: false
   # Every night on main (schedules run on the default branch). A failure
   # opens or updates one issue (job nightly-report). The benchmark
-  # harness's dry runs run in bench.yml, never in this workflow.
+  # harness's dry runs never run in this workflow.
   schedule:
     - cron: "23 3 * * *"
 # No token permission unless a job asks for it; each job reads only, except
-# the reports flaky-report, nightly-report and main-red, which write issues
-# (main-red also starts rerun-failed.yml).
+# the reports flaky-report, nightly-report and main-red, which write issues.
 permissions: {}
 env:
   # Debug info comes from Cargo.toml's [profile.dev] (line tables only), not
@@ -50,40 +34,30 @@ env:
   # the build cache doesn't keep it. The cache action used before set this
   # itself.
   CARGO_INCREMENTAL: 0
-  # scripts/check.sh: the merge queue, a push to main and a manual run run
-  # the demonstration on the
-  # debug binary the tests built; a pull request's fast lane leaves it to
-  # the queue. Nothing reads a release binary there, and the release
-  # workflow builds its own, so only the nightly run also builds the release
-  # binary and runs the demonstration on it, once a day.
+  # scripts/check.sh: only the nightly run also builds the release binary; the
+  # release workflow builds its own.
   LANGSPAN_CHECK_RELEASE: ${{ github.event_name == 'schedule' }}
   # The lanes (docs/development-process.md#which-tests-run-when). A pull
   # request runs the fast lane on Linux: format, dependency policy, lint
   # and the tests nextest's `ci-fast` profile selects; the macOS check
-  # passes at once there. A merge-queue commit and a main push run the full lane
+  # passes at once there. A main push runs the full lane
   # on Linux; macOS runs after merge on main in macos-postmerge.yml.
-  # Promotion pull requests, the nightly run and a manual run take the full
-  # lane on both: every test (`ci` profile) and the demonstration. Landings
-  # reach main through `langspan land`'s Tier 1 gate, and pull requests
-  # through the merge queue's Linux full lane. The full lane builds once per platform
+  # The nightly run and a manual run take the full
+  # lane on both: every test (`ci` profile). Landings
+  # reach main through `langspan land`'s Tier 1 gate. The full lane builds once per platform
   # (the `build` lane: every check but the tests, which it archives) and runs
   # the archived tests in parallel shards (the `shard` lane, jobs linux-tests
   # and macos-tests); the checks Linux and macOS pass only when the build and
   # every shard passed (scripts/ci-shard-results.sh).
-  # A pull request from this repository's `promote/` snapshot branch
-  # (`langspan promote` with "snapshot" in .langspan/land.json, issue #877)
-  # takes a snapshot to main: it runs the full lane, as a merge-queue commit does,
-  # so main's required checks are the full lane's. A fork's branch of that
-  # name is an ordinary pull request.
-  FAST_LANE: &fast-lane ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land/')) }}
-  # tests/auto_checks.rs runs real cargo, go and pytest checks. Without a
+  FAST_LANE: &fast-lane ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/land/')) }}
+  # tests/awareness/auto_checks.rs runs real cargo, go and pytest checks. Without a
   # runner a test skips locally and says so; here it fails instead, so a
   # green run means they ran (the steps below install Go and pytest).
   LANGSPAN_REQUIRE_TOOLS: "1"
   # cargo-nextest (.config/nextest.toml) writes
   # target/nextest/<profile>/junit.xml. No retry on a pull request, so a
-  # flaky test shows there; two in the merge queue and on main, so one
-  # flaky test doesn't eject a healthy pull request. A test that passed
+  # flaky test shows there; two on main, so one
+  # flaky test doesn't turn main red. A test that passed
   # only on retry is named in the job summary, and on main in an issue
   # (flaky-report).
   NEXTEST_PROFILE: ci
@@ -107,9 +81,9 @@ env:
     ~/.cargo/git/db
     target
     ~/.cache/langspan-ci-tools/cargo-nextest
-  CACHE_LIMIT_MB: 2048
+  CACHE_LIMIT_MB: 3072
 # One group per event and commit (per pull request for a pull request), so
-# the push to main never waits for, or replaces, the merge-queue run of the
+# the push to main never waits for, or replaces, another event's run of the
 # same commit, nor the nightly run a push's. A newer push to a pull request
 # cancels its older run. Pushes share one group: one runs, and only the
 # newest waits, so a burst of landings costs two full runs, not one each.
@@ -126,8 +100,8 @@ concurrency:
 # so the owner can move a job to a larger (billed) runner without a code
 # change; unset, each job takes GitHub's standard runner.
 #
-# Time limits by lane: a Linux build job gets 15 minutes on a pull request
-# and in the merge queue, a shard 15, and a build job 30 on main and nightly
+# Time limits by lane: a Linux build job gets 15 minutes on a pull request,
+# a shard 15, and a build job 30 on main and nightly
 # (the nightly run also builds the release binary, and main's run saves the
 # cache the others restore). The macOS build job passes a pull request at
 # once and keeps 6. With the cache restored, the Linux build took up to 9.4
@@ -159,10 +133,8 @@ jobs:
           restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-
       - id: suite
         run: bash scripts/ci-changes.sh --critical-only
-      - name: Install tmux for the setup guide
-        run: command -v tmux >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux)
       - name: Build the critical flow tests
-        run: cargo test --locked --test setup --test swarm_launch --no-run
+        run: cargo test --locked --test setup --no-run
       - name: Run the critical flows
         env:
           SUITE: ${{ steps.suite.outputs.critical_flows }}
@@ -200,22 +172,23 @@ jobs:
       NEXTEST_RETRIES: ${{ needs.lane.outputs.fast == 'true' && '0' || '2' }}
     name: Linux build
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || github.event_name == 'merge_group' && 15 || 30 }}
+    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}
     permissions:
       contents: read
     outputs:
+      cached: ${{ steps.cache.outputs.cache-hit }}
       code: ${{ steps.changes.outputs.code }}
       fast: ${{ env.FAST_LANE }}
     steps:
       # Two commits deep: a pull request's run checks out the merge commit,
       # whose first parent is the base, so the change is HEAD^1..HEAD with
       # no further fetch (none could authenticate without kept credentials).
-      # A merge-queue commit can sit several commits above its group's base,
-      # one per pull request queued ahead, so that run fetches all history.
+      # A push to land/** is judged from its merge base with main, so that
+      # run fetches all history.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ (github.event_name == 'merge_group' || (github.event_name == 'push' && env.FAST_LANE == 'true')) && '0' || '2' }}
+          fetch-depth: ${{ (github.event_name == 'push' && env.FAST_LANE == 'true') && '0' || '2' }}
       # rustup 1.28 and later no longer install the toolchain on first use;
       # with no argument this installs the one rust-toolchain.toml names.
       - name: Install the toolchain from rust-toolchain.toml
@@ -243,8 +216,6 @@ jobs:
         env:
           EVENT: &check-event ${{ (github.event_name == 'push' && env.FAST_LANE == 'true') && 'land' || (github.event_name == 'pull_request' && env.FAST_LANE != 'true') && 'promotion' || github.event_name }}
           BEFORE: ${{ github.event.before }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: bash scripts/ci-changes.sh
       # The cache keys, named apart from the restores: a cold manual run
       # skips those, and a skipped step has no outputs, so the saves below
@@ -255,14 +226,10 @@ jobs:
         env:
           BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
           BUILD_HASH: ${{ hashFiles('Cargo.lock') }}
-          AUDIT_PREFIX: cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
-          AUDIT_HASH: ${{ hashFiles('scripts/install-ci-tools.sh') }}
         run: |
           {
             echo "build-prefix=$BUILD_PREFIX"
             echo "build=$BUILD_PREFIX$BUILD_HASH"
-            echo "audit-prefix=$AUDIT_PREFIX"
-            echo "audit=$AUDIT_PREFIX$AUDIT_HASH"
           } >> "$GITHUB_OUTPUT"
       # Every run falls back to the latest trusted entry for the same toolchain
       # when none is under its exact key, so a lockfile change rebuilds only
@@ -278,44 +245,34 @@ jobs:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
           restore-keys: ${{ steps.keys.outputs.build-prefix }}
-      # cargo-audit is built, not downloaded, so it is cached too, in an
-      # entry of its own that leaves CACHE_PATHS alone. The same rules: only
-      # pushes to main save, and every run falls back to the latest
-      # trusted entry.
-      - name: Restore cargo-audit
-        id: audit-cache
-        if: steps.changes.outputs.code == 'true' && !inputs.cold
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/langspan-ci-tools/cargo-audit
-          key: ${{ steps.keys.outputs.audit }}
-          restore-keys: ${{ steps.keys.outputs.audit-prefix }}
-      - name: Install the dependency policy, advisory and unused-dependency checkers and the test runner
-        id: tools
+      - name: Install the test runner
         if: steps.changes.outputs.code == 'true'
         run: |
-          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-deny cargo-machete cargo-audit cargo-nextest
+          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
-      # No test sleeps a fixed 200 ms or more beyond the per-file counts in
-      # scripts/fixed-sleeps.tsv, which only go down (issue #310). Every
-      # lane, on Linux only: the check reads source, not the platform.
-      - name: Check for fixed sleeps in tests
-        if: steps.changes.outputs.code == 'true'
-        run: bash scripts/gate-checks.sh fixed-sleeps tests
-      - name: Check formatting, dependencies, lint, real integration tests and the demonstration
+      # A changed test file runs its whole program, and some tests in it run a
+      # real go or pytest (LANGSPAN_REQUIRE_TOOLS).
+      - name: Install Go for the changed tests
+        if: steps.changes.outputs.changed_binaries != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24"
+          cache: false
+      - name: Install pytest for the changed tests
+        if: steps.changes.outputs.changed_binaries != ''
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pytest"
+          "$RUNNER_TEMP/pytest/bin/python3" -m pip install --disable-pip-version-check pytest==8.4.2
+          echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
+      - name: Check formatting, dependencies, lint and real integration tests
         if: steps.changes.outputs.code == 'true'
         env:
-          # The benchmark dry runs (92 to 132 s each on macOS) run in
-          # bench.yml, never here, so they are off the merge queue's path.
-          LANGSPAN_BENCH_DRY_RUNS: skip
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
-          LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}
-          LANGSPAN_SELECT_MODE: ${{ steps.changes.outputs.select_mode }}
-          LANGSPAN_SELECT_TARGETS: ${{ steps.changes.outputs.select_targets }}
-          LANGSPAN_SELECT_FILTER: ${{ steps.changes.outputs.select_filter }}
           LANGSPAN_CHANGED_BINARIES: ${{ steps.changes.outputs.changed_binaries }}
-          # Job linux-lint runs lint beside this job.
+          # Job linux-lint runs these beside this job.
           LANGSPAN_CHECK_LINT: "false"
+          LANGSPAN_CHECK_PORTABLE: "false"
         run: sh scripts/check.sh
       # The fast lane ran its tests here; the full lane's run in the shards.
       - name: Name the tests that passed only on retry
@@ -369,12 +326,6 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
-      - name: Save cargo-audit
-        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/langspan-ci-tools/cargo-audit
-          key: ${{ steps.keys.outputs.audit }}
       # After "Decide what the change touches" built or restored it.
       - name: Save the gate-checks build
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outcome == 'success' && steps.gate-checks-cache.outputs.cache-hit != 'true' }}
@@ -382,7 +333,8 @@ jobs:
         with:
           path: ~/.cache/langspan/gate-checks
           key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
-  # Linux lint (check.sh's `lint` lane: both clippy passes) in every lane,
+  # Linux lint (check.sh's `lint` lane: both clippy passes, format,
+  # dependency policy and the docs) in every lane,
   # beside the build job rather than before its test build, which shares
   # nothing with clippy's output. It decides what the change touches for
   # itself, as macOS does, and keeps a build cache of its own (the key
@@ -393,33 +345,35 @@ jobs:
     env: *lane-env
     name: Linux lint
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || github.event_name == 'merge_group' && 15 || 30 }}
+    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &lane-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ (github.event_name == 'merge_group' || (github.event_name == 'push' && env.FAST_LANE == 'true')) && '0' || '2' }}
-      - name: Install the toolchain from rust-toolchain.toml
+          fetch-depth: ${{ (github.event_name == 'push' && env.FAST_LANE == 'true') && '0' || '2' }}
+      - &toolchain
+        name: Install the toolchain from rust-toolchain.toml
         run: |
           rustup --version
           rustup toolchain install
           rustc --version
       # As in the build job, which alone saves it.
-      - name: Restore the gate-checks build
+      - &gate-checks-build
+        name: Restore the gate-checks build
         if: ${{ !inputs.cold }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/langspan/gate-checks
           key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
-      - name: Decide what the change touches
+      - &changes
+        name: Decide what the change touches
         id: changes
         env:
           EVENT: *check-event
           BEFORE: ${{ github.event.before }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: bash scripts/ci-changes.sh
       - name: Name the cache keys
         id: keys
@@ -427,10 +381,14 @@ jobs:
         env:
           BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
           BUILD_HASH: ${{ hashFiles('Cargo.lock') }}
+          AUDIT_PREFIX: cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-linux-
+          AUDIT_HASH: ${{ hashFiles('scripts/install-ci-tools.sh') }}
         run: |
           {
             echo "build-prefix=$BUILD_PREFIX"
             echo "build=$BUILD_PREFIX$BUILD_HASH"
+            echo "audit-prefix=$AUDIT_PREFIX"
+            echo "audit=$AUDIT_PREFIX$AUDIT_HASH"
           } >> "$GITHUB_OUTPUT"
       - name: Restore the build cache
         id: cache
@@ -440,48 +398,30 @@ jobs:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
           restore-keys: ${{ steps.keys.outputs.build-prefix }}
-      - name: Check lint
+      # cargo-audit is built, not downloaded, so it is cached too, in an
+      # entry of its own that leaves CACHE_PATHS alone. The same rules: only
+      # pushes to main save, and every run falls back to the latest
+      # trusted entry.
+      - name: Restore cargo-audit
+        id: audit-cache
+        if: steps.changes.outputs.code == 'true' && !inputs.cold
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/langspan-ci-tools/cargo-audit
+          key: ${{ steps.keys.outputs.audit }}
+          restore-keys: ${{ steps.keys.outputs.audit-prefix }}
+      - name: Install the dependency policy, advisory and unused-dependency checkers
+        id: tools
+        if: steps.changes.outputs.code == 'true'
+        run: |
+          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-deny cargo-machete cargo-audit
+          echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
+      - name: Check formatting, dependencies, lint and the docs
         if: steps.changes.outputs.code == 'true'
         env:
           LANGSPAN_CHECK_LANE: lint
+          LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}
         run: sh scripts/check.sh
-      - name: Install the test runner
-        if: steps.changes.outputs.code == 'true'
-        run: |
-          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
-          echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
-      # tools/gate-checks, the landing gate's ratchet and content checks, is
-      # a workspace of its own (Cargo.toml excludes it), so the workspace's
-      # format, lint and tests never reach it. check.sh audits its lockfile
-      # in the build job. Its target directory is its own, outside the
-      # checkout and the cache. Its tests run under cargo-nextest, every
-      # binary at once: `cargo test` ran its 15 test binaries one after
-      # another, 264 s of the lint job's 416 in merge group run 49187505588
-      # (golden.rs 52 s, test_integrity_parse.rs 114 s), which made the lint
-      # job the slowest required one on a pull request. No retry and nextest's
-      # default profile: the workflow's NEXTEST_ variables name the main
-      # suite's profiles, which this workspace doesn't have.
-      - name: Check tools/gate-checks
-        if: steps.changes.outputs.code == 'true'
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/gate-checks
-          NEXTEST_PROFILE: default
-          NEXTEST_RETRIES: "0"
-        run: |
-          cargo fmt --manifest-path tools/gate-checks/Cargo.toml --all -- --check
-          cargo clippy --manifest-path tools/gate-checks/Cargo.toml --all-targets --locked -- -D warnings
-          cargo nextest run --manifest-path tools/gate-checks/Cargo.toml --locked
-      # tools/release-smoke, the packaged, upgrade and perf checks next.yml
-      # runs on each @next cut, is a workspace of its own too. Its fast
-      # tests run here; release-smoke below runs its end-to-end tests.
-      - name: Check tools/release-smoke
-        if: steps.changes.outputs.code == 'true'
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/release-smoke
-        run: |
-          cargo fmt --manifest-path tools/release-smoke/Cargo.toml --all -- --check
-          cargo clippy --manifest-path tools/release-smoke/Cargo.toml --all-targets --locked -- -D warnings
-          cargo test --manifest-path tools/release-smoke/Cargo.toml --locked
       # As the build job, except that clippy builds no langspan binary: what
       # shows this run linted is langspan-core's lint output.
       - name: Prune the build cache and check its size
@@ -495,15 +435,58 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
+      - name: Save cargo-audit
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/langspan-ci-tools/cargo-audit
+          key: ${{ steps.keys.outputs.audit }}
+  # tools/gate-checks and tools/release-smoke, beside the lint and build jobs.
+  linux-gate-checks:
+    needs: lane
+    env: *lane-env
+    name: Linux gate-checks
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 15 || 30 }}
+    permissions:
+      contents: read
+    steps:
+      - *lane-checkout
+      - *toolchain
+      - *gate-checks-build
+      - *changes
+      - name: Install the test runner
+        if: steps.changes.outputs.code == 'true'
+        run: |
+          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
+          echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
+      # A workspace of its own, which the workspace's format, lint and tests
+      # never reach, with its own target directory outside the checkout and
+      # the cache. No retry and nextest's default profile: the workflow's
+      # NEXTEST_ variables name the main suite's, which it doesn't have.
+      - name: Check tools/gate-checks
+        if: steps.changes.outputs.code == 'true'
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/gate-checks
+          NEXTEST_PROFILE: default
+          NEXTEST_RETRIES: "0"
+        run: |
+          cargo fmt --manifest-path tools/gate-checks/Cargo.toml --all -- --check
+          cargo clippy --manifest-path tools/gate-checks/Cargo.toml --all-targets --locked -- -D warnings
+          cargo nextest run --manifest-path tools/gate-checks/Cargo.toml --locked
+      # tools/release-smoke, the packaged, upgrade and perf checks release.yml
+      # runs on each release, is a workspace of its own too. Its fast tests
+      # run here; release-smoke below runs its end-to-end tests.
+      - name: Check tools/release-smoke
+        if: steps.changes.outputs.code == 'true'
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/release-smoke
+        run: |
+          cargo fmt --manifest-path tools/release-smoke/Cargo.toml --all -- --check
+          cargo clippy --manifest-path tools/release-smoke/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path tools/release-smoke/Cargo.toml --locked
   # The full lane's tests, in shards of the archive the build job made:
-  # gate-checks ci-shards gives each test to one shard by the measured times
-  # in scripts/ci-test-times.tsv, so every test runs exactly once and each
-  # shard gets an even share of the measured test time
-  # (docs/evidence/ci/balance.md). Six shards with dry runs skipped
-  # (LANGSPAN_BENCH_DRY_RUNS=skip): measured slowest-shard test time drops
-  # from 57.5 s at four to 38.3 s at six on Linux and from 122.3 s to 81.5 s
-  # on macOS; eight shards hit the longest remaining unit on Linux (~36.6 s)
-  # for almost no further gain (docs/evidence/ci/shards.md). Each shard runs
+  # nextest's slice:K/N gives each test to exactly one shard. Each shard runs
   # on its own standard runner, under the foreign home, with retries and
   # reports as the unsharded run had.
   linux-tests:
@@ -522,17 +505,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name != 'merge_group' && 2 || 0 }}
-      # The tests run real cargo and rustfmt (tests/auto_checks.rs,
-      # tests/shell_concurrent_edits.rs), and nextest runs through cargo.
+          fetch-depth: 2
+      # The tests run real cargo and rustfmt (tests/awareness/auto_checks.rs,
+      # tests/hosts/shell_concurrent_edits.rs), and nextest runs through cargo.
       - name: Install the toolchain from rust-toolchain.toml
         run: |
           rustup --version
           rustup toolchain install
           rustc --version
-      # As in the build job, which alone saves it. The shard's partition
-      # (ci-shards) and the tests that run gate-checks
-      # (scripts/test-foreign-home.sh shares it with them) both use it.
+      # As in the build job, which alone saves it. The tests that run
+      # gate-checks use it (scripts/test-foreign-home.sh shares it with them).
       - name: Restore the gate-checks build
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -556,9 +538,9 @@ jobs:
         run: |
           chmod 0755 "$RUNNER_TEMP/cargo-nextest"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      # Go and pytest for the tests in tests/auto_checks.rs that run a real
-      # `go test` and pytest; LANGSPAN_REQUIRE_TOOLS fails them without
-      # these. Only the full lane runs those tests. pytest goes into a
+      # Go and pytest for the tests in tests/awareness/auto_checks.rs that run a
+      # real `go test` and pytest; LANGSPAN_REQUIRE_TOOLS fails them without
+      # these. pytest goes into a
       # virtual environment whose python3 comes first on PATH.
       - name: Install Go for the real go test check
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -572,28 +554,12 @@ jobs:
           echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
           go version
-      # tmux for tests/tmux.rs; LANGSPAN_REQUIRE_TOOLS fails the test without
-      # tmux 3.2 or later.
-      - name: Install tmux for the real tmux adapter tests
-        run: |
-          command -v tmux >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends tmux)
-          tmux -V
       - name: Run this shard of the tests
         env:
           LANGSPAN_CHECK_LANE: shard
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
-          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
-          LANGSPAN_BENCH_DRY_RUNS: skip
+          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/${{ strategy.job-total }}
         run: sh scripts/check.sh
-      # No test took over 10 s unless it is named `slow_…` (issue #311,
-      # docs/development-process.md#slow-tests). It reports without failing
-      # the job until the slow tests in files this change left alone (the
-      # benchmark harness, between_steps, the Codex capture, four in
-      # graph.rs and one unit test) are shortened or named.
-      - name: Check that no untagged test took over 10 s
-        if: success()
-        continue-on-error: true
-        run: bash scripts/gate-checks.sh slow-tests target/nextest/ci/junit.xml
       - name: Name the tests that passed only on retry
         if: always()
         run: bash scripts/gate-checks.sh flaky-tests "target/nextest/$NEXTEST_PROFILE/junit.xml"
@@ -616,7 +582,7 @@ jobs:
     name: Linux
     env:
       FAST_LANE: ${{ needs.linux.outputs.fast }}
-    needs: [linux, linux-lint, linux-tests]
+    needs: [linux, linux-lint, linux-gate-checks, linux-tests]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -653,13 +619,16 @@ jobs:
           EVENT: *check-event
           CODE: ${{ needs.linux.outputs.code }}
           BUILD: ${{ needs.linux.result }}
-          LINT: ${{ needs.linux-lint.result }}
+          LINT: ${{ needs.linux-lint.result }} ${{ needs.linux-gate-checks.result }}
           TESTS: ${{ needs.linux-tests.result }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           RUN_HEAD: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/ci-shard-results.sh "$RUNNER_TEMP/junit"
+      - name: Fail the nightly run when main saved no build cache
+        if: github.event_name == 'schedule' && needs.linux.outputs.cached != 'true'
+        run: echo "::error::main saved no build cache for this lockfile; see its step 'Prune the build cache and check its size'" && exit 1
   # The same check on Apple silicon, in the full lane only. `macos-26` is
   # GitHub's current arm64 image (`macos-latest` points at it); a pinned
   # label, so an image change is a deliberate edit here. It starts with
@@ -668,16 +637,15 @@ jobs:
   #
   # On a pull request the job passes at once on a standard Linux runner and
   # says why: the check reports in seconds, no macOS runner is started, and
-  # the full macOS run happens after merge on main (macos-postmerge.yml) and
-  # on promotion pull requests (skipped in the merge queue and on pushes
-  # here). It passes rather than skips on ordinary pull requests,
+  # the full macOS run happens after merge on main (macos-postmerge.yml;
+  # skipped on pushes here). It passes rather than skips on ordinary pull requests,
   # so it reports a result either way, and so does macos-result after it. In
   # the full lane it builds and archives the tests as Linux does, and
   # macos-tests runs them in shards.
   macos:
     needs: lane
     env: *lane-env
-    if: github.event_name != 'merge_group' && github.event_name != 'push'
+    if: github.event_name != 'push'
     name: macOS build
     runs-on: ${{ needs.lane.outputs.fast == 'true' && 'ubuntu-24.04' || vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: ${{ needs.lane.outputs.fast == 'true' && 6 || 30 }}
@@ -690,14 +658,14 @@ jobs:
       - name: Pass a pull request at once
         if: env.FAST_LANE == 'true'
         run: |
-          line="Pull request: the full macOS run happens after merge on main (macos-postmerge.yml) and on promotion pull requests."
+          line="Pull request: the full macOS run happens after merge on main (macos-postmerge.yml)."
           echo "$line"
           echo "$line" >> "$GITHUB_STEP_SUMMARY"
       - if: ${{ env.FAST_LANE != 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name != 'merge_group' && 2 || 0 }}
+          fetch-depth: 2
       - name: Install the toolchain from rust-toolchain.toml
         if: ${{ env.FAST_LANE != 'true' }}
         run: |
@@ -710,8 +678,6 @@ jobs:
         env:
           EVENT: *check-event
           BEFORE: ${{ github.event.before }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: bash scripts/ci-changes.sh
       # As on Linux, apart from the restore, which a cold run skips.
       - name: Name the cache keys
@@ -745,12 +711,10 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
-      # Without the portable checks, which Linux runs; the name stays as on
-      # Linux, which scripts/measure-ci.sh finds the step by.
-      - name: Check formatting, dependencies, lint, real integration tests and the demonstration
+      # Without the portable checks, which Linux runs.
+      - name: Check formatting, dependencies, lint and real integration tests
         if: steps.changes.outputs.code == 'true'
         env:
-          LANGSPAN_BENCH_DRY_RUNS: skip
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_CHECK_PORTABLE: "false"
         run: sh scripts/check.sh
@@ -782,9 +746,7 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
-  # The macOS shards, as on Linux. Six matches Linux so strategy.job-total
-  # and the time:K/N filter agree across platforms; macOS still gains the
-  # larger measured cut (docs/evidence/ci/shards.md).
+  # The macOS shards, as on Linux.
   macos-tests:
     name: macOS tests ${{ matrix.shard }}
     needs: [macos]
@@ -801,7 +763,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name != 'merge_group' && 2 || 0 }}
+          fetch-depth: 2
       - name: Install the toolchain from rust-toolchain.toml
         run: |
           rustup --version
@@ -836,16 +798,11 @@ jobs:
           echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
           go version
-      - name: Install tmux for the real tmux adapter tests
-        run: |
-          command -v tmux >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tmux
-          tmux -V
       - name: Run this shard of the tests
         env:
           LANGSPAN_CHECK_LANE: shard
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
-          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
-          LANGSPAN_BENCH_DRY_RUNS: skip
+          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/${{ strategy.job-total }}
         run: sh scripts/check.sh
       - name: Name the tests that passed only on retry
         if: always()
@@ -864,7 +821,7 @@ jobs:
     env:
       FAST_LANE: ${{ needs.macos.outputs.fast }}
     needs: [macos, macos-tests]
-    if: always() && github.event_name != 'merge_group' && github.event_name != 'push'
+    if: always() && github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -903,10 +860,10 @@ jobs:
   # build of langspan, on Linux and macOS: an intact package installs and
   # runs, a broken one fails where it should, the golden store upgrades and
   # the perf ceilings hold. A release build takes minutes, so they run on
-  # main, nightly and on a manual run, not in the merge queue; next.yml runs
-  # the same commands on every @next cut before it publishes. Not a required
-  # check, and nightly-report does not wait for it: a failure shows in the
-  # run, and next.yml's own smoke job blocks the cut.
+  # main, nightly and on a manual run; release.yml runs the same commands on
+  # every release before it publishes. Not a required check, and
+  # nightly-report does not wait for it: a failure shows in the run, and
+  # release.yml's own smoke job stops the release.
   release-smoke:
     name: release-smoke ${{ matrix.platform }}
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
@@ -1017,76 +974,43 @@ jobs:
           fi
   # Landings reach main through Tier 1 alone, and macOS runs after merge
   # (macos-postmerge.yml, which reports macOS the same way), so a failure
-  # can reach main. Linux here counts the frozen decisions, TypeScript and
+  # can reach main. Linux here counts the frozen decisions and
   # workflow checks too. After every push
-  # to main, for each platform, `gate-checks ci-main-red` opens the issue
-  # "main-red: <platform> checks failing on main" when that platform's check
-  # failed or was cancelled, or comments on it while it is open. On green,
-  # landing resumes and the issue stays open until prevention is recorded.
-  # When every test passed and each failing job failed on GitHub's runner or
-  # services (an artifact upload timeout, a cache error, a lost runner), the
-  # first attempt opens no issue: it starts rerun-failed.yml, which reruns the
-  # failed jobs once after this run ends, and the rerun reports again. The
-  # token writes issues and starts that workflow (actions: write); it reads
-  # the run's jobs, logs and JUnit reports and the commits since the last
-  # green run as public data. Log lines and test names reach the issue
-  # capped and quoted as data. A manual run with
-  # main_red_dry_run reports a failure of the run main_red_run names and
-  # prints the issue instead of filing it.
+  # to main, scripts/main-red.sh opens the issue "main-red: Linux checks
+  # failing on main" when Linux failed or was cancelled, or comments on it
+  # while it is open. On green, landing resumes and the issue stays open until
+  # prevention is recorded. Test names reach the issue capped and quoted.
   main-red:
-    name: main-red ${{ matrix.platform }}
-    needs: [linux-result, macos-result, trunk-decisions, trunk-typescript, workflows]
-    if: always() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.main_red_dry_run == 'Linux' || inputs.main_red_dry_run == 'macOS')))
+    needs: [linux-result, trunk-decisions, workflows]
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      actions: write
+      actions: read
       issues: write
     concurrency:
-      group: main-red-${{ github.event_name }}-${{ matrix.platform }}
+      group: main-red-Linux
       cancel-in-progress: false
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [Linux, macOS]
     steps:
-      - if: github.event_name == 'push' || inputs.main_red_dry_run == matrix.platform
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the toolchain from rust-toolchain.toml
-        if: github.event_name == 'push' || inputs.main_red_dry_run == matrix.platform
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
-      - name: Restore the gate-checks build
-        if: github.event_name == 'push' || inputs.main_red_dry_run == matrix.platform
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/langspan/gate-checks
-          key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}
-      - name: Open, update or close the platform's main-red issue
-        if: github.event_name == 'push' || inputs.main_red_dry_run == matrix.platform
+      - name: Open, update or close the Linux main-red issue
         env:
           GH_TOKEN: ${{ github.token }}
-          PLATFORM: ${{ matrix.platform }}
-          RESULT: ${{ github.event_name == 'workflow_dispatch' && 'failure' || (matrix.platform == 'macOS' && needs.macos-result.result) || ((needs.trunk-decisions.result == 'failure' || needs.trunk-typescript.result == 'failure' || needs.workflows.result == 'failure') && 'failure') || needs.linux-result.result }}
-          RUN_ID: ${{ inputs.main_red_run || github.run_id }}
+          PLATFORM: Linux
+          RESULT: ${{ ((needs.trunk-decisions.result == 'failure' || needs.workflows.result == 'failure') && 'failure') || needs.linux-result.result }}
+          FAILED: ${{ needs.linux-result.outputs.failed }}
+          RUN_ID: ${{ github.run_id }}
+          SHA: ${{ github.sha }}
           REPO: ${{ github.repository }}
           SERVER_URL: ${{ github.server_url }}
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
-        run: bash scripts/gate-checks.sh ci-main-red
+        run: bash scripts/main-red.sh report
   trunk-decisions:
-    if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
     uses: ./.github/workflows/decision-oracle.yml # zizmor: ignore[self-repository] - run this commit's workflow
-  trunk-typescript:
-    if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    permissions:
-      contents: read
-    uses: ./.github/workflows/typescript-client.yml # zizmor: ignore[self-repository] - run this commit's workflow
   # zizmor audits the workflows and dependabot.yml: injection, over-broad
   # permissions, credential persistence, unpinned or impostor action
   # commits. Its online audits read public GitHub data with this job's

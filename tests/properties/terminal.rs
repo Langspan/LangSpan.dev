@@ -58,8 +58,6 @@ fn project_registration(state_dir: &str) -> Registration {
         share_prompt: true,
         code_briefing: true,
         presence: Presence::default(),
-        outline_reads: false,
-        usage: false,
     }
 }
 
@@ -69,8 +67,6 @@ fn user_registration(state_dir: &str) -> UserRegistration {
         state_dir: state_dir.into(),
         share_prompt: true,
         presence: Presence::default(),
-        outline_reads: false,
-        usage: false,
     }
 }
 

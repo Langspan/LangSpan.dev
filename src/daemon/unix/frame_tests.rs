@@ -1,16 +1,15 @@
 use super::*;
 
-#[cfg(debug_assertions)]
 #[test]
-fn the_debug_idle_limit_defaults_to_five_minutes_and_zero_turns_it_off() {
-    assert_eq!(idle_limit_of(None), Some(DEBUG_IDLE_LIMIT));
-    assert_eq!(idle_limit_of(Some("soon")), Some(DEBUG_IDLE_LIMIT));
-    assert_eq!(idle_limit_of(Some("0")), None);
-    assert_eq!(idle_limit_of(Some("5")), Some(Duration::from_millis(100)));
-    assert_eq!(
-        idle_limit_of(Some(" 2500 ")),
-        Some(Duration::from_millis(2500))
-    );
+fn the_idle_limit_is_five_minutes_and_none_for_one_that_no_hook_would_start_again() {
+    assert_eq!(idle_limit_of(None, false), Some(Duration::from_secs(300)));
+    assert_eq!(idle_limit_of(Some("soon"), false), Some(IDLE_LIMIT));
+    assert_eq!(idle_limit_of(None, true), None);
+    assert_eq!(idle_limit_of(Some("0"), false), None);
+    let shortest = Some(Duration::from_millis(100));
+    assert_eq!(idle_limit_of(Some("5"), false), shortest);
+    let set = Some(Duration::from_millis(2500));
+    assert_eq!(idle_limit_of(Some(" 2500 "), true), set);
 }
 
 #[test]
@@ -81,10 +80,4 @@ fn an_urgent_rescan_skips_the_tick_but_never_overlaps_a_running_scan() {
     assert!(!scan_due(now, later, true, true));
     assert!(!scan_due(later, now, true, false));
     assert!(scan_due(later, now, false, false));
-}
-
-#[cfg(not(debug_assertions))]
-#[test]
-fn a_release_build_has_no_idle_limit() {
-    assert_eq!(idle_limit(), None);
 }

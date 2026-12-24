@@ -12,28 +12,31 @@ use serde::{Deserialize, Serialize};
 
 mod formatters;
 mod git_commands;
-mod git_push;
-mod git_trouble;
+mod index_times;
+mod kept_index;
 mod parse;
+mod push_text;
 pub(crate) mod running;
 pub mod sender;
 mod snapshot;
+pub(crate) mod written;
 pub(crate) use formatters::GOLDEN;
 pub use formatters::{Formatting, Reach, formatters};
 pub use git_commands::{GitStep, git_steps, moves_checkout};
-pub(crate) use git_push::{GitPush, git_push};
-pub(crate) use git_trouble::git_trouble;
 pub use parse::{
     MAX_COMMAND_BYTES, MAX_LOOKED_WORDS, MAX_TARGETS, heredoc_write, looked_at, write_targets,
 };
+pub(crate) use push_text::{PushText, push_text};
 pub use snapshot::{
     CheckoutLeft, Entry, MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_FILES, Snapshot, changed, checkout_left,
     snapshot,
 };
+pub(crate) use snapshot::{differing, version};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -62,7 +65,7 @@ pub struct Record {
     pub finished_ms: Option<u64>,
     /// What the run changed, once finished; `None` when that is unknown.
     pub changed: Option<Vec<String>>,
-    /// Once finished: why the change set is unknown, when it is.
+    /// Once finished: why the change set is unknown, or may lack files.
     #[serde(default)]
     pub unobserved: Option<String>,
     /// Once finished: of `changed`, the paths attributed to no session.
@@ -81,19 +84,17 @@ pub struct Record {
     /// Another session's change to any other file is not this run's.
     #[serde(default)]
     pub writes_only_named: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub process_unseen: bool,
     /// Started in the background (Claude Code's `run_in_background`): it
     /// may still be running after its call returns, so until
     /// `RUN_LIFETIME_MS` after it started it contests other sessions' changes
     /// as a running command does.
     #[serde(default)]
     pub background: bool,
-    /// The command runs `langspan commit --mine` or `langspan status
-    /// --mine`: while it runs, that command may take its session from this
-    /// record (ADR 0026).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub commit_mine: bool,
-    /// The command runs `langspan message`, `handoff` or `remember`: while
-    /// it runs, that command takes its sender from this record (issue #64).
+    /// The command runs `langspan` as someone (`message`, `commit --mine`,
+    /// `land`): while it runs, that command takes its sender from this
+    /// record (issue #64, ADR 0026).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub names_sender: bool,
     /// Host process that launched the pre-tool hook when `names_sender` is
@@ -177,22 +178,6 @@ impl Record {
     }
 }
 
-/// Whether a shell command runs `langspan commit --mine`, `langspan status
-/// --mine` or `langspan adopt`, which take their session from the running
-/// call.
-pub fn runs_commit_mine(command: &str) -> bool {
-    sender::runs_commit_mine(command)
-}
-
-/// The sessions with a `langspan commit --mine` (or `status --mine`)
-/// command running now in the physical workspace `workspace`, from their
-/// run records. A session's open
-/// records are closed when its reply or the session ends (`close_session`),
-/// so an ended session is not among them.
-pub fn committing_sessions(state_dir: &Path, workspace: &Path) -> BTreeSet<String> {
-    running_sessions(state_dir, workspace, |record| record.commit_mine)
-}
-
 /// Open shell records for sender-taking commands running now in `workspace`.
 pub(crate) fn sending_records(state_dir: &Path, workspace: &Path) -> Vec<Record> {
     let now = now_ms();
@@ -203,23 +188,6 @@ pub(crate) fn sending_records(state_dir: &Path, workspace: &Path) -> Vec<Record>
         .filter(|record| {
             record.names_sender && record.finished_ms.is_none() && record.workspace == workspace
         })
-        .collect()
-}
-
-fn running_sessions(
-    state_dir: &Path,
-    workspace: &Path,
-    wanted: impl Fn(&Record) -> bool,
-) -> BTreeSet<String> {
-    let now = now_ms();
-    listing(state_dir)
-        .into_iter()
-        .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
-        .filter_map(|(path, _, _)| read_json::<Record>(&path))
-        .filter(|record| {
-            wanted(record) && record.finished_ms.is_none() && record.workspace == workspace
-        })
-        .map(|record| record.session_id)
         .collect()
 }
 
@@ -248,7 +216,7 @@ pub fn commit_command_running(state_dir: &Path, workspace: &Path) -> bool {
 /// of a session's reply is still running once the reply has ended. Each is
 /// finished with its changes unknown, so until it is old it still contests
 /// overlapping runs as an unobserved run does, but it no longer counts as
-/// running (`committing_sessions`). Returns how many were closed.
+/// running (`sending_records`). Returns how many were closed.
 pub fn close_session(state_dir: &Path, session_id: &str, why: &str) -> usize {
     let now = now_ms();
     let mut closed = 0;
@@ -281,6 +249,12 @@ pub fn workspace_identity(root: &Path) -> PathBuf {
     fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf())
 }
 
+pub(crate) fn run_nonce() -> String {
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
+    format!("{}-{}-{call}", std::process::id(), now_ms())
+}
+
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -298,9 +272,52 @@ fn record_path(state_dir: &Path, operation_id: &str, done: bool) -> PathBuf {
     ))
 }
 
+/// Replace a file about commands in flight. It is not synced: no command
+/// outlives a power loss, the only thing that can leave the file torn, and a
+/// torn file is read as an incomplete observation (`is_torn`).
+fn replace_unsynced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    crate::fs::local::replace_file(path, bytes, false)
+}
+
 fn write_record(path: &Path, record: &Record) -> Result<(), String> {
     let bytes = serde_json::to_vec(record).map_err(|e| e.to_string())?;
-    crate::fs::local::replace_file(path, &bytes, true).map_err(|e| format!("run record: {e}"))
+    replace_unsynced(path, &bytes).map_err(|e| format!("run record: {e}"))
+}
+
+/// Whether a record that could not be read is there all the same, written
+/// so shortly before a run started that what it told could be of a command
+/// going at the same time.
+fn is_torn(path: &Path, modified: u64, run: &Record) -> bool {
+    modified.saturating_add(RUN_LIFETIME_MS) > run.started_ms
+        && !ended_by_a_reboot(modified, run)
+        && fs::symlink_metadata(path).is_ok()
+}
+
+/// Whether a file was last written before this boot, taken as the earlier of
+/// what the clocks say now and said when `run` started: setting the wall clock
+/// must not make a file of this boot look older. Not known, it was not.
+fn ended_by_a_reboot(modified: u64, run: &Record) -> bool {
+    let booted = |wall: u64, since_boot: u64| {
+        (since_boot > 0)
+            .then(|| wall.checked_sub(since_boot))
+            .flatten()
+    };
+    booted(now_ms(), since_boot_ms())
+        .zip(booted(run.started_ms, run.started_clock_ms))
+        .is_some_and(|(now, then)| modified < now.min(then))
+}
+
+#[cfg(not(test))]
+use crate::time::clock::now_ms as since_boot_ms;
+
+#[cfg(test)]
+thread_local! {
+    static SINCE_BOOT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+fn since_boot_ms() -> u64 {
+    SINCE_BOOT.get().unwrap_or_else(crate::time::clock::now_ms)
 }
 
 /// A run record or edit mark, when it is readable, within the bound and
@@ -389,6 +406,15 @@ pub fn computed(state_dir: &Path, operation_id: &str, record: &Record) -> Result
     write_record(&record_path(state_dir, operation_id, false), &pending)
 }
 
+/// Sync a run's kept outcome, for a synced retry entry that needs it.
+pub(crate) fn sync_computed(state_dir: &Path, operation_id: &str) -> Result<(), crate::Error> {
+    let path = record_path(state_dir, operation_id, false);
+    match crate::fs::local::read_private(&path, RECORD_LIMIT_BYTES)? {
+        Some(record) => Ok(crate::fs::local::replace_file(&path, &record, true)?),
+        None => Ok(()),
+    }
+}
+
 /// Mark a run finished and its outcome recorded. Its snapshot is dropped.
 pub fn finish(state_dir: &Path, operation_id: &str, record: &Record) -> Result<(), String> {
     let mut done = record.clone();
@@ -413,7 +439,7 @@ pub(crate) fn contested(
 ) -> Vec<String> {
     let now = now_ms();
     let mut contested = BTreeSet::new();
-    for (path, _, _) in listing(state_dir) {
+    for (path, _, modified) in listing(state_dir) {
         let Some(other_id) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
@@ -421,6 +447,9 @@ pub(crate) fn contested(
             continue;
         }
         let Some(other) = read_json::<Record>(&path) else {
+            if is_torn(&path, modified, run) {
+                contested.extend(changed.iter().cloned());
+            }
             continue;
         };
         if other.session_id == run.session_id || other.started_ms > now {
@@ -467,8 +496,9 @@ pub(crate) fn contested(
                 running::Running::Writing => {}
             }
         }
+        let all_known = !other.background && other.unobserved.is_none();
         match (&other.finished_ms, &other.changed) {
-            (Some(_), Some(theirs)) if !other.background => contested.extend(
+            (Some(_), Some(theirs)) if all_known => contested.extend(
                 changed
                     .iter()
                     .filter(|path| theirs.contains(path))
@@ -548,7 +578,7 @@ pub fn note_changes(
             at_ms: now,
         };
         let bytes = serde_json::to_vec(&note).map_err(|e| e.to_string())?;
-        crate::fs::local::replace_file(&note_path(&directory, path), &bytes, true)
+        replace_unsynced(&note_path(&directory, path), &bytes)
             .map_err(|e| format!("change note: {e}"))?;
     }
     prune_notes(&directory, now);
@@ -626,7 +656,7 @@ fn mark_path(state_dir: &Path, operation_id: &str) -> PathBuf {
 
 fn write_mark(path: &Path, mark: &EditMark) -> Result<(), String> {
     let bytes = serde_json::to_vec(mark).map_err(|e| e.to_string())?;
-    crate::fs::local::replace_file(path, &bytes, true).map_err(|e| format!("edit mark: {e}"))
+    replace_unsynced(path, &bytes).map_err(|e| format!("edit mark: {e}"))
 }
 
 /// Every mark file with its modification time, up to `MAX_RECORDS + 1`.
@@ -652,43 +682,27 @@ fn mark_listing(state_dir: &Path) -> Vec<(PathBuf, u64)> {
         .collect()
 }
 
-/// Before an edit tool call runs, once it is not refused: keep the versions
-/// of its files. Old marks go first: those no running shell run can still
-/// need, and anything older than a day.
-pub fn edit_started(
-    state_dir: &Path,
-    operation_id: &str,
-    session_id: &str,
-    root: &Path,
-    before: BTreeMap<String, Option<FileState>>,
-) -> Result<(), String> {
-    prepare_edit(state_dir, operation_id, session_id, root, before)
-        .and_then(|edit| edit.publish(None))
-        .map_err(|e| e.to_string())
-}
-
-pub(crate) enum PreparedEdit {
-    Start(crate::fs::local::PreparedFile),
-    Overflow(crate::fs::local::PreparedFile),
+/// An edit's mark, or the overflow note in its place, not yet written.
+pub enum PreparedEdit {
+    Start(PathBuf, Vec<u8>),
+    Overflow(PathBuf, u64),
 }
 
 impl PreparedEdit {
-    pub(crate) fn publish(self, by: Option<std::time::Instant>) -> Result<(), crate::Error> {
+    pub fn publish(self) -> Result<(), crate::Error> {
         match self {
-            Self::Start(mark) => Ok(mark.publish(by)?),
-            Self::Overflow(note) => {
-                note.publish(by).map_err(|e| {
-                    format!(
-                        "too many edit tool calls are recorded; the overflow note failed too: {e}"
-                    )
-                })?;
-                Err("too many edit tool calls are recorded".into())
+            Self::Start(path, mark) => {
+                Ok(replace_unsynced(&path, &mark).map_err(|e| format!("edit mark: {e}"))?)
             }
+            Self::Overflow(state_dir, now) => Err(mark_overflowed(&state_dir, now).into()),
         }
     }
 }
 
-pub(crate) fn prepare_edit(
+/// Before an edit tool call runs, once it is not refused: keep the versions
+/// of its files. Old marks go first: those no running shell run can still
+/// need, and anything older than a day.
+pub fn prepare_edit(
     state_dir: &Path,
     operation_id: &str,
     session_id: &str,
@@ -718,14 +732,7 @@ pub(crate) fn prepare_edit(
         }
     }
     if kept >= MAX_RECORDS {
-        let note = crate::fs::local::prepare_file(
-            &marks(state_dir).join(OVERFLOW),
-            now.to_string().as_bytes(),
-        )
-        .map_err(|e| {
-            format!("too many edit tool calls are recorded; the overflow note failed too: {e}")
-        })?;
-        return Ok(PreparedEdit::Overflow(note));
+        return Ok(PreparedEdit::Overflow(state_dir.to_owned(), now));
     }
     let mark = EditMark {
         session_id: session_id.into(),
@@ -747,8 +754,8 @@ pub(crate) fn prepare_edit(
     };
     let bytes = serde_json::to_vec(&mark)?;
     Ok(PreparedEdit::Start(
-        crate::fs::local::prepare_file(&mark_path(state_dir, operation_id), &bytes)
-            .map_err(|e| format!("edit mark: {e}"))?,
+        mark_path(state_dir, operation_id),
+        bytes,
     ))
 }
 
@@ -767,24 +774,33 @@ fn mark_overflowed(state_dir: &Path, now: u64) -> String {
 /// The file naming the last time an edit call went unmarked. It has no
 /// `.json` extension, so it is never listed or counted as a mark.
 const OVERFLOW: &str = "overflow";
+/// A time in milliseconds since 1970 has this many digits from 2001 on; one
+/// with fewer was cut short.
+const OVERFLOW_DIGITS: usize = 13;
 
 fn write_overflow(path: &Path, now: u64) -> Result<(), String> {
-    crate::fs::local::replace_file(path, now.to_string().as_bytes(), true)
-        .map_err(|e| e.to_string())
+    replace_unsynced(path, now.to_string().as_bytes()).map_err(|e| e.to_string())
 }
 
 /// When an edit call last went unmarked: `Ok(None)` if none has, `Err` when
-/// the note exists but cannot be read (taken as a recent overflow).
-fn read_overflow(state_dir: &Path) -> Result<Option<u64>, ()> {
+/// the note exists but cannot be read (taken as a recent overflow). A torn
+/// note is as old as its file, and says it is not whole.
+fn read_overflow(state_dir: &Path) -> Result<Option<(u64, bool)>, ()> {
     use std::io::Read;
     let path = marks(state_dir).join(OVERFLOW);
     if fs::symlink_metadata(&path).is_err() {
         return Ok(None);
     }
     let file = crate::fs::local::private_file(&path, false).map_err(|_| ())?;
+    let written = file.metadata().and_then(|meta| meta.modified());
     let mut text = String::new();
-    file.take(32).read_to_string(&mut text).map_err(|_| ())?;
-    text.trim().parse().map(Some).map_err(|_| ())
+    let whole =
+        file.take(32).read_to_string(&mut text).is_ok() && text.trim().len() >= OVERFLOW_DIGITS;
+    if whole && let Ok(at) = text.trim().parse() {
+        return Ok(Some((at, true)));
+    }
+    let age = written.map_err(|_| ())?.duration_since(UNIX_EPOCH);
+    Ok(Some((age.map_err(|_| ())?.as_millis() as u64, false)))
 }
 
 /// After an edit tool call: its files as they are now. A call whose start was
@@ -877,13 +893,20 @@ pub fn overlapping_edits(state_dir: &Path, run: &Record) -> OverlappingEdits {
     let listing = mark_listing(state_dir);
     let overflowed = match read_overflow(state_dir) {
         Ok(None) => false,
-        Ok(Some(at)) => at.saturating_add(RUN_LIFETIME_MS) > run.started_ms,
+        Ok(Some((at, whole))) => {
+            at.saturating_add(RUN_LIFETIME_MS) > run.started_ms
+                && (whole || !ended_by_a_reboot(at, run))
+        }
         Err(()) => true,
     };
-    let incomplete = overflowed || listing.len() > MAX_RECORDS;
+    let mut incomplete = overflowed || listing.len() > MAX_RECORDS;
     let marks = listing
         .into_iter()
-        .filter_map(|(path, _)| read_json::<EditMark>(&path))
+        .filter_map(|(path, modified)| {
+            let mark = read_json::<EditMark>(&path);
+            incomplete |= mark.is_none() && is_torn(&path, modified, run);
+            mark
+        })
         .filter(|mark| {
             mark.session_id != run.session_id
                 && run.workspace == mark.workspace
@@ -1497,7 +1520,9 @@ mod diff {
         ]);
         let disk = |_: &str| None;
         assert_eq!(
-            changed(&before, &after, disk).unwrap(),
+            changed(&before, &after, disk, |_| BTreeMap::new())
+                .unwrap()
+                .0,
             [
                 "added.txt",
                 "dirty.txt",
@@ -1506,7 +1531,12 @@ mod diff {
                 "new.txt"
             ]
         );
-        assert!(changed(&before, &before, disk).unwrap().is_empty());
+        assert!(
+            changed(&before, &before, disk, |_| BTreeMap::new())
+                .unwrap()
+                .0
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1523,9 +1553,14 @@ mod diff {
                 present("head")
             })
         };
-        assert_eq!(changed(&before, &after, disk).unwrap(), ["reverted.txt"]);
+        assert_eq!(
+            changed(&before, &after, disk, |_| BTreeMap::new())
+                .unwrap()
+                .0,
+            ["reverted.txt"]
+        );
         assert!(
-            changed(&before, &after, |_| None).is_err(),
+            changed(&before, &after, |_| None, |_| BTreeMap::new()).is_err(),
             "unreadable now: unknown"
         );
     }
@@ -1608,21 +1643,140 @@ mod diff {
     }
 
     #[test]
-    fn a_moved_head_or_an_index_only_listing_makes_the_change_set_unknown() {
+    fn after_a_moved_head_or_index_the_content_committed_before_decides() {
         let before = snap(&[]);
-        let mut after = snap(&[]);
-        after.head = Some("other".into());
-        assert!(changed(&before, &after, |_| None).is_err());
-        let after = snap(&[("both.txt", "MM", present("1"))]);
-        assert!(changed(&before, &after, |_| None).is_err());
-        let mut after = snap(&[("kept.txt", "D ", present("1"))]);
-        after
-            .files
-            .get_mut("kept.txt")
+        let mut moved = snap(&[("new.txt", " M", present("1"))]);
+        moved.head = Some("other".into());
+        let mut kept = snap(&[("new.txt", "D ", present("1"))]);
+        for entry in kept.files.values_mut() {
+            entry.codes.push("??".into());
+        }
+        let both = snap(&[("new.txt", "MM", present("1"))]);
+        for after in [&moved, &kept, &both] {
+            let with = |same: Option<bool>| {
+                changed(
+                    &before,
+                    after,
+                    |_| None,
+                    |_| {
+                        same.map(|same| ("new.txt".to_owned(), same))
+                            .into_iter()
+                            .collect()
+                    },
+                )
+            };
+            let new = || vec!["new.txt".to_owned()];
+            assert_eq!(with(None).unwrap(), (new(), new()), "not read: unknown");
+            assert_eq!(with(Some(true)).unwrap(), (vec![], vec![]));
+            assert_eq!(with(Some(false)).unwrap(), (new(), vec![]));
+        }
+        moved.files.clear();
+        assert_eq!(
+            changed(&before, &moved, |_| None, |_| BTreeMap::new()),
+            Ok((vec![], vec![]))
+        );
+    }
+
+    /// What a power loss can leave of files that are not synced: nothing,
+    /// zeros, or a part. None of it reads as "no other command ran".
+    fn torn_files_are_incomplete(state: &Path, run: &Record) {
+        let changed = ["a.txt".to_owned()];
+        let contested = |run: &Record| {
+            contested(state, "own", run, &changed, &mut |_| {
+                running::Running::Writing
+            })
+        };
+        let mut later = run.clone();
+        later.started_ms = run.started_ms + RUN_LIFETIME_MS + 60_000;
+        let peer = Record {
+            session_id: "peer".into(),
+            finished_ms: Some(run.started_ms),
+            changed: Some(Vec::new()),
+            ..run.clone()
+        };
+        let record = serde_json::to_vec(&peer).unwrap();
+        let mark = serde_json::to_vec(&edit(run.started_ms, None, &[])).unwrap();
+        let time = run.started_ms.to_string().into_bytes();
+        for (path, whole) in [
+            (record_path(state, "peer", false), &record),
+            (record_path(state, "peer", true), &record),
+            (mark_path(state, "peer"), &mark),
+            (marks(state).join(OVERFLOW), &time),
+        ] {
+            let is_run = whole == &record;
+            for left in [Vec::new(), vec![0; whole.len()], whole[..5].to_vec()] {
+                replace_unsynced(&path, &left).unwrap();
+                assert!(load(state, "peer").is_none());
+                assert_eq!(contested(run) == changed, is_run, "{path:?} {left:?}");
+                assert_eq!(overlapping_edits(state, run).incomplete, !is_run);
+                assert!(contested(&later).is_empty());
+                assert!(!overlapping_edits(state, &later).incomplete);
+            }
+            fs::remove_file(&path).unwrap();
+        }
+        assert!(contested(run).is_empty());
+        assert!(!overlapping_edits(state, run).incomplete);
+    }
+
+    #[test]
+    fn a_torn_file_from_before_the_boot_leaves_a_later_change_credited() {
+        let state =
+            std::env::temp_dir().join(format!("ls-torn-boot-{}-{}", std::process::id(), now_ms()));
+        crate::fs::local::private_directory(&state).unwrap();
+        crate::fs::local::private_directory(&marks(&state)).unwrap();
+        const MINUTE: u64 = 60_000;
+        SINCE_BOOT.set(Some(10 * MINUTE));
+        let now = now_ms();
+        let run = |workspace: &str, started_ms: u64, started_clock_ms: u64| -> Record {
+            serde_json::from_value(serde_json::json!({
+                "session_id": "mine", "workspace": workspace, "admitted": false,
+                "started_ms": started_ms, "started_clock_ms": started_clock_ms,
+                "before": {"Err": "test"}, "finished_ms": null, "changed": null,
+            }))
             .unwrap()
-            .codes
-            .push("??".into());
-        assert!(changed(&before, &after, |_| None).is_err());
+        };
+        let changed = ["a.txt".to_owned()];
+        let credited = |run: &Record| {
+            let mut writing = |_: &Record| running::Running::Writing;
+            contested(&state, "own", run, &changed, &mut writing).is_empty()
+                && !overlapping_edits(&state, run).incomplete
+        };
+        for file in [
+            record_path(&state, "peer", false),
+            record_path(&state, "peer", true),
+            mark_path(&state, "peer"),
+            marks(&state).join(OVERFLOW),
+        ] {
+            let written = |at: u64| {
+                replace_unsynced(&file, b"{\"ses").unwrap();
+                let at = UNIX_EPOCH + std::time::Duration::from_millis(at);
+                let torn = fs::OpenOptions::new().write(true).open(&file).unwrap();
+                torn.set_modified(at).unwrap();
+            };
+            let started = now - MINUTE;
+            written(now - 11 * MINUTE);
+            for workspace in ["/w", "/elsewhere"] {
+                assert!(credited(&run(workspace, started, 9 * MINUTE)), "{file:?}");
+            }
+            assert!(!credited(&run("/w", started, 0)), "boot not known");
+            SINCE_BOOT.set(Some(0));
+            assert!(!credited(&run("/w", started, 9 * MINUTE)), "boot not known");
+            SINCE_BOOT.set(Some(10 * MINUTE));
+
+            written(now - 9 * MINUTE);
+            assert!(!credited(&run("/w", started, 9 * MINUTE)), "{file:?}");
+            written(now + 50 * MINUTE);
+            assert!(!credited(&run("/w", started, 9 * MINUTE)), "set back since");
+            written(now - 39 * MINUTE);
+            let before_it_was_set = now - 31 * MINUTE;
+            assert!(
+                !credited(&run("/w", before_it_was_set, 9 * MINUTE)),
+                "set forward during the run"
+            );
+            fs::remove_file(&file).unwrap();
+        }
+        SINCE_BOOT.set(None);
+        fs::remove_dir_all(&state).unwrap();
     }
 
     /// The marks a shell run is compared with are incomplete when an edit
@@ -1651,8 +1805,8 @@ mod diff {
             pending: false,
             named: Vec::new(),
             writes_only_named: false,
+            process_unseen: false,
             background: false,
-            commit_mine: false,
             names_sender: false,
             caller: None,
             sender_calls: Vec::new(),
@@ -1677,6 +1831,8 @@ mod diff {
         assert!(overlapping_edits(&state, &run).incomplete);
         fs::remove_file(&note).unwrap();
 
+        torn_files_are_incomplete(&state, &run);
+
         let bytes = serde_json::to_vec(&edit(now, None, &[])).unwrap();
         for n in 0..=MAX_RECORDS {
             crate::fs::local::replace_file(&mark_path(&state, &format!("m{n}")), &bytes, false)
@@ -1688,7 +1844,11 @@ mod diff {
         let error = edit_finished(&state, "late", "peer", Path::new("/w"), after).unwrap_err();
         assert!(error.contains("too many edit tool calls"), "{error}");
         assert!(!mark_path(&state, "late").exists());
-        assert!(read_overflow(&state).unwrap().is_some_and(|at| at >= now));
+        assert!(
+            read_overflow(&state)
+                .unwrap()
+                .is_some_and(|(at, _)| at >= now)
+        );
         fs::remove_dir_all(&state).unwrap();
     }
 }

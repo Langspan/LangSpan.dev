@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use super::*;
 use std::io::Write;
 

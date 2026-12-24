@@ -1,66 +1,35 @@
 //! `langspan COMMAND`: which driver each command line goes to.
 
-use crate::check::{auto_check, evidence, examples, flaky_tests};
+use crate::check::{auto_check, evidence, flaky_tests};
 use crate::flags::{ParsedOptions, flags_of, parse_options, state_dir};
 use crate::help::HELP;
-use crate::land::{integrate, landing_queue, ship};
-use crate::local::{
-    adopt, briefing_stats, conformance, demo, events_verify, git, notify, refusal_count, replay,
-    status_line, status_mine, tokens, websocket,
-};
+use crate::land::{integrate, landing_queue};
+use crate::local::{adopt, demo, events_verify, git, replay, status_line, status_mine};
 use crate::request::request;
 use crate::serve::{daemon, mcp};
-use langspan::cli::doctor::{doctor, restore as doctor_restore};
+use langspan::cli::doctor::doctor;
 use langspan::cli::options::no_unused_options;
-use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup, user_install};
+use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup};
 use langspan::install::user_install::detect::UserHome;
-use std::path::PathBuf;
-
-#[path = "wcp.rs"]
-mod wcp;
-
-fn run_live(
-    state_dir: &std::path::Path,
-    options: &std::collections::BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    no_unused_options(options)?;
-    if json {
-        return Err("Use langspan in a terminal or langspan status --json for a snapshot.".into());
-    }
-    langspan::cli::live::run(state_dir)
-}
-
-fn retired_dashboard(
-    mut options: std::collections::BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    options.remove("--open");
-    no_unused_options(&options)?;
-    if json {
-        return Err("--json is not valid for `dashboard`; use `langspan status --json` or `langspan watch --ndjson`".into());
-    }
-    println!("The browser dashboard was retired; run `langspan` for the terminal view.");
-    Ok(0)
-}
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 fn run_doctor(
     state_dir: &std::path::Path,
     rest: &[&str],
     home_option: Option<PathBuf>,
     options: &mut std::collections::BTreeMap<String, String>,
-    apply: bool,
     json: bool,
 ) -> Result<u8, langspan::Error> {
     let root = options.remove("--root").map(PathBuf::from);
+    let every = options.remove("--all").is_some();
     no_unused_options(options)?;
     match rest {
         [] => {
             let home = UserHome::new(home_option)?;
-            doctor(state_dir, root.as_deref(), &home, json)
+            doctor(state_dir, root.as_deref(), &home, every, json)
         }
-        ["restore", paths @ ..] => doctor_restore(state_dir, root.as_deref(), paths, apply, json),
-        _ => Err("usage: langspan doctor [--root DIR] [--home DIR] or doctor restore [--root DIR] [--apply] [PATH...]".into()),
+        _ => Err("usage: langspan doctor [--root DIR] [--home DIR] [--all]; `doctor restore` is gone: doctor names the Git command".into()),
     }
 }
 
@@ -70,8 +39,6 @@ mod option_matrix;
 #[cfg(test)]
 #[path = "run/option_table.rs"]
 mod option_table;
-#[path = "run/watch.rs"]
-mod watch;
 
 fn setup_command(
     options: &mut std::collections::BTreeMap<String, String>,
@@ -83,24 +50,36 @@ fn setup_command(
             "`setup` asks before it changes anything; use --yes to skip the question".into(),
         );
     }
-    if options.remove("--interactive").is_some() {
-        options.remove("--home");
-        no_unused_options(options)?;
-        if json {
-            return Err("--json is not valid for interactive setup".into());
-        }
-        println!("For TUI onboarding, run `langspan` in a terminal.");
-        return Ok(0);
-    }
     setup(options, json)
 }
 
-fn open_workspace(home: Option<&String>) -> Result<u8, langspan::Error> {
-    langspan::cli::setup::open_workspace(home)
+fn help_asked(input: &[String]) -> Option<String> {
+    let mut words: Vec<&str> = input.iter().map(String::as_str).collect();
+    words.truncate(
+        words
+            .iter()
+            .position(|word| *word == "--")
+            .unwrap_or(words.len()),
+    );
+    let asked = words.len();
+    words.retain(|word| !matches!(*word, "--help" | "-h"));
+    let by_option = words.len() < asked;
+    if words.first() == Some(&"--state-dir") {
+        words.drain(..words.len().min(2));
+    }
+    let by_word = words.first() == Some(&"help");
+    if by_word {
+        words.remove(0);
+    }
+    if words.is_empty() && (by_word || by_option || input.is_empty()) {
+        return Some(HELP.to_owned());
+    }
+    let command = (by_word || by_option).then(|| crate::help::of_command(&words))?;
+    command.or_else(|| by_option.then(|| HELP.to_owned()))
 }
 
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
-    use std::io::{ErrorKind, IsTerminal, Write};
+    use std::io::{ErrorKind, Write};
     if let [flag, state, action, workspace, key] = input
         && flag == "--state-dir"
         && matches!(action.as_str(), "land-supervise" | "land-resume")
@@ -113,31 +92,13 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         )?;
         return Ok(Some(0));
     }
-    if std::io::stdin().is_terminal()
-        && std::io::stdout().is_terminal()
-        && (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
-    {
-        if std::env::var_os("TERM").is_some_and(|term| term.is_empty() || term == "dumb") {
-            print!("{HELP}");
-            return Ok(Some(0));
-        }
-        return open_workspace(input.get(1)).map(Some);
-    }
-    if input.is_empty()
-        || input
-            .iter()
-            .take_while(|word| word.as_str() != "--")
-            .any(|word| word == "--help" || word == "-h")
-    {
-        if let Err(error) = std::io::stdout().lock().write_all(HELP.as_bytes())
+    if let Some(text) = help_asked(input) {
+        if let Err(error) = std::io::stdout().lock().write_all(text.as_bytes())
             && error.kind() != ErrorKind::BrokenPipe
         {
             return Err(error.into());
         }
         return Ok(Some(0));
-    }
-    if input == ["setup", "repository"] {
-        return langspan::cli::setup::setup_repository().map(Some);
     }
     if input == ["--version"] {
         println!("langspan {}", env!("CARGO_PKG_VERSION"));
@@ -149,7 +110,25 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
     Ok(None)
 }
 
-pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
+/// `langspan` alone in a terminal.
+fn bare(input: &[String]) -> bool {
+    use std::io::IsTerminal;
+    (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
+        && std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+}
+
+pub(crate) async fn run(mut input: Vec<String>) -> Result<u8, langspan::Error> {
+    if bare(&input) {
+        if std::env::var_os("TERM").is_some_and(|term| term.is_empty() || term == "dumb") {
+            print!("{HELP}");
+            return Ok(0);
+        }
+        let Some(status) = langspan::cli::setup::overview(input.get(1))? else {
+            return Ok(0);
+        };
+        input = status;
+    }
     if let Some(code) = entry(&input)? {
         return Ok(code);
     }
@@ -183,10 +162,19 @@ fn before_state_dir(
     let code = match args {
         [action] if matches!(action.as_str(), "install" | "uninstall") => {
             let mode = if apply { Mode::Apply } else { Mode::DryRun };
-            user_install(action == "install", options, mode)?;
-            0
+            langspan::cli::setup::install(action == "install", options, mode)?
         }
         [action] if action == "setup" => setup_command(options, apply, json)?,
+        [action, what] if action == "setup" && what == "repository" => {
+            if json || apply {
+                return Err(
+                    "`setup repository` takes neither --json nor --apply; --yes writes its plan"
+                        .into(),
+                );
+            }
+            let state_dir = state_dir(options)?;
+            langspan::cli::setup::setup_repository(&state_dir, options)?
+        }
         [action] if action == "demo" => demo(options, json)?,
         [action, rest @ ..] if action == "guidance" && command_empty => {
             guidance(rest, options, json, apply)?
@@ -194,6 +182,33 @@ fn before_state_dir(
         _ => return Ok(None),
     };
     Ok(Some(code))
+}
+
+/// `hooks install|remove HOST`, if that is the command.
+fn project_hooks(
+    words: &[&str],
+    state_dir: &Path,
+    options: &mut BTreeMap<String, String>,
+    apply: bool,
+) -> Result<Option<u8>, langspan::Error> {
+    if let ["hooks", action @ ("install" | "remove"), vendor] = words
+        && let Some(vendor) = langspan::install::Vendor::from_name(vendor)
+    {
+        let install = *action == "install";
+        return hooks(vendor, install, state_dir.to_owned(), options, apply).map(Some);
+    }
+    Ok(None)
+}
+
+fn asks_the_coordinator(words: &[&str]) -> bool {
+    !matches!(
+        words,
+        [
+            "daemon" | "mcp" | "hooks" | "hosts" | "replay" | "statusline",
+            ..
+        ] | ["events", "verify"]
+            | ["doctor", "restore", ..]
+    )
 }
 
 async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
@@ -217,11 +232,12 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     let home_option = options.remove("--home").map(PathBuf::from);
     let state_option = options.get("--state-dir").cloned();
     let state_dir = state_dir(&mut options)?;
+    if home_option.is_none() && asks_the_coordinator(before_command) {
+        langspan::cli::setup::start_for_a_command(&state_dir);
+    }
     match before_command {
-        ["doctor", rest @ ..]
-            if command.is_empty() && (rest.is_empty() || rest.first() == Some(&"restore")) =>
-        {
-            return run_doctor(&state_dir, rest, home_option, &mut options, apply, json);
+        ["doctor", rest @ ..] if command.is_empty() => {
+            return run_doctor(&state_dir, rest, home_option, &mut options, json);
         }
         ["hosts"] => {
             no_unused_options(&options)?;
@@ -234,12 +250,6 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
         }
         ["check", "flaky", workspace] if command.is_empty() => {
             return flaky_tests(&state_dir, workspace, &mut options, json);
-        }
-        ["example", "list", workspace] if command.is_empty() => {
-            return examples(&state_dir, workspace, None, &mut options, json);
-        }
-        ["example", "retire", workspace, id] if command.is_empty() => {
-            return examples(&state_dir, workspace, Some(id), &mut options, json);
         }
         ["check", "run", workspace] | ["check", "status", workspace] => {
             return evidence(
@@ -260,37 +270,16 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
                 json,
             );
         }
-        ["watch"] => return watch::run(&state_dir, &mut options),
+        ["line", form @ ..] if command.is_empty() => {
+            return crate::land::line(&state_dir, form, &options);
+        }
         ["statusline"] => return status_line(&state_dir, &mut options, json),
-        ["count"] => return refusal_count(&state_dir, &mut options, json),
-        ["git-trouble", workspace] if command.is_empty() => {
-            return crate::local::git_trouble(&state_dir, workspace, &mut options, json);
-        }
-        ["briefing", "stats", workspace] if command.is_empty() => {
-            return briefing_stats(&state_dir, workspace, &options, json);
-        }
         ["events", "verify"] if command.is_empty() => {
             return events_verify(&state_dir, &options, json);
         }
         ["replay"] if command.is_empty() => return replay(&state_dir, &mut options, json),
-        ["conformance", form @ ..] => return conformance(form, &command, &options, json),
-        ["tokens"] => return tokens(&mut options, json),
-        ["report", kind @ ("ledger" | "touches")] if command.is_empty() => {
-            return crate::report::report(kind, &mut options, json);
-        }
-        ["notify", action] if command.is_empty() => {
-            return notify(&state_dir, action, &mut options, json);
-        }
-        ["websocket", action @ ("token" | "revoke"), name] if command.is_empty() => {
-            return websocket(&state_dir, action, name, &options, json);
-        }
         ["commit" | "git-hook", ..] => return git(&state_dir, &words, apply, &mut options, json),
-        ["ship", branch, commits @ ..] => return ship(branch, commits, apply, &mut options, json),
-        ["promote"] => return crate::land::promote(&state_dir, &mut options, json),
         ["catch-up"] => return crate::land::catch_up(&state_dir, apply, &mut options, json),
-        ["dispatch", rest @ ..] => {
-            return crate::dispatch::dispatch(&state_dir, rest, &mut options, json).await;
-        }
         ["adopt"] | ["adopt", _] if words.len() == 2 => {
             return adopt(&state_dir, words[1], &mut options, json);
         }
@@ -316,33 +305,18 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     if home_option.is_some() {
         return Err("--home is valid only for `install`, `uninstall`, `doctor` and `hosts`".into());
     }
-    if let ["hooks", action @ ("install" | "remove"), vendor] = words.as_slice()
-        && let Some(vendor) = langspan::install::Vendor::named(vendor)?
-    {
-        return hooks(vendor, *action == "install", state_dir, &mut options, apply);
+    if let Some(code) = project_hooks(&words, &state_dir, &mut options, apply)? {
+        return Ok(code);
     }
     if apply && !flags.apply {
         return Err(
-            "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact`, `workspace remove` and `graph import`"
+            "--apply is valid only for `install`, `uninstall`, `hooks install|remove`, `land`, `compact` and `workspace remove`"
                 .into(),
         );
     }
     match words.as_slice() {
-        words
-            if let Some(code) =
-                wcp::run(&state_dir, words, command.is_empty(), &mut options, json)? =>
-        {
-            Ok(code)
-        }
-        ["live"] => run_live(&state_dir, &options, json),
-        ["swarm", rest @ ..] => langspan::cli::swarm(&state_dir, rest, &mut options, json),
-        ["dashboard"] => retired_dashboard(options, json),
         ["daemon"] => daemon(state_dir, &options).await,
-        ["wcp"] => crate::serve::wcp(state_dir, &options).await,
         ["mcp"] => mcp(state_dir, options).await,
-        ["review", rest @ ..] if command.is_empty() => {
-            langspan::cli::review(&state_dir, rest, &mut options, json)
-        }
         _ => request(state_dir, words, options, symbols, tags, apply, json),
     }
 }

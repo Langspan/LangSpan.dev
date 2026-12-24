@@ -1,6 +1,8 @@
 # ADR 0023: Richer messages, presence, wake and session continuity wait
 
 **Status:** Not now. Decided 25 November 2026.
+**Removed on 24 December 2026:** `graph symbol --detail`, which listed notes with
+their definition. Briefings and `recall` still tell them.
 
 ## Context
 
@@ -25,28 +27,26 @@ events and can follow them.
 | A14 | Briefing for a repository first reached mid-session | Workspace from the event's working directory | Partly built 28 November 2026 ([issue #19](https://github.com/Langspan/LangSpan.dev/issues/19)), ahead of the condition below, for user-level Claude Code, Cursor and Codex installs (Codex on its patch and shell calls): a file's own Git toplevel picks the workspace, and the host session becomes a session of its own there, `<host session>.w<8 hex>`, registered with the plain session as its parent. Its first briefing there is headed "First work in REPO in this session." (a marker file in the state directory keeps it to once). `SessionEnd` ends every session of the host session. A real-host run is not done |
 | A15 | Mid-turn delivery on Codex | Successful patches and the next prompt | Codex CLI 0.172.0 delivered patch context mid-turn. Bash completion has no exit status in the captured post hook. The mixed-host run remains pending. [Native evidence](../evidence/codex-mid-turn/README.md) |
 | A16 | Instant message push into an open session | Next hook or opt-in push | The recipient can enable push on a supported host under [ADR 0048](0048-push-a-message-into-an-open-session.md). The original decision deferred the host messaging boundary |
-| A17 | Wake: an unattended agent started for an untaken message | Wake for an untaken owner message | The owner can grant wake under [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md). The original decision deferred unattended starts |
+| A17 | Wake: an unattended agent started for an untaken message | The message waits for the next session | Built under [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md) and removed on 23 December 2026: nobody used it |
 | B12 | Tripwire that fires into the next editor's tool result | Notes told at the next prompt | Not now |
 | C3 | Start-of-session recency: changed modules, renames, hotspots, abandoned work | Peers' recent edits and task lines | Built 25 November 2026 ([issue #42](https://github.com/Langspan/LangSpan.dev/issues/42)), ahead of the condition below: see "Recent change at session start (C3)" below. Not yet run on a host |
 | C8 | Two tasks on the same code told before either writes | Peers ranked by overlap | Built 25 November 2026 ([issue #45](https://github.com/Langspan/LangSpan.dev/issues/45)), ahead of the condition below: prompt targets, see [ADR 0004](0004-automatic-peer-briefing.md). Not yet run on a host |
-| C9 | Automatic handoff and trail at session end | Manual `handoff` | Built 26 November 2026 ([issue #46](https://github.com/Langspan/LangSpan.dev/issues/46)): a `trail_recorded` event at each session end, taken once by the next session; see "Trails at session end (C9)" below. Not yet run on a host |
+| C9 | Automatic handoff and trail at session end | Manual `handoff` | Withdrawn 23 December 2026. Built 26 November 2026 ([issue #46](https://github.com/Langspan/LangSpan.dev/issues/46)): a `trail_recorded` event at each session end, taken once by the next session; see "Trails at session end (C9)" below. Not yet run on a host |
 | C12 | Worktree advice and tidying | None | Not now. Tidying would remove the owner's worktrees |
 | E1 | Notes anchored to a definition with staleness, tags and confidence | One-line notes on a workspace or files | Built 26 November 2026 ([issue #60](https://github.com/Langspan/LangSpan.dev/issues/60)), ahead of the condition below: `remember --symbol` and `--tag`, an `anchor_state` checked after each index pass, and `recap --tag`; see "Anchored notes (E1)" below. No confidence score. Not yet run on a host |
 | E2 | `recall` search | Word search over held notes | Built 25 November 2026 ([issue #61](https://github.com/Langspan/LangSpan.dev/issues/61)), ahead of the condition below: `langspan recall` and MCP `langspan_recall`, see "Note search (E2)" below. Not yet run on a host |
 | E4 | Messages addressed by path and symbol | To one session or all | Not now |
 | E7 | Sender signed automatically | `--from SESSION` | Not now |
 | E9 | Messages across machines | Bounded messages over Git | A separate opt-in authorizes remote messages under [ADR 0041](0041-cross-machine-messages.md). The original decision deferred widening the remote payload |
-| D10 | `list_activity` and an MCP activity resource an agent can read (added by the second review) | MCP tools `langspan_status`, `langspan_changes`, `langspan_events` | Built: the resource template `langspan://activity/{workspace_id}` and `langspan_activity` give one JSON view from the same reads (issue #59). A subscribed client is told it changed at most every 5 seconds. A Claude Code run showing the resource attached by `@` mention and quoted is retained in [docs/evidence/activity-resource](../evidence/activity-resource/README.md) |
+| D10 | `list_activity` and an MCP activity resource an agent can read (added by the second review) | MCP tools `langspan_status`, `langspan_changes`, `langspan_events` | Built: the resource template `langspan://activity/{workspace_id}` and `langspan_activity` give one JSON view from the same reads (issue #59). A subscribed client is told it changed at most every 5 seconds. Both were removed on 24 December 2026 ([ADR 0018](0018-other-hosts-after-launch.md#consequences)) |
 | E11 | Retract a sent message, telling readers to disregard it (added by the second review) | `langspan messages retract`, MCP `langspan_retract_message` | Built 25 November 2026 ([issue #66](https://github.com/Langspan/LangSpan.dev/issues/66)), ahead of the condition below: a `message_retracted` event that briefings, the recap and the dashboard honor, see [ADR 0009](0009-agent-messages-and-handoff.md). Not yet run on a host |
 | E12 | Delivery and seen receipts the sender can ask for (added by the second review) | `langspan messages status`, MCP `langspan_message_status`: each recipient `delivered` (with `via` and age), `pending` or `ended` | Built 26 November 2026 ([issue #67](https://github.com/Langspan/LangSpan.dev/issues/67)), ahead of the condition below: delivery receipts only, read-only, from core state and the event log; see "Delivery status (E12)" in [ADR 0009](0009-agent-messages-and-handoff.md). No "seen" state: delivered means placed in context, not acted on. Not yet run on a host |
 | E13 | Show a shortened message in full (added by the second review) | A cut line ends with `… (cut; langspan messages show -- WORKSPACE ID)` within its 700 bytes; `langspan messages show` and MCP `langspan_show_message` return the message as sent, read-only, from its `message_sent` event | Built 25 November 2026 ([issue #68](https://github.com/Langspan/LangSpan.dev/issues/68)), ahead of the condition below: no new event or storage, and `retracted` reports a later E11 withdrawal; see [ADR 0009](0009-agent-messages-and-handoff.md). Not yet run on a host. Recorded condition: messages are capped at 400 bytes when sent, so a delivered line is cut only when quoting takes it past 700 bytes |
 
-**Amended 4 December 2026.** A16, A17 and E9 now have separate owner grants. A
-recipient can opt in to immediate push on a supported host. Wake requires an
-untaken owner message and an enabled wake grant. Bounded messages over Git require
+**Amended 4 December 2026.** A16 and E9 now have separate owner grants. A
+recipient can opt in to immediate push on a supported host. Bounded messages over Git require
 a separate remote-message opt-in. Revisit when another host or transport widens a
 grant. [ADR 0048](0048-push-a-message-into-an-open-session.md)
-[ADR 0049](0049-wake-an-agent-for-an-untaken-message.md)
 [ADR 0041](0041-cross-machine-messages.md)
 
 ## Recent change at session start (C3)
@@ -140,7 +140,7 @@ explicit failure (the CLI exits with status 1; over MCP it is the tool error
 `workspace_not_found`.
 
 Since E1, a found note also carries its `anchor`, `anchor_state` and `tags`
-when it has them. Recall has no tag filter; `recap --tag` filters by tag.
+when it has them. Recall has no tag filter.
 Not yet observed: a real Claude Code session calling `langspan_recall` and
 acting on the result.
 
@@ -187,13 +187,12 @@ nothing writes nothing, not even a receipt. Nothing is deleted: only
 
 A briefing carries an anchored note to sessions whose files are the anchor's
 file or the note's files, or mention the name (a name lookup in the index, as
-`langspan_references`), never to every session. The four notes it holds are
+`graph references`), never to every session. The four notes it holds are
 chosen current and plain notes first, then unknown, then changed and gone,
 each newest first; a note whose state changes is told again. The line names
 the definition and its state, then the tags, for example `Remembered for this
 repository (about parse_upload in "src/api.rs"; the code changed since this
-note was written) [api]: "…"`. `recap --tag TAG` and `langspan_recap` with
-`tag` list only notes carrying it. The 400-byte note, the 2,400-byte briefing
+note was written) [api]: "…"`. The 400-byte note, the 2,400-byte briefing
 and its 4-note limit are unchanged. Notes stay local: remote sharing does not
 publish them.
 
@@ -215,11 +214,6 @@ Decisions the issue left open, each the smallest that meets it:
   definition's file.
 - A note recorded before E1 has no anchor and reads as unanchored; its
   `remembered` event is read as before.
-- Wire protocol version 9 adds the note fields, `symbol`, `tags` and `tag`
-  (version 8 is issue #262's `inflight_partial`, ADR 0008).
-  A client of version 8 or earlier is told an anchored note only while it is
-  `current`, without the new fields, and a note with a symbol or tags, or a
-  recap by tag, is not sent to an earlier daemon.
 - `graph symbol --detail` lists an anchored note only with its own
   definition and only while `current`, since that list has no state; it is
   found by its anchor, so a note made without paths is listed too.
@@ -230,6 +224,12 @@ Not yet observed: a real Claude Code or Codex session briefed with an
 anchored note, then changing its approach to the changed definition.
 
 ## Trails at session end (C9)
+
+**Trails withdrawn, 23 December 2026.** Nobody read them: the next session
+starts with the recent change (C3) and, when one was written, the handoff.
+`langspan trail`, the recap's `trails` and the trail in a briefing are removed.
+`trail_recorded` and `trail_taken` in an older log are read and change nothing.
+The record below is kept as history.
 
 When a host reports a session's end (Claude Code, Codex and Gemini CLI
 `SessionEnd`, Cursor `sessionEnd`), the core builds a trail from recorded
@@ -300,7 +300,7 @@ trails are kept per workspace, the oldest dropped. Trails are derived from
 the event log on replay, so a restart keeps them (their age is then not
 given, since it was measured on the earlier run's clock); compaction, which
 replaces old events with a snapshot, drops them, as it does recorded
-renames. A version 3 client is told no trail.
+renames.
 
 The end event is not spooled when the daemon is down (ADR 0014 covers tool
 reports only), so a session that ends then is not marked ended and leaves no
@@ -312,8 +312,8 @@ that session reading fewer files before its first edit.
 
 - At launch, messages and notes stay on one machine, and an idle session
   hears nothing until its host runs a hook.
-- C9 is built: the next session of a checkout starts with where the last one
-  worked. Trails stay on the machine that recorded them.
+- C9 was withdrawn: the next session of a checkout starts with the recent change
+  and any handoff.
 
 ## Roadmap
 

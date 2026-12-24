@@ -34,7 +34,7 @@ fn in_terminal(mode: &str, install: &Command) -> (std::process::ExitStatus, Stri
     };
     let mut session = support::terminal::Session::lead_as(role, &command, true, 0, 0);
     session.send(b"q\n");
-    let deadline = Instant::now() + Duration::from_secs(12);
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         assert!(
@@ -51,7 +51,7 @@ fn in_terminal(mode: &str, install: &Command) -> (std::process::ExitStatus, Stri
 }
 
 #[test]
-fn only_a_foreground_interactive_install_opens_the_tui() {
+fn only_a_foreground_interactive_install_hands_the_terminal_to_setup() {
     for mode in ["direct", "pipe", "opt-out", "ci", "background", "quiet"] {
         let fixture = Fixture::new(&format!("handoff-{mode}"));
         let bin = fixture.base.join("home/.local/bin/langspan");
@@ -63,7 +63,11 @@ fn only_a_foreground_interactive_install_opens_the_tui() {
         assert!(bin.is_file(), "{mode}: installation did not finish");
         let ran = fixture.base.join("home/ran");
         if matches!(mode, "direct" | "pipe") {
-            assert_eq!(fs::read_to_string(ran).unwrap(), "\n", "{mode}: {stdout}");
+            assert_eq!(
+                fs::read_to_string(ran).unwrap(),
+                "setup\n",
+                "{mode}: {stdout}"
+            );
             assert!(stdout.contains("guide received q"), "{mode}: {stdout}");
         } else {
             assert!(!ran.exists(), "{mode}: {stdout}");

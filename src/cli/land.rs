@@ -1,4 +1,4 @@
-//! `langspan integrate check`, `land`, `ship`, `land-queue` and
+//! `langspan integrate check`, `land`, `land-queue` and
 //! `land-cancel`.
 
 use crate::check::{check_name, unique};
@@ -8,6 +8,7 @@ use langspan::cli::render::{
     print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
     print_renames, print_replay_conflict,
 };
+use langspan::shell::sender::Sender;
 use std::collections::BTreeMap;
 
 /// `integrate check` and `land`: the shared operations in
@@ -128,10 +129,8 @@ pub(crate) fn integrate(
                     println!("Definition findings (found by name; advisory):");
                     let lines = langspan::checks::definition_lines(found);
                     if lines.is_empty() {
-                        println!(
-                            "- none in the {} changed files indexed",
-                            found.files_indexed
-                        );
+                        let files = found.files_indexed;
+                        println!("- none in the {files} changed files indexed");
                     }
                     for line in lines {
                         println!("- {line}");
@@ -149,13 +148,15 @@ pub(crate) fn integrate(
         }
         .into());
     }
+    let check = check_again.then_some(&check);
+    let sender = Sender::of(state_dir, &std::env::current_dir()?, session, "--session")?;
     let report = landing::land(
         state_dir,
         &request_id,
         &target,
         apply,
-        check_again.then_some(&check),
-        session.as_deref(),
+        check,
+        &sender,
         wait_s,
     )?;
     if json {
@@ -164,38 +165,6 @@ pub(crate) fn integrate(
     }
     print_landed_and_rerun(&report, &target, wait_s, Some(&request_id));
     Ok(report.exit_code())
-}
-
-/// A landing held while the integration branch is red (issue #739): why,
-/// what it waits for, and the line that lets a fix through.
-fn print_line_stopped(report: &langspan::checks::landing::Landed, remote: &str, onto: &str) {
-    let langspan::checks::landing::Landed::LineStopped {
-        red,
-        undeclared,
-        fix_line,
-        queued,
-        ..
-    } = report
-    else {
-        return;
-    };
-    println!(
-        "Held: {remote}/{onto} is red. The newest promotion's checks failed at {red}, so only a commit that fixes it lands; nothing was pushed."
-    );
-    if *queued {
-        println!(
-            "Queued: {} will land, in order, when a promotion of {onto} passes, and your session is told how it ended on its next turn. Take your next task; there is nothing to wait for.",
-            undeclared.join(", ")
-        );
-    } else {
-        println!(
-            "Not declared as a fix: {}. They land once a promotion of {onto} passes (`langspan promote` records it); land again then.",
-            undeclared.join(", ")
-        );
-    }
-    println!(
-        "If a commit fixes the failure, add the line `{fix_line}` to its message and land it now."
-    );
 }
 
 fn print_landed_and_rerun(
@@ -265,7 +234,7 @@ fn print_landed(
                     holder
                         .session_id
                         .as_deref()
-                        .map_or("a terminal".to_owned(), |session| format!(
+                        .map_or("no known session".to_owned(), |session| format!(
                             "session {session}"
                         )),
                     holder.turn_id,
@@ -329,7 +298,6 @@ fn print_landed(
         Landed::NothingToLand { .. } => println!(
             "Nothing to land: {remote}/{onto} already contains these branches, or their changes."
         ),
-        Landed::LineStopped { .. } => print_line_stopped(report, remote, onto),
         Landed::NotReady {
             target_oid,
             combined,
@@ -564,11 +532,29 @@ pub(crate) fn land_commits(
         .remove("--request-id")
         .unwrap_or_else(|| unique("land", commits));
     no_unused_options(options)?;
-    let session =
-        session.or_else(|| langspan::ownership::commit::running_session(state_dir, &root).ok());
     let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
+    if submit {
+        let producer = match session {
+            None => Sender::of(state_dir, &root, None, "--session")?
+                .session()
+                .map(str::to_owned),
+            named => named,
+        };
+        if !alone {
+            unnamed_parents(state_dir, &root, &commits, submit)?;
+        }
+        let producer = producer.ok_or("submit requires the producer's --session ID")?;
+        let receipt = gate::submit(state_dir, &root, &producer, &commits)?;
+        if json {
+            println!("{}", serde_json::json!({"receipt": receipt}));
+        } else {
+            println!("Landing submission receipt: {}", receipt.display());
+        }
+        return Ok(0);
+    }
+    let sender = Sender::of(state_dir, &root, session, "--session")?;
     if ready {
-        let lead = session.as_deref().ok_or(
+        let lead = sender.session().ok_or(
             "--ready needs the ID of the session the commits were handed off to (--session ID)",
         )?;
         return land_ready(
@@ -581,32 +567,11 @@ pub(crate) fn land_commits(
     }
     if !alone {
         unnamed_parents(state_dir, &root, &commits, submit)?;
-        if !submit
-            && let Some(code) = others_ready(state_dir, &root, &commits, session.as_deref(), json)?
-        {
+        if let Some(code) = others_ready(state_dir, &root, &commits, sender.session(), json)? {
             return Ok(code);
         }
     }
-    if submit {
-        let session = session
-            .as_deref()
-            .ok_or("submit requires the producer's --session ID")?;
-        let receipt = gate::submit(state_dir, &root, session, &commits)?;
-        if json {
-            println!("{}", serde_json::json!({"receipt": receipt}));
-        } else {
-            println!("Landing submission receipt: {}", receipt.display());
-        }
-        return Ok(0);
-    }
-    let result = gate::land_commits(
-        state_dir,
-        &root,
-        &request_id,
-        &commits,
-        session.as_deref(),
-        wait_s,
-    )?;
+    let result = gate::land_commits(state_dir, &root, &request_id, &commits, &sender, wait_s)?;
     let code = result.landing.exit_code();
     let realigned = realigned(&root, &result);
     if json {
@@ -794,7 +759,7 @@ fn print_gated(
     realigned: Option<&str>,
     wait_s: u64,
 ) {
-    use langspan::checks::landing::{self, Landed, gate::AfterLand};
+    use langspan::checks::landing::{self, Landed};
     let config = &result.config;
     let target = landing::Target {
         workspace_id: String::new(),
@@ -838,16 +803,6 @@ fn print_gated(
                     result.log.display()
                 );
             }
-            match &result.promotion {
-                Some(AfterLand::Following { log }) => println!(
-                    "Promotion follows in the background: it merges what waits on {onto} into the default branch once its checks pass, then merges back and promotes what landed meanwhile. Its output is in {}.",
-                    log.display()
-                ),
-                Some(AfterLand::NotPromoted { error }) => println!(
-                    "Not promoted: {error}. The landing stands; run `langspan promote --merge`."
-                ),
-                None => {}
-            }
         }
         Landed::CheckFailed { .. } => println!(
             "Nothing was pushed. The gate `{}` did not pass on top of {remote}/{onto}; its whole output is in {}. Fix it here, commit with --mine and land again.",
@@ -859,379 +814,6 @@ fn print_gated(
         ),
         _ => {}
     }
-}
-
-/// `promote [--merge] [--dry-run]`: the operation in
-/// `langspan::checks::landing::promote`, its result printed for a person.
-pub(crate) fn promote(
-    state_dir: &std::path::Path,
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    use langspan::checks::landing::promote;
-    let root = match options.remove("--root") {
-        Some(root) => std::path::PathBuf::from(root),
-        None => std::env::current_dir()?,
-    };
-    let merge = options.remove("--merge").is_some();
-    let dry_run = options.remove("--dry-run").is_some();
-    let follow = options.remove("--follow").is_some();
-    no_unused_options(options)?;
-    if [merge, dry_run, follow]
-        .iter()
-        .filter(|&&flag| flag)
-        .count()
-        > 1
-    {
-        return Err("give one of --merge, --dry-run or --follow".into());
-    }
-    if follow {
-        let followed = langspan::checks::landing::follow::follow(state_dir, &root)?;
-        let code = followed
-            .runs
-            .last()
-            .map_or(0, |promotion| promotion.exit_code());
-        if json {
-            println!("{}", serde_json::to_string(&followed)?);
-        } else {
-            if followed.handed_over {
-                println!("Another follower runs for this checkout; it was told to promote again.");
-            }
-            for promotion in &followed.runs {
-                print_promotion(promotion);
-            }
-            if let (Some(stopped), Some(next)) = (&followed.stopped, &followed.next) {
-                println!("The follower stopped: {stopped}. Next: {next}.");
-            }
-        }
-        return match followed.stopped {
-            Some(stopped) if followed.failed => Err(stopped.into()),
-            _ => Ok(code),
-        };
-    }
-    let promotion = promote::promote(state_dir, &root, merge, dry_run)?;
-    let code = promotion.exit_code();
-    if json {
-        println!("{}", serde_json::to_string(&promotion)?);
-        return Ok(code);
-    }
-    print_promotion(&promotion);
-    Ok(code)
-}
-
-/// The commit a promotion checked is the open pull request's, which is not
-/// always the tip of `onto`.
-fn green_line(onto: &str, head: &str) -> String {
-    format!("Promoting {head}, the open pull request's commit; {onto} is green: landings are open.")
-}
-
-/// What `promote` found and did, for a person.
-fn print_promotion(promotion: &langspan::checks::landing::promote::Promotion) {
-    use langspan::checks::landing::promote::{Line, MergedBack, Promoted};
-    let (onto, into) = (&promotion.onto, &promotion.into);
-    match &promotion.merged_back {
-        Some(MergedBack::Merged { commit, main }) => {
-            println!("Merged {into} at {main} into {onto} as {commit}.")
-        }
-        Some(MergedBack::Conflict { main, paths }) => println!(
-            "Not merged back: {into} at {main} conflicts with {onto} in {}, which neither side's content settles; nothing was pushed. Merge {into} into {onto} by hand, then promote again.",
-            paths.join(", ")
-        ),
-        Some(MergedBack::GateFailed { commit, main, log }) => println!(
-            "Not merged back: the gate failed on {commit}, the merge of {into} at {main} into {onto}; nothing was pushed, so {onto} stays as it was. Its output is in {log}. Fix {onto} for {into}'s changes, then promote again."
-        ),
-        Some(MergedBack::NotNow { reason }) => {
-            println!(
-                "{into} was not merged into {onto} this time: {reason}. The next promote tries again."
-            )
-        }
-        None => {}
-    }
-    let fixes: Vec<String> = promotion.fixes.iter().map(|n| format!("#{n}")).collect();
-    let what = format!(
-        "{} change(s) from {onto} into {into}{}",
-        promotion.changes,
-        if fixes.is_empty() {
-            String::new()
-        } else {
-            format!(", fixing {}", fixes.join(", "))
-        }
-    );
-    if let Some(reason) = &promotion.admission_hold {
-        println!("{reason}");
-    }
-    match &promotion.result {
-        Promoted::AdmissionHeld => {}
-        Promoted::NothingToPromote => {
-            println!("{into} already has every change on {onto}; no pull request is needed.")
-        }
-        Promoted::DryRun { title, body } => println!("Would open or update: {title}\n\n{body}"),
-        Promoted::Opened { url } => println!("Opened {url}: {what}."),
-        Promoted::Updated { url, changed } => println!(
-            "{} {url}: {what}.",
-            if *changed {
-                "Updated"
-            } else {
-                "Already current:"
-            }
-        ),
-        Promoted::MergeRequested { url, checks } => println!(
-            "Asked GitHub to merge {url} at {}: all {checks} check(s) passed on it. {what}; {into}'s own rules decide when it merges.",
-            promotion.head
-        ),
-        Promoted::Queued { url } => {
-            println!("GitHub queued {url} for {into} at {}.", promotion.head)
-        }
-        Promoted::AutoMergeRequested { url, checks } => println!(
-            "Asked GitHub to merge {url} at {} once its required check(s) pass: {} still running. {what}.",
-            promotion.head,
-            checks.join(", ")
-        ),
-        Promoted::ChecksPending { url, checks } => println!(
-            "Not merged: {url} has check(s) not finished: {}. Run promote --merge again once they pass.",
-            checks.join(", ")
-        ),
-        Promoted::ChecksFailed { url, checks } => println!(
-            "Not merged: check(s) on {url} did not pass: {}. Fix {onto}, land the fix, and promote again.",
-            checks.join(", ")
-        ),
-        Promoted::HeadNotCurrent {
-            url,
-            pull_request_head,
-        } => println!(
-            "Not merged: {url} is at {pull_request_head}, not {onto}'s {}; GitHub has not caught up. Run promote --merge again.",
-            promotion.head
-        ),
-        Promoted::RepairPending {
-            url,
-            failed_head,
-            check,
-            reason,
-        } => {
-            let pull = url
-                .as_deref()
-                .map(|u| format!(" ({u})"))
-                .unwrap_or_default();
-            println!("Repair pending: {check} failed on {failed_head}{pull}; {reason}.");
-        }
-    }
-    let batch = &promotion.batch;
-    if let (Some(oldest), Some(age_s)) = (&batch.oldest, batch.oldest_age_s) {
-        let age = match age_s / 60 {
-            minutes @ 0..120 => format!("{minutes} min"),
-            minutes => format!("{} h", minutes / 60),
-        };
-        println!(
-            "Batch: {} landing(s); the oldest, {oldest}, landed {age} ago.",
-            promotion.changes
-        );
-    }
-    if batch.over {
-        println!(
-            "Large batch: {} landings is over max_batch {} in .langspan/land.json. Promote as soon as {onto} is green (`langspan promote --merge`), so fewer landings wait together.",
-            promotion.changes, batch.max_batch
-        );
-    }
-    let head = &promotion.head;
-    match &promotion.line {
-        Some(Line::Red { fix_line }) => println!(
-            "Line stopped: {onto} is red at {head}. `langspan land` now holds every commit without the line `{fix_line}`, until a promotion passes."
-        ),
-        Some(Line::Green) => println!("{}", green_line(onto, head)),
-        Some(Line::NotRecorded { error }) => println!(
-            "Not recorded for `langspan land`, which doesn't know whether {onto} is red: {error}"
-        ),
-        None => {}
-    }
-    if let Some(repair) = &promotion.repair {
-        let where_at = repair
-            .location
-            .as_deref()
-            .map(|loc| format!(" at {loc}"))
-            .unwrap_or_default();
-        let job_link = repair
-            .job_url
-            .as_deref()
-            .map(|url| format!(" ({url})"))
-            .unwrap_or_default();
-        println!(
-            "Repair routing ({}, {}): {} on {}{job_link}{where_at}; log data: {:?}.",
-            repair.kind, repair.routed_to, repair.job, repair.candidate, repair.diagnostic
-        );
-        if let Some(reason) = &repair.fallback_reason {
-            println!("Owner fallback: {reason}.");
-        }
-        if let Some(status) = &repair.focused_check {
-            println!("Focused repair check: {status}.");
-        }
-        println!("Next: {}", repair.next_step);
-    }
-}
-
-fn read_ship_pr(
-    sync: bool,
-    options: &mut BTreeMap<String, String>,
-) -> Result<Option<(String, String, Option<String>)>, langspan::Error> {
-    use std::io::Read;
-    const MAX_BODY_BYTES: u64 = 1 << 20;
-    let open_pr = options.remove("--pr").is_some();
-    let title = options.remove("--title");
-    let body_file = options.remove("--body-file");
-    let base = options.remove("--base");
-    let has_pr_option = open_pr || title.is_some() || body_file.is_some() || base.is_some();
-    if sync && has_pr_option {
-        return Err(
-            "ship --sync does not open or update a pull request; omit --pr, --title, --body-file and --base"
-                .into(),
-        );
-    }
-    if !open_pr {
-        if has_pr_option {
-            return Err("--title, --body-file and --base require --pr".into());
-        }
-        return Ok(None);
-    }
-    let title = title.ok_or("ship --pr requires --title TEXT")?;
-    if title.trim().is_empty() {
-        return Err("--title must not be empty".into());
-    }
-    if title.contains(['\n', '\r']) {
-        return Err("--title must not contain a line break".into());
-    }
-    let body_path = body_file.ok_or("ship --pr requires --body-file FILE")?;
-    let mut bytes = Vec::new();
-    std::fs::File::open(&body_path)
-        .and_then(|file| file.take(MAX_BODY_BYTES + 1).read_to_end(&mut bytes))
-        .map_err(|e| format!("cannot read --body-file {body_path}: {e}"))?;
-    if bytes.len() as u64 > MAX_BODY_BYTES {
-        return Err(format!("--body-file {body_path} is over 1 MiB").into());
-    }
-    let body = String::from_utf8(bytes)
-        .map_err(|_| format!("--body-file {body_path} must be UTF-8 text"))?;
-    Ok(Some((title, body, base)))
-}
-
-fn print_ship_pr(pr: &Option<(u64, String, &'static str)>) {
-    if let Some((number, url, action)) = pr {
-        let verb = if *action == "created" {
-            "Opened"
-        } else {
-            "Updated"
-        };
-        println!("{verb} pull request #{number}: {url}");
-    }
-}
-
-/// `ship BRANCH COMMIT...` and `ship BRANCH --sync`: the operations in
-/// `langspan::checks::integrate::ship`, with their results printed for a person.
-pub(crate) fn ship(
-    branch: &str,
-    commits: &[&str],
-    apply: bool,
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    use langspan::checks::integrate::ship::{self, Shipped};
-    if apply {
-        return Err("ship has no dry run and takes no --apply: it pushes when run".into());
-    }
-    let remote = options
-        .remove("--remote")
-        .unwrap_or_else(|| "origin".into());
-    let root = match options.remove("--root") {
-        Some(root) => std::path::PathBuf::from(root),
-        None => std::env::current_dir()?,
-    };
-    let sync = options.remove("--sync").is_some();
-    let pr_request = read_ship_pr(sync, options)?;
-    no_unused_options(options)?;
-    let mut base = None;
-    let report = if sync {
-        if !commits.is_empty() {
-            return Err(
-                "ship --sync takes no commits: it merges the default branch into BRANCH".into(),
-            );
-        }
-        base = langspan::checks::landing::promote::integration_branch_sync_base(
-            &root, &remote, branch,
-        );
-        ship::sync(&root, &remote, branch, base.as_deref())?
-    } else {
-        let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
-        let pr_ref = pr_request
-            .as_ref()
-            .map(|(title, body, base)| (title.as_str(), body.as_str(), base.as_deref()));
-        ship::ship(&root, &remote, branch, &commits, pr_ref)?
-    };
-    if json {
-        println!("{}", serde_json::to_string(&report)?);
-        return Ok(report.exit_code());
-    }
-    if let Some(base) = &base {
-        println!(
-            "Counted from {base}, the {branch} commit the last promotion carried, so what {branch} changed since is kept."
-        );
-    }
-    match &report {
-        Shipped::Pushed { commit, onto, .. } if sync => println!(
-            "Merged {onto} into {remote}/{branch} at {commit}, a fast-forward. Your checkout was not changed."
-        ),
-        Shipped::Pushed {
-            commit,
-            onto,
-            new_branch,
-            commits,
-            pr,
-            ..
-        } => {
-            let kind = if *new_branch {
-                format!("a new branch from {onto}")
-            } else {
-                "a fast-forward".into()
-            };
-            if pr.is_some() {
-                println!(
-                    "Shipped {commits} commit(s) to {remote}/{branch} at {commit} ({kind}). Your checkout was not changed."
-                );
-                print_ship_pr(pr);
-            } else {
-                println!(
-                    "Shipped {commits} commit(s) to {remote}/{branch} at {commit} ({kind}). Your checkout was not changed. Open its pull request once with: gh pr create --head {branch}"
-                );
-            }
-        }
-        Shipped::NothingToShip { onto, .. } if sync => {
-            println!("Nothing to merge: {remote}/{branch} already contains {onto}.")
-        }
-        Shipped::NothingToShip { onto, pr, .. } => {
-            println!(
-                "Nothing to ship: {onto} already has the changes of these commits. Nothing was pushed."
-            );
-            print_ship_pr(pr);
-        }
-        Shipped::Conflict {
-            onto,
-            commit,
-            paths,
-            ..
-        } => {
-            if sync {
-                println!("Merging {onto} into {remote}/{branch} conflicts in:");
-            } else {
-                println!("{commit} does not apply cleanly onto {onto}. Conflicting paths:");
-            }
-            for path in paths {
-                println!("  {path}");
-            }
-            println!(
-                "Nothing was pushed. Edit those files in your checkout so your change fits, commit with `langspan commit --mine` and ship that commit too."
-            );
-        }
-        Shipped::Refused { commit, said, .. } => println!(
-            "{remote} refused the push of {commit} to {branch}: {said}. Nothing was forced. If the branch moved meanwhile, run ship again to build on its new tip."
-        ),
-    }
-    Ok(report.exit_code())
 }
 
 /// `land-queue`: who holds the push turn and who waits for it.
@@ -1284,7 +866,7 @@ pub(crate) fn landing_queue(
             holder
                 .session_id
                 .as_deref()
-                .map_or("a terminal".to_owned(), |session| format!(
+                .map_or("no known session".to_owned(), |session| format!(
                     "session {session}"
                 )),
             held_ms / 1000
@@ -1305,7 +887,7 @@ pub(crate) fn landing_queue(
             waiter
                 .session_id
                 .as_deref()
-                .map_or("a terminal".to_owned(), |session| format!(
+                .map_or("no known session".to_owned(), |session| format!(
                     "session {session}"
                 )),
             waiter.waited_ms / 1000,
@@ -1465,15 +1047,12 @@ fn realign(root: &std::path::Path, landing: &langspan_core::Landing) -> Option<S
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::green_line;
-
-    #[test]
-    fn the_green_line_names_the_commit_it_checked_not_the_branch_tip() {
-        let said = green_line("trunk", "abc1234");
-        assert!(said.contains("abc1234"), "{said}");
-        assert!(said.contains("open pull request's commit"), "{said}");
-        assert!(!said.contains("trunk is green at"), "{said}");
-    }
+pub(crate) fn line(
+    state_dir: &std::path::Path,
+    form: &[&str],
+    options: &BTreeMap<String, String>,
+) -> Result<u8, langspan::Error> {
+    no_unused_options(options)?;
+    let here = std::env::current_dir()?;
+    langspan::checks::landing::line(state_dir, &here, form, &mut |said| println!("{said}"))
 }

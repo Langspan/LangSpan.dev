@@ -1,6 +1,8 @@
 # ADR 0044: Reserved numbers
 
-**Status:** Implementation decision, 27 November 2026
+**Status:** Removed, 24 December 2026 (0.71.0): number a record when it lands;
+a test refuses two with one number. Recorded reservations still load. It was an
+implementation decision, 27 November 2026
 ([issue #299](https://github.com/Langspan/LangSpan.dev/issues/299), the first
 slice of roadmap B16, [issue #32](https://github.com/Langspan/LangSpan.dev/issues/32)).
 Meets the condition [ADR 0017](0017-large-coordination-features-wait-for-measurement.md)

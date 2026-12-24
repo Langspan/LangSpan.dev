@@ -41,6 +41,12 @@ pub(crate) fn workspace_session(host: &str, workspace: &str) -> Option<String> {
         .filter(|id| valid_host_id(id))
 }
 
+pub(crate) fn derived_from(host_session: &str) -> Option<&str> {
+    let (base, tail) = host_session.rsplit_once(".w")?;
+    (tail.len() == 8 && tail.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        .then_some(base)
+}
+
 /// The request ID, and so the admission ID, of the admission asked for
 /// after a wait.
 pub(crate) fn admission_id(first: &str) -> String {
@@ -63,26 +69,9 @@ pub(crate) fn is_own(me: &str, session: &str) -> bool {
 }
 
 /// A host's prompt or turn ID that LangSpan uses: a valid host ID of at
-/// most 64 bytes. It keys a redelivered prompt's requests, and binds a
-/// between-step watcher and a stop to their prompt (issue #214).
+/// most 64 bytes. It keys a redelivered prompt's requests.
 pub(crate) fn prompt_event_id(id: Option<&str>) -> Option<&str> {
     id.filter(|id| valid_host_id(id) && id.len() <= 64)
-}
-
-/// A host identity inside the hook ID grammar. Cursor does not document the
-/// format of its IDs, so one outside the grammar is replaced by a digest
-/// rather than dropped; distinct IDs keep distinct digests.
-pub(crate) fn host_id(id: &str) -> Option<String> {
-    if valid_host_id(id) {
-        return Some(id.to_owned());
-    }
-    if id.is_empty() || id.len() > 4096 {
-        return None;
-    }
-    Some(format!(
-        "h{}",
-        &sha256::hex(&sha256::digest(id.as_bytes()))[..32]
-    ))
 }
 
 pub(crate) fn valid_host_id(id: &str) -> bool {

@@ -80,14 +80,16 @@ pub(super) fn suggestion(root: &Path, remote: &str) -> Result<Option<(String, St
 }
 
 fn kind(root: &Path, revision: &str, path: &str) -> Result<Option<String>, Error> {
-    if revision == "HEAD"
-        && git(root, &["rev-parse", "--verify", "--quiet", "HEAD"], 128)?.is_none()
-    {
+    if revision == "HEAD" && !has_commits(root)? {
         return Ok(None);
     }
     let entries = git(root, &["ls-tree", revision, "--", path], 4096)?
         .ok_or_else(|| format!("Could not inspect {revision} for {path}."))?;
     Ok(Some(entries))
+}
+
+pub(super) fn has_commits(root: &Path) -> Result<bool, Error> {
+    Ok(git(root, &["rev-parse", "--verify", "--quiet", "HEAD"], 128)?.is_some())
 }
 
 pub(super) fn regular_blob(root: &Path, revision: &str, path: &str) -> Result<bool, Error> {

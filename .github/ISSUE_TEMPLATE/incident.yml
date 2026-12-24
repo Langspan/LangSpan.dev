@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Start the title with `main-red:` for a CI failure or `@latest train paused` for a paused release.
+        Start the title with `main-red:` for a CI failure or `@latest paused` for a paused release.
   - type: textarea
     id: failure
     attributes:

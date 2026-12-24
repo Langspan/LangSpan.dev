@@ -1,12 +1,11 @@
 //! Presentation of the changes planned by `setup`.
 use super::brand::literal;
-use super::say::say;
-use super::{FilePlan, Mode, Planned, ServicePlan};
+use super::{FilePlan, Mode, Planned};
 use crate::install::{self as hooks, Vendor};
 use std::path::{Path, PathBuf};
 
 pub(super) fn hook_file<'a>(
-    path: std::path::PathBuf,
+    (path, holds): (PathBuf, &'static str),
     remove: super::RemovePolicy,
     plan: impl Fn(
         Option<serde_json::Value>,
@@ -17,7 +16,7 @@ pub(super) fn hook_file<'a>(
     let existing = hooks::parse_json(&path, original.as_deref())?;
     let (planned, note) = plan(existing.clone()).map_err(|e| format!("{}: {e}", path.display()))?;
     let target = path.clone();
-    let uninstall = matches!(remove, super::RemovePolicy::VendorHooks(_));
+    let uninstall = remove == super::RemovePolicy::EmptyJsonObject;
     let replan = move |now: Option<&[u8]>| {
         let existing = hooks::parse_json(&target, now)?;
         if existing.is_none() && uninstall {
@@ -33,6 +32,7 @@ pub(super) fn hook_file<'a>(
     Ok((
         FilePlan {
             path,
+            holds,
             planned: Planned::Json(existing, planned, None),
             original,
             replan: Box::new(replan),
@@ -48,34 +48,45 @@ impl Mode {
     }
 
     fn brief(self) -> bool {
-        matches!(self, Self::Brief)
+        self == Self::Brief
     }
 }
+
+const SKILL: &str = "instructions for the agent on working with LangSpan";
 
 pub(super) struct FileOutput {
     pub(super) mode: Mode,
 }
 
 impl FileOutput {
+    pub(super) fn new(mode: Mode) -> Self {
+        Self { mode }
+    }
+
     fn unchanged(&self, path: &Path) {
-        say(format!(
+        println!(
             "{} already matches; nothing to change.",
             literal(path.display())
-        ));
+        );
     }
 
     fn applied(&self, path: &Path, removed: bool) {
         let action = if removed { "Removed" } else { "Wrote" };
-        say(format!("{action} {}.", literal(path.display())));
+        println!("{action} {}.", literal(path.display()));
     }
 
-    fn file(&self, path: &Path, exists: bool, removed: bool) {
+    fn file(&self, path: &Path, exists: bool, removed: bool, holds: &str) {
         let action = match (removed, exists) {
             (true, _) => "removed",
             (false, true) => "changed",
             (false, false) => "created",
         };
-        say(format!("{} would be {action}.", literal(path.display())));
+        let what = if removed {
+            String::new()
+        } else {
+            format!(" It gets {holds}.")
+        };
+        println!("{} would be {action}.{what}", literal(path.display()));
     }
 
     pub(super) fn host_files(
@@ -87,6 +98,7 @@ impl FileOutput {
         for entry in plans {
             let FilePlan {
                 path,
+                holds,
                 planned: plan,
                 original,
                 replan,
@@ -128,10 +140,10 @@ impl FileOutput {
                     hooks::Applied::Unchanged => self.unchanged(path),
                 }
             } else if removed || self.mode.brief() {
-                self.file(path, original.is_some(), removed);
+                self.file(path, original.is_some(), removed, holds);
             } else {
-                say(format!("{} would become:", path.display()));
-                say(text);
+                println!("{} would become:", path.display());
+                println!("{text}");
             }
         }
         Ok(changed)
@@ -153,7 +165,8 @@ impl FileOutput {
             }
             changed += 1;
             if self.mode.brief() {
-                self.file(&plan.path, plan.original.is_some(), plan.planned.is_none());
+                let removed = plan.planned.is_none();
+                self.file(&plan.path, plan.original.is_some(), removed, SKILL);
             } else if !self.mode.applies() {
                 match shown {
                     Some(first) if plan.planned.is_some() => println!(
@@ -180,19 +193,16 @@ impl FileOutput {
         Ok(changed)
     }
 
-    /// Claude Code's task skills, beside the general skill: one line each (path
+    /// The task skills, beside the general skill: one line each (path
     /// and size) in a dry run, and each one's text in `setup --verbose`. Returns
     /// how many files change.
     pub(super) fn task_skills(
         &self,
-        plans: &[(
-            &crate::cli::task_skills::TaskSkill,
-            crate::cli::task_skills::Plan,
-        )],
+        plans: &[crate::cli::task_skills::Plan],
         install: bool,
     ) -> Result<usize, crate::Error> {
         let mut changed = 0;
-        for (skill, plan) in plans {
+        for plan in plans {
             if plan.unchanged() {
                 if install {
                     self.unchanged(&plan.path);
@@ -201,10 +211,11 @@ impl FileOutput {
             }
             changed += 1;
             if self.mode.brief() {
-                self.file(&plan.path, plan.original.is_some(), plan.planned.is_none());
+                let removed = plan.planned.is_none();
+                self.file(&plan.path, plan.original.is_some(), removed, SKILL);
             } else if !self.mode.applies() {
                 println!("{}", plan.shown(self.mode == Mode::Plan));
-            } else if plan.apply(skill)? {
+            } else if plan.apply()? {
                 self.applied(&plan.path, plan.planned.is_none());
             }
         }
@@ -212,48 +223,15 @@ impl FileOutput {
     }
 }
 
-pub(super) fn show_service(service: &ServicePlan, verbose: bool) {
-    println!("Coordinator:");
-    match service {
-        ServicePlan::None(reason) => println!(
-            "  No login service: {reason}. Hooks and `langspan mcp` start the coordinator when they find none, and setup starts one now."
-        ),
-        ServicePlan::Unchanged(path) => {
-            println!(
-                "  Login service {} is installed and running; nothing to change.",
-                path.display()
-            )
-        }
-        ServicePlan::Install {
-            path,
-            text,
-            existing,
-            ..
-        } => {
-            if existing.as_deref() == Some(text.as_str()) {
-                println!(
-                    "  Start login service {}, which is installed but not running.",
-                    path.display()
-                );
-            } else {
-                println!(
-                    "  {} {} and start it, so the coordinator runs at every login{}",
-                    if existing.is_some() {
-                        "Replace"
-                    } else {
-                        "Write"
-                    },
-                    path.display(),
-                    if verbose { ":" } else { "." }
-                );
-                if verbose {
-                    for line in text.lines() {
-                        println!("    {line}");
-                    }
-                }
-            }
-        }
+pub(super) fn started_by(state_dir: &Path) -> String {
+    if crate::ipc::autostart::disabled() {
+        return format!(
+            "LANGSPAN_AUTOSTART is off: start `langspan daemon --state-dir {}` yourself.",
+            crate::hosts::vendor::quote(&state_dir.to_string_lossy())
+        );
     }
+    "A hook or `langspan mcp` starts it when it finds none, and it ends when no agent needs it."
+        .into()
 }
 
 pub(super) fn show_start(outcome: crate::ipc::autostart::Outcome, state_dir: &Path) {
@@ -269,6 +247,9 @@ pub(super) fn show_start(outcome: crate::ipc::autostart::Outcome, state_dir: &Pa
             "Started a coordinator (process {pid}), but it did not accept connections within 5 seconds; read {} for why.",
             crate::ipc::client::log_path(state_dir).display()
         ),
+        crate::ipc::autostart::Outcome::Skipped("disabled") => {
+            println!("No coordinator was started. {}", started_by(state_dir))
+        }
         crate::ipc::autostart::Outcome::Skipped(reason) => {
             println!("No coordinator was started ({reason}).")
         }

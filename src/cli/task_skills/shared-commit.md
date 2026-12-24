@@ -35,11 +35,12 @@ If the command reports an uncertain hook or branch update, inspect
 After you commit, a prompt can still report upstream changes to code you
 edited. Review the listed changes before landing. The hook skips changes
 your branch or the fetched integration branch already has, including
-changes from squash promotions and cherry-picks.
+changes from squash merges and cherry-picks.
 
 Before closing the task, capture verified lessons in a check, test, type,
 issue or existing guide. Cite dated evidence or say why nothing merits keeping.
 
 Never run `git add -A`, `git commit -a`, `git stash`, `git reset`, `git checkout`
 or `git restore` there, and never unstage another session's work: its changes
-are not yours to move.
+are not yours to move. One exception: the exact `git stash push` command that
+`langspan doctor` names for a file, once no live session owns that file.

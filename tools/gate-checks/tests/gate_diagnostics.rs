@@ -233,7 +233,7 @@ fn restricted_reader_tsv_errors_report_file_line_shape_and_tabs() {
 }
 
 #[test]
-fn both_nextest_callers_handle_comments_reordered_keys_and_binary_regexes() {
+fn test_integrity_handles_nextest_comments_reordered_keys_and_binary_regexes() {
     let config = "\
 # leading comment
 [profile.default] # profile comment
@@ -261,23 +261,6 @@ filter = \"binary(/^(solo)$/)\" # standalone binary regex
         "tests/other.rs",
         "#[test]\nfn slow_case() {\n    let timeout = Duration::from_secs(30);\n    assert_eq!(1, 1);\n}\n",
     );
-
-    let budgets = tree.run(&["test-budgets", "tests"], None);
-    assert_eq!(budgets.status.code(), Some(1), "{budgets:?}");
-    let stderr = String::from_utf8_lossy(&budgets.stderr);
-    assert!(
-        stderr.contains(
-            "tests/mcp.rs:3: slow_case: a 30 s limit, but nextest kills it at 5 s (5 s x 1)"
-        ),
-        "{stderr}"
-    );
-    assert!(
-        stderr.contains(
-            "tests/solo.rs:3: run: a 30 s limit, but nextest kills it at 10 s (10 s x 1)"
-        ),
-        "{stderr}"
-    );
-    assert!(!stderr.contains("tests/other.rs"), "{stderr}");
 
     tree.git(&["init", "-q"]);
     tree.commit("base");
@@ -328,7 +311,7 @@ fn run_git(dir: &Path, args: &[&str]) {
 }
 
 #[test]
-fn nextest_crlf_comments_work_for_both_callers() {
+fn nextest_crlf_comments_work() {
     let config = "# CI\r\n\
 [profile.default] # default\r\n\
 slow-timeout = { terminate-after = 3, period = \"60s\" } # reordered\r\n\
@@ -342,17 +325,6 @@ filter = \"binary(/^(mcp|docs)$/) & test(=slow_case)\" # binary regex\r\n";
     tree.write(
         "tests/mcp.rs",
         "#[test]\nfn slow_case() {\n    let timeout = Duration::from_secs(30);\n    assert_eq!(1, 1);\n}\n",
-    );
-
-    let budgets = tree.run(&["test-budgets", "tests"], None);
-    assert_eq!(budgets.status.code(), Some(1), "{budgets:?}");
-    let stderr = String::from_utf8_lossy(&budgets.stderr);
-    assert!(!stderr.contains("can't read line"), "{stderr}");
-    assert!(
-        stderr.contains(
-            "tests/mcp.rs:3: slow_case: a 30 s limit, but nextest kills it at 5 s (5 s x 1)"
-        ),
-        "{stderr}"
     );
 
     tree.git(&["init", "-q"]);

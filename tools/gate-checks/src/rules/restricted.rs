@@ -13,12 +13,10 @@ fn fix(api: &str) -> &'static str {
     match api {
         "git" => "start git through crate::git for a caller-owned deadline and bounded output",
         "process" => {
-            "use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal::open_dashboard for setup's dashboard handoff)"
+            "use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal for one that takes over the terminal)"
         }
         "sql" => "use crate::store for persisted state or crate::graph for the source index",
-        _ => {
-            "wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame"
-        }
+        _ => "wait on an observed event or a caller-owned deadline",
     }
 }
 
@@ -38,12 +36,8 @@ fn exceptions(api: &str) -> &'static [&'static str] {
             "src/graph/head.rs",
             "src/graph/query.rs",
             "src/graph/write.rs",
-            "src/hook/hermes/state.rs",
         ],
-        _ => &[
-            "src/process/bounded.rs",
-            "crates/langspan-windows/src/pipe_client/deadline.rs",
-        ],
+        _ => &["src/process/bounded.rs"],
     }
 }
 
@@ -273,13 +267,5 @@ mod tests {
             extra,
             "scripts/ratchets/restricted-apis.tsv:1: expected `API\\tPATH\\tN`, tab-separated (use tabs, not spaces) with API in (git, process, sql, sleep); got 'sleep\\tsrc/b.rs\\t1\\textra'"
         );
-    }
-
-    #[test]
-    fn sleep_exceptions_omit_deleted_setup_pace() {
-        let paths = exceptions("sleep");
-        assert!(!paths.contains(&"src/cli/setup/pace.rs"));
-        assert!(paths.contains(&"src/process/bounded.rs"));
-        assert!(paths.contains(&"crates/langspan-windows/src/pipe_client/deadline.rs"));
     }
 }

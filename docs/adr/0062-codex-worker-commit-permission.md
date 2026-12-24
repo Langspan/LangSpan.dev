@@ -1,13 +1,19 @@
 # ADR 0062: Workspace permission for unattended Codex worker commits
 
-**Status:** Accepted (2 December 2026, by the owner, on
+**Status:** Removed, 23 December 2026, with the dispatched workers it served
+([ADR 0059](0059-dispatch-agents-from-an-issue-queue.md)). No LangSpan
+process commits on a sandboxed worker's request any more, and a grant left in
+`worker-commit-policy.json` permits nothing. A whole `langspan uninstall
+--apply` removes that file. [ADR 0026](0026-commit-guard-and-commit-mine.md)
+governs every commit.
+Accepted (2 December 2026, by the owner, on
 [issue #981](https://github.com/Langspan/LangSpan.dev/issues/981)). Extends
 [ADR 0026](0026-commit-guard-and-commit-mine.md) (commit guard and
 `commit --mine`), [ADR 0039](0039-caller-authority.md) (caller authority), and
 [ADR 0059](0059-dispatch-agents-from-an-issue-queue.md) (dispatching agents
 from an issue queue; Codex host choice in
 [issue #977](https://github.com/Langspan/LangSpan.dev/issues/977)).
-**Not yet shipped:** the currently released permission model stays in effect
+Before its removal, the released permission model was to stay in effect
 until the implementation ships, the real linked-checkout verification passes,
 and the owner turns the permission on for a workspace and local branch.
 
@@ -192,7 +198,7 @@ a more privileged trusted writer over a per-job channel.
 | Denial of service | A looping worker or concurrent branch churn could trigger unbounded retries or duplicate commits across timeouts and restarts. Controls: serialized publish attempts, strict retry bounds on `HEAD` races, durable idempotent request IDs that return the recorded SHA without duplicate commits, existing ADR 0026 diff and file bounds, and immediate owner revocation that stops already-running workers from committing further. |
 | Elevation of privilege | A sandboxed worker could try to use the trusted writer as a confused deputy to gain Git metadata write access, run arbitrary commands or repository hooks with the owner's rights, update other refs, push to remotes, turn on broad `owner_grants`, or bypass a sandbox refusal. Controls: one typed commit operation for one bound local branch; owner opt-in set outside the worker and kept separate from `owner_grants` and approval-prompt automation; zero direct Git metadata write access, command runner, arbitrary ref updates, push, or remote credentials; sandbox denials never trigger a privileged retry; launch is blocked if enrollment or channel confinement cannot be enforced; repository-controlled hooks, filters, and tools never run with the trusted writer's rights. |
 
-The [threat model](../security/threat-model.md#unattended-codex-worker-commits-adr-0062)
+The threat model
 records this boundary in the same commit.
 
 ## Release evidence and rollout gates
@@ -219,7 +225,8 @@ candidate, linked checkout and revoked-grant run. Record the shipped version and
 the owner's enrollment separately. Verify revocation at publication and replay at
 the typed writer. Revisit if a restarted or revoked worker can publish an
 additional commit.
-[Worker-commit evidence](../evidence/worker-commit-authority/README.md)
+That evidence left the tree on 23 December 2026 with `langspan dispatch`; it is in
+the Git history of `docs/evidence/worker-commit-authority/`.
 
 ## Alternatives considered
 

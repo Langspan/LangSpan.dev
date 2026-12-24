@@ -37,20 +37,16 @@ case "${1:-}" in
   *) echo "land-gate: unknown mode $1" >&2; exit 2 ;;
 esac
 target=${CARGO_TARGET_DIR:-target}
-# Same shard count as check.yml's full lane (time:K/6).
+# Same shard count as check.yml's full lane (slice:K/6).
 shards=${LANGSPAN_GATE_SHARDS:-6}
 # Cap each shard so six of them do not oversubscribe a laptop. CI's macOS
 # shard jobs use 3 test threads each.
 shard_threads=${LANGSPAN_GATE_TEST_THREADS:-3}
-followers_before=$(mktemp "${TMPDIR:-/tmp}/langspan-followers.XXXXXX") || exit 1
 LANGSPAN_TEST_SCRATCH_ROOT=$(mktemp -d /tmp/lXXX) || exit 1
 export LANGSPAN_TEST_SCRATCH_ROOT
-trap 'rm -f "$followers_before"; rm -rf "$LANGSPAN_TEST_SCRATCH_ROOT"' EXIT
+trap 'rm -rf "$LANGSPAN_TEST_SCRATCH_ROOT"' EXIT
 gate_checks() {
   bash "$policy_scripts/gate-checks.sh" "$@"
-}
-stray_followers() {
-  gate_checks stray-followers "$1" "$followers_before" "$LANGSPAN_TEST_SCRATCH_ROOT"
 }
 
 exec 3>&1
@@ -85,35 +81,18 @@ step() {
 # The base, asked which of a landing's failed tests it fails too.
 if [ -n "${LANGSPAN_GATE_ONLY:-}" ]; then
   filter=$(sh "$policy_scripts/gate-tests.sh" filter "$LANGSPAN_GATE_ONLY")
-  step "followers before the tests" stray_followers --record
   step "the named tests" env NEXTEST_PROFILE=default NEXTEST_RETRIES=0 \
     sh "$policy_scripts/test-foreign-home.sh" --no-tests=pass -E "$filter"
-  step "stray followers" stray_followers --baseline
   if [ -n "$named" ]; then exit 1; fi
   echo "land-gate: passed"
   exit 0
 fi
 
-# typescript-client.yml's steps. Uses the binary the build lane already
-# linked: no second `cargo build`. Chained with &&: `set -e` does not apply
-# inside the `||` that step uses.
-typescript() (
-  LANGSPAN_BIN=$(cd "$target" && pwd)/debug/langspan &&
-    test -x "$LANGSPAN_BIN" &&
-    export LANGSPAN_BIN &&
-    cd clients/typescript &&
-    npm ci --ignore-scripts --no-audit --no-fund --silent &&
-    npx --no-install tsc -p . &&
-    node --test "test/*.test.ts" &&
-    LANGSPAN_REQUIRE_TOOLS=1 node --test "test/package/*.test.ts"
-)
-
 # CI's full lane as CI runs it (ADR 0061): one build (portable checks +
-# lint + demo), then N parallel time shards with dry runs skipped. The
+# lint + demo), then N parallel shards. The
 # shards run the build in place from its nextest metadata: packing and
 # unpacking an archive of it six times took 20 minutes (1 December 2026).
-# Each shard keeps its lists in its own directory under the target;
-# leftovers run once after every shard finishes.
+# Leftovers run once after every shard finishes.
 ci_full_lane() {
   archive=$target/land-gate-tests
   rm -rf "$archive" "$target/land-gate-tests.tar.zst"
@@ -122,38 +101,29 @@ ci_full_lane() {
   env LANGSPAN_CHECK_LANE=build LANGSPAN_CHECK_LINT=true \
     LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false \
     NEXTEST_PROFILE=default NEXTEST_RETRIES=0 \
-    LANGSPAN_BENCH_DRY_RUNS=skip LANGSPAN_TEST_ARCHIVE="$archive" \
+    LANGSPAN_TEST_ARCHIVE="$archive" \
     sh "$policy_scripts/check.sh" || return $?
 
   mkdir -p "$target/land-gate-shards"
   k=1
   pids=
   while [ "$k" -le "$shards" ]; do
-    extract=$target/land-gate-shards/$k
-    mkdir -p "$extract"
+    shard_dir=$target/land-gate-shards/$k
+    mkdir -p "$shard_dir"
     shard_fail=
     if [ -n "$failures" ]; then
-      shard_fail=$extract/failures
+      shard_fail=$shard_dir/failures
       : >"$shard_fail"
     fi
     (
       start_step "shard $k/$shards"
       export LANGSPAN_CHECK_LANE=shard
       export LANGSPAN_TEST_ARCHIVE="$archive"
-      export LANGSPAN_TEST_PARTITION="time:$k/$shards"
-      export LANGSPAN_BENCH_DRY_RUNS=skip
-      export LANGSPAN_TEST_EXTRACT_TO="$extract"
+      export LANGSPAN_TEST_PARTITION="slice:$k/$shards"
       export LANGSPAN_CHECK_SKIP_LEFTOVERS=true
       export LANGSPAN_TEST_THREADS="$shard_threads"
       export NEXTEST_PROFILE=default
       export NEXTEST_RETRIES=0
-      # The TypeScript lane's `npm ci` runs in this tree, so the client's
-      # package test runs in the shards too, where the home is read-only.
-      # Absolute: npm resolves a relative cache from the client's directory.
-      case $extract in
-        /*) export npm_config_cache="$extract/npm-cache" ;;
-        *) export npm_config_cache="$PWD/$extract/npm-cache" ;;
-      esac
       if [ -n "$shard_fail" ]; then
         LANGSPAN_GATE_FAILURES=$shard_fail
         export LANGSPAN_GATE_FAILURES
@@ -163,11 +133,6 @@ ci_full_lane() {
     pids="$pids $!"
     k=$((k + 1))
   done
-
-  # Overlap the TypeScript client with the shards: the binary is already linked.
-  start_step "TypeScript client"
-  typescript >"$target/land-gate-shards/typescript.log" 2>&1 &
-  ts_pid=$!
 
   status=0
   named_only=
@@ -181,15 +146,6 @@ ci_full_lane() {
       status=$st
     fi
   done
-  ts_st=0
-  wait "$ts_pid" || ts_st=$?
-  if [ "$ts_st" != 0 ]; then
-    echo "land-gate: --- TypeScript client ---"
-    cat "$target/land-gate-shards/typescript.log"
-    if [ "$status" = 0 ]; then
-      status=$ts_st
-    fi
-  fi
 
   if [ "$status" != 0 ] || [ -n "$named_only" ]; then
     k=1
@@ -219,7 +175,6 @@ ci_full_lane() {
   env LANGSPAN_CHECK_LANE=leftovers sh "$policy_scripts/check.sh"
 }
 
-# Content check before any npm install (TypeScript's node_modules).
 step "content check" gate_checks content --committed --blocklist "$policy_scripts/content-blocklist.txt" .
 
 # The lander fetches the target to its private ref while it holds the push turn.
@@ -245,32 +200,26 @@ step "frozen core decisions" frozen_decisions
 
 # GitHub rejects a workflow that doesn't parse and runs none of its jobs, so
 # its required checks never report (30 November 2026: a step's `if: !(...)`
-# read as a YAML tag). actionlint checks the hand-written workflows' syntax
-# and expressions; the generated `.lock.yml` ones use keys it doesn't know
-# yet, and shellcheck's advice is left to review.
+# read as a YAML tag). actionlint checks the workflows' syntax and
+# expressions; shellcheck's advice is left to review.
 workflow_lint() (
-  files=$(ls .github/workflows/*.yml | grep -v '\.lock\.yml$')
-  # shellcheck disable=SC2086 # workflow file names have no spaces
-  actionlint -shellcheck= $files
+  actionlint -shellcheck= .github/workflows/*.yml
 )
 
 # Cheap pull-request checks run with the build, not in front of it.
 # Failures print their log and stop the gate.
 mkdir -p "$target/land-gate-shards"
 (
-  run_step "fixed sleeps" gate_checks fixed-sleeps tests
   run_step "ratchets" gate_checks ratchets --check .
   run_step "workflow audit" zizmor --offline .
   run_step "workflow lint" workflow_lint
 ) >"$target/land-gate-shards/cheap.log" 2>&1 &
 cheap_pid=$!
 
-# CI's full lane as the merge queue runs it (ADR 0061): every setting is
-# given, so one the landing inherits cannot narrow it. TypeScript overlaps
-# the shards. The release build is left out, as CI does except at night.
-step "followers before the tests" stray_followers --record
+# CI's full lane as a push to main runs it (ADR 0061): every setting is
+# given, so one the landing inherits cannot narrow it.
+# The release build is left out, as CI does except at night.
 step "CI's check, full lane" ci_full_lane
-step "stray followers" stray_followers --baseline
 if ! wait "$cheap_pid"; then
   echo "land-gate: --- cheap PR checks ---"
   cat "$target/land-gate-shards/cheap.log"

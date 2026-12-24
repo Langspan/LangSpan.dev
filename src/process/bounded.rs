@@ -4,15 +4,11 @@ use super::group::ProcessGroup;
 use std::{
     io::{self, Read},
     process::{Child, Command, ExitStatus, Stdio},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
+    sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
 
-pub use tokio::time::sleep_until as wait_for_deadline_async;
+pub(crate) use tokio::time::sleep_until as wait_for_deadline_async;
 
 #[derive(Debug)]
 pub(crate) enum BoundedOutput {
@@ -21,9 +17,7 @@ pub(crate) enum BoundedOutput {
         stdout: Vec<u8>,
         stderr: Vec<u8>,
     },
-    TimedOut {
-        stderr: Vec<u8>,
-    },
+    TimedOut,
 }
 
 #[derive(Clone, Copy)]
@@ -86,17 +80,10 @@ fn buffer(bytes: &Mutex<Vec<u8>>) -> Result<std::sync::MutexGuard<'_, Vec<u8>>, 
         .map_err(|_| RunError::Read(io::Error::other("output reader failed")))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ReadPolicy {
-    ReadToEnd,
-    SingleReadBestEffort,
-}
-
 /// Keeps the bytes read so far available to the caller at its deadline.
 fn read_pipe(
     pipe: Option<impl Read + Send + 'static>,
     limit: Capture,
-    policy: ReadPolicy,
     done: mpsc::Sender<Result<(), RunError>>,
 ) -> Arc<Mutex<Vec<u8>>> {
     let bytes = Arc::new(Mutex::new(Vec::new()));
@@ -114,13 +101,10 @@ fn read_pipe(
                         {
                             break Err(e);
                         }
-                        if policy == ReadPolicy::SingleReadBestEffort
-                            || Arc::strong_count(&kept) == 1
-                        {
+                        if Arc::strong_count(&kept) == 1 {
                             break Ok(());
                         }
                     }
-                    Err(_) if policy == ReadPolicy::SingleReadBestEffort => break Ok(()),
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(e) => break Err(RunError::Read(e)),
                 }
@@ -155,10 +139,7 @@ pub(crate) fn run_to_stderr(
     command: &mut Command,
     timeout: Duration,
 ) -> io::Result<Option<ExitStatus>> {
-    #[cfg(unix)]
     let stdout = std::os::fd::AsFd::as_fd(&io::stderr()).try_clone_to_owned()?;
-    #[cfg(windows)]
-    let stdout = std::os::windows::io::AsHandle::as_handle(&io::stderr()).try_clone_to_owned()?;
     command
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout))
@@ -206,7 +187,6 @@ fn stop_with(mut child: Child, kill: impl FnOnce(&mut Child)) -> io::Result<()> 
     Ok(())
 }
 
-#[cfg(unix)]
 pub(crate) fn exchange<T: Send + 'static>(
     program: &std::path::Path,
     configure: impl FnOnce(&mut Command),
@@ -246,15 +226,6 @@ pub(crate) fn exchange<T: Send + 'static>(
 pub(crate) fn poll_until<T>(
     deadline: Instant,
     interval: Duration,
-    poll: impl FnMut() -> io::Result<Option<T>>,
-) -> io::Result<Option<T>> {
-    poll_until_cancelled(deadline, interval, None, poll)
-}
-
-fn poll_until_cancelled<T>(
-    deadline: Instant,
-    interval: Duration,
-    cancel: Option<&AtomicBool>,
     mut poll: impl FnMut() -> io::Result<Option<T>>,
 ) -> io::Result<Option<T>> {
     loop {
@@ -262,7 +233,7 @@ fn poll_until_cancelled<T>(
             return Ok(Some(value));
         }
         let now = Instant::now();
-        if now >= deadline || cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
+        if now >= deadline {
             return Ok(None);
         }
         wait_for_deadline(now + interval.min(deadline - now));
@@ -307,19 +278,6 @@ pub(crate) fn run_configured(
     run(&mut command, deadline, stdout, stderr)
 }
 
-pub(crate) fn run_configured_cancellable(
-    program: impl AsRef<std::ffi::OsStr>,
-    deadline: Instant,
-    stdout: Capture,
-    stderr: Capture,
-    cancel: &AtomicBool,
-    configure: impl FnOnce(&mut Command),
-) -> Result<BoundedOutput, RunError> {
-    let mut command = Command::new(program);
-    configure(&mut command);
-    execute(&mut command, deadline, stdout, stderr, false, Some(cancel))
-}
-
 /// Drains both pipes concurrently, keeping the caller's prefix, tail or complete output.
 pub(crate) fn run(
     command: &mut Command,
@@ -327,36 +285,19 @@ pub(crate) fn run(
     stdout: Capture,
     stderr: Capture,
 ) -> Result<BoundedOutput, RunError> {
-    execute(command, deadline, stdout, stderr, false, None)
+    run_with_input(command, Stdio::null(), deadline, stdout, stderr)
 }
 
-/// Dispatch reads one prefix per selected pipe after the host exits. A helper
-/// may still hold the pipe open after the host has answered.
-pub(crate) fn probe(
-    command: super::group::GroupCommand,
+/// As `run`, with `input` as the program's standard input.
+pub(crate) fn run_with_input(
+    command: &mut Command,
+    input: Stdio,
     deadline: Instant,
-    stdout: usize,
-    stderr: usize,
-) -> io::Result<BoundedOutput> {
-    probe_cancellable(command, deadline, stdout, stderr, None)
-}
-
-pub(crate) fn probe_cancellable(
-    mut command: super::group::GroupCommand,
-    deadline: Instant,
-    stdout: usize,
-    stderr: usize,
-    cancel: Option<&AtomicBool>,
-) -> io::Result<BoundedOutput> {
-    execute(
-        &mut command.0,
-        deadline,
-        Capture::Prefix(stdout),
-        Capture::Prefix(stderr),
-        true,
-        cancel,
-    )
-    .map_err(io::Error::from)
+    stdout: Capture,
+    stderr: Capture,
+) -> Result<BoundedOutput, RunError> {
+    command.stdin(input);
+    execute(command, deadline, stdout, stderr)
 }
 
 fn execute(
@@ -364,68 +305,24 @@ fn execute(
     deadline: Instant,
     stdout_limit: Capture,
     stderr_limit: Capture,
-    after_exit: bool,
-    cancel: Option<&AtomicBool>,
 ) -> Result<BoundedOutput, RunError> {
-    if Instant::now() >= deadline || cancel.is_some_and(|c| c.load(Ordering::Acquire)) {
-        return Ok(BoundedOutput::TimedOut { stderr: Vec::new() });
+    if Instant::now() >= deadline {
+        return Ok(BoundedOutput::TimedOut);
     }
     command
-        .stdin(Stdio::null())
         .stdout(stdout_limit.stdio())
         .stderr(stderr_limit.stdio());
-    #[cfg(unix)]
-    let (mut child, group, _watch) = if cancel.is_some() {
-        parent_watch::ParentWatch::spawn(command)
-            .map(|(child, group, watch)| (child, group, Some(watch)))
-    } else {
-        super::group::spawn(command).map(|(child, group)| (child, group, None))
-    }
-    .map_err(RunError::Spawn)?;
-    #[cfg(windows)]
     let (mut child, group) = super::group::spawn(command).map_err(RunError::Spawn)?;
     let result = (|| {
-        let mut status = None;
-        if after_exit {
-            status = poll_until_cancelled(deadline, Duration::from_millis(1), cancel, || {
-                child.try_wait()
-            })
-            .map_err(RunError::Wait)?;
-            if status.is_none() {
-                return Ok(BoundedOutput::TimedOut { stderr: Vec::new() });
-            }
-        }
         let pipes = usize::from(child.stdout.is_some()) + usize::from(child.stderr.is_some());
         let (tx, rx) = mpsc::channel();
-        let policy = if after_exit {
-            ReadPolicy::SingleReadBestEffort
-        } else {
-            ReadPolicy::ReadToEnd
-        };
-        let stdout = read_pipe(child.stdout.take(), stdout_limit, policy, tx.clone());
-        let stderr = read_pipe(child.stderr.take(), stderr_limit, policy, tx);
+        let stdout = read_pipe(child.stdout.take(), stdout_limit, tx.clone());
+        let stderr = read_pipe(child.stderr.take(), stderr_limit, tx);
         for _ in 0..pipes {
-            let read = if cancel.is_some() {
-                poll_until_cancelled(deadline, Duration::from_millis(1), cancel, || {
-                    match rx.try_recv() {
-                        Ok(value) => Ok(Some(Ok(value))),
-                        Err(mpsc::TryRecvError::Empty) => Ok(None),
-                        Err(mpsc::TryRecvError::Disconnected) => {
-                            Ok(Some(Err(mpsc::RecvTimeoutError::Disconnected)))
-                        }
-                    }
-                })
-                .map_err(RunError::Read)?
-                .unwrap_or(Err(mpsc::RecvTimeoutError::Timeout))
-            } else {
-                rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            };
-            match read {
+            match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                 Ok(read) => read?,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    return Ok(BoundedOutput::TimedOut {
-                        stderr: std::mem::take(&mut *buffer(&stderr)?),
-                    });
+                    return Ok(BoundedOutput::TimedOut);
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     return Err(RunError::Read(io::Error::other(
@@ -435,24 +332,17 @@ fn execute(
             }
         }
         let stderr = std::mem::take(&mut *buffer(&stderr)?);
-        let status = match status {
-            Some(status) => Some(status),
-            None => poll_until_cancelled(deadline, Duration::from_millis(1), cancel, || {
-                child.try_wait()
-            })
-            .map_err(RunError::Wait)?,
-        };
-        Ok(match status {
+        Ok(match wait_until(&mut child, deadline)? {
             Some(status) => BoundedOutput::Exited {
                 status,
                 stdout: std::mem::take(&mut *buffer(&stdout)?),
                 stderr,
             },
-            None => BoundedOutput::TimedOut { stderr },
+            None => BoundedOutput::TimedOut,
         })
     })();
 
-    // Successful helpers (a private tmux server or Git credential cache) may outlive the client.
+    // Successful helpers (a Git credential cache) may outlive the client.
     if !matches!(result, Ok(BoundedOutput::Exited { .. })) {
         stop(child, &group).map_err(RunError::Wait)?;
     }
@@ -462,7 +352,6 @@ fn execute(
 pub(super) struct OwnedChild {
     child: Child,
     group: Option<ProcessGroup>,
-    #[cfg(unix)]
     _parent_watch: parent_watch::ParentWatch,
 }
 
@@ -473,35 +362,18 @@ impl OwnedChild {
     ) -> io::Result<Self> {
         let mut command = Command::new(program);
         configure(&mut command);
-        #[cfg(unix)]
         let (child, group, watch) = parent_watch::ParentWatch::spawn(&mut command)?;
-        #[cfg(windows)]
-        let (child, group) = super::group::spawn(&mut command)?;
         Ok(Self {
             child,
             group: Some(group),
-            #[cfg(unix)]
             _parent_watch: watch,
         })
     }
 
-    pub(super) fn take_pipes(
-        &mut self,
-    ) -> Option<(std::process::ChildStdin, std::process::ChildStdout)> {
-        Some((self.child.stdin.take()?, self.child.stdout.take()?))
-    }
-
     pub(super) fn has_exited(&mut self) -> io::Result<bool> {
-        #[cfg(unix)]
-        {
-            use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
-            let observe = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-            Ok(waitid(WaitId::Pid(Pid::from_child(&self.child)), observe)?.is_some())
-        }
-        #[cfg(windows)]
-        {
-            Ok(self.child.try_wait()?.is_some())
-        }
+        use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
+        let observe = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+        Ok(waitid(WaitId::Pid(Pid::from_child(&self.child)), observe)?.is_some())
     }
 
     pub(super) fn stop_and_reap(&mut self) -> io::Result<std::process::ExitStatus> {
@@ -523,7 +395,6 @@ impl Drop for OwnedChild {
     }
 }
 
-#[cfg(unix)]
 mod parent_watch {
     use crate::process::group::{ProcessGroup, spawn};
     use rustix::process::Pid;
@@ -587,67 +458,9 @@ mod parent_watch {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cancelling_a_probe_stops_the_child_and_grandchild() {
-        use crate::process::group::GroupCommand;
-        use rustix::process::{Pid, test_kill_process};
-        use std::sync::atomic::{AtomicBool, Ordering};
-
-        let dir = std::env::temp_dir().join(format!("langspan-probe-{}", std::process::id()));
-        std::fs::create_dir(&dir).unwrap();
-        let marker = dir.join("pids");
-        let command = GroupCommand::configured("/bin/sh".as_ref(), |cmd| {
-            cmd.args(["-c", "sleep 30 & echo $$ $! > \"$1\"; wait", "probe"])
-                .arg(&marker);
-        });
-        let cancel = AtomicBool::new(false);
-        let deadline = Instant::now() + Duration::from_secs(6);
-        std::thread::scope(|scope| {
-            let worker =
-                scope.spawn(|| probe_cancellable(command, deadline, 0, 0, Some(&cancel)).unwrap());
-            let pids = poll_until(deadline, Duration::from_millis(5), || {
-                Ok(std::fs::read_to_string(&marker)
-                    .ok()
-                    .filter(|s| s.ends_with('\n')))
-            })
-            .unwrap()
-            .expect("probe did not record its processes");
-            let pids: Vec<_> = pids
-                .split_whitespace()
-                .map(|s| Pid::from_raw(s.parse().unwrap()).unwrap())
-                .collect();
-            assert_eq!(pids.len(), 2);
-            assert!(pids.iter().all(|pid| test_kill_process(*pid).is_ok()));
-            let started = Instant::now();
-            cancel.store(true, Ordering::Release);
-            assert!(matches!(
-                worker.join().unwrap(),
-                BoundedOutput::TimedOut { .. }
-            ));
-            let elapsed = started.elapsed();
-            std::fs::remove_dir_all(dir).unwrap();
-            assert!(elapsed < Duration::from_secs(2), "cancel took {elapsed:?}");
-            assert!(
-                poll_until(
-                    started + Duration::from_secs(2),
-                    Duration::from_millis(5),
-                    || {
-                        Ok(pids
-                            .iter()
-                            .all(|pid| test_kill_process(*pid) == Err(rustix::io::Errno::SRCH))
-                            .then_some(()))
-                    }
-                )
-                .unwrap()
-                .is_some(),
-                "probe process survived cancellation"
-            );
-        });
-    }
 
     #[test]
     fn captures_bounded_stdout_and_stderr_without_deadlocking() {
@@ -675,7 +488,7 @@ mod tests {
                 assert_eq!(stderr.len(), 4096);
                 assert!(stderr.iter().all(|b| *b == b'b'));
             }
-            BoundedOutput::TimedOut { .. } => panic!("unexpected timeout"),
+            BoundedOutput::TimedOut => panic!("unexpected timeout"),
         }
     }
 
@@ -691,7 +504,7 @@ mod tests {
             Capture::Prefix(4096),
         )
         .unwrap();
-        assert!(matches!(result, BoundedOutput::TimedOut { .. }));
+        assert!(matches!(result, BoundedOutput::TimedOut));
         assert!(started.elapsed() < Duration::from_secs(3));
     }
 

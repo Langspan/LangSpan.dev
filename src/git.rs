@@ -1,9 +1,12 @@
 //! Read-only Git operations with bounded output and a caller-owned deadline.
 pub(crate) mod github;
+#[cfg(test)]
+mod identity_tests;
 pub(crate) mod landing_policy;
+pub mod line_writer;
 pub mod observer;
 pub(crate) mod oid;
-pub(crate) mod ref_lock;
+pub(crate) mod own_checkout;
 pub mod remote;
 pub(crate) mod sha1;
 use std::{
@@ -75,20 +78,35 @@ pub struct Identity {
     pub common_dir: PathBuf,
 }
 
+/// One Git process for both paths: `--path-format` leaves `--show-toplevel`,
+/// which is absolute already, as it is.
+const IDENTITY: [&str; 4] = [
+    "rev-parse",
+    "--show-toplevel",
+    "--path-format=absolute",
+    "--git-common-dir",
+];
+
 pub fn identity(cwd: &Path, deadline: Instant) -> Result<Identity, GitError> {
-    let root = output(cwd, &["rev-parse", "--show-toplevel"], deadline, 8192)?;
-    identity_from(cwd, root, deadline)
+    if let Some(identity) = own_checkout::identity(cwd, deadline) {
+        return Ok(identity);
+    }
+    let paths = output(cwd, &IDENTITY, deadline, 16 * 1024)?;
+    identity_from(cwd, &paths, deadline)
 }
 
 pub fn identity_if_repository(cwd: &Path, deadline: Instant) -> Result<Option<Identity>, GitError> {
+    if let Some(identity) = own_checkout::identity(cwd, deadline) {
+        return Ok(Some(identity));
+    }
     let untranslated_git_messages: &[(&str, &std::ffi::OsStr)] =
         &[("LC_ALL", std::ffi::OsStr::new("C"))];
-    let (status, root, errors) = run(
+    let (status, paths, errors) = run(
         cwd,
-        &["rev-parse", "--show-toplevel"],
+        &IDENTITY,
         untranslated_git_messages,
         deadline,
-        8192,
+        16 * 1024,
     )?;
     if status.code() == Some(128) && errors.starts_with(b"fatal: not a git repository") {
         return Ok(None);
@@ -99,27 +117,31 @@ pub fn identity_if_repository(cwd: &Path, deadline: Instant) -> Result<Option<Id
         )));
     }
     if !errors.is_empty() {
-        return Err(GitError::Failed("read-only Git operation emitted a warning; observation is incomplete, check repository state".into()));
+        return Err(warned());
     }
-    identity_from(cwd, root, deadline).map(Some)
+    identity_from(cwd, &paths, deadline).map(Some)
 }
 
-fn identity_from(cwd: &Path, root: Vec<u8>, deadline: Instant) -> Result<Identity, GitError> {
-    let common = output(
-        cwd,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        deadline,
-        8192,
-    )?;
-    let path = |bytes: Vec<u8>| -> Result<PathBuf, GitError> {
-        let text = String::from_utf8(bytes).map_err(|_| corrupt("Git path is not UTF-8"))?;
-        let text = text.strip_suffix('\n').unwrap_or(&text);
+/// The two lines `IDENTITY` prints. A path that holds a newline makes more
+/// than two; each is then asked for alone.
+fn identity_from(cwd: &Path, paths: &[u8], deadline: Instant) -> Result<Identity, GitError> {
+    let path = |bytes: &[u8]| -> Result<PathBuf, GitError> {
+        let text = std::str::from_utf8(bytes).map_err(|_| corrupt("Git path is not UTF-8"))?;
+        let text = text.strip_suffix('\n').unwrap_or(text);
         fs::canonicalize(text)
             .map_err(|e| GitError::Io(format!("cannot resolve Git identity: {e}")))
     };
+    let lines: Vec<&[u8]> = paths.split_inclusive(|byte| *byte == b'\n').collect();
+    if let [root, common] = lines.as_slice() {
+        return Ok(Identity {
+            root: path(root)?,
+            common_dir: path(common)?,
+        });
+    }
+    let [verb, root, format, common] = IDENTITY;
     Ok(Identity {
-        root: path(root)?,
-        common_dir: path(common)?,
+        root: path(&output(cwd, &[verb, root], deadline, 8192)?)?,
+        common_dir: path(&output(cwd, &[verb, format, common], deadline, 8192)?)?,
     })
 }
 
@@ -199,11 +221,22 @@ pub fn output_with_env(
     if status.success() {
         return Ok(bytes);
     }
-    // Repository-controlled stderr can contain private values; do not relay it.
-    Err(GitError::Failed(format!(
+    Err(unanswered(args, status))
+}
+
+/// Repository-controlled stderr can contain private values; it is not relayed.
+fn unanswered(args: &[&str], status: std::process::ExitStatus) -> GitError {
+    GitError::Failed(format!(
         "read-only Git operation `git {}` failed ({status}); check repository state",
         args.first().copied().unwrap_or_default()
-    )))
+    ))
+}
+
+fn warned() -> GitError {
+    GitError::Failed(
+        "read-only Git operation emitted a warning; observation is incomplete, check repository state"
+            .into(),
+    )
 }
 
 /// Run Git and return its exit status with its bounded standard output, for
@@ -218,7 +251,7 @@ pub fn run_with_env(
 ) -> Result<(std::process::ExitStatus, Vec<u8>), GitError> {
     let (status, bytes, errors) = run_with_errors(cwd, args, env, deadline, limit)?;
     if status.success() && !errors.is_empty() {
-        return Err(GitError::Failed("read-only Git operation emitted a warning; observation is incomplete, check repository state".into()));
+        return Err(warned());
     }
     Ok((status, bytes))
 }
@@ -236,6 +269,85 @@ pub fn run_with_errors(
     run(cwd, args, env, deadline, limit)
 }
 
+/// As `run_with_env`, with `input` on Git's standard input.
+pub(crate) fn run_with_input(
+    cwd: &Path,
+    args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
+    input: String,
+    deadline: Instant,
+    limit: usize,
+) -> Result<(std::process::ExitStatus, Vec<u8>), GitError> {
+    use std::io::Write;
+    let io = |error: io::Error| GitError::Io(error.to_string());
+    let (reader, mut writer) = io::pipe().map_err(io)?;
+    std::thread::Builder::new()
+        .spawn(move || writer.write_all(input.as_bytes()))
+        .map_err(io)?;
+    run_fed(
+        cwd,
+        args,
+        env,
+        reader.into(),
+        (deadline, limit),
+        Locks::None,
+    )
+    .map(|(status, output, _)| (status, output))
+}
+
+/// The file Git runs as the hook `name` at `dir`, and whether it is inside the
+/// repository's Git directory; `None` outside a repository. `core.hooksPath`
+/// or a link may lead to a tracked folder or one that repositories share.
+pub(crate) fn hook_place(
+    dir: &Path,
+    name: &str,
+    deadline: Instant,
+) -> Result<Option<(PathBuf, bool)>, GitError> {
+    let hook = format!("hooks/{name}");
+    let args = [
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+        "--git-path",
+        &hook,
+    ];
+    let (status, places) = run_with_env(dir, &args, &[], deadline, 64 * 1024)?;
+    let places = String::from_utf8_lossy(&places);
+    let Some((git, path)) = places
+        .trim_end()
+        .split_once('\n')
+        .filter(|_| status.success())
+    else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(path);
+    let real = path
+        .ancestors()
+        .skip(1)
+        .find_map(|there| there.canonicalize().ok());
+    let git = Path::new(git).canonicalize().ok();
+    let inside = real
+        .zip(git)
+        .is_some_and(|(real, git)| real.starts_with(git));
+    Ok(Some((path, inside)))
+}
+
+/// Whether this machine has one Git, so that a shell with another `PATH` than
+/// this process finds the same.
+pub(crate) fn only_one() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let usual = ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"];
+    let found: std::collections::BTreeSet<PathBuf> = std::env::split_paths(&path)
+        .chain(usual.map(PathBuf::from))
+        .filter_map(|dir| {
+            dir.join(format!("git{}", std::env::consts::EXE_SUFFIX))
+                .canonicalize()
+                .ok()
+        })
+        .collect();
+    found.len() <= 1
+}
+
 pub(crate) fn run_hook(
     root: &Path,
     name: &str,
@@ -246,13 +358,17 @@ pub(crate) fn run_hook(
     crate::process::bounded::run_to_stderr(
         Command::new("git")
             .arg("-C")
-            .arg(plain(root.as_os_str()))
+            .arg(root)
             .args(["hook", "run", "--ignore-missing", name, "--"])
             .args(args)
             .envs(env.iter().copied()),
         timeout,
     )
 }
+
+/// The setting a landing pushes with: its commits passed their check, so
+/// LangSpan's own `pre-push` hook lets them through. The owner's still run.
+pub(crate) const PUSH_CHECKED: &str = "hook.langspan.enabled=false";
 
 /// The SSH command used for network Git when the owner has not chosen one:
 /// fail instead of asking for a passphrase or a host-key confirmation.
@@ -261,7 +377,7 @@ pub(crate) const BATCH_SSH: &str = "ssh -o BatchMode=yes";
 /// What Git runs when it would ask a person for a username or password: a
 /// command that fails, so Git gives up at once. Credential helpers are asked
 /// before it and still answer.
-const NO_ASKPASS: &str = "/usr/bin/false";
+pub(crate) const NO_ASKPASS: &str = "/usr/bin/false";
 
 /// As `run_with_env`, for commands that talk to a remote. A server may print
 /// progress or notices on standard error when nothing is wrong, so only the
@@ -302,17 +418,6 @@ pub fn run_network_output(
     limit: usize,
 ) -> Result<(std::process::ExitStatus, Vec<u8>), GitError> {
     network_run(cwd, args, deadline, limit).map(|(status, output, _)| (status, output))
-}
-
-/// As `run_network_output`, also with the end of Git's standard error, as `said` gives it.
-pub(crate) fn network_output(
-    cwd: &Path,
-    args: &[&str],
-    deadline: Instant,
-    limit: usize,
-) -> Result<(std::process::ExitStatus, Vec<u8>, String), GitError> {
-    network_run(cwd, args, deadline, limit)
-        .map(|(status, output, errors)| (status, output, said(&errors)))
 }
 
 /// As `network_output` in the C locale, which also reaches the hooks, credential helpers and ssh it runs.
@@ -511,7 +616,6 @@ fn crlf_committed(
     let mut options = fs::OpenOptions::new();
     options.read(true);
     // `standing` saw a regular file; do not follow a link swapped in since.
-    #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(
         &mut options,
         rustix::fs::OFlags::NOFOLLOW.bits() as i32,
@@ -546,28 +650,25 @@ fn crlf_committed(
     }
 }
 
-/// A path as Git takes it. On Windows `fs::canonicalize` returns the
-/// verbatim form (`\\?\C:\…`, `\\?\UNC\server\share\…`), which Git for
-/// Windows rewrites to `//?/C:/…` and can't create files under, so a
-/// verbatim drive or UNC path loses its prefix here. Other verbatim forms
-/// have no plain spelling and pass unchanged, as does every path elsewhere.
-pub(crate) fn plain(path: &std::ffi::OsStr) -> std::borrow::Cow<'_, std::ffi::OsStr> {
-    match path.to_str().filter(|_| cfg!(windows)).and_then(unverbatim) {
-        Some(text) => std::borrow::Cow::Owned(text.into()),
-        None => std::borrow::Cow::Borrowed(path),
-    }
-}
-
-fn unverbatim(path: &str) -> Option<String> {
-    if let Some(share) = path.strip_prefix(r"\\?\UNC\") {
-        return Some(format!(r"\\{share}"));
-    }
-    let rest = path.strip_prefix(r"\\?\")?;
-    (rest.get(1..3) == Some(r":\")).then(|| rest.to_owned())
-}
-
 /// Exit status, standard output and standard error of one Git process.
 pub type Ran = (std::process::ExitStatus, Vec<u8>, Vec<u8>);
+
+/// Git settings every combination uses, whatever the owner's configuration:
+/// the result, and so the evidence for it, does not depend on them. Renames
+/// are followed, bounded: inexact renames are looked for among at most 1000
+/// files on each side (exact renames are always found). Conflicts are
+/// marked in the plain two-sided style that
+/// `checks::integrate::hunks` reads.
+pub(crate) const MERGE_SETTINGS: [&str; 8] = [
+    "-c",
+    "merge.renames=true",
+    "-c",
+    "merge.conflictStyle=merge",
+    "-c",
+    "merge.renameLimit=1000",
+    "-c",
+    "diff.renameLimit=1000",
+];
 
 /// One Git process. Standard error keeps only its last 8 KiB, so a chatty
 /// command cannot fill the pipe or memory; the end is where Git says why it
@@ -579,21 +680,53 @@ fn run(
     deadline: Instant,
     limit: usize,
 ) -> Result<Ran, GitError> {
+    run_locking(cwd, args, env, deadline, limit, Locks::None)
+}
+
+/// Whether Git may write back what it learned, to the index it was given.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Locks {
+    None,
+    Optional,
+}
+
+pub(crate) fn run_locking(
+    cwd: &Path,
+    args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
+    deadline: Instant,
+    limit: usize,
+    locks: Locks,
+) -> Result<Ran, GitError> {
+    let input = std::process::Stdio::null();
+    run_fed(cwd, args, env, input, (deadline, limit), locks)
+}
+
+fn run_fed(
+    cwd: &Path,
+    args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
+    input: std::process::Stdio,
+    (deadline, limit): (Instant, usize),
+    locks: Locks,
+) -> Result<Ran, GitError> {
     use crate::process::bounded::{self, BoundedOutput, Capture, RunError};
     if Instant::now() >= deadline {
         return Err(GitError::TimedOut);
     }
     let mut command = Command::new("git");
     command
-        .arg("--no-optional-locks")
+        .args((locks == Locks::None).then_some("--no-optional-locks"))
         .arg("-C")
-        .arg(plain(cwd.as_os_str()))
+        .arg(cwd)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_NO_LAZY_FETCH", "1")
-        .envs(env.iter().map(|(key, value)| (key, plain(value))));
-    match bounded::run(
+        .envs((locks != Locks::None).then_some(("GIT_OPTIONAL_LOCKS", "1")))
+        .envs(env.iter().copied());
+    match bounded::run_with_input(
         &mut command,
+        input,
         deadline,
         Capture::Complete(limit),
         Capture::Tail(8192),
@@ -603,7 +736,7 @@ fn run(
             stdout,
             stderr,
         }) => Ok((status, stdout, stderr)),
-        Ok(BoundedOutput::TimedOut { .. }) => Err(GitError::TimedOut),
+        Ok(BoundedOutput::TimedOut) => Err(GitError::TimedOut),
         Err(RunError::Spawn(e)) => Err(GitError::Unavailable(format!(
             "cannot start read-only Git operation: {e}"
         ))),
@@ -615,29 +748,34 @@ fn run(
     }
 }
 
+/// Hand each NUL-ended record of Git's answer, however long that is, to `each`.
+pub(crate) fn records(
+    cwd: &Path,
+    args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
+    deadline: Instant,
+    mut each: impl FnMut(&[u8]) -> Result<(), String>,
+) -> Result<(), GitError> {
+    let (status, bytes, errors) = run_with_errors(cwd, args, env, deadline, usize::MAX)?;
+    if !status.success() {
+        return Err(unanswered(args, status));
+    }
+    if !errors.is_empty() {
+        return Err(warned());
+    }
+    for record in bytes.split_inclusive(|byte| *byte == 0) {
+        let whole = record.strip_suffix(b"\0");
+        each(whole.ok_or_else(|| corrupt("Git NUL enumeration is incomplete"))?)
+            .map_err(GitError::Corrupt)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[path = "../tests/support/git.rs"]
 pub mod test_support;
 
-#[cfg(test)]
-mod plain_tests {
-    use super::unverbatim;
-
-    #[test]
-    fn a_verbatim_drive_or_share_path_loses_its_prefix_and_others_pass() {
-        assert_eq!(unverbatim(r"\\?\C:\a\b").as_deref(), Some(r"C:\a\b"));
-        assert_eq!(
-            unverbatim(r"\\?\UNC\srv\share\a").as_deref(),
-            Some(r"\\srv\share\a")
-        );
-        assert_eq!(unverbatim(r"\\?\GLOBALROOT\Device\X"), None);
-        assert_eq!(unverbatim(r"\\?\Volume{1}\a"), None);
-        assert_eq!(unverbatim(r"C:\a"), None);
-        assert_eq!(unverbatim("/tmp/a"), None);
-    }
-}
-
-/// Process tests on every platform: what they check is how a real Git child's
+/// Process tests: what they check is how a real Git child's
 /// pipes and deadline are handled, which only the operating system shows.
 #[cfg(test)]
 mod run_tests {
@@ -682,7 +820,7 @@ mod run_tests {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::standing;
     use langspan_core::Standing;

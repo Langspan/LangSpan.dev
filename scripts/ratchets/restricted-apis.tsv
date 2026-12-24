@@ -1,5 +1,4 @@
 process	src/checks/integrate.rs	1
-process	src/checks/landing/follow.rs	1
 process	src/checks/landing/quarantine.rs	1
 process	src/checks/landing/submission.rs	1
 sleep	src/checks/integrate.rs	1

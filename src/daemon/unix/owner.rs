@@ -1,19 +1,17 @@
 use super::{
     Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, MAX_HELD,
-    PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, Transfer,
-    WATCH_EVERY, auto_check_of, boundary_session, compact_daily, forward_report, forward_transfer,
-    handle, indexed_workspaces, interface_message, is_report, is_transfer, next_workspace,
-    note_turned_on, notify, observe_elsewhere, panic_for_test, retired, scan_due, scan_timing_of,
-    stale_pass, stale_report, touched_workspace, turning_on,
+    PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, WATCH_EVERY,
+    auto_check_of, boundary_session, handle, indexed_workspaces, interface_message, next_workspace,
+    observe_elsewhere, panic_for_test, rest_after, retired, scan_due, scan_timing_of, stale_report,
+    touched_workspace,
 };
 use super::{AskedToStop, Inputs, auto_check, auto_check_message};
-use crate::daemon::report_worker::ReportJob;
+use crate::daemon::scan_worker::{MOST_PATIENCE, PATIENCE};
 use crate::daemon::subscriptions::Hub;
-use crate::daemon::wake_worker::Wakes;
 use crate::time::clock::Clock;
 use langspan_core::{Command, Outcome};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
     time::{Duration, Instant},
@@ -22,10 +20,9 @@ use tokio::sync::Semaphore;
 
 pub(super) struct Parts {
     pub(super) store: Store,
+    pub(super) database: PathBuf,
     pub(super) graph_path: PathBuf,
     pub(super) directory: PathBuf,
-    pub(super) transfer_sender: mpsc::SyncSender<Transfer>,
-    pub(super) report_sender: mpsc::SyncSender<ReportJob>,
     pub(super) liveness_worker: LivenessWorker,
     pub(super) workspace_reader: Reader,
     pub(super) check_sender: mpsc::SyncSender<auto_check::Message>,
@@ -33,9 +30,6 @@ pub(super) struct Parts {
     pub(super) scan_sender: mpsc::SyncSender<crate::daemon::scan_worker::ScanJob>,
     pub(super) scan_results: mpsc::Receiver<ScanResult>,
     pub(super) index_sender: mpsc::SyncSender<IndexWork>,
-    pub(super) promotion_tick: tokio::sync::watch::Sender<()>,
-    pub(super) wakes: Wakes,
-    pub(super) notice_sender: mpsc::SyncSender<notify::Notice>,
     pub(super) asked_to_stop: AskedToStop,
     pub(super) anchor: StateAnchor,
     pub(super) idle_limit: Option<Duration>,
@@ -45,9 +39,7 @@ pub(super) struct Parts {
     pub(super) activity: Activity,
     pub(super) check_runs: auto_check::Runs,
     pub(super) write_counts: auto_check::WriteCounts,
-    pub(super) retention_days: Option<u32>,
-    pub(super) handoff_after: Duration,
-    pub(super) link_epochs: crate::daemon::remote_worker::LinkEpochs,
+    pub(super) retention_days: u32,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -64,49 +56,81 @@ pub(super) enum Flow {
 const INITIAL_PRUNE_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
 
+/// The longest wait between turns. A scan looks at every file, which in a
+/// very large repository takes long enough that a turn every two seconds
+/// would keep a core busy. In quiet, thirty times a look where that is longer.
+const LONGEST_REST: Duration = Duration::from_secs(30);
+const STIRS: Duration = Duration::from_secs(120);
+
 pub(super) struct Owner {
-    parts: Parts,
-    handoffs: notify::Handoffs,
+    pub(super) parts: Parts,
     scan_pending: bool,
+    /// When the last scan began, and whether it was an urgent one.
+    scan_began: Instant,
+    was_urgent: bool,
     graph_reader: Option<crate::graph::Index>,
     scan_every: Duration,
     urgent_after: Duration,
     next_scan: Instant,
-    next_liveness: Instant,
+    /// When an urgent scan may start. All checkouts share one allowance: a
+    /// fifth of a core for one busy checkout, half of one for any number.
+    next_urgent: Instant,
+    /// The files each checkout has that no scan got to yet.
+    unread: BTreeMap<String, u64>,
+    /// When a scan last found something, or a session last asked for one.
+    stirred: Instant,
+    unindexed: BTreeMap<String, IndexJob>,
+    pub(super) next_liveness: Instant,
     previous_workspace: Option<String>,
     previous_session: Option<String>,
     scan_errors: BTreeMap<String, String>,
     last_maintenance_error: Option<String>,
     urgent: VecDeque<String>,
-    last_scanned: HashMap<String, Instant>,
     next_compaction: Instant,
+    compaction: crate::daemon::upkeep::Compaction,
     next_watch: Instant,
-    refusals: langspan_core::Refusals,
     retired_workspaces: BTreeSet<String>,
     pending_forget: BTreeSet<String>,
     prune_pending: bool,
     prune_in_flight: bool,
-    prune_retry_at: Option<Instant>,
+    pub(super) prune_retry_at: Option<Instant>,
     prune_backoff: Duration,
     prune_results_tx: mpsc::SyncSender<PruneResult>,
     prune_results_rx: mpsc::Receiver<PruneResult>,
 }
 
-fn raise(notice_sender: &mpsc::SyncSender<notify::Notice>, notice: notify::Notice) {
-    let kind = notice.kind.name();
-    if notice_sender.try_send(notice).is_err() {
-        crate::text::log_line::log_json(
-            &serde_json::json!({"level":"info","event":"notice_dropped","kind":kind,"reason":"queue_full"}),
-        );
+fn is_needed(parts: &Parts, now: u64) -> bool {
+    let state = parts.store.state();
+    parts.slots.available_permits() < parts.max_clients
+        || parts.held.available_permits() < MAX_HELD
+        || parts.check_runs.any()
+        || (state.session_liveness().values())
+            .any(|agent| agent.status != langspan_core::LivenessStatus::Exited)
+        || (state.leases().values()).any(|hold| langspan_core::live_lease(state, hold, now))
+}
+
+/// While something stirs in one of `checkouts`, each gets a fiftieth of a core
+/// and all of them a tenth, or a fifth where looks take long; once nothing does
+/// they share a fiftieth. A `most` shortened for a test stays the longest.
+fn rest_of_turn(took: Duration, most: Duration, stirs: bool, checkouts: usize) -> Duration {
+    if most < Duration::from_secs(2) {
+        return rest_after(took, 50, most);
     }
+    let (times, least, longest) = if stirs {
+        (50 / checkouts.clamp(1, 5) as u32 - 1, 4, LONGEST_REST)
+    } else {
+        (49, 49, LONGEST_REST.max(took * 30))
+    };
+    rest_after(took, times, most).max((took * least).min(longest))
 }
 
 impl Owner {
-    pub(super) fn start(mut parts: Parts, clock: &impl Clock) -> Self {
-        let handoffs = notify::Handoffs::default();
-        crate::daemon::wake_worker::record_interrupted(&mut parts.store);
-        let (scan_every, urgent_after) =
-            scan_timing_of(std::env::var("LANGSPAN_TEST_SCAN_EVERY_MS").ok().as_deref());
+    pub(super) fn start(parts: Parts, clock: &impl Clock) -> Self {
+        let (scan_every, urgent_after) = scan_timing_of(
+            crate::text::test_setting::var("LANGSPAN_TEST_SCAN_EVERY_MS")
+                .ok()
+                .as_deref(),
+        );
         let next_scan = clock.instant();
         let next_liveness = clock.instant();
         let next_compaction = clock.instant();
@@ -114,22 +138,26 @@ impl Owner {
         let (prune_results_tx, prune_results_rx) = mpsc::sync_channel(4);
         let mut owner = Self {
             parts,
-            handoffs,
             scan_pending: false,
+            scan_began: next_scan,
+            was_urgent: false,
             graph_reader: None,
             scan_every,
             urgent_after,
             next_scan,
+            next_urgent: next_scan,
+            unread: BTreeMap::new(),
+            stirred: next_scan,
+            unindexed: BTreeMap::new(),
             next_liveness,
             previous_workspace: None,
             previous_session: None,
             scan_errors: BTreeMap::new(),
             last_maintenance_error: None,
             urgent: VecDeque::new(),
-            last_scanned: HashMap::new(),
             next_compaction,
+            compaction: Default::default(),
             next_watch,
-            refusals: langspan_core::Refusals::default(),
             retired_workspaces: BTreeSet::new(),
             pending_forget: BTreeSet::new(),
             prune_pending: false,
@@ -156,41 +184,39 @@ impl Owner {
     }
 
     pub(super) fn wait(&self) -> Duration {
+        let idle = if self.compaction.is_busy() { 5 } else { 100 };
         self.parts
             .store
-            .maintenance_wait(Duration::from_millis(100))
+            .maintenance_wait(Duration::from_millis(idle))
     }
 
     pub(super) fn step(&mut self, clock: &impl Clock, job: Option<Job>) -> Flow {
-        if let Some(job) = job {
-            self.serve(clock, job);
+        let idle = job.is_none();
+        let store = &mut self.parts.store;
+        if let Some(job) = job.and_then(|job| self.compaction.takes(store, job, clock.now_ms())) {
+            self.serve(job);
         }
         self.take_prune_result(clock);
         let now = clock.now_ms();
         self.maintain(now);
         self.take_scan(now);
+        self.index_waiting();
         let parts = &mut self.parts;
-        if let Some(days) = parts.retention_days
-            && parts
-                .store
-                .compaction_due(self.next_compaction, clock.instant())
+        if parts
+            .store
+            .compaction_due(self.next_compaction, clock.instant())
         {
             self.next_compaction = clock.instant() + COMPACTION_EVERY;
-            compact_daily(&mut parts.store, days);
+            self.compaction
+                .start(&parts.store, &parts.database, parts.retention_days);
         }
+        self.compaction
+            .step(&mut parts.store, &parts.database, idle);
         parts.liveness_worker.drain_periodic(&mut parts.store, now);
         if clock.instant() >= self.next_liveness {
             parts
                 .liveness_worker
                 .poll_periodic(parts.store.state(), &mut self.previous_session);
-            let _ = parts.promotion_tick.send(());
-            parts.wakes.tick(parts.store.state());
-            for notice in
-                self.handoffs
-                    .due(parts.store.state(), clock.instant(), parts.handoff_after)
-            {
-                raise(&parts.notice_sender, notice);
-            }
             self.next_liveness = clock.instant() + Duration::from_secs(1);
         }
         if let Some(signal) = parts.asked_to_stop.get() {
@@ -213,10 +239,10 @@ impl Owner {
                     code: 1,
                 };
             }
+            if is_needed(parts, now) {
+                parts.activity.touch_at(clock.instant());
+            }
             if let Some(limit) = parts.idle_limit
-                && parts.slots.available_permits() == parts.max_clients
-                && parts.held.available_permits() == MAX_HELD
-                && !parts.check_runs.any()
                 && parts.activity.idle_at(clock.instant()) >= limit
             {
                 return Flow::Stop {
@@ -228,10 +254,6 @@ impl Owner {
             }
         }
         parts.hub.committed();
-        let tapped = parts.store.take_tapped();
-        for notice in notify::notices_for(parts.store.state(), &tapped) {
-            raise(&parts.notice_sender, notice);
-        }
         if watch_ticked {
             self.check_retired_workspaces();
         }
@@ -246,20 +268,14 @@ impl Owner {
         Flow::Continue
     }
 
-    fn serve(&mut self, clock: &impl Clock, job: Job) {
+    fn serve(&mut self, job: Job) {
         let parts = &mut self.parts;
         panic_for_test(&job.request.request_id);
         if self.graph_reader.is_none() {
             self.graph_reader = crate::graph::Index::open_reader(&parts.graph_path).ok();
         }
-        if let Some(refused) = stale_report(parts.store.state(), &job)
-            .or_else(|| stale_pass(parts.store.state(), &parts.link_epochs, &job))
-        {
+        if let Some(refused) = stale_report(parts.store.state(), &job) {
             let _ = job.reply.send(refused);
-        } else if is_transfer(&job.request.command) {
-            forward_transfer(parts.store.state(), &parts.transfer_sender, job);
-        } else if is_report(&job.request.command) {
-            forward_report(&parts.store, &parts.report_sender, job);
         } else if let Some((job, probed)) = parts.liveness_worker.dispatch(&mut parts.store, job)
             && let Some((job, inputs)) = parts.workspace_reader.dispatch(&parts.store, job)
         {
@@ -272,9 +288,7 @@ impl Owner {
             let touched = touched_workspace(store.state(), &job.request.command);
             let check_before = auto_check_of(store.state(), &job.request.command);
             let boundary = boundary_session(&job.request.command);
-            let registration = crate::daemon::refusals::registration(&job.request.command);
-            let turning_on = turning_on(store.state(), &job.request.command);
-            let mut response = handle(store, graph_reader, &parts.directory, job.request, inputs);
+            let response = handle(store, graph_reader, &parts.directory, job.request, inputs);
             let removed = (!response.replayed)
                 .then(|| match &response.outcome {
                     Outcome::WorkspaceRemoval {
@@ -294,14 +308,6 @@ impl Owner {
                     _ => None,
                 })
                 .flatten();
-            note_turned_on(&parts.link_epochs, store.state(), turning_on);
-            crate::daemon::refusals::note(
-                &mut self.refusals,
-                registration,
-                store.state(),
-                &mut response,
-                clock.now_ms(),
-            );
             let messages = [
                 auto_check_message(
                     store.state(),
@@ -352,27 +358,67 @@ impl Owner {
         }
     }
 
+    /// Whether a first scan got further and has more to read.
+    fn goes_on(&mut self, workspace_id: &str, unread: u64) -> bool {
+        let before = self.unread.insert(workspace_id.to_owned(), unread);
+        unread > 0 && before.is_none_or(|before| before == 0 || unread < before)
+    }
+
+    fn index_waiting(&mut self) {
+        while let Some((id, job)) = self.unindexed.pop_first() {
+            let sent = self.parts.index_sender.try_send(IndexWork::Update(job));
+            if let Err(mpsc::TrySendError::Full(IndexWork::Update(job))) = sent {
+                self.unindexed.insert(id, job);
+                return;
+            }
+        }
+    }
+
     fn take_scan(&mut self, now: u64) {
-        let parts = &mut self.parts;
-        let store = &mut parts.store;
-        let Ok(ScanResult { of, snapshot }) = parts.scan_results.try_recv() else {
+        let Ok(ScanResult { of, snapshot, took }) = self.parts.scan_results.try_recv() else {
             return;
         };
         self.scan_pending = false;
         let workspace_id = of.workspace_id.clone();
+        let found = snapshot.as_ref().ok();
+        let goes_on =
+            found.is_some_and(|found| self.goes_on(&workspace_id, found.snapshot.coverage.omitted));
+        let nothing = found.is_none_or(|found| found.checked.found_nothing());
+        if self.was_urgent || !nothing {
+            self.stirred = self.scan_began;
+        }
+        let ended = self.scan_began + took;
+        if self.was_urgent {
+            let others_wait = self.urgent.iter().any(|id| *id != workspace_id);
+            let times = if others_wait || goes_on { 1 } else { 4 };
+            self.next_urgent = ended + rest_after(took, times, self.urgent_after.max(took));
+        } else {
+            let stirs = self.scan_began.duration_since(self.stirred) < STIRS;
+            let checkouts = self.parts.store.state().workspaces().len();
+            let rest = rest_of_turn(took, self.scan_every, stirs, checkouts);
+            self.next_scan = ended + rest;
+        }
+        let late = found.is_none() && (PATIENCE..MOST_PATIENCE).contains(&took);
+        if (goes_on || self.was_urgent && late) && !self.urgent.contains(&workspace_id) {
+            self.urgent.push_back(workspace_id.clone());
+        }
+        let parts = &mut self.parts;
+        let store = &mut parts.store;
         let retired_scan = self.retired_workspaces.contains(&workspace_id) || retired(&of.root);
         let recorded = if of.is_current(store.state()) && !retired_scan {
             snapshot
-                .and_then(|(snapshot, baseline)| {
-                    store.record_verified_scan(&workspace_id, &snapshot, baseline, now)?;
-                    let _ = parts.index_sender.try_send(IndexWork::Update(IndexJob {
+                .and_then(|scanned| {
+                    let snapshot = &scanned.snapshot;
+                    store.record_verified_scan(&workspace_id, snapshot, scanned.checked, now)?;
+                    let job = IndexJob {
                         of,
-                        scan: crate::graph::ScanView::of(&snapshot),
+                        scan: scanned.view,
                         live: indexed_workspaces(store.state()),
-                    }));
+                    };
+                    self.unindexed.insert(workspace_id.clone(), job);
                     Ok(crate::store::bound_scan_coverage(
                         &workspace_id,
-                        snapshot.coverage,
+                        snapshot.coverage.clone(),
                     ))
                 })
                 .map_err(|e| e.to_string())
@@ -428,46 +474,30 @@ impl Owner {
     }
 
     fn start_scan(&mut self, clock: &impl Clock) {
-        let urgent_after = self.urgent_after;
-        let urgent_due = self.urgent.iter().any(|id| {
-            self.last_scanned
-                .get(id)
-                .is_none_or(|at| clock.instant().saturating_duration_since(*at) >= urgent_after)
-        });
-        if !scan_due(
-            clock.instant(),
-            self.next_scan,
-            self.scan_pending,
-            urgent_due,
-        ) {
+        let now = clock.instant();
+        let urgent_due = now >= self.next_urgent && !self.urgent.is_empty();
+        if !scan_due(now, self.next_scan, self.scan_pending, urgent_due) {
             return;
         }
+        let turn_waits = self.was_urgent && now >= self.next_scan;
         self.check_retired_workspaces();
-        let store = &mut self.parts.store;
-        let last_scanned = &self.last_scanned;
-        let due = |id: &String| {
-            last_scanned
-                .get(id)
-                .is_none_or(|at| clock.instant().saturating_duration_since(*at) >= urgent_after)
-        };
-        let urgent = &mut self.urgent;
-        let previous_workspace = &mut self.previous_workspace;
-        let workspace =
-            std::iter::from_fn(|| urgent.iter().position(due).and_then(|at| urgent.remove(at)))
-                .find_map(|id| Registration::of(store.state(), &id).filter(|of| of.root.is_dir()))
-                .or_else(|| {
-                    let next = next_workspace(store.state(), previous_workspace.as_deref())
-                        .and_then(|(id, _)| Registration::of(store.state(), &id));
-                    if let Some(of) = &next {
-                        *previous_workspace = Some(of.workspace_id.clone());
-                    }
-                    next
-                });
+        let state = self.parts.store.state();
+        let urgent = (urgent_due && !turn_waits)
+            .then(|| {
+                std::iter::from_fn(|| self.urgent.pop_front())
+                    .find_map(|id| Registration::of(state, &id).filter(|of| of.root.is_dir()))
+            })
+            .flatten();
+        self.was_urgent = urgent.is_some();
+        let workspace = urgent.or_else(|| {
+            let (id, _) = next_workspace(state, self.previous_workspace.as_deref())?;
+            let next = Registration::of(state, &id)?;
+            self.previous_workspace = Some(next.workspace_id.clone());
+            Some(next)
+        });
         if let Some(of) = workspace {
             self.urgent.retain(|id| *id != of.workspace_id);
-            self.last_scanned
-                .insert(of.workspace_id.clone(), clock.instant());
-            let previous = store.previous_scan(&of.workspace_id);
+            let previous = self.parts.store.previous_scan(&of.workspace_id);
             match self.parts.scan_sender.try_send((of, previous)) {
                 Ok(()) => {
                     self.scan_pending = true;
@@ -477,15 +507,18 @@ impl Owner {
                 ),
             }
         }
-        self.next_scan = clock.instant() + self.scan_every;
+        self.scan_began = clock.instant();
+        if self.was_urgent {
+            self.next_urgent = self.scan_began + self.urgent_after;
+        } else {
+            self.next_scan = self.scan_began + self.scan_every;
+        }
     }
 
     fn drop_workspace_tracking(&mut self, workspace_id: &str) {
-        if let Some(cache) = &self.parts.store.semantic_cache {
-            cache.forget(workspace_id);
-        }
         self.urgent.retain(|id| id != workspace_id);
-        self.last_scanned.remove(workspace_id);
+        self.unread.remove(workspace_id);
+        self.unindexed.remove(workspace_id);
         self.scan_errors.remove(workspace_id);
     }
 

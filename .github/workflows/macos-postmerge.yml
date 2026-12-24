@@ -8,10 +8,9 @@ run-name: macOS post-merge${{ inputs.sha && format(' {0}', inputs.sha) || '' }}
 # run. On schedule, tests main HEAD and skips when main HEAD already has a
 # completed run. On workflow_dispatch with a `sha` input, validates that `sha`
 # is a 40-character ancestor of origin/main and runs the full macOS suite on
-# that commit. No separate soak job exists; this post-merge macOS full suite is
-# the soak. @next and @latest publish only a commit with a green run here
-# (scripts/green-sha.sh), and job main-red opens, updates or closes the
-# macOS main-red issue (`gate-checks ci-main-red`), which stops landings
+# that commit. A release publishes only when the commit it tags has a green run
+# here (scripts/green-sha.sh), and job main-red opens, updates or closes the
+# macOS main-red issue (scripts/main-red.sh), which stops landings
 # while it carries the main-red label.
 on:
   push:
@@ -190,10 +189,10 @@ jobs:
         run: |
           bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
-      - name: Check formatting, dependencies, lint, real integration tests and the demonstration
+      - name: Check formatting, dependencies, lint and real integration tests
         env:
-          LANGSPAN_BENCH_DRY_RUNS: skip
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
+          LANGSPAN_CHECK_LINT: "false"
           LANGSPAN_CHECK_PORTABLE: "false"
         run: sh scripts/check.sh
       - name: Put the test runner beside the test archive
@@ -208,9 +207,41 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+  macos-lint:
+    name: macOS lint
+    needs: [resolve]
+    if: needs.resolve.outputs.run == 'true'
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - run: rustup toolchain install
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-macos-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-macos-${{ hashFiles('rust-toolchain.toml') }}-
+      - env:
+          LANGSPAN_CHECK_LANE: lint
+          LANGSPAN_CHECK_PORTABLE: "false"
+        run: |
+          sh scripts/check.sh
+          bash scripts/gate-checks.sh --binary
+          tar -cf "$RUNNER_TEMP/gate-checks.tar" -C "$HOME/Library/Caches/langspan" gate-checks
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-checks-macos
+          path: ${{ runner.temp }}/gate-checks.tar
+          retention-days: 1
   macos-tests:
     name: macOS tests ${{ matrix.shard }}
-    needs: [resolve, macos]
+    needs: [resolve, macos, macos-lint]
     if: needs.resolve.outputs.run == 'true'
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 15
@@ -234,10 +265,13 @@ jobs:
           rustc --version
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: tests-macos
+          pattern: "*-macos"
+          merge-multiple: true
           path: ${{ runner.temp }}
-      - name: Put the test runner on PATH
+      - name: Put the test runner on PATH and gate-checks in its cache
         run: |
+          mkdir -p "$HOME/Library/Caches/langspan"
+          tar -xf "$RUNNER_TEMP/gate-checks.tar" -C "$HOME/Library/Caches/langspan"
           chmod 0755 "$RUNNER_TEMP/cargo-nextest"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Install Go for the real go test check
@@ -252,16 +286,11 @@ jobs:
           echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
           go version
-      - name: Install tmux for the real tmux adapter tests
-        run: |
-          command -v tmux >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tmux
-          tmux -V
       - name: Run this shard of the tests
         env:
           LANGSPAN_CHECK_LANE: shard
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
-          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
-          LANGSPAN_BENCH_DRY_RUNS: skip
+          LANGSPAN_TEST_PARTITION: slice:${{ matrix.shard }}/${{ strategy.job-total }}
         run: sh scripts/check.sh
       - name: Name the tests that passed only on retry
         if: always()
@@ -276,7 +305,7 @@ jobs:
           retention-days: 14
   macos-result:
     name: macOS
-    needs: [resolve, macos, macos-tests]
+    needs: [resolve, macos, macos-lint, macos-tests]
     if: always() && needs.resolve.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -307,6 +336,7 @@ jobs:
           EVENT: push
           CODE: "true"
           BUILD: ${{ needs.macos.result }}
+          LINT: ${{ needs.macos-lint.result }}
           TESTS: ${{ needs.macos-tests.result }}
         run: bash scripts/ci-shard-results.sh "$RUNNER_TEMP/junit"
       - name: Record the completed main commit
@@ -338,20 +368,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the toolchain from rust-toolchain.toml
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
       - name: Open, update or close the macOS main-red issue
         env:
           GH_TOKEN: ${{ github.token }}
           PLATFORM: macOS
           RESULT: ${{ needs.macos-result.result }}
+          FAILED: ${{ needs.macos-result.outputs.failed }}
           RUN_ID: ${{ github.run_id }}
-          WORKFLOW: macos-postmerge.yml
-          TESTED_SHA: ${{ needs.resolve.outputs.sha }}
+          SHA: ${{ needs.resolve.outputs.sha }}
           REPO: ${{ github.repository }}
           SERVER_URL: ${{ github.server_url }}
-          DRY_RUN: "false"
-        run: bash scripts/gate-checks.sh ci-main-red
+        run: bash scripts/main-red.sh report

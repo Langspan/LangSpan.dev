@@ -41,25 +41,25 @@ open coordination store: this store was last written by LangSpan 0.6.0 and holds
 
 Without a newer build named, the error is the existing one naming the
 sequence that failed: the store is damaged, not newer. No event is appended
-and nothing is reset in either case. Tests (`tests/store.rs`):
+and nothing is reset in either case. Tests (`tests/quick/store.rs`):
 `an_earlier_build_refuses_a_newer_store_with_one_line_naming_the_build_needed`
 (a recorded 99.1.0 and an event kind this build has no variant for),
 `the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one`,
-and `stores_written_by_earlier_releases_still_open`, which checks that a
+and `stores_written_by_the_release_before_still_open`, which checks that a
 golden store from before the table gains it.
 
 ## Compatibility policy
 
 What a build promises to builds before and after it.
 
-- **Clients.** The daemon answers clients of protocol version 3 to the
-  current one (10), each in its own shape, and agrees on features by named
-  capabilities ([ADR 0037](0037-protocol-capabilities.md)). An event a client
-  can't read is left out of its pages. A client of this build ignores fields
-  it doesn't know in responses ([ADR 0015](0015-version-tolerance.md)).
+- **Clients.** The daemon answers protocol version 10 and no other (since 23
+  December 2026; before, versions 3 to 10, each in its own shape). It sends
+  every client the whole answer. A client of this build ignores fields it
+  doesn't know in responses and reads an event it doesn't know as an opaque
+  one ([ADR 0015](0015-version-tolerance.md)).
 - **The store is forward-compatible, and backward only while readable.**
-  Every build opens every store an earlier release wrote; the golden stores in
-  `tests/fixtures/store-VERSION/` hold that. An earlier build opens a later
+  A build opens every store last written by a release from the floor (below)
+  on; the golden stores in `tests/fixtures/store-VERSION/` hold that. An earlier build opens a later
   build's store until the later build writes an event kind or field it lacks;
   from then on, a build with this ADR refuses with the line above. Releases up
   to 0.5.1 have no `newest_writer` table and can't be changed: they stop with
@@ -82,12 +82,10 @@ What a build promises to builds before and after it.
   version, an event kind or a stored field, or the schema marker says so in
   its notes, since each limits which earlier build can read what it writes.
 
-**Amended 4 December 2026.** Compare release fixtures with the preceding release.
-When the stored schema, wire version or fields, event kinds or capabilities
-change, name the compatibility impact in the release notes. A reviewer checks what
-the change means for older builds. Revisit if an earlier binary refuses a store
-for a reason the notes omitted.
-[ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md)
+**Amended 4 December 2026.** When the stored schema, wire version or fields,
+event kinds or capabilities change, name the compatibility impact in the
+release notes. A reviewer checks what the change means for older builds.
+Revisit if an earlier binary refuses a store for a reason the notes omitted.
 
 **Amended 8 December 2026 (store compatibility floor at 0.53.0 and `oldest_writer`).**
 Opening an existing store now checks a minimum compatibility floor of `0.53.0`
@@ -130,8 +128,15 @@ read-write open:
   `state.sqlite3` (and `state.sqlite3-wal`, `state.sqlite3-shm` if present)
   aside, and restart, noting that this discards coordination history.
 
+**Amended 23 December 2026 (floor at 0.70.0).** LangSpan has no users to
+carry along yet, so a build opens only stores last written by `0.70.0` or
+later. An unfinished `0.53` upgrade and a store without `oldest_writer`,
+`events.digest` or `chain_gaps` can no longer occur, and their checks are
+removed. Events that older releases wrote stay in an upgraded store as they
+are, so a field added to an event since then stays optional.
+
 **Amended 8 December 2026 (state files outside the store).** Landing,
-dispatch, hook and ownership state lives in files beside the store, and an
+hook and ownership state lives in files beside the store, and an
 earlier build can meet a field, enum variant or version a newer build wrote
 there. Each file either refuses in one line naming that file, or is read
 without the new data where ignoring it is safe. The refusal is:
@@ -141,7 +146,7 @@ without the new data where ignoring it is safe. The refusal is:
 ```
 
 It never names the state directory. Paths are relative to the state
-directory, except the repository files and the index export. A file a person
+directory, except the repository files. A file a person
 edits by hand keeps its parse error and adds "; if a newer LangSpan wrote it,
 upgrade, or move FILE aside", since an unknown key there may be a typo;
 `config.json` names the key to remove instead. A repository file is read from
@@ -153,39 +158,32 @@ change it at REVISION". `.langspan/land.json` keeps the state-file advice when
 
 | File | New field | New variant or version |
 | --- | --- | --- |
-| `dispatch/started.jsonl` | Refused | Refused |
-| `dispatch/failures.json` | Ignored | Refused |
-| `dispatch/worker-commit-jobs/JOB.json` | Refused | Refused |
-| `dispatch/worker-commit-receipts/JOB.json` | Refused | Refused |
-| `worker-commit-policy.json` | Refused | Refused |
-| `promote-repair/repo-HASH.json` | Ignored | Refused |
-| `promote-repair/landings.json` | Ignored | None to meet |
-| `promote-follow/KEY/state.json`, `runs/ID.json`, `pending/lsh1-push-*.json` | Ignored | None to meet |
+| `promote-repair/…`, `promote-follow/…` | Not read since promotion was removed | Same |
 | `land-batch/WORKSPACE/*.json`, `done/*.json` | Ignored; inside `process`, skipped with the line and kept | None to meet |
-| `land-queue/*.json`, `land-queue/ran/*.json` | Ignored | None to meet |
+| `land-queue/*.json` | Not read since held landings were removed; the files are left alone | Same |
 | `land-gate-WORKSPACE.log` failure record | Ignored | None to meet |
 | `promotion-proof/lsh1-full-*` (read when checking saved proof) | Ignored | Skipped |
 | `land-gate-base/BASE.json` | Not read, with one warning line naming the file; the base is asked again | Same |
 | `land-submissions/WORKSPACE/KEY/receipt.json` | A new top-level field is ignored; a new field in its `Command` is refused | Refused, including a new command |
-| `promotion-proof/lsh1-full-*` (checked before verifying) | A key this build doesn't write is refused, naming it as from a newer LangSpan or an edited record; known keys must still match exactly | None to meet |
 | `.langspan/promotion.json` (repository) | Hand-edited: "`.langspan/promotion.json` at REVISION is not valid: …", with the revision advice added | Same |
 | `.langspan/quarantine.json` (repository) | Hand-edited: the parse error, with the revision advice added | Names the version and revision, with the revision advice added |
 | `spool/ID.json` | Removed unsent (ADR 0014) | Removed unsent |
 | `journal/…` entries and `journal/pre/OPERATION` | Ignored; inside a file version, skipped with a warning; `commit --mine` names the unattributed lines | Same |
 | `shell/…` run records and edit marks, `shell-changes/…` notes | Ignored; inside a file version, skipped with a warning | Same |
 | `review/REPO.json` | Refused | Refused |
-| `websocket-clients.json` | Refused | None to meet |
 | `swarm/ID/launch.json`, `swarm/panes/KEY` | Refused | None to meet |
 | `swarm/calls/ID` | Ignored | Refused |
 | `swarm/choice.json` | Ignored | None to meet |
-| `watchers/SESSION/turn` | None to meet | Refused |
-| `rename-continuations/…`, `rename-receipts/…`, `waited-refused/…`, `issue-areas.json`, `setup-connections/…` | Skipped | Skipped |
+| `rename-continuations/…`, `rename-receipts/…`, `waited-refused/…`, `setup-connections/…` | Skipped | Skipped |
 | `config.json` | Refused, naming the key to remove | None to meet |
-| `prices.json` | Hand-edited: the parse error, with the newer-build advice added | Same |
 | `.langspan/land.json` (repository) | Hand-edited: the parse error, with the revision advice added | Refused, naming the revision |
-| `.langspan/wsjf.json` (repository) | Hand-edited: the parse error, with the revision advice added | Refused, naming the revision |
-| `.langspan/work-mix.json` (repository) | Hand-edited: the parse error, with the revision advice added | Names the version and the versions this build reads |
-| A source index export (`langspan graph import`) | Header refused: "the export was written by a newer LangSpan (…); upgrade, or export it again with this build"; a file record with a new field is counted as malformed | Header schema refused the same way |
+
+On 23 December 2026 `langspan dispatch` was removed. No build after 0.70.0
+reads `dispatch/`, `worker-commit-policy.json`, `issue-areas.json`,
+`.langspan/wsjf.json` or `.langspan/work-mix.json`; a file left there changes
+nothing. An earlier build still reads its own. The same holds for
+`watchers/`, which the between-steps watcher wrote until that day, and for
+`websocket-clients.json`, whose loopback WebSocket was removed that day too.
 
 "Ignored" fields are dropped if this build rewrites the file. These files
 hold progress and evidence that this build acts on only through fields it
@@ -200,13 +198,11 @@ the files, with the session that wrote them, whose lines it counted as no
 session's because their entry was skipped. A spool entry is
 owed for at most an hour. A skipped rename continuation or receipt, wait
 refusal, issue-area list or setup receipt makes the hook say less or ask
-again, never act on what it can't read. A file record of an index export
-that this build can't read is left out and counted, like any malformed one,
-so the import still says how much it loaded.
+again, never act on what it can't read.
 
 The five rows in `src/checks/landing/` were changed by owner decision while
 that code is otherwise frozen, in their refusal text only: the receipt goes
-through `text::newer_record`, as the dispatch files do; the two repository
+through `text::newer_record`, as the dispatch files did; the two repository
 files through `text::or_newer`, as `land.json` does; the proof record names
 a key this build doesn't write before it compares the rest; and the base
 result logs its warning through `text::log_line`.
@@ -220,3 +216,10 @@ result logs its warning through `text::log_line`.
 - A build with no release version (not `X.Y.Z`) never records itself.
 - Releases up to 0.5.1 still fail with a parse error on a newer store; the
   usage guide says so.
+
+**Amended 24 December 2026 (schema marker 5).** This build sets the marker to 5
+when it opens a store, before it writes anything else there. A build before it
+does not know the event `messages_read` ([ADR 0009](0009-agent-messages-and-handoff.md))
+and stops at the marker: `unsupported SQLite schema version 5; expected at most
+4`. It has read and written nothing by then. To go back, put back a copy of the
+store made before the update.

@@ -1,12 +1,12 @@
 //! `commit --mine`: this session's lines staged in a private index and committed with the owner's hooks.
 
 use super::attribution::{Owner, Reading, file_owners, lines_of};
-use super::commit::{COMMIT_TIMEOUT, MAX_DIFF_BYTES, diff, untracked};
+use super::commit::{COMMIT_TIMEOUT, MAX_DIFF_BYTES, diff, live_at, untracked};
 use super::commit_diff::{FileDiff, Hunk, apply_exactly, in_one_order, patch};
 use super::commit_notice::notify_writers;
 use super::reverts::{self, Revert};
 use super::status_mine::{current_head, private_name};
-use crate::ids::is_own;
+use crate::ids::{derived_from, is_own};
 use crate::ownership::journal::{self, Entry};
 use crate::regions::line_keys::Lines;
 use serde::Serialize;
@@ -71,7 +71,7 @@ const COMMIT_YOURSELF: &str = "Commit them yourself with paths you name (git com
 
 #[derive(Debug, Clone, Serialize)]
 pub struct MineReport {
-    /// `committed`, `partial` (committed, with `refused` left out),
+    /// `committed`, `partial` (committed, with `refused` or `running` left out),
     /// `nothing_to_commit` or `refused`.
     pub result: &'static str,
     pub session_id: String,
@@ -84,6 +84,10 @@ pub struct MineReport {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub claimed: Vec<String>,
     pub left: Vec<Left>,
+    /// The files a subagent of this session that may still run changed too,
+    /// with those subagents: left out whole unless they were named.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) running: BTreeMap<String, BTreeSet<String>>,
     pub refused: Vec<Refusal>,
     /// Lines a live peer added recently that the commit would remove: it is
     /// held once (result `refused`), and goes through when made again
@@ -136,6 +140,9 @@ impl MineReport {
                     out.push("Left out, because LangSpan could not tell whose they are:".into());
                 }
             }
+            "nothing_to_commit" if !self.running.is_empty() => {
+                out.push("Nothing was committed: the files below are left out.".into());
+            }
             "nothing_to_commit" => out.push(format!(
                 "Nothing of this session's is uncommitted ({}); nothing was committed.",
                 self.session_id
@@ -180,6 +187,16 @@ impl MineReport {
             if self.left.iter().any(|left| left.sessions.is_empty()) {
                 out.push("A file no session wrote, such as one a command of this session's generated, is committed when you name it: `langspan commit --mine -m MESSAGE PATH...`.".into());
             }
+            if self.left.iter().any(|left| !left.sessions.is_empty()) {
+                out.push("To take the work of a session that has ended, such as a subagent's: `langspan commit --mine --adopt ID -m MESSAGE`.".into());
+            }
+        }
+        for (path, sessions) in &self.running {
+            let whose = Vec::from_iter(sessions.iter().map(String::as_str)).join(", ");
+            out.push(match self.paths.contains(path) {
+                true => format!("{path} was taken because you named it, with the lines of {whose}, a subagent that may still run."),
+                false => format!("{path} is left out: {whose}, a subagent that may still run, changed it too. Wait until it ends and commit again, or name the file to take it anyway."),
+            });
         }
         if !self.left.is_empty() || !self.refused.is_empty() {
             out.push(
@@ -237,49 +254,6 @@ pub(crate) struct Planned {
     pub(crate) claimed: Vec<String>,
     pub(crate) left: Vec<Left>,
     pub(crate) refused: Vec<Refusal>,
-}
-
-/// Rewrites adopted entries back to their original writer so unattended
-/// planning (ADR 0062) never treats adopted lines as `me`'s own.
-pub(crate) fn unadopted_entries(entries: &[Entry]) -> Vec<Entry> {
-    entries
-        .iter()
-        .map(|entry| match &entry.adopted_from {
-            Some(original) => {
-                let mut cloned = entry.clone();
-                cloned.session_id = original.clone();
-                cloned
-            }
-            None => entry.clone(),
-        })
-        .collect()
-}
-
-/// Strict ADR 0026 planning for unattended worker commits (ADR 0062):
-/// disables path-based claiming of unobserved lines (`named: None`) and
-/// excludes adopted entries.
-pub(crate) fn plan_strict(
-    me: &str,
-    root: &Path,
-    files: Vec<FileDiff>,
-    entries: &[Entry],
-    head: &str,
-    deadline: Instant,
-) -> Planned {
-    let strict_entries = unadopted_entries(entries);
-    plan(
-        me,
-        root,
-        files,
-        &strict_entries,
-        Reading {
-            head: Some(head),
-            deadline,
-            made: None,
-            named: None,
-            versions: None,
-        },
-    )
 }
 
 pub(super) fn plan(
@@ -464,22 +438,6 @@ pub(super) fn git_in(
     git_bounded(root, args, index, deadline, MAX_DIFF_BYTES)
 }
 
-/// Runs one Git step with `prefix` `-c` arguments prepended, returning bounded
-/// redacted errors through `git::said` (ADR 0062).
-pub(crate) fn git_safe(
-    root: &Path,
-    prefix: &[String],
-    args: &[&str],
-    index: Option<&Path>,
-    deadline: Instant,
-    limit: usize,
-) -> Result<Vec<u8>, crate::Error> {
-    let mut full: Vec<&str> = Vec::with_capacity(prefix.len() + args.len());
-    full.extend(prefix.iter().map(String::as_str));
-    full.extend_from_slice(args);
-    git_bounded(root, &full, index, deadline, limit).map_err(Into::into)
-}
-
 /// The most characters of a Git command line named in an error.
 const SHOWN_COMMAND: usize = 160;
 
@@ -575,18 +533,6 @@ pub(super) fn stage(
     index: Option<&Path>,
     deadline: Instant,
 ) -> Result<(), String> {
-    stage_safe(root, git_dir, staged, index, &[], deadline).map_err(|e| e.to_string())
-}
-
-/// As `stage`, prepending `prefix` safe Git `-c` flags to every Git step.
-pub(crate) fn stage_safe(
-    root: &Path,
-    git_dir: &Path,
-    staged: &[(FileDiff, Choice)],
-    index: Option<&Path>,
-    prefix: &[String],
-    deadline: Instant,
-) -> Result<(), crate::Error> {
     let mut whole: Vec<&str> = Vec::new();
     let mut patches = Vec::new();
     let mut expected: Vec<(&str, Vec<u8>)> = Vec::new();
@@ -608,9 +554,8 @@ pub(crate) fn stage_safe(
         let base = if file.created {
             Vec::new()
         } else {
-            git_safe(
+            git_bounded(
                 root,
-                prefix,
                 &["cat-file", "blob", &format!(":{}", file.path)],
                 index,
                 deadline,
@@ -631,15 +576,14 @@ pub(crate) fn stage_safe(
     if !patches.is_empty() {
         let patch_file = git_dir.join(format!("{}.patch", private_name()));
         fs::write(&patch_file, &patches).map_err(|e| write_failed("the patch", &e))?;
-        let applied = git_safe(
+        let applied = git_bounded(
             root,
-            prefix,
             &[
                 "apply",
                 "--cached",
                 "--unidiff-zero",
                 "--whitespace=nowarn",
-                &crate::git::plain(patch_file.as_os_str()).to_string_lossy(),
+                &patch_file.to_string_lossy(),
             ],
             index,
             deadline,
@@ -648,9 +592,8 @@ pub(crate) fn stage_safe(
         let _ = fs::remove_file(&patch_file);
         applied?;
         for (path, after) in expected {
-            if git_safe(
+            if git_bounded(
                 root,
-                prefix,
                 &["cat-file", "blob", &format!(":{path}")],
                 index,
                 deadline,
@@ -659,8 +602,7 @@ pub(crate) fn stage_safe(
             {
                 return Err(format!(
                     "the patch of {path} was applied, but the index does not hold the version it should"
-                )
-                .into());
+                ));
             }
         }
     }
@@ -674,7 +616,7 @@ pub(crate) fn stage_safe(
             "--",
         ];
         args.extend(whole);
-        git_safe(root, prefix, &args, index, deadline, MAX_DIFF_BYTES)?;
+        git_bounded(root, &args, index, deadline, MAX_DIFF_BYTES)?;
     }
     Ok(())
 }
@@ -759,14 +701,13 @@ impl Hooks {
         gated: bool,
         timeout: Duration,
     ) -> Result<bool, String> {
-        let index = crate::git::plain(index.as_os_str());
         let gate: &std::ffi::OsStr = if gated {
             "declared".as_ref()
         } else {
             "".as_ref()
         };
         let env = [
-            ("GIT_INDEX_FILE", index.as_ref()),
+            ("GIT_INDEX_FILE", index.as_os_str()),
             ("GIT_EDITOR", ":".as_ref()),
             ("LANGSPAN_COMMIT_GATE", gate),
         ];
@@ -787,7 +728,7 @@ impl Hooks {
                 "the {name} hook ended without an exit code ({status})"
             )),
             None => Err(format!(
-                "the {name} hook did not finish within {} and was stopped",
+                "the {name} hook did not finish within {} and was stopped. Slow checks belong in the landing check: take them out of the commit hook, then commit again",
                 format_timeout(timeout)
             )),
         }
@@ -971,7 +912,7 @@ pub(super) fn commit_on(
 /// shorten it (`LANGSPAN_TEST_COMMIT_STEP_MS`) to show a slow check leaves
 /// the branch update its own.
 pub(super) fn step_budget() -> Duration {
-    std::env::var("LANGSPAN_TEST_COMMIT_STEP_MS")
+    crate::text::test_setting::var("LANGSPAN_TEST_COMMIT_STEP_MS")
         .ok()
         .and_then(|ms| ms.parse::<u64>().ok())
         .map_or(Duration::from_secs(60), |ms| {
@@ -1034,20 +975,16 @@ fn publish_commit(
     )))
 }
 
-/// The session `langspan commit --mine` (or `status --mine`) was run by,
-/// when not given: the one
-/// whose shell call running it now was recorded by the pre-tool hook.
-pub fn running_session(state_dir: &Path, root: &Path) -> Result<String, crate::Error> {
-    let root = fs::canonicalize(root)?;
-    let sessions = crate::shell::committing_sessions(state_dir, &root);
-    match sessions.len() {
-        1 => Ok(sessions.into_iter().next().unwrap_or_default()),
-        0 => Err(no_running_session(state_dir, &root).into()),
-        _ => Err(format!(
-            "several sessions are running `commit --mine`, `status --mine` or `check --mine` here now ({}); pass --session ID",
-            sessions.into_iter().collect::<Vec<_>>().join(", ")
-        )
-        .into()),
+/// The session a command that only a session can run acts for.
+pub fn running_session(
+    state_dir: &Path,
+    root: &Path,
+    given: Option<String>,
+) -> Result<crate::shell::sender::Sender, crate::Error> {
+    let sender = crate::shell::sender::Sender::running(state_dir, root, given, "--session")?;
+    match sender.session() {
+        Some(_) => Ok(sender),
+        None => Err(no_running_session(state_dir, root).into()),
     }
 }
 
@@ -1197,23 +1134,49 @@ pub(super) fn changed_files(
     Ok(files)
 }
 
-/// Commit only `session_id`'s changes in the checkout at `root`. With
+pub(super) fn is_below(me: &str, session: &str) -> bool {
+    session != me && is_own(me, session) && derived_from(session) != Some(me)
+}
+
+fn running_below(
+    (state_dir, root): (&Path, &Path),
+    me: &str,
+    entries: &[Entry],
+    deadline: Instant,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let theirs = || entries.iter().filter(|e| is_below(me, &e.session_id));
+    let asked = theirs().map(|entry| entry.session_id.as_str());
+    let live = theirs()
+        .next()
+        .and_then(|_| live_at(state_dir, root, asked, deadline).ok().flatten());
+    let runs = |s: &str| (live.as_ref()).is_none_or(|live| live.nearest(s) == Some(s));
+    let mut files = BTreeMap::<_, BTreeSet<_>>::new();
+    for entry in theirs().filter(|entry| runs(&entry.session_id)) {
+        let sessions = files.entry(entry.path.clone()).or_default();
+        sessions.insert(entry.session_id.clone());
+    }
+    files
+}
+
+/// Commit only the `sender`'s changes in the checkout at `root`. With
 /// `names` (relative to `root`), only those files' changes, and lines no
 /// session wrote in them as this session's where no other session has
 /// uncommitted changes (issue #685).
 pub fn commit_mine(
     state_dir: &Path,
     root: &Path,
-    (session_id, sender_source): (&str, &str),
+    sender: &crate::shell::sender::Sender,
     message: &str,
     names: &[String],
 ) -> Result<MineReport, crate::Error> {
+    let (session_id, _) = sender.named()?;
     if message.trim().is_empty() {
         return Err("a commit message is required (-m MESSAGE)".into());
     }
     let deadline = Instant::now() + Duration::from_secs(60);
     let base = root;
     let (root, git_dir) = checkout_paths(root, deadline)?;
+    super::own_folder::not_in_the_persons(state_dir, &root, session_id)?;
     let named = named_paths(base, &root, names)?;
     no_operation_under_way(&git_dir)?;
     let mut head = current_head(&root, deadline)
@@ -1221,7 +1184,15 @@ pub fn commit_mine(
     let mut moved = false;
     let (report, commit, taken, entries) = loop {
         let (entries, unread) = journal::entries_and_unread(state_dir, &root);
-        let files = changed_files(&root, &head, &named, deadline)?;
+        let mut files = changed_files(&root, &head, &named, deadline)?;
+        let mut below = running_below((state_dir, &root), session_id, &entries, deadline);
+        let mut running = BTreeMap::new();
+        files.retain(|file| {
+            let theirs = below.remove_entry(&file.path);
+            let alone = theirs.is_none();
+            running.extend(theirs);
+            alone || named.contains(&file.path)
+        });
         let reading = Reading {
             head: Some(&head),
             deadline,
@@ -1237,6 +1208,7 @@ pub fn commit_mine(
             paths: planned.staged.iter().map(|(f, _)| f.path.clone()).collect(),
             claimed: planned.claimed,
             left: planned.left,
+            running,
             refused: planned.refused,
             reverts: Vec::new(),
             reverts_unchecked: None,
@@ -1255,7 +1227,7 @@ pub fn commit_mine(
             &head,
             &entries,
             &mut report,
-            sender_source,
+            sender,
             deadline,
         );
         if planned.staged.is_empty() {
@@ -1326,7 +1298,8 @@ fn finalize_committed(
             .map(|short| String::from_utf8_lossy(&short).trim().to_owned())
             .unwrap_or_else(|_| commit.to_owned()),
     );
-    report.result = if report.refused.is_empty() {
+    let left_out = |path: &String| !report.paths.contains(path);
+    report.result = if report.refused.is_empty() && !report.running.keys().any(left_out) {
         "committed"
     } else {
         "partial"
@@ -1426,60 +1399,12 @@ fn update_shared_index(
     stage(root, git_dir, &planned.staged, None, deadline)
 }
 
-/// Strict ADR 0026 shared-index reconciliation for unattended worker commits
-/// (ADR 0062): diffs shared index vs working tree using `prefix`, reconciles
-/// only positively attributed unadopted hunks, and leaves peer staged/unstaged
-/// edits untouched.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn update_shared_index_strict(
-    root: &Path,
-    git_dir: &Path,
-    me: &str,
-    committed: &Committed,
-    entries: &[Entry],
-    made: &str,
-    prefix: &[String],
-    deadline: Instant,
-) -> Result<(), crate::Error> {
-    let pathspecs: Vec<String> = committed
-        .keys()
-        .map(|path| format!(":(literal){path}"))
-        .collect();
-    let mut files = super::commit::diff_safe(root, prefix, &[], &pathspecs, deadline)?;
-    files.extend(
-        super::commit::untracked_safe(root, root, prefix, &pathspecs, deadline)?
-            .into_iter()
-            .filter(|file| committed.contains_key(&file.path)),
-    );
-    let strict_entries = unadopted_entries(entries);
-    let reading = Reading {
-        head: Some(&format!("{made}^")),
-        deadline,
-        made: Some(made),
-        named: None,
-        versions: None,
-    };
-    let mut planned = plan(me, root, files, &strict_entries, reading);
-    planned
-        .refused
-        .retain(|r| !committed.get(&r.path).is_some_and(|l| l.contains(&r.lines)));
-    if let Some(refusal) = planned.refused.first() {
-        return Err(format!(
-            "{} ({}) does not split the same way against it: {}",
-            refusal.path, refusal.lines, refusal.reason
-        )
-        .into());
-    }
-    stage_safe(root, git_dir, &planned.staged, None, prefix, deadline)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// Named paths resolve against where the command runs, through `.`,
     /// `..` and a symlinked directory, and stay within the checkout.
-    #[cfg(unix)]
     #[test]
     fn named_paths_are_relative_to_the_command_and_inside_the_checkout() {
         let base = std::env::temp_dir().join(format!("ls-named-{}", private_name()));
@@ -1535,7 +1460,6 @@ mod tests {
 
     /// `..` after a symlinked directory leaves the directory the link points
     /// to (review of #692). Filesystem behavior is what is verified.
-    #[cfg(unix)]
     #[test]
     fn parent_after_a_symlinked_directory_follows_the_link_target() {
         let base = std::env::temp_dir().join(format!("ls-named-{}", private_name()));

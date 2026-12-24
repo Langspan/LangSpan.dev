@@ -1,18 +1,21 @@
 //! Starting a coordinator on demand (issue #159). A hook or `langspan mcp`
-//! that finds no coordinator for its state directory, where no login service
-//! is installed for that directory, starts `langspan daemon` detached in the
-//! background and goes on within its own budget.
+//! that finds no coordinator for its state directory starts `langspan daemon`
+//! detached in the background and goes on within its own budget.
 //!
 //! Exactly one coordinator per state directory: the daemon's own lock on
 //! `daemon.lock` already makes a second one exit before it touches the
 //! socket. This module also keeps concurrent callers from starting more than
 //! one process: a caller starts one only while it holds `autostart.lock`,
 //! after checking again under that lock, and records when it did. Another
-//! caller within `RETRY_AFTER_MS` of that start does not start one, so a
-//! coordinator that cannot start (a damaged store, a full disk) costs each
-//! hook a lock and a file read, not a process and a wait.
+//! caller within `RETRY_AFTER_MS` of a start that never became ready does not
+//! start one, so a coordinator that cannot start (a damaged store, a full disk)
+//! costs each hook a lock and a file read, not a process and a wait.
 
-use crate::{fs::local, process::bounded::wait_for_deadline};
+use crate::{
+    fs::local,
+    ipc::client::{held, open_lock},
+    process::bounded::wait_for_deadline,
+};
 use std::{
     ffi::OsString,
     fs,
@@ -25,7 +28,7 @@ use std::{
 /// Turns the on-demand start off when set to `off`.
 pub const ENV: &str = "LANGSPAN_AUTOSTART";
 const LOCK: &str = "autostart.lock";
-/// How long after one start no caller starts another.
+/// How long after a start that never became ready no caller starts another.
 pub const RETRY_AFTER_MS: u64 = 30_000;
 /// A log larger than this is moved to `daemon.log.1` before a start.
 const LOG_LIMIT: u64 = 8 << 20;
@@ -51,6 +54,11 @@ const KEPT_ENV: [&str; 19] = [
     "WAYLAND_DISPLAY",
     "DBUS_SESSION_BUS_ADDRESS",
     "LANGSPAN_STATE_DIR",
+];
+const SET_BY_HOSTS_IN_THEIR_SANDBOX: [&str; 3] = [
+    "CODEX_SANDBOX",
+    "CODEX_SANDBOX_NETWORK_DISABLED",
+    "SANDBOX_RUNTIME",
 ];
 /// The variables `UserHome` reads to find directories in a home. An
 /// explicit home ignores them, so a coordinator started for one gets none.
@@ -98,6 +106,52 @@ pub fn child_environment(
     kept
 }
 
+const SETUP_ENVIRONMENT: &str = "setup-environment.json";
+
+fn chosen_at_setup(name: &OsString) -> bool {
+    name == "PATH" || crate::hosts::HOST_DIRS.iter().any(|dir| name == *dir)
+}
+
+pub(crate) fn remember_environment(
+    state_dir: &Path,
+    home: Option<&Path>,
+) -> Result<(), crate::Error> {
+    prepare_state_dir(state_dir)?;
+    let mut chosen = std::collections::BTreeMap::new();
+    for (name, value) in child_environment(std::env::vars_os(), home) {
+        if let (true, Some(name), Some(value)) =
+            (chosen_at_setup(&name), name.to_str(), value.to_str())
+        {
+            let value = match name {
+                "PATH" => {
+                    let absolute = value.split(':').filter(|dir| dir.starts_with('/'));
+                    absolute.collect::<Vec<_>>().join(":")
+                }
+                _ => value.to_owned(),
+            };
+            chosen.insert(name.to_owned(), value);
+        }
+    }
+    local::replace_private(state_dir, SETUP_ENVIRONMENT, &serde_json::to_vec(&chosen)?)
+}
+
+fn environment(directory: &Path, home: Option<&Path>) -> Vec<(OsString, OsString)> {
+    let mut environment = child_environment(std::env::vars_os(), home);
+    let chosen = local::read_private(&directory.join(SETUP_ENVIRONMENT), 64 << 10);
+    let chosen = chosen.ok().flatten().and_then(|bytes| {
+        serde_json::from_slice::<std::collections::BTreeMap<String, String>>(&bytes).ok()
+    });
+    if let Some(chosen) = chosen {
+        environment.retain(|(name, _)| !chosen_at_setup(name));
+        environment.extend(
+            chosen
+                .into_iter()
+                .map(|(name, value)| (name.into(), value.into())),
+        );
+    }
+    environment
+}
+
 /// What `ensure` found or did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -113,6 +167,13 @@ pub enum Outcome {
 }
 
 impl Outcome {
+    pub(crate) fn is_ready(&self) -> bool {
+        matches!(
+            self,
+            Outcome::Running | Outcome::Started { ready: true, .. }
+        )
+    }
+
     /// One structured log line for stderr, or none when nothing happened.
     pub fn log_line(&self, state_dir: &Path) -> Option<serde_json::Value> {
         let line = match self {
@@ -149,66 +210,34 @@ pub fn disabled() -> bool {
 }
 
 /// Makes sure a coordinator runs for `state_dir`, starting one if none
-/// accepts connections and `service_installed` is false. Waits at most until
-/// `deadline`, and returns at once when another caller holds the start lock
-/// past it. `executable` is the `langspan` binary to start; `home` is an
+/// accepts connections. Waits at most until `deadline`, and returns at once
+/// when another caller holds the start lock past it. `executable` is the `langspan` binary to start; `home` is an
 /// explicit `--home`, which the coordinator's host checks then read instead
 /// of `HOME`.
 pub fn ensure(
     state_dir: &Path,
     executable: &Path,
     home: Option<&Path>,
-    service_installed: bool,
     deadline: Instant,
 ) -> Outcome {
-    if Instant::now() >= deadline {
-        return Outcome::Skipped("no_time_left");
-    }
     if crate::ipc::client::accepts(state_dir, probe_deadline(deadline)) {
         return Outcome::Running;
     }
     if disabled() {
         return Outcome::Skipped("disabled");
     }
-    if service_installed {
-        return Outcome::Skipped("service_installed");
+    if Instant::now() >= deadline {
+        return Outcome::Skipped("no_time_left");
+    }
+    if SET_BY_HOSTS_IN_THEIR_SANDBOX
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+    {
+        return Outcome::Skipped("inside_a_sandbox");
     }
     match start(state_dir, executable, home, deadline) {
         Ok(outcome) => outcome,
         Err(error) => Outcome::Failed(error.to_string()),
-    }
-}
-
-/// Whether a coordinator runs for `state_dir`: one holds `daemon.lock` from
-/// before it binds its socket until its process ends, so a coordinator that
-/// is starting, or too busy to accept a connection, counts too.
-pub fn running(state_dir: &Path) -> Result<bool, crate::Error> {
-    match open_lock(state_dir)? {
-        Some(lock) => held(&lock),
-        None => Ok(false),
-    }
-}
-
-/// `daemon.lock` in `state_dir`, or none when it or the directory is absent,
-/// so no coordinator ever ran there.
-fn open_lock(state_dir: &Path) -> Result<Option<fs::File>, crate::Error> {
-    let path = state_dir.join("daemon.lock");
-    match fs::symlink_metadata(&path) {
-        Ok(_) => Ok(Some(local::private_file(&path, false)?)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("cannot read {}: {error}", path.display()).into()),
-    }
-}
-
-/// Whether another process holds `lock`. Taking it to find out keeps it
-/// only until `lock` is dropped.
-fn held(lock: &fs::File) -> Result<bool, crate::Error> {
-    match lock.try_lock() {
-        Ok(()) => Ok(false),
-        Err(fs::TryLockError::WouldBlock) => Ok(true),
-        Err(fs::TryLockError::Error(error)) => {
-            Err(format!("cannot tell whether a coordinator holds daemon.lock: {error}").into())
-        }
     }
 }
 
@@ -222,12 +251,15 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
     let Some(lock) = open_lock(state_dir)? else {
         return Ok(false);
     };
-    loop {
+    let asked = crate::protocol::Request::new("uninstall", langspan_core::Command::Version);
+    let answer = loop {
         if !held(&lock)? {
             return Ok(false);
         }
-        if crate::ipc::client::accepts(state_dir, probe_deadline(deadline)) {
-            break;
+        if crate::ipc::client::accepts(state_dir, probe_deadline(deadline))
+            && let Ok(answer) = crate::ipc::client::call_until(state_dir, &asked, deadline)
+        {
+            break answer;
         }
         if Instant::now() >= deadline {
             return Err(format!(
@@ -237,9 +269,8 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
             .into());
         }
         wait_for_deadline(Instant::now() + Duration::from_millis(20));
-    }
-    let asked = crate::protocol::Request::new("uninstall", langspan_core::Command::Version);
-    let pid = match crate::ipc::client::call_until(state_dir, &asked, deadline)?.outcome {
+    };
+    let pid = match answer.outcome {
         langspan_core::Outcome::Version { pid, .. } => pid,
         other => return Err(format!("the coordinator answered {other:?} when asked for its process id; stop it yourself and run this again").into()),
     };
@@ -257,53 +288,65 @@ pub fn stop(state_dir: &Path, deadline: Instant) -> Result<bool, crate::Error> {
     Ok(true)
 }
 
-/// Stops process `pid`: SIGTERM on Unix. Windows has no such signal, so
-/// the process ends at once, as with SIGKILL; its lock and pipe end with it.
+/// Stops process `pid` with SIGTERM.
 fn terminate(pid: u32) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        let process = i32::try_from(pid)
-            .ok()
-            .and_then(rustix::process::Pid::from_raw)
-            .ok_or(std::io::ErrorKind::InvalidInput)?;
-        rustix::process::kill_process(process, rustix::process::Signal::TERM)?;
-        Ok(())
-    }
-    #[cfg(windows)]
-    {
-        langspan_windows::terminate_process(pid)
-    }
+    let process = i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .ok_or(std::io::ErrorKind::InvalidInput)?;
+    rustix::process::kill_process(process, rustix::process::Signal::TERM)?;
+    Ok(())
 }
 
 /// Waits until `deadline` for the coordinator, process `pid`, to free
 /// `daemon.lock`, which it holds until its process ends. A connect that
 /// fails is no such proof: one bounded by a deadline already past fails too.
 fn wait_for_exit(lock: &fs::File, pid: u32, deadline: Instant) -> Result<(), crate::Error> {
+    take(lock, deadline).map_err(|error| match error {
+        fs::TryLockError::WouldBlock => format!(
+            "the coordinator, process {pid}, did not stop in time; run `kill {pid}` and run this again"
+        ),
+        fs::TryLockError::Error(error) => {
+            format!("cannot tell whether the coordinator, process {pid}, stopped: {error}")
+        }
+    })?;
+    Ok(())
+}
+
+pub(crate) fn take(lock: &fs::File, deadline: Instant) -> Result<(), fs::TryLockError> {
     loop {
         match lock.try_lock() {
-            Ok(()) => return Ok(()),
-            Err(fs::TryLockError::WouldBlock) => {}
-            Err(fs::TryLockError::Error(error)) => {
-                return Err(format!(
-                    "cannot tell whether the coordinator, process {pid}, stopped: {error}"
-                )
-                .into());
+            Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                wait_for_deadline(Instant::now() + Duration::from_millis(20));
             }
+            taken => return taken,
         }
-        if Instant::now() >= deadline {
-            return Err(format!(
-                "the coordinator, process {pid}, did not stop in time; run `kill {pid}` and run this again"
-            )
-            .into());
-        }
-        wait_for_deadline(Instant::now() + Duration::from_millis(20));
     }
+}
+
+pub(crate) fn became_ready(directory: &Path) {
+    let _ = fs::File::options()
+        .write(true)
+        .truncate(true)
+        .open(directory.join(LOCK));
 }
 
 /// A connect bounded to a small part of the caller's wait.
 fn probe_deadline(deadline: Instant) -> Instant {
     deadline.min(Instant::now() + Duration::from_millis(100))
 }
+
+/// Only bash reads a descriptor of two digits here.
+const WITHOUT_OTHER_FILES: &str = r#"for f in /dev/fd/*; do f=${f##*/}
+case $f in [0-2] | *[!0-9]*) ;; ?) eval "exec $f>&-" ;; *) [ -z "$BASH_VERSION" ] || eval "exec $f>&-" ;; esac; done
+"#;
+#[cfg(target_os = "macos")]
+const WITHOUT_THROTTLE: &str = r#"background=4
+[ "$(/bin/ps -o pri= -p $$)" -gt $background ] || [ ! -x /usr/bin/perl ] ||
+exec /usr/bin/perl -e 'my $PRIO_DARWIN_PROCESS = 4; setpriority($PRIO_DARWIN_PROCESS, 0, 0); exec @ARGV' /usr/sbin/taskpolicy -a "$0" "$@"
+"#;
+#[cfg(not(target_os = "macos"))]
+const WITHOUT_THROTTLE: &str = "";
 
 fn start(
     state_dir: &Path,
@@ -344,13 +387,16 @@ fn start(
     lock.write_all(now.to_string().as_bytes())?;
     let log = open_log(&directory)?;
     let mut note = log.try_clone()?;
-    let child = crate::process::group::GroupCommand::configured(executable, |command| {
+    let child = crate::process::group::GroupCommand::configured("/bin/sh".as_ref(), |command| {
         command
+            .arg("-c")
+            .arg([WITHOUT_OTHER_FILES, WITHOUT_THROTTLE, r#"exec "$0" "$@""#].concat())
+            .arg(executable)
             .arg("daemon")
             .arg("--state-dir")
             .arg(&directory)
             .env_clear()
-            .envs(child_environment(std::env::vars_os(), home))
+            .envs(environment(&directory, home))
             .current_dir("/")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -392,7 +438,7 @@ pub fn open_log(directory: &Path) -> Result<fs::File, crate::Error> {
 
 /// Refuses a state directory too long for the coordinator's socket, before
 /// anything is changed for it.
-pub fn check_state_dir(state_dir: &Path) -> Result<(), crate::Error> {
+pub(crate) fn check_state_dir(state_dir: &Path) -> Result<(), crate::Error> {
     local::check_socket_fits(state_dir)
 }
 
@@ -422,15 +468,6 @@ mod tests {
         .collect()
     }
 
-    /// A host directory as the coordinator is given it: on Windows a path
-    /// without a drive is not absolute, so it gains the current one.
-    fn resolved(dir: &str) -> String {
-        std::path::absolute(dir)
-            .unwrap()
-            .to_string_lossy()
-            .into_owned()
-    }
-
     fn value<'a>(env: &'a [(OsString, OsString)], name: &str) -> Option<&'a str> {
         env.iter()
             .find(|(key, _)| key == name)
@@ -458,7 +495,14 @@ mod tests {
             assert!(error.contains("kill 42"), "{error}");
         }
         assert!(start.elapsed() >= Duration::from_millis(300));
-        held.unlock().unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                wait_for_deadline(Instant::now() + Duration::from_millis(50));
+                held.unlock().unwrap();
+            });
+            take(&waiting, Instant::now() + Duration::from_secs(10)).unwrap();
+        });
+        waiting.unlock().unwrap();
         wait_for_exit(&waiting, 42, start).unwrap();
         fs::remove_dir_all(&directory).unwrap();
     }
@@ -471,7 +515,7 @@ mod tests {
             ("CLAUDE_CONFIG_DIR", "/cfg/claude"),
             ("CODEX_HOME", "/cfg/codex"),
         ] {
-            assert_eq!(value(&env, name), Some(resolved(dir).as_str()), "{name}");
+            assert_eq!(value(&env, name), Some(dir), "{name}");
         }
         assert_eq!(value(&env, "XDG_STATE_HOME"), Some("/home/u/state"));
         assert_eq!(value(&env, "ANTHROPIC_API_KEY"), None);

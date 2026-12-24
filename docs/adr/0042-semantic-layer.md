@@ -2,8 +2,7 @@
 
 **Number:** This ADR was 0035, a number two others shared, until 28 November
 2026 (issue #633). Earlier text that cites "ADR 0035" for the semantic layer,
-symbol matching by name or its amendment means this one; the old path
-redirects here.
+symbol matching by name or its amendment means this one.
 
 **Status:** Accepted. Decided by the owner, 25 November 2026. Places the
 derived source index ([ADR 0008](0008-derived-source-index.md)) and its
@@ -110,8 +109,10 @@ assign, sequence or run agent work, and it does not host an agent runtime.
 
 **Amended 4 December 2026.** The restriction on assigning and running work applies
 to the semantic layer. That layer reports overlaps and interface changes. With the
-owner's grant, dispatch starts a worker from the issue queue. Wake and swarm
-launch each have their own grants and limits. The selected host runs the agent.
+owner's grant, dispatch starts a worker from the issue queue (removed on
+23 December 2026). Wake did too,
+until it was removed the same day. Swarm launch has its own grant and limits. The
+selected host runs the agent.
 Revisit if an index result or model judgment can start work or change a refusal.
 [ADR 0047](0047-coordinating-planned-work.md)
 [ADR 0049](0049-wake-an-agent-for-an-untaken-message.md)
@@ -144,14 +145,6 @@ served by three rows:
   worktree's branch, it alerts until the peer's `HEAD` contains the commit
   (`merge-base --is-ancestor`), even after its session ended, and never
   after ([ADR 0029](0029-break-alerts-at-write-time.md)).
-
-[B26 (#39)](https://github.com/Langspan/LangSpan.dev/issues/39) serves the
-same family on a host without hooks: the agent asks before it writes
-(`langspan_check_write`). The answer follows the rules above. It reports a
-signature change or removal only while the index still shows it, and a body
-change only from lines the line journal attributes, in a file indexed at its
-current content. Every symbol carries `confidence: "name_match"`. The answer
-is bounded, counts what it left out and refuses nothing.
 
 **The semantic index never leaves the machine.** Cross-machine publications
 ([ADR 0006](0006-remote-awareness-through-git-refs.md)) carry activity

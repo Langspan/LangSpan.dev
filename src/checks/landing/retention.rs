@@ -9,7 +9,7 @@ use std::{
 const CHECKOUTS: usize = 8;
 const MAX_AGE: Duration = Duration::from_secs(48 * 3600);
 
-pub(super) fn limit(name: &str, default: u64) -> Result<u64, Error> {
+fn limit(name: &str, default: u64) -> Result<u64, Error> {
     match std::env::var(name) {
         Ok(value) => value
             .parse()
@@ -21,22 +21,16 @@ pub(super) fn limit(name: &str, default: u64) -> Result<u64, Error> {
 
 fn volume_bytes(state: &Path) -> Result<(u64, u64), Error> {
     #[cfg(debug_assertions)]
-    if let Ok(value) = std::env::var("LANGSPAN_TEST_STATE_VOLUME") {
+    if let Ok(value) = crate::text::test_setting::var("LANGSPAN_TEST_STATE_VOLUME") {
         let (free, total) = value.split_once('/').ok_or("expected free/total bytes")?;
         return Ok((free.parse()?, total.parse()?));
     }
-    #[cfg(unix)]
-    {
-        let volume = rustix::fs::statvfs(state)?;
-        Ok((
-            volume.f_bavail.saturating_mul(volume.f_frsize),
-            volume.f_blocks.saturating_mul(volume.f_frsize),
-        ))
-    }
-    #[cfg(windows)]
-    {
-        Ok(langspan_windows::volume_bytes(state)?)
-    }
+
+    let volume = rustix::fs::statvfs(state)?;
+    Ok((
+        volume.f_bavail.saturating_mul(volume.f_frsize),
+        volume.f_blocks.saturating_mul(volume.f_frsize),
+    ))
 }
 
 #[derive(Debug)]
@@ -105,28 +99,15 @@ fn caches(parent: &Path) -> Result<Vec<(SystemTime, PathBuf)>, Error> {
     Ok(list)
 }
 
-pub(super) fn clean_target(target: &Path, cap: u64) -> Result<(), Error> {
-    local::private_directory(target)?;
-    if bytes(target)? > cap {
-        fs::remove_dir_all(target)?;
-        local::private_directory(target)?;
-    }
-    Ok(())
-}
-
-fn reclaim_target(state: &Path, proof_lock: Option<&File>) -> Result<(), Error> {
+/// Free the build output an earlier version's full verification left.
+fn reclaim_target(state: &Path) -> Result<(), Error> {
     let proof = state.join("promotion-proof");
     if !proof.try_exists()? {
         return Ok(());
     }
     local::check_private_directory(&proof)?;
-    let _lock = if proof_lock.is_some() {
-        None
-    } else {
-        let Some(lock) = try_lock(&proof.join("lock"))? else {
-            return Ok(());
-        };
-        Some(lock)
+    let Some(_lock) = try_lock(&proof.join("lock"))? else {
+        return Ok(());
     };
     let target = proof.join("cargo-target.noindex");
     if target.try_exists()? {
@@ -136,14 +117,13 @@ fn reclaim_target(state: &Path, proof_lock: Option<&File>) -> Result<(), Error> 
     Ok(())
 }
 
-pub(super) fn check_floor(state: &Path, proof_lock: Option<&File>) -> Result<(), Error> {
-    before_build(state, None, proof_lock).map(|_| ())
+pub(super) fn check_floor(state: &Path) -> Result<(), Error> {
+    before_build(state, None).map(|_| ())
 }
 
 pub(super) fn before_build(
     state: &Path,
     cache_key: Option<&str>,
-    proof_lock: Option<&File>,
 ) -> Result<Option<(PathBuf, File)>, Error> {
     const GB: u64 = 1_000_000_000;
     let (free, total) = volume_bytes(state)?;
@@ -178,7 +158,7 @@ pub(super) fn before_build(
         }
     }
     if free < floor {
-        reclaim_target(state, proof_lock)?;
+        reclaim_target(state)?;
         free = volume_bytes(state)?.0;
         if free < floor {
             let mut areas = Vec::new();

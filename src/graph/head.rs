@@ -13,13 +13,15 @@ use std::{
     time::Instant,
 };
 
+const BLOBS_PER_PASS: usize = 200;
+
 type InflightEntry = (String, &'static str, String, Option<String>, bool);
 
 impl Index {
     /// Bring the workspace's in-flight set up to the scan (roadmap C7): for
     /// each file that differs from `HEAD` and is indexed at its scanned
     /// content, the exported symbols that `HEAD` lacks or has with another
-    /// signature. Reads at most `files_per_pass` blobs from Git and stops at
+    /// signature. Reads at most `BLOBS_PER_PASS` blobs from Git and stops at
     /// `deadline`. Returns whether nothing was left to compare or retry when
     /// it began.
     pub(super) fn update_inflight(
@@ -36,7 +38,9 @@ impl Index {
             |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))),
         )?;
         let retries = Retries::load(&self.connection, workspace_id, Retries::COMPARE, pass)?;
-        let kept = |p: &String| scan.dirty.contains_key(p) || scan.unobserved.contains(p);
+        let kept = |p: &String| {
+            scan.dirty.contains_key(p) || crate::git::observer::left_out(&scan.unobserved, p)
+        };
         let tx = self.connection.transaction()?;
         for path in compared.keys().filter(|p| !kept(p)) {
             delete_for_path(&tx, &["inflight_files", "inflight"], workspace_id, path)?;
@@ -75,7 +79,7 @@ impl Index {
         let settled = retries.exhausted(&due);
         let mut reads = 0;
         for (failures, (path, head_object, digest, partial, version)) in retries.order(due) {
-            if Instant::now() >= deadline || reads >= self.files_per_pass {
+            if Instant::now() >= deadline || reads >= self.files_per_pass.min(BLOBS_PER_PASS) {
                 break;
             }
             let inflight = if partial {
@@ -188,17 +192,8 @@ impl Index {
             .collect())
     }
 
-    /// The workspace's in-flight symbols, in path, name, kind and signature
-    /// order, at most `limit`.
-    pub(crate) fn inflight(
-        &self,
-        workspace_id: &str,
-        limit: usize,
-    ) -> Result<Vec<InflightRow>, Failure> {
-        self.inflight_after(workspace_id, None, limit)
-    }
-
-    /// As `inflight`, from the first row after `after` in that order.
+    /// The workspace's in-flight symbols after `after`, in path, name, kind and
+    /// signature order, at most `limit`.
     pub(crate) fn inflight_after(
         &self,
         workspace_id: &str,
@@ -225,19 +220,15 @@ impl Index {
         name: &str,
         max_files: usize,
     ) -> Result<bool, Failure> {
-        let limit = i64::try_from(max_files.saturating_add(1)).unwrap_or(i64::MAX);
-        let count: i64 = self.query_one(
-            "SELECT COUNT(*) FROM (
-                 SELECT path FROM symbols INDEXED BY symbols_by_name
-                 WHERE workspace_id = ?1 AND name = ?2
-                 UNION
-                 SELECT path FROM refs WHERE workspace_id = ?1 AND name = ?2
-                 LIMIT ?3
-             )",
-            params![workspace_id, name, limit],
+        let enough = max_files.saturating_add(1);
+        let mut files: BTreeSet<String> = self.query_all(
+            "SELECT DISTINCT path FROM symbols INDEXED BY symbols_by_name
+             WHERE workspace_id = ?1 AND name = ?2 LIMIT ?3",
+            params![workspace_id, name, enough as i64],
             |r| r.get(0),
         )?;
-        Ok(count >= limit)
+        files.extend(self.files_mentioning(workspace_id, name, enough)?);
+        Ok(files.len() > max_files)
     }
 }
 

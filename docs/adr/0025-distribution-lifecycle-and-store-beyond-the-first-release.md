@@ -231,9 +231,9 @@ older build stops at the first, as for any event kind it does not know
 ([ADR 0015](0015-version-tolerance.md); what it reports is in
 [ADR 0038](0038-store-rollback.md)). Activity recorded before
 `last_hook_ms` existed reads as zero. Tests:
-`crates/langspan-core/tests/hook_liveness.rs` (injected clocks: 40 minutes of
+`crates/langspan-core/tests/core/hook_liveness.rs` (injected clocks: 40 minutes of
 reads, 31 quiet minutes, a burst, a lease, a restart) and
-`tests/hook_liveness.rs` (real daemon and hook processes: a burst of 100 hook
+`tests/hosts/hook_liveness.rs` (real daemon and hook processes: a burst of 100 hook
 runs, a killed host process, another user's process, the status output).
 A real Claude Code and Codex run on macOS where one host is closed is still to
 be retained.
@@ -244,8 +244,8 @@ be retained.
   is not one of them.
 - An upgrade is a new binary from the release; hooks that name a binary path
   are handled by the pipeline's upgrade path, not by self-update.
-- Event logs grow without a bound unless the owner compacts them or sets
-  `retention_days`; with it unset nothing is ever deleted.
+- Event logs grow without a bound unless they are compacted, so the daemon
+  keeps 7 days unless `retention_days` says more.
 
 ## I5: mixed versions, as built
 
@@ -264,9 +264,7 @@ which holds the compatibility policy).
 
 - **The coordinator says its version.** A new read-only request, `version`,
   answers with the version the running daemon was built as and its process
-  ID. It is answered by the daemon, never recorded and never replayed. It is
-  an addition to wire protocol version 4; a daemon from before it answers
-  with an error, which `doctor` reports as a build older than its own.
+  ID. It is answered by the daemon, never recorded and never replayed.
 - **A binary's version is read, never run.** Every build carries one marker,
   `NUL langspan-binary-version=VERSION NUL`, in its read-only data.
   `doctor` reads each executable that an installed hook or MCP entry for its
@@ -285,9 +283,7 @@ which holds the compatibility policy).
   and MCP entry that runs it: its path and version. When the coordinator
   reports a version and the executable's differs or is unknown, the finding
   needs attention and `doctor` exits 1. The text says which side is older and
-  what to do: restart the coordinator through the login service (`launchctl
-  kickstart -k` or `systemctl --user restart`) when `setup` installed one,
-  otherwise `kill PID` and `langspan daemon`; or upgrade the binary the
+  what to do: `kill PID`, and the next agent step starts the coordinator again; or upgrade the binary the
   hooks name, or install them again from the coordinator's. A restart ends
   the leases sessions hold, so the text says to restart between agents'
   turns. `doctor` restarts nothing itself.
@@ -296,7 +292,7 @@ which holds the compatibility policy).
   run the new keg while a coordinator started before the upgrade keeps the
   old one; `doctor` then names both versions until the coordinator restarts.
 
-Tests: `tests/binary_versions.rs`, with a real daemon and a second binary,
+Tests: `tests/shipped/binary_versions.rs`, with a real daemon and a second binary,
 a copy of this build whose marker is rewritten to a newer, then an older,
 version (the copy is never run, so its broken code signature on macOS does
 not matter); the same file without its marker; one hook event naming an
@@ -305,13 +301,13 @@ project and user level; `binary_version` unit tests
 for a marker split across every read boundary, two markers, malformed
 markers, a FIFO with and without a writer, a device, a directory, symlinks
 and version order; and the `version` golden vectors
-(`tests/protocol.rs`). Breaking the overlap between reads made the boundary
-test fail. `tests/no_network.rs` (macOS) runs the local commands and a real
+(`tests/quick/protocol.rs`). Breaking the overlap between reads made the boundary
+test fail. `tests/coordinator/no_network.rs` (macOS) runs the local commands and a real
 coordinator under `sandbox-exec` with every IP connection, bind and
 listener denied, after a control shows the sandbox refuses a loopback
 connection a plain process makes. `dashboard`, `websocket` and `remote`
 (which serve on loopback or reach a remote) and `land`, `ship` and
-`catch-up` (which push or fetch) are not in it. `tests/binary_versions.rs`
+`catch-up` (which push or fetch) are not in it. `tests/shipped/binary_versions.rs`
 checks that hooks installed before an upgrade keep working once the binary
 is replaced and the coordinator restarted. A real `brew upgrade` from
 v0.16.1 to v0.16.2 on macOS arm64 kept the `opt` path that hooks name and
@@ -321,7 +317,7 @@ ran the new build from it ([evidence](../evidence/homebrew/README.md)).
 
 Decided and built 25 November 2026.
 
-- **Snapshot, then delete, in one transaction.** `langspan compact
+- **Snapshot, then delete** (in slices since December 2026, see below). `langspan compact
   [--keep-days N] [--apply]` (default 90 days, accepted 7 to 3650) writes the
   derived state at sequence N into a `snapshots` table and deletes the events
   at or below N recorded before the window, and the receipts recorded before
@@ -329,7 +325,7 @@ Decided and built 25 November 2026.
   only the events after N. Without `--apply` it deletes nothing and reports
   the counts, the sequence range, the snapshot sequence and the bytes the
   removed records hold. `config.json`'s `retention_days` makes the daemon do
-  the same when it starts and then once a day; unset, nothing is deleted.
+  the same when it starts and then once a day; unset, it is 7.
 - **Ages are wall-clock.** Every event and receipt now records its
   wall-clock time (`recorded_at_ms`). The daemon's monotonic clock starts
   again at each boot, so it cannot date a record across days. Records
@@ -342,9 +338,9 @@ Decided and built 25 November 2026.
   compaction aborts with `snapshot_mismatch`, logs the fields that differ and
   deletes nothing. A crash before the commit leaves the previous log.
 - **N never cuts inside open work.** N stops before the event that opened
-  any admission, push turn, waiting landing or unacknowledged message still
-  open; the report names it (`held_by`). An unacknowledged message therefore
-  holds retention until it is acknowledged or leaves the workspace's 64.
+  any admission, push turn or waiting landing still open; the report names it
+  (`held_by`). A message waiting to be read is in the state, and since
+  24 December 2026 does not hold the log.
 - **The clock anchor of what is left stays.** A daemon start writes
   `booted` and `clock_anchored`, by which `today` places a generation's
   events on a day. A compaction keeps the start of the generation of the
@@ -366,14 +362,13 @@ Decided and built 25 November 2026.
   ([ADR 0015](0015-version-tolerance.md)): it is the state. The wire protocol
   stays version 3: `compact` and the `since_ms` field are additions.
 - **Cost.** A compaction replays the events after the previous snapshot once,
-  in the daemon's single writer, which waits meanwhile. Measured once on an
+  beside the daemon's single writer. Measured once on an
   arm64 macOS laptop, release build, a log of 500,000 small events (73 MiB):
   start with full replay 220 ms, dry run 254 ms, applied compaction 633 ms,
   start afterwards under 1 ms. Larger or more varied events take longer; a
   request that waits past its 5 s timeout is answered as unavailable and can
   be sent again.
-- **Not included.** SQLite reuses the freed pages; the file is not shrunk
-  (no `VACUUM`). Exporting removed events, the source index and remote refs
+- **Not included.** Exporting removed events, the source index and remote refs
   are out of scope.
 
 ## J9: the hash chain and replay, as built
@@ -462,7 +457,7 @@ and replays only the events after it; the first start after the upgrade
 replays the log once and writes the first one.
 
 - **Same table and format.** It is a `snapshots` row with `cutoff_ms` zero,
-  in the snapshot format compaction writes; no schema or marker change. A
+  in the snapshot format compaction writes. A
   compaction that deletes events always writes a nonzero `cutoff_ms`, so the
   store is compacted through the newest row with a nonzero one, or nowhere.
   That, not the newest row, is what refuses a retry or a `replay --at`
@@ -473,6 +468,16 @@ replays the log once and writes the first one.
   answered as before: from its receipt, or, when the receipt cannot be read,
   from the newest snapshot at or below the retry's position and the events
   after it.
+- **An update starts from it** (24 December 2026, schema marker 5). The rules
+  for messages changed, so the log before such a snapshot, replayed, gives
+  another list of messages than the snapshot does. The first start therefore
+  reads the newest one by the new rules, writes it back with `cutoff_ms` -1 in
+  the transaction that sets the marker, and replays nothing before it: 2.66
+  million events would have been 24 to 36 s without a coordinator. A
+  compaction does not cut below this base until the window has passed it, and
+  names the base and that time in `held_by`; until then the file keeps those
+  events. The first compaction that passes it starts from it, is checked as
+  always, and removes it. An older build refuses marker 5 before it writes.
 - **Checked as compaction's is.** The snapshot is read back from its JSON and
   must equal the state the coordinator holds, or it is not written and a
   `snapshot_skipped` line names the fields that differ. A failed write is
@@ -484,13 +489,64 @@ replays the log once and writes the first one.
   under 0.7 s. Start also reads every receipt once to count those this build
   cannot read: 0.7 s (2.3 s cold) for those 348 MB, so roughly 13 to 43 s for
   the customer's 6.5 GB. That scan is not bounded by this change.
-- **Rolling back.** An earlier build opens the store and starts from the
-  newest snapshot correctly, but takes it for a compaction: it refuses a
-  retry with an unreadable receipt from before it, refuses `replay --at`
-  below it, and reads `report`'s open intents from it.
+- **Rolling back.** An earlier build stops at a store with marker 5 and says
+  so; going back needs a copy of the store made before the update.
 
 ## Roadmap
 
 These rows are on the public roadmap. They are worked on in the open after the first
 release of `Langspan/LangSpan.dev`, by many agent sessions developing LangSpan with
 LangSpan itself; the release does not wait for them. What would change it: Windows followed demand and a named-pipe transport design, now planned (ADR 0055); G6, J7 and J12 are built, as recorded above; J9's threat was named on 28 November 2026 (ADR 0043), and J9 is built, as recorded above. Self-update (I5) and I10 are not planned; I5's version check is built, as recorded above. A real-host Claude Code run after moving a checkout is still to be retained.
+
+## J7 amendment (23 December 2026): the daily compaction runs beside the coordinator
+
+The daily compaction, which also runs at each start, held the state owner while
+it replayed the log to check its snapshot: 31 s and 34 s on one store, during
+which no request was answered. It now has two parts.
+
+- **Worked out on its own thread.** A read-only connection finds what goes and
+  checks the snapshot against the state at the newest event of that moment. The
+  check is the one above. A plan is refused when another compaction ran
+  meanwhile.
+- **Applied in slices.** The owner commits the snapshot first, which is from then
+  on what the log is compacted through, and then deletes at most 256 events, or
+  receipts for 2 ms, in each transaction, answering requests in between. Each
+  slice records its own `chain_gaps`, so the log checks after every one, and gaps
+  that a later slice continues are merged. A coordinator stopped part way leaves
+  rows below the snapshot, which nothing replays; the next compaction deletes
+  them.
+
+Tables, formats and what is kept do not change.
+
+## J12 amendment (23 December 2026): an unchanged scan writes nothing
+
+A scan that found a checkout as the stored one has it rewrote that snapshot (up to
+434 KB) and kept a receipt. It now writes neither. When a checkout was last
+found unchanged is kept in the coordinator's memory, and is lost on restart. A
+scan that fails as the last one did keeps no receipt either.
+
+## J7 amendment (23 December 2026): seven days, and one for repeated receipts
+
+Unset, `retention_days` is 7, for a store of any age. Receipts of registrations,
+briefings, scans and liveness readings go after a day: they were 19 of 20
+receipts on one store, and the hook queue, which retries longest, gives up after
+an hour. Other receipts stay for the whole window. An interrupted landing is
+recorded days later under the same ID and would be recorded twice, and the daily
+summary reads refused admissions. A briefing that changed
+nothing keeps no receipt. A briefing that offers a message or an in-flight
+symbol keeps one, which its confirmation reads and deletes; the confirmation's
+own goes after a day.
+
+## J7 amendment (24 December 2026): by hand in slices too, and new files get smaller
+
+`langspan compact` is worked out and applied as the daily compaction is, so no
+request waits for it (issue #1930). It answers once the snapshot is committed,
+while the rows are still being deleted.
+
+- **New files** have `auto_vacuum = INCREMENTAL`. When nothing is left to delete
+  and no request waits, the owner gives 16 pages back at a time until at most a
+  fifth of the file is free.
+- **Files of 0.70.0 or earlier** keep their size and reuse their free pages.
+  SQLite turns the mode on only by writing the whole file again. Copying the live
+  store and swapping it in was built and taken out: it is needed once per file,
+  and a coordinator killed while the journal mode changed did not start again.

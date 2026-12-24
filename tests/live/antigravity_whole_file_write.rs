@@ -12,7 +12,7 @@
 //!
 //! ```text
 //! LANGSPAN_LIVE_ANTIGRAVITY=1 \
-//!   cargo nextest run --test antigravity_whole_file_write --run-ignored only
+//!   cargo nextest run --test live --run-ignored only antigravity_whole_file_write::
 //! ```
 //!
 //! Uses Antigravity's own sign-in and normal permissions (no auto-approve or
@@ -32,8 +32,7 @@ use std::{
     time::Duration,
 };
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 const BASE_NOTES: &str = "# Service settings\ntimeout = 10\nretries = 3\n";
 const PEER_LINE: &str = "peer_guard = \"keep-me\"";
@@ -201,6 +200,7 @@ fn a_stale_whole_file_write_is_refused_and_the_peers_committed_line_survives() {
         .stderr(fs::File::create(base.join("agy.stderr")).unwrap())
         .spawn()
         .expect("run agy; is Antigravity CLI installed and on PATH?");
+    // INVARIANT: nextest gives this live test 480 s
     let done = finish(&mut agy, Duration::from_secs(300));
     let kept = format!("run kept in {}", base.display());
     assert!(done, "agy did not finish in time\n{kept}");

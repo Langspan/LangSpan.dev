@@ -1,7 +1,7 @@
 //! `langspan doctor`: what would explain why nothing is being coordinated.
 
 use super::{ask, render::coverage_text};
-#[cfg(unix)]
+use crate::cli::codex_hooks as codex_trust;
 use crate::ipc::client;
 use crate::person::diagnostics::findings_json;
 use crate::{install::user_install::detect::UserHome, protocol::PROTOCOL_VERSION};
@@ -9,16 +9,14 @@ use in_use::InUse;
 use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
 
-mod build_report;
-mod codex_trust;
 mod in_use;
+mod others;
 mod stale_copy;
 mod state_split;
 
 const REQUIRED_STATUS_PARTS: &[&str] = &[
     "workspaces",
     "workspace_git",
-    "remote_peers",
     "scan_failures",
     "adoptions",
     "activity",
@@ -26,45 +24,24 @@ const REQUIRED_STATUS_PARTS: &[&str] = &[
 
 /// Everything that would explain "why is nothing being coordinated": is the
 /// coordinator reachable, are hooks installed and pointing at it, is each
-/// workspace being scanned and indexed, is publication working. Exit 0 only
-/// when nothing needs attention.
+/// workspace being scanned and indexed. Exit 0 only when nothing needs attention.
 pub fn doctor(
     state_dir: &std::path::Path,
     root: Option<&std::path::Path>,
     home: &UserHome,
+    every_workspace: bool,
     json: bool,
 ) -> Result<u8, crate::Error> {
-    Ok(report(&findings(state_dir, root, home)?, json))
+    let findings = findings(state_dir, root, home, every_workspace, CHAIN_TIME)?;
+    Ok(report(&findings, json))
 }
 
-pub(crate) fn codex_trust_problem(
-    home: &UserHome,
-    root: Option<&std::path::Path>,
-) -> Option<String> {
-    use crate::install::{self, Vendor};
-    let files = home.files(Vendor::Codex);
-    let settings = install::read(&files.hooks).ok()??;
-    let ours = |hook: &serde_json::Value| install::is_user_managed_for(Vendor::Codex, hook);
-    codex_trust::problem(&files.hooks, &files.mcp, root, &settings, ours)
+fn status_timeout() -> std::time::Duration {
+    let real = std::time::Duration::from_secs(6);
+    crate::text::test_setting::at_most("LANGSPAN_TEST_CALL_MS", real)
 }
 
-/// Preview or safely restore working copies that lack lines `HEAD` gained,
-/// saving each leftover edit under `state_dir/backups/` before restoring `HEAD`.
-pub fn restore(
-    state_dir: &std::path::Path,
-    root: Option<&std::path::Path>,
-    paths: &[&str],
-    apply: bool,
-    json: bool,
-) -> Result<u8, crate::Error> {
-    stale_copy::restore(state_dir, root, paths, apply, json)
-}
-
-fn status_failure(
-    state_dir: &std::path::Path,
-    home: &UserHome,
-    error: crate::ipc::client::ClientError,
-) -> String {
+fn status_failure(state_dir: &std::path::Path, error: crate::ipc::client::ClientError) -> String {
     let directory = state_dir.display();
     match error {
         crate::ipc::client::ClientError::Refused(detail) if detail.contains("state owner") => {
@@ -74,35 +51,44 @@ fn status_failure(
         }
         error if accepts_connections(state_dir) => format!(
             "Coordinator at {directory} accepts connections but does not answer: {error}. It is running but stuck; restart it: {}.",
-            restart_hint(home, state_dir, None)
+            restart_hint(None)
         ),
+        error if matches!(crate::ipc::client::running(state_dir), Ok(true)) => {
+            format!("Coordinator not ready at {directory}: {error}.")
+        }
         error => format!(
-            "Coordinator not reachable at {directory}: {error}. Run `langspan setup` to install it as a login service, or start it with `langspan daemon`. Until then a hook starts one when it finds none, unless LANGSPAN_AUTOSTART=off or a login service is installed for it."
+            "Coordinator not reachable at {directory}: {error}. A hook starts one when it finds none, unless LANGSPAN_AUTOSTART=off; `langspan daemon` starts one here."
         ),
     }
 }
 
+const CHAIN_TIME: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// What `doctor` found, each as whether it is fine and what it says. Reads
-/// only; `langspan_doctor` returns it over MCP (ADR 0025).
-pub fn findings(
+/// only (ADR 0025).
+pub fn all_findings(
     state_dir: &std::path::Path,
     root: Option<&std::path::Path>,
     home: &UserHome,
 ) -> Result<Vec<(bool, String)>, crate::Error> {
+    findings(state_dir, root, home, false, CHAIN_TIME)
+}
+
+/// The workspace of `root` or of the current folder comes first and in full.
+pub(crate) fn findings(
+    state_dir: &std::path::Path,
+    root: Option<&std::path::Path>,
+    home: &UserHome,
+    every_workspace: bool,
+    chain_time: std::time::Duration,
+) -> Result<Vec<(bool, String)>, crate::Error> {
+    let mut first: Vec<(bool, String)> = Vec::new();
     let mut findings: Vec<(bool, String)> = Vec::new();
     let mut note = |ok: bool, text: String| findings.push((ok, text));
-    #[cfg(unix)]
-    note(
-        true,
-        match crate::tmux::Tmux::detect(state_dir) {
-            Ok(_) => "Claude Code swarms: tmux is ready.".into(),
-            Err(error) => format!("Optional Claude Code swarms are unavailable: {error}"),
-        },
-    );
     note(
         true,
         format!(
-            "Source index languages: {}. Other source files are listed by `langspan graph blind-spots`.",
+            "Source index languages: {}.",
             langspan_graph::Language::ALL
                 .iter()
                 .map(|language| language.name())
@@ -117,13 +103,13 @@ pub fn findings(
     let coordinator_state = match crate::ipc::client::status_with(
         |command| {
             let request = crate::protocol::Request::new("read", command);
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
+            let deadline = std::time::Instant::now() + status_timeout();
             crate::ipc::client::call_until(state_dir, &request, deadline).map(|reply| reply.outcome)
         },
         REQUIRED_STATUS_PARTS,
     ) {
         Err(error) => {
-            note(false, status_failure(state_dir, home, error));
+            note(false, status_failure(state_dir, error));
             None
         }
         Ok((state, _)) => {
@@ -135,33 +121,9 @@ pub fn findings(
                     state.generation()
                 ),
             );
-            match ask(state_dir, "read".into(), Command::Version) {
-                Ok(Outcome::Version { version, pid }) => {
-                    let (ok, text) = coordinator_version(
-                        &version,
-                        pid,
-                        crate::install::binary_version::VERSION,
-                        &restart_hint(home, state_dir, Some(pid)),
-                    );
-                    note(ok, text);
-                    running = Some((version, pid));
-                }
-                // A coordinator from before `version` refuses it as a
-                // request it cannot parse.
-                answer => note(
-                    false,
-                    format!(
-                        "The coordinator does not report its version ({}), so it runs a build from before this one, {}; restart it: {}.",
-                        match answer {
-                            Ok(Outcome::Error { message, .. }) => message,
-                            Ok(other) => format!("unexpected answer {other:?}"),
-                            Err(error) => error.to_string(),
-                        },
-                        crate::install::binary_version::VERSION,
-                        restart_hint(home, state_dir, None)
-                    ),
-                ),
-            }
+            let ((ok, text), answered) = version_of_the_running(state_dir);
+            note(ok, text);
+            running = answered;
             let stale = state
                 .sessions()
                 .values()
@@ -181,19 +143,17 @@ pub fn findings(
                         .into(),
                 );
             }
-            index_pending = workspace_status_findings(state_dir, &state, &mut note);
+            let shown = others::shown(&state, root, every_workspace);
+            index_pending = workspace_status_findings(state_dir, &state, &shown, |ok, text| {
+                first.push((ok, text));
+            });
+            first.extend(stale_copy::workspace_findings(state_dir, &state, &shown));
+            first.extend(others::findings(&state, &shown, root));
             Some(state)
         }
     };
-    let verify_deadline =
-        index_pending.then(|| std::time::Instant::now() + std::time::Duration::from_secs(1));
-    if let Some((ok, text)) = event_log_finding(state_dir, verify_deadline) {
-        note(ok, text);
-    }
-    if let Some((ok, text)) = store_writers_finding(state_dir) {
-        note(ok, text);
-    }
-    if let Some((ok, text)) = source_index_finding(state_dir) {
+    let verify_deadline = index_pending.then(|| std::time::Instant::now() + chain_time);
+    for (ok, text) in state_dir_findings(state_dir, verify_deadline) {
         note(ok, text);
     }
     if let Some(root) = root {
@@ -223,7 +183,7 @@ pub fn findings(
                         )
                     }
                 };
-            if managed.is_empty() && matches!(vendor, Vendor::Cursor | Vendor::Antigravity) {
+            if managed.is_empty() && vendor == Vendor::Antigravity {
                 continue;
             }
             if managed.is_empty() {
@@ -295,11 +255,9 @@ pub fn findings(
                     match vendor {
                         Vendor::Codex =>
                             ". Codex runs project hooks only after you approve them in its own review.",
-                        Vendor::Cursor =>
-                            ". CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified; project hooks run only in a trusted workspace.",
                         Vendor::Antigravity =>
                             ". Antigravity: hooks verified on a real host, agy 1.5.14 (ADR 0035); `/hooks` in its CLI lists the hooks it loaded.",
-                        Vendor::ClaudeCode | Vendor::Hermes => ".",
+                        Vendor::ClaudeCode => ".",
                     }
                 ),
             );
@@ -378,9 +336,6 @@ pub fn findings(
         for (ok, text) in worktree_install_findings(state_dir, root) {
             note(ok, text);
         }
-        for (ok, text) in build_report::findings(root) {
-            note(ok, text);
-        }
     }
     if std::env::var_os("GROK_HOOK_EVENT").is_some_and(|event| !event.is_empty()) {
         note(true, "warning: GROK_HOOK_EVENT is set. Unset it before starting Claude Code so LangSpan's hooks can run.".into());
@@ -388,15 +343,12 @@ pub fn findings(
     let user_level = user_level_findings(state_dir, root, home, in_use.as_ref(), &mut binaries)?;
     for (ok, text) in user_level
         .into_iter()
-        .chain(hermes_finding(state_dir, home))
         .chain(grok_findings(home))
         .chain(state_split::finding(home))
     {
         note(ok, text);
     }
-    let restart = running
-        .as_ref()
-        .map(|(_, pid)| restart_hint(home, state_dir, Some(*pid)));
+    let restart = running.as_ref().map(|(_, pid)| restart_hint(Some(*pid)));
     for (ok, text) in version_findings(
         running
             .as_ref()
@@ -406,8 +358,15 @@ pub fn findings(
     ) {
         note(ok, text);
     }
-    stale_copy::append_findings(state_dir, coordinator_state.as_ref(), root, &mut findings);
-    Ok(findings)
+    first.append(&mut findings);
+    if let Some(root) = root {
+        first.extend(stale_copy::unregistered_findings(
+            state_dir,
+            coordinator_state.as_ref(),
+            root,
+        ));
+    }
+    Ok(first)
 }
 
 const MAX_REQUEST_ID_CHARS: usize = 128;
@@ -422,6 +381,28 @@ fn stale_request_id(kind: &str, id: &str, root: &str) -> String {
     } else {
         format!("{kind}-{episode}")
     }
+}
+
+fn version_of_the_running(state_dir: &std::path::Path) -> ((bool, String), Option<(String, u32)>) {
+    let cli = crate::install::binary_version::VERSION;
+    let answer = match ask(state_dir, "read".into(), Command::Version) {
+        Ok(Outcome::Version { version, pid }) => {
+            let restart = restart_hint(Some(pid));
+            let mut finding = coordinator_version(&version, pid, cli, &restart);
+            if crate::process::is_throttled(pid) {
+                finding.1 += " It runs at background priority, a limit of the program that started it, so every agent waits longer. Stop it; a hook from a normal terminal then starts one without the limit.";
+            }
+            return (finding, Some((version, pid)));
+        }
+        Ok(Outcome::Error { message, .. }) => message,
+        Ok(other) => format!("unexpected answer {other:?}"),
+        Err(error) => error.to_string(),
+    };
+    let restart = restart_hint(None);
+    let text = format!(
+        "The coordinator does not report its version ({answer}), so it runs a build from before this one, {cli}; restart it: {restart}."
+    );
+    ((false, text), None)
 }
 
 /// The coordinator's version against this command's own: an older
@@ -474,15 +455,16 @@ fn a_stale_request_id_follows_the_workspace_id_and_root_within_the_cap() {
     }
 }
 
-/// Per-workspace coordinator status findings: directory existence, scan state,
-/// index coverage and remote publication. Returns whether indexing is pending.
+/// Per-workspace coordinator status findings: directory existence, scan state
+/// and index coverage. Returns whether indexing is pending.
 fn workspace_status_findings(
     state_dir: &std::path::Path,
     state: &langspan_core::State,
+    shown: &[&langspan_core::Workspace],
     mut note: impl FnMut(bool, String),
 ) -> bool {
     let mut index_pending = false;
-    for workspace in state.workspaces().values() {
+    for workspace in shown {
         let id = &workspace.workspace_id;
         if !std::path::Path::new(&workspace.root).is_dir() {
             let quoted = crate::install::quote(id);
@@ -534,15 +516,10 @@ fn workspace_status_findings(
         if let Ok(Outcome::Graph { coverage, .. }) = ask(
             state_dir,
             "read".into(),
-            Command::GraphSymbol {
+            Command::GraphReferences {
                 workspace_id: id.clone(),
                 name: "_".into(),
                 limit: 1,
-                detail: false,
-                blind_in_scope: true,
-                rank: false,
-                session_id: None,
-                renamed: false,
             },
         ) {
             let behind = coverage.indexable_files - coverage.current_files;
@@ -564,43 +541,11 @@ fn workspace_status_findings(
                 note(
                     false,
                     format!(
-                        "Workspace {id}: the index cannot read {} supported file(s) in full; `langspan graph blind-spots {id}` names them.",
+                        "Workspace {id}: the index cannot read {} supported file(s) in full.",
                         coverage.blind_in_scope
                     ),
                 );
             }
-        }
-        if let Some(link) = state.remote_links().get(id) {
-            let heard = state
-                .remote_peers()
-                .values()
-                .filter(|peer| &peer.workspace_id == id)
-                .count();
-            note(
-                link.enabled || link.withdrawn,
-                match (link.enabled, link.withdrawn) {
-                    (true, _) => format!(
-                        "Workspace {id}: publishing to {:?} at {} as {:?}; {} publication(s) recorded; {heard} teammate(s) heard.{}",
-                        link.remote,
-                        crate::git::remote::peer_ref(link),
-                        link.name,
-                        link.sequence,
-                        if link.sequence == 0 {
-                            " Nothing has been published yet: either there is no work to publish or the remote is not accepting it; see the coordinator's log."
-                        } else {
-                            ""
-                        }
-                    ),
-                    (false, true) => {
-                        format!("Workspace {id}: publication is off and its ref is removed.")
-                    }
-                    (false, false) => format!(
-                        "Workspace {id}: publication is off but its ref {} has not yet been removed from {:?}. The coordinator keeps trying; if the host refuses deletions (see its log), delete the ref there by hand.",
-                        crate::git::remote::peer_ref(link),
-                        link.remote
-                    ),
-                },
-            );
         }
     }
     index_pending
@@ -658,6 +603,55 @@ fn source_index_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
     } else {
         (true, format!("Source index: {size} on disk."))
     })
+}
+
+/// What `doctor` reads from the files of the state directory itself.
+fn state_dir_findings(
+    state_dir: &std::path::Path,
+    deadline: Option<std::time::Instant>,
+) -> impl Iterator<Item = (bool, String)> {
+    [
+        event_log_finding(state_dir, deadline),
+        store_writers_finding(state_dir),
+        source_index_finding(state_dir),
+        removed_settings_finding(state_dir),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+/// Says which keys of `config.json` belong to removed features: this build
+/// reads past them, so what they once turned on is off.
+fn removed_settings_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
+    let bytes = crate::fs::local::read_private(&state_dir.join("config.json"), 8192).ok()??;
+    let config: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&bytes).ok()?;
+    let mut removed = crate::fs::local::REMOVED_SETTINGS.to_vec();
+    removed.retain(|key| config.contains_key(*key));
+    (!removed.is_empty()).then(|| {
+        let shown = state_dir.join("config.json");
+        let text = format!(
+            "{} still has `{}`, for a removed feature. It does nothing now; delete it.",
+            shown.display(),
+            removed.join("` and `")
+        );
+        (true, text)
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn a_setting_of_a_removed_feature_is_named_and_a_current_one_is_not() {
+    let state = std::env::temp_dir().join(format!("ls-doctor-removed-{}", std::process::id()));
+    let finding = |text: &str| {
+        crate::fs::local::replace_private(&state, "config.json", text.as_bytes()).unwrap();
+        removed_settings_finding(&state)
+    };
+    assert_eq!(finding(r#"{"owner_grants":false}"#), None);
+    for key in crate::fs::local::REMOVED_SETTINGS {
+        let (ok, text) = finding(&format!(r#"{{"{key}":1}}"#)).unwrap();
+        assert!(ok && text.contains(&format!("still has `{key}`")), "{text}");
+    }
+    std::fs::remove_dir_all(state).unwrap();
 }
 
 /// What `doctor` says about the store's writer versions and compatibility floor, read-only.
@@ -740,19 +734,30 @@ fn event_log_finding(
 
 #[cfg(test)]
 #[test]
-fn an_event_log_check_past_its_deadline_is_informational() {
+fn an_event_log_check_past_its_deadline_stops_reading_and_is_informational() {
     let dir = std::env::temp_dir().join(format!("ls-doctor-chain-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("state.sqlite3");
     drop(crate::store::Store::open(&path).unwrap());
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute_batch(
-            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
-             INSERT INTO events(event_json) SELECT '{\"n\":' || i || '}' FROM n;",
+    let mut db = rusqlite::Connection::open(&path).unwrap();
+    let tx = db.transaction().unwrap();
+    let latest = "SELECT digest FROM events ORDER BY seq DESC LIMIT 1";
+    let mut head: String = tx.query_row(latest, [], |row| row.get(0)).unwrap();
+    for n in 0..600 {
+        let event = format!("{{\"n\":{n}}}");
+        head = crate::store::chain::link(&head, &event);
+        let digest = if n == 500 { "broken" } else { &head };
+        tx.execute(
+            "INSERT INTO events(event_json, digest) VALUES (?1, ?2)",
+            [&event, digest],
         )
         .unwrap();
+    }
+    tx.commit().unwrap();
+    drop(db);
+    let (ok, text) = event_log_finding(&dir, None).unwrap();
+    assert!(!ok && text.contains("broken at event"), "{text}");
     let (ok, text) = event_log_finding(&dir, Some(std::time::Instant::now())).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     assert!(ok, "{text}");
@@ -894,44 +899,18 @@ fn main_install_problem(
 const STALE_MATCHER: &str = "the matcher does not name the tools this version handles";
 
 /// Whether `state_dir`'s socket accepts a connection within a second.
-#[cfg(unix)]
 fn accepts_connections(state_dir: &std::path::Path) -> bool {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
     client::accepts(state_dir, deadline)
 }
-#[cfg(not(unix))]
-fn accepts_connections(_: &std::path::Path) -> bool {
-    false
-}
 
-/// How to restart the coordinator for `state_dir`: through the login
-/// service when `setup` installed one, otherwise by stopping process `pid`
-/// (when known) and starting it again. Never run by `doctor` itself.
-fn restart_hint(home: &UserHome, state_dir: &std::path::Path, pid: Option<u32>) -> String {
-    use crate::install::service::{self, Manager};
-    let then = "do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts";
-    if service::installed_for(home, state_dir) {
-        match Manager::current() {
-            Some(Manager::Launchd) => {
-                return format!(
-                    "`launchctl kickstart -k {}/{}` ({then})",
-                    service::launchd_domain(),
-                    service::LABEL
-                );
-            }
-            Some(Manager::Systemd) => {
-                return format!("`systemctl --user restart {}` ({then})", service::UNIT);
-            }
-            None => {}
-        }
-    }
+fn restart_hint(pid: Option<u32>) -> String {
+    let stop = match pid {
+        Some(pid) => format!("`kill {pid}`"),
+        None => "stop the `langspan daemon` process".to_owned(),
+    };
     format!(
-        "stop it ({}) and start it with `langspan daemon --state-dir {}` ({then})",
-        match pid {
-            Some(pid) => format!("`kill {pid}`"),
-            None => "the `langspan daemon` process".to_owned(),
-        },
-        state_dir.display()
+        "{stop}, and the next agent step starts it again (do it between agents' turns: a restart ends the leases they hold, and each session is coordinated again when it next acts)"
     )
 }
 
@@ -1016,16 +995,14 @@ fn grok_findings(home: &UserHome) -> Vec<(bool, String)> {
     let path = grok::hooks_path(&dir);
     let location = path.display();
     let native = match install::read(&path) {
-        Ok(Some(settings))
-            if install::missing_events(Vendor::ClaudeCode, &settings, grok::managed)
-                .into_iter()
-                .all(|event| !grok::supports_event(event)) =>
-        {
+        Ok(Some(settings)) if grok::complete(&settings, grok::managed) => {
             (true, format!("grok: LangSpan's hooks are in {location}"))
         }
         Ok(_) => (
             false,
-            format!("grok: LangSpan's hooks are not in {location}; run langspan install --apply"),
+            format!(
+                "grok: LangSpan's hooks are missing or out of date in {location}; run langspan install --apply"
+            ),
         ),
         Err(error) => (false, format!("grok: {error}")),
     };
@@ -1048,32 +1025,6 @@ fn grok_findings(home: &UserHome) -> Vec<(bool, String)> {
             }),
         )
         .collect()
-}
-
-/// The Hermes agent's install, when its profile holds LangSpan's block
-/// (ADR 0053). It is not in `Vendor::ALL`, so only this reports it.
-fn hermes_finding(state_dir: &std::path::Path, home: &UserHome) -> Option<(bool, String)> {
-    use crate::install::{self, Vendor, hermes_profile};
-    let path = home.files(Vendor::Hermes).hooks;
-    let block = install::read_text(&path)
-        .and_then(|text| hermes_profile::installed(&text.unwrap_or_default()));
-    let block = match block {
-        Ok(block) => block?,
-        Err(error) => return Some((false, format!("hermes: {}: {error}", path.display()))),
-    };
-    let current = hermes_profile::names_state_dir(&block, state_dir);
-    let text = if current {
-        "LangSpan's hooks are in {}. Each session is placed in the directory its profile's state.db records for it, since the hooks report the gateway's directory, not the session's; a session with no row there gets no decision (ADR 0053, issue #719). The agent asks before it first runs each hook command; `hermes hooks list` shows which it approved."
-    } else {
-        "LangSpan's hooks in {} use a different state directory than this command, so they talk to a different coordinator; run `langspan install --hosts hermes --apply` with this command's state directory."
-    };
-    Some((
-        current,
-        format!(
-            "hermes: {}",
-            text.replacen("{}", &path.display().to_string(), 1)
-        ),
-    ))
 }
 
 fn user_skill_findings(
@@ -1120,7 +1071,7 @@ fn user_level_findings(
     binaries: &mut Vec<(String, PathBuf)>,
 ) -> Result<Vec<(bool, String)>, crate::Error> {
     use crate::{install, install::Vendor, install::user_install};
-    let mut findings = Vec::new();
+    let mut findings = Vec::from_iter(crate::hook::unknown_tool::finding(state_dir));
     let check = |executable: &std::path::Path, dir: &std::path::Path| -> String {
         let mut problems = String::new();
         if !executable.is_file() {
@@ -1163,9 +1114,8 @@ fn user_level_findings(
                     {
                         findings.push((false, problem));
                     }
-                    if let Some(problem) = switched_off_finding(vendor, &files.hooks, &settings) {
-                        findings.push((false, problem));
-                    }
+                    let problems = settings_problems(vendor, &files.hooks, &settings);
+                    findings.extend(problems.map(|problem| (false, problem)));
                     (
                         install::managed_hooks(&settings, ours)
                             .iter()
@@ -1177,7 +1127,7 @@ fn user_level_findings(
                 }
             };
         let server: Result<Option<user_install::McpServer>, String> = match vendor {
-            Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity => match install::read_mcp(vendor, &files.mcp) {
+            Vendor::ClaudeCode | Vendor::Antigravity => match install::read_mcp(vendor, &files.mcp) {
                 Err(error) => Err(error.to_string()),
                 Ok(config) => match config
                     .as_ref()
@@ -1193,7 +1143,6 @@ fn user_level_findings(
             Vendor::Codex => install::read_text(&files.mcp)
                 .map_err(|e| e.to_string())
                 .and_then(|text| user_install::parse_codex(text.as_deref().unwrap_or(""))),
-            Vendor::Hermes => Ok(None),
         };
         let server = match server {
             Ok(server) => server,
@@ -1326,33 +1275,29 @@ fn project_hook_findings(
             |hook| install::is_managed_for(vendor, hook),
         ));
     }
-    let table = vendor.installed_table(settings);
-    if vendor == Vendor::Antigravity
-        && table == install::ANTIGRAVITY_HOOK_NAME
-        && let Some(hook) =
-            install::managed_hooks(settings, |entry| install::is_managed_for(vendor, entry))
-                .first()
-                .and_then(|entry| install::parse_project_hook(vendor, entry))
-    {
-        findings.push(format!("Antigravity's legacy project group `{table}` can be shadowed by a user-level group. Run `langspan hooks install antigravity --workspace {} --root {} --apply`.", install::quote(&hook.workspace_id), install::quote(&hook.root.to_string_lossy())));
-    }
-    findings.extend(switched_off_finding(vendor, path, settings));
+    findings.extend(settings_problems(vendor, path, settings));
     findings
 }
 
 /// What `doctor` says when the host is told not to run LangSpan's hooks in
-/// the file at `path` at all.
-fn switched_off_finding(
+/// the file at `path` at all, or when they have options no install of this
+/// version writes, which the hook ignores.
+fn settings_problems(
     vendor: crate::install::Vendor,
     path: &std::path::Path,
     settings: &serde_json::Value,
-) -> Option<String> {
-    crate::install::switched_off(vendor, settings).then(|| format!(
-        "{}: the `{}` hook definition in {} has \"enabled\": false, so none of LangSpan's hooks there run; remove that line or set it to true.",
-        vendor.name(),
+) -> impl Iterator<Item = String> {
+    use crate::install;
+    let (name, path) = (vendor.name(), path.display());
+    let off = install::switched_off(vendor, settings).then(|| format!(
+        "{name}: the `{}` hook definition in {path} has \"enabled\": false, so none of LangSpan's hooks there run; remove that line or set it to true.",
         vendor.installed_table(settings),
-        path.display()
-    ))
+    ));
+    let unwritten = install::unwritten_option(settings, |hook| {
+        install::is_managed_for(vendor, hook) || install::is_user_managed_for(vendor, hook)
+    })
+    .map(|option| format!("{name}: LangSpan's hooks in {path} have {option}, which this version does not write: run the install again."));
+    off.into_iter().chain(unwritten)
 }
 
 /// What `doctor` says about the LangSpan skill in the file at `path`. Not

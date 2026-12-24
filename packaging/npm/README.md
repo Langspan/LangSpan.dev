@@ -5,16 +5,16 @@
 [LangSpan](https://langspan.dev/) helps agents coordinate edits and tests their combined changes before they land. This npm package installs the verified native CLI for macOS and Linux.
 
 ```shell
-npx langspan
+npx langspan setup
 ```
 
 To install LangSpan and choose which agents to connect:
 
 ```shell
-npm install -g langspan && langspan
+npm install -g langspan && langspan setup
 ```
 
-In a terminal, `langspan` opens onboarding on first use and shows agent activity once tools are connected. Without a terminal, it prints help. `langspan setup --interactive` prints how to open TUI onboarding.
+`langspan setup` shows its plan and asks once before it connects your tools. In a terminal, `langspan` prints a short status, or before setup, what `langspan setup` would do.
 
 ## What the package does
 

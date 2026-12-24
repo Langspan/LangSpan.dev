@@ -1,0 +1,270 @@
+#![cfg(unix)]
+//! `langspan recall` (roadmap E2) through the real CLI, hooks and daemon, in
+//! a real Git repository.
+
+use crate::support;
+use support::git;
+
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use langspan::protocol::Request;
+use langspan_core::{Command, Outcome};
+
+struct World {
+    base: PathBuf,
+    daemon: Option<support::Owned>,
+}
+
+impl World {
+    fn new() -> Self {
+        let base = support::scratch_dir("ls-recall");
+        fs::create_dir_all(base.join("work/src")).unwrap();
+        let state = base.join("state");
+        support::private_dir(&state);
+        let world = Self { base, daemon: None };
+        fs::write(world.work().join("src/lib.rs"), "pub fn lib() {}\n").unwrap();
+        git(&world.work(), &["init", "-q", "-b", "main"]);
+        git(&world.work(), &["add", "."]);
+        git(&world.work(), &["commit", "-q", "-m", "start"]);
+        world
+    }
+    fn work(&self) -> PathBuf {
+        self.base.join("work")
+    }
+    fn state(&self) -> PathBuf {
+        self.base.join("state")
+    }
+    fn start(&mut self) {
+        self.daemon = Some(support::coordinator(&self.state()));
+    }
+    fn stop(&mut self) {
+        drop(self.daemon.take());
+    }
+    fn cli_full(&self, args: &[&str]) -> (i32, String, String) {
+        support::cli(&self.state(), args)
+    }
+    fn cli(&self, args: &[&str]) -> (i32, String) {
+        let (code, out, _) = self.cli_full(args);
+        (code, out)
+    }
+    fn json(&self, args: &[&str]) -> Value {
+        let mut all = args.to_vec();
+        all.push("--json");
+        let (code, out, err) = self.cli_full(&all);
+        assert_eq!(code, 0, "{out}{err}");
+        serde_json::from_str::<Value>(&out).unwrap()["outcome"].clone()
+    }
+    fn recall(&self, args: &[&str]) -> Value {
+        let mut all = vec!["recall", "app"];
+        all.extend_from_slice(args);
+        self.json(&all)["recall"].clone()
+    }
+    fn remember(&self, id: &str, text: &str, paths: &[&str]) {
+        let mut args = vec!["remember", "app", text];
+        args.extend_from_slice(paths);
+        args.extend_from_slice(&["--session", "claude-code.alice", "--request-id", id]);
+        let (code, out) = self.cli(&args);
+        assert_eq!(code, 0, "{out}");
+    }
+    /// A session starts through the real Claude Code hook.
+    fn session_start(&self, session: &str) {
+        let output = support::hook_call(
+            &self.state(),
+            "claude-code",
+            "app",
+            &self.work(),
+            &[],
+            &json!({"session_id": session, "cwd": self.work(),
+                   "hook_event_name": "SessionStart", "source": "startup"}),
+        );
+        assert!(output.status.success());
+    }
+    /// The type of each event recorded after `after`, and the last sequence.
+    fn events_after(&self, after: u64) -> (Vec<String>, u64) {
+        let outcome = call(
+            &self.state(),
+            "read",
+            Command::Events { after, limit: 1000 },
+        );
+        let Outcome::Events { events } = outcome else {
+            panic!("{outcome:?}");
+        };
+        let last = events.last().map(|event| event.seq).unwrap_or(after);
+        let kinds = events
+            .iter()
+            .map(|event| serde_json::to_value(&event.event).unwrap()["type"].to_string())
+            .collect();
+        (kinds, last)
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        self.stop();
+        let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+fn call(state: &Path, id: &str, command: Command) -> Outcome {
+    let request = Request::new(id, command);
+    langspan::ipc::client::call(state, &request)
+        .unwrap()
+        .outcome
+}
+
+fn ids(recall: &Value) -> Vec<&str> {
+    recall["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["note_id"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn recall_finds_notes_by_every_word_and_changes_nothing() {
+    let mut w = World::new();
+    w.start();
+    w.session_start("alice");
+    w.session_start("bob");
+    w.remember(
+        "n-upload",
+        "The response field is named Upload_ID; the upload handler mints it.",
+        &["src/lib.rs"],
+    );
+    w.remember("n-bucket", "Uploads go to one bucket.", &[]);
+    w.remember("n-api", "API errors are typed.", &["src/api.rs"]);
+    w.remember("n-cli", "CLI errors are strings.", &["src/cli.rs"]);
+    w.remember("n-whole", "Errors never panic.", &[]);
+
+    let brief_before =
+        w.json(&["brief", "claude-code.bob", "--request-id", "b1"])["briefing"]["notes"].clone();
+    assert!(
+        !brief_before.as_array().unwrap().is_empty(),
+        "{brief_before}"
+    );
+    let (_, events_before) = w.events_after(0);
+
+    let found = w.recall(&["upload id"]);
+    assert_eq!(
+        found,
+        json!({
+            "workspace_id": "app",
+            "query": "upload id",
+            "notes": [{
+                "note_id": "n-upload",
+                "author": "claude-code.alice",
+                "text": "The response field is named Upload_ID; the upload handler mints it.",
+                "paths": ["src/lib.rs"],
+            }],
+            "truncated": false,
+        })
+    );
+    assert_eq!(ids(&w.recall(&["UPLOAD", "id"])), ["n-upload"]);
+
+    assert_eq!(
+        ids(&w.recall(&["errors", "--path", "src/api.rs"])),
+        ["n-whole", "n-api"]
+    );
+    let limited = w.recall(&["errors", "--limit", "2"]);
+    assert_eq!(ids(&limited), ["n-whole", "n-cli"]);
+    assert_eq!(limited["truncated"], true);
+    assert_eq!(w.recall(&["errors"])["truncated"], false);
+
+    let (code, text) = w.cli(&["recall", "app", "upload id"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains("Remembered (n-upload, by claude-code.alice): \"The response field"),
+        "{text}"
+    );
+    let (code, text) = w.cli(&["recall", "app", "errors", "--limit", "1"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("More notes match"), "{text}");
+    let (code, text) = w.cli(&["recall", "app", "nothing-like-this"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("No held note"), "{text}");
+
+    let long = "a".repeat(201);
+    let (code, out) = w.cli(&["recall", "app", &long]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("invalid_query") && out.contains("200 bytes"),
+        "{out}"
+    );
+    let (code, out) = w.cli(&["recall", "app", "a b c d e f g h i"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("8 words"), "{out}");
+    let (code, out) = w.cli(&["recall", "app", "a", "--limit", "51"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("1 to 50"), "{out}");
+    let (code, out) = w.cli(&["recall", "nowhere", "a"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("workspace_not_found"), "{out}");
+    let (code, _, err) = w.cli_full(&["recall", "app"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("unknown or incomplete command"), "{err}");
+
+    // Nothing was recorded and bob's briefing is the same.
+    // The Git observer records what it sees on its own schedule; nothing
+    // else may have been recorded.
+    let (recorded, _) = w.events_after(events_before);
+    let recorded: Vec<_> = recorded
+        .into_iter()
+        .filter(|kind| !kind.ends_with("_observed\"") && !kind.contains("scan"))
+        .collect();
+    assert!(
+        recorded.is_empty(),
+        "a recall records no event: {recorded:?}"
+    );
+    assert_eq!(
+        w.json(&["brief", "claude-code.bob", "--request-id", "b2"])["briefing"]["notes"],
+        brief_before
+    );
+
+    let (code, out) = w.cli(&["forget", "app", "n-upload", "--request-id", "f1"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        w.recall(&["upload id"])["notes"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    w.stop();
+    let (code, _, err) = w.cli_full(&["recall", "app", "errors"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("coordination unavailable"), "{err}");
+    w.start();
+    assert_eq!(ids(&w.recall(&["errors"])), ["n-whole", "n-cli", "n-api"]);
+}
+
+#[test]
+fn recall_requests_match_the_committed_golden_vectors() {
+    let vectors: &[&[u8]] = &[
+        include_bytes!("../../fixtures/recall-request-v10.json"),
+        include_bytes!("../../fixtures/recall-whole-workspace-request-v10.json"),
+    ];
+    for wire in vectors {
+        let request: Request = serde_json::from_slice(wire).unwrap();
+        assert_eq!(request.version, langspan::protocol::PROTOCOL_VERSION);
+        assert_eq!(langspan::protocol::encode(&request).unwrap(), *wire);
+    }
+    let request: Request = serde_json::from_slice(vectors[0]).unwrap();
+    assert!(matches!(
+        &request.command,
+        Command::Recall { workspace_id, query, path: Some(path), limit: 10 }
+            if workspace_id == "demo" && query == "upload id" && path == "src/api.rs"
+    ));
+    let request: Request = serde_json::from_slice(vectors[1]).unwrap();
+    assert!(matches!(
+        &request.command,
+        Command::Recall { path: None, .. }
+    ));
+    let unknown =
+        String::from_utf8_lossy(vectors[1]).replace(r#""limit":10"#, r#""limit":10,"tag":"x""#);
+    assert!(serde_json::from_str::<Request>(&unknown).is_err());
+}

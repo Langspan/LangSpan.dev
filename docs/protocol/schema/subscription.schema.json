@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "subscription.schema.json",
   "title": "LangSpan protocol 1: subscription frames",
-  "description": "What a coordinator writes on a connection that subscribed, one frame per line or WebSocket message; $defs/request is the subscribe request. docs/protocol/README.md, 'Subscriptions'. Capability subscriptions.",
+  "description": "What a coordinator writes on a connection that subscribed, one frame per line; $defs/request is the subscribe request. docs/protocol/README.md, 'Subscriptions'. Capability subscriptions.",
   "oneOf": [
     {"$ref": "#/$defs/subscribed"},
     {"$ref": "#/$defs/event"},
@@ -35,7 +35,6 @@
             "workspace_id": {"$ref": "common.schema.json#/$defs/id"},
             "session_id": {"$ref": "common.schema.json#/$defs/id"},
             "keys": {"type": "array", "items": {"$ref": "#/$defs/key_pattern"}, "minItems": 1, "maxItems": 64},
-            "dependents": {"type": "integer", "minimum": 0, "maximum": 2},
             "after_seq": {"$ref": "common.schema.json#/$defs/count"}
           }
         }
@@ -49,9 +48,7 @@
         "type": {"const": "subscribed"},
         "version": {"const": 10},
         "request_id": {"$ref": "common.schema.json#/$defs/id"},
-        "after_seq": {"$ref": "common.schema.json#/$defs/count"},
-        "dependents": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/path"}, "minItems": 1, "maxItems": 256},
-        "truncated": {"const": true}
+        "after_seq": {"$ref": "common.schema.json#/$defs/count"}
       }
     },
     "event": {

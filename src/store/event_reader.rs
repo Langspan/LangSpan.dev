@@ -1,8 +1,9 @@
 //! Read-only committed event reader for subscription fan-out (ADR 0043).
 
+use super::messages::{find_sent, retracted_after};
 use super::{StoreResult, shown_event};
 use crate::protocol::Link;
-use langspan_core::{Event, Intent};
+use langspan_core::{Event, Intent, Message};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use std::{collections::BTreeMap, path::Path, time::Duration};
 
@@ -30,14 +31,18 @@ impl EventReader {
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
+        #[cfg(test)]
+        let connection = super::work::counted(connection, path);
         connection.busy_timeout(Duration::from_millis(250))?;
         Ok(Self { connection })
     }
 
-    /// Oldest kept and newest committed sequence numbers (`(0, 0)` when empty).
+    /// First sequence with every later event kept, and the newest (`(0, 0)` when empty).
     pub(crate) fn kept(&self) -> StoreResult<(u64, u64)> {
         let (first, head): (i64, i64) = self.connection.query_row(
-            "SELECT coalesce(min(seq), 0), coalesce(max(seq), 0) FROM events",
+            "SELECT max(coalesce(min(seq), 0),
+                        coalesce((SELECT max(seq) + 1 FROM snapshots WHERE cutoff_ms > 0), 0)),
+                    coalesce(max(seq), 0) FROM events",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
@@ -69,8 +74,45 @@ impl EventReader {
         )
     }
 
+    pub(crate) fn messages_to(
+        &self,
+        workspace_id: &str,
+        session_id: &str,
+    ) -> StoreResult<Vec<Message>> {
+        let to = ("$.message.to.session_id", Some(session_id));
+        let mut sent = Vec::new();
+        find_sent(&self.connection, workspace_id, to, |seq, message| {
+            let id = &message.message_id;
+            if !retracted_after(&self.connection, seq, workspace_id, id)? {
+                sent.push(message);
+            }
+            Ok(None::<()>)
+        })?;
+        sent.reverse();
+        Ok(sent)
+    }
+
+    /// The chain links of the events from `first` to `last`, read as one. An
+    /// event a compaction deleted since has none.
     pub(crate) fn links(&self, first: u64, last: u64) -> StoreResult<BTreeMap<u64, Link>> {
-        super::chain::links(&self.connection, first, last)
+        super::chain::links(&*self.connection.unchecked_transaction()?, first, last)
+    }
+
+    /// Up to `limit` events after `after`, with their chain links when
+    /// `chained`: read as one, since a compaction may be deleting them.
+    pub(crate) fn page(
+        &self,
+        after: u64,
+        limit: u32,
+        chained: bool,
+    ) -> StoreResult<(Vec<Committed>, BTreeMap<u64, Link>)> {
+        let as_one = self.connection.unchecked_transaction()?;
+        let events = self.after(after, limit)?;
+        let links = match (chained, events.first(), events.last()) {
+            (true, Some(first), Some(last)) => super::chain::links(&as_one, first.seq, last.seq)?,
+            _ => BTreeMap::new(),
+        };
+        Ok((events, links))
     }
 
     pub(crate) fn after(&self, after: u64, limit: u32) -> StoreResult<Vec<Committed>> {
@@ -133,13 +175,11 @@ mod tests {
                 "EventReader must enforce SQLITE_OPEN_READ_ONLY for {sql}: {err}"
             );
         }
-        #[cfg(unix)]
         {
             let link = dir.join("link.sqlite3");
             std::os::unix::fs::symlink(&path, &link).unwrap();
             assert!(EventReader::open(&link).is_err());
         }
-        // Both closed first: Windows refuses to delete an open file.
         drop((reader, store));
         std::fs::remove_dir_all(dir).unwrap();
     }

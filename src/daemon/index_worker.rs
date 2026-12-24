@@ -1,45 +1,14 @@
-//! The source index's single writer, and the exports and imports the state
-//! owner hands it.
+//! The source index's single writer.
 
 use super::Registration;
-use super::unix::{Job, ask_as, error, now_ms, relayed, unsupported_version};
-use crate::protocol::{self, PROTOCOL_VERSION, Response};
-use langspan_core::{Command, ErrorCode, Outcome, State, validate_request_id};
+use super::unix::{Job, ask_as, now_ms};
+use langspan_core::Command;
 use std::{
-    fs,
-    io::{self, Read},
+    collections::VecDeque,
     path::Path,
     sync::mpsc,
     time::{Duration, Instant},
 };
-use tokio::sync::oneshot;
-
-impl crate::store::SemanticFacts for crate::graph::semantic::SemanticIndex {
-    fn public_symbol(&self, path: &str, name: &str, base: Option<&str>) -> bool {
-        match base {
-            Some(digest) => self.public_symbol(path, name, digest),
-            None => self.known_public(path, name),
-        }
-    }
-
-    fn direct_use(&self, module: &str, name: &str, path: &str) -> bool {
-        self.direct_use(module, name, path)
-    }
-}
-
-impl crate::store::SemanticSource for crate::graph::semantic_cache::SemanticCache {
-    fn snapshot(
-        &self,
-        of: &Registration,
-    ) -> Option<std::sync::Arc<dyn crate::store::SemanticFacts>> {
-        self.snapshot(of)
-            .map(|facts| facts as std::sync::Arc<dyn crate::store::SemanticFacts>)
-    }
-
-    fn forget(&self, workspace: &str) {
-        self.forget(workspace);
-    }
-}
 
 pub(super) struct IndexJob {
     /// The registration the scan was of. A root or registration revision
@@ -71,36 +40,11 @@ pub(super) enum IndexWork {
 
 const RETAIN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// An export or import of the source index (roadmap D5), handed by
-/// the state owner to the indexer, which writes the index alone and
-/// replies itself.
-pub(super) struct Transfer {
-    of: Registration,
-    request_id: String,
-    generation: u64,
-    command: Command,
-    reply: oneshot::Sender<Response>,
-}
-
-/// How long a connection waits for an export or import, and how long
-/// the indexer may spend on one. An import of the largest file reads up
-/// to 256 MiB and every listed source file.
-pub(super) const TRANSFER_WAIT: Duration = Duration::from_secs(120);
-const TRANSFER_BUDGET: Duration = Duration::from_secs(100);
-
-pub(super) fn is_transfer(command: &Command) -> bool {
-    matches!(
-        command,
-        Command::GraphExport { .. } | Command::GraphImport { .. }
-    )
-}
-
 /// For tests only: `LANGSPAN_TEST_INDEX_FILES_PER_PASS` sets how many
-/// files the indexer parses per pass (default `FILES_PER_PASS`), so a
-/// test can show what an import loads without a parse. Not a setting:
+/// files the indexer parses per pass (default `FILES_PER_PASS`). Not a setting:
 /// it is undocumented for users.
 fn files_per_pass() -> usize {
-    std::env::var("LANGSPAN_TEST_INDEX_FILES_PER_PASS")
+    crate::text::test_setting::var("LANGSPAN_TEST_INDEX_FILES_PER_PASS")
         .ok()
         .and_then(|text| text.parse::<usize>().ok())
         .map_or(crate::graph::FILES_PER_PASS, |files| {
@@ -108,165 +52,7 @@ fn files_per_pass() -> usize {
         })
 }
 
-/// Check a transfer request and hand it to the indexer; anything that
-/// fails is answered here.
-pub(super) fn forward_transfer(state: &State, transfers: &mpsc::SyncSender<Transfer>, job: Job) {
-    let version = job.request.version;
-    let request_id = job.request.request_id;
-    let command = job.request.command;
-    let refuse = |code: ErrorCode, message: String| {
-        error(request_id.clone(), state.generation(), code, message)
-    };
-    let (Command::GraphExport { workspace_id, path }
-    | Command::GraphImport {
-        workspace_id, path, ..
-    }) = &command
-    else {
-        return;
-    };
-    let refused = if !protocol::answers(version) {
-        Some(refuse(ErrorCode::UnsupportedVersion, unsupported_version()))
-    } else if let Err(e) = validate_request_id(&request_id) {
-        Some(relayed(
-            request_id.clone(),
-            state.generation(),
-            e.code,
-            e.message,
-        ))
-    } else if !Path::new(path).is_absolute() || path.len() > 4096 || path.contains('\0') {
-        Some(refuse(
-            ErrorCode::InvalidPath,
-            "the file must be named by an absolute path of at most 4096 bytes".into(),
-        ))
-    } else {
-        None
-    };
-    if let Some(refused) = refused {
-        let _ = job.reply.send(refused);
-        return;
-    }
-    let Some(of) = Registration::of(state, workspace_id) else {
-        let _ = job.reply.send(refuse(
-            ErrorCode::UnknownWorkspace,
-            format!("workspace {workspace_id} is not registered; run `langspan workspace list`"),
-        ));
-        return;
-    };
-    let transfer = Transfer {
-        of,
-        request_id: request_id.clone(),
-        generation: state.generation(),
-        command,
-        reply: job.reply,
-    };
-    if let Err(error) = transfers.try_send(transfer) {
-        let (message, transfer) = match error {
-            mpsc::TrySendError::Full(transfer) => (
-                "the indexer is handling another export or import; try again when it finishes",
-                transfer,
-            ),
-            mpsc::TrySendError::Disconnected(transfer) => (
-                "the index is not available; see the daemon's index_unavailable log line",
-                transfer,
-            ),
-        };
-        let _ = transfer
-            .reply
-            .send(refuse(ErrorCode::IndexUnavailable, message.into()));
-    }
-}
-
-/// Run one transfer on the indexer thread and build its reply.
-fn transfer(
-    index: &mut crate::graph::Index,
-    scans: &std::collections::HashMap<String, (Registration, crate::graph::ScanView)>,
-    transfer: &Transfer,
-) -> Result<Outcome, (ErrorCode, String)> {
-    let deadline = Instant::now() + TRANSFER_BUDGET;
-    let of = &transfer.of;
-    match &transfer.command {
-        Command::GraphExport { path, .. } => {
-            let path = Path::new(path);
-            let file = crate::fs::local::new_private_file(path).map_err(|error| {
-                let hint = if error.kind() == io::ErrorKind::AlreadyExists {
-                    "; an export never replaces a file: remove it or choose another path"
-                } else {
-                    ""
-                };
-                (
-                    ErrorCode::IndexExportFailed,
-                    format!("cannot create {}: {error}{hint}", path.display()),
-                )
-            })?;
-            let mut out = io::BufWriter::new(file);
-            let written = index
-                .export(of, &mut out, now_ms(), deadline)
-                .and_then(|exported| {
-                    use std::io::Write;
-                    out.flush()?;
-                    out.get_ref().sync_all()?;
-                    Ok(exported)
-                });
-            match written {
-                Ok(exported) => Ok(Outcome::GraphExported {
-                    workspace_id: of.workspace_id.clone(),
-                    files: exported.files,
-                    partial_files: exported.partial_files,
-                    bytes: exported.bytes,
-                }),
-                Err(error) => {
-                    drop(out);
-                    let _ = fs::remove_file(path);
-                    Err((ErrorCode::IndexExportFailed, error.to_string()))
-                }
-            }
-        }
-        Command::GraphImport { path, apply, .. } => {
-            let refused = |message: String| (ErrorCode::IndexImportRefused, message);
-            let Some((_, scan)) = scans
-                .get(&of.workspace_id)
-                .filter(|(scanned, _)| scanned == of)
-            else {
-                return Err(refused(format!(
-                    "workspace {} has no complete scan yet; try again in a few seconds",
-                    of.workspace_id
-                )));
-            };
-            // Opened without waiting, so a FIFO with no writer (or a symlink
-            // to one) cannot hold the indexer before the type check.
-            let file = crate::fs::local::open_no_wait(Path::new(path))
-                .map_err(|error| refused(format!("cannot open {path}: {error}")))?;
-            let metadata = file
-                .metadata()
-                .map_err(|error| refused(format!("cannot read {path}: {error}")))?;
-            if !metadata.is_file() {
-                return Err(refused(format!("{path} is not a regular file")));
-            }
-            let max = crate::graph::index_file::MAX_FILE_BYTES;
-            if metadata.len() > max {
-                return Err(refused(format!(
-                    "{path} is {} bytes; an import reads at most {} MiB",
-                    metadata.len(),
-                    max / (1024 * 1024)
-                )));
-            }
-            let mut input = io::BufReader::new(file.take(max));
-            let imported = index
-                .import(of, scan, &mut input, *apply, now_ms(), deadline)
-                .map_err(|error| refused(error.to_string()))?;
-            Ok(Outcome::GraphImported {
-                workspace_id: of.workspace_id.clone(),
-                applied: *apply,
-                loaded: imported.loaded,
-                different: imported.different,
-                kept: imported.kept,
-                over_limits: imported.over_limits,
-                malformed: imported.malformed,
-            })
-        }
-        _ => Err((ErrorCode::Internal, "not an index transfer".into())),
-    }
-}
+type Unfinished = VecDeque<(Registration, crate::graph::ScanView)>;
 
 /// A fixture can hold reports after a pass and release them by removing
 /// the gate file. Stop the worker if the fixture never releases it.
@@ -295,7 +81,6 @@ pub(super) struct IndexSchemaReady(());
 pub(super) fn open_index(
     path: &Path,
 ) -> (Result<crate::graph::Index, OpenFailure>, IndexSchemaReady) {
-    #[cfg(unix)]
     if let Some(gate) =
         crate::store::fixture_gate::configured(path, "LANGSPAN_TEST_INDEX_OPEN_GATE", "index-open")
         && let Err(error) = crate::store::fixture_gate::wait(&gate, Duration::from_secs(10))
@@ -308,18 +93,7 @@ pub(super) fn open_index(
 /// Why the index could not be opened, as the index reports it.
 pub(super) type OpenFailure = Box<dyn std::error::Error + Send + Sync>;
 
-fn prune_index(
-    index: &mut crate::graph::Index,
-    scans: &mut std::collections::HashMap<String, (Registration, crate::graph::ScanView)>,
-    prune: &PruneJob,
-) -> bool {
-    if !prune.live.is_empty() {
-        scans.retain(|id, _| prune.live.iter().any(|kept| kept == id));
-    } else {
-        for id in &prune.forget {
-            scans.remove(id);
-        }
-    }
+fn prune_index(index: &mut crate::graph::Index, prune: &PruneJob) -> bool {
     let result = if !prune.live.is_empty() {
         index.retain(&prune.live)
     } else if !prune.forget.is_empty() {
@@ -338,13 +112,8 @@ fn prune_index(
     }
 }
 
-fn run_prune(
-    index: &mut crate::graph::Index,
-    scans: &mut std::collections::HashMap<String, (Registration, crate::graph::ScanView)>,
-    next_retain: &mut Instant,
-    prune: PruneJob,
-) {
-    let succeeded = prune_index(index, scans, &prune);
+fn run_prune(index: &mut crate::graph::Index, next_retain: &mut Instant, prune: PruneJob) {
+    let succeeded = prune_index(index, &prune);
     if succeeded && !prune.live.is_empty() {
         *next_retain = Instant::now() + RETAIN_EVERY;
     }
@@ -356,18 +125,12 @@ fn run_prune(
     }
 }
 
-fn retain_if_due(
-    index: &mut crate::graph::Index,
-    scans: &mut std::collections::HashMap<String, (Registration, crate::graph::ScanView)>,
-    next_retain: &mut Instant,
-    live: &[String],
-) {
+fn retain_if_due(index: &mut crate::graph::Index, next_retain: &mut Instant, live: &[String]) {
     if Instant::now() < *next_retain {
         return;
     }
     let succeeded = prune_index(
         index,
-        scans,
         &PruneJob {
             live: live.to_vec(),
             forget: Vec::new(),
@@ -382,18 +145,23 @@ fn retain_if_due(
         };
 }
 
-/// The next job sent, or, when none waits, one a pass left unfinished: it goes
-/// on with the scan in hand rather than wait for the next.
+/// The next job sent, or, when none waits, one a pass left unfinished or
+/// deferred: it goes on with the scan in hand.
 fn next_work(
     jobs: &mpsc::Receiver<IndexWork>,
-    unfinished: &mut std::collections::VecDeque<IndexJob>,
+    unfinished: &mut Unfinished,
 ) -> Result<IndexWork, mpsc::RecvTimeoutError> {
     let wait = Duration::from_millis(if unfinished.is_empty() { 50 } else { 0 });
     jobs.recv_timeout(wait).or_else(|error| {
         if error == mpsc::RecvTimeoutError::Disconnected {
             return Err(error);
         }
-        unfinished.pop_front().map(IndexWork::Update).ok_or(error)
+        let (of, scan) = unfinished.pop_front().ok_or(error)?;
+        Ok(IndexWork::Update(IndexJob {
+            of,
+            scan,
+            live: Vec::new(),
+        }))
     })
 }
 
@@ -421,13 +189,11 @@ fn observe_anchors(sender: &mpsc::SyncSender<Job>, of: &Registration, generation
 /// the state owner, like any other client's.
 pub(super) fn index_worker(
     jobs: mpsc::Receiver<IndexWork>,
-    transfers: mpsc::Receiver<Transfer>,
     sender: mpsc::SyncSender<Job>,
     index: Result<crate::graph::Index, OpenFailure>,
     generation: u64,
-    semantic: Option<crate::graph::semantic_cache::SemanticRefresh>,
 ) {
-    super::remote_worker::panic_in_thread_for_test();
+    super::host_worker::panic_in_thread_for_test();
     let mut index = match index {
         Ok(index) => index,
         Err(error) => {
@@ -436,36 +202,12 @@ pub(super) fn index_worker(
         }
     };
     index.set_files_per_pass(files_per_pass());
-    let report_gate = std::env::var_os("LANGSPAN_TEST_INDEX_REPORT_GATE");
+    let report_gate = crate::text::test_setting::var_os("LANGSPAN_TEST_INDEX_REPORT_GATE");
     let report_gate = report_gate.as_deref().map(Path::new);
     let mut last_failure: Option<String> = None;
     let mut next_retain = Instant::now();
-    let mut unfinished = std::collections::VecDeque::<IndexJob>::new();
-    let mut scans =
-        std::collections::HashMap::<String, (Registration, crate::graph::ScanView)>::new();
+    let mut unfinished = Unfinished::new();
     loop {
-        while let Ok(request) = transfers.try_recv() {
-            let outcome =
-                transfer(&mut index, &scans, &request).unwrap_or_else(|(code, message)| {
-                    Outcome::Error {
-                        code: code.into(),
-                        message,
-                    }
-                });
-            if matches!(outcome, Outcome::GraphImported { applied: true, .. })
-                && let Some(worker) = &semantic
-            {
-                worker.imported(&request.of);
-            }
-            let _ = request.reply.send(Response {
-                version: PROTOCOL_VERSION,
-                request_id: request.request_id,
-                replayed: false,
-                generation: request.generation,
-                lease_valid: None,
-                outcome,
-            });
-        }
         let work = match next_work(&jobs, &mut unfinished) {
             Ok(work) => work,
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
@@ -473,41 +215,25 @@ pub(super) fn index_worker(
         };
         let job = match work {
             IndexWork::Prune(prune) => {
-                if let Some(worker) = &semantic {
-                    worker.prune(&prune.live, &prune.forget);
-                }
                 unfinished.clear();
-                run_prune(&mut index, &mut scans, &mut next_retain, prune);
+                run_prune(&mut index, &mut next_retain, prune);
                 continue;
             }
             IndexWork::Update(job) => job,
         };
-        unfinished.retain(|left| left.of.workspace_id != job.of.workspace_id);
+        unfinished.retain(|(of, _)| of.workspace_id != job.of.workspace_id);
         if super::unix::retired(&job.of.root) {
             continue;
         }
         if !job.live.is_empty() {
-            retain_if_due(&mut index, &mut scans, &mut next_retain, &job.live);
+            retain_if_due(&mut index, &mut next_retain, &job.live);
         }
         let deadline = Instant::now() + Duration::from_secs(2);
         let of = &job.of;
-        let changed = !index.is_settled(&of.workspace_id, &of.root, of.revision, &job.scan);
-        let mut updated = false;
-        match index.update(
-            &of.workspace_id,
-            &of.root,
-            of.revision,
-            &job.scan,
-            now_ms(),
-            deadline,
-        ) {
+        let again;
+        match index.update(&of.workspace_id, &of.root, of.revision, &job.scan, deadline) {
             Ok(notices) => {
-                updated = true;
-                if let Some(worker) = &semantic
-                    && !index.unfinished()
-                {
-                    worker.refresh_after(of, changed);
-                }
+                again = index.unfinished();
                 last_failure = None;
                 if !notices.is_empty() && !wait_to_report(report_gate) {
                     return;
@@ -540,6 +266,7 @@ pub(super) fn index_worker(
                 observe_anchors(&sender, of, generation);
             }
             Err(error) => {
+                again = index.deferred();
                 let detail = error.to_string();
                 if last_failure.as_ref() != Some(&detail) {
                     crate::text::log_line::log_json(
@@ -549,14 +276,9 @@ pub(super) fn index_worker(
                 }
             }
         }
-        if updated && index.unfinished() {
-            unfinished.push_back(IndexJob {
-                of: job.of.clone(),
-                scan: job.scan.clone(),
-                live: Vec::new(),
-            });
+        if again {
+            unfinished.push_back((job.of, job.scan));
         }
-        scans.insert(job.of.workspace_id.clone(), (job.of, job.scan));
     }
 }
 
@@ -567,11 +289,10 @@ fn unavailable(out: &mut impl std::io::Write, detail: &str) {
     );
 }
 
-/// `forward_transfer`'s refusals, in process: a channel stands for the
-/// indexer, so no daemon, socket or index file is involved.
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn an_index_unavailable_record_reaches_stderr_in_one_write() {
@@ -585,123 +306,65 @@ mod tests {
         );
     }
 
-    fn registered() -> State {
-        let mut state = State::default();
-        let register = Command::WorkspaceRegister {
-            workspace_id: "work".into(),
-            root: "/work".into(),
+    #[test]
+    fn a_job_deferred_by_a_reader_is_done_without_another_scan() {
+        let dir = std::env::temp_dir().join(format!("ls-index-deferred-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let body = "pub fn live_fn() -> u32 { 1 }\n";
+        fs::write(dir.join("lib.rs"), body).unwrap();
+        let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes()));
+        let scan = crate::graph::ScanView {
+            files: std::collections::BTreeMap::from([("lib.rs".to_owned(), digest)]),
+            ..crate::graph::ScanView::default()
         };
-        let decision = langspan_core::decide(&state, &register, "register", 1);
-        for event in &decision.events {
-            langspan_core::apply(&mut state, event).unwrap();
+        let path = dir.join("graph.sqlite3");
+        let mut index = crate::graph::Index::open(&path).unwrap();
+        let reader = rusqlite::Connection::open(&path).unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT count(*) FROM files;")
+            .unwrap();
+        let far = Instant::now() + Duration::from_secs(30);
+        index.update("first", &dir, 0, &scan, far).unwrap();
+        assert!(index.deferred(), "the reader holds the log");
+
+        let (jobs, received) = mpsc::sync_channel(0);
+        let (sender, asked) = mpsc::sync_channel(64);
+        let worker = std::thread::spawn(move || index_worker(received, sender, Ok(index), 1));
+        for id in ["second", "third"] {
+            let of = Registration {
+                workspace_id: id.into(),
+                root: dir.clone(),
+                revision: 0,
+            };
+            let scan = scan.clone();
+            jobs.send(IndexWork::Update(IndexJob {
+                of,
+                scan,
+                live: Vec::new(),
+            }))
+            .unwrap();
         }
-        state
-    }
-
-    fn export(workspace_id: &str, path: &str) -> Command {
-        Command::GraphExport {
-            workspace_id: workspace_id.into(),
-            path: path.into(),
+        reader.execute_batch("COMMIT").unwrap();
+        loop {
+            let done = asked
+                .recv_timeout(Duration::from_secs(30))
+                .expect("the deferred job was dropped");
+            if matches!(&done.request.command,
+                Command::ObserveNoteAnchors { workspace_id } if workspace_id == "second")
+            {
+                break;
+            }
         }
-    }
-
-    /// `/NAME`, on Windows with the current drive: a path without one is
-    /// not absolute there.
-    fn absolute(name: &str) -> String {
-        std::path::absolute(format!("/{name}"))
-            .unwrap()
-            .to_string_lossy()
-            .into_owned()
-    }
-
-    /// The reply `forward_transfer` gives a job carrying `command` at
-    /// `version`, or None when it handed the job on without one.
-    fn answer(
-        transfers: &mpsc::SyncSender<Transfer>,
-        command: Command,
-        version: u16,
-    ) -> Option<Outcome> {
-        let (jobs, received) = mpsc::sync_channel(1);
-        let asker = std::thread::spawn(move || ask_as(&jobs, None, "transfer-1".into(), command));
-        let mut job = received.recv().unwrap();
-        job.request.version = version;
-        forward_transfer(&registered(), transfers, job);
-        asker.join().unwrap()
-    }
-
-    fn refusal(outcome: Option<Outcome>) -> (String, String) {
-        match outcome {
-            Some(Outcome::Error { code, message }) => (code, message),
-            other => panic!("expected a refusal, got {other:?}"),
-        }
+        drop((jobs, asked));
+        worker.join().unwrap();
+        let index = crate::graph::Index::open_reader(&path).unwrap();
+        assert_eq!(index.symbol("second", "live_fn", 10).unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn a_busy_indexer_refuses_the_transfer() {
-        let (transfers, _indexer) = mpsc::sync_channel(0);
-        let (code, message) = refusal(answer(
-            &transfers,
-            export("work", &absolute("out.idx")),
-            PROTOCOL_VERSION,
-        ));
-        assert_eq!(code, "index_unavailable");
-        assert!(message.contains("handling another export"), "{message}");
-    }
-
-    #[test]
-    fn a_stopped_indexer_refuses_the_transfer() {
-        let (transfers, indexer) = mpsc::sync_channel(1);
-        drop(indexer);
-        let (code, message) = refusal(answer(
-            &transfers,
-            export("work", &absolute("out.idx")),
-            PROTOCOL_VERSION,
-        ));
-        assert_eq!(code, "index_unavailable");
-        assert!(message.contains("index is not available"), "{message}");
-    }
-
-    #[test]
-    fn a_checked_transfer_reaches_the_indexer_unanswered() {
-        let (transfers, indexer) = mpsc::sync_channel(1);
-        let import = Command::GraphImport {
-            workspace_id: "work".into(),
-            path: absolute("in.idx"),
-            apply: false,
-        };
-        let asked = std::thread::spawn(move || answer(&transfers, import, PROTOCOL_VERSION));
-        let transfer = indexer.recv().unwrap();
-        assert_eq!(transfer.of.workspace_id, "work");
-        assert_eq!(transfer.request_id, "transfer-1");
-        assert!(is_transfer(&transfer.command));
-        drop(transfer);
-        assert_eq!(asked.join().unwrap(), None);
-    }
-
-    #[test]
-    fn an_unchecked_transfer_is_refused_with_its_reason() {
-        let out = absolute("out.idx");
-        let long = absolute("") + &"a".repeat(4096);
-        let cases = [
-            (export("work", &out), 0, "unsupported_version"),
-            (export("work", "out.idx"), PROTOCOL_VERSION, "invalid_path"),
-            (export("work", &long), PROTOCOL_VERSION, "invalid_path"),
-            (
-                export("work", &format!("{out}\0")),
-                PROTOCOL_VERSION,
-                "invalid_path",
-            ),
-            (export("other", &out), PROTOCOL_VERSION, "unknown_workspace"),
-        ];
-        for (command, version, expected) in cases {
-            let (transfers, _indexer) = mpsc::sync_channel(1);
-            let (code, message) = refusal(answer(&transfers, command, version));
-            assert_eq!(code, expected, "{message}");
-        }
-    }
-
-    #[test]
-    fn prune_index_drops_dead_workspaces_from_sqlite_and_in_memory_scans() {
+    fn prune_index_drops_dead_workspaces() {
         let dir = std::env::temp_dir().join(format!("ls-index-prune-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("src")).unwrap();
@@ -714,49 +377,30 @@ mod tests {
         };
         let path = dir.join("graph.sqlite3");
         let mut index = crate::graph::Index::open(&path).unwrap();
-        let mut scans = std::collections::HashMap::new();
         for id in ["keep", "gone"] {
-            let reg = Registration {
-                workspace_id: id.into(),
-                root: dir.clone(),
-                revision: 0,
-            };
             index
-                .update(
-                    id,
-                    &dir,
-                    0,
-                    &scan,
-                    1,
-                    Instant::now() + Duration::from_secs(30),
-                )
+                .update(id, &dir, 0, &scan, Instant::now() + Duration::from_secs(30))
                 .unwrap();
-            scans.insert(id.to_owned(), (reg, scan.clone()));
         }
         prune_index(
             &mut index,
-            &mut scans,
             &PruneJob {
                 live: vec!["keep".into()],
                 forget: vec!["gone".into()],
                 reply: None,
             },
         );
-        assert!(scans.contains_key("keep"));
-        assert!(!scans.contains_key("gone"));
         assert_eq!(index.symbol("keep", "live_fn", 10).unwrap().len(), 1);
         assert!(index.symbol("gone", "live_fn", 10).unwrap().is_empty());
 
         prune_index(
             &mut index,
-            &mut scans,
             &PruneJob {
                 live: Vec::new(),
                 forget: vec!["keep".into()],
                 reply: None,
             },
         );
-        assert!(scans.is_empty());
         assert!(index.symbol("keep", "live_fn", 10).unwrap().is_empty());
         let _ = fs::remove_dir_all(&dir);
     }

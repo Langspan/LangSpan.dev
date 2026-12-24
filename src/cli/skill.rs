@@ -3,8 +3,8 @@
 //! ([ADR 0034](../../docs/adr/0034-langspan-skill.md)).
 //!
 //! Claude Code reads it as a user skill (`skills/langspan/SKILL.md`) and
-//! Cursor as a project rule (`.cursor/rules/langspan.mdc`): each a whole file
-//! that LangSpan writes and marks. Codex reads it from its user `AGENTS.md`:
+//! Antigravity as a rule (`rules/langspan.md`): each a whole file that LangSpan
+//! writes and marks. Codex reads it from its user `AGENTS.md`:
 //! there it is one section between marker lines, and every other line is the
 //! owner's, kept byte for byte. The same body is in every form, so no host's copy can drift from it.
 
@@ -15,7 +15,7 @@ use std::{
 };
 
 /// The text every host's form carries unchanged.
-pub const SOURCE: &str = crate::hosts::SKILL_SOURCE;
+pub const SOURCE: &str = include_str!("../skill.md");
 /// The skill's name, which is also its folder name for Claude Code.
 const NAME: &str = "langspan";
 /// When a host should use it. No double quote or backslash: it is written
@@ -43,26 +43,16 @@ pub const MESSAGES: [&str; 12] = [
 ];
 
 /// The hosts `langspan install --skill` writes the skill for, at user level.
-/// Cursor's form is a project rule: `hooks install cursor --skill` writes it.
-/// Antigravity reads it as a rule at either level.
 pub(crate) const USER_HOSTS: [Vendor; 3] = [Vendor::ClaudeCode, Vendor::Codex, Vendor::Antigravity];
-
-/// The hosts `hooks install HOST --skill` writes the skill for, in the
-/// project.
-pub(crate) const PROJECT_HOSTS: [Vendor; 2] = [Vendor::Cursor, Vendor::Antigravity];
 
 /// Where `vendor` reads the skill. `dir` is the host's user configuration
 /// directory (`~/.claude`, `~/.codex`, `~/.gemini/config`, or where the
-/// host's own variable moves it), or for Cursor the project root.
+/// host's own variable moves it).
 /// For a project's Antigravity rule, see `project_path`.
 pub fn path(vendor: Vendor, dir: &Path) -> PathBuf {
     match vendor {
-        Vendor::ClaudeCode | Vendor::Hermes => dir.join("skills").join(NAME).join("SKILL.md"),
+        Vendor::ClaudeCode => dir.join("skills").join(NAME).join("SKILL.md"),
         Vendor::Codex => dir.join("AGENTS.md"),
-        Vendor::Cursor => dir
-            .join(".cursor")
-            .join("rules")
-            .join(format!("{NAME}.mdc")),
         Vendor::Antigravity => dir.join("rules").join(format!("{NAME}.md")),
     }
 }
@@ -75,25 +65,23 @@ pub(crate) fn project_path(vendor: Vendor, root: &Path) -> PathBuf {
     }
 }
 
-/// Whether LangSpan owns the whole file, rather than a section of it.
-fn whole(vendor: Vendor) -> bool {
-    matches!(
-        vendor,
-        Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity | Vendor::Hermes
-    )
+/// Whether a whole file is one LangSpan wrote.
+pub(crate) fn is_ours(text: &str) -> bool {
+    text.lines().any(|line| line == MARK)
 }
 
-/// The skill in `vendor`'s format: the whole file for Claude Code, Cursor
+/// Whether LangSpan owns the whole file, rather than a section of it.
+fn whole(vendor: Vendor) -> bool {
+    vendor != Vendor::Codex
+}
+
+/// The skill in `vendor`'s format: the whole file for Claude Code
 /// and Antigravity, the marked section for Codex.
 pub fn render(vendor: Vendor) -> String {
     let (front, note) = match vendor {
-        Vendor::ClaudeCode | Vendor::Hermes => (
+        Vendor::ClaudeCode => (
             format!("name: {NAME}\ndescription: \"{DESCRIPTION}\""),
             "<!-- Written by `langspan install --skill`; `langspan uninstall` removes this file. -->",
-        ),
-        Vendor::Cursor => (
-            format!("description: \"{DESCRIPTION}\"\nalwaysApply: true"),
-            "<!-- Written by `langspan hooks install cursor --skill`; `langspan hooks remove cursor` removes this file. -->",
         ),
         // A rule file without valid frontmatter and a known `trigger` is
         // discarded silently; `always_on` puts it in every turn.
@@ -131,7 +119,7 @@ pub(crate) fn state(vendor: Vendor, existing: Option<&str>) -> Result<State, Str
         return Ok(State::Absent);
     };
     let ours = if whole(vendor) {
-        if !text.lines().any(|line| line == MARK) {
+        if !is_ours(text) {
             return Err(format!(
                 "this file exists and was not written by LangSpan, so {} would not be LangSpan's skill; nothing was changed. Rename or remove it, then run this again",
                 vendor.name()
@@ -386,8 +374,8 @@ pub fn tools() -> Vec<&'static str> {
 mod tests {
     use super::*;
 
-    /// The most a host's form may hold. Claude Code's skill documentation and
-    /// Cursor's rules documentation each advise under 500 lines; Codex reads at
+    /// The most a host's form may hold. Claude Code's skill documentation
+    /// advises under 500 lines; Codex reads at
     /// most 32 KiB of its combined AGENTS files (`project_doc_max_bytes`),
     /// which the owner's text shares; Antigravity's rules documentation allows
     /// 24,000 bytes per file. LangSpan keeps every form within all of them, and
@@ -430,7 +418,6 @@ mod tests {
         }
         assert!(!DESCRIPTION.contains(['"', '\\']));
         assert!(render(Vendor::ClaudeCode).starts_with("---\nname: langspan\ndescription: \""));
-        assert!(render(Vendor::Cursor).contains("\nalwaysApply: true\n---\n"));
     }
 
     /// At most 90% of `limit`: every form keeps at least a tenth of each
@@ -574,7 +561,7 @@ mod tests {
 
     #[test]
     fn whole_files_are_written_replaced_and_removed_only_when_ours() {
-        for vendor in [Vendor::ClaudeCode, Vendor::Cursor, Vendor::Antigravity] {
+        for vendor in [Vendor::ClaudeCode, Vendor::Antigravity] {
             let written = plan(vendor, None, true).unwrap().unwrap();
             assert_eq!(state(vendor, Some(&written)), Ok(State::Current));
             let older = written.replace("Never edit", "Do not edit");
@@ -643,10 +630,6 @@ mod tests {
         );
         assert_eq!(path(Vendor::Codex, dir), Path::new("/c/AGENTS.md"));
         assert_eq!(
-            path(Vendor::Cursor, dir),
-            Path::new("/c/.cursor/rules/langspan.mdc")
-        );
-        assert_eq!(
             path(Vendor::Antigravity, Path::new("/h/.gemini/config")),
             Path::new("/h/.gemini/config/rules/langspan.md")
         );
@@ -654,7 +637,6 @@ mod tests {
             project_path(Vendor::Antigravity, Path::new("/r")),
             Path::new("/r/.agents/rules/langspan.md")
         );
-        assert_eq!(project_path(Vendor::Cursor, dir), path(Vendor::Cursor, dir));
     }
 
     #[test]

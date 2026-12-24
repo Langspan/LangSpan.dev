@@ -28,7 +28,7 @@ pub fn subagent_session(host_session: &str, agent_id: &str) -> Option<String> {
 }
 
 pub fn headless_host(source: &str) -> bool {
-    Vendor::from_name(source).is_some_and(Vendor::headless)
+    Vendor::of_source(source).is_some_and(Vendor::headless)
 }
 
 fn coordination_deadline(phase: Phase, deadline: Instant) -> Instant {
@@ -40,18 +40,37 @@ fn coordination_deadline(phase: Phase, deadline: Instant) -> Instant {
     }
 }
 
-pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Reply {
+fn not_here(
+    operation: &Operation,
+    config: &Config,
+    ids: &Identities,
+    deadline: Instant,
+) -> Option<Reply> {
     if !valid_host_id(&operation.host_session) || !valid_host_id(&operation.tool_use_id) {
-        return Reply::none("unsupported", "missing or unusable native tool identity");
+        return Some(Reply::none(
+            "unsupported",
+            "missing or unusable native tool identity",
+        ));
     }
     if Instant::now() >= deadline {
-        return Reply::none("timeout", "hook deadline elapsed before coordination");
+        return Some(Reply::none(
+            "timeout",
+            "hook deadline elapsed before coordination",
+        ));
     }
+    super::own_folder::before(operation, config, ids, deadline)
+}
+
+pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Reply {
     let ids = identities_for(
         &operation.source,
         &operation.host_session,
         &operation.tool_use_id,
     );
+    if let Some(reply) = not_here(&operation, config, &ids, deadline) {
+        return reply;
+    }
+    let followed = super::own_folder::after(&operation, config, deadline);
     let identity = langspan_core::ToolIdentity {
         operation_id: ids.operation_id.clone(),
         source: operation.source,
@@ -82,7 +101,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         Phase::Read => Some(super::spool::Report::Read {
             files: files.clone(),
         }),
-        Phase::ShellPost => Some(super::spool::Report::Shell),
+        Phase::ShellPost { .. } => Some(super::spool::Report::Shell),
         Phase::Pre | Phase::ShellPre { .. } => None,
     };
     let report_id = report
@@ -166,14 +185,15 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             operation.shell.as_ref(),
             operation.pre_tool_context,
         ),
-        Phase::ShellPost => session.shell_post(&ids, &identity, operation.mid_turn_context),
+        Phase::ShellPost { background, ran } => session.shell_post(
+            &ids,
+            &identity,
+            (operation.mid_turn_context, background, ran),
+        ),
     };
-    if matches!(operation.phase, Phase::ShellPost)
+    if matches!(operation.phase, Phase::ShellPost { ran: true, .. })
         && config.presence
-        && !matches!(
-            reply.coverage,
-            "timeout" | "unavailable" | "unknown" | "unsupported"
-        )
+        && answered(&reply)
         && let Some(call) = operation.shell.as_ref()
     {
         let paths = shell_looked_at(&config.root, call);
@@ -182,7 +202,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         } else {
             session
                 .attach(&ids)
-                .and_then(|()| session.look(&ids, langspan_core::PresenceKind::Shell, paths))
+                .and_then(|_| session.look(&ids, langspan_core::PresenceKind::Shell, paths))
         };
         match looked {
             Ok(0) => {}
@@ -201,7 +221,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     }
     let marked = match (operation.phase, prepared, marked_after) {
         (Phase::Pre, Some(edit), _) if !reply.coverage.starts_with("denied") => Some(
-            edit.and_then(|mark| mark.publish(Some(deadline)))
+            edit.and_then(crate::shell::PreparedEdit::publish)
                 .map_err(|e| e.to_string()),
         ),
         (Phase::Post(_), _, Some(after)) => Some(crate::shell::edit_finished(
@@ -239,7 +259,16 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             },
             report,
         };
-        reply.detail = match super::spool::keep(&config.state_dir, &entry) {
+        reply.detail = match super::spool::keep(&config.state_dir, &entry, || {
+            if matches!(entry.report, super::spool::Report::Shell)
+                && let Err(error) =
+                    crate::shell::sync_computed(&config.state_dir, &ids.operation_id)
+            {
+                crate::text::log_line::log_json(
+                    &serde_json::json!({"event":"kept_run_not_synced","detail":error.to_string()}),
+                );
+            }
+        }) {
             Ok(()) => format!(
                 "{}; kept to send again at the next hook run that reaches the coordinator",
                 reply.detail
@@ -252,18 +281,12 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     }
     let completed = matches!(
         operation.phase,
-        Phase::Read | Phase::Post(ToolResult::Succeeded) | Phase::ShellPost
+        Phase::Read | Phase::Post(ToolResult::Succeeded) | Phase::ShellPost { ran: true, .. }
     );
-    if operation.mid_turn_context
-        && completed
-        && reply.stdout.is_empty()
-        && !matches!(
-            reply.coverage,
-            "timeout" | "unavailable" | "unknown" | "unsupported"
-        )
-    {
+    if operation.mid_turn_context && completed && reply.stdout.is_empty() && answered(&reply) {
         place_news(&session, &ids, &mut reply);
     }
+    followed.inspect(|said| super::own_folder::tell(&mut reply, said));
     session.record_context(
         wire_id(
             "context-tool",
@@ -281,11 +304,15 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     reply
 }
 
-fn report_advisory_liveness(session: &Session<'_>, ids: &Identities, reply: &Reply) {
-    if !matches!(
+fn answered(reply: &Reply) -> bool {
+    !matches!(
         reply.coverage,
         "timeout" | "unavailable" | "unknown" | "unsupported"
-    ) {
+    )
+}
+
+fn report_advisory_liveness(session: &Session<'_>, ids: &Identities, reply: &Reply) {
+    if answered(reply) {
         session.report_liveness(ids, None);
     }
 }
@@ -353,6 +380,7 @@ fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super
         root: entry.root.clone(),
         presence: entry.presence.shown,
         presence_window_ms: entry.presence.window_ms,
+        registered: false,
         ..config.clone()
     };
     let ids = identities_for(&entry.source, &entry.host_session, &entry.tool_use_id);
@@ -381,7 +409,7 @@ fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super
             session.read(&ids, files.clone());
         }
         super::spool::Report::Shell => {
-            session.shell_post(&ids, &identity, false);
+            session.shell_post(&ids, &identity, (false, false, true));
         }
     }
     if session.unreachable.get() {
@@ -414,16 +442,16 @@ pub fn input_fingerprint(tool: &str, input: &Value) -> String {
 }
 
 fn place_news(session: &Session<'_>, ids: &Identities, reply: &mut Reply) {
+    if let Some(start) = super::lifecycle::owed_start(session, ids) {
+        reply.stdout = start.stdout;
+        reply.message_output = start.message_output;
+        reply.detail = format!("{}; start briefing delivered mid-turn", reply.detail);
+        return;
+    }
     if let Some((context, message_output)) = session.news(ids) {
         let context = with_entry_heading(session.config, &ids.session_id, context);
         reply.message_output = message_output;
-        reply.stdout = json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PostToolUse",
-                "additionalContext": context,
-            }
-        })
-        .to_string();
+        reply.stdout = Reply::told("PostToolUse", &context);
         reply.detail = format!("{}; briefing delivered mid-turn", reply.detail);
     }
 }

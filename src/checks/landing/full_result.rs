@@ -1,4 +1,4 @@
-use super::{Target, ask, checkout, command_id, promote::admission};
+use super::{Target, ask, checkout, command_id};
 use crate::git::oid::Oid;
 use crate::{Error, git};
 use langspan_core::{CheckResult, Command, Outcome};
@@ -125,6 +125,17 @@ impl Verifier {
     }
 }
 
+/// Whether `revision`'s history ever held the full-check policy.
+fn enrolled(root: &Path, revision: &str, deadline: Instant) -> Result<bool, Error> {
+    let last = git::output(
+        root,
+        &["rev-list", "-1", revision, "--", POLICY],
+        deadline,
+        128,
+    )?;
+    Ok(!last.is_empty())
+}
+
 pub(super) fn diagnose(
     state: &Path,
     root: &Path,
@@ -134,7 +145,7 @@ pub(super) fn diagnose(
 ) -> Result<bool, Error> {
     let start = Instant::now();
     let deadline = start + Duration::from_secs(5);
-    if !admission::enrolled(root, base, deadline)? {
+    if !enrolled(root, base, deadline)? {
         return Ok(false);
     }
     let tree = checkout::policy_tree(root, base)?;

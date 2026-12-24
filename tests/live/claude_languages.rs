@@ -9,7 +9,7 @@
 //! suite:
 //!
 //! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_languages --run-ignored only --no-capture
+//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only --no-capture claude_languages::
 //! ```
 //!
 //! `DIR` is the agent's own sign-in folder. Both sessions run with
@@ -22,8 +22,7 @@
 use serde_json::Value;
 use std::{fs, path::Path, process::Command, time::Duration};
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 use support::git;
 
@@ -234,7 +233,7 @@ fn the_notice_reaches_a_real_session(fixture: &Fixture) {
         .arg(&root)
         .arg("--apply"));
     support::wait_for("the index", Duration::from_secs(60), || {
-        let text = run(langspan().args(["graph", "symbol", "live", fixture.symbol, "--json"]));
+        let text = run(langspan().args(["graph", "references", "live", fixture.symbol, "--json"]));
         let answer: Value = serde_json::from_str(&text).unwrap();
         let found = answer["outcome"]["coverage"]["scanned"] == true
             && !answer["outcome"]["symbols"].as_array().unwrap().is_empty();

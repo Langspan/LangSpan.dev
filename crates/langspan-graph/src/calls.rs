@@ -134,7 +134,6 @@ pub(crate) fn enclosing_hidden(
 
 pub(crate) fn push_import(graph: &mut FileGraph, target: &str, node: Node) {
     graph.imports.push(Reference {
-        end_line: end_line(node),
         name: one_line(target, SIGNATURE_BYTES),
         line: line(node),
     });
@@ -156,7 +155,6 @@ pub(crate) fn make_symbol(
         end_line: end_line(whole),
         signature,
         exported,
-        public: exported,
         bytes: start.start_byte()..whole.end_byte(),
         block: block
             .filter(|_| matches!(kind, SymbolKind::Function | SymbolKind::Method))
@@ -186,19 +184,22 @@ pub(crate) fn make_call(
 /// nothing can be said: the input is too large or the parser cannot be
 /// prepared. A file with syntax errors yields the calls that parsed.
 pub fn calls(language: Language, source: &[u8]) -> Result<Vec<Call>, String> {
-    if source.len() > MAX_SOURCE_BYTES {
-        return Err(format!("source exceeds {MAX_SOURCE_BYTES} bytes"));
-    }
-    let mut parser = parser(language)?;
-    let tree = parser
-        .parse(source, None)
-        .ok_or("the parser returned no tree")?;
+    let (mut parser, tree) = parsed(language, source)?;
+    Ok(calls_in(language, &mut parser, &tree, source))
+}
+
+pub(crate) fn calls_in(
+    language: Language,
+    parser: &mut Parser,
+    tree: &tree_sitter::Tree,
+    source: &[u8],
+) -> Vec<Call> {
     let mut found = Vec::new();
     // An explicit stack: nesting depth is attacker-controlled.
     let mut stack = vec![tree.root_node()];
     while let Some(node) = stack.pop() {
         if language == Language::Rust && node.kind() == "macro_invocation" {
-            assertion_calls(&mut parser, node, source, &mut found);
+            assertion_calls(parser, node, source, &mut found);
         } else if let Some(call) = call_site(language, node, source) {
             found.push(call);
         }
@@ -209,7 +210,7 @@ pub fn calls(language: Language, source: &[u8]) -> Result<Vec<Call>, String> {
         let children: Vec<Node> = node.children(&mut cursor).collect();
         stack.extend(children.into_iter().rev());
     }
-    Ok(found)
+    found
 }
 
 fn assertion_calls(parser: &mut Parser, node: Node, source: &[u8], found: &mut Vec<Call>) {
@@ -272,16 +273,27 @@ fn assertion_calls(parser: &mut Parser, node: Node, source: &[u8], found: &mut V
     }
 }
 
-fn parser(language: Language) -> Result<Parser, String> {
+pub(crate) fn parsed(
+    language: Language,
+    source: &[u8],
+) -> Result<(Parser, tree_sitter::Tree), String> {
+    if source.len() > MAX_SOURCE_BYTES {
+        return Err(format!(
+            "source exceeds {MAX_SOURCE_BYTES} bytes; it is not indexed"
+        ));
+    }
     let mut parser = Parser::new();
     parser
         .set_language(&language.grammar())
         .map_err(|error| format!("cannot load the {} grammar: {error}", language.name()))?;
-    Ok(parser)
+    let tree = parser
+        .parse(source, None)
+        .ok_or("the parser returned no tree")?;
+    Ok((parser, tree))
 }
 
 pub(crate) fn parse(language: Language, source: &[u8]) -> Option<tree_sitter::Tree> {
-    parser(language).ok()?.parse(source, None)
+    Some(parsed(language, source).ok()?.1)
 }
 
 /// Extract `(callee_name, member, arguments, span_end)` for non-Kotlin/Swift calls.

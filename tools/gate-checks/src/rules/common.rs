@@ -165,6 +165,7 @@ pub fn git(root: &str, args: &[&str]) -> Option<String> {
         .arg("-C")
         .arg(root)
         .args(["-c", "core.quotePath=false"])
+        .args(["-c", "diff.autoRefreshIndex=false"])
         .args(args)
         .output()
         .ok()?;

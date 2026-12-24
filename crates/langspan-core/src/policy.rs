@@ -33,7 +33,7 @@ pub const MAX_UNSETTLED: usize = 8;
 #[serde(rename_all = "snake_case")]
 pub enum PolicyCase {
     /// Related work and possible semantic conflicts: briefings, peer
-    /// notices, interface notices, break alerts and remote awareness.
+    /// notices, interface notices, and break alerts.
     Advisory,
     /// Another session holds the file or an overlapping region now.
     Conflict,

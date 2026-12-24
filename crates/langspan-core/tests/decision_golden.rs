@@ -22,10 +22,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use langspan_core::{
-    AnchorIndex, Command, Event, ExampleDefinition, ExampleFound, FoundDefinitions, InflightSymbol,
-    State, SymbolRef, apply, decide,
-};
+use langspan_core::{AnchorIndex, Command, Event, InflightSymbol, State, SymbolRef, apply, decide};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -98,21 +95,6 @@ enum AdapterInput {
         workspace_id: String,
         index: Index,
     },
-    RecordCheckPrepared {
-        check: Command,
-        examples: Vec<Found>,
-        wall_ms: u64,
-    },
-}
-
-/// What the index found for one session at a check (`ExampleFound`).
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Found {
-    session_id: String,
-    example_id: String,
-    added: Vec<ExampleDefinition>,
-    used: Vec<ExampleDefinition>,
 }
 
 #[derive(Deserialize)]
@@ -190,11 +172,9 @@ impl From<AdapterInput> for Command {
                 confirm_messages: false,
                 confirm_inflight: false,
                 defer_messages: false,
-                remote_messages: false,
                 inflight,
                 inflight_partial,
                 mentioned,
-                typed: Default::default(),
             },
             AdapterInput::RememberPrepared {
                 workspace_id,
@@ -219,25 +199,6 @@ impl From<AdapterInput> for Command {
             } => Command::NoteAnchorsPrepared {
                 workspace_id,
                 index: index.into(),
-            },
-            AdapterInput::RecordCheckPrepared {
-                check,
-                examples,
-                wall_ms,
-            } => Command::RecordCheckPrepared {
-                check: Box::new(check),
-                examples: examples
-                    .into_iter()
-                    .map(|found| ExampleFound {
-                        session_id: found.session_id,
-                        example_id: found.example_id,
-                        found: FoundDefinitions {
-                            added: found.added,
-                            used: found.used,
-                        },
-                    })
-                    .collect(),
-                wall_ms,
             },
         }
     }
@@ -416,46 +377,40 @@ cases! {
         WorkspaceRegister, WorkspaceRegisterVerified, WorkspaceList, WorkspaceMove,
         WorkspaceMoveVerified, WorkspaceRemove, SessionRegister, ObserveSessionLiveness,
         SessionResume, SessionSeen, RecordContext, SessionPrompt, SetPromptTargets, ObservePresence,
-        SetPresence, SessionStop, SessionEnd, EndDeadSession, Adopt, RecordUsage,
+        SetPresence, SessionStop, SessionEnd, EndDeadSession, Adopt,
     ],
     "admission" => [
-        IntentSet, IntentPlan, IntentEnd, Reserve, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
-        SetPolicy, ObserveSource, ReportKeys, OutlineRead, Observe, ObserveTool, ObserveToolBatch,
+        IntentSet, IntentEnd, Admit, AdmitExpected, AdmitTool, Holders, RecordWait, RecordRefusal, Policy,
+        SetPolicy, ObserveSource, Observe, ObserveTool, ObserveToolBatch,
         Complete,
     ],
     "observation" => [
         ObserveWorkspaceGit, ObserveBranch, ObserveDisk, ObserveScan, ObserveUncoordinated,
-        ObserveCheckout, ObserveCheckoutRun, RecordGitTrouble, GitTrouble, Collisions,
-        CollisionResolve,
+        ObserveCheckout, ObserveCheckoutRun,
     ],
     "messages" => [
         SendMessage, AckMessage, ConfirmMessageOutput, Handoff, RetractMessage, ShowMessage, MessageStatus, Remember,
-        RememberPrepared, ObserveNoteAnchors, NoteAnchorsPrepared, Recall, Recap, Forget,
+        RememberPrepared, ObserveNoteAnchors, NoteAnchorsPrepared, Recall, Forget,
         Decide, Decisions,
     ],
-    "remote" => [
-        RemoteEnable, RemoteDisable, RemoteOutbox, RemotePublished, RemoteSent, ObserveRemote,
-        ForgetRemote, RemoteWithdrawn,
-    ],
     "checks" => [
-        RecordCheck, RecordCheckPrepared, Examples, RetireExample, ShowExample, CheckStatus,
+        RecordCheck, CheckStatus,
         FlakyTests, ForgetFlakyTest, AutoCheckEnable,
         AutoCheckDisable, LandingReadiness, RecordLanding, TakeTurn, TurnQueue, ReleaseTurn,
         LeaveTurnQueue,
     ],
     "graph" => [
-        ObserveInterface, ObserveInterfaceDependents, InterfaceShown, BetweenSteps,
-        AcknowledgeInterface, GraphSymbol, GraphReferences, GraphImpact, GraphBlindSpots,
-        GraphPath, GraphMap, GraphContext, GraphInflight, GraphExport, GraphImport, CheckWrite,
-        CheckCalls, PlanWork,
+        ObserveInterface, ObserveInterfaceDependents, InterfaceShown,
+        AcknowledgeInterface, GraphReferences,
+        GraphContext,
+        CheckCalls,
     ],
-    "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold, Trails],
+    "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold],
     "hosts" => [ObserveHosts],
     "swarm" => [SwarmHeadless, SwarmEnd, SwarmAdd, SwarmStart, SwarmGet, ObserveSwarm, SwarmAttach, SwarmStop, ObserveSessionWaiting, TaskAdd, TaskUpdate, TaskList],
-    "wake" => [WakeEnable, WakeDisable, ObserveWake, WakeAttach, WakeAnswer],
     "projections" => [
-        Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact, Today,
-        Report, Count, Usage, History,
+        Status, Dashboard, StatusLine, StatusRecords, Version, Events, Changes, Compact,
+
     ],
 }
 

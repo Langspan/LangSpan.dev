@@ -1,6 +1,3 @@
-#[cfg(all(test, unix))]
-mod semantic_wait_tests;
-
 use super::*;
 
 /// How often a waiting hook asks whether the holder is gone.
@@ -21,7 +18,7 @@ fn conflict_wait_from(wait_ms: u32, override_ms: Option<&str>) -> Duration {
 fn conflict_wait(wait_ms: u32) -> Duration {
     conflict_wait_from(
         wait_ms,
-        std::env::var("LANGSPAN_TEST_CONFLICT_WAIT_MS")
+        crate::text::test_setting::var("LANGSPAN_TEST_CONFLICT_WAIT_MS")
             .ok()
             .as_deref(),
     )
@@ -39,41 +36,13 @@ struct Waited {
     holder: Option<String>,
 }
 
-struct Waiting {
-    holders: Vec<Conflict>,
-    semantic_summary: Option<String>,
-}
-
-fn waiting_on(admitted: &Result<Response, Failure>) -> Option<Waiting> {
+fn waiting_on(admitted: &Result<Response, Failure>) -> Option<Vec<Conflict>> {
     match admitted {
         Ok(Response {
             outcome: Outcome::Conflict { holders, .. },
             replayed: false,
             ..
-        }) => Some(Waiting {
-            holders: holders.clone(),
-            semantic_summary: None,
-        }),
-        Ok(Response {
-            outcome:
-                Outcome::SemanticConflict {
-                    holder_session_id,
-                    holder_scope,
-                    summary,
-                    ..
-                },
-            replayed: false,
-            ..
-        }) => Some(Waiting {
-            holders: vec![Conflict {
-                exclusive_files: false,
-                lease_id: holder_session_id.clone(),
-                session_id: holder_session_id.clone(),
-                paths: vec![holder_scope.clone()],
-                regions: Vec::new(),
-            }],
-            semantic_summary: Some(summary.clone()),
-        }),
+        }) => Some(holders.clone()),
         _ => None,
     }
 }
@@ -87,13 +56,15 @@ struct WaitingWrite<'a> {
 
 impl WaitingWrite<'_> {
     fn locate(&self, session: &Session<'_>, until: Instant) -> crate::ownership::worktree::Located {
-        located_files(
+        let mut located = located_files(
             session.root,
             self.keys,
             self.edits,
             until,
             Some((&session.config.state_dir, &self.ids.session_id)),
-        )
+        );
+        (located.2, located.4) = fitted(session.config, located.2, until);
+        located
     }
 }
 
@@ -136,12 +107,12 @@ impl Session<'_> {
         };
         let mut located = write.locate(self, half);
         let calls = self.written_calls(&keys, edits, contents);
-        let attached = self.attach(ids);
+        let attached = self.attach(ids).map(drop);
         let (whole_file, started) =
             self.unread_whole_files(ids, &located.0, half, (edits, contents));
         let called = called_names(&calls);
         let admit = |request_id: String,
-                     (base, regions, overwrites, _): &crate::ownership::worktree::Located,
+                     (base, regions, overwrites, ..): &crate::ownership::worktree::Located,
                      revalidated_from: Vec<langspan_core::ObservedFile>| {
             self.call(
                 request_id,
@@ -156,7 +127,6 @@ impl Session<'_> {
                     revalidated_from,
                     overwrites: overwrites.clone(),
                     whole_file: whole_file.clone(),
-                    keys: Vec::new(),
                     called: called.clone(),
                     git_ignored: git_ignored.clone(),
                 },
@@ -180,7 +150,7 @@ impl Session<'_> {
             Ok(attempt) => attempt,
             Err(reply) => return reply,
         };
-        let (base, regions, _, _) = located;
+        let (base, regions, _, _, unsure) = located;
         let mut reply = match admitted.and_then(|r| self.check_replayed_write(r, ids, &keys)) {
             Err(failure) => replaced_write(&failure).unwrap_or_else(|| failure_reply(failure)),
             Ok(response) => match response.outcome {
@@ -255,7 +225,6 @@ impl Session<'_> {
                 }
                 Outcome::UnreadLines { lines } => deny_unread(&lines),
                 Outcome::InterfaceHeld { changes } => deny_interface(&changes),
-                Outcome::SemanticConflict { summary, .. } => deny_sem(response.replayed, &summary),
                 Outcome::LeadWrite {
                     swarm_id,
                     paths,
@@ -293,9 +262,9 @@ impl Session<'_> {
                 self.record_wait(ids, operation, &keys, &wait, result, Vec::new());
             }
         }
-        for note in hold_notes {
-            reply.detail.push_str(&format!("; {note}"));
-        }
+        say_unsure(&mut reply, unsure);
+        let notes = hold_notes.iter().flat_map(|note| ["; ", note.as_str()]);
+        reply.detail.extend(notes);
         reply
     }
 
@@ -338,18 +307,18 @@ impl Session<'_> {
                 WaitEnd::Decided(reply) => return Err(self.keep_refusal(ids, reply)),
                 WaitEnd::Released(wait) => {
                     loop {
-                        *located = write.locate(self, self.deadline);
+                        let left = self.deadline.saturating_duration_since(Instant::now());
+                        *located = write.locate(self, Instant::now() + left / 2);
                         let (changed, unreadable) =
                             changed_while_waiting(&original_base, &located.0, &wait);
                         let (safe, stale): (Vec<_>, _) = changed.into_iter().partition(|file| {
-                            waiting.semantic_summary.is_none()
-                                && original_text
-                                    .get(&file.path)
-                                    .zip(located.3.get(&file.path))
-                                    .zip(edits.iter().find(|(path, _)| path == &file.path))
-                                    .is_some_and(|((before, after), (_, edit))| {
-                                        crate::regions::survives_wait(before, after, edit)
-                                    })
+                            original_text
+                                .get(&file.path)
+                                .zip(located.3.get(&file.path))
+                                .zip(edits.iter().find(|(path, _)| path == &file.path))
+                                .is_some_and(|((before, after), (_, edit))| {
+                                    crate::regions::survives_wait(before, after, edit)
+                                })
                         });
                         if !stale.is_empty() || !unreadable.is_empty() {
                             let reply = self
@@ -386,11 +355,7 @@ impl Session<'_> {
                         if release.is_err() || Instant::now() >= self.deadline {
                             return Err(self.keep_refusal(
                                 ids,
-                                deny_after_wait(
-                                    &waiting.holders,
-                                    &located.1,
-                                    started_wait.elapsed(),
-                                ),
+                                deny_after_wait(&waiting, &located.1, started_wait.elapsed()),
                             ));
                         }
                     }
@@ -448,9 +413,7 @@ impl Session<'_> {
             && reply.lease_valid != Some(true)
             && matches!(
                 reply.outcome,
-                Outcome::Admitted { .. }
-                    | Outcome::Conflict { .. }
-                    | Outcome::SemanticConflict { .. }
+                Outcome::Admitted { .. } | Outcome::Conflict { .. }
             )
         {
             self.call(
@@ -485,13 +448,12 @@ impl Session<'_> {
         keys: &[String],
         base: &[langspan_core::ObservedFile],
         regions: &[langspan_core::PathRegions],
-        waiting: &Waiting,
+        waiting: &[Conflict],
         started: Instant,
     ) -> WaitEnd {
         let wait_ms = self.policy_wait_ms();
-        let disjoint = waiting.semantic_summary.is_none()
-            && langspan_core::disjoint_holders(&waiting.holders, regions);
-        let native_write = waiting.holders.iter().all(|holder| holder.exclusive_files);
+        let disjoint = langspan_core::disjoint_holders(waiting, regions);
+        let native_write = waiting.iter().all(|holder| holder.exclusive_files);
         let wait_ms = if disjoint && wait_ms == 0 {
             langspan_core::DEFAULT_WAIT_MS
         } else {
@@ -502,7 +464,7 @@ impl Session<'_> {
         }
         let left = self.deadline.saturating_duration_since(started);
         let until = started + conflict_wait(wait_ms).min(left / 2);
-        let mut holders = waiting.holders.clone();
+        let mut holders = waiting.to_vec();
         let mut holder = holders.first().map(|holder| holder.session_id.clone());
         while !holders.is_empty() {
             let now = Instant::now();
@@ -565,12 +527,7 @@ impl Session<'_> {
             holder,
         };
         if !holders.is_empty() {
-            let reply = denial_after_wait(
-                waiting.semantic_summary.as_deref(),
-                &holders,
-                regions,
-                &wait,
-            );
+            let reply = deny_after_wait(&holders, regions, wait.waited);
             self.record_wait(
                 ids,
                 operation,
@@ -760,7 +717,7 @@ impl Session<'_> {
                         crate::regions::Edit::Hunks(hunks) => {
                             crate::regions::breaks::patched(text, hunks)?
                         }
-                        crate::regions::Edit::Write(_) => return None,
+                        _ => return None,
                     };
                     Some((content, Some(lines)))
                 }),
@@ -819,7 +776,15 @@ impl Session<'_> {
 
 /// Files of one write checked for call breaks, at most.
 pub(super) const BREAK_FILES: usize = 8;
+const UNSURE_WRITERS: &str = "LangSpan: many sessions wrote in this file and the coordinator did not say which still work, so this edit may change lines of a live one. Read the file and `git diff` it before you edit.";
 const BREAK_LATE: &str = "break check skipped: too little of the hook budget left";
+
+fn say_unsure(reply: &mut Reply, why: Option<String>) {
+    let Some(why) = why else { return };
+    let told = (reply.coverage == "admitted").then(|| UNSURE_WRITERS.to_owned());
+    let note = format!("not every writer of these lines was compared: {why}");
+    add_alert(reply, "PreToolUse", (told, note));
+}
 
 /// Add a break check's note to the diagnostic and its alert, if any, to the
 /// model's context of the reply for `event`, after any context the reply
@@ -830,24 +795,11 @@ pub(super) fn add_alert(reply: &mut Reply, event: &str, (context, note): (Option
     let Some(context) = context else {
         return;
     };
-    let held = serde_json::from_str::<Value>(&reply.stdout)
-        .ok()
-        .and_then(|value| {
-            value["hookSpecificOutput"]["additionalContext"]
-                .as_str()
-                .map(str::to_owned)
-        });
-    let context = match held {
+    let context = match crate::hosts::port::context(reply) {
         Some(held) => format!("{held}\n\n{context}"),
         None => context,
     };
-    reply.stdout = json!({
-        "hookSpecificOutput": {
-            "hookEventName": event,
-            "additionalContext": context,
-        }
-    })
-    .to_string();
+    reply.stdout = Reply::told(event, &context);
 }
 
 fn replaced_write(failure: &Failure) -> Option<Reply> {
@@ -855,17 +807,8 @@ fn replaced_write(failure: &Failure) -> Option<Reply> {
         return None;
     };
     let (code, reason) = detail.split_once(": ")?;
-    (code == ErrorCode::SessionReplaced.as_str()).then(|| Reply {
-        stdout: json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": reason,
-            }
-        })
-        .to_string(),
-        ..Reply::none("denied_replaced", reason)
-    })
+    (code == ErrorCode::SessionReplaced.as_str())
+        .then(|| Reply::deny("denied_replaced", (reason, ""), reason))
 }
 
 /// The distinct call names a write puts in its files.
@@ -882,9 +825,10 @@ pub(super) fn whole_file_paths(
     edits: &[(String, crate::regions::Edit)],
     contents: &[(String, String)],
 ) -> Vec<String> {
+    use crate::regions::Edit;
     let mut whole_file: Vec<String> = edits
         .iter()
-        .filter(|(_, edit)| matches!(edit, crate::regions::Edit::Write(_)))
+        .filter(|(_, edit)| matches!(edit, Edit::Write(_) | Edit::CutWrite))
         .map(|(path, _)| path.clone())
         .collect();
     for (path, _) in contents {
@@ -923,37 +867,6 @@ fn changed_while_waiting(
         }
     }
     (changed, unreadable)
-}
-
-fn denial_after_wait(
-    summary: Option<&str>,
-    holders: &[Conflict],
-    regions: &[langspan_core::PathRegions],
-    wait: &Waited,
-) -> Reply {
-    let Some(summary) = summary else {
-        return deny_after_wait(holders, regions, wait.waited);
-    };
-    let mut reply = deny_semantic(&format!(
-        "{summary} This edit waited {} ms for the holder.",
-        wait.waited.as_millis()
-    ));
-    reply.detail = format!(
-        "direct dependent of a held exported symbol after waiting {} ms",
-        wait.waited.as_millis()
-    );
-    reply
-}
-
-fn deny_sem(replayed: bool, summary: &str) -> Reply {
-    if replayed {
-        Reply::none(
-            "unknown",
-            "historical semantic conflict; retry as a new tool attempt",
-        )
-    } else {
-        deny_semantic(summary)
-    }
 }
 
 fn unrecorded(out: &mut impl std::io::Write, coverage: &str, detail: &str) {
@@ -1026,7 +939,7 @@ mod tests {
                 conflict_wait_from(2_000, Some("30000")),
                 Duration::from_millis(30_000)
             );
-            if std::env::var_os("LANGSPAN_TEST_CONFLICT_WAIT_MS").is_none() {
+            if crate::text::test_setting::var_os("LANGSPAN_TEST_CONFLICT_WAIT_MS").is_none() {
                 assert_eq!(conflict_wait(2_000), Duration::from_millis(2_000));
             }
         }
@@ -1035,222 +948,5 @@ mod tests {
             assert_eq!(conflict_wait(2_000), Duration::from_millis(2_000));
             assert_eq!(conflict_wait(300), Duration::from_millis(300));
         }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn pre_treats_replayed_semantic_conflict_as_historical_not_current_deny() {
-        use std::io::{BufRead, BufReader, Write};
-        use std::os::unix::fs::PermissionsExt;
-        use std::os::unix::net::UnixListener;
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let run = |replayed: bool| -> (Reply, bool) {
-            let base = std::env::temp_dir().join(format!(
-                "ls-sem-hook-{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
-            let state = base.join("state");
-            let work = base.join("work");
-            fs::create_dir_all(&work).unwrap();
-            crate::fs::local::private_directory(&state).unwrap();
-            fs::write(work.join("src_status.rs"), "pub fn run() {}\n").unwrap();
-            let sock = state.join("daemon.sock");
-            let listener = UnixListener::bind(&sock).unwrap();
-            fs::set_permissions(&sock, fs::Permissions::from_mode(0o600)).unwrap();
-            let checked_holders = Arc::new(AtomicBool::new(false));
-            let checked_flag = Arc::clone(&checked_holders);
-            let done = Arc::new(AtomicBool::new(false));
-            let stop = Arc::clone(&done);
-            let server = std::thread::spawn(move || {
-                for incoming in listener.incoming() {
-                    let Ok(mut stream) = incoming else { break };
-                    if stop.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    let mut line = String::new();
-                    let mut reader = BufReader::new(stream.try_clone().unwrap());
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                        continue;
-                    }
-                    let req: Request = serde_json::from_str(&line).unwrap();
-                    let (outcome, reply_replayed) = match &req.command {
-                        Command::WorkspaceRegister { workspace_id, root } => (
-                            Outcome::Workspace {
-                                workspace: langspan_core::Workspace {
-                                    workspace_id: workspace_id.clone(),
-                                    root: root.clone(),
-                                    verified_overlaps: Vec::new(),
-                                },
-                            },
-                            false,
-                        ),
-                        Command::SessionRegister {
-                            session_id,
-                            workspace_id,
-                            ..
-                        } => (
-                            Outcome::Session {
-                                session: langspan_core::Session {
-                                    session_id: session_id.clone(),
-                                    last_contact_wall_ms: 0,
-                                    contact_origin_ms: None,
-                                    workspace_id: workspace_id.clone(),
-                                    generation: 1,
-                                    parent: None,
-                                    headless: false,
-                                },
-                            },
-                            false,
-                        ),
-                        Command::SetPresence {
-                            session_id,
-                            shown,
-                            window_ms,
-                        } => (
-                            Outcome::Presence {
-                                session_id: session_id.clone(),
-                                setting: langspan_core::PresenceSetting {
-                                    shown: *shown,
-                                    window_ms: *window_ms,
-                                },
-                            },
-                            false,
-                        ),
-                        Command::ObserveSessionLiveness {
-                            session_id,
-                            process,
-                            status,
-                        } => (
-                            Outcome::SessionLiveness {
-                                liveness: langspan_core::SessionLiveness {
-                                    session_id: session_id.clone(),
-                                    process: process.clone(),
-                                    status: *status,
-                                    observed_at_ms: 1,
-                                    generation: 1,
-                                },
-                            },
-                            false,
-                        ),
-                        Command::Decisions { .. } => (
-                            Outcome::Decisions {
-                                decisions: Vec::new(),
-                            },
-                            false,
-                        ),
-                        Command::Policy { workspace_id } => (
-                            Outcome::Policy {
-                                workspace_id: workspace_id.clone(),
-                                rows: vec![langspan_core::PolicyRow {
-                                    case: langspan_core::PolicyCase::Conflict,
-                                    policy: langspan_core::Policy::Refuse,
-                                    configurable: true,
-                                    wait_ms: 0,
-                                }],
-                            },
-                            false,
-                        ),
-                        Command::AdmitTool { .. } => (
-                            Outcome::SemanticConflict {
-                                semantic_status: None,
-                                holder_session_id: "claude-code.alice".into(),
-                                symbol: "Clock".into(),
-                                edge: langspan_core::SemanticEdge {
-                                    relation: "uses".into(),
-                                    symbol: "Clock".into(),
-                                    hops: 1,
-                                },
-                                requested_scope: "src_status.rs".into(),
-                                holder_scope: "src/core.rs".into(),
-                                retry_after_ms: 80,
-                                summary: "claude-code.alice holds exported symbol Clock in src/core.rs, which src_status.rs uses; retry after 80 ms or wait for release.".into(),
-                            },
-                            replayed,
-                        ),
-                        Command::Holders { .. } => {
-                            checked_flag.store(true, Ordering::Relaxed);
-                            (Outcome::Holders { holders: Vec::new() }, false)
-                        }
-                        other => panic!("unexpected command in hook test: {other:?}"),
-                    };
-                    let resp = Response {
-                        version: req.version,
-                        request_id: req.request_id,
-                        replayed: reply_replayed,
-                        generation: 1,
-                        lease_valid: None,
-                        outcome,
-                    };
-                    let bytes = crate::protocol::encode(&resp).unwrap();
-                    let _ = stream.write_all(&bytes);
-                }
-            });
-            let config = Config {
-                state_dir: state.clone(),
-                workspace_id: "ws".into(),
-                root: fs::canonicalize(&work).unwrap(),
-                ttl_ms: 30_000,
-                budget: Duration::from_secs(4),
-                share_prompt: false,
-                code_briefing: false,
-                presence: false,
-                presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
-                outline_reads: false,
-                usage: false,
-                vendor: Vendor::ClaudeCode,
-                user_level: false,
-                native_grok: false,
-            };
-            let ids = identities_for("claude-code", "bob", "tool-1");
-            let op = langspan_core::ToolIdentity {
-                operation_id: ids.operation_id.clone(),
-                source: "claude-code".into(),
-                tool: "Edit".into(),
-                input_digest: "a".repeat(64),
-            };
-            let mut session = Session::new(
-                &config,
-                Instant::now() + config.budget,
-                "claude-code",
-                None,
-                true,
-            );
-            let reply = session.pre(
-                &ids,
-                &op,
-                vec!["src_status.rs".into()],
-                (&[], &[]),
-                false,
-                BreakCheck::Off,
-            );
-            done.store(true, Ordering::Relaxed);
-            let _ = std::os::unix::net::UnixStream::connect(&sock);
-            server.join().unwrap();
-            let _ = fs::remove_dir_all(&base);
-            (reply, checked_holders.load(Ordering::Relaxed))
-        };
-
-        let (fresh, fresh_checked) = run(false);
-        assert_eq!(fresh.coverage, "denied_semantic");
-        assert!(!fresh_checked);
-        let fresh_out: Value = serde_json::from_str(&fresh.stdout).unwrap();
-        assert_eq!(
-            fresh_out["hookSpecificOutput"]["permissionDecision"],
-            json!("deny")
-        );
-
-        let (replayed, replayed_checked) = run(true);
-        assert_eq!(replayed.coverage, "unknown", "{replayed:?}");
-        assert!(replayed.stdout.is_empty(), "{replayed:?}");
-        assert!(
-            replayed.detail.contains("historical"),
-            "expected historical detail, got: {}",
-            replayed.detail
-        );
-        assert!(replayed_checked);
     }
 }

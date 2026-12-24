@@ -4,12 +4,12 @@
 
 ## Amendment: one branch, 11 December 2026
 
-The owner chose on 11 December 2026 to make `main` the only integration branch ([plan](../plans/2026-12-11-0608-chore-high-trust-delivery-freeze-and-prune-plan.md)). Since 6 December every red `main` had come from the two-branch flow's meta-checks (reconcile polling, superseded runs), none from a broken binary. This amends the decision below:
+The owner chose on 11 December 2026 to make `main` the only integration branch. Since 6 December every red `main` had come from the two-branch flow's meta-checks (reconcile polling, superseded runs), none from a broken binary. This amends the decision below:
 
 - `langspan land` lands onto `main` (`.langspan/land.json`) through the same base-owned Tier 1 gate and its 60 s limit. Nothing is promoted or merged back.
 - Each push to `main` runs the full Linux lane, and pushes share one concurrency group, so only the newest waits. macOS runs after merge in `macos-postmerge.yml`, once per burst of landings. Windows runs on each push.
 - A red Linux or macOS check opens a `main-red` issue for that platform (`scripts/ci-main-red.py`), which closes when the platform is green again. While one is open, `langspan land` takes only an exact revert carrying `Fixes-main-red: #N`. This replaces the `trunk-red` hold and `trunk-red-close.yml`.
-- "Full proof before main" becomes full proof before publication: `@next` and `@latest` publish only a commit with green Rust checks, Windows and macOS post-merge runs (`scripts/green-sha.sh`), and `@latest` reads the release commit's first parent.
+- "Full proof before main" becomes full proof before publication: `@next` and `@latest` publish only a commit with green Rust checks, Windows and macOS post-merge runs (`scripts/green-sha.sh`), and `@latest` reads the commit its tag names.
 - The dequeue watcher (`watch-merge-queue.py`, `queue-receipts.py`, `trunk-hold-watch.yml`) is deleted. Once the owner removed `Trunk hold` from the `main` ruleset, `scripts/trunk-hold.py`, its `check.yml` job and `pr-wip-limit.yml` were deleted too. The landing queue, which takes one landing at a time, replaces the pull request work-in-progress limit.
 - Pull requests to `main`, such as release pull requests, still pass the merge queue with the Linux, Workflows and Content checks.
 
@@ -17,13 +17,21 @@ Where the text below says trunk, read the integration branch. The "Promotion cut
 
 ## Amendment: no merge queue, 22 December 2026
 
-The owner retired GitHub's merge queue. A pull request is squash-merged directly into `main` once its checks pass ([process](../development-process.md#integration)). This replaces the last point above and the merge queue described below. `.github/desired-settings.json`, its tests and the workflows' `merge_group` triggers still describe the queue.
+The owner retired GitHub's merge queue. A pull request is squash-merged directly into `main` once its checks pass ([process](../development-process.md#integration)). This replaces the last point above and the merge queue described below. On 23 December 2026 the queue was removed from `.github/desired-settings.json`, with the ruleset proposal, the workflows' `merge_group` triggers and the gate code that read a merge group. Turning a queue on again needs those first, or its required checks never report.
+
+## Amendment: promotion removed, 23 December 2026
+
+LangSpan's `promote` command, its follower and its hold on landings were removed ([ADR 0054](0054-landing-gate-declared-in-the-repository.md#promotion-removed-23-december-2026)). Every rule below about promoting, snapshots, the follower or its hold is a record. The bounded gate, the push turn and full proof before publication stand.
+
+## Amendment: one release channel, 23 December 2026
+
+The `@next` pre-releases and the daily `@latest` train that promoted them were removed. A release is the merged release pull request: the commit its tag names must be green on Linux, Windows and macOS, and its own archives must pass the smoke tests that `@next` ran before. A change of hosted policy since the last release still waits for the owner, as it did for `@next` and for each `@latest` the train promoted; it now also waits when a person merges the release pull request. The check of the published npm package and its kill switch moved into `release.yml` too. Where this record says `@next`, it describes the earlier design.
 
 ## Context
 
-On 3–4 December 2026, 65 commits reached trunk in three landings across several builds. The median time from commit authoring to trunk was 2.1 hours. Only two commits reached main by the cutoff. Their promotion (#1149) waited 5 hours 55 minutes after its last green check for a person to merge it. The required Linux check on that PR took 15.5 minutes. One full local gate on the 47-commit B4 landing took 17.4 minutes. [Landing and promotion records](../plans/fast-landing-gate.md#2-baseline).
+On 3–4 December 2026, 65 commits reached trunk in three landings across several builds. The median time from commit authoring to trunk was 2.1 hours. Only two commits reached main by the cutoff. Their promotion (#1149) waited 5 hours 55 minutes after its last green check for a person to merge it. The required Linux check on that PR took 15.5 minutes. One full local gate on the 47-commit B4 landing took 17.4 minutes.
 
-On 4 December 2026, six local nextest shards completed 3,600 cases on a 12-core Apple M6 with 16 GB of memory. The longest passing case took 134.594 seconds on LangSpan 0.49.1 (`cdd7d811`, test profile). [Test capture](../plans/delivery-pipeline.md#what-the-clock-measures).
+On 4 December 2026, six local nextest shards completed 3,600 cases on a 12-core Apple M6 with 16 GB of memory. The longest passing case took 134.594 seconds on LangSpan 0.49.1 (`cdd7d811`, test profile).
 
 Start ready work, bound the check inside the push turn and shorten the slowest remaining verification lane. (ORG-015, EXE-001, PAR-002, SRC-031.)
 
@@ -104,7 +112,7 @@ a minimum group size of one, zero accumulation wait, merge commits and a
 checks. It puts no bound on revocation. The proposal removes the live
 repository-role PR bypass so that the same requirements govern each PR.
 Review changes to the workflow that supplies a required context as part of
-the trusted policy. [Ruleset proposal](../../.github/main-merge-queue.proposed.json)
+the trusted policy. The ruleset proposal was `.github/main-merge-queue.proposed.json`.
 
 On a promotion PR the check validates its immutable push evidence. In the
 group it verifies every declared hosted job on that group SHA and the first
@@ -120,10 +128,11 @@ and report closure. A failed snapshot can require a verified replacement.
 Production stays held until the lead qualifies the ordering on GitHub, the
 owner accepts the interval, and the lead activates both the rules and the
 branch variable. The fake exercises both orders. Its elapsed times do not
-measure GitHub. [Scratch qualification and activation](../plans/merge-queue-qualification.md)
+measure GitHub. The scratch qualification
+plan left the tree on 23 December 2026 and is in the Git history.
 
 ## Consequences and revisit
 
 An unselected failure can briefly reach trunk. A stopped line, a selection escape and a failed release installation each produce a receipt, a repair owner and a regression case. Main must wait if a required runner, reproducible full result or safe atomic merge is unavailable. At twelve agents we may need more verifier service capacity or smaller fixture costs. Apply admission backpressure until the backlog drains. (SYS-001, EXE-012, ORG-015.)
 
-Review this decision against accepted backlog issues per hour, p50 and tail time, first-attempt failures, escapes, cost per accepted change and actual verified releases. Revisit any budget after comparable runs show the floor. A change to required checks or branch protection needs owner review. The targets are 75 s from commit to trunk, 240 s to main and seconds for an eligible docs-only landing. [Stage budgets, proof obligations and work packages](../plans/delivery-pipeline.md)
+Review this decision against accepted backlog issues per hour, p50 and tail time, first-attempt failures, escapes, cost per accepted change and actual verified releases. Revisit any budget after comparable runs show the floor. A change to required checks or branch protection needs owner review. The targets are 75 s from commit to trunk, 240 s to main and seconds for an eligible docs-only landing.

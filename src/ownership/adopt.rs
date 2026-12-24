@@ -90,10 +90,11 @@ impl AdoptReport {
 pub fn adopt(
     state_dir: &Path,
     request_id: &str,
-    session_id: &str,
+    sender: &crate::shell::sender::Sender,
     from: &str,
     deadline: Instant,
 ) -> Result<AdoptReport, crate::Error> {
+    let (session_id, _) = sender.named()?;
     adopt_if(state_dir, request_id, session_id, from, false, deadline)?
         .map_err(|(code, message)| format!("{code}: {message}").into())
 }
@@ -117,9 +118,10 @@ const NOT_TAKEN: [&str; 5] = [
 pub fn adopt_same_task(
     state_dir: &Path,
     root: &Path,
-    session_id: &str,
+    sender: &crate::shell::sender::Sender,
     deadline: Instant,
 ) -> Result<Vec<AdoptReport>, crate::Error> {
+    let (session_id, _) = sender.named()?;
     let mut adopted = Vec::new();
     for from in left_sessions(state_dir, root, session_id, deadline) {
         let request_id = crate::ids::wire_id("adopt-same-task", &[session_id, &from]);

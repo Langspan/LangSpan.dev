@@ -143,17 +143,18 @@ fn plural(count: usize) -> String {
     }
 }
 
-/// Commit the files `names` whole as they are on disk, for `session_id`,
+/// Commit the files `names` whole as they are on disk, for `sender`,
 /// once no other session is writing one of them (waiting up to `wait`), and
 /// only if `gate` passes on exactly the commit.
 pub fn commit_shared(
     state_dir: &Path,
     root: &Path,
-    (session_id, sender_source): (&str, &str),
+    sender: &crate::shell::sender::Sender,
     (message, names): (&str, &[String]),
     wait: Duration,
     run_gate: Gate<'_>,
 ) -> Result<SharedReport, crate::Error> {
+    let (session_id, _) = sender.named()?;
     if message.trim().is_empty() {
         return Err("a commit message is required (-m MESSAGE)".into());
     }
@@ -163,6 +164,7 @@ pub fn commit_shared(
     let fresh = || Instant::now() + step_budget();
     let deadline = fresh();
     let (top, git_dir) = checkout_paths(root, deadline)?;
+    super::own_folder::not_in_the_persons(state_dir, &top, session_id)?;
     let named = named_paths(root, &top, names)?;
     no_operation_under_way(&git_dir)?;
     let workspace = workspace_at(state_dir, &top, deadline)?
@@ -241,7 +243,7 @@ pub fn commit_shared(
         match made {
             Ok(commit) => {
                 finish(state_dir, &top, &mut report, &commit, &entries, fresh());
-                tell(state_dir, &workspace, &mut report, sender_source, fresh());
+                tell(state_dir, &workspace, &mut report, sender, fresh());
                 return Ok(report);
             }
             Err(Attempt::Failed(why)) if why == GATE_REFUSED => {
@@ -423,11 +425,12 @@ fn tell(
     state_dir: &Path,
     workspace: &str,
     report: &mut SharedReport,
-    sender_source: &str,
+    sender: &crate::shell::sender::Sender,
     deadline: Instant,
 ) {
     let commit = report.commit.clone().unwrap_or_default();
-    let live = match live_in(state_dir, workspace, deadline) {
+    let authors = report.co_authors.iter().map(|a| a.session_id.as_str());
+    let live = match live_in(state_dir, workspace, authors, deadline) {
         Ok(live) => live,
         Err(why) => {
             report
@@ -437,11 +440,7 @@ fn tell(
         }
     };
     for author in &report.co_authors {
-        let Some(to) = live
-            .iter()
-            .filter(|s| is_own(s, &author.session_id))
-            .max_by_key(|s| s.len())
-        else {
+        let Some(to) = live.nearest(&author.session_id) else {
             continue;
         };
         let text = crate::text::clean(
@@ -453,18 +452,7 @@ fn tell(
             langspan_core::MESSAGE_BYTES,
         );
         let id = crate::ids::wire_id("commit-shared", &[workspace, &commit, to]);
-        let command = Command::SendMessage {
-            workspace_id: workspace.into(),
-            from: Some(report.session_id.clone()),
-            to: Some(to.clone()),
-            text,
-            paths: Vec::new(),
-            to_paths: Vec::new(),
-            to_symbol: None,
-            sender_source: Some(sender_source.into()),
-            remote: false,
-            now: false,
-        };
+        let command = crate::shell::sender::message(workspace, sender, to, text, Vec::new());
         let sent = crate::ipc::client::call_until(state_dir, &Request::new(id, command), deadline);
         report.notices.push(match sent.map(|reply| reply.outcome) {
             Ok(Outcome::MessageSent { .. }) => format!("Told {to}."),

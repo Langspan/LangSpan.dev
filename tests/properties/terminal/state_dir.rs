@@ -27,7 +27,7 @@ fn config() -> ProptestConfig {
 const HOMES: [&str; 2] = ["/nonexistent-a", "/nonexistent-b"];
 
 fn vendor() -> impl Strategy<Value = Vendor> {
-    prop::sample::select(vec![Vendor::ClaudeCode, Vendor::Codex, Vendor::Cursor])
+    prop::sample::select(vec![Vendor::ClaudeCode, Vendor::Codex])
 }
 
 /// The directory given to setup, spelled as an owner may.
@@ -66,7 +66,7 @@ proptest! {
         let named = !follows_state_dir_variable(vendor) || names_state_dir_in(env, &chosen);
         prop_assert_eq!(named, !set_up_for_the_default);
         if !named {
-            let resolved = default_state_dir_from(env, false).unwrap();
+            let resolved = default_state_dir_from(env).unwrap();
             let same = chosen.components().eq(resolved.components());
             prop_assert!(same, "resolves to {:?}", resolved);
         }
@@ -75,8 +75,6 @@ proptest! {
             state_dir: chosen.clone(),
             share_prompt: true,
             presence: Presence::default(),
-            outline_reads: false,
-            usage: false,
         };
         let command = entry.body(vendor, Some("PreToolUse"), named);
         prop_assert_eq!(command.contains("--state-dir"), named, "{}", command);

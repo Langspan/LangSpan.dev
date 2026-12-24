@@ -7,44 +7,6 @@
   "conflict_waits": {
     "work": 400
   },
-  "example_offers": {
-    "work": {
-      "example-2": [
-        "bob"
-      ]
-    }
-  },
-  "examples": {
-    "work": [
-      {
-        "added": [
-          {
-            "name": "list_invoices",
-            "path": "src/api/invoices.rs",
-            "signature": "pub fn list_invoices(page: Page) -> Json<Vec<Invoice>>"
-          }
-        ],
-        "check_name": "tests",
-        "example_id": "example-2",
-        "files": [
-          "src/api/invoices.rs",
-          "src/api/mod.rs"
-        ],
-        "offered_wall_ms": 1800000120000,
-        "recorded_wall_ms": 1800000000000,
-        "session_id": "alice",
-        "task": "Add the orders endpoint",
-        "used": [
-          {
-            "name": "paginate",
-            "path": "src/api/mod.rs",
-            "signature": "pub fn paginate<T>(items: Vec<T>, page: Page) -> Vec<T>"
-          }
-        ],
-        "workspace_id": "work"
-      }
-    ]
-  },
   "first_writes": {
     "alice": 0,
     "bob": 2
@@ -104,18 +66,6 @@
       "workspace_id": "work"
     }
   ],
-  "renames": {
-    "work": [
-      {
-        "after": "fn send()",
-        "after_name": "transmit",
-        "evidence": "same_body",
-        "kind": "function",
-        "name": "send",
-        "path": "src/net.rs"
-      }
-    ]
-  },
   "state": {
     "activity": {
       "alice": {
@@ -140,12 +90,6 @@
             "at_ms": 33,
             "kind": "read",
             "path": "src/api.rs"
-          }
-        ],
-        "outlined": [
-          {
-            "digest": "3333333333333333333333333333333333333333333333333333333333333333",
-            "path": "src/big.rs"
           }
         ],
         "prompt_targets": {
@@ -173,6 +117,7 @@
       },
       "bob": {
         "edits_observed_unadmitted": 0,
+        "failed": "rate_limit",
         "generation": 2,
         "known": [
           {
@@ -190,8 +135,7 @@
           "at_ms": 70,
           "kind": "rate_limit"
         },
-        "session_id": "bob",
-        "stops": 1
+        "session_id": "bob"
       },
       "claude-code.restart": {
         "edits_observed_unadmitted": 0,
@@ -447,98 +391,6 @@
         "workspace_id": "work"
       }
     },
-    "message_history": {
-      "quiet": [
-        {
-          "from": "woken",
-          "message_id": "wake-1-done",
-          "paths": [],
-          "sender_source": "wake",
-          "text": "Woken for message m-quiet-1: it finished after 0 min; its work is on branch langspan/wake/wake-1. Its answer: \"Finished the retry test.\"",
-          "to": {
-            "kind": "next_session"
-          },
-          "workspace_id": "quiet"
-        },
-        {
-          "from": null,
-          "message_id": "m-quiet-2",
-          "paths": [],
-          "text": "Then update the changelog",
-          "to": {
-            "kind": "everyone"
-          },
-          "workspace_id": "quiet"
-        },
-        {
-          "from": null,
-          "message_id": "m-quiet-1",
-          "paths": [],
-          "text": "Finish the retry test",
-          "to": {
-            "kind": "everyone"
-          },
-          "workspace_id": "quiet"
-        }
-      ],
-      "work": [
-        {
-          "from": "woken",
-          "message_id": "handoff-output",
-          "paths": [],
-          "text": "Review the hook output",
-          "to": {
-            "kind": "next_session"
-          },
-          "workspace_id": "work"
-        },
-        {
-          "acknowledged": [
-            "bob"
-          ],
-          "from": null,
-          "message_id": "m-remote",
-          "paths": [],
-          "remote": true,
-          "text": "Changing the upload API.",
-          "to": {
-            "kind": "everyone"
-          },
-          "workspace_id": "work"
-        },
-        {
-          "acknowledged": [
-            "bob"
-          ],
-          "from": "alice",
-          "message_id": "msg-2",
-          "paths": [],
-          "retracted": true,
-          "text": "ignore the last one",
-          "to": {
-            "kind": "session",
-            "session_id": "bob"
-          },
-          "workspace_id": "work"
-        },
-        {
-          "acknowledged": [
-            "bob"
-          ],
-          "from": "alice",
-          "message_id": "msg-1",
-          "paths": [
-            "src/api.rs"
-          ],
-          "text": "upload takes a stream now",
-          "to": {
-            "kind": "session",
-            "session_id": "bob"
-          },
-          "workspace_id": "work"
-        }
-      ]
-    },
     "messages": {
       "quiet": [
         {
@@ -553,20 +405,13 @@
           "workspace_id": "quiet"
         },
         {
+          "acknowledged": [
+            "#0:quiet"
+          ],
           "from": null,
           "message_id": "m-quiet-2",
           "paths": [],
           "text": "Then update the changelog",
-          "to": {
-            "kind": "everyone"
-          },
-          "workspace_id": "quiet"
-        },
-        {
-          "from": null,
-          "message_id": "m-quiet-1",
-          "paths": [],
-          "text": "Finish the retry test",
           "to": {
             "kind": "everyone"
           },
@@ -582,6 +427,21 @@
           "to": {
             "kind": "next_session",
             "reserved_for": "bob"
+          },
+          "workspace_id": "work"
+        },
+        {
+          "acknowledged": [
+            "#0:work",
+            "?codex.0198c0de-0000-7000-8000-000000000001",
+            "?dana"
+          ],
+          "from": null,
+          "message_id": "m-remote",
+          "paths": [],
+          "text": "Changing the upload API.",
+          "to": {
+            "kind": "everyone"
           },
           "workspace_id": "work"
         }
@@ -614,79 +474,8 @@
         "window_ms": 120000
       }
     },
-    "remote_delivered": {
-      "work:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": [
-        {
-          "message_id": "m-bob",
-          "sessions": [
-            "bob"
-          ]
-        }
-      ]
-    },
-    "remote_links": {
-      "work": {
-        "enabled": true,
-        "name": "Alice",
-        "participant": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "remote": "origin",
-        "sequence": 1,
-        "share_messages": true,
-        "share_task": false,
-        "signature": "",
-        "withdrawn": false,
-        "workspace_id": "work"
-      }
-    },
-    "remote_peers": {
-      "work:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
-        "generation": 2,
-        "publication": {
-          "messages": [
-            {
-              "message_id": "m-bob",
-              "text": "Hold off on the upload API."
-            }
-          ],
-          "name": "Bob",
-          "participant": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-          "sequence": 4,
-          "work": []
-        },
-        "received_ms": 14,
-        "workspace_id": "work"
-      }
-    },
-    "remote_sent": {
-      "work": [
-        {
-          "at_ms": 13,
-          "message": {
-            "message_id": "m-remote",
-            "text": "Changing the upload API."
-          }
-        }
-      ]
-    },
     "replaced_sessions": {
       "claude-code.swarm3": "work"
-    },
-    "reservations": {
-      "repo": {
-        "adr": {
-          "claims": [
-            {
-              "at_ms": 12,
-              "key": "adr",
-              "number": 40,
-              "scope": "repo",
-              "session_id": "bob",
-              "workspace_id": "work"
-            }
-          ],
-          "highest": 40
-        }
-      }
     },
     "scan_coverage": {
       "work": {
@@ -1007,44 +796,6 @@
         }
       ]
     },
-    "wakes": {
-      "quiet": {
-        "last": {
-          "at": {
-            "at_ms": 60200,
-            "generation": 2
-          },
-          "host": "claude-code",
-          "message_id": "m-quiet-2",
-          "step": {
-            "message_id": "m-quiet-2",
-            "reason": "host_missing",
-            "step": "failed"
-          },
-          "wake_id": "wake-2"
-        },
-        "starts": [
-          {
-            "at_ms": 60125,
-            "generation": 2
-          }
-        ],
-        "waiting": {
-          "m-quiet-1": {
-            "at_ms": 125,
-            "generation": 2
-          },
-          "m-quiet-2": {
-            "at_ms": 126,
-            "generation": 2
-          }
-        },
-        "woken": [
-          "m-quiet-2",
-          "m-quiet-1"
-        ]
-      }
-    },
     "workspace_git": {
       "tree": {
         "branch_ref": "refs/heads/feature",
@@ -1073,71 +824,6 @@
     },
     "writes": {
       "work": 3
-    }
-  },
-  "trails": {
-    "work": [
-      {
-        "at_ms": 10302,
-        "checks": [
-          {
-            "name": "fast",
-            "result": {
-              "exit_code": 101,
-              "type": "failed"
-            }
-          },
-          {
-            "name": "tests",
-            "result": {
-              "type": "passed"
-            }
-          }
-        ],
-        "edited": [
-          {
-            "lines": [
-              {
-                "end_line": 14,
-                "start_line": 10
-              }
-            ],
-            "path": "src/api.rs"
-          }
-        ],
-        "generation": 1,
-        "read": [
-          "src/api.rs"
-        ],
-        "session_id": "alice",
-        "summary": "change upload to take a stream",
-        "taken_by": "dana",
-        "uncommitted": [
-          "src/api.rs"
-        ],
-        "workspace_id": "work"
-      }
-    ]
-  },
-  "units": {
-    "bases": {},
-    "clock": 1,
-    "records": {
-      "work": [
-        {
-          "author": "bob",
-          "hash": "1111111111111111111111111111111111111111111111111111111111111111",
-          "key": {
-            "path": "src/api.rs",
-            "symbol": [
-              "parse"
-            ],
-            "type": "symbol"
-          },
-          "kind": "body_edit",
-          "version": 1
-        }
-      ]
     }
   },
   "witnessed_hosts": {

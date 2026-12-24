@@ -1,5 +1,6 @@
 mod deadline;
 pub(crate) use deadline::HookDeadline;
+pub(crate) use deadline::START;
 #[cfg(test)]
 mod tests;
 
@@ -41,24 +42,10 @@ pub(crate) fn resolve_workspace(
     resolve_event_workspace(config, cwd, deadline, None)
 }
 
-pub(crate) fn resolve_swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
-    if cfg!(windows) {
-        return Err("Swarms require tmux on macOS, Linux or WSL (ADR 0055). On native Windows, start each agent by hand.".into());
-    }
-    let cwd = std::env::current_dir()?;
-    resolve_swarm_workspace_at(state, &cwd)
-}
-
-pub(crate) fn resolve_swarm_workspace_at(state: &Path, cwd: &Path) -> Result<Config, crate::Error> {
-    if cfg!(windows) {
-        return Err("Swarms require tmux on macOS, Linux or WSL (ADR 0055). On native Windows, start each agent by hand.".into());
-    }
+/// The workspace of a folder: the one its project hooks name, else its own.
+pub(crate) fn resolve_folder_workspace(state: &Path, cwd: &Path) -> Result<Config, crate::Error> {
     let cwd = cwd.canonicalize()?;
-    #[cfg(unix)]
-    let budget = crate::tmux::TmuxEnv::current().call_timeout();
-    #[cfg(not(unix))]
-    let budget = std::time::Duration::from_secs(3);
-    let deadline = Instant::now() + budget;
+    let deadline = Instant::now() + std::time::Duration::from_secs(3);
     let git = if cwd.ancestors().any(|dir| dir.join(".git").exists()) {
         Some(crate::git::identity(&cwd, deadline)?)
     } else {
@@ -96,12 +83,12 @@ pub(crate) fn resolve_swarm_workspace_at(state: &Path, cwd: &Path) -> Result<Con
             .transpose()
     };
     let mut selected: Option<Config> = None;
-    for vendor in Vendor::ALL.into_iter().filter(|v| v.supports_swarm()) {
+    for vendor in Vendor::ALL.into_iter() {
         if let Some(config) = project(vendor)? {
             if let Some(first) = &selected {
                 if first.workspace_id != config.workspace_id || first.root != config.root {
                     return Err(format!(
-                        "{} uses workspace {} at {}, and {} uses {} at {}. Configure both project hooks for the same workspace before starting a swarm.",
+                        "{} uses workspace {} at {}, and {} uses {} at {}. Configure both project hooks for the same workspace.",
                         crate::hosts::display_name(first.vendor.name()),
                         first.workspace_id,
                         first.root.display(),
@@ -178,8 +165,6 @@ pub(crate) fn resolve_event_workspace(
             resolved.share_prompt &= registration.share_prompt;
             resolved.code_briefing &= registration.code_briefing;
             resolved.presence &= registration.presence.shown;
-            resolved.outline_reads &= registration.outline_reads;
-            resolved.usage &= registration.usage;
             resolved.presence_window_ms = registration.presence.window_ms();
         }
         _ => {
@@ -209,21 +194,14 @@ fn resolve_user_event(
 ) -> Result<Config, Reply> {
     let root = user_event_root(config.vendor, cwd, deadline.by, event, !config.native_grok)?;
     let mut resolved = config.clone();
-    resolved.workspace_id =
-        adopted_workspace_id(config, &root, deadline).unwrap_or_else(|| user_workspace_id(&root));
+    let adopted = adopted_workspace_id(config, &root, deadline);
+    resolved.registered = adopted.is_some();
+    resolved.workspace_id = adopted.unwrap_or_else(|| user_workspace_id(&root));
     resolved.root = root;
     Ok(resolved)
 }
 
-pub(crate) fn user_hook_root(
-    vendor: Vendor,
-    cwd: Option<&str>,
-    deadline: Instant,
-) -> Result<PathBuf, Reply> {
-    user_event_root(vendor, cwd, deadline, None, true)
-}
-
-fn user_event_root(
+pub(crate) fn user_event_root(
     vendor: Vendor,
     cwd: Option<&str>,
     deadline: Instant,
@@ -260,7 +238,7 @@ fn user_event_root(
     Ok(git.root)
 }
 
-/// Returns the ID this root is already registered under, if the coordinator has it under another.
+/// Returns the ID this root is registered under. The request ID is new, so no old receipt answers.
 fn adopted_workspace_id(config: &Config, root: &Path, deadline: HookDeadline) -> Option<String> {
     let derived = user_workspace_id(root);
     let root_text = root.to_string_lossy().into_owned();
@@ -268,7 +246,10 @@ fn adopted_workspace_id(config: &Config, root: &Path, deadline: HookDeadline) ->
         .call(
             &config.state_dir,
             &Request::new(
-                wire_id("workspace", &[&derived, &root_text]),
+                wire_id(
+                    "workspace",
+                    &[&derived, &root_text, &crate::shell::run_nonce()],
+                ),
                 Command::WorkspaceRegister {
                     workspace_id: derived,
                     root: root_text,

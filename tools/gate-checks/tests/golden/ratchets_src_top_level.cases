@@ -660,17 +660,10 @@ src_top_level_modules	1
 namespace_rows	1
 
 case ratchets tree
-dir crates
-dir docs
-dir scripts
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 2 crates/core/src/lib.rs
 file - 3 docs/architecture.md
-dir scripts/ratchets
 file - 4 scripts/ratchets/namespaces.tsv
 file - 5 scripts/ratchets/src-top-level.tsv
 file - 2 src/a.rs
@@ -684,22 +677,10 @@ stdout 9
 stderr 2
 end
 case ratchets tree
-dir crates
-dir docs
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-file - 3 docs/architecture.md
-dir scripts/ratchets
+from previous 40d9901a
+gone src/c.rs
 file - 10 scripts/ratchets/namespaces.tsv
 file - 11 scripts/ratchets/src-top-level.tsv
-file - 2 src/a.rs
-file - 2 src/b.rs
-file - 6 src/lib.rs
 arg 7
 arg 8
 code 2
@@ -707,22 +688,8 @@ stdout 2
 stderr 12
 end
 case ratchets tree
-dir crates
-dir docs
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-file - 3 docs/architecture.md
-dir scripts/ratchets
-file - 10 scripts/ratchets/namespaces.tsv
+from previous ad574c30
 file - 13 scripts/ratchets/src-top-level.tsv
-file - 2 src/a.rs
-file - 2 src/b.rs
-file - 6 src/lib.rs
 arg 7
 arg 8
 code 2
@@ -730,22 +697,8 @@ stdout 2
 stderr 14
 end
 case ratchets tree
-dir crates
-dir docs
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-file - 3 docs/architecture.md
-dir scripts/ratchets
-file - 10 scripts/ratchets/namespaces.tsv
+from previous bbb6749c
 file - 15 scripts/ratchets/src-top-level.tsv
-file - 2 src/a.rs
-file - 2 src/b.rs
-file - 6 src/lib.rs
 arg 7
 arg 8
 code 2
@@ -753,22 +706,8 @@ stdout 2
 stderr 16
 end
 case ratchets tree
-dir crates
-dir docs
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-file - 3 docs/architecture.md
-dir scripts/ratchets
-file - 10 scripts/ratchets/namespaces.tsv
+from previous d1c42ea9
 file - 17 scripts/ratchets/src-top-level.tsv
-file - 2 src/a.rs
-file - 2 src/b.rs
-file - 6 src/lib.rs
 arg 7
 arg 8
 code 2
@@ -776,22 +715,8 @@ stdout 2
 stderr 18
 end
 case ratchets tree
-dir crates
-dir docs
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-file - 3 docs/architecture.md
-dir scripts/ratchets
-file - 10 scripts/ratchets/namespaces.tsv
+from previous 6b27b4a8
 file - 5 scripts/ratchets/src-top-level.tsv
-file - 2 src/a.rs
-file - 2 src/b.rs
-file - 6 src/lib.rs
 arg 7
 arg 8
 code 0
@@ -799,33 +724,12 @@ stdout 19
 stderr 2
 end
 case ratchets tree
-dir crates
-dir docs
-dir scripts
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 2 crates/core/src/lib.rs
 file - 20 docs/architecture.md
-dir scripts/ratchets
 file - 21 scripts/ratchets/namespaces.tsv
 file - 22 scripts/ratchets/src-top-level.tsv
-dir src/briefing
-dir src/checks
-dir src/cli
-dir src/fs
-dir src/git
-dir src/graph
-dir src/hook
-dir src/install
-dir src/ipc
-dir src/ownership
-dir src/person
-dir src/regions
-dir src/time
-dir src/work_mix
 file - 2 src/briefing.rs
 file - 2 src/checks.rs
 file - 2 src/cli.rs
@@ -873,7 +777,6 @@ file - 2 src/git/observer.rs
 file - 2 src/git/remote.rs
 file - 2 src/git/sha1.rs
 file - 2 src/graph/index_file.rs
-dir src/hook/between_steps
 file - 2 src/hook/antigravity.rs
 file - 2 src/hook/between_steps.rs
 file - 2 src/hook/claude_code.rs
@@ -922,123 +825,10 @@ stdout 19
 stderr 2
 end
 case ratchets tree
-dir crates
-dir docs
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
+from previous 9d1c9537
 file - 23 docs/architecture.md
-dir scripts/ratchets
 file - 24 scripts/ratchets/namespaces.tsv
-file - 22 scripts/ratchets/src-top-level.tsv
-dir src/briefing
-dir src/checks
-dir src/cli
-dir src/fs
-dir src/git
-dir src/graph
-dir src/hook
-dir src/install
-dir src/ipc
-dir src/ownership
-dir src/person
-dir src/regions
-dir src/time
-dir src/work_mix
-file - 2 src/briefing.rs
-file - 2 src/checks.rs
-file - 2 src/cli.rs
-file - 2 src/daemon.rs
-file - 2 src/dashboard.rs
-file - 2 src/dispatch.rs
-file - 2 src/fs.rs
-file - 2 src/git.rs
-file - 2 src/graph.rs
-file - 2 src/hook.rs
-file - 2 src/hook_workspace.rs
-file - 2 src/hosts.rs
-file - 2 src/ids.rs
-file - 2 src/install.rs
-file - 2 src/ipc.rs
-file - 2 src/lib.rs
-file - 2 src/mcp.rs
-file - 2 src/ownership.rs
-file - 2 src/person.rs
 file - 2 src/planted.rs
-file - 2 src/process.rs
-file - 2 src/protocol.rs
-file - 2 src/refactor.rs
-file - 2 src/regions.rs
-file - 2 src/shell.rs
-file - 2 src/store.rs
-file - 2 src/swarm.rs
-file - 2 src/text.rs
-file - 2 src/time.rs
-file - 2 src/tmux.rs
-file - 2 src/usage.rs
-file - 2 src/work_mix.rs
-file - 2 src/briefing/context.rs
-file - 2 src/checks/auto_check.rs
-file - 2 src/checks/definitions.rs
-file - 2 src/checks/integrate.rs
-file - 2 src/checks/landing.rs
-file - 2 src/checks/rewrite.rs
-file - 2 src/checks/test_output.rs
-file - 2 src/cli/demo.rs
-file - 2 src/cli/skill.rs
-file - 2 src/cli/task_skills.rs
-file - 2 src/fs/settings_file.rs
-file - 2 src/git/github.rs
-file - 2 src/git/observer.rs
-file - 2 src/git/remote.rs
-file - 2 src/git/sha1.rs
-file - 2 src/graph/index_file.rs
-dir src/hook/between_steps
-file - 2 src/hook/antigravity.rs
-file - 2 src/hook/between_steps.rs
-file - 2 src/hook/claude_code.rs
-file - 2 src/hook/codex.rs
-file - 2 src/hook/cursor.rs
-file - 2 src/hook/hermes.rs
-file - 2 src/hook/spool.rs
-file - 2 src/hook/wait.rs
-file - 2 src/hook/between_steps/watch_turn.rs
-file - 2 src/install/binary_version.rs
-file - 2 src/install/guidance.rs
-file - 2 src/install/service.rs
-file - 2 src/install/setup_connection.rs
-file - 2 src/install/user_install.rs
-file - 2 src/ipc/autostart.rs
-file - 2 src/ipc/client.rs
-file - 2 src/ownership/adopt.rs
-file - 2 src/ownership/formatter.rs
-file - 2 src/ownership/journal.rs
-file - 2 src/ownership/lines.rs
-file - 2 src/ownership/reformat.rs
-file - 2 src/ownership/rewrite_hold.rs
-file - 2 src/ownership/worktree.rs
-file - 2 src/person/briefing_stats.rs
-file - 2 src/person/collisions.rs
-file - 2 src/person/count.rs
-file - 2 src/person/diagnostics.rs
-file - 2 src/person/git_trouble.rs
-file - 2 src/person/notify.rs
-file - 2 src/person/report.rs
-file - 2 src/person/status_line.rs
-file - 2 src/person/today.rs
-file - 2 src/person/tokens.rs
-file - 2 src/person/usage_report.rs
-file - 2 src/person/value.rs
-file - 2 src/regions/breaks.rs
-file - 2 src/time/clock.rs
-file - 2 src/time/local_day.rs
-file - 2 src/time/zone.rs
-file - 2 src/work_mix/issue_areas.rs
-file - 2 src/work_mix/policy.rs
 arg 7
 arg 8
 code 1
@@ -1046,17 +836,10 @@ stdout 25
 stderr 2
 end
 case ratchets tree
-dir crates
-dir docs
-dir scripts
-dir src
 file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
 file - 1 crates/core/Cargo.toml
 file - 2 crates/core/src/lib.rs
 file - 3 docs/architecture.md
-dir scripts/ratchets
 file - 26 scripts/ratchets/namespaces.tsv
 file - 27 scripts/ratchets/src-top-level.tsv
 file - 2 src/a.rs
@@ -1068,21 +851,7 @@ stdout 29
 stderr 2
 end
 case ratchets tree
-dir crates
-dir docs
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-file - 3 docs/architecture.md
-dir scripts/ratchets
-file - 26 scripts/ratchets/namespaces.tsv
-file - 27 scripts/ratchets/src-top-level.tsv
-file - 2 src/a.rs
-file - 28 src/lib.rs
+from previous 7e7b5548
 arg 7
 arg 8
 code 0
@@ -1090,21 +859,7 @@ stdout 29
 stderr 2
 end
 case ratchets copied
-dir crates
-dir docs
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-file - 3 docs/architecture.md
-dir scripts/ratchets
-file - 26 scripts/ratchets/namespaces.tsv
-file - 27 scripts/ratchets/src-top-level.tsv
-file - 2 src/a.rs
-file - 28 src/lib.rs
+from previous 7e7b5548
 arg 30
 arg 31
 arg 32
@@ -1112,38 +867,11 @@ arg 8
 code 0
 stdout 2
 stderr 2
-after-dir crates
-after-dir docs
-after-dir scripts
-after-dir src
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 2 crates/core/src/lib.rs
-after-file - 3 docs/architecture.md
-after-dir scripts/ratchets
-after-file - 26 scripts/ratchets/namespaces.tsv
 after-file - 33 scripts/ratchets/src-top-level.tsv
-after-file - 2 src/a.rs
-after-file - 28 src/lib.rs
 end
 case ratchets tree
-dir crates
-dir docs
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-file - 3 docs/architecture.md
-dir scripts/ratchets
-file - 26 scripts/ratchets/namespaces.tsv
+from previous 7d120900
 file - 33 scripts/ratchets/src-top-level.tsv
-file - 2 src/a.rs
-file - 28 src/lib.rs
 arg 7
 arg 8
 code 0
@@ -1151,20 +879,8 @@ stdout 19
 stderr 2
 end
 case ratchets copied
-dir crates
-dir docs
-dir scripts
-dir src
-file - 0 Cargo.toml
-dir crates/core
-dir crates/core/src
-file - 1 crates/core/Cargo.toml
-file - 2 crates/core/src/lib.rs
-file - 3 docs/architecture.md
-dir scripts/ratchets
+from previous e7a6848f
 file - 10 scripts/ratchets/namespaces.tsv
-file - 33 scripts/ratchets/src-top-level.tsv
-file - 2 src/a.rs
 file - 2 src/b.rs
 file - 6 src/lib.rs
 arg 30
@@ -1174,20 +890,4 @@ arg 8
 code 0
 stdout 2
 stderr 2
-after-dir crates
-after-dir docs
-after-dir scripts
-after-dir src
-after-file - 0 Cargo.toml
-after-dir crates/core
-after-dir crates/core/src
-after-file - 1 crates/core/Cargo.toml
-after-file - 2 crates/core/src/lib.rs
-after-file - 3 docs/architecture.md
-after-dir scripts/ratchets
-after-file - 10 scripts/ratchets/namespaces.tsv
-after-file - 33 scripts/ratchets/src-top-level.tsv
-after-file - 2 src/a.rs
-after-file - 2 src/b.rs
-after-file - 6 src/lib.rs
 end

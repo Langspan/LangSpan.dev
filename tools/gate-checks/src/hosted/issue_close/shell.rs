@@ -1,512 +1,320 @@
-use regex::Regex;
-use std::sync::LazyLock;
-
-static HEREDOC: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"^<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([A-Za-z0-9_.-]+))"#)
-        .unwrap_or_else(|e| panic!("{e}"))
-});
-
-const PUNCTUATION: &str = "();<>|&\n";
-
-struct Ctx {
-    quote: Option<char>,
-    depth: usize,
-    closer: Option<char>,
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Word {
+    pub text: String,
+    pub unread: bool,
 }
 
-struct Pending {
-    strip_tabs: bool,
+#[derive(Debug, Default)]
+pub struct Command {
+    pub words: Vec<Word>,
+    pub stdin: Option<Word>,
+    pipeline: usize,
+}
+
+struct Heredoc {
+    command: usize,
     delimiter: String,
-    in_substitution: bool,
-    outer: Option<char>,
+    strip_tabs: bool,
     expands: bool,
 }
 
-fn char_at(text: &str, at: usize) -> char {
-    text[at..].chars().next().unwrap_or('\0')
+struct Reader<'a> {
+    text: &'a str,
+    at: usize,
+    commands: Vec<Command>,
+    pipeline: usize,
 }
 
-pub fn resolve_heredocs(command: &str) -> String {
-    let mut out = String::with_capacity(command.len());
-    let mut stack = vec![Ctx {
-        quote: None,
-        depth: 0,
-        closer: None,
-    }];
-    let mut pending: Vec<Pending> = Vec::new();
-    let (mut line_start, mut at) = (0, 0);
-    while at < command.len() {
-        let c = char_at(command, at);
-        let depth = stack.len();
-        let ctx = stack.last_mut().unwrap_or_else(|| unreachable!());
-        if ctx.quote == Some('\'') {
-            if c == '\'' {
-                ctx.quote = None;
-            }
-        } else if c == '\\' && at + 1 < command.len() {
-            let next = char_at(command, at + 1).len_utf8();
-            out.push_str(&command[at..at + 1 + next]);
-            at += 1 + next;
-            continue;
-        } else if c == '\n' {
-            out.push('\n');
-            at += 1;
-            if !pending.is_empty() {
-                at = heredoc_bodies(command, at, &pending, &command[line_start..at], &mut out);
-                pending.clear();
-            }
-            line_start = at;
-            continue;
-        } else if command[at..].starts_with("$(") {
-            stack.push(Ctx {
-                quote: None,
-                depth: 0,
-                closer: Some(')'),
-            });
-            out.push_str("$(");
-            at += 2;
-            continue;
-        } else if c == '`' {
-            if ctx.closer == Some('`') {
-                stack.pop();
-            } else {
-                stack.push(Ctx {
-                    quote: None,
-                    depth: 0,
-                    closer: Some('`'),
-                });
-            }
-        } else if ctx.quote == Some('"') {
-            if c == '"' {
-                ctx.quote = None;
-            }
-        } else if c == '\'' || c == '"' {
-            ctx.quote = Some(c);
-        } else if c == '(' && ctx.closer == Some(')') {
-            ctx.depth += 1;
-        } else if c == ')' && ctx.closer == Some(')') {
-            if ctx.depth > 0 {
-                ctx.depth -= 1;
-            } else {
-                stack.pop();
-            }
-        } else if command[at..].starts_with("<<")
-            && !command[at..].starts_with("<<<")
-            && let Some(found) = HEREDOC.captures(&command[at..])
-        {
-            let whole = found.get(0).map_or("", |m| m.as_str());
-            let delimiter = (2..=4)
-                .find_map(|g| found.get(g))
-                .map_or("", |m| m.as_str());
-            let outer = if depth > 1 {
-                stack[depth - 2].quote
-            } else {
-                None
-            };
-            pending.push(Pending {
-                strip_tabs: found.get(1).is_some_and(|m| m.as_str() == "-"),
-                delimiter: delimiter.to_string(),
-                in_substitution: depth > 1,
-                outer,
-                expands: found.get(4).is_some() && !whole.contains('\\'),
-            });
-            out.push_str(whole);
-            at += whole.len();
-            continue;
+pub fn commands(text: &str) -> Result<Vec<Command>, String> {
+    let mut reader = Reader::new(text);
+    reader.list(None)?;
+    reader.commands.retain(|command| !command.words.is_empty());
+    Ok(reader.commands)
+}
+
+impl<'a> Reader<'a> {
+    fn new(text: &'a str) -> Reader<'a> {
+        Reader {
+            text,
+            at: 0,
+            commands: Vec::new(),
+            pipeline: 0,
         }
-        out.push(c);
-        at += c.len_utf8();
     }
-    out
-}
 
-fn heredoc_bodies(
-    command: &str,
-    mut at: usize,
-    pending: &[Pending],
-    line: &str,
-    out: &mut String,
-) -> usize {
-    let fed = crate::re!(
-        r"\b(?:ba|z|da|k|fi)?sh\b|\b(?:ssh|eval|source|xargs|python3?|perl|ruby|node)\b|\$\{?SHELL\b"
-    );
-    for heredoc in pending {
-        let lines: Vec<&str> = command[at..].split('\n').collect();
-        let end = lines.iter().position(|text| {
-            let text = if heredoc.strip_tabs {
-                text.trim_start_matches('\t')
-            } else {
-                text
-            };
-            text == heredoc.delimiter
+    fn pipeline_names(&self, command: usize, programs: &crate::py::Re) -> bool {
+        let pipeline = self.commands[command].pipeline;
+        self.commands
+            .iter()
+            .filter(|command| command.pipeline == pipeline)
+            .flat_map(|command| &command.words)
+            .any(|word| programs.is_match(&word.text))
+    }
+
+    fn rest(&self) -> &str {
+        &self.text[self.at..]
+    }
+
+    fn next(&mut self) -> Option<char> {
+        let c = self.rest().chars().next()?;
+        self.at += c.len_utf8();
+        Some(c)
+    }
+
+    fn take(&mut self, prefix: &str) -> bool {
+        let found = self.rest().starts_with(prefix);
+        if found {
+            self.at += prefix.len();
+        }
+        found
+    }
+
+    fn open(&mut self) -> usize {
+        self.commands.push(Command {
+            pipeline: self.pipeline,
+            ..Command::default()
         });
-        let body = lines[..end.unwrap_or(0)].join("\n");
-        let runs =
-            fed.is_match(line) || heredoc.expands && (body.contains("$(") || body.contains('`'));
-        let Some(end) = end else {
-            return at;
-        };
-        if runs && !heredoc.in_substitution {
-            return at;
+        self.commands.len() - 1
+    }
+
+    fn list(&mut self, end: Option<char>) -> Result<(), String> {
+        let (nested, mut piped) = (end.is_some(), false);
+        if !nested {
+            self.pipeline = self.commands.len();
         }
-        let after = at + body.len() + usize::from(end > 0) + lines[end].len() + 1;
-        if heredoc.in_substitution {
-            let body = if heredoc.outer == Some('"') {
-                body.replace('\\', "\\\\").replace('"', "\\\"")
-            } else {
-                let mut escaped = String::with_capacity(body.len());
-                for c in body.chars() {
-                    if matches!(c, '\\' | '\'' | '"') {
-                        escaped.push('\\');
-                    }
-                    escaped.push(c);
-                }
-                escaped.replace('\n', " ")
-            };
-            out.push_str(&body);
-            if end > 0 {
-                out.push('\n');
-            }
-            out.push_str(lines[end]);
-            out.push('\n');
-        }
-        at = after.min(command.len());
-    }
-    at
-}
-
-pub fn without_comments(command: &str) -> String {
-    let mut out = String::with_capacity(command.len());
-    let mut last_pair = false;
-    let mut quote: Option<char> = None;
-    let mut at = 0;
-    while at < command.len() {
-        let c = char_at(command, at);
-        if c == '\\' && quote != Some('\'') && command[at + 1..].starts_with('\n') {
-            at += 2;
-            continue;
-        }
-        if c == '\\' && quote != Some('\'') && at + 1 < command.len() {
-            let next = char_at(command, at + 1).len_utf8();
-            out.push_str(&command[at..at + 1 + next]);
-            last_pair = true;
-            at += 1 + next;
-            continue;
-        }
-        if let Some(open) = quote {
-            if c == open {
-                quote = None;
-            }
-        } else if c == '\'' || c == '"' {
-            quote = Some(c);
-        } else if c == '#'
-            && (out.is_empty()
-                || !last_pair
-                    && out
-                        .chars()
-                        .next_back()
-                        .is_some_and(|p| " \t\r".contains(p) || PUNCTUATION.contains(p)))
-        {
-            at = command[at..].find('\n').map_or(command.len(), |n| at + n);
-            continue;
-        }
-        out.push(c);
-        last_pair = false;
-        at += c.len_utf8();
-    }
-    out
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum State {
-    Eof,
-    Space,
-    Word,
-    Punct,
-    Quote(char),
-    Escape(char),
-}
-
-fn is_space(c: char) -> bool {
-    matches!(c, ' ' | '\t' | '\r')
-}
-
-fn is_punct(c: char) -> bool {
-    PUNCTUATION.contains(c)
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct Word {
-    pub text: String,
-    pub substitutes: bool,
-}
-
-impl std::ops::Deref for Word {
-    type Target = str;
-    fn deref(&self) -> &str {
-        &self.text
-    }
-}
-
-impl PartialEq<str> for Word {
-    fn eq(&self, other: &str) -> bool {
-        self.text == other
-    }
-}
-
-impl PartialEq<&str> for Word {
-    fn eq(&self, other: &&str) -> bool {
-        self.text == *other
-    }
-}
-
-impl Word {
-    pub fn as_str(&self) -> &str {
-        &self.text
-    }
-}
-
-pub struct StdinBody {
-    pub text: String,
-    pub opaque: bool,
-}
-
-struct Lexer<'a> {
-    chars: std::str::Chars<'a>,
-    pushback: Vec<char>,
-    state: State,
-    substitutes: bool,
-}
-
-impl Lexer<'_> {
-    fn peek(&self) -> Option<char> {
-        self.pushback
-            .last()
-            .copied()
-            .or_else(|| self.chars.clone().next())
-    }
-
-    fn note_expansion(&mut self, c: char, single: bool) {
-        if !single && expansion_start(c, self.peek()) {
-            self.substitutes = true;
-        }
-    }
-
-    fn read_token(&mut self) -> Result<Option<Word>, String> {
-        let mut quoted = false;
-        let mut escaped = State::Word;
-        let mut token = String::new();
-        self.substitutes = false;
+        let mut current = self.open();
+        let mut heredocs = Vec::new();
         loop {
-            let next = self.pushback.pop().or_else(|| self.chars.next());
-            match self.state {
-                State::Eof => {
-                    token.clear();
-                    break;
+            if self.take("\\\n") {
+                continue;
+            }
+            if self.rest().starts_with("&>") {
+                self.at += 1;
+            }
+            let Some(c) = self.rest().chars().next() else {
+                return match end {
+                    None => Ok(()),
+                    Some(end) => Err(format!("no closing {end}")),
+                };
+            };
+            match c {
+                ' ' | '\t' | '\r' => self.at += 1,
+                '#' => self.at += self.rest().find('\n').unwrap_or(self.rest().len()),
+                _ if Some(c) == end => {
+                    self.at += 1;
+                    return Ok(());
                 }
-                State::Space => match next {
-                    None => {
-                        self.state = State::Eof;
-                        break;
+                '\n' => {
+                    self.at += 1;
+                    for heredoc in std::mem::take(&mut heredocs) {
+                        self.heredoc(&heredoc)?;
                     }
-                    Some(c) if is_space(c) => {
-                        if !token.is_empty() || quoted {
-                            break;
-                        }
+                    piped = false;
+                    if !nested {
+                        self.pipeline = self.commands.len();
                     }
-                    Some('\\') => {
-                        escaped = State::Word;
-                        self.state = State::Escape('\\');
-                    }
-                    Some(c) if is_punct(c) => {
-                        token.push(c);
-                        self.state = State::Punct;
-                    }
-                    Some(c) if c == '\'' || c == '"' => self.state = State::Quote(c),
-                    Some(c) => {
-                        self.note_expansion(c, false);
-                        token.push(c);
-                        self.state = State::Word;
-                    }
-                },
-                State::Quote(q) => {
-                    quoted = true;
-                    match next {
-                        None => return Err("No closing quotation".into()),
-                        Some(c) if c == q => self.state = State::Word,
-                        Some('\\') if q == '"' => {
-                            escaped = State::Quote(q);
-                            self.state = State::Escape('\\');
-                        }
-                        Some(c) => {
-                            self.note_expansion(c, q == '\'');
-                            token.push(c);
-                        }
-                    }
+                    current = self.open();
                 }
-                State::Escape(e) => {
-                    let Some(c) = next else {
-                        return Err("No escaped character".into());
-                    };
-                    if let State::Quote(q) = escaped
-                        && c != e
-                        && c != q
-                        && !matches!(c, '$' | '`')
-                    {
-                        token.push(e);
-                    }
-                    token.push(c);
-                    self.state = escaped;
+                '(' => {
+                    self.at += 1;
+                    self.list(Some(')'))?;
+                    current = self.open();
                 }
-                State::Word | State::Punct => match next {
-                    None => {
-                        self.state = State::Eof;
-                        break;
+                ')' | ';' | '|' | '&' => {
+                    self.at += 1;
+                    piped |= c == '|' && !self.take("|");
+                    if !nested && !piped {
+                        self.pipeline = self.commands.len();
                     }
-                    Some(c) if is_space(c) => {
-                        self.state = State::Space;
-                        if !token.is_empty() || quoted {
-                            break;
-                        }
-                    }
-                    Some(c) if self.state == State::Punct => {
-                        if is_punct(c) {
-                            token.push(c);
-                        } else {
-                            self.pushback.push(c);
-                            self.state = State::Space;
-                            break;
-                        }
-                    }
-                    Some(c) if c == '\'' || c == '"' => self.state = State::Quote(c),
-                    Some('\\') => {
-                        escaped = State::Word;
-                        self.state = State::Escape('\\');
-                    }
-                    Some(c) if !is_punct(c) => {
-                        self.note_expansion(c, false);
-                        token.push(c);
-                    }
-                    Some(c) => {
-                        self.pushback.push(c);
-                        self.state = State::Space;
-                        if !token.is_empty() || quoted {
-                            break;
-                        }
-                    }
-                },
+                    current = self.open();
+                }
+                '<' | '>' => self.redirect(current, end, &mut heredocs)?,
+                _ => {
+                    let word = self.word(end)?;
+                    self.commands[current].words.push(word);
+                }
             }
         }
-        Ok((quoted || !token.is_empty()).then_some(Word {
-            text: token,
-            substitutes: self.substitutes,
-        }))
     }
-}
 
-pub(super) fn expansion_start(c: char, next: Option<char>) -> bool {
-    c == '`'
-        || c == '$' && next.is_some_and(|n| n.is_ascii_alphanumeric() || "_{(*@#?$!-".contains(n))
-}
+    fn redirect(
+        &mut self,
+        command: usize,
+        end: Option<char>,
+        heredocs: &mut Vec<Heredoc>,
+    ) -> Result<(), String> {
+        let here = self.take("<<<");
+        let heredoc = !here && self.take("<<");
+        let strip_tabs = heredoc && self.take("-");
+        while !here && !heredoc && (self.take("<") || self.take(">") || self.take("&")) {}
+        while self.take(" ") || self.take("\t") {}
+        if self.rest().starts_with('(') {
+            return Ok(());
+        }
+        let start = self.at;
+        let word = self.word(end)?;
+        if here {
+            self.commands[command].stdin = Some(word);
+        } else if heredoc {
+            heredocs.push(Heredoc {
+                command,
+                delimiter: word.text,
+                strip_tabs,
+                expands: !self.text[start..self.at].contains(['\'', '"', '\\']),
+            });
+        }
+        Ok(())
+    }
 
-pub fn body_file_stdin(command: &str) -> Vec<StdinBody> {
-    static FEED: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-            r#"(?i)(?:--body-file|-F)(?:=|[ \t]+)-[ \t]+<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([A-Za-z0-9_.-]+))"#,
-        )
-        .unwrap_or_else(|e| panic!("{e}"))
-    });
-    let mut out = Vec::new();
-    let mut from = 0;
-    while from < command.len() {
-        let Some(found) = FEED.captures(&command[from..]) else {
-            break;
-        };
-        let matched = found.get(0).map_or(0, |m| m.end());
-        let whole = found.get(0).map_or("", |m| m.as_str());
-        let expands = found.get(4).is_some() && !whole.contains('\\');
-        let delimiter = (2..=4)
-            .find_map(|group| found.get(group))
-            .map_or("", |m| m.as_str());
-        let strip = found.get(1).is_some_and(|m| m.as_str() == "-");
-        let after = from + matched;
-        let rest = &command[after..];
-        let Some(nl) = rest.find('\n') else {
-            break;
-        };
-        let mut body = Vec::new();
-        let mut closed = false;
-        let mut used = nl + 1;
-        for line in rest[nl + 1..].split('\n') {
-            let compare = if strip {
-                line.trim_start_matches('\t')
-            } else {
-                line
+    fn heredoc(&mut self, heredoc: &Heredoc) -> Result<(), String> {
+        let mut lines = Vec::new();
+        loop {
+            if self.rest().is_empty() {
+                return Err(format!("heredoc without its {}", heredoc.delimiter));
+            }
+            let line = self.rest().split('\n').next().unwrap_or_default();
+            let kept = match heredoc.strip_tabs {
+                true => line.trim_start_matches('\t'),
+                false => line,
             };
-            let step = line.len() + 1;
-            if compare == delimiter {
-                closed = true;
-                used += step;
+            let last = kept == heredoc.delimiter;
+            if !last {
+                lines.push(kept.to_string());
+            }
+            self.at = (self.at + line.len() + 1).min(self.text.len());
+            if last {
                 break;
             }
-            body.push(line);
-            used += step;
         }
-        if !closed || delimiter.is_empty() {
-            break;
-        }
-        let text = body.join("\n");
-        let opaque = expands && super::bodies::has_substitution(&text);
-        out.push(StdinBody { text, opaque });
-        from = (after + used).min(command.len());
-    }
-    out
-}
-
-pub fn segments(command: &str) -> Result<Vec<Vec<Word>>, String> {
-    let text = without_comments(command);
-    let mut lexer = Lexer {
-        chars: text.chars(),
-        pushback: Vec::new(),
-        state: State::Space,
-        substitutes: false,
-    };
-    let mut tokens = Vec::new();
-    while let Some(token) = lexer.read_token()? {
-        tokens.push(token);
-    }
-    tokens.push(Word {
-        text: "\n".into(),
-        substitutes: false,
-    });
-    let mut found = Vec::new();
-    let mut segment: Vec<Word> = Vec::new();
-    for token in tokens {
-        if !token.is_empty() && token.chars().all(is_punct) {
-            if !segment.is_empty() {
-                found.push(std::mem::take(&mut segment));
+        let body = lines.join("\n");
+        let shell =
+            crate::re!(r"^(?:.*/)?(?:(?:ba|z|da|k|fi)?sh|ssh|eval|source|\.|xargs|\$\{?SHELL\}?)$");
+        let script = crate::re!(r"^(?:.*/)?(?:python[\d.]*|perl|ruby|node)$");
+        let strict = self.pipeline_names(heredoc.command, shell);
+        if strict || self.pipeline_names(heredoc.command, script) {
+            match commands(&body) {
+                Ok(inner) => self.commands.extend(inner),
+                Err(e) if strict || crate::re!(r"\bgh\b").is_match(&body) => return Err(e),
+                Err(_) => {}
             }
-        } else {
-            segment.push(token);
         }
+        let mut word = Word::default();
+        if heredoc.expands {
+            let mut inner = Reader::new(&body);
+            inner.quoted(&mut word, None)?;
+            self.commands.extend(inner.commands);
+        } else {
+            word.text = body;
+        }
+        self.commands[heredoc.command].stdin = Some(word);
+        Ok(())
     }
-    Ok(found)
+
+    fn word(&mut self, end: Option<char>) -> Result<Word, String> {
+        let mut word = Word::default();
+        while let Some(c) = self.rest().chars().next() {
+            if " \t\r\n();<>|&".contains(c) || Some(c) == end {
+                break;
+            }
+            self.at += c.len_utf8();
+            match c {
+                '\'' => {
+                    let inner = self.rest().split_once('\'');
+                    let inner = inner.ok_or("no closing quotation")?.0.to_string();
+                    self.at += inner.len() + 1;
+                    word.text.push_str(&inner);
+                }
+                '"' => self.quoted(&mut word, Some('"'))?,
+                '\\' => match self.next() {
+                    None => return Err("no escaped character".into()),
+                    Some('\n') => {}
+                    Some(c) => word.text.push(c),
+                },
+                '$' if self.take("'") => loop {
+                    match self.next().ok_or("no closing quotation")? {
+                        '\'' => break,
+                        '\\' => match self.next().ok_or("no escaped character")? {
+                            'n' => word.text.push('\n'),
+                            't' => word.text.push('\t'),
+                            c if "\\'\"".contains(c) => word.text.push(c),
+                            _ => word.unread = true,
+                        },
+                        c => word.text.push(c),
+                    }
+                },
+                '$' | '`' => self.expansion(c, &mut word)?,
+                c => word.text.push(c),
+            }
+        }
+        Ok(word)
+    }
+
+    fn quoted(&mut self, word: &mut Word, end: Option<char>) -> Result<(), String> {
+        while let Some(c) = self.next() {
+            match c {
+                _ if Some(c) == end => return Ok(()),
+                '\\' => match self.next() {
+                    Some('\n') => {}
+                    Some(c) if "$`\\".contains(c) || Some(c) == end => word.text.push(c),
+                    c => {
+                        word.text.push('\\');
+                        word.text.extend(c);
+                    }
+                },
+                '$' | '`' => self.expansion(c, word)?,
+                c => word.text.push(c),
+            }
+        }
+        end.map_or(Ok(()), |_| Err("no closing quotation".into()))
+    }
+
+    fn expansion(&mut self, c: char, word: &mut Word) -> Result<(), String> {
+        let first = self.commands.len();
+        let end = match c {
+            '`' => '`',
+            _ if self.take("(") => ')',
+            _ => {
+                word.unread |= self
+                    .rest()
+                    .starts_with(|n: char| n.is_ascii_alphanumeric() || "_{*@#?$!-".contains(n));
+                word.text.push('$');
+                return Ok(());
+            }
+        };
+        self.list(Some(end))?;
+        let mut inside = self.commands[first..]
+            .iter()
+            .filter(|command| !command.words.is_empty());
+        let shown = match (inside.next(), inside.next()) {
+            (Some(only), None) if only.words.len() == 1 && only.words[0].text == "cat" => {
+                only.stdin.clone()
+            }
+            _ => None,
+        };
+        let shown = shown.unwrap_or(Word {
+            text: "$".into(),
+            unread: true,
+        });
+        word.text.push_str(&shown.text);
+        word.unread |= shown.unread;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn split(command: &str) -> Vec<Vec<String>> {
-        segments(command)
-            .unwrap_or_else(|e| panic!("{e}"))
+    fn split(text: &str) -> Vec<Vec<String>> {
+        commands(text)
+            .unwrap_or_else(|e| panic!("{text}: {e}"))
             .into_iter()
-            .map(|segment| segment.into_iter().map(|word| word.text).collect())
+            .map(|command| command.words.into_iter().map(|word| word.text).collect())
             .collect()
     }
 
     #[test]
-    fn segments_split_at_operators_and_keep_quoted_words_whole() {
+    fn commands_split_at_operators_and_quoted_words_stay_whole() {
         assert_eq!(
             split("a 'b c'&&d \"e\\\"f\" ''|g\n#x\nh # y"),
             [
@@ -516,76 +324,51 @@ mod tests {
                 vec!["h"]
             ]
         );
-        assert_eq!(split("x\\ y \"a\\b\""), [vec!["x y", "a\\b"]]);
-        assert_eq!(split("a#b c"), [vec!["a#b", "c"]]);
-        assert_eq!(
-            segments("echo 'x").err().as_deref(),
-            Some("No closing quotation")
-        );
-        assert_eq!(
-            segments("echo x\\").err().as_deref(),
-            Some("No escaped character")
-        );
+        assert_eq!(split("x\\ y \"a\\b\" c#d"), [vec!["x y", "a\\b", "c#d"]]);
+        assert_eq!(split("a > f b 2>&1 c &> g d"), [["a", "b", "2", "c", "d"]]);
+        assert_eq!(split("( a; b )\nc"), [["a"], ["b"], ["c"]]);
+        for text in ["echo 'x", "echo x\\", "x $(y", "x <<EOF\ny"] {
+            assert!(commands(text).is_err(), "{text}");
+        }
     }
 
     #[test]
-    fn heredoc_data_is_dropped_and_substituted_bodies_stay_escaped() {
-        assert_eq!(
-            resolve_heredocs("cat <<'EOF' > f\nit's\nEOF\nnext"),
-            "cat <<'EOF' > f\nnext"
-        );
-        assert_eq!(
-            resolve_heredocs("x \"$(cat <<'EOF'\na \"b\"\nEOF\n)\""),
-            "x \"$(cat <<'EOF'\na \\\"b\\\"\nEOF\n)\""
-        );
-        assert_eq!(
-            resolve_heredocs("bash <<'EOF'\ngh issue close 5\nEOF"),
-            "bash <<'EOF'\ngh issue close 5\nEOF"
-        );
+    fn a_heredoc_is_the_input_of_its_command_and_runs_only_in_a_shell() {
+        let found = commands("cat <<'EOF' > f\nit's `x`\nEOF\nnext").unwrap();
+        let input = found[0].stdin.clone().unwrap();
+        assert_eq!((input.text.as_str(), input.unread), ("it's `x`", false));
+        assert_eq!(found[1].words[0].text, "next");
+        assert!(split("cat <<'EOF' \\\n | bash\na b\nEOF").contains(&vec!["a".into(), "b".into()]));
+        assert!(split("cat <<EOF\n$(a b)\nEOF").contains(&vec!["a".into(), "b".into()]));
+        assert!(split("x=\"$(a \"b\")\"").contains(&vec!["a".into(), "b".into()]));
     }
 
     #[test]
-    fn substitution_is_marked_outside_single_quotes_only() {
-        let flag = |command: &str, text: &str| {
-            segments(command)
-                .unwrap_or_else(|e| panic!("{e}"))
-                .into_iter()
-                .flatten()
-                .find(|word| word.text == text)
-                .map(|word| word.substitutes)
-        };
-        assert_eq!(
-            flag("gh issue comment 1 --body 'Fixed `foo`'", "Fixed `foo`"),
-            Some(false)
-        );
-        assert_eq!(
-            flag(
-                "gh issue comment 1 --body \"$(cat dirty.md)\"",
-                "$(cat dirty.md)"
+    fn a_word_is_unread_when_the_shell_fills_it_in() {
+        for (text, wanted, unread) in [
+            ("x 'a `b` $C'", "a `b` $C", false),
+            ("x \"cost $\"", "cost $", false),
+            ("x \\$B", "$B", false),
+            (
+                "x \"$(cat <<'EOF'\na \"b\" $c\nEOF\n)\"",
+                "a \"b\" $c",
+                false,
             ),
-            Some(true)
-        );
-        assert_eq!(
-            flag("gh issue comment 1 --body $(cat dirty.md)", "$"),
-            Some(true)
-        );
-        assert_eq!(
-            flag("gh issue comment 1 --body `cat dirty.md`", "`cat"),
-            Some(true)
-        );
-    }
-
-    #[test]
-    fn an_expanding_body_file_heredoc_with_substitution_is_opaque() {
-        let quoted = body_file_stdin("gh issue comment 9 --body-file - <<'EOF'\nCheck `x`.\nEOF\n");
-        assert_eq!(quoted.len(), 1);
-        assert!(!quoted[0].opaque);
-        assert_eq!(quoted[0].text, "Check `x`.");
-        let expanding =
-            body_file_stdin("gh issue comment 9 --body-file - <<EOF\n$(cat dirty.md)\nEOF\n");
-        assert!(expanding[0].opaque);
-        let clean = body_file_stdin("gh issue comment 9 --body-file - <<EOF\nAll clean.\nEOF\n");
-        assert!(!clean[0].opaque);
-        assert_eq!(clean[0].text, "All clean.");
+            ("x \"$(cat <<EOF\na $c\nEOF\n)\"", "a $c", true),
+            ("x -b\"$(cat f)\"", "-b$", true),
+            ("x `cat f`", "$", true),
+            ("x \"$1\"", "$1", true),
+            ("x $'a\\'b\\tc'", "a'b\tc", false),
+            ("x $'a\\x20b'", "a20b", true),
+        ] {
+            let found = commands(text).unwrap_or_else(|e| panic!("{text}: {e}"));
+            let command = found.iter().find(|c| c.words[0].text == "x").unwrap();
+            let word = &command.words[1];
+            assert_eq!(
+                (word.text.as_str(), word.unread),
+                (wanted, unread),
+                "{text}"
+            );
+        }
     }
 }

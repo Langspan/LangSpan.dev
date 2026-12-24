@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -67,7 +69,107 @@ fn load(name: &str) -> Golden {
         }
     }
     assert!(case.is_empty(), "{name} ends inside a case");
+    let cases = expand(&cases);
     Golden { blobs, cases }
+}
+
+/// The entries of a tree by path, each as the line that plants it.
+type Tree = BTreeMap<String, String>;
+
+/// Applies one `dir`, `link`, `file` or `gone` line to `tree`.
+fn change(tree: &mut Tree, line: &str) {
+    let fields = match line.split(' ').next() {
+        Some("dir" | "gone") => 2,
+        Some("link") => 3,
+        _ => 4,
+    };
+    let path = line.splitn(fields, ' ').last().expect("a path");
+    if line.starts_with("gone ") {
+        assert!(tree.remove(path).is_some(), "{line}: no such entry");
+    } else {
+        let before = tree.insert(path.to_owned(), line.to_owned());
+        assert_ne!(before.as_deref(), Some(line), "changes nothing");
+    }
+}
+
+fn digest(tree: &[String]) -> String {
+    let hash = Sha256::digest(tree.join("\n"));
+    hash.iter().take(4).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Every entry of `tree` with the directories its paths imply, in the order
+/// [`listing`] walks them.
+fn walked(tree: &Tree) -> Vec<String> {
+    fn walk(tree: &Tree, dir: &Path, out: &mut Vec<String>) {
+        let inside = tree
+            .iter()
+            .filter(|(path, _)| Path::new(path).parent() == Some(dir));
+        let (dirs, files): (Vec<_>, Vec<_>) =
+            inside.partition(|(_, line)| line.starts_with("dir "));
+        out.extend(dirs.iter().chain(&files).map(|(_, line)| (*line).clone()));
+        for (path, _) in dirs {
+            walk(tree, Path::new(path), out);
+        }
+    }
+    let mut whole = tree.clone();
+    for path in tree.keys() {
+        for dir in Path::new(path).ancestors().skip(1) {
+            let dir = dir.display().to_string();
+            if !dir.is_empty() {
+                whole.entry(dir.clone()).or_insert(format!("dir {dir}"));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&whole, Path::new(""), &mut out);
+    out
+}
+
+/// Writes out the trees that the cases of a file hold as changes
+/// (README.md, "Case files").
+fn expand(cases: &[Vec<String>]) -> Vec<Vec<String>> {
+    let mut tree = Tree::new();
+    let mut out = Vec::new();
+    for case in cases {
+        let mut rest = case[1..].iter().peekable();
+        let inherited = rest.next_if(|line| line.starts_with("from previous "));
+        if inherited.is_none() {
+            tree.clear();
+        }
+        let plants = |line: &&String| {
+            ["dir ", "link ", "file ", "gone "]
+                .iter()
+                .any(|kind| line.starts_with(kind))
+        };
+        while let Some(line) = rest.next_if(plants) {
+            change(&mut tree, line);
+        }
+        let mut whole = vec![case[0].clone()];
+        let planted = walked(&tree);
+        if let Some(line) = inherited {
+            assert_eq!(
+                *line,
+                format!("from previous {}", digest(&planted)),
+                "the tree of case {} changed: check that it still tests what it did",
+                out.len()
+            );
+        }
+        whole.extend(planted);
+        let mut after = tree.clone();
+        for line in rest {
+            match line.strip_prefix("after-") {
+                Some(line) => change(&mut after, line),
+                None => whole.push(line.clone()),
+            }
+        }
+        if case[0].ends_with(" copied") {
+            whole.extend(walked(&after).iter().map(|line| format!("after-{line}")));
+        } else {
+            assert_eq!(after, tree, "only a copied case has a tree after the run");
+        }
+        out.push(whole);
+    }
+    out
 }
 
 fn git(dir: &Path, args: &[&str], input: &[u8]) -> Vec<u8> {
@@ -400,7 +502,7 @@ golden! {
     planted_interface_cases_match_the_python_reference: "ratchets_interface.cases", 10;
     planted_io_and_clock_cases_match_the_python_reference: "ratchets_io_and_clock.cases", 69;
     planted_lib_alias_cases_match_the_python_reference: "ratchets_lib_aliases.cases", 8;
-    planted_namespace_cases_match_the_python_reference: "ratchets_namespaces.cases", 252;
+    planted_namespace_cases_match_the_python_reference: "ratchets_namespaces.cases", 250;
     planted_slice_cases_match_the_python_reference: "ratchets_planted_slices.cases", 47;
     planted_registry_cases_match_the_python_reference: "ratchets_registries.cases", 23;
     planted_restricted_api_cases_match_the_python_reference: "ratchets_restricted_apis.cases", 49;
@@ -414,6 +516,76 @@ golden! {
     content_categories_match_the_python_reference: "content_every_category.cases", 7;
     content_clean_trees_and_arguments_match_the_python_reference: "content_clean_trees_and_arguments.cases", 12;
     content_non_ascii_and_case_folding_match_the_python_reference: "content_non_ascii_and_case_folding.cases", 3;
+}
+
+fn lines(text: &str) -> Vec<String> {
+    text.lines().map(|line| line.trim().to_owned()).collect()
+}
+
+#[test]
+fn a_case_holds_only_what_changed_since_the_previous_one() {
+    let first = lines("case ratchets tree\nfile - 0 src/a.rs\nfile - 1 src/b.rs\ncode 0");
+    let second = lines(
+        "case ratchets copied\nfrom previous 92f8e070\ngone src/b.rs\nfile x 2 src/a.rs\ndir empty\n\
+         code 1\nafter-gone empty\nafter-file - 3 out/new.rs",
+    );
+    let third = lines("case ratchets tree\nfile - 4 c.rs\ncode 0");
+    assert_eq!(
+        expand(&[first, second, third]),
+        [
+            lines("case ratchets tree\ndir src\nfile - 0 src/a.rs\nfile - 1 src/b.rs\ncode 0"),
+            lines(
+                "case ratchets copied\ndir empty\ndir src\nfile x 2 src/a.rs\ncode 1\n\
+                 after-dir out\nafter-dir src\nafter-file - 3 out/new.rs\nafter-file x 2 src/a.rs",
+            ),
+            lines("case ratchets tree\nfile - 4 c.rs\ncode 0"),
+        ]
+    );
+}
+
+#[test]
+#[should_panic(expected = "the tree of case 1 changed")]
+fn an_edit_that_reaches_a_later_case_fails_until_that_case_changes_too() {
+    let later = lines("case ratchets tree\nfrom previous 9fd7b9e5\ncode 0");
+    let first = lines("case ratchets tree\nfile - 0 src/a.rs\ncode 0");
+    assert_eq!(
+        expand(&[first.clone(), later.clone()])[1],
+        expand(&[first])[0]
+    );
+    let edited = lines("case ratchets tree\nfile - 1 src/a.rs\ncode 0");
+    expand(&[edited, later]);
+}
+
+#[test]
+#[should_panic(expected = "changes nothing")]
+fn a_line_that_leaves_the_previous_tree_as_it_was_is_refused() {
+    let first = lines("case ratchets tree\nfile - 0 src/a.rs\ncode 0");
+    let later = lines("case ratchets tree\nfrom previous 0\nfile - 0 src/a.rs\ncode 0");
+    expand(&[first, later]);
+}
+
+#[test]
+fn a_changed_expectation_fails_the_replay() {
+    let golden = load("ratchets_interface.cases");
+    let case = golden
+        .cases
+        .iter()
+        .find(|case| case[0] == "case ratchets copied")
+        .expect("a case with a tree after the run");
+    assert_eq!(replay(case, &golden.blobs), Ok(()));
+    for kind in ["code ", "stdout ", "stderr ", "after-dir ", "after-file "] {
+        let mut changed = case.clone();
+        let at = changed
+            .iter()
+            .position(|line| line.starts_with(kind))
+            .expect("the line to change");
+        match kind {
+            "code " => changed[at] = "code 7".into(),
+            "stdout " | "stderr " => changed[at] = format!("{kind}0"),
+            _ => drop(changed.remove(at)),
+        }
+        assert!(replay(&changed, &golden.blobs).is_err(), "{kind}");
+    }
 }
 
 #[test]

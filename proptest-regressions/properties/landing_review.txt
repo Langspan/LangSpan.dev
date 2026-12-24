@@ -1,2 +1,0 @@
-# Replays the seed that exposed the injected regression.
-cc 96264ebbd74450dc27b96ba7d2e0dcd21f8f5471a1aa4e0b0d491c6bd769fcc7

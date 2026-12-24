@@ -49,16 +49,6 @@ pub(crate) fn refuse_secret(command: &Command) -> Option<langspan_core::Outcome>
                 message: "The test or check name looks like a secret, so it was not recorded; a test whose name looks like a secret is never learned about, so there is nothing to forget".into(),
             })
         }
-        Command::SendMessage {
-            remote: true,
-            paths,
-            ..
-        } if paths.iter().any(|path| contains_secret(path)) => {
-            Some(langspan_core::Outcome::Error {
-                code: langspan_core::ErrorCode::MessageSecretShape.into(),
-                message: "A path of the message looks like a secret, so it was not sent. Remove that path, or send without `--remote`.".into(),
-            })
-        }
         _ => None,
     }
 }
@@ -69,7 +59,7 @@ pub fn redact_command(command: &mut Command) {
         Command::SessionPrompt { summary, .. } => {
             *summary = redact_bounded(summary, langspan_core::MAX_PROMPT_SUMMARY_BYTES);
         }
-        Command::IntentSet { summary, .. } | Command::IntentPlan { summary, .. } => {
+        Command::IntentSet { summary, .. } => {
             *summary = redact_bounded(summary, langspan_core::MAX_INTENT_SUMMARY_BYTES);
         }
         Command::Remember { text, .. }
@@ -646,16 +636,15 @@ mod tests {
         }
     }
 
-    fn send_message(text: &str, paths: &[&str], remote: bool) -> Command {
+    fn send_message(text: &str) -> Command {
         Command::SendMessage {
             workspace_id: "w".into(),
             from: None,
             to: None,
             text: text.into(),
-            paths: paths.iter().map(|p| (*p).into()).collect(),
+            paths: Vec::new(),
             to_paths: Vec::new(),
             to_symbol: None,
-            remote,
             sender_source: None,
             now: false,
         }
@@ -684,7 +673,7 @@ mod tests {
                 symbol: None,
                 tags: Vec::new(),
             },
-            send_message(secret, &[], true),
+            send_message(secret),
             Command::Handoff {
                 session_id: "s".into(),
                 text: secret.into(),
@@ -696,29 +685,6 @@ mod tests {
             let json = serde_json::to_string(command).unwrap();
             assert!(json.contains("token=[redacted]"), "{json}");
         }
-    }
-
-    #[test]
-    fn a_remote_message_naming_a_secret_shaped_path_is_refused() {
-        let token = secret_shape("ghp_", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789");
-        for (case, path) in ["config/token=abc123", &format!("keys/{token}.txt")]
-            .into_iter()
-            .enumerate()
-        {
-            let refused = refuse_secret(&send_message("see these", &["src/ok.rs", path], true));
-            let Some(langspan_core::Outcome::Error { code, .. }) = refused else {
-                panic!("case {case} was not refused");
-            };
-            assert_eq!(code, "message_secret_shape", "case {case}");
-            assert!(
-                refuse_secret(&send_message("see these", &[path], false)).is_none(),
-                "case {case}"
-            );
-        }
-        assert_eq!(
-            refuse_secret(&send_message("see these", &["src/api/upload.rs"], true)),
-            None
-        );
     }
 
     #[test]

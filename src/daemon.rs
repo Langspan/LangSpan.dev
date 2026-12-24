@@ -4,15 +4,12 @@ pub use crate::ids::registration::Registration;
 
 mod connection;
 mod endpoint;
-mod example_lookup;
+mod host_worker;
 mod index_queries;
 mod index_worker;
+mod line_worker;
 mod liveness_worker;
-mod plan_query;
 mod prepare;
-mod refusals;
-mod remote_worker;
-mod report_worker;
 mod repository;
 mod request_id;
 mod request_validation;
@@ -20,37 +17,29 @@ mod scan_worker;
 mod seen;
 mod subscriptions;
 mod symbol_message;
-mod typed_mentions;
-mod wake_worker;
-mod wcp;
-mod websocket;
+mod upkeep;
 mod workspace_reader;
-pub use wcp::serve_stdio as serve_wcp_stdio;
-pub use websocket::tokens::{issue_token, revoke_token};
 
-/// The state owner and its workers. (Named before the coordinator ran on
-/// Windows too, where its endpoint is a named pipe: `endpoint`.)
+/// The state owner and its workers.
 mod unix {
     use super::Registration;
     use super::connection::{Context, MAX_HELD, accept_socket};
+    use super::host_worker::host_worker;
     use super::index_queries::{
-        checked_calls, graph_blind_spots, graph_context, graph_inflight, graph_map, graph_path,
-        graph_query, observe_elsewhere, outline_read, prepare_brief,
+        checked_calls, graph_context, graph_query, observe_elsewhere, prepare_brief,
     };
     use super::index_worker::{
-        IndexJob, IndexWork, PruneJob, PruneResult, Transfer, forward_transfer, index_worker,
-        is_transfer, open_index,
+        IndexJob, IndexWork, PruneJob, PruneResult, index_worker, open_index,
     };
+    use super::line_worker::start_line_worker;
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
-    use super::remote_worker::{LinkEpochs, host_worker, remote_worker};
-    use super::report_worker::{forward_report, is_report, start_report_reader};
     use super::scan_worker::{self, ScanResult};
     use super::subscriptions::Hub;
     use super::workspace_reader::{Completed, Inputs, Reader};
-    use crate::{checks::auto_check, fs::local, person::notify};
+    use crate::{checks::auto_check, fs::local};
     use crate::{
-        protocol::{self, PROTOCOL_VERSION, Request, Response, reads_event},
+        protocol::{self, PROTOCOL_VERSION, Request, Response},
         store::{Execution, Store},
     };
     use langspan_core::{Command, ErrorCode, Outcome, Route, State};
@@ -70,46 +59,24 @@ mod unix {
         pub(super) io_timeout_ms: u64,
         pub(super) request_timeout_ms: u64,
         max_clients: usize,
-        /// How often each publishing workspace is fetched and, if due,
-        /// published.
-        remote_pass_ms: u64,
         /// How long a workspace's sessions must stop writing before its
         /// automatic check starts, so one burst of batches runs one check.
         auto_check_debounce_ms: u64,
-        /// When set, the daemon compacts the event log once a day, keeping
-        /// this many days (ADR 0025, J7). Unset: nothing is ever deleted.
-        retention_days: Option<u32>,
+        /// The daemon compacts the event log when it starts and once a day,
+        /// keeping this many days (ADR 0025, J7).
+        retention_days: u32,
         /// A failing automatic check that took at most this long is run once
         /// more on the same tree, to learn which tests flip; 0 turns it off.
         flaky_rerun_max_s: u64,
-        /// Desktop notices (roadmap H3): off unless switched on.
-        notify: bool,
-        /// A sound with each notice: off unless switched on.
-        notify_sound: bool,
-        /// At most one notice of a kind this often.
-        notify_kind_interval_ms: u64,
-        /// At most this many notices in any hour.
-        notify_hourly_limit: u32,
-        /// A handoff not taken up this long gets a notice.
-        notify_handoff_after_ms: u64,
         /// How often the agent hosts on this machine are checked for a
         /// LangSpan install (roadmap A7). The first check is at start.
         host_check_ms: u64,
         /// How far back a starting session's "recently in this repository"
         /// section looks (roadmap C3), within the current daemon run.
         recent_window_ms: u64,
-        /// A whole read is outlined first (roadmap A11) only of a file of at
-        /// least this many lines, or of at least `outline_min_bytes`.
-        outline_min_lines: u64,
-        outline_min_bytes: u64,
         /// Owner-grant commands are carried out only while this is on
         /// (issue #335, ADR 0039). Read again for each one, never at start.
         pub(super) owner_grants: bool,
-        /// `langspan dispatch run` starts agents only while this is on
-        /// (issue #883, ADR 0059). The dispatcher reads it before each pass.
-        pub(super) dispatch: bool,
-        /// The opt-in loopback WebSocket (issue #653): off unless set.
-        websocket: Option<super::websocket::Settings>,
     }
     impl Default for Config {
         fn default() -> Self {
@@ -117,22 +84,12 @@ mod unix {
                 io_timeout_ms: 2000,
                 request_timeout_ms: 4000,
                 max_clients: 32,
-                remote_pass_ms: 5000,
                 auto_check_debounce_ms: 2000,
-                retention_days: None,
+                retention_days: langspan_core::MIN_RETENTION_DAYS,
                 flaky_rerun_max_s: 30,
-                notify: false,
-                notify_sound: false,
-                notify_kind_interval_ms: 300_000,
-                notify_hourly_limit: 10,
-                notify_handoff_after_ms: 600_000,
                 host_check_ms: 3_600_000,
                 recent_window_ms: langspan_core::RECENT_WINDOW_MS,
-                outline_min_lines: OUTLINE_MIN_LINES,
-                outline_min_bytes: OUTLINE_MIN_BYTES,
                 owner_grants: false,
-                dispatch: false,
-                websocket: None,
             }
         }
     }
@@ -146,7 +103,10 @@ mod unix {
                     if bytes.len() > 8192 {
                         return Err("config.json exceeds 8 KiB".into());
                     }
-                    serde_json::from_slice(&bytes).map_err(|error| {
+                    let mut config: serde_json::Map<String, serde_json::Value> =
+                        serde_json::from_slice(&bytes)?;
+                    config.retain(|key, _| !local::REMOVED_SETTINGS.contains(&key.as_str()));
+                    serde_json::from_value(config.into()).map_err(|error| {
                         crate::text::unknown_name(&error).map_or_else(
                             || crate::Error::from(error),
                             |key| {
@@ -168,40 +128,20 @@ mod unix {
             if !(100..=5000).contains(&result.io_timeout_ms)
                 || !(100..=5000).contains(&result.request_timeout_ms)
                 || !(1..=128).contains(&result.max_clients)
-                || !(200..=600_000).contains(&result.remote_pass_ms)
                 || !(50..=60_000).contains(&result.auto_check_debounce_ms)
                 || result.flaky_rerun_max_s > 3600
-                || !(1000..=86_400_000).contains(&result.notify_kind_interval_ms)
-                || !(1..=60).contains(&result.notify_hourly_limit)
-                || !(1000..=86_400_000).contains(&result.notify_handoff_after_ms)
                 || !(100..=86_400_000).contains(&result.host_check_ms)
                 || !(langspan_core::MIN_RECENT_WINDOW_MS..=langspan_core::MAX_RECENT_WINDOW_MS)
                     .contains(&result.recent_window_ms)
-                || !(1..=1_000_000).contains(&result.outline_min_lines)
-                || !(1..=langspan_graph::MAX_SOURCE_BYTES as u64)
-                    .contains(&result.outline_min_bytes)
-                || result.retention_days.is_some_and(|days| {
-                    !(langspan_core::MIN_RETENTION_DAYS..=langspan_core::MAX_RETENTION_DAYS)
-                        .contains(&days)
-                })
+                || !(langspan_core::MIN_RETENTION_DAYS..=langspan_core::MAX_RETENTION_DAYS)
+                    .contains(&result.retention_days)
             {
                 return Err(
-                    "config limits: io_timeout_ms/request_timeout_ms 100..5000, max_clients 1..128, remote_pass_ms 200..600000, auto_check_debounce_ms 50..60000, flaky_rerun_max_s 0..3600, notify_kind_interval_ms 1000..86400000, notify_hourly_limit 1..60, notify_handoff_after_ms 1000..86400000, host_check_ms 100..86400000, recent_window_ms 60000..86400000, outline_min_lines 1..1000000, outline_min_bytes 1..1048576, retention_days 7..3650"
+                    "config limits: io_timeout_ms/request_timeout_ms 100..5000, max_clients 1..128, auto_check_debounce_ms 50..60000, flaky_rerun_max_s 0..3600, host_check_ms 100..86400000, recent_window_ms 60000..86400000, retention_days 7..3650"
                         .into(),
                 );
             }
-            if let Some(websocket) = &result.websocket {
-                websocket.check()?;
-            }
             Ok(result)
-        }
-        fn notice_settings(&self) -> notify::Settings {
-            notify::Settings {
-                on: self.notify,
-                sound: self.notify_sound,
-                kind_interval: Duration::from_millis(self.notify_kind_interval_ms),
-                hourly_limit: self.notify_hourly_limit,
-            }
         }
     }
     pub(super) struct Job {
@@ -212,7 +152,6 @@ mod unix {
         of: Option<Registration>,
         pub(super) completed: Option<Completed>,
         pub(super) probed: Option<Probed>,
-        pub(super) in_pass: Option<(String, u64)>,
     }
     impl Job {
         /// A client's request, answered on `reply`.
@@ -224,12 +163,11 @@ mod unix {
                 of,
                 completed: None,
                 probed: None,
-                in_pass: None,
             }
         }
     }
 
-    /// How often the daemon compacts when `retention_days` is set.
+    /// How often the daemon compacts.
     const COMPACTION_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
     /// How often the state owner checks that its state directory is still
@@ -271,26 +209,16 @@ mod unix {
         }
     }
 
-    /// How long a debug-build daemon may go without a client before it
-    /// exits, so a coordinator left by a test that was killed ends by itself
-    /// (issue #239). Five minutes, or `LANGSPAN_TEST_IDLE_EXIT_MS` (at least
-    /// 100 ms; `0` turns it off). Not a setting: a release build has no idle
-    /// exit and never reads the variable.
-    #[cfg(debug_assertions)]
+    /// How long nobody needs a coordinator before it ends (ADR 0040).
+    const IDLE_LIMIT: Duration = Duration::from_secs(300);
     fn idle_limit() -> Option<Duration> {
-        idle_limit_of(std::env::var("LANGSPAN_TEST_IDLE_EXIT_MS").ok().as_deref())
+        let set = crate::text::test_setting::var("LANGSPAN_TEST_IDLE_EXIT_MS").ok();
+        let is_started_by_hand = crate::ipc::autostart::disabled() && !cfg!(debug_assertions);
+        idle_limit_of(set.as_deref(), is_started_by_hand)
     }
-    #[cfg(not(debug_assertions))]
-    fn idle_limit() -> Option<Duration> {
-        None
-    }
-    #[cfg(debug_assertions)]
-    const DEBUG_IDLE_LIMIT: Duration = Duration::from_secs(300);
-    /// A value that is not a number keeps the default.
-    #[cfg(debug_assertions)]
-    fn idle_limit_of(value: Option<&str>) -> Option<Duration> {
+    fn idle_limit_of(value: Option<&str>, is_started_by_hand: bool) -> Option<Duration> {
         match value.and_then(|text| text.trim().parse::<u64>().ok()) {
-            None => Some(DEBUG_IDLE_LIMIT),
+            None => (!is_started_by_hand).then_some(IDLE_LIMIT),
             Some(0) => None,
             Some(ms) => Some(Duration::from_millis(ms.max(100))),
         }
@@ -320,6 +248,12 @@ mod unix {
         !scan_pending && (urgent_due || now >= next_scan)
     }
 
+    /// How long to rest after a scan that took `took`: `times` as long, and
+    /// never longer than `most`.
+    fn rest_after(took: Duration, times: u32, most: Duration) -> Duration {
+        (took * times).clamp(most / 40, most)
+    }
+
     /// When a client last connected or finished, for the idle limit.
     #[derive(Clone)]
     pub(super) struct Activity(Arc<std::sync::Mutex<Instant>>);
@@ -328,7 +262,10 @@ mod unix {
             Self(Arc::new(std::sync::Mutex::new(Instant::now())))
         }
         pub(super) fn touch(&self) {
-            *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+            self.touch_at(Instant::now());
+        }
+        fn touch_at(&self, now: Instant) {
+            *self.0.lock().unwrap_or_else(|e| e.into_inner()) = now;
         }
         fn idle_at(&self, now: Instant) -> Duration {
             now.saturating_duration_since(*self.0.lock().unwrap_or_else(|e| e.into_inner()))
@@ -376,7 +313,6 @@ mod unix {
     /// Replaces an inherited ignored disposition too. Called before the
     /// socket exists, so no client learns this process's id while a signal
     /// would still end it at once.
-    #[cfg(unix)]
     fn stop_on_signal() -> Result<AskedToStop, crate::Error> {
         use tokio::signal::unix::{SignalKind, signal};
         let asked = AskedToStop::default();
@@ -397,33 +333,9 @@ mod unix {
         Ok(asked)
     }
 
-    /// On Windows, catches Ctrl+C and Ctrl+Break, and the console closing,
-    /// the counterparts of SIGINT and SIGHUP, so the state owner stops
-    /// through [`stop`] and ends any running automatic check's job.
-    #[cfg(windows)]
-    fn stop_on_signal() -> Result<AskedToStop, crate::Error> {
-        use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close};
-        let listen = |name: &str, e: io::Error| format!("listen for {name} to stop cleanly: {e}");
-        let mut c = ctrl_c().map_err(|e| listen("Ctrl+C", e))?;
-        let mut stop_break = ctrl_break().map_err(|e| listen("Ctrl+Break", e))?;
-        let mut close = ctrl_close().map_err(|e| listen("the console closing", e))?;
-        let asked = AskedToStop::default();
-        let set = asked.clone();
-        tokio::spawn(async move {
-            let name = tokio::select! {
-                _ = c.recv() => "CTRL_C",
-                _ = stop_break.recv() => "CTRL_BREAK",
-                _ = close.recv() => "CTRL_CLOSE",
-            };
-            let _ = set.set(name);
-        });
-        Ok(asked)
-    }
-
     /// Makes a panic on any of the coordinator's threads end the process
     /// with status 1 (issue #329). Unwinding would end only that thread and
-    /// leave the socket accepting requests nobody answers; a failed exit
-    /// lets a login service start the coordinator again, and a removed
+    /// leave the socket accepting requests nobody answers; a removed
     /// socket lets a hook start one. Writes one structured line in place of
     /// the default message. Only `langspan daemon` installs it: the hooks
     /// keep their own panic fallback (`main.rs`).
@@ -451,32 +363,18 @@ mod unix {
     #[cfg(debug_assertions)]
     #[allow(clippy::panic, reason = "the test-only switch exists to panic")]
     fn panic_for_test(request_id: &str) {
-        if std::env::var("LANGSPAN_TEST_PANIC_ON_REQUEST").as_deref() == Ok(request_id) {
+        if crate::text::test_setting::var("LANGSPAN_TEST_PANIC_ON_REQUEST").as_deref()
+            == Ok(request_id)
+        {
             panic!("LANGSPAN_TEST_PANIC_ON_REQUEST named request {request_id}");
         }
     }
     #[cfg(not(debug_assertions))]
     fn panic_for_test(_: &str) {}
 
-    /// The daily compaction. Its outcome is a log line; a failure leaves the
-    /// log as it was and is tried again the next day.
-    fn compact_daily(store: &mut Store, days: u32) {
-        let line = match store.compact(days, true) {
-            Ok(Outcome::Compaction { report }) => {
-                if report.events == 0 && report.receipts == 0 {
-                    return;
-                }
-                serde_json::json!({"level":"info","event":"compacted","report":report})
-            }
-            Ok(Outcome::Error { code, message }) => {
-                serde_json::json!({"level":"error","event":"compaction_failed","code":code,"detail":message})
-            }
-            Ok(_) => return,
-            Err(error) => {
-                serde_json::json!({"level":"error","event":"compaction_failed","detail":error.to_string()})
-            }
-        };
-        crate::text::log_line::log_json(&line);
+    fn running_version() -> String {
+        crate::text::test_setting::var("LANGSPAN_TEST_VERSION")
+            .unwrap_or_else(|_| crate::install::binary_version::VERSION.into())
     }
 
     /// Opens, or creates, an owner-only file in the state directory for
@@ -510,7 +408,6 @@ mod unix {
     }
 
     pub async fn run(state_dir: PathBuf) -> Result<(), crate::Error> {
-        let _ = STARTED_MS.set(now_ms());
         let starting = std::time::Instant::now();
         let phase = |name: &str| {
             crate::text::log_line::log_json(&serde_json::json!({
@@ -529,12 +426,11 @@ mod unix {
         let idle_limit = idle_limit();
         let activity = Activity::new();
         let lock = open_private(&directory.join("daemon.lock"))?;
-        lock.try_lock()
+        crate::ipc::autostart::take(&lock, starting + Duration::from_millis(100))
             .map_err(|error| format!("another daemon may own this state directory: {error}"))?;
         let config =
             Config::read(&directory).map_err(|e| format!("read daemon configuration: {e}"))?;
         let _ = RECENT_WINDOW_MS.set(config.recent_window_ms);
-        let _ = OUTLINE_MIN.set((config.outline_min_lines, config.outline_min_bytes));
         let asked_to_stop = stop_on_signal()?;
         open_private(&directory.join("state.sqlite3"))?;
         let graph_path = directory.join("graph.sqlite3");
@@ -543,17 +439,12 @@ mod unix {
             local::check_existing_file(&directory.join(format!("{db}-wal")))?;
             local::check_existing_file(&directory.join(format!("{db}-shm")))?;
         }
-        let mut store = Store::open(&directory.join("state.sqlite3"))
-            .map_err(|e| format!("open coordination store: {e}"))?;
+        let database = directory.join("state.sqlite3");
+        let store = Store::open(&database).map_err(|e| format!("open coordination store: {e}"))?;
         phase("store_opened");
         let retention_days = config.retention_days;
         let generation = store.state().generation();
         let listener = super::endpoint::Listener::bind(&directory)?;
-        let (promotion_tick, ticks) = tokio::sync::watch::channel(());
-        tokio::spawn(crate::checks::landing::follow::monitor_deadlines(
-            directory.clone(),
-            ticks,
-        ));
         let check_runs = auto_check::Runs::default();
         stop_on_panic(directory.clone(), check_runs.clone());
         let (sender, receiver) = mpsc::sync_channel::<Job>(config.max_clients);
@@ -564,43 +455,16 @@ mod unix {
         )?;
         let (scan_sender, scan_receiver) = mpsc::sync_channel(1);
         let (scan_result_sender, scan_results) = mpsc::sync_channel::<ScanResult>(1);
-        std::thread::Builder::new()
-            .name("langspan-git-reader".into())
-            .spawn(move || scan_worker::run(scan_receiver, scan_result_sender))?;
-        let report_sender = start_report_reader(&directory, &store)?;
+        scan_worker::start(directory.clone(), scan_receiver, scan_result_sender)?;
         let hub = Hub::start(&directory, &store)?;
         let (index_sender, index_receiver) = mpsc::sync_channel::<IndexWork>(1);
-        let (transfer_sender, transfer_receiver) = mpsc::sync_channel::<Transfer>(1);
         let index_ready = {
             let sender = sender.clone();
             let (index, index_ready) = open_index(&graph_path);
             phase("index_opened");
-            let cache = crate::graph::semantic_cache::SemanticCache::default();
-            let semantic = crate::graph::semantic_cache::SemanticRefresh::start(
-                graph_path.clone(),
-                cache.clone(),
-            )?;
-            store.semantic_cache = Some(Box::new(cache));
-            for id in indexed_workspaces(store.state()) {
-                if let Some(of) = Registration::of(store.state(), &id) {
-                    semantic.refresh(&of);
-                }
-            }
-            store.semantic_blocking = std::env::var_os("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF")
-                .as_deref()
-                != Some(std::ffi::OsStr::new("1"));
             std::thread::Builder::new()
                 .name("langspan-indexer".into())
-                .spawn(move || {
-                    index_worker(
-                        index_receiver,
-                        transfer_receiver,
-                        sender,
-                        index,
-                        generation,
-                        Some(semantic),
-                    )
-                })?;
+                .spawn(move || index_worker(index_receiver, sender, index, generation))?;
             index_ready
         };
         let (check_sender, check_receiver) = mpsc::sync_channel::<auto_check::Message>(256);
@@ -630,30 +494,12 @@ mod unix {
                     )
                 })?;
         }
-        let wakes =
-            super::wake_worker::start(sender.clone(), directory.clone(), check_runs.clone())?;
-        let (notice_sender, notice_receiver) = mpsc::sync_channel::<notify::Notice>(notify::QUEUE);
-        {
-            let directory = directory.clone();
-            std::thread::Builder::new()
-                .name("langspan-notices".into())
-                .spawn(move || {
-                    notify::worker(notice_receiver, || {
-                        Config::read(&directory)
-                            .map(|config| config.notice_settings())
-                            .map_err(|error| error.to_string())
-                    })
-                })?;
-        }
-        let handoff_after = Duration::from_millis(config.notify_handoff_after_ms);
-        store.tap(notify::relevant);
         let slots = Arc::new(Semaphore::new(config.max_clients));
         let owner_directory = directory.clone();
         let held = Arc::new(Semaphore::new(MAX_HELD));
         let (owner_slots, owner_held) = (slots.clone(), held.clone());
         let (owner_activity, owner_hub) = (activity.clone(), hub.clone());
         let max_clients = config.max_clients;
-        let link_epochs = LinkEpochs::default();
         struct OwnerGuard {
             _lock: std::fs::File,
             _index_ready: super::index_worker::IndexSchemaReady,
@@ -662,13 +508,11 @@ mod unix {
             _lock: lock,
             _index_ready: index_ready,
         };
-        let semantic_blocking = store.semantic_blocking;
         let parts = owner::Parts {
             store,
+            database: database.clone(),
             graph_path,
             directory: owner_directory,
-            transfer_sender,
-            report_sender,
             liveness_worker,
             workspace_reader,
             check_sender,
@@ -676,9 +520,6 @@ mod unix {
             scan_sender,
             scan_results,
             index_sender,
-            promotion_tick,
-            wakes,
-            notice_sender,
             asked_to_stop,
             anchor,
             idle_limit,
@@ -689,8 +530,6 @@ mod unix {
             check_runs: check_runs.clone(),
             write_counts,
             retention_days,
-            handoff_after,
-            link_epochs: link_epochs.clone(),
         };
         std::thread::Builder::new()
             .name("langspan-owner".into())
@@ -716,35 +555,15 @@ mod unix {
                 }
             })?;
         {
-            let sender = sender.clone();
-            let directory = directory.clone();
-            let pass = config.remote_pass_ms;
-            std::thread::Builder::new()
-                .name("langspan-remote".into())
-                .spawn(move || {
-                    remote_worker(
-                        sender,
-                        directory,
-                        generation,
-                        Duration::from_millis(pass),
-                        link_epochs,
-                    )
-                })?;
-        }
-        {
-            let sender = sender.clone();
-            let directory = directory.clone();
+            let (sender, directory) = (sender.clone(), directory.clone());
             let every = Duration::from_millis(config.host_check_ms);
+            start_line_worker(sender.clone(), directory.clone(), activity.clone())?;
             std::thread::Builder::new()
                 .name("langspan-hosts".into())
                 .spawn(move || host_worker(sender, directory, generation, every))?;
         }
-        let websocket = super::websocket::bind(config.websocket.clone()).await?;
-        let mut context = Context::new(sender, config, directory, hub, (slots, held), activity);
-        context.semantic_blocking = semantic_blocking;
-        if let Some(websocket) = websocket {
-            websocket.serve(&context);
-        }
+        let context = Context::new(sender, config, directory, hub, (slots, held), activity);
+        super::upkeep::count_unreadable_receipts(database.clone())?;
         crate::text::log_line::log_json(
             &serde_json::json!({"level":"info","event":"daemon_ready","generation":generation,"ms":starting.elapsed().as_millis() as u64}),
         );
@@ -768,26 +587,6 @@ mod unix {
         request_id: String,
         command: Command,
     ) -> Option<Outcome> {
-        send(sender, of, None, request_id, command)
-    }
-
-    pub(super) fn ask_in_pass(
-        sender: &mpsc::SyncSender<Job>,
-        (workspace_id, epoch): (&str, u64),
-        request_id: String,
-        command: Command,
-    ) -> Option<Outcome> {
-        let in_pass = Some((workspace_id.to_owned(), epoch));
-        send(sender, None, in_pass, request_id, command)
-    }
-
-    fn send(
-        sender: &mpsc::SyncSender<Job>,
-        of: Option<Registration>,
-        in_pass: Option<(String, u64)>,
-        request_id: String,
-        command: Command,
-    ) -> Option<Outcome> {
         let (reply, receive) = oneshot::channel();
         sender
             .try_send(Job {
@@ -796,7 +595,6 @@ mod unix {
                 of,
                 completed: None,
                 probed: None,
-                in_pass,
             })
             .ok()?;
         receive
@@ -823,47 +621,10 @@ mod unix {
         ))
     }
 
-    pub(super) fn stale_pass(state: &State, epochs: &LinkEpochs, job: &Job) -> Option<Response> {
-        let (workspace_id, epoch) = job.in_pass.as_ref()?;
-        (epochs.of(workspace_id) != *epoch).then(|| {
-            error(
-                job.request.request_id.clone(),
-                state.generation(),
-                ErrorCode::RemoteNotEnabled,
-                format!(
-                    "publication for {workspace_id} was turned off and on again during this pass; nothing was recorded"
-                ),
-            )
-        })
-    }
-
-    pub(super) fn turning_on(state: &State, command: &Command) -> Option<String> {
-        let Command::RemoteEnable { workspace_id, .. } = command else {
-            return None;
-        };
-        let on = state
-            .remote_links()
-            .get(workspace_id)
-            .is_some_and(|link| link.enabled);
-        (!on).then(|| workspace_id.clone())
-    }
-
-    pub(super) fn note_turned_on(epochs: &LinkEpochs, state: &State, turning_on: Option<String>) {
-        if let Some(workspace_id) = turning_on
-            && state
-                .remote_links()
-                .get(&workspace_id)
-                .is_some_and(|link| link.enabled)
-        {
-            epochs.turned_on(&workspace_id);
-        }
-    }
-
     /// Why a request of another protocol version is refused.
     pub(super) fn unsupported_version() -> String {
         format!(
-            "expected protocol version {} to {PROTOCOL_VERSION}; restart the daemon after upgrading LangSpan",
-            protocol::OLDEST_PROTOCOL_VERSION
+            "expected protocol version {PROTOCOL_VERSION}; restart the daemon after upgrading LangSpan"
         )
     }
 
@@ -902,15 +663,8 @@ mod unix {
     pub(super) fn now_ms() -> u64 {
         crate::time::clock::now_ms()
     }
-    /// When this daemon started, on the same clock, for the uptime shown.
-    static STARTED_MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     /// The configured `recent_window_ms`, set once at start.
     pub(super) static RECENT_WINDOW_MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    /// `outline_min_lines` and `outline_min_bytes`, set once at start.
-    pub(super) static OUTLINE_MIN: std::sync::OnceLock<(u64, u64)> = std::sync::OnceLock::new();
-    /// The defaults of `outline_min_lines` and `outline_min_bytes`.
-    pub(super) const OUTLINE_MIN_LINES: u64 = 1500;
-    pub(super) const OUTLINE_MIN_BYTES: u64 = 64 * 1024;
 
     /// The workspace a request is about, when it is one where a session is
     /// acting: a registration, an edit, a prompt.
@@ -1099,21 +853,11 @@ mod unix {
         }
         response(id, execution)
     }
-    /// An event page read again for its client: the types it cannot read must not fill it
-    /// (issue #259), nor the links it is sent with `chained_events` overflow the frame.
-    fn events_for_client(
-        store: &Store,
-        state_dir: &Path,
-        granted: protocol::Capabilities,
-        command: &Command,
-        outcome: &mut Outcome,
-    ) {
-        if granted == protocol::Capabilities::OWN || !matches!(outcome, Outcome::Events { .. }) {
-            return;
-        }
-        if let Command::Events { after, limit } = command {
-            let chained = granted.has("chained_events");
-            let page = store.event_page(*after, *limit, |e| reads_event(granted, e), chained);
+    /// An event page read again so that the links it is sent with
+    /// `chained_events` fit the frame.
+    fn chained_events(store: &Store, state_dir: &Path, command: &Command, outcome: &mut Outcome) {
+        if let (Command::Events { after, limit }, Outcome::Events { .. }) = (command, &outcome) {
+            let page = store.chained_events(*after, *limit);
             *outcome = page.unwrap_or_else(|e| Outcome::Error {
                 code: ErrorCode::StorageError.into(),
                 message: store_failed(state_dir, e),
@@ -1127,63 +871,12 @@ mod unix {
         request: Request,
         inputs: Inputs,
     ) -> Response {
-        let reads_blind = reads_blind_in_scope(&request.command);
         let acting = langspan_core::acting_session(&request.command).map(str::to_owned);
-        let mut response = answer(store, graph, state_dir, request, inputs);
+        let response = answer(store, graph, state_dir, request, inputs);
         if let Some(session_id) = acting {
             super::seen::record(store, session_id, &response.outcome, now_ms());
         }
-        if !reads_blind {
-            for coverage in coverages(&mut response.outcome) {
-                coverage.blind_in_scope = 0;
-                coverage.scan_running = false;
-            }
-        }
         response
-    }
-
-    /// Whether the client asked for `GraphCoverage::blind_in_scope`. Earlier
-    /// builds read coverage with `deny_unknown_fields`; a request that does
-    /// not ask is answered in the shape they know, the field absent.
-    fn reads_blind_in_scope(command: &Command) -> bool {
-        matches!(
-            command,
-            Command::GraphBlindSpots { .. }
-                | Command::GraphPath { .. }
-                | Command::GraphMap { .. }
-                | Command::PlanWork { .. }
-                | Command::GraphSymbol {
-                    blind_in_scope: true,
-                    ..
-                }
-                | Command::GraphReferences {
-                    blind_in_scope: true,
-                    ..
-                }
-                | Command::GraphImpact {
-                    blind_in_scope: true,
-                    ..
-                }
-        )
-    }
-
-    /// Every index coverage an outcome carries.
-    fn coverages(outcome: &mut Outcome) -> Vec<&mut langspan_core::GraphCoverage> {
-        match outcome {
-            Outcome::Graph { coverage, .. }
-            | Outcome::GraphContext { coverage, .. }
-            | Outcome::CallBreaks { coverage, .. }
-            | Outcome::GraphPath { coverage, .. }
-            | Outcome::GraphMap { coverage, .. }
-            | Outcome::PlanWork { coverage, .. }
-            | Outcome::GraphBlindSpots { coverage, .. } => vec![coverage],
-            Outcome::Dashboard { dashboard } => dashboard
-                .workspaces
-                .iter_mut()
-                .filter_map(|workspace| workspace.coverage.as_mut())
-                .collect(),
-            _ => Vec::new(),
-        }
     }
 
     fn answer(
@@ -1194,12 +887,10 @@ mod unix {
         inputs: Inputs,
     ) -> Response {
         let version = request.version;
-        let granted = protocol::Capabilities::negotiate(version, request.capabilities.as_deref());
+        let granted = protocol::Capabilities::negotiate(request.capabilities.as_deref());
         let request_id = request.request_id;
         let command = request.command;
-        if let Err((code, message)) =
-            super::request_validation::validate(version, granted, &request_id, &command)
-        {
+        if let Err((code, message)) = super::request_validation::validate(version, &request_id) {
             return relayed(request_id, store.state().generation(), code, message);
         }
         if let Command::AutoCheckEnable {
@@ -1232,7 +923,7 @@ mod unix {
                     generation: store.state().generation(),
                     lease_valid: None,
                     outcome: Outcome::Version {
-                        version: crate::install::binary_version::VERSION.into(),
+                        version: running_version(),
                         pid: std::process::id(),
                     },
                 };
@@ -1242,37 +933,8 @@ mod unix {
                     Command::CheckCalls { .. } => {
                         return checked_calls(store, graph, request_id, &command, inputs);
                     }
-                    Command::GraphPath {
-                        workspace_id,
-                        from,
-                        to,
-                        max_hops,
-                    } => graph_path(graph, store.state(), (workspace_id, from, to, *max_hops))
-                        .map_err(|message| (ErrorCode::IndexUnavailable, message)),
-                    Command::GraphMap {
-                        workspace_id,
-                        depth,
-                    } => graph_map(graph, store.state(), workspace_id, *depth)
-                        .map_err(|message| (ErrorCode::IndexUnavailable, message)),
-                    Command::GraphInflight { workspace_id } => {
-                        graph_inflight(graph, store.state(), workspace_id)
-                            .map_err(|message| (ErrorCode::IndexUnavailable, message))
-                    }
-                    Command::GraphBlindSpots {
-                        workspace_id,
-                        limit,
-                    } => graph_blind_spots(graph, store.state(), workspace_id, *limit)
-                        .map_err(|message| (ErrorCode::IndexUnavailable, message)),
-                    Command::PlanWork { .. } => {
-                        super::plan_query::plan_query(graph, store.state(), &command)
-                    }
                     Command::GraphContext { .. } => graph_context(graph, store.state(), &command),
-                    Command::Examples { .. } => {
-                        super::example_lookup::listed(graph, store.state(), &command)
-                    }
-                    Command::GraphSymbol { .. }
-                    | Command::GraphReferences { .. }
-                    | Command::GraphImpact { .. } => graph_query(graph, store.state(), &command)
+                    Command::GraphReferences { .. } => graph_query(graph, store.state(), &command)
                         .map_err(|message| (ErrorCode::IndexUnavailable, message)),
                     _ => break 'index,
                 };
@@ -1291,9 +953,6 @@ mod unix {
                 };
             }
             Route::Decide | Route::Read | Route::Store => {}
-        }
-        if let Command::OutlineRead { .. } = &command {
-            return outline_read(store, graph, request_id, command);
         }
         match store.replay(&request_id, &command, now_ms()) {
             Ok(Some(execution)) => return current_response(store, request_id, execution),
@@ -1320,8 +979,6 @@ mod unix {
             }
         } else if let Command::Brief { .. } = &command {
             prepare_brief(state_dir, store.state(), graph, &command)
-        } else if let Command::RecordCheck { .. } = &command {
-            super::example_lookup::prepare_record_check(store.state(), graph, &request_id, &command)
         } else if super::symbol_message::wants_index(&command) {
             match super::symbol_message::prepare(store.state(), graph, &command) {
                 Ok(command) => command,
@@ -1350,22 +1007,8 @@ mod unix {
                 {
                     super::repository::record(store, observation, now_ms());
                 }
-                // A record given in parts is cut from its JSON in the
-                // client's shape, which the reply's own reshaping cannot
-                // reach (review comment 4712860167).
-                if !granted.reads_every_field()
-                    && let Command::StatusRecords { after, page_bytes } = &command
-                    && matches!(execution.outcome, Outcome::StatusRecords { .. })
-                {
-                    execution.outcome =
-                        store.status_page(after.as_deref(), *page_bytes, |record| {
-                            protocol::encode_record_with(granted, record)
-                                .map_err(|error| error.to_string())
-                        });
-                }
-                events_for_client(store, state_dir, granted, &command, &mut execution.outcome);
-                if let Outcome::Dashboard { dashboard } = &mut execution.outcome {
-                    complete_dashboard(dashboard, store.state(), graph);
+                if granted.has("chained_events") {
+                    chained_events(store, state_dir, &command, &mut execution.outcome);
                 }
                 if let Outcome::Workspaces { workspaces, .. } = &mut execution.outcome {
                     for workspace in workspaces {
@@ -1383,49 +1026,31 @@ mod unix {
         }
     }
 
-    /// What only the daemon knows: how long it has run and how much of each
-    /// workspace the source index covers. A workspace whose coverage cannot
-    /// be read is left without it, and the page says so.
-    fn complete_dashboard(
-        dashboard: &mut langspan_core::Dashboard,
-        state: &State,
-        graph: Option<&crate::graph::Index>,
-    ) {
-        dashboard.uptime_ms = STARTED_MS
-            .get()
-            .map(|started| now_ms().saturating_sub(*started));
-        if let Some(graph) = graph {
-            for workspace in &mut dashboard.workspaces {
-                workspace.coverage = Registration::of(state, &workspace.workspace_id)
-                    .and_then(|of| graph.with_coverage(&of, |_| Ok(())).ok())
-                    .map(|(_, coverage)| coverage);
-            }
-        }
-    }
-
     mod owner;
 
     #[cfg(test)]
     mod capability_tests;
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     #[path = "../../../tests/properties/core_scan.rs"]
     mod core_properties;
     #[cfg(test)]
-    mod event_paging_tests;
+    mod doctor_work_tests;
     #[cfg(test)]
     mod frame_tests;
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
+    mod idle_tests;
+    #[cfg(test)]
     mod liveness_tests;
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     mod owner_sim_tests;
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     mod prune_tests;
     #[cfg(test)]
     mod registration_tests;
     #[cfg(test)]
     mod retire_tests;
 
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     #[path = "../../../tests/properties/terminal/state_anchor.rs"]
     mod properties;
 
@@ -1445,17 +1070,31 @@ mod unix {
 }
 
 pub use connection::with_owner_confirmation;
-pub use request_id::{coordinator_wire_id, internal_request_id, wake_step_request_id};
+pub use request_id::{coordinator_wire_id, internal_request_id};
 pub use unix::run;
 
-/// Whether the owner's `config.json` in `state_dir` turns dispatch on
-/// (issue #883). A file that cannot be read or breaks a limit is an error.
-pub fn dispatch_granted(state_dir: &std::path::Path) -> Result<bool, crate::Error> {
-    unix::Config::read(state_dir).map(|config| config.dispatch)
-}
-
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod config_tests {
+    #[test]
+    fn a_config_that_still_names_a_removed_feature_loads_with_its_other_keys() {
+        let state = std::env::temp_dir().join(format!("ls-config-removed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        for removed in [
+            r#""dispatch":true"#,
+            r#""dispatch":false"#,
+            r#""remote_pass_ms":5000"#,
+            r#""websocket":{"address":"127.0.0.1:7341","origins":["http://localhost:5173"]}"#,
+            r#""notify":true,"notify_sound":true"#,
+            r#""notify_kind_interval_ms":1,"notify_hourly_limit":1,"notify_handoff_after_ms":1"#,
+            r#""outline_min_lines":0,"outline_min_bytes":0"#,
+        ] {
+            let text = format!(r#"{{{removed},"owner_grants":true}}"#);
+            crate::fs::local::replace_private(&state, "config.json", text.as_bytes()).unwrap();
+            assert!(super::unix::Config::read(&state).unwrap().owner_grants);
+        }
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
     #[test]
     fn a_config_key_for_a_newer_build_is_refused_naming_the_file_and_key() {
         let state = std::env::temp_dir().join(format!("ls-config-newer-{}", std::process::id()));
@@ -1464,7 +1103,7 @@ mod config_tests {
             .unwrap();
         let shown = state.join("config.json").display().to_string();
         assert_eq!(
-            super::dispatch_granted(&state).unwrap_err().to_string(),
+            super::unix::Config::read(&state).unwrap_err().to_string(),
             format!(
                 "{shown} has `from_the_future`, a key or value this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `from_the_future` from {shown}"
             )

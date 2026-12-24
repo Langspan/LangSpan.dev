@@ -16,7 +16,7 @@ You need:
 - Rust through rustup. `rust-toolchain.toml` pins the version, and
   `rustup toolchain install` in the repository installs it.
 - A C compiler, for the bundled SQLite and the Tree-sitter grammars.
-- Git, and `bash` for the demonstration script.
+- Git and `bash`.
 - `cargo-deny` and `cargo-machete` for the dependency checks:
   `cargo install --locked cargo-deny --version 0.22.1` and
   `cargo install --locked cargo-machete --version 0.10.1`.
@@ -41,8 +41,7 @@ rather than skipping tests.
    ```
 
    It checks formatting, runs clippy with warnings as errors, runs every test,
-   builds the release binary, runs `cargo deny` and `cargo machete`, and ends with the
-   two-developer demonstration. CI runs the same script on Linux and macOS.
+   builds the release binary, and runs `cargo deny` and `cargo machete`. CI runs the same script on Linux and macOS.
 5. Open a pull request and fill in the template.
 
 ## Pull request titles
@@ -98,6 +97,9 @@ already published is relicensed without its author's agreement.
 To sign, comment this line, on its own, on your pull request:
 
     I have read and agree to the LangSpan Individual Contributor License Agreement.
+
+Then push a commit, or close and reopen the pull request: a comment alone
+starts no check.
 
 The `CLA` check reads the pull request's author and the author of each
 commit, records your GitHub account and the comment on the repository's

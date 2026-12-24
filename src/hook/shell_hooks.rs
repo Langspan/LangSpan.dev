@@ -11,13 +11,15 @@ use serde_json::json;
 use std::{path::Path, time::Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct ShellContext {
-    pub(super) mid_turn_context: bool,
-    pub(super) pre_tool_context: bool,
+pub(crate) struct ShellContext {
+    pub(crate) mid_turn_context: bool,
+    /// The host gives the model context from the pre-tool reply, so a break
+    /// alert can reach it (ADR 0029).
+    pub(crate) pre_tool_context: bool,
 }
 
 impl ShellContext {
-    pub(super) const NONE: Self = Self {
+    pub(crate) const NONE: Self = Self {
         mid_turn_context: false,
         pre_tool_context: false,
     };
@@ -27,41 +29,8 @@ impl ShellContext {
 /// runs, the files it will write are named only when the whole command
 /// parsed and every target is a file inside this workspace; otherwise there
 /// is no decision before it, and what it changed is compared after.
-/// `pre_tool_context`: the host gives the model context from the pre-tool
-/// reply, so a break alert can reach it (ADR 0029).
 #[allow(clippy::too_many_arguments)]
-pub fn shell_operation(
-    source: &str,
-    host_session: &str,
-    parent: Option<String>,
-    tool_use_id: &str,
-    command: &str,
-    cwd: Option<&str>,
-    pre: bool,
-    background: bool,
-    root: &Path,
-    mid_turn_context: bool,
-    pre_tool_context: bool,
-) -> Operation {
-    shell_operation_with_context(
-        source,
-        host_session,
-        parent,
-        tool_use_id,
-        command,
-        cwd,
-        pre,
-        background,
-        root,
-        ShellContext {
-            mid_turn_context,
-            pre_tool_context,
-        },
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn shell_operation_with_context(
+pub(crate) fn shell_operation(
     source: &str,
     host_session: &str,
     parent: Option<String>,
@@ -91,7 +60,13 @@ pub(super) fn shell_operation_with_context(
             ),
         }
     } else {
-        (Vec::new(), Phase::ShellPost)
+        (
+            Vec::new(),
+            Phase::ShellPost {
+                background,
+                ran: true,
+            },
+        )
     };
     Operation {
         source: source.into(),
@@ -155,22 +130,6 @@ fn unrecorded(failure: Failure, not_kept: Option<String>) -> Reply {
     reply
 }
 
-fn held_rewrite(reason: String, detail: String) -> Reply {
-    Reply {
-        message_output: Vec::new(),
-        stdout: json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": reason,
-            }
-        })
-        .to_string(),
-        coverage: "denied_rewrite",
-        detail,
-    }
-}
-
 fn shell_keys(root: &Path, cwd: Option<&str>, command: &str) -> Result<Vec<String>, &'static str> {
     let mut keys = std::collections::BTreeSet::new();
     for target in crate::shell::write_targets(command)? {
@@ -192,30 +151,25 @@ fn live_runs(
     deadline: Instant,
 ) -> impl FnMut(&crate::shell::Record) -> crate::shell::running::Running {
     use crate::shell::running::{Running, classify};
-    type Tables = (Vec<(u32, u32, String)>, Vec<(String, u32)>);
+    use langspan_core::{LivenessStatus, SessionLiveness};
+    type Tables = (Vec<(u32, u32, String)>, Vec<SessionLiveness>);
     let mut read: Option<Option<Tables>> = None;
     move |run| {
         let tables = read.get_or_insert_with(|| {
             let left = deadline.saturating_duration_since(Instant::now());
             let table =
                 crate::process::own_command_lines(left.min(crate::process::LISTING_TIMEOUT))?;
-            let (state, _) =
-                crate::ipc::client::status_from(state_dir, &["session_liveness"]).ok()?;
-            let agents = state
-                .session_liveness()
-                .values()
-                .filter(|seen| seen.status != langspan_core::LivenessStatus::Exited)
-                .map(|seen| (seen.session_id.clone(), seen.process.pid))
-                .collect();
-            Some((table, agents))
+            let agents = crate::ipc::client::session_processes(state_dir, deadline);
+            Some((table, agents.ok()?))
         });
         match tables {
             None => Running::Writing,
             Some((table, agents)) => {
                 let others = agents
                     .iter()
-                    .filter(|(session, _)| *session != run.session_id)
-                    .map(|(_, pid)| *pid)
+                    .filter(|seen| seen.status != LivenessStatus::Exited)
+                    .filter(|seen| seen.session_id != run.session_id)
+                    .map(|seen| seen.process.pid)
                     .collect();
                 classify(run, table, &others)
             }
@@ -249,8 +203,8 @@ fn new_shell_record(
         pending: false,
         named,
         writes_only_named: false,
+        process_unseen: false,
         background,
-        commit_mine: call.is_some_and(|call| crate::shell::runs_commit_mine(&call.command)),
         names_sender,
         caller: names_sender.then(crate::process::caller_host).flatten(),
         sender_calls,
@@ -264,6 +218,10 @@ fn new_shell_record(
 }
 
 impl Session<'_> {
+    fn snapshot(&self, deadline: Instant) -> Result<crate::shell::Snapshot, String> {
+        crate::shell::snapshot(&self.config.state_dir, self.root, deadline)
+    }
+
     /// The admission of a shell command's literal targets `keys`. A quoted
     /// heredoc states its file's whole new content, so a standing decision
     /// is checked against it (issue #863).
@@ -303,16 +261,10 @@ impl Session<'_> {
         call: Option<&ShellCall>,
         pre_tool_context: bool,
     ) -> Reply {
-        let mut routed = None;
-        if let Some(reply) = call.and_then(super::push_route::woken) {
+        if let Some(call) = call
+            && let Some(reply) = super::push_route::check(self.config, call, self.deadline)
+        {
             return reply;
-        }
-        if let Some(call) = call {
-            match super::push_route::route(self.config, call, self.deadline) {
-                super::push_route::Routed::Denied(reply) => return reply,
-                super::push_route::Routed::Passed(detail) => routed = Some(detail),
-                super::push_route::Routed::NotAPush => {}
-            }
         }
         let mut guarded = None;
         if let Some(call) = call {
@@ -324,7 +276,7 @@ impl Session<'_> {
         }
         let now = Instant::now();
         let snapshot_deadline = now + self.deadline.saturating_duration_since(now) * 2 / 3;
-        let before = crate::shell::snapshot(self.root, snapshot_deadline);
+        let before = self.snapshot(snapshot_deadline);
         let mut rewrite = None;
         if let (Some(call), Ok(snapshot)) = (call, &before)
             && let Some(hold) = worktree::formatter_notice(
@@ -335,8 +287,8 @@ impl Session<'_> {
                 self.deadline,
             )
         {
-            if let Some(reason) = hold.reason {
-                return held_rewrite(reason, hold.detail);
+            if let Some((next, why)) = &hold.reason {
+                return Reply::deny("denied_rewrite", (next, why), hold.detail);
             }
             rewrite = Some(hold.detail);
         }
@@ -354,6 +306,7 @@ impl Session<'_> {
             call,
         );
         record.writes_only_named = unknown.is_none();
+        record.process_unseen = self.config.native_grok;
         if let Ok(before) = &record.before {
             worktree::before_shell(&self.config.state_dir, self.root, before, snapshot_deadline);
         }
@@ -383,12 +336,12 @@ impl Session<'_> {
                 Some(reply)
             }
         };
-        if record.commit_mine && !self.reached.get() {
+        if record.names_sender && !self.reached.get() {
             let _ = self.attach(ids);
         }
         let started = crate::shell::start(&self.config.state_dir, &ids.operation_id, &record);
         let mut reply = self.shell_decided(decided, note, started, &record);
-        for detail in [routed, guarded, rewrite].into_iter().flatten() {
+        for detail in [guarded, rewrite].into_iter().flatten() {
             reply.detail = format!("{}; {detail}", reply.detail);
         }
         if pre_tool_context
@@ -397,7 +350,7 @@ impl Session<'_> {
             && let Ok(key) = file_key(self.root, call.cwd.as_deref(), &target)
         {
             let alert = match self.attach(ids) {
-                Ok(()) => {
+                Ok(_) => {
                     let contents = [(key.clone(), body)];
                     let calls = self.written_calls(std::slice::from_ref(&key), &[], &contents);
                     self.break_alert(ids, calls)
@@ -412,6 +365,43 @@ impl Session<'_> {
             }
         }
         reply
+    }
+
+    fn compared(
+        &self,
+        run: &mut crate::shell::Record,
+        (background, ran): (bool, bool),
+    ) -> Result<(Vec<String>, usize), crate::Error> {
+        run.background = ran && (run.background || background);
+        if !ran {
+            run.named.clear();
+            return Ok((Vec::new(), 0));
+        }
+        let before = run.before.as_ref().map_err(Clone::clone)?;
+        let after = self.snapshot(self.deadline)?;
+        let head = before.head.as_deref();
+        let at = (self.config.state_dir.as_path(), self.root);
+        let not_compared = std::cell::Cell::new(0);
+        let changed = crate::shell::changed(
+            before,
+            &after,
+            |path| crate::shell::version(self.root, path),
+            |files| {
+                let same = worktree::unchanged_since(at, files, head, self.deadline);
+                not_compared.set(same.as_ref().map_or(files.len(), |_| 0));
+                same.unwrap_or_default()
+            },
+        );
+        if before.head != after.head {
+            run.unobserved = Some("HEAD moved".into());
+        }
+        if run.moves_checkout {
+            let any = changed.as_ref().is_ok_and(|(files, _)| !files.is_empty());
+            run.checkout = crate::shell::checkout_left(before, &after, any);
+        }
+        let (changed, unsure) = changed?;
+        run.contested = unsure;
+        Ok((changed, not_compared.get()))
     }
 
     fn shell_decided(
@@ -449,7 +439,7 @@ impl Session<'_> {
         &mut self,
         ids: &Identities,
         operation: &langspan_core::ToolIdentity,
-        context: bool,
+        (context, background, ran): (bool, bool, bool),
     ) -> Reply {
         let state_dir = &self.config.state_dir;
         let Some(record) = crate::shell::load(state_dir, &ids.operation_id) else {
@@ -458,38 +448,21 @@ impl Session<'_> {
                 "no workspace snapshot from before this command; nothing recorded",
             );
         };
-        let mut replaced = None;
+        let (mut replaced, mut not_compared) = (None, 0);
         let (run, kept) = match record.finished_ms {
             Some(_) if record.pending => (record, Ok(())),
             Some(_) => {
                 return Reply::none("unknown", "this command's changes were already handled");
             }
             None => {
-                let mut checkout = None;
-                let result = match &record.before {
-                    Err(reason) => Err(reason.clone()),
-                    Ok(before) => {
-                        crate::shell::snapshot(self.root, self.deadline).and_then(|after| {
-                            let changed = crate::shell::changed(before, &after, |path| {
-                                file_state(self.root, path)
-                            });
-                            if record.moves_checkout {
-                                checkout = crate::shell::checkout_left(
-                                    before,
-                                    &after,
-                                    changed.as_ref().is_ok_and(|files| !files.is_empty()),
-                                );
-                            }
-                            changed
-                        })
-                    }
-                };
                 let mut run = record;
-                run.checkout = checkout;
+                let result = self.compared(&mut run, (background, ran));
                 run.finished_ms = Some(crate::shell::now_ms());
                 run.finished_clock_ms = Some(crate::time::clock::now_ms());
                 match result {
-                    Ok(changed) => {
+                    Ok((changed, unknown)) => {
+                        not_compared = unknown;
+                        let unsure = std::mem::take(&mut run.contested);
                         let mut running = live_runs(state_dir, self.deadline);
                         run.contested = crate::shell::contested(
                             state_dir,
@@ -500,7 +473,7 @@ impl Session<'_> {
                         );
                         if let Ok(before) = &run.before {
                             let edits = crate::shell::overlapping_edits(state_dir, &run);
-                            let (theirs, unknown) = crate::shell::classify_edits(
+                            let (theirs, mut unknown) = crate::shell::classify_edits(
                                 &edits.marks,
                                 &changed,
                                 |path| match before.files.get(path) {
@@ -514,6 +487,7 @@ impl Session<'_> {
                                 },
                                 |path| file_state(self.root, path),
                             );
+                            unknown.extend(unsure);
                             run.edited_elsewhere = theirs;
                             let overlapped: Vec<String> = run
                                 .contested
@@ -601,16 +575,23 @@ impl Session<'_> {
                         }
                         run.changed = Some(changed);
                     }
-                    Err(reason) => run.unobserved = Some(reason),
+                    Err(reason) => run.unobserved = Some(reason.to_string()),
                 }
                 let kept = crate::shell::computed(state_dir, &ids.operation_id, &run);
                 (run, kept)
             }
         };
-        let reply = match self.publish_shell(ids, operation, &run) {
+        let mut reply = match self.publish_shell(ids, operation, &run) {
             Ok(reply) => super::shell_overwrite::attach(reply, replaced, context),
             Err(failure) => return unrecorded(failure, kept.err()),
         };
+        if not_compared > 0 {
+            let told = format!(
+                "LangSpan could not compare {not_compared} file(s) with the commit from before this command, so it records them as nobody's changes. Check them before you commit."
+            );
+            let note = format!("{not_compared} file(s) not compared");
+            add_alert(&mut reply, "PostToolUse", (context.then_some(told), note));
+        }
         match crate::shell::finish(state_dir, &ids.operation_id, &run) {
             Ok(()) => reply,
             Err(error) => Reply {
@@ -794,7 +775,7 @@ impl Session<'_> {
             Reply::none(
                 "contested",
                 format!(
-                    "{} changed file(s) attributed to this session{elsewhere}; {} attributed to no session{partly}, because another session's shell run or edit overlapped and could have written them, or the command rewrote another session's uncommitted lines{relation}",
+                    "{} changed file(s) attributed to this session{elsewhere}; {} attributed to no session{partly}, because another session's shell run or edit overlapped and could have written them, HEAD moved and they are committed, the commit of before could not be asked for them, or the command rewrote another session's uncommitted lines{relation}",
                     attributed.len(),
                     run.contested.len()
                 ),

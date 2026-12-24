@@ -4,12 +4,13 @@
 //!
 //! It asks the running coordinator within its deadline and prints the
 //! answer. It never starts the coordinator, never touches the network, and
-//! writes nothing: when the coordinator is not running or does not answer in
-//! time it prints the unavailable line and exits 0. Nothing it prints reaches
-//! the model, and it shows counts, never paths.
+//! writes nothing: when the coordinator is not running, or runs but does not
+//! answer in time, it prints a line that says which and exits 0. Nothing it
+//! prints reaches the model, and it shows counts, never paths.
 
-use crate::protocol::Request;
+use crate::protocol::{Request, Response};
 use langspan_core::{Command, Outcome, StateSummary, StatusLine};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -22,47 +23,36 @@ pub const DEADLINE_RANGE_MS: std::ops::RangeInclusive<u64> = 100..=5000;
 /// The most status-line input read from the host.
 const MAX_INPUT_BYTES: usize = 64 * 1024;
 /// What is printed when the coordinator cannot answer.
-pub const UNAVAILABLE: &str = "◆ langspan  paused · run langspan to restart";
+const UNAVAILABLE: &str = "◆ langspan  paused · run langspan to restart";
+
+const BUSY: &str = "◆ langspan  starting or busy · wait a moment";
 
 /// The answer: the line, or that the coordinator could not give one.
 pub enum Answer {
-    Line(StatusLine),
-    Summary(StateSummary, Option<StatusLine>, u32),
+    Summary(StateSummary, Option<StatusLine>),
     NoCounts(&'static str),
+    Busy,
     Unavailable,
 }
 
-pub fn summary_text(
-    summary: &StateSummary,
-    checks_passed_today: u32,
-    width: Option<usize>,
-) -> String {
-    let attention = match summary.needs_human {
-        0 => "all clear".into(),
-        1 => "1 needs you".into(),
-        n => format!("{n} need you"),
+pub fn summary_text(summary: &StateSummary, width: Option<usize>) -> String {
+    let attention = match (summary.needs_human, summary.waiting) {
+        (0, 0) => "all clear".into(),
+        (0, n) => format!("{n} waiting"),
+        (1, _) => "1 needs you".into(),
+        (n, _) => format!("{n} need you"),
     };
     let base = format!("◆ langspan  {} working · {attention}", summary.active);
-    let conflicts = match summary.collisions_avoided_today {
-        0 => String::new(),
-        1 => " · 1 conflict prevented".into(),
-        n => format!(" · {n} conflicts prevented"),
+    let full = match summary.refusals_today {
+        0 => return base,
+        1 => format!("{base} · 1 refusal today"),
+        n => format!("{base} · {n} refusals today"),
     };
-    let checks = match (summary.broken_builds_today, checks_passed_today) {
-        (0, 0) => String::new(),
-        (0, _) => " · checks ✓".into(),
-        (1, _) => " · 1 broken build".into(),
-        (n, _) => format!(" · {n} broken builds"),
-    };
-    for text in [
-        format!("{base}{conflicts}{checks}"),
-        format!("{base}{checks}"),
-    ] {
-        if width.is_none_or(|w| text.chars().count() <= w) {
-            return text;
-        }
+    if width.is_none_or(|w| full.chars().count() <= w) {
+        full
+    } else {
+        base
     }
-    base
 }
 
 impl Answer {
@@ -72,24 +62,27 @@ impl Answer {
 
     pub fn text_at(&self, width: Option<usize>) -> String {
         match self {
-            Self::Line(line) => line.text(),
-            Self::Summary(s, _, passed) => summary_text(s, *passed, width),
+            Self::Summary(summary, _) => summary_text(summary, width),
             Self::NoCounts(message) => (*message).into(),
+            Self::Busy => BUSY.into(),
             Self::Unavailable => UNAVAILABLE.into(),
         }
     }
 
     pub fn json(&self) -> Value {
         let (line, summary) = match self {
-            Self::Line(line) => (Some(line), None),
-            Self::Summary(summary, line, _) => (line.as_ref(), Some(summary)),
-            Self::NoCounts(_) | Self::Unavailable => (None, None),
+            Self::Summary(summary, line) => (line.as_ref(), Some(summary)),
+            Self::NoCounts(_) | Self::Busy | Self::Unavailable => (None, None),
         };
         json!({
             "workspace_id": line.and_then(|l|l.workspace_id.as_ref()),
             "sessions_here": line.map(|l|l.sessions_here),
             "refusals_today": line.map(|l|l.refusals_today),
-            "coordinator": if matches!(self,Self::Unavailable) {"unavailable"} else {"running"},
+            "coordinator": match self {
+                Self::Unavailable => "unavailable",
+                Self::Busy => "busy",
+                _ => "running",
+            },
             "summary": summary,
         })
     }
@@ -144,38 +137,6 @@ pub(crate) fn ask_for_output(
         crate::ipc::client::call_until(state_dir, &Request::new("read", command), deadline)
             .map(|r| r.outcome)
     };
-    let passed = |summary: &StateSummary, line: Option<&StatusLine>| {
-        if summary.broken_builds_today > 0 {
-            return 0;
-        }
-        let workspace_id = match line {
-            Some(line) => line.workspace_id.clone(),
-            None => match call(Command::StatusLine {
-                root: root.clone(),
-                from_ms,
-            }) {
-                Ok(Outcome::StatusLine { line }) => line.workspace_id,
-                _ => None,
-            },
-        };
-        let Some(workspace_id) = workspace_id else {
-            return 0;
-        };
-        let passed = match call(Command::Today {
-            workspace_id: Some(workspace_id),
-            from_ms,
-        }) {
-            Ok(Outcome::Today { today }) if today.checks.passed > 0 => today.checks.passed,
-            _ => return 0,
-        };
-        match call(Command::StateSummary {
-            root: Some(root.clone()),
-            from_ms,
-        }) {
-            Ok(Outcome::StateSummary { summary, .. }) if summary.broken_builds_today == 0 => passed,
-            _ => 0,
-        }
-    };
     let without_counts = |outcome| match outcome {
         Outcome::Error { code, .. } if code == "unknown_workspace" => {
             Answer::NoCounts("langspan · not set up here")
@@ -186,33 +147,40 @@ pub(crate) fn ask_for_output(
         root: Some(root.clone()),
         from_ms,
     }) {
-        Ok(Outcome::StateSummary { summary, .. }) if !legacy_counts => {
-            let checks_passed = passed(&summary, None);
-            return Answer::Summary(summary, None, checks_passed);
-        }
-        Ok(Outcome::StateSummary { summary, .. }) => Some(summary),
-        Err(crate::ipc::client::ClientError::Refused(_)) => None,
-        Ok(Outcome::Error { code, .. })
-            if code == "invalid_request" || code == "unsupported_version" =>
-        {
-            None
-        }
+        Ok(Outcome::StateSummary { summary, .. }) => summary,
         Ok(other) => return without_counts(other),
+        Err(crate::ipc::client::ClientError::Refused(_)) => {
+            return Answer::NoCounts("langspan · status unavailable");
+        }
+        Err(_) if matches!(crate::ipc::client::running(state_dir), Ok(true)) => {
+            return Answer::Busy;
+        }
         Err(_) => return Answer::Unavailable,
     };
-    let line = call(Command::StatusLine {
-        root: root.clone(),
-        from_ms,
-    });
-    match (summary, line) {
-        (Some(s), Ok(Outcome::StatusLine { line })) => {
-            let checks_passed = passed(&s, Some(&line));
-            Answer::Summary(s, Some(line), checks_passed)
+    let line = legacy_counts.then(|| call(Command::StatusLine { root, from_ms }));
+    match line {
+        Some(Ok(Outcome::StatusLine { line })) => Answer::Summary(summary, Some(line)),
+        _ => Answer::Summary(summary, None),
+    }
+}
+
+/// A `status --json` answer with the counts of every workspace.
+pub fn status_json(state: &Path, response: &Response) -> Result<String, crate::Error> {
+    #[derive(Serialize)]
+    struct Status<'a> {
+        #[serde(flatten)]
+        response: &'a Response,
+        summary: StateSummary,
+    }
+    let asked = Command::StateSummary {
+        root: None,
+        from_ms: crate::store::midnight_now_ms(crate::store::wall_now_ms()),
+    };
+    match crate::ipc::client::call(state, &Request::new("read", asked))?.outcome {
+        Outcome::StateSummary { summary, .. } => {
+            Ok(serde_json::to_string(&Status { response, summary })?)
         }
-        (Some(s), _) => Answer::Summary(s, None, 0),
-        (None, Ok(Outcome::StatusLine { line })) => Answer::Line(line),
-        (None, Ok(other)) => without_counts(other),
-        (None, Err(_)) => Answer::NoCounts("langspan · status unavailable"),
+        other => Err(format!("state summary request failed: {other:?}").into()),
     }
 }
 
@@ -252,7 +220,7 @@ pub fn run_for_output(
         return Answer::Unavailable;
     };
     let now = crate::store::wall_now_ms();
-    let from_ms = crate::time::midnight_now_ms(now);
+    let from_ms = crate::store::midnight_now_ms(now);
     ask_for_output(state_dir, &dir, from_ms, deadline, legacy_counts)
 }
 

@@ -1,4 +1,3 @@
-use super::follow::recovery::Recovery;
 use super::{Landed, gate};
 use crate::{Error, checks::integrate, fs::local, store::wall_now_ms as now_ms};
 use serde::{Deserialize, Serialize};
@@ -15,8 +14,6 @@ mod batch_run;
 mod direct;
 #[path = "submission_owner.rs"]
 mod owner;
-#[path = "submission_reviewed.rs"]
-mod reviewed;
 pub(super) use batch_run::BatchRun;
 pub(super) use direct::Direct;
 pub(super) use owner::Transient;
@@ -74,7 +71,6 @@ struct PendingPush {
 pub(super) struct Push {
     id: String,
     record: langspan_core::Command,
-    promotion: Option<Recovery>,
 }
 
 pub(super) fn directory(state: &Path, workspace: &str, key: &str) -> PathBuf {
@@ -159,39 +155,17 @@ pub fn submit(
     session: &str,
     commits: &[String],
 ) -> Result<PathBuf, Error> {
-    submit_selected(state, root, session, |root, _, deadline| {
-        let picks = integrate::pick::picks(root, commits, deadline)?;
-        if picks.is_empty() || !picks.iter().map(|pick| &pick.commit).eq(commits) {
-            return Err("submit the full commit IDs accepted by review, oldest first".into());
-        }
-        Ok(commits.to_vec())
-    })
-}
-
-pub(crate) fn submit_reviewed(
-    state: &Path,
-    root: &Path,
-    session: &str,
-    tip: &str,
-) -> Result<PathBuf, Error> {
-    submit_selected(state, root, session, |root, config, deadline| {
-        reviewed::commits(root, config, session, tip, deadline)
-    })
-}
-
-fn submit_selected(
-    state: &Path,
-    root: &Path,
-    session: &str,
-    select: impl FnOnce(&Path, &gate::Config, Instant) -> Result<Vec<String>, Error>,
-) -> Result<PathBuf, Error> {
     let ready_ms = now_ms();
     let deadline = Instant::now() + super::GIT_BUDGET;
     let (snapshot, _) = crate::ipc::client::status_from(state, &["workspaces"])?;
     let (root, workspace) = gate::registered(&snapshot, root, deadline)?;
     let config = gate::read(&root, "HEAD", deadline)?;
-    let commits = select(&root, &config, deadline)?;
-    let first = super::batch::key(Some(session), &commits);
+    let picks = integrate::pick::picks(&root, commits, deadline)?;
+    if picks.is_empty() || !picks.iter().map(|pick| &pick.commit).eq(commits) {
+        return Err("submit the full commit IDs accepted by review, oldest first".into());
+    }
+    gate::refuse_submission(&root, &config, commits, deadline)?;
+    let first = super::batch::key(Some(session), commits);
     let series = directory(state, &workspace, &first);
     local::private_directory(&series)?;
     let guard = lock(&series, "submit.lock")?;
@@ -219,7 +193,7 @@ fn submit_selected(
                 workspace: workspace.clone(),
                 root,
                 session: session.into(),
-                commits,
+                commits: commits.to_vec(),
                 remote: config.remote,
                 onto: config.onto,
                 ready_ms,
@@ -259,23 +233,6 @@ fn child(state: &Path, action: &str, workspace: &str, key: &str) -> Result<Comma
     Ok(cmd)
 }
 
-pub(super) fn after_green(
-    state: &Path,
-    root: &Path,
-    workspace: &str,
-    key: &str,
-) -> Result<Option<String>, Error> {
-    let key = current_key(state, workspace, key)?;
-    let dir = directory(state, workspace, &key);
-    if read(&dir)?.root != root.canonicalize()? {
-        return Ok(None);
-    }
-    if !start(state, workspace, &key, &dir)?.wait()?.success() {
-        return Err("the landing supervisor stopped; inspect owner.log".into());
-    }
-    Ok(read(&dir)?.result)
-}
-
 fn start(
     state: &Path,
     workspace: &str,
@@ -293,11 +250,7 @@ fn start(
 }
 
 impl Push {
-    fn confirm(
-        &self,
-        state: &Path,
-        root: &Path,
-    ) -> Result<(langspan_core::Landing, Option<gate::AfterLand>), Error> {
+    fn confirm(&self, state: &Path) -> Result<langspan_core::Landing, Error> {
         let result = super::ask(state, self.id.clone(), self.record.clone())?;
         let langspan_core::Outcome::Landed { landing } = result.outcome else {
             return Err(format!(
@@ -306,12 +259,7 @@ impl Push {
             )
             .into());
         };
-        let promotion = self
-            .promotion
-            .as_ref()
-            .map(|push| super::follow::start(state, root, push))
-            .transpose()?;
-        Ok((landing, promotion))
+        Ok(landing)
     }
 }
 
@@ -339,20 +287,8 @@ fn recover_push(state: &Path, dir: &Path, receipt: &Receipt) -> Result<bool, Err
     let tip = integrate::remote_tip(&receipt.root, &receipt.remote, &receipt.onto, deadline)?;
     if integrate::is_ancestor(&receipt.root, candidate, &tip, deadline)? {
         let confirmed = now_ms();
-        let mut recovered = push.clone();
-        if recovered.promotion.is_none()
-            && let Some(base) = &receipt.base_oid
-        {
-            recovered.promotion = batch_run::promotion(
-                &receipt.root,
-                base,
-                &push.id,
-                &push.record,
-                receipt.gate_end_ms.unwrap_or(receipt.ready_ms),
-            )?;
-        }
-        let (landing, promotion) = match recovered.confirm(state, &receipt.root) {
-            Ok(result) => result,
+        let landing = match push.confirm(state) {
+            Ok(landing) => landing,
             Err(error) => {
                 owner::log(
                     dir,
@@ -366,29 +302,11 @@ fn recover_push(state: &Path, dir: &Path, receipt: &Receipt) -> Result<bool, Err
                 return Ok(true);
             }
         };
-        let commits = pending
-            .picked
-            .iter()
-            .map(|picked| {
-                landing
-                    .rebased
-                    .iter()
-                    .find(|r| &r.from == picked)
-                    .map_or_else(|| picked.clone(), |r| r.to.clone())
-            })
-            .collect::<Vec<_>>();
-        super::promote::repair::record_landed_commits(
-            state,
-            workspace_id,
-            &receipt.session,
-            &commits,
-        );
         update(dir, |r| {
             r.result = Some("landed".into());
             r.confirmed_push_ms.get_or_insert(confirmed);
-            r.detail = Some(
-                serde_json::json!({"result":"landed", "landing":landing, "reconciled":true, "promotion":promotion}),
-            );
+            r.detail =
+                Some(serde_json::json!({"result":"landed", "landing":landing, "reconciled":true}));
         })?;
         return Ok(true);
     }
@@ -429,9 +347,6 @@ pub(super) fn settled(dir: &Path, landed: &Landed, log: &Path) -> Result<(), Err
                 key.as_str(),
                 "result"
                     | "reason"
-                    | "red"
-                    | "fix_line"
-                    | "queued"
                     | "landing"
                     | "check_id"
                     | "remote_oid"
@@ -449,9 +364,7 @@ pub(super) fn settled(dir: &Path, landed: &Landed, log: &Path) -> Result<(), Err
     update(dir, |r| {
         if r.result.is_none() {
             r.detail = Some(report);
-            if !matches!(landed, Landed::LineStopped { queued: true, .. }) {
-                r.result = Some(tag);
-            }
+            r.result = Some(tag);
         }
     })
 }

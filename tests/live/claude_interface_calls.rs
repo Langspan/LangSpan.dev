@@ -11,7 +11,7 @@
 //! suite:
 //!
 //! ```text
-//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test claude_interface_calls --run-ignored only --no-capture
+//! CLAUDE_CONFIG_DIR=DIR LANGSPAN_LIVE_CLAUDE=1 cargo nextest run --test live --run-ignored only --no-capture claude_interface_calls::
 //! ```
 //!
 //! `DIR` is the agent's own sign-in folder. Only named tools are allowed; no
@@ -27,8 +27,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[path = "../support/mod.rs"]
-mod support;
+use crate::support;
 
 const PEER: &str = "00000000-0000-4000-8000-000000000917";
 const API: &str = "pub fn resize(width: u32) -> u32 {\n    width\n}\n";
@@ -133,7 +132,7 @@ fn a_new_file_calling_a_peers_changed_function_is_held_once_then_written() {
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
             .arg(&state)
-            .args(["graph", "symbol", "live", "resize", "--json"])
+            .args(["graph", "references", "live", "resize", "--json"])
             .output()
             .unwrap();
         let found: Value = serde_json::from_slice(&found.stdout).unwrap_or_default();

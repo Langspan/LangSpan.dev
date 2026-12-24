@@ -1,5 +1,6 @@
-use std::cell::Cell;
-use std::io::{Read, Write};
+use std::cell::{Cell, RefCell};
+use std::io::{ErrorKind, Read, Write};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -13,6 +14,37 @@ pub type R<T> = Result<T, Fail>;
 
 thread_local! {
     static LIMIT: Cell<Option<(Instant, f64)>> = const { Cell::new(None) };
+    static OWN_INDEX: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+pub struct OwnIndex(PathBuf);
+
+impl OwnIndex {
+    pub fn copied_from_the_checkout() -> R<OwnIndex> {
+        let index = git(&["rev-parse", "--path-format=absolute", "--git-path", "index"])?;
+        let since_epoch = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
+        let dir = std::env::temp_dir().join(format!(
+            "ls-test-integrity-{}-{}",
+            std::process::id(),
+            since_epoch.as_nanos()
+        ));
+        let failed = |e: std::io::Error| Fail::Failed(format!("copy of the index: {e}"));
+        std::fs::create_dir(&dir).map_err(failed)?;
+        let own = OwnIndex(dir);
+        let copy = own.0.join("index");
+        match std::fs::copy(index.trim_end_matches('\n'), &copy) {
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(failed(e)),
+            _ => OWN_INDEX.set(Some(copy)),
+        }
+        Ok(own)
+    }
+}
+
+impl Drop for OwnIndex {
+    fn drop(&mut self) {
+        OWN_INDEX.set(None);
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 pub struct Limit;
@@ -82,6 +114,9 @@ pub fn run(args: &[String], input: Option<Vec<u8>>) -> R<Out> {
         } else {
             Stdio::null()
         });
+    if let Some(index) = OWN_INDEX.with_borrow(Clone::clone) {
+        command.env("GIT_INDEX_FILE", index);
+    }
     let mut child = command
         .spawn()
         .map_err(|e| Fail::Failed(format!("FileNotFoundError: {e}")))?;
@@ -155,7 +190,12 @@ pub fn git(rest: &[&str]) -> R<String> {
 pub fn checked(argv: &[String], input: Option<Vec<u8>>) -> R<Vec<u8>> {
     let out = run(argv, input)?;
     if out.code != 0 {
-        return Err(Fail::Failed(called_process_error(argv, out.code)));
+        let failed = called_process_error(argv, out.code);
+        let said = String::from_utf8_lossy(&out.stderr);
+        return Err(Fail::Failed(match said.trim() {
+            "" => failed,
+            said => format!("{failed} {said}"),
+        }));
     }
     Ok(out.stdout)
 }
