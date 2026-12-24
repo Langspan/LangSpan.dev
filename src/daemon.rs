@@ -27,8 +27,8 @@ mod unix {
     use super::connection::{Context, MAX_HELD, accept_socket};
     use super::host_worker::host_worker;
     use super::index_queries::{
-        checked_calls, graph_blind_spots, graph_context, graph_inflight, graph_map, graph_path,
-        graph_query, observe_elsewhere, prepare_brief,
+        checked_calls, graph_blind_spots, graph_context, graph_inflight, graph_query,
+        observe_elsewhere, prepare_brief,
     };
     use super::index_worker::{
         IndexJob, IndexWork, PruneJob, PruneResult, index_worker, open_index,
@@ -947,18 +947,6 @@ mod unix {
                     Command::CheckCalls { .. } => {
                         return checked_calls(store, graph, request_id, &command, inputs);
                     }
-                    Command::GraphPath {
-                        workspace_id,
-                        from,
-                        to,
-                        max_hops,
-                    } => graph_path(graph, store.state(), (workspace_id, from, to, *max_hops))
-                        .map_err(|message| (ErrorCode::IndexUnavailable, message)),
-                    Command::GraphMap {
-                        workspace_id,
-                        depth,
-                    } => graph_map(graph, store.state(), workspace_id, *depth)
-                        .map_err(|message| (ErrorCode::IndexUnavailable, message)),
                     Command::GraphInflight { workspace_id } => {
                         graph_inflight(graph, store.state(), workspace_id)
                             .map_err(|message| (ErrorCode::IndexUnavailable, message))

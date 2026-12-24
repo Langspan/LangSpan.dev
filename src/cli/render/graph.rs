@@ -1,8 +1,8 @@
 //! The source graph.
 
 use langspan_core::{
-    BlindSpots, GraphCoverage, ImpactLevel, InflightNotice, MapArea, MapEdge, NameRef, PlanEdge,
-    PlanLive, RankReason, Rename, ScanFailure, SymbolPath, SymbolRef,
+    BlindSpots, GraphCoverage, ImpactLevel, InflightNotice, NameRef, PlanEdge, PlanLive,
+    RankReason, Rename, ScanFailure, SymbolRef,
 };
 
 fn index_incomplete(coverage: &GraphCoverage) -> bool {
@@ -19,7 +19,7 @@ fn scan_note(coverage: &GraphCoverage) -> &'static str {
     }
 }
 
-/// The closing line of a `graph path` or `graph map` answer when the index
+/// The closing line of a `plan` answer when the index
 /// cannot vouch for it: no complete scan, or files it cannot read in full.
 fn print_index_caveat(coverage: &GraphCoverage) {
     if !coverage.scanned {
@@ -71,92 +71,6 @@ fn print_impact_levels(levels: &[ImpactLevel], coverage: &GraphCoverage) {
         };
         println!("{heading}: {found}{cut}");
     }
-}
-
-/// `graph path`: each chain one step per line, path quoted because it is
-/// repository text, then how its steps were found (roadmap D3).
-pub(super) fn print_paths(
-    (from, to, max_hops): (&str, &str, u32),
-    paths: &[SymbolPath],
-    coverage: &GraphCoverage,
-    truncated: bool,
-) {
-    if paths.is_empty() && coverage.scanned {
-        println!(
-            "No chain of calls from {from} to {to} within {max_hops} calls was found by name or import path."
-        );
-    }
-    let steps = |n: usize| format!("{n} step{}", if n == 1 { "" } else { "s" });
-    for (index, chain) in paths.iter().enumerate() {
-        if paths.len() > 1 {
-            println!("Chain {} of {}:", index + 1, paths.len());
-        }
-        for (number, step) in chain.steps.iter().enumerate() {
-            let what = match &step.callee {
-                Some(callee) => format!("{} calls {callee}", step.name),
-                None => format!("{} (defined)", step.name),
-            };
-            let amb = if step.ambiguous {
-                " (ambiguous: the name has other definitions)"
-            } else {
-                ""
-            };
-            println!("{}. {:?}:{} {what}{amb}", number + 1, step.path, step.line);
-        }
-        let by_path = chain
-            .steps
-            .iter()
-            .filter(|s| s.resolution == "path")
-            .count();
-        let extra = if by_path > 0 {
-            format!(" and by import path ({})", steps(by_path))
-        } else {
-            String::new()
-        };
-        println!(
-            "Found by name ({}){extra}; not type-checked.",
-            steps(chain.steps.len() - by_path)
-        );
-    }
-    if truncated {
-        println!("The search stopped at a bound; a chain may still exist.");
-    }
-    print_index_caveat(coverage);
-}
-
-/// `graph map`: one line per area, then one per edge, paths quoted
-/// (roadmap D3).
-pub(super) fn print_map(
-    depth: u32,
-    areas: &[MapArea],
-    edges: &[MapEdge],
-    coverage: &GraphCoverage,
-    truncated: bool,
-) {
-    for area in areas {
-        println!(
-            "{:?}: {} files, {} exported, {}",
-            area.path,
-            area.files,
-            area.exported,
-            area.languages.join(", ")
-        );
-    }
-    for edge in edges {
-        println!(
-            "{:?} -> {:?}: {} {} (by {})",
-            edge.from, edge.to, edge.count, edge.kind, edge.resolution
-        );
-    }
-    if coverage.scanned {
-        println!(
-            "Areas at depth {depth}. Imports are resolved by path; calls are counted by name, only for a name with one definition; not type-checked."
-        );
-    }
-    if truncated {
-        println!("Some areas or edges are left out by a bound.");
-    }
-    print_index_caveat(coverage);
 }
 
 /// `graph blind-spots`: one line per non-empty list, paths quoted, with the

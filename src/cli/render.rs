@@ -13,9 +13,7 @@ mod workspaces;
 
 use crate::person::collisions;
 use crate::protocol::Response;
-use graph::{
-    print_blind_spots, print_graph, print_graph_inflight, print_map, print_paths, print_plan,
-};
+use graph::{print_blind_spots, print_graph, print_graph_inflight, print_plan};
 pub use landing::{
     print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
     print_renames, print_replay_conflict,
@@ -573,22 +571,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             coverage,
             truncated,
         } => print_graph_inflight(inflight, coverage, truncated),
-        Outcome::GraphPath {
-            from,
-            to,
-            max_hops,
-            paths,
-            coverage,
-            truncated,
-            ..
-        } => print_paths((from, to, *max_hops), paths, coverage, *truncated),
-        Outcome::GraphMap {
-            depth,
-            areas,
-            edges,
-            coverage,
-            truncated,
-        } => print_map(*depth, areas, edges, coverage, *truncated),
         Outcome::PlanWork {
             groups,
             edges,

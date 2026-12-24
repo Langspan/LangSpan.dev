@@ -287,22 +287,6 @@ pub(crate) fn request(
             ["graph", "inflight", workspace] => Command::GraphInflight {
                 workspace_id: (*workspace).into(),
             },
-            ["graph", "path", workspace, from, to] => Command::GraphPath {
-                workspace_id: (*workspace).into(),
-                from: (*from).into(),
-                to: (*to).into(),
-                max_hops: u32::try_from(number(
-                    &mut options,
-                    "--max-hops",
-                    langspan_core::DEFAULT_PATH_HOPS.into(),
-                )?)
-                .map_err(|_| "--max-hops must be between 1 and 6")?,
-            },
-            ["graph", "map", workspace] => Command::GraphMap {
-                workspace_id: (*workspace).into(),
-                depth: u32::try_from(number(&mut options, "--depth", 1)?)
-                    .map_err(|_| "--depth must be between 1 and 3")?,
-            },
             ["plan", workspace] => Command::PlanWork {
                 workspace_id: (*workspace).into(),
                 units: plan_units(&mut options)?,
@@ -457,8 +441,6 @@ pub(crate) fn request(
                 | Command::GraphReferences { .. }
                 | Command::GraphImpact { .. }
                 | Command::GraphBlindSpots { .. }
-                | Command::GraphPath { .. }
-                | Command::GraphMap { .. }
                 | Command::PlanWork { .. }
                 | Command::GraphInflight { .. }
                 | Command::ShowMessage { .. }

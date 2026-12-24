@@ -13,7 +13,7 @@ use crate::{
     LandingAttempt, LeftQueue, LivenessStatus, ObservedFile, PathRegions, PlanUnit, Policy,
     PolicyCase, PresenceKind, ProcessIdentity, RefusalKind, Rewritten, ScanCoverage, SourceOrigin,
     SymbolFindings, TestResults, ToSymbol, ToolIdentity, ToolResult, TurnQueueing, WaitResult,
-    WiderCheck, WrittenLines, default_path_hops, is_false, is_one, is_zero_u64, one,
+    WiderCheck, WrittenLines, is_false, is_one, is_zero_u64, one,
 };
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 
@@ -784,24 +784,6 @@ pub enum Command {
     GraphBlindSpots {
         workspace_id: String,
         limit: u32,
-    },
-    /// Read-only: the shortest chains of calls from a definition named
-    /// `from` to one named `to`, at most `max_hops` calls long (1 to
-    /// `MAX_PATH_HOPS`), found by name and by import path (roadmap D3).
-    GraphPath {
-        workspace_id: String,
-        from: String,
-        to: String,
-        #[serde(default = "default_path_hops")]
-        max_hops: u32,
-    },
-    /// Read-only: the workspace's areas at `depth` (1 to `MAX_MAP_DEPTH`)
-    /// with their files, exports and languages, and the edges between them
-    /// (roadmap D3).
-    GraphMap {
-        workspace_id: String,
-        #[serde(default = "one")]
-        depth: u32,
     },
     /// Read-only: split planned `units` into groups that share no file and
     /// have no one-hop mention between them, and say which of their files a

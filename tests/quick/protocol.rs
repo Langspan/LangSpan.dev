@@ -595,55 +595,6 @@ fn an_impact_request_is_one_deep_and_silent_on_blind_spots_unless_it_asks() {
     }
 }
 
-/// Roadmap D3: `graph_path` and `graph_map` requests and answers.
-#[test]
-fn the_path_and_map_vectors_keep_their_meaning() {
-    let path = "graph-path-request-v10.json";
-    assert_eq!(
-        command(path),
-        Command::GraphPath {
-            workspace_id: "app".into(),
-            from: "handler".into(),
-            to: "save".into(),
-            max_hops: 4,
-        }
-    );
-    let plain: Request = read(&edited(path, r#","max_hops":4"#, ""));
-    assert!(matches!(
-        plain.command,
-        Command::GraphPath { max_hops: 4, .. }
-    ));
-    let Outcome::GraphPath {
-        paths,
-        edges_visited,
-        truncated,
-        ..
-    } = outcome("graph-path-response-v10.json")
-    else {
-        panic!("a path");
-    };
-    assert_eq!((paths.len(), edges_visited, truncated), (1, 2, false));
-    assert_eq!(paths[0].steps[2].edge, "defines");
-    assert_eq!(paths[0].steps[2].callee, None, "absent on the last step");
-    assert_eq!(paths[0].steps[1].resolution, "path");
-
-    let map = "graph-map-request-v10.json";
-    assert_eq!(
-        command(map),
-        Command::GraphMap {
-            workspace_id: "app".into(),
-            depth: 1,
-        }
-    );
-    let plain: Request = read(&edited(map, r#","depth":1"#, ""));
-    assert!(matches!(plain.command, Command::GraphMap { depth: 1, .. }));
-    let Outcome::GraphMap { areas, edges, .. } = outcome("graph-map-response-v10.json") else {
-        panic!("a map");
-    };
-    assert_eq!((areas.len(), edges.len()), (2, 2));
-    assert_eq!((edges[1].kind.as_str(), edges[1].count), ("imports", 1));
-}
-
 /// Each refusal event is stored as its own line of JSON.
 #[test]
 fn the_refusal_event_vectors_keep_their_meaning() {
@@ -869,8 +820,10 @@ fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
     );
 }
 
-const REFUSED_OF_0_70_0: &str = "between_steps check_write count examples forget_remote git_trouble graph_export graph_import intent_plan observe_remote observe_wake outline_read record_git_trouble record_usage remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn report report_keys reserve retire_example show_example today \
-    trails usage wake_answer wake_attach wake_disable wake_enable";
+const REFUSED_OF_0_70_0: &str = "between_steps check_write count examples forget_remote git_trouble graph_export graph_import graph_map \
+    graph_path intent_plan observe_remote observe_wake outline_read record_git_trouble record_usage remote_disable remote_enable \
+    remote_outbox remote_published remote_sent remote_withdrawn report report_keys reserve retire_example show_example \
+    today trails usage wake_answer wake_attach wake_disable wake_enable";
 
 #[test]
 fn every_request_of_0_70_0_is_read_or_refused_on_purpose() {

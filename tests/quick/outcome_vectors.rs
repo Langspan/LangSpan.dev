@@ -111,8 +111,6 @@ vectors! {
     Graph => "graph-outcome-v10.json",
     GraphContext => "graph-context-outcome-v10.json",
     GraphInflight => "graph-inflight-outcome-v10.json",
-    GraphPath => "graph-path-outcome-v10.json",
-    GraphMap => "graph-map-outcome-v10.json",
     PlanWork => "plan-work-outcome-v10.json",
     CallBreaks => "call-breaks-outcome-v10.json",
     GraphBlindSpots => "graph-blind-spots-outcome-v10.json",

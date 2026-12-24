@@ -8,12 +8,12 @@ use crate::{
     Adoption, AutoCheck, BlindSpots, BranchObservation, Briefing, CallBreak, CheckRecord,
     CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
     DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
-    IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, MapArea, MapEdge, Message,
-    MessageStatus, NameContext, NameRef, Note, Observation, PeerCallers, PlanEdge, PlanLive,
-    PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename, ScanFailure,
-    ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
-    StatusRecord, StatusSummary, SymbolPath, SymbolRef, Turn, Workspace, WorkspaceEnding,
-    WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
+    IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, Message, MessageStatus,
+    NameContext, NameRef, Note, Observation, PeerCallers, PlanEdge, PlanLive, PolicyRow,
+    PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename, ScanFailure, ScanSummary,
+    Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine, StatusRecord,
+    StatusSummary, SymbolRef, Turn, Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept,
+    WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -474,31 +474,6 @@ pub enum Outcome {
     /// a worktree without a complete scan contributes nothing.
     GraphInflight {
         inflight: Vec<InflightNotice>,
-        coverage: GraphCoverage,
-        truncated: bool,
-    },
-    /// The shortest chains of calls between two names (roadmap D3), at
-    /// most `MAX_PATHS`, in path and line order of their steps. Empty when
-    /// none is within the hops asked for. `edges_visited` counts what the
-    /// search read; `truncated` says a bound, the deadline or the chain
-    /// limit cut it, so a missing or longer chain may still exist.
-    GraphPath {
-        /// The query, as asked.
-        from: String,
-        to: String,
-        max_hops: u32,
-        paths: Vec<SymbolPath>,
-        edges_visited: u32,
-        coverage: GraphCoverage,
-        truncated: bool,
-    },
-    /// The workspace's areas and the edges between them (roadmap D3), in
-    /// area order and then by count. `truncated`: some areas or edges are
-    /// not listed.
-    GraphMap {
-        depth: u32,
-        areas: Vec<MapArea>,
-        edges: Vec<MapEdge>,
         coverage: GraphCoverage,
         truncated: bool,
     },

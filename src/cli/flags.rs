@@ -415,16 +415,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| words.starts_with(&["graph", "path"]),
-        values: &["--max-hops"],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["graph", "map"]),
-        values: &["--depth"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| words.starts_with(&["plan"]),
         values: &["--units"],
         ..Flags::NONE

@@ -139,15 +139,7 @@ fn answers(index: &Index, workspace: &str) -> Vec<String> {
             index.add_detail(workspace, &mut symbol).unwrap();
             all.push(format!("{symbol:?}"));
         }
-        let far = std::time::Instant::now() + Duration::from_secs(20);
-        all.push(format!(
-            "{:?}",
-            index
-                .symbol_paths(workspace, (name, "f0"), 4, 100, far)
-                .unwrap()
-        ));
     }
-    all.push(format!("{:?}", index.map(workspace, 1).unwrap()));
     all
 }
 

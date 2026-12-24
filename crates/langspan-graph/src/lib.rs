@@ -14,12 +14,10 @@ mod calls;
 mod csharp;
 mod kotlin;
 mod php;
-mod resolve;
 mod ruby;
 mod rust_scope;
 mod swift;
 pub use calls::{Arity, Call, MAX_CALLS, arity, calls};
-pub use resolve::resolve_import;
 
 /// Larger inputs are refused rather than partly parsed.
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;

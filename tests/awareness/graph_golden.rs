@@ -183,8 +183,6 @@ impl Daemon {
             asked.push(vec!["graph", "references", "app", name]);
             asked.push(vec!["graph", "symbol", "app", name, "--rank"]);
         }
-        asked.push(vec!["graph", "path", "app", "main", "upload"]);
-        asked.push(vec!["graph", "map", "app"]);
         asked.iter().map(|args| self.outcome(args)).collect()
     }
 }

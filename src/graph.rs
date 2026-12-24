@@ -72,7 +72,7 @@ mod query;
 mod write;
 
 pub use head::InflightRow;
-pub use query::{LAST_CHECK_RECORDS, MAP_ROWS, NAMES_PER_LEVEL, last_checks};
+pub use query::{LAST_CHECK_RECORDS, NAMES_PER_LEVEL, last_checks};
 pub use write::{MAX_UNREAD, ScanBlind, ScanView, indexable};
 
 impl Index {
@@ -329,7 +329,7 @@ impl Index {
 #[cfg(test)]
 mod review_regressions {
     use super::*;
-    use super::{head::*, query::*, write::*};
+    use super::{head::*, write::*};
     use langspan_core::{GraphCoverage, SymbolRef};
     use langspan_graph::{Language, MAX_SOURCE_BYTES};
     use rusqlite::OptionalExtension;
@@ -787,126 +787,6 @@ mod review_regressions {
         ("src/b.rs", "pub fn beta() { alpha(); }\n"),
         ("src/c.rs", "pub fn gamma() { beta(); }\n"),
     ];
-
-    /// `symbol_paths` from `from` to `to` in workspace `w`, with the real
-    /// bounds and a generous deadline: (chains as `PATH:LINE NAME` steps,
-    /// edges visited, truncated).
-    fn chains(index: &Index, from: &str, to: &str, hops: u32) -> (Vec<Vec<String>>, u32, bool) {
-        let (paths, edges, truncated) = index
-            .symbol_paths(
-                "w",
-                (from, to),
-                hops,
-                langspan_core::MAX_PATH_EDGES,
-                Instant::now() + Duration::from_secs(10),
-            )
-            .unwrap();
-        let steps = paths
-            .iter()
-            .map(|path| {
-                path.steps
-                    .iter()
-                    .map(|step| format!("{}:{} {}", step.path, step.line, step.name))
-                    .collect()
-            })
-            .collect();
-        (steps, edges, truncated)
-    }
-
-    #[test]
-    fn a_deadline_passed_while_expanding_callees_stops_the_search_and_says_so() {
-        let (dir, mut index) = setup("paths-late-callee");
-        pass(
-            &dir,
-            &mut index,
-            &[
-                (
-                    "src/a.rs",
-                    "fn handler() {\n    one();\n    two();\n    three();\n}\n",
-                ),
-                ("src/b.rs", "fn one() {}\nfn two() {}\nfn three() {}\n"),
-            ],
-        );
-        let mut asked = 0;
-        let (paths, edges, truncated) = index
-            .symbol_paths_by(
-                "w",
-                ("handler", "three"),
-                1,
-                langspan_core::MAX_PATH_EDGES,
-                || {
-                    asked += 1;
-                    asked > 1
-                },
-            )
-            .unwrap();
-        assert!(paths.is_empty(), "{paths:?}");
-        assert_eq!(edges, 0);
-        assert!(truncated, "the deadline cut the search");
-        let (found, edges, truncated) = chains(&index, "handler", "three", 1);
-        assert_eq!(found, [["src/a.rs:4 handler", "src/b.rs:3 three"]]);
-        assert!(edges == 3 && !truncated);
-    }
-
-    /// Issue #52, sixth criterion, with the clock held still: a search with
-    /// more edges than `MAX_PATH_EDGES` stops at exactly that many and says
-    /// `truncated`. The daemon's time budget can stop the same search sooner
-    /// on a loaded machine, so the exact count is checked here.
-    #[test]
-    fn a_search_never_late_stops_at_exactly_its_edge_bound() {
-        let (dir, mut index) = setup("paths-edge-bound");
-        let mut hub = String::from("def hub():\n");
-        for n in 0..=langspan_core::MAX_PATH_EDGES {
-            hub.push_str(&format!("    f{n}()\n"));
-        }
-        let files = [
-            ("hub.py", hub.as_str()),
-            ("goal.py", "def goal():\n    return 1\n"),
-        ];
-        pass(&dir, &mut index, &files);
-        let (paths, edges, truncated) = index
-            .symbol_paths_by(
-                "w",
-                ("hub", "goal"),
-                4,
-                langspan_core::MAX_PATH_EDGES,
-                || false,
-            )
-            .unwrap();
-        assert!(paths.is_empty(), "{paths:?}");
-        assert_eq!(edges, langspan_core::MAX_PATH_EDGES);
-        assert!(truncated, "the edge bound cut the search");
-    }
-
-    #[test]
-    fn a_map_area_is_a_module_path_cut_to_its_depth() {
-        for (path, depth, area) in [
-            ("src/api.ts", 1, "src/api"),
-            ("src/api/index.ts", 1, "src/api"),
-            ("src/api/handler.ts", 1, "src/api"),
-            ("src/api/handler.ts", 2, "src/api/handler"),
-            ("src/lib.rs", 1, "src"),
-            ("src/store/mod.rs", 3, "src/store"),
-            ("pkg/store/store.go", 1, "pkg/store"),
-            ("app/__init__.py", 1, "app"),
-            ("main.go", 1, "."),
-            ("setup.py", 2, "setup"),
-            ("src/api.v1.ts", 1, "src/api.v1"),
-            ("src/api.v2.ts", 1, "src/api.v2"),
-            ("src/api.test.ts", 1, "src/api.test"),
-            ("src/.eslintrc.js", 1, "src/.eslintrc"),
-            ("src/api.d.ts", 1, "src/api"),
-            ("src/api/index.d.ts", 1, "src/api"),
-            ("src/api/index.test.ts", 2, "src/api/index.test"),
-            ("src/README", 1, "src/README"),
-            ("src/lib.ts", 1, "src/lib"),
-            ("tools/main.py", 1, "tools/main"),
-            ("src/index.py", 1, "src/index"),
-            ("src/main.rs", 1, "src"),
-        ] {
-            assert_eq!(map_area(path, depth), area, "{path} at {depth}");
-        }
-    }
 
     #[test]
     fn levels_and_coverage_come_from_one_snapshot() {

@@ -240,13 +240,6 @@ Usage: langspan --help
                                  [--depth N]: 1 to 3 levels, each the files that
                                  mention an export of the level before
                                  All three match by name and report index coverage
-  graph path WORKSPACE FROM TO [--max-hops N]
-                                 The shortest chains of calls from FROM to TO, at
-                                 most 5, each N (1 to 6, default 4) calls at most;
-                                 found by name and by import path, not type-checked
-  graph map WORKSPACE [--depth D]
-                                 Areas at depth D (1 to 3): files, exports and
-                                 languages, and the imports and calls between them
   plan WORKSPACE --units FILE.json
                                  Split planned work into groups that touch no
                                  common file and no name one exports and another
