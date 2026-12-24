@@ -7,6 +7,7 @@ fn stop_command(f: &Fixture, id: &str) -> Process {
         .env("PATH", f.path())
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_TEST_SWARM_CALL_MS", "15000")
+        .env("LANGSPAN_TEST_STOP_GRACE_MS", "1000")
         .env("TMUX_TMPDIR", f.base.join("t"))
         .args(["--state-dir"])
         .arg(f.state())
@@ -45,7 +46,7 @@ fn hold_control_pane_in_split_window_until_split_released(f: &Fixture) -> Launch
     );
     assert!(matches!(request, Outcome::Swarm { .. }), "{request:?}");
     support::wait_until(
-        "the control pane's 2 s refresh (why these tests are slow_) to open the requested pane under the pane lock",
+        "the control pane to open the requested pane under the pane lock",
         Duration::from_secs(10),
         || paused.is_file(),
     );
@@ -53,7 +54,7 @@ fn hold_control_pane_in_split_window_until_split_released(f: &Fixture) -> Launch
 }
 
 #[test]
-fn slow_stop_waits_for_the_control_pane_to_finish_opening_a_requested_pane() {
+fn stop_waits_for_the_control_pane_to_finish_opening_a_requested_pane() {
     if !require_tmux() {
         return;
     }
@@ -85,7 +86,7 @@ fn slow_stop_waits_for_the_control_pane_to_finish_opening_a_requested_pane() {
 }
 
 #[test]
-fn slow_stop_refuses_naming_the_control_pane_when_its_hold_outlasts_the_wait() {
+fn stop_refuses_naming_the_control_pane_when_its_hold_outlasts_the_wait() {
     if !require_tmux() {
         return;
     }
@@ -206,7 +207,7 @@ fn stop_background(command: &str) {
     let start = std::time::Instant::now();
     let stopped = stop(&f, &run.swarm_id);
     assert!(stopped.status.success(), "{stopped:?}");
-    assert!(start.elapsed() >= Duration::from_secs(5));
+    assert!(start.elapsed() >= Duration::from_secs(1));
     for pid in [lead.pid, child] {
         wait_for_group_gone(pid);
     }

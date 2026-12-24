@@ -132,8 +132,8 @@ ratchets: 1 failed, 0 can be tightened
 blob 35 raw 48
 pub(crate) fn look() { std::thread::sleep(d); }
 
-blob 36 raw 248
-FAILED: crates/langspan-core/src/sessions/activity.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
+blob 36 raw 193
+FAILED: crates/langspan-core/src/sessions/activity.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline (ORG-003)
 ratchets: 1 failed, 0 can be tightened
 
 blob 37 raw 19

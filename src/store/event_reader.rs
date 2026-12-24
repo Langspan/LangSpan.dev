@@ -162,7 +162,6 @@ mod tests {
             std::os::unix::fs::symlink(&path, &link).unwrap();
             assert!(EventReader::open(&link).is_err());
         }
-        // Both closed first: Windows refuses to delete an open file.
         drop((reader, store));
         std::fs::remove_dir_all(dir).unwrap();
     }

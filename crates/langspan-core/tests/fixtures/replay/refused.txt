@@ -38,10 +38,6 @@
 41: events.jsonl line 84: invalid_event: Only a turn that is held can expire
 42: events.jsonl line 47: invalid_event: A delivery names 1 to 3 in-flight keys of at most 64 ASCII bytes
 43: events.jsonl line 49: invalid_event: A message is sent unacknowledged and not withdrawn
-44: events.jsonl line 60: invalid_event: A publication record names a workspace that does not publish
-45: events.jsonl line 60: invalid_event: A publication record must carry the next sequence
-46: events.jsonl line 61: invalid_event: A received publication belongs to a publishing workspace in the current generation
-47: events.jsonl line 63: invalid_event: Publication was not enabled for this workspace
-48: events.jsonl line 102: invalid_event: A move names the workspace's current root and a different new one
-49: events.jsonl line 142: invalid_event: This session cannot take the pending handoff
-50: events.jsonl line 142: invalid_event: This session cannot take the pending handoff
+44: events.jsonl line 102: invalid_event: A move names the workspace's current root and a different new one
+45: events.jsonl line 142: invalid_event: This session cannot take the pending handoff
+46: events.jsonl line 142: invalid_event: This session cannot take the pending handoff

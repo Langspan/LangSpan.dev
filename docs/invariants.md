@@ -63,8 +63,6 @@ proven.
 | R3 | An ended caller asking to adopt receives `session_ended`. | Adoption refusal | [recovery model](evidence/models/stale-agent-recovery/README.md) |
 | R4 | If the source stays exited, a live caller can adopt its unclaimed work once a fair sweep observes the exit. | Recovery without an end report | [recovery model](evidence/models/stale-agent-recovery/README.md) |
 | L1 | A landing pushes the exact tree that passed its gate while holding the integration target's turn. | Landing after the target moves | [landing and promotion model](evidence/models/concurrent-landing-and-promotion/README.md) |
-| L2 | Retired 23 December 2026 with promotion: When promotion places a head, the integration history contains the promoted work. | None | [landing and promotion model](evidence/models/concurrent-landing-and-promotion/README.md) |
-| L3 | Retired 23 December 2026 with promotion: When only the pull request's squash commit establishes placement, promotion places the pull request's original head. | None | [landing and promotion model](evidence/models/concurrent-landing-and-promotion/README.md) |
 | L4 | An eligible queued landing gets its turn if holders release and waiters keep polling. | FIFO progress (SYS-001) | [landing and promotion model](evidence/models/concurrent-landing-and-promotion/README.md) |
 
 ## Scope of the original inventory

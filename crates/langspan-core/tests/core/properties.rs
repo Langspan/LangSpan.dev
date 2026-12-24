@@ -1573,7 +1573,6 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
                 paths: Vec::new(),
                 to_paths: Vec::new(),
                 to_symbol: None,
-                remote: false,
                 sender_source: None,
                 now: false,
             })?;

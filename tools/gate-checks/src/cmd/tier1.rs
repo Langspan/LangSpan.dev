@@ -701,7 +701,7 @@ mod tests {
             "packages": [
                 package("langspan", "", &["bin", "lib", "test"]),
                 package("langspan-core", "crates/langspan-core/", &["lib", "test"]),
-                package("langspan-windows", "crates/langspan-windows/", &["lib"]),
+                package("langspan-graph", "crates/langspan-graph/", &["lib"]),
             ],
         })
     }
@@ -726,7 +726,7 @@ mod tests {
     #[test]
     fn a_library_crate_source_change_lints_the_whole_workspace() {
         assert_workspace(&["crates/langspan-core/src/lib.rs"]);
-        assert_workspace(&["src/lib.rs", "crates/langspan-windows/src/acl.rs"]);
+        assert_workspace(&["src/lib.rs", "crates/langspan-graph/src/lib.rs"]);
     }
 
     #[test]

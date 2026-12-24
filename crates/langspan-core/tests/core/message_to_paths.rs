@@ -154,7 +154,7 @@ fn after_the_horizon_a_session_that_starts_on_the_file_is_not_told() {
 }
 
 #[test]
-fn a_path_message_cannot_also_name_a_session_or_go_to_other_machines() {
+fn a_path_message_cannot_also_name_a_session() {
     let mut state = ready();
     let mut both = send_to_paths("alice", "x", &["src/api.rs"]);
     if let Command::SendMessage { to, .. } = &mut both {
@@ -164,14 +164,6 @@ fn a_path_message_cannot_also_name_a_session_or_go_to_other_machines() {
         panic!("--to with --to-path must be refused");
     };
     assert_eq!(code, "invalid_message");
-    let mut remote = send_to_paths("alice", "x", &["src/api.rs"]);
-    if let Command::SendMessage { remote: flag, .. } = &mut remote {
-        *flag = true;
-    }
-    assert!(matches!(
-        run_at(&mut state, "m2", 30, remote),
-        Outcome::Error { .. }
-    ));
     let nine: Vec<String> = (0..9).map(|i| format!("src/f{i}.rs")).collect();
     let nine: Vec<&str> = nine.iter().map(String::as_str).collect();
     assert!(matches!(
@@ -202,7 +194,6 @@ fn send_to_symbol(files: &[&str]) -> Command {
             name: "UploadResponse".into(),
             files: files.iter().map(|file| (*file).into()).collect(),
         }),
-        remote: false,
         sender_source: None,
         now: false,
     }

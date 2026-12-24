@@ -920,8 +920,9 @@ those runtime reads. [ADR 0061](0061-land-gate-matches-ci-full-lane.md)
   retries before the next batch and defers that batch while the WAL is busy.
   Rename checks read dirty paths in batches of at most 32 and verify callers
   between batches, with no SQLite reader held during Git or file reads.
-  Each worktree's results use one SQLite data version. If it changes during
-  lookup or the standing budget expires, the check keeps callers already verified.
+  The index may change during the lookup: each file it proposes is read on disk
+  before it is named (#1873). If the standing budget expires, the check keeps
+  callers already verified.
   The 64 MiB journal size limit applies when SQLite reuses the WAL. A single
   batch can exceed it. The index can be deleted with the coordinator stopped
   and rebuilt from the working trees.

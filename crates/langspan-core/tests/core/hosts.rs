@@ -55,11 +55,10 @@ fn a_host_is_recorded_once_and_cleared_when_covered() {
         panic!("status expected");
     };
     assert_eq!(view.uninstalled_hosts(), state.uninstalled_hosts());
-    let (Outcome::Dashboard { dashboard }, _) = run(&mut state, "read", Command::Dashboard, 72)
-    else {
-        panic!("dashboard expected");
-    };
-    assert_eq!(dashboard.uninstalled_hosts, ["codex", "cursor"]);
+    assert_eq!(
+        Vec::from_iter(view.uninstalled_hosts().keys()),
+        ["codex", "cursor"]
+    );
 
     let (_, records) = status_records(&state, None).unwrap();
     let mut rebuilt = State::default();

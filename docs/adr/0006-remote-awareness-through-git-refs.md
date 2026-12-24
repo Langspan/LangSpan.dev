@@ -1,6 +1,11 @@
 # ADR 0006: Cross-machine awareness through the repository's Git remote
 
-**Status:** Implementation decision for the owner-directed coordination work,
+**Status:** Removed, 24 December 2026. LangSpan coordinates the sessions of one
+computer; nobody shared work between two. Events a store still holds are read
+and change nothing, and a ref already published stays on the Git remote until it is
+deleted there (`git push REMOTE --delete refs/langspan/peers/ID`). Kept as the record of what was built.
+
+Before: implementation decision for the owner-directed coordination work,
 24 November 2026. **The choice of transport and payload is the owner's to
 confirm**; this ADR records what was built so that
 choice can be made against something that runs. Nothing is published unless
@@ -209,7 +214,7 @@ refs were left on the remote for deletion by hand.
 - **Run once on two machines, by one person.** The tests run two daemons
   with separate state and two clones against one shared remote on a single
   machine, through real `git push` and `git fetch`; that proves the protocol.
-  [Two-machine run 3](../evidence/two-machine/README.md) (25 November 2026,
+  Two-machine run 3 (25 November 2026,
   LangSpan `592e284`, recorded in PR #45) added one run between a Mac and a
   Claude Code cloud machine through GitHub, with real `claude -p` and
   `codex exec` sessions. It showed:

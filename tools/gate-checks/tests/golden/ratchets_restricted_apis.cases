@@ -45,8 +45,8 @@ mod dashboard_offer;
 blob 13 raw 56
 fn launch() { Command::new(std::env::current_exe()?); }
 
-blob 14 raw 343
-FAILED: src/cli/setup/dashboard_offer.rs:1: process count 1 exceeds baseline 0. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal::open_dashboard for setup's dashboard handoff) (ORG-003)
+blob 14 raw 334
+FAILED: src/cli/setup/dashboard_offer.rs:1: process count 1 exceeds baseline 0. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal for one that takes over the terminal) (ORG-003)
 ratchets: 1 failed, 0 can be tightened
 
 blob 15 raw 10
@@ -58,8 +58,8 @@ mod group;
 blob 17 raw 37
 fn launch() { Command::new(agent); }
 
-blob 18 raw 331
-FAILED: src/dispatch/host.rs:1: process count 1 exceeds baseline 0. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal::open_dashboard for setup's dashboard handoff) (ORG-003)
+blob 18 raw 322
+FAILED: src/dispatch/host.rs:1: process count 1 exceeds baseline 0. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal for one that takes over the terminal) (ORG-003)
 ratchets: 1 failed, 0 can be tightened
 
 blob 19 raw 84
@@ -84,9 +84,9 @@ use std::process::Command as Process;
 use tokio::time::sleep as pause;
 fn run() { Process::new("git"); pause(delay); }
 
-blob 24 raw 347
+blob 24 raw 292
 FAILED: src/a.rs:3: direct git outside its owner. Start git through crate::git for a caller-owned deadline and bounded output (ORG-003)
-FAILED: src/a.rs:3: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
+FAILED: src/a.rs:3: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline (ORG-003)
 ratchets: 2 failed, 0 can be tightened
 
 blob 25 raw 57
@@ -108,10 +108,10 @@ fn grew() {
     Command::new("b");
 }
 
-blob 29 raw 805
+blob 29 raw 796
 improved: scripts/ratchets/restricted-apis.tsv:1: src/a.rs has 1 direct process uses, baseline 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/restricted-apis.tsv`
 improved: scripts/ratchets/restricted-apis.tsv:2: src/b.rs has 0 direct process uses, baseline 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/restricted-apis.tsv`
-FAILED: src/c.rs:2, src/c.rs:3: process count 2 exceeds baseline 1. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal::open_dashboard for setup's dashboard handoff) (ORG-003)
+FAILED: src/c.rs:2, src/c.rs:3: process count 2 exceeds baseline 1. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal for one that takes over the terminal) (ORG-003)
 ratchets: 1 failed, 2 can be tightened
 
 blob 30 raw 35
@@ -141,27 +141,26 @@ mod pace;
 blob 37 raw 50
 fn hold_frame() { std::thread::sleep(duration); }
 
-blob 38 raw 410
-FAILED: src/cli/setup/brand.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
-FAILED: src/cli/setup/pace.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
+blob 38 raw 300
+FAILED: src/cli/setup/brand.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline (ORG-003)
+FAILED: src/cli/setup/pace.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline (ORG-003)
 ratchets: 2 failed, 0 can be tightened
 
-blob 39 raw 36
-[package]
-name = "langspan-windows"
+blob 39 raw 13
+mod process;
 
-blob 40 raw 17
-mod pipe_client;
+blob 40 raw 23
+mod bounded;
+mod wait;
 
-blob 41 raw 68
-mod deadline;
-async fn retry() { tokio::time::sleep(delay).await; }
+blob 41 raw 53
+async fn wait() { tokio::time::sleep(delay).await; }
 
 blob 42 raw 54
 async fn retry() { tokio::time::sleep(delay).await; }
 
-blob 43 raw 245
-FAILED: crates/langspan-windows/src/pipe_client.rs:2: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
+blob 43 raw 167
+FAILED: src/process/wait.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline (ORG-003)
 ratchets: 1 failed, 0 can be tightened
 
 blob 44 raw 42
@@ -169,8 +168,8 @@ fn run() {
     Command::new("git-lfs");
 }
 
-blob 45 raw 333
-FAILED: crates/core/src/new.rs:2: process count 1 exceeds baseline 0. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal::open_dashboard for setup's dashboard handoff) (ORG-003)
+blob 45 raw 324
+FAILED: crates/core/src/new.rs:2: process count 1 exceeds baseline 0. Use the process adapter for the child's lifecycle (crate::process::bounded for short commands, crate::process::group for long-running agents, crate::process::terminal for one that takes over the terminal) (ORG-003)
 ratchets: 1 failed, 0 can be tightened
 
 blob 46 raw 33
@@ -219,8 +218,8 @@ fn run() {
     std::thread::sleep(delay);
 }
 
-blob 59 raw 225
-FAILED: crates/core/src/new.rs:2: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
+blob 59 raw 170
+FAILED: crates/core/src/new.rs:2: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline (ORG-003)
 ratchets: 1 failed, 0 can be tightened
 
 blob 60 raw 31
@@ -420,11 +419,10 @@ case ratchets tree
 file - 0 Cargo.toml
 file - 1 crates/core/Cargo.toml
 file - 9 crates/core/src/lib.rs
-file - 39 crates/langspan-windows/Cargo.toml
-file - 40 crates/langspan-windows/src/lib.rs
-file - 41 crates/langspan-windows/src/pipe_client.rs
-file - 42 crates/langspan-windows/src/pipe_client/deadline.rs
-file - 5 src/lib.rs
+file - 39 src/lib.rs
+file - 40 src/process.rs
+file - 42 src/process/bounded.rs
+file - 41 src/process/wait.rs
 arg 6
 arg 7
 code 1
@@ -752,11 +750,10 @@ stdout 9
 stderr 66
 end
 case ratchets tree
-from previous e68f3c5c
+from previous 3151b990
 gone scripts/ratchets/restricted-apis.tsv
-gone src/store.rs
 file - 68 crates/core/src/new.rs
-file - 68 src/hook/hermes/state.rs
+file - 68 src/store/state.rs
 arg 6
 arg 7
 code 1
@@ -764,7 +761,7 @@ stdout 64
 stderr 9
 end
 case ratchets tree
-from previous f1c1147b
+from previous 39d80e74
 file - 65 scripts/ratchets/restricted-apis.tsv
 arg 6
 arg 7

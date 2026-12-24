@@ -16,6 +16,7 @@ pub mod antigravity;
 mod baseline;
 pub mod claude_code;
 pub mod codex;
+pub(crate) mod coordinator_notice;
 mod decision_hold;
 mod deny;
 mod ended_workers;
@@ -58,14 +59,14 @@ use admit::{BREAK_FILES, add_alert};
 #[cfg(test)]
 use context::interface_change_text;
 pub use context::{
-    BRIEFING, UNCOORDINATED, compose_context, render_briefing, render_code_briefing,
-    render_swarm_brief,
+    BRIEFING, UNCOORDINATED, render_briefing, render_code_briefing, render_swarm_brief,
 };
 #[cfg(test)]
 use context::{
     CHECK_RESULT, CHECKS_LIMIT, CODE_SHARE, CODE_SKIPPED, COMPARISON_LIMIT, INFLIGHT_PARTIAL,
-    MORE_FAILURES, PEER_LINE_LIMIT, PEERS_MINIMUM, PEERS_NOT_SHOWN, definitions_text,
-    has_peer_content, inflight_line, render_checks, render_comparison, render_peers_placed,
+    MORE_FAILURES, PEER_LINE_LIMIT, PEERS_MINIMUM, PEERS_NOT_SHOWN, compose_context_within,
+    definitions_text, has_peer_content, inflight_line, render_checks, render_comparison,
+    render_peers_placed,
 };
 use context::{CONFLICT, STALE_SOURCE, UNREAD_LINES, has_content, unplaced_keys};
 use context::{compose_context_placed, reply_context_bytes};
@@ -77,11 +78,7 @@ pub use lifecycle::*;
 use observe::*;
 #[cfg(test)]
 use prompt::PROMPT_SCAN_BYTES;
-use prompt::PromptLines;
-pub use prompt::{
-    prompt_identifiers, prompt_line, prompt_line_digests, prompt_qualifiers, prompt_summary,
-    prompt_target_paths,
-};
+pub use prompt::{PromptLines, prompt_identifiers, prompt_qualifiers, prompt_target_paths};
 pub(crate) use push_route::PUSH_ROUTED;
 pub use push_route::pre_push;
 pub use reads::*;
@@ -347,7 +344,7 @@ impl<'a> Session<'a> {
             return;
         }
         let resumed =
-            Vendor::from_name(self.source).is_some_and(|host| host.reports_resume(start_source));
+            Vendor::of_source(self.source).is_some_and(|host| host.reports_resume(start_source));
         let reached = self.reached.get();
         let watched = !resumed && self.host_is_watched(ids);
         if watched && reached {

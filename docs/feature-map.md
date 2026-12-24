@@ -30,39 +30,17 @@ A status says how far a feature has gone:
 
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
-| [Getting started](#getting-started) | 11 | 10 | 1 | 0 |
-| [Agent coordination](#agent-coordination) | 11 | 11 | 0 | 0 |
-| [Swarms](#swarms) | 5 | 2 | 0 | 3 |
+| [Getting started](#getting-started) | 9 | 9 | 0 | 0 |
+| [Agent coordination](#agent-coordination) | 9 | 9 | 0 | 0 |
+| [Swarms](#swarms) | 3 | 2 | 0 | 1 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
-| [Verified delivery](#verified-delivery) | 7 | 6 | 1 | 0 |
+| [Verified delivery](#verified-delivery) | 7 | 7 | 0 | 0 |
 | [Product value](#product-value) | 1 | 0 | 0 | 1 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
 ## Getting started
 
 Install LangSpan, connect your agents' harnesses and confirm that coordination works.
-
-### WCP sessions, leases and gate receipts
-
-`wcp-cli`: Inspect sessions, claim and release paths, and read the checks recorded for a commit tree.
-
-- **Status:** released
-- **Where you meet it:** `langspan session list` and `langspan session show`, `langspan claim` and `langspan release`, `langspan gate status`
-- **Code:** `src/cli/wcp.rs`, `src/cli/request.rs`
-- **Docs:** [docs/reference/cli.md#wcp-commands](reference/cli.md#wcp-commands)
-- **Tests:** `tests/shipped/cli_transcript/wcp_verbs.rs`
-- **Verify:** cargo nextest run --test shipped -E 'test(wcp_verbs::)'
-
-### WCP discovery
-
-`wcp-discovery`: Negotiate the coordinator's protocol version and discover its capabilities.
-
-- **Status:** on trunk
-- **Where you meet it:** `langspan wcp` on stdio, `wcp/initialize` over local IPC
-- **Code:** `src/daemon/wcp.rs`, `src/daemon/wcp/dispatch.rs`, `src/daemon/wcp/listen.rs`, `src/protocol/wcp.rs`
-- **Docs:** [docs/wcp.md#conformance](wcp.md#conformance)
-- **Tests:** `tests/coordinator/daemon/wcp.rs`, `tests/coordinator/wcp_jsonrpc.rs`
-- **Verify:** cargo nextest run --test coordinator -E 'test(/^daemon::wcp::/)'
 
 ### Install a release
 
@@ -128,7 +106,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Code:** `src/person/status_line.rs`, `crates/langspan-core/src/status_line.rs`
 - **Docs:** [docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code](usage/connect-a-native-agent.md#a-status-line-in-claude-code)
 - **Tests:** `tests/hosts/status_line.rs`
-- **Verify:** langspan statusline --root . prints one line, or "paused · run langspan to restart" within 200 ms
+- **Verify:** langspan statusline --root . prints one line, "starting or busy · wait a moment", or with no coordinator "paused · run langspan to restart", within 200 ms
 
 ### Doctor
 
@@ -255,17 +233,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Tests:** `crates/langspan-core/tests/core/reservations.rs`, `tests/shipped/cli_transcript.rs`
 - **Verify:** langspan reserve SESSION adr --request-id ID prints a number above every one given out
 
-### Teammates on other machines
-
-`remote-sharing`: Publish this workspace's work summary to teammates through the Git remote and receive theirs, without pushing source.
-
-- **Status:** released
-- **Where you meet it:** `langspan remote enable|disable|outbox|sent WORKSPACE`, teammates in briefings
-- **Code:** `src/git/remote.rs`, `crates/langspan-core/src/remote.rs`
-- **Docs:** [docs/usage/share-context-through-a-git-remote.md](usage/share-context-through-a-git-remote.md)
-- **Tests:** `tests/land/remote.rs`, `tests/land/remote_backoff.rs`
-- **Verify:** langspan remote outbox WORKSPACE shows exactly what would be published
-
 ### Code index lookups
 
 `code-index`: Where a name is defined and mentioned, what a file's change affects, the call paths between names, and how to split planned work so it shares nothing.
@@ -277,24 +244,13 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Tests:** `tests/awareness/graph.rs`, `tests/awareness/graph_golden.rs`, `tests/awareness/graph_arrival.rs`
 - **Verify:** langspan graph symbol WORKSPACE NAME names its file and line, with index coverage
 
-### Desktop notices
-
-`desktop-notices`: A desktop notice for a refusal, a failed automatic check or a handoff nobody took up; off by default.
-
-- **Status:** released
-- **Where you meet it:** `langspan notify on|off|status`
-- **Code:** `src/person/notify.rs`
-- **Docs:** [docs/usage/desktop-notices.md](usage/desktop-notices.md)
-- **Tests:** `tests/coordinator/notify.rs`
-- **Verify:** langspan notify status says whether notices and sound are on
-
 ## Swarms
 
 Start agents together on one task, track their tasks and keep work moving while you decide.
 
 ### Start a swarm
 
-`start-a-swarm`: Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.
+`start-a-swarm`: Start a lead and up to three other agents in tmux panes. Choose the tool for each role, watch the swarm and stop it.
 
 - **Status:** released ([#1146](https://github.com/Langspan/LangSpan.dev/issues/1146))
 - **Where you meet it:** `langspan swarm start --lead claude-code [--with ...] [--goal TEXT]`, `langspan swarm start --headless --lead SESSION`, `langspan swarm join --session SESSION --request-id ID`, `langspan swarm attach [SWARM]` (goes to the waiting agent), Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm end [SWARM]`, `langspan swarm view [SWARM] [--follow]`
@@ -313,20 +269,6 @@ Start agents together on one task, track their tasks and keep work moving while 
 - **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/reference/cli.md#swarms-and-their-tasks](reference/cli.md#swarms-and-their-tasks)
 - **Tests:** `tests/swarm/swarm_control.rs`, `tests/swarm/swarm_hook.rs`
 - **Verify:** inside a swarm: langspan task add TITLE --session S --request-id ID; then langspan task list --session S
-
-### Add agents, leave and reattach
-
-`swarm-lifecycle`: Let the lead add agents, let you leave and reattach to a swarm, and end a run.
-
-- **Status:** proposed ([#1151](https://github.com/Langspan/LangSpan.dev/issues/1151))
-- **Docs:** [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
-
-### Codex and Antigravity as swarm agents
-
-`swarm-harnesses`: Offer Codex and agy as swarm agents beside Claude Code.
-
-- **Status:** proposed ([#1152](https://github.com/Langspan/LangSpan.dev/issues/1152))
-- **Docs:** [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
 
 ### Run modes, limits and the run report
 
@@ -380,7 +322,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 `check-mine`: Run a command against HEAD plus only this session's uncommitted lines, in a temporary tree, and leave the shared checkout untouched.
 
-- **Status:** on trunk
+- **Status:** released
 - **Where you meet it:** `langspan check --mine [--session ID] [--root DIR] -- COMMAND...`
 - **Code:** `src/ownership/check_mine.rs`
 - **Docs:** [docs/usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines](usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines), [docs/reference/cli.md](reference/cli.md)
@@ -461,7 +403,7 @@ For tool builders and audits: the MCP server, the protocol and the event log eve
 `mcp`: LangSpan's tools over MCP on stdin and stdout, for any agent that speaks it.
 
 - **Status:** released
-- **Where you meet it:** `langspan mcp`, `langspan mcp --tools wcp`, the MCP server `langspan` that `install` registers
+- **Where you meet it:** `langspan mcp`, the MCP server `langspan` that `install` registers
 - **Code:** `src/mcp.rs`, `src/mcp`
 - **Docs:** [docs/usage/mcp.md](usage/mcp.md)
 - **Tests:** `tests/hosts/mcp.rs`, `tests/shipped/mcp_frame.rs`, `tests/hosts/mcp_hooked.rs`
@@ -478,15 +420,15 @@ For tool builders and audits: the MCP server, the protocol and the event log eve
 - **Tests:** `tests/quick/event_chain.rs`, `tests/quick/event_replay.rs`, `tests/coordinator/retention.rs`, `tests/ownership/git_observer.rs`
 - **Verify:** langspan events verify prints ok and the head digest
 
-### Protocol and conformance
+### Protocol
 
-`protocol`: Send a raw request envelope, replay the scenario vectors against any coordinator, or connect over the opt-in loopback WebSocket.
+`protocol`: Send a raw request envelope; the scenario vectors say what the coordinator answers.
 
 - **Status:** released
-- **Where you meet it:** `langspan request JSON`, `langspan conformance run VECTORS -- ADAPTER`, `langspan websocket token|revoke NAME`
-- **Code:** `src/protocol.rs`, `src/protocol`, `src/cli/conformance.rs`, `src/cli/request.rs`
+- **Where you meet it:** `langspan request JSON`
+- **Code:** `src/protocol.rs`, `src/protocol`, `src/cli/request.rs`
 - **Docs:** [docs/protocol/README.md](protocol/README.md)
-- **Tests:** `tests/quick/protocol.rs`, `tests/protocol_conformance.rs`, `tests/coordinator/conformance_suite.rs`, `tests/quick/websocket.rs`, `docs/protocol/vectors`
-- **Verify:** langspan conformance run docs/protocol/vectors -- langspan conformance adapter reports every vector passed
+- **Tests:** `tests/quick/protocol.rs`, `tests/protocol_conformance.rs`, `docs/protocol/vectors`
+- **Verify:** cargo nextest run --locked --test protocol_conformance
 
 <!-- end generated -->

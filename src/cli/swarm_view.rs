@@ -14,7 +14,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const REFRESH: Duration = Duration::from_secs(2);
+fn refresh_every() -> Duration {
+    crate::text::test_setting::at_most("LANGSPAN_TEST_SWARM_VIEW_MS", Duration::from_secs(2))
+}
 const INFERRED: &str = "may be asking you (inferred)";
 const CLEAR: &str = "\x1b[H\x1b[2J\x1b[3J";
 
@@ -45,18 +47,14 @@ fn watch(state: &Path, id: Option<&str>) -> Result<u8, crate::Error> {
     let own_pane = id.filter(|id| controls(id, |name| std::env::var(name).ok()));
     let clear = if out.is_terminal() { CLEAR } else { "" };
     let (mut last, mut shown, mut title) = (String::new(), String::new(), String::new());
-    #[cfg(unix)]
     let mut watchers = std::collections::BTreeMap::new();
     loop {
-        let next = Instant::now() + REFRESH;
+        let next = Instant::now() + refresh_every();
         let text = match read(state, id) {
             Ok((dashboard, text)) => {
                 last.clone_from(&text);
                 if let Some(id) = own_pane {
-                    #[cfg(unix)]
                     let refreshed = refresh(state, id, &dashboard, &mut watchers);
-                    #[cfg(not(unix))]
-                    let refreshed: Result<(), crate::Error> = Ok(());
                     let now = window_title(&dashboard, id);
                     if now != title {
                         let name = window_name(&dashboard, id);
@@ -100,7 +98,6 @@ fn one_line(error: &crate::Error) -> String {
     crate::text::clean(&error.to_string(), 240)
 }
 
-#[cfg(unix)]
 fn refresh(
     state: &Path,
     id: &str,
@@ -550,10 +547,7 @@ fn outside(dashboard: &Dashboard, swarm: &Swarm) -> Vec<String> {
         .map(|a| {
             let task = a.task.as_ref().or(a.intent.as_ref());
             let task = task.map_or_else(String::new, |task| format!(" · {task}"));
-            let label = match &a.session_id {
-                Some(id) => format!("{id}{task}"),
-                None => format!("{} {}{task}", a.host, a.session),
-            };
+            let label = format!("{}{task}", a.session_id.as_deref().unwrap_or_default());
             format!("  {}", crate::text::clean(&label, 240))
         })
         .collect()

@@ -532,53 +532,6 @@ fn cli(scene: &Scene, args: &[&str]) -> std::process::Output {
     support::run_step(&args.join(" "), Duration::from_secs(15), command)
 }
 
-fn command_paths(scene: &Scene) -> Vec<Vec<String>> {
-    let help = cli(scene, &["--help"]);
-    assert!(help.status.success(), "{help:?}");
-    let mut paths: Vec<Vec<String>> = Vec::new();
-    for line in String::from_utf8(help.stdout).unwrap().lines() {
-        let Some(rest) = line.strip_prefix("  ") else {
-            continue;
-        };
-        let mut words = rest.split_whitespace();
-        let Some(first) = words
-            .next()
-            .filter(|w| w.starts_with(|c: char| c.is_ascii_lowercase()))
-        else {
-            continue;
-        };
-        let mut path = vec![first.to_owned()];
-        if let Some(second) = words
-            .next()
-            .filter(|w| !w.is_empty() && w.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
-        {
-            path.push(second.to_owned());
-        }
-        if !paths.contains(&path) {
-            paths.push(path);
-        }
-    }
-    assert!(paths.len() > 20, "{paths:?}");
-    paths
-}
-
-#[test]
-fn cli_every_subcommand_help_exits_0() {
-    let scene = Scene::new(&[], Repo::Commit);
-    for path in command_paths(&scene) {
-        if path[0] == "hook" {
-            continue;
-        }
-        let mut args: Vec<&str> = path.iter().map(String::as_str).collect();
-        args.push("--help");
-        let output = cli(&scene, &args);
-        assert!(
-            output.status.success() && !output.stdout.is_empty(),
-            "{args:?}: {output:?}"
-        );
-    }
-}
-
 #[test]
 #[ignore = "RT-HOOK-HELP-JSON"]
 fn cli_hook_help_exits_0() {

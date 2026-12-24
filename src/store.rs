@@ -210,7 +210,7 @@ fn check_upgrade_floor(connection: &Connection, path: &Path) -> StoreResult<Stri
     Err(refuse_older_store(&written, carried, path))
 }
 
-fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<Option<String>> {
+fn readable_schema(connection: &Connection) -> StoreResult<i64> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if !(0..=SCHEMA_VERSION).contains(&version) {
         return Err(format!(
@@ -218,7 +218,11 @@ fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<Opt
         )
         .into());
     }
-    if version == 0 {
+    Ok(version)
+}
+
+fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<Option<String>> {
+    if readable_schema(connection)? == 0 {
         let tables: i64 = connection.query_row(
             "SELECT count(*) FROM sqlite_schema
              WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
@@ -350,7 +354,6 @@ pub struct Store {
     wall_ms: Box<dyn Fn() -> u64 + Send>,
     #[cfg(unix)]
     compaction_gate: Option<std::path::PathBuf>,
-    tap: Option<Tap>,
     /// When each workspace was last found as its stored scan has it: its scan
     /// summary, newer than the stored one only in its time.
     rescans: std::collections::HashMap<String, String>,
@@ -360,17 +363,6 @@ pub struct Store {
     /// (`chain`).
     head: chain::Head,
 }
-
-/// Events committed since the tap was last drained that its filter keeps,
-/// at most `TAP_LIMIT`: a consumer reads facts already recorded, after they
-/// are durable, and never changes what is committed.
-struct Tap {
-    keep: fn(&Event) -> bool,
-    events: Vec<Event>,
-}
-
-/// The most events a tap holds between drains; later ones are not kept.
-const TAP_LIMIT: usize = 64;
 
 /// A check record written before check commands were redacted can still
 /// hold a command line as typed. It is redacted wherever it is read back:
@@ -499,7 +491,6 @@ impl Store {
             wall_ms,
             #[cfg(unix)]
             compaction_gate: configured_gate(path, "LANGSPAN_TEST_COMPACT_GATE", "compacting"),
-            tap: None,
             rescans: Default::default(),
             deleting: None,
             head,
@@ -538,23 +529,6 @@ impl Store {
 
     pub fn state(&self) -> &State {
         &self.state
-    }
-
-    /// From now on, keep each committed event `keep` accepts, for
-    /// `take_tapped`. Events replayed when the store opened are not kept.
-    pub fn tap(&mut self, keep: fn(&Event) -> bool) {
-        self.tap = Some(Tap {
-            keep,
-            events: Vec::new(),
-        });
-    }
-
-    /// The events kept since the last call, oldest first.
-    pub fn take_tapped(&mut self) -> Vec<Event> {
-        self.tap
-            .as_mut()
-            .map(|tap| std::mem::take(&mut tap.events))
-            .unwrap_or_default()
     }
 
     pub fn refresh(&mut self, now_ms: u64) -> StoreResult<()> {
@@ -730,10 +704,6 @@ impl Store {
                 *before_seq,
                 now_ms,
             )?,
-            Command::RemoteSent {
-                workspace_id,
-                limit,
-            } => self.sent(workspace_id, *limit)?,
             Command::ShowMessage {
                 workspace_id,
                 message_id,
@@ -876,17 +846,6 @@ impl Store {
                     "detail": format!("the snapshot was not written, and the next start replays the events instead: {error}"),
                 }));
             }
-        }
-        if let Some(tap) = &mut self.tap {
-            let room = TAP_LIMIT.saturating_sub(tap.events.len());
-            let keep = tap.keep;
-            tap.events.extend(
-                events
-                    .iter()
-                    .filter(|event| keep(event))
-                    .take(room)
-                    .cloned(),
-            );
         }
         Ok(())
     }
@@ -1199,7 +1158,7 @@ mod tests {
                     paths: Vec::new(),
                     acknowledged: Vec::new(),
                     retracted: false,
-                    remote: false,
+                    remote: Default::default(),
                     sender_source: None,
                 },
                 at_ms: Some(at.at_ms),
@@ -1363,7 +1322,7 @@ mod tests {
                     paths,
                     acknowledged: Vec::new(),
                     retracted: false,
-                    remote: false,
+                    remote: Default::default(),
                     sender_source: None,
                 },
                 at_ms: Some(at.at_ms),

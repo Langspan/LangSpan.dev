@@ -327,7 +327,7 @@ specified by the guard in `src/swarm/hosts.rs`. Neither run showed a
 permission event. Section 5(c) labels inferred permission waits “may be
 asking you” for hosts without a permission hook. Neither run showed an
 idle or `Stop` event. Whether to offer agy without an idle signal remains
-open under section 5(d). [Slice 4 plan](../plans/0063-slice-4-more-harnesses.md)
+open under section 5(d).
 
 ### The lead starts without work tools
 

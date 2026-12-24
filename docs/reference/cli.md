@@ -91,16 +91,15 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | --- | --- | --- |
 | `langspan setup` | Shows one plan (hosts, files, login service, state directory), asks once, applies it, starts the coordinator and runs `doctor`. Hooks Codex has not approved are shown and asked about on their own; `--yes` does not approve them, and `--trust-codex-hooks SET` approves exactly the set shown under that name. `langspan setup repository` sets up landing alone: it shows the remote's default branch and any landing policy, and can create `.langspan/land.json`. Without a terminal it takes `--remote`, `--onto`, `--check` and `--quarantine`, prints the plan and writes it with `--yes`. Landing on the remote's default branch is asked about separately, and with `--yes` needs `--release-branch`. | [Set up in one command](../usage/set-up-in-one-command.md) |
 | `langspan install` | Installs the hooks and the MCP server in each host's user configuration. Dry run unless `--apply`; `--skill` adds the skill. | [Connect a native agent](../usage/connect-a-native-agent.md) |
-| `langspan uninstall` | Removes only what `install` and `setup` wrote, and stops the coordinator. `--purge` also deletes the state directory. | [Quickstart](../quickstart.md#remove-langspan) |
+| `langspan uninstall` | Removes only what `install` and `setup` wrote, and stops the coordinator. `--purge` also deletes the state directory and the install script's program. | [Quickstart](../quickstart.md#remove-langspan) |
 | `langspan hosts` | Lists each agent host, whether its configuration exists, and its install state. Reads only. | [Connect a native agent](../usage/connect-a-native-agent.md) |
-| `langspan doctor` | Says what is and isn't working, each line `ok` or `FIX` with the fix, including working copies lacking lines `HEAD` gained with no live owner. `langspan doctor restore` previews or (with `--apply`) saves those leftover edits under the state directory and reverses the saved patch in the working tree. Staged changes stay in the index. | [Troubleshooting](../troubleshooting.md) |
+| `langspan doctor` | Says what is and isn't working, each line `ok` or `FIX` with the fix, including working copies lacking lines `HEAD` gained with no live owner. The current folder's workspace (or `--root`'s) comes first; the others share one line, and `--all` checks every one. `langspan doctor restore` previews or (with `--apply`) saves those leftover edits under the state directory and reverses the saved patch in the working tree. Staged changes stay in the index. | [Troubleshooting](../troubleshooting.md) |
 | `langspan hooks install HOST` | Installs one project's hooks in that checkout. | [One project](../usage/connect-a-native-agent.md#one-project) |
 | `langspan hooks remove HOST` | Removes one project's hooks. | [One project](../usage/connect-a-native-agent.md#one-project) |
 | `langspan hook HOST` | The hook a host runs for each event. Not for people to run. | [How LangSpan works](../concepts/how-langspan-works.md) |
 | `langspan guidance` | Prints LangSpan's block for `AGENTS.md`. `langspan guidance install` writes it into a file and `langspan guidance remove` takes it out. | [A LangSpan block in AGENTS.md](../usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd) |
 | `langspan git-hook install` | Installs a Git `pre-commit` hook that holds, once, a commit made in a terminal or editor that takes a live session's lines. `langspan git-hook install pre-push` installs the one that [stops an agent's push to the default branch](../usage/checks-and-landing.md#an-agents-push-to-the-default-branch). `langspan git-hook run` is what the hooks call. | [Hold a commit made outside an agent shell](../usage/commits-in-a-shared-checkout.md#hold-a-commit-made-outside-an-agent-shell) |
 | `langspan statusline` | Working sessions, requests for input and today's refusals in this repository. Set the character budget with `--width N`. | [A status line in Claude Code](../usage/connect-a-native-agent.md#a-status-line-in-claude-code) |
-| `langspan notify on` | Turns desktop notices on or off, or shows their state. | [Desktop notices](../usage/desktop-notices.md) |
 | `langspan daemon` | Runs the coordinator in the foreground. | [Start the coordinator](../usage/start-the-coordinator.md) |
 | `langspan mcp` | Serves MCP over stdin and stdout. | [MCP tools](../usage/mcp.md) |
 | `langspan demo` | Shows a real refusal with no agent, then removes everything it made. | [Quickstart](../quickstart.md) |
@@ -113,29 +112,11 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan workspace add ID ROOT` | Registers a workspace. A session's first hook does this for you. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan workspace list` | Every workspace, its root, sessions, notes and messages. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
 | `langspan workspace move ID NEW_ROOT` | Rebinds a workspace to a checkout you moved, keeping its history. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
-| `langspan workspace remove ID` | Takes a workspace out of status, briefings and the dashboard. Dry run unless `--apply`. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
+| `langspan workspace remove ID` | Takes a workspace out of status and briefings. Dry run unless `--apply`. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
 | `langspan session start ID WORKSPACE [--headless]` | Registers or reattaches a session. `--headless` marks it headless for headless swarms and handoffs. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan session attach-pid SESSION PID` | Observes a session's process (Linux, macOS). | [Retries and recovery](../usage/retries-and-recovery.md) |
 | `langspan session end ID --request-id KEY` | Ends an idle session and records who ended it. Recent activity, a live lease or a bound process without a verified exit prevents ending. | [Line ownership](../adr/0028-line-ownership.md) |
 | `langspan adopt SESSION` | Takes over an ended session's uncommitted lines as this session's. | [Take over an ended session's work](../usage/commits-in-a-shared-checkout.md#take-over-an-ended-sessions-uncommitted-work) |
-
-## WCP commands
-
-`langspan wcp [--state-dir DIR]` reads JSON-RPC discovery and operation requests on stdin and writes one reply per request on stdout. Start the coordinator first. See the [handshake and capabilities](../wcp.md#conformance).
-
-Each command accepts `--json`.
-
-| Command | What it does |
-| --- | --- |
-| `langspan session list` | Lists session IDs, workspaces, harnesses, generations and live lease counts. |
-| `langspan session show ID` | Adds the intent summary and each live lease's ID, paths and expiry. |
-| `langspan claim PATH... --session ID --request-id KEY [--ttl-ms N]` | Alias for `admit`, with the same 5000 ms default. A conflict or a request for `--shared` exits 2. |
-| `langspan release PATH... --session ID` | Completes each live lease held by that session that covers a named path. Reports any additional paths released. |
-| `langspan handoff SESSION TEXT [PATH...] --request-id KEY` | Leaves a handoff for the next other session. |
-| `langspan gate status [OID] [--root DIR]` | Reads recorded checks for the commit's tree. The revision defaults to HEAD and the directory defaults to the current directory. |
-
-The gate verdict is `fail` if any receipt failed, `pass` if at least one passed and none failed, and `none` otherwise.
-Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run` are planned.
 
 ## Coordinate edits
 
@@ -204,17 +185,7 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | `langspan collisions WORKSPACE` | Refused writes and held commits still to reconcile. | [Collisions](../usage/collisions.md) |
 | `langspan collision resolve WORKSPACE ID` | Mark an open collision resolved by hand. | [Collisions](../usage/collisions.md) |
 
-## Sharing
-
-| Command | What it does | Guide |
-| --- | --- | --- |
-| `langspan remote enable WORKSPACE --name NAME` | Publishes this workspace's work summary through the Git remote and receives teammates'. Off until enabled. | [Share context](../usage/share-context-through-a-git-remote.md) |
-| `langspan remote disable WORKSPACE` | Stops publishing and removes the published ref. | [Share context](../usage/share-context-through-a-git-remote.md) |
-| `langspan remote outbox WORKSPACE` | Shows exactly what is, or would be, published. | [What leaves your machine](what-leaves-your-machine.md) |
-| `langspan remote sent WORKSPACE` | Every publication that left the machine, newest first. | [What leaves your machine](what-leaves-your-machine.md) |
-| `langspan websocket token NAME` | A token for the opt-in loopback WebSocket; `revoke` withdraws it. | [Coordination protocol](../protocol/README.md) |
-
-## Records and protocol
+## Records
 
 | Command | What it does | Guide |
 | --- | --- | --- |
@@ -223,4 +194,3 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | `langspan replay` | Rebuilds the state at an event from the store file, without the coordinator, writing nothing. | [Retries and recovery](../usage/retries-and-recovery.md) |
 | `langspan compact` | Deletes events older than N days (default 90) after a snapshot of the state they built. Dry run unless `--apply`. | [Retention](../usage/configuration-and-limits.md#retention) |
 | `langspan request JSON` | Sends one raw protocol request. | [Coordination protocol](../protocol/README.md) |
-| `langspan conformance run VECTORS -- ADAPTER` | Runs the protocol's test vectors against another coordinator. `langspan conformance adapter` serves the reference one. | [Embedding](../protocol/embedding.md) |

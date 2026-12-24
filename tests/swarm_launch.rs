@@ -70,13 +70,17 @@ fn require_tmux() -> bool {
 }
 
 fn tmux_supported(tmux: &Path) -> bool {
+    tmux_supported_within(tmux, Duration::from_secs(5))
+}
+
+fn tmux_supported_within(tmux: &Path, limit: Duration) -> bool {
     let found = tmux
         .to_str()
         .and_then(|name| resolve_program(name, std::env::var_os("PATH").as_deref()))
         .is_some_and(|program| {
             let mut command = Process::new(program);
             command.arg("-V");
-            let out = support::run_step("tmux -V", Duration::from_secs(5), command);
+            let out = support::run_step("tmux -V", limit, command);
             out.status.success()
                 && parse_version(&String::from_utf8_lossy(&out.stdout))
                     .is_ok_and(|v: TmuxVersion| v.is_supported())
@@ -98,6 +102,7 @@ struct Fixture {
     base: PathBuf,
     state_path: &'static str,
     daemon: Option<support::Owned>,
+    tmux_answers_within: Duration,
 }
 
 impl Fixture {
@@ -116,6 +121,7 @@ impl Fixture {
             base,
             state_path,
             daemon: None,
+            tmux_answers_within: Duration::from_secs(5),
         };
         for dir in ["home", "bin", "tools", "t", "empty"] {
             fs::create_dir(fixture.base.join(dir)).unwrap();
@@ -309,13 +315,27 @@ done
         support::write_executable(&path, script);
     }
 
+    fn quick_langspan(&self) -> PathBuf {
+        let path = self.base.join("quick-langspan");
+        if !path.exists() {
+            support::write_executable(
+                &path,
+                format!(
+                    "#!/bin/sh\nLANGSPAN_TEST_SWARM_VIEW_MS=100 exec {} \"$@\"\n",
+                    langspan::install::quote(env!("CARGO_BIN_EXE_langspan"))
+                ),
+            );
+        }
+        path
+    }
+
     fn start(&self, with: &[String], env: &Env) -> Result<Launched, langspan::Error> {
         let (root, state, workspace) = (self.root(), self.state(), self.workspace());
         let request = StartRequest {
             state_dir: &state,
             workspace_id: &workspace,
             root: &root,
-            exe: Path::new(env!("CARGO_BIN_EXE_langspan")),
+            exe: &self.quick_langspan(),
             lead: "claude-code",
             with,
             size: (200, 50),
@@ -395,11 +415,10 @@ impl Drop for Fixture {
         if auxiliary.exists() {
             servers.push(self.tmux_command(&["-S", auxiliary.to_str().unwrap(), "kill-server"]));
         }
+        let limit = self.tmux_answers_within;
         for command in servers {
-            let _ = std::thread::spawn(move || {
-                support::run_step("kill-server", Duration::from_secs(5), command)
-            })
-            .join();
+            let _ =
+                std::thread::spawn(move || support::run_step("kill-server", limit, command)).join();
         }
         if let Some(mut daemon) = self.daemon.take() {
             daemon.stop();
@@ -729,7 +748,7 @@ fn disabled_hooks_refuse_before_reservation_and_respect_local_overrides() {
 }
 
 #[test]
-fn the_plugin_alone_is_not_enough_as_its_hooks_need_langspan_on_the_tools_path() {
+fn the_plugin_alone_is_not_enough_as_setup_writes_the_hooks() {
     if !require_tmux() {
         return;
     }
@@ -1431,12 +1450,14 @@ fn unreadable_and_timed_out_probes_keep_claim_until_confirmed_loss() {
     let before = f.live().unwrap();
     let task = f.claimed_task(lead);
     let stub = f.tmux_stub_path();
-    for (body, error) in [
-        ("echo unexpected", "unexpected output"),
-        ("exec sleep 30", "timed out"),
+    for (body, limit_ms, error) in [
+        ("echo unexpected", "15000", "unexpected output"),
+        ("exec sleep 30", "1000", "timed out"),
     ] {
         support::write_executable(&stub, format!("#!/bin/sh\n{body}\n"));
-        let out = f.attach_cli().output().unwrap();
+        let mut attach = f.attach_cli();
+        let out = attach.env("LANGSPAN_TEST_SWARM_CALL_MS", limit_ms).output();
+        let out = out.unwrap();
         assert!(
             !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(error),
             "{out:?}"
@@ -1562,7 +1583,7 @@ fn version_launch_unverified() {
 fn version_launch_timeout() {
     assert_version_launch(
         "exec /bin/sleep 60",
-        Duration::from_secs(3),
+        Duration::from_millis(1500),
         Some("could not read the Claude Code version"),
     );
 }
@@ -1605,7 +1626,7 @@ fn fake_host_hooks_never_autostart_a_daemon_after_fixture_stops_its_own() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(
-        !langspan::ipc::autostart::running(&f.state()).unwrap(),
+        !langspan::ipc::client::running(&f.state()).unwrap(),
         "fake claude hook autostarted an unowned daemon for {}",
         f.state().display()
     );

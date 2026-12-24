@@ -422,6 +422,27 @@ fn event_count(path: &Path) -> u64 {
         .unwrap() as u64
 }
 
+#[test]
+fn events_verify_and_replay_refuse_a_store_from_a_newer_version_by_its_version() {
+    let directory = Directory::new();
+    populated(&directory.store(), &Arc::new(AtomicU64::new(1)));
+    Connection::open(directory.store())
+        .unwrap()
+        .execute_batch("PRAGMA user_version = 99")
+        .unwrap();
+    for words in [["events", "verify"].as_slice(), &["replay"]] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .args(words)
+            .arg("--state-dir")
+            .arg(&directory.0)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{words:?}: {output:?}");
+        assert!(said.contains("schema version 99"), "{words:?}: {said}");
+    }
+}
+
 /// The command a person runs, as a process: its exit code is the interface.
 #[test]
 fn events_verify_prints_the_verdict_and_exits_1_when_broken() {

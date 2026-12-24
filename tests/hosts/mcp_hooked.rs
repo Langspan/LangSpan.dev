@@ -252,47 +252,10 @@ const HOOKED_CLAUDE: &[&str] = &["--tools", "hooked", "--host", "claude-code"];
 const HOOKED_CODEX: &[&str] = &["--tools", "hooked", "--host", "codex"];
 
 #[tokio::test]
-async fn wcp_profile_lists_coordination_tools_and_routes_the_pre_wcp_names() {
-    let fixture = Fixture::new();
-    let client = fixture.connect(&["--tools", "wcp"], None).await;
-    assert!(client.instructions().contains("Coordinate through WCP"));
-    assert_eq!(
-        client.names().await,
-        [
-            "langspan_activity",
-            "langspan_admit",
-            "langspan_complete",
-            "langspan_handoff",
-            "langspan_session_register",
-            "langspan_workspace_register",
-        ]
-    );
-    for suffix in include_str!("../fixtures/pre-wcp-tool-names.txt").split_whitespace() {
-        let name = format!("langspan_{suffix}");
-        let request = CallToolRequestParams::new(name.clone()).with_arguments(
-            json!({"unknown_probe_field": true})
-                .as_object()
-                .unwrap()
-                .clone(),
-        );
-        let answer = timeout(DEADLINE, client.service.call_tool(request))
-            .await
-            .unwrap()
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let content = serde_json::to_value(answer).unwrap();
-        let diagnostic = content["content"][0]["text"].as_str().unwrap();
-        assert!(
-            diagnostic.contains("unknown field") && diagnostic.contains("unknown_probe_field"),
-            "{name}: {diagnostic}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn wcp_profile_returns_sessions_for_the_requested_workspace() {
+async fn activity_returns_sessions_for_the_requested_workspace() {
     let mut fixture = Fixture::new();
     fixture.start_daemon().await;
-    let client = fixture.connect(&["--tools", "wcp"], None).await;
+    let client = fixture.connect(&[], None).await;
     let second = fixture.base.join("second");
     fs::create_dir(&second).unwrap();
     for (workspace, root) in [("first", fixture.root()), ("second", second)] {
@@ -361,7 +324,7 @@ async fn wcp_profile_returns_sessions_for_the_requested_workspace() {
 async fn activity_cursor_advances_past_more_than_400_foreign_events() {
     let mut fixture = Fixture::new();
     fixture.start_daemon().await;
-    let client = fixture.connect(&["--tools", "wcp"], None).await;
+    let client = fixture.connect(&[], None).await;
     let second = fixture.base.join("second");
     fs::create_dir(&second).unwrap();
     fs::write(second.join("b.txt"), "foreign\n").unwrap();
@@ -540,7 +503,7 @@ async fn activity_cursor_advances_past_more_than_400_foreign_events() {
 async fn activity_keeps_nested_workspace_events_and_cursor_does_not_skip_them() {
     let mut fixture = Fixture::new();
     fixture.start_daemon().await;
-    let client = fixture.connect(&["--tools", "wcp"], None).await;
+    let client = fixture.connect(&[], None).await;
     let second = fixture.base.join("second");
     fs::create_dir(&second).unwrap();
     fs::write(second.join("b.txt"), "foreign\n").unwrap();
@@ -661,7 +624,7 @@ async fn latest_activity_stays_on_last_scanned_seq_when_page_hits_byte_budget() 
     let mut fixture = Fixture::new();
     fixture.start_daemon().await;
     support::owner_grants(&fixture.state_dir(), true);
-    let client = fixture.connect(&["--tools", "wcp"], None).await;
+    let client = fixture.connect(&[], None).await;
     let second = fixture.base.join("second");
     fs::create_dir(&second).unwrap();
     fs::write(second.join("b.txt"), "foreign\n").unwrap();
@@ -947,7 +910,7 @@ async fn a_codex_hook_event_shortens_only_the_codex_list_for_its_workspace() {
 async fn the_list_returns_to_every_tool_when_hooks_go_quiet() {
     let mut fixture = Fixture::new();
     fixture.start_daemon().await;
-    let mut client = fixture.connect(HOOKED_CLAUDE, Some(4_000)).await;
+    let mut client = fixture.connect(HOOKED_CLAUDE, Some(2_000)).await;
     fixture.claude_edit();
     client.changed(1).await;
     client.changed(2).await;

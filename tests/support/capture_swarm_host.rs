@@ -519,7 +519,7 @@ exec {tmux} "$@"
     );
     crate::support::write_executable(
         tools.join("sleep"),
-        "#!/bin/sh\nif [ \"$1\" = 10 ]; then echo grace >> \"$HOME/graces\"; else exec /bin/sleep \"$@\"; fi\n",
+        "#!/bin/sh\nif [ \"$1\" = 10 ]; then echo grace >> \"$HOME/graces\"; elif [ \"$1\" = 1 ]; then exec /bin/sleep 0.3; else exec /bin/sleep \"$@\"; fi\n",
     );
     for tool in ["git", "uuidgen", "python3"] {
         std::os::unix::fs::symlink(which(tool), tools.join(tool)).unwrap();
@@ -716,14 +716,20 @@ exec {tmux} "$@"
 }
 
 pub fn permission() {
-    for case in ["permission", "silent", "stop"] {
-        let home = scratch();
-        capture(&home, case, None);
-        let _ = fs::remove_dir_all(home);
-    }
-    for mode_line in ["Ask before running commands", "none"] {
-        let home = scratch();
-        capture(&home, "permission", Some(mode_line));
-        let _ = fs::remove_dir_all(home);
-    }
+    let cases = [
+        ("permission", None),
+        ("silent", None),
+        ("stop", None),
+        ("permission", Some("Ask before running commands")),
+        ("permission", Some("none")),
+    ];
+    std::thread::scope(|scope| {
+        for (case, mode_line) in cases {
+            scope.spawn(move || {
+                let home = scratch();
+                capture(&home, case, mode_line);
+                let _ = fs::remove_dir_all(home);
+            });
+        }
+    });
 }

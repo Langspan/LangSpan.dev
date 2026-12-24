@@ -170,17 +170,14 @@ fn prunable_agent_docs_are_optional_inputs_and_required_inputs_stay_required() {
 #[test]
 fn tool_count_reads_only_what_it_declares() {
     let root = super::support::scratch_dir("ls-ui-reads");
-    let old_ui = ["src/cli/live.rs"];
     let listed = doc_read_set()
         .args(["--required", "langspan::tool_count_in_docs"])
         .output()
         .unwrap();
     assert!(listed.status.success(), "{listed:?}");
-    for rel in String::from_utf8(listed.stdout).unwrap().lines() {
+    let listed = String::from_utf8(listed.stdout).unwrap();
+    for rel in listed.lines() {
         let path = root.join(rel);
-        if old_ui.contains(&rel) {
-            continue;
-        }
         if Path::new(rel).extension().is_some() {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(&path, rel).unwrap();
@@ -207,13 +204,9 @@ fn tool_count_reads_only_what_it_declares() {
     let refused_dashboard = run("src/dashboard/dashboard.html");
     assert!(!refused_dashboard.status.success(), "{refused_dashboard:?}");
     assert!(String::from_utf8_lossy(&refused_dashboard.stderr).contains("Operation not permitted"));
-    for source in old_ui {
-        let path = root.join(source);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, source).unwrap();
-        let read = run(source);
-        assert!(read.status.success(), "{read:?}");
-        assert_eq!(read.stdout, source.as_bytes());
-    }
+    let declared = listed.lines().find(|rel| rel.ends_with(".md")).unwrap();
+    let read = run(declared);
+    assert!(read.status.success(), "{read:?}");
+    assert_eq!(read.stdout, declared.as_bytes());
     fs::remove_dir_all(root).unwrap();
 }

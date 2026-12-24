@@ -209,6 +209,22 @@ fn setup_writes_where_grok_looks_and_ignores_a_grok_home_it_cannot_use() {
             assert_eq!(there.is_file(), own, "{value}: Grok reads its named home");
             assert_eq!(h.home.join(file).is_file(), !own, "{value}");
         }
+        if own {
+            let doctor = h
+                .process(env!("CARGO_BIN_EXE_langspan"))
+                .args(["doctor", "--state-dir"])
+                .arg(&h.state)
+                .env("PATH", &bin)
+                .env("GROK_HOME", &grok_home)
+                .output()
+                .unwrap();
+            let found = String::from_utf8(doctor.stdout).unwrap();
+            let there = format!(
+                "ok grok: LangSpan's hooks are in {}",
+                grok_home.join("hooks/langspan.json").display()
+            );
+            assert!(found.contains(&there), "{found}");
+        }
         if value == "absolute-file" {
             assert_eq!(fs::read(grok_home).unwrap(), b"keep");
         }
@@ -316,11 +332,9 @@ fn grok_native_hook_groups_round_trip_without_post_tool_batch() {
     let h = Home::with_grok();
     h.cli(&["install", "--apply"]);
     let mut expected = h.settings(CLAUDE)["hooks"].clone();
-    expected
-        .as_object_mut()
-        .unwrap()
-        .remove("PostToolBatch")
-        .unwrap();
+    for event in ["PostToolBatch", "Interrupt"] {
+        expected.as_object_mut().unwrap().remove(event).unwrap();
+    }
     expected["SubagentStart"] = expected["SubagentStop"].clone();
     expected["PermissionDenied"] = expected["PreToolUse"].clone();
     let mut native = h.settings(NATIVE);
@@ -486,10 +500,9 @@ fn doctor_reports_missing_and_installed_native_hooks_only_when_grok_exists() {
     );
 }
 
-fn prompt_count(events: &[RecordedEvent], session: &str) -> usize {
-    let attributed = format!("claude-code.{session}");
+fn prompt_count(events: &[RecordedEvent], attributed: &str) -> usize {
     events.iter().filter(|record| {
-        matches!(&record.event, Event::SessionPrompted { session_id, .. } if *session_id == attributed)
+        matches!(&record.event, Event::SessionPrompted { session_id, .. } if session_id == attributed)
     }).count()
 }
 
@@ -548,13 +561,23 @@ fn imported_and_native_hooks_record_exactly_one_grok_prompt() {
     let native = h.prompt_command(NATIVE);
     let result = h.prompt(&native, &repo, "shared", true).wait_with_output();
     assert!(result.status.success(), "{result:?}");
-    assert_eq!(prompt_count(&h.events(), "shared"), 1);
+    assert_eq!(prompt_count(&h.events(), "grok.shared"), 1);
+    assert_eq!(prompt_count(&h.events(), "claude-code.shared"), 0);
+    let status = h
+        .process(env!("CARGO_BIN_EXE_langspan"))
+        .args(["status", "--state-dir"])
+        .arg(&h.state)
+        .output()
+        .unwrap();
+    let status = String::from_utf8(status.stdout).unwrap();
+    assert!(status.contains("grok.shared"), "{status}");
+    assert!(!status.contains("claude-code"), "{status}");
 
     let plain = h
         .prompt(&imported, &repo, "plain", false)
         .wait_with_output();
     assert!(plain.status.success(), "{plain:?}");
-    assert_eq!(prompt_count(&h.events(), "plain"), 1);
+    assert_eq!(prompt_count(&h.events(), "claude-code.plain"), 1);
 }
 
 #[test]
@@ -765,6 +788,7 @@ fn grok_build_alone_uninstall_removes_only_the_status_line_and_its_plan_hides_th
     h.cli(&apply);
     h.cli(&["uninstall", "--apply"]);
     assert_eq!(fs::read_to_string(&path).unwrap(), mine);
+    assert!(!h.home.join(NATIVE).exists(), "every host is Grok too");
 }
 
 #[test]
@@ -788,4 +812,27 @@ fn setup_with_grok_build_alone_installs_its_status_line() {
     assert_eq!(fs::read_to_string(&path).unwrap(), written);
     h.cli(&["uninstall", "--hosts", "", "--grok", "yes", "--apply"]);
     assert!(!path.exists());
+}
+
+#[test]
+fn what_grok_build_shares_with_codex_stays_until_grok_build_goes_too() {
+    let h = Home::with_grok();
+    fs::remove_dir_all(h.home.join(".claude")).unwrap();
+    fs::create_dir(h.home.join(".codex")).unwrap();
+    let grok = ["--grok", "yes", "--apply"];
+    h.cli(&[&["install", "--skill", "--hosts", "codex"][..], &grok].concat());
+    let skill = h.home.join(".agents/skills/langspan-start/SKILL.md");
+    let push_check = || {
+        fs::read_to_string(h.home.join(".gitconfig"))
+            .unwrap_or_default()
+            .contains("langspan")
+    };
+    assert!(skill.is_file() && push_check());
+
+    h.cli(&["uninstall", "--hosts", "codex", "--apply"]);
+    assert!(h.home.join(NATIVE).is_file());
+    assert!(skill.is_file() && push_check(), "Grok Build uses both");
+
+    h.cli(&[&["uninstall", "--hosts", ""][..], &grok].concat());
+    assert!(!h.home.join(NATIVE).exists() && !skill.exists() && !push_check());
 }

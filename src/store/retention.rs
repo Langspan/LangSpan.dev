@@ -122,9 +122,9 @@ pub(super) fn replay_after(
     Ok(())
 }
 
-/// The wall-clock time from which every publication is still listed, or
+/// The wall-clock time from which every event is still listed, or
 /// `None` when no event was ever removed.
-pub(super) fn since_ms(connection: &Connection) -> StoreResult<Option<u64>> {
+fn since_ms(connection: &Connection) -> StoreResult<Option<u64>> {
     let since: Option<i64> =
         connection.query_row("SELECT max(cutoff_ms) FROM snapshots", [], |row| row.get(0))?;
     Ok(since

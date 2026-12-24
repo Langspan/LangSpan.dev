@@ -66,7 +66,6 @@ pub fn run(
                     show_return(state, &workspace.workspace_id, id, Ok(()))?;
                 } else {
                     println!("Go there: langspan swarm attach {}", launched.swarm_id);
-                    #[cfg(unix)]
                     if let Some(open) = swarm::requirements::window(
                         &format!(
                             "langspan swarm attach {} --state-dir {}",
@@ -168,7 +167,6 @@ fn view(
     }
 }
 
-#[cfg(unix)]
 fn check(
     state: &Path,
     options: &mut BTreeMap<String, String>,
@@ -216,15 +214,6 @@ fn check(
         println!("{found:#}");
     }
     Ok(u8::from(found.get("ready") != Some(&Value::Bool(true))))
-}
-
-#[cfg(not(unix))]
-fn check(
-    state: &Path,
-    _options: &mut BTreeMap<String, String>,
-    _json: bool,
-) -> Result<u8, crate::Error> {
-    workspace(state).map(|_| 0)
 }
 
 fn unique_id(kind: &str, fields: &[&str]) -> String {
@@ -824,7 +813,6 @@ fn end_as_owner(
 }
 
 fn terminal_size() -> (u16, u16) {
-    #[cfg(unix)]
     {
         use rustix::termios::tcgetwinsize;
         let sizes = [

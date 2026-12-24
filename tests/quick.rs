@@ -56,7 +56,5 @@ mod skill_rules;
 mod store;
 #[path = "quick/store_invariants.rs"]
 mod store_invariants;
-#[path = "quick/websocket.rs"]
-mod websocket;
 #[path = "quick/writing_style.rs"]
 mod writing_style;

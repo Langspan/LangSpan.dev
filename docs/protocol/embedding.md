@@ -43,8 +43,4 @@ admitting the second session, and replays its log to the same state.
 
 [The protocol specification](README.md) defines the frames and has scenario
 vectors. `tests/protocol_conformance.rs` replays them through the reference
-core in process. To check an embedding, put it behind an adapter and run
-[the conformance suite](README.md#conformance-suite):
-`langspan conformance run docs/protocol/vectors -- YOUR-ADAPTER`. The
-reference adapter (`src/cli/conformance/reference.rs`) is such a host: it
-keeps the rules above, with the request IDs and their outcomes in memory.
+core in process. To check an embedding, replay them the same way.

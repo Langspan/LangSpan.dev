@@ -222,8 +222,9 @@ it runs. If `pre-commit`, `prepare-commit-msg` or `commit-msg` refuses,
 LangSpan stops before creating the commit and names the hook. With Git before
 2.36, hooks run from `core.hooksPath` or the Git directory's `hooks`.
 
-If a hook times out, LangSpan stops its process group. If it loses the result
-of a hook before the commit, it checks `HEAD` and stops. If Git loses the
+If a hook times out, LangSpan stops its process group. Slow checks belong
+in the landing check: take them out of the commit hook, then commit again. If
+it loses the result of a hook before the commit, it checks `HEAD` and stops. If Git loses the
 result of the branch update, LangSpan checks whether the branch contains the
 new commit. When it cannot establish the outcome, inspect `git reflog` before
 running `commit --mine` again.
@@ -268,7 +269,7 @@ they share an `unknown` hunk with this session's. At most 200 files are listed
 It runs the same attribution as `commit --mine` and finds its session the same
 way. It changes nothing: no private index, no commit, and Git reads run with
 `--no-optional-locks`. The MCP tool `langspan_my_changes` does the same. Other
-worktrees and machines are not included.
+worktrees are not included.
 
 ## Check only this session's lines
 
@@ -388,7 +389,7 @@ langspan catch-up [--onto BRANCH] [--remote NAME] [--root DIR]
                   [--upstream-wins] [--timeout-s N] [--json]
 ```
 
-In this run of langspan 0.16.0, a teammate had pushed a new file and a line
+In this run, a teammate had pushed a new file and a line
 at the top of `notes.txt` to `main`, while session `claude-code.carol` had an
 uncommitted line at the bottom of `notes.txt`:
 
@@ -556,13 +557,13 @@ it, or a handoff it took) or a `Task:` line both share. Neither is required, so
 the person or agent decides.
 
 The adopting session is found as for `commit
---mine`. The MCP tool `langspan_adopt` does the same. `status` and the
-dashboard name the transfer.
+--mine`. The MCP tool `langspan_adopt` does the same. `status`
+names the transfer.
 
 ### Adopt and commit in one step
 
 `commit --mine` can adopt first, so the continuing session commits the ended
-session's lines in one step (issue #729):
+session's lines in one step:
 
 ```sh
 langspan commit --mine -m MESSAGE --adopt SESSION   # as langspan adopt SESSION, then the commit

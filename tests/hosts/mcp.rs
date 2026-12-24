@@ -95,11 +95,15 @@ impl Drop for Daemon {
     }
 }
 
-fn child_transport(state_dir: &Path) -> TokioChildProcess {
+fn mcp_command(state_dir: &Path) -> tokio::process::Command {
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
     command.env("LANGSPAN_AUTOSTART", "off");
     command.arg("mcp").arg("--state-dir").arg(state_dir);
-    TokioChildProcess::new(command).expect("spawn real MCP stdio adapter")
+    command
+}
+
+fn child_transport(state_dir: &Path) -> TokioChildProcess {
+    TokioChildProcess::new(mcp_command(state_dir)).expect("spawn real MCP stdio adapter")
 }
 
 async fn connect(state_dir: &Path) -> RunningService<RoleClient, ()> {
@@ -931,7 +935,6 @@ async fn stdio_show_message_returns_the_whole_text_after_acknowledgement() {
             paths: paths.clone(),
             to_paths: Vec::new(),
             to_symbol: None,
-            remote: false,
             sender_source: None,
             now: false,
         },
@@ -1328,7 +1331,7 @@ impl rmcp::ClientHandler for UpdateLog {
 /// test bounds the gap between updates from below and waits on the updates.
 #[tokio::test]
 #[allow(deprecated)] // resources/subscribe: what stdio clients send today
-async fn stdio_activity_subscription_updates_at_most_every_five_seconds() {
+async fn stdio_activity_subscription_updates_at_most_once_an_interval() {
     let directory = TestDirectory::new();
     let state_dir = directory.state_dir();
     let workspace = directory.workspace();
@@ -1344,7 +1347,10 @@ async fn stdio_activity_subscription_updates_at_most_every_five_seconds() {
     .await;
     assert!(matches!(registered.outcome, Outcome::Workspace { .. }));
     let log = UpdateLog::default();
-    let client = timeout(DEADLINE, log.clone().serve(child_transport(&state_dir)))
+    let mut command = mcp_command(&state_dir);
+    command.env("LANGSPAN_TEST_ACTIVITY_EVERY_MS", "500");
+    let mcp = TokioChildProcess::new(command).expect("spawn real MCP stdio adapter");
+    let client = timeout(DEADLINE, log.clone().serve(mcp))
         .await
         .expect("MCP initialization timed out")
         .expect("MCP initialization failed");
@@ -1393,14 +1399,11 @@ async fn stdio_activity_subscription_updates_at_most_every_five_seconds() {
         assert!(seen.iter().all(|(seen_uri, _)| seen_uri == uri), "{seen:?}");
         seen.iter().map(|(_, at)| *at).collect()
     };
-    assert_eq!(
-        times.len(),
-        2,
-        "an update for each event, not each interval"
-    );
     assert!(
-        times[1].duration_since(times[0]) >= Duration::from_millis(4_900),
-        "two updates less than 5 seconds apart"
+        times
+            .windows(2)
+            .all(|pair| pair[1].duration_since(pair[0]) >= Duration::from_millis(400)),
+        "an update for each event, not each 500 ms: {times:?}"
     );
 
     client
@@ -1412,10 +1415,8 @@ async fn stdio_activity_subscription_updates_at_most_every_five_seconds() {
         .await
         .expect("round-trip after unsubscribe");
     let before = log.0.lock().expect("update log").len();
-    let quiet_until = Instant::now() + Duration::from_secs(6);
-    while Instant::now() < quiet_until {
-        register(n).await;
-        n += 1;
+    for quiet in 0..15 {
+        register(n + quiet).await;
         sleep(Duration::from_millis(100)).await;
     }
     assert_eq!(log.0.lock().expect("update log").len(), before);

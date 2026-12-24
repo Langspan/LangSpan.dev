@@ -1,6 +1,7 @@
 //! Messages, handoff, retraction, notes and anchors: their records, rules,
 //! decisions and state changes, which `decide` and `apply` in `lib.rs` call.
 
+use crate::state::Removed;
 use crate::*;
 mod output;
 pub(crate) mod reach;
@@ -109,10 +110,10 @@ pub struct Message {
     /// session that had received it is told once to disregard it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub retracted: bool,
-    /// Sent with `--remote`: also published to the sessions on other
-    /// machines for `REMOTE_MESSAGE_MS` (ADR 0041). Absent means local.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub remote: bool,
+    /// Read from an earlier build's log and not kept: also sent to other
+    /// machines, a feature that was removed.
+    #[serde(default, skip_serializing)]
+    pub remote: Removed,
     /// Where `from` came from: `shell_hook` (the session whose shell tool
     /// ran the command), `given` (typed by hand) or `mcp` (the caller's
     /// own claim), or `OWN_TERMINAL` for the owner. Absent when unknown.
@@ -479,7 +480,6 @@ fn sent(
     (from, to): (Option<String>, Recipient),
     text: &str,
     paths: &[String],
-    remote: bool,
     sender_source: Option<String>,
 ) -> Result<Decision, CoreError> {
     let generation = state.generation;
@@ -496,13 +496,10 @@ fn sent(
         },
         acknowledged: Vec::new(),
         retracted: false,
-        remote,
+        remote: Removed,
         sender_source,
     };
     validate_message(&message)?;
-    if remote {
-        remote::remote_send(state, &message, now_ms)?;
-    }
     Ok(Decision {
         events: vec![Event::MessageSent {
             message: message.clone(),
@@ -700,7 +697,6 @@ pub(crate) fn decide_send_message(
     to: &Option<String>,
     text: &str,
     (paths, to_paths, to_symbol): (&[String], &[String], &Option<ToSymbol>),
-    remote: bool,
     request_id: &str,
     now_ms: u64,
 ) -> Result<Decision, CoreError> {
@@ -716,11 +712,11 @@ pub(crate) fn decide_send_message(
         ));
     }
     if (!to_paths.is_empty() || to_symbol.is_some())
-        && (to.is_some() || remote || (!to_paths.is_empty() && to_symbol.is_some()))
+        && (to.is_some() || (!to_paths.is_empty() && to_symbol.is_some()))
     {
         return Err(error(
             "invalid_message",
-            "A message to the sessions concerned with files or a name cannot also name one session, go to other machines or give both; send one or the other",
+            "A message to the sessions concerned with files or a name cannot also name one session or give both; send one or the other",
         ));
     }
     if let Some(from) = from
@@ -778,7 +774,6 @@ pub(crate) fn decide_send_message(
         (from.clone(), to),
         text,
         paths,
-        remote,
         (sender_source.clone()).filter(|_| owner || from.is_some()),
     )
 }
@@ -805,7 +800,6 @@ pub(crate) fn decide_handoff(
         ),
         text,
         paths,
-        false,
         None,
     )
 }
@@ -1039,11 +1033,7 @@ pub(crate) fn apply_note_anchor_changed(
     Ok(())
 }
 
-pub(crate) fn apply_message_sent(
-    state: &mut State,
-    message: &Message,
-    at_ms: Option<u64>,
-) -> Result<(), CoreError> {
+pub(crate) fn apply_message_sent(state: &mut State, message: &Message) -> Result<(), CoreError> {
     validate_message(message)?;
     validate_known_workspace(state, &message.workspace_id)?;
     if !message.acknowledged.is_empty() || message.retracted {
@@ -1063,27 +1053,13 @@ pub(crate) fn apply_message_sent(
             "A new handoff has no reserved recipient",
         ));
     }
-    if message.remote {
-        let at_ms = at_ms.ok_or_else(|| {
-            error(
-                "invalid_event",
-                "A message sent to other machines records when it was sent",
-            )
-        })?;
-        remote::apply_remote_sent(state, message, at_ms);
-    }
     let history = state
         .message_history
         .entry(message.workspace_id.clone())
         .or_default();
     history.retain(|held| held.message_id != message.message_id);
     history.insert(0, message.clone());
-    let published = remote::published_ids(&state.remote_sent, &message.workspace_id, at_ms);
-    let mut kept = 0;
-    history.retain(|held| {
-        kept += 1;
-        kept <= MAX_MESSAGES || published.contains(&held.message_id.as_str())
-    });
+    history.truncate(MAX_MESSAGES);
     let held = state
         .messages
         .entry(message.workspace_id.clone())
@@ -1123,7 +1099,6 @@ pub(crate) fn apply_message_retracted(
         validate_id(by, "session ID")?;
     }
     let readers = readers(state, workspace_id, message_id);
-    remote::apply_remote_retracted(state, workspace_id, message_id);
     let held = state.messages.get_mut(workspace_id).and_then(|messages| {
         let index = messages
             .iter()

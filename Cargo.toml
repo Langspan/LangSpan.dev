@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/langspan-core", "crates/langspan-graph", "crates/langspan-models", "crates/langspan-windows"]
+members = ["crates/langspan-core", "crates/langspan-graph", "crates/langspan-models"]
 exclude = ["tools/gate-checks", "tools/release-smoke"]
 resolver = "3"
 
@@ -11,7 +11,6 @@ homepage = "https://langspan.dev"
 # The path lives here so release-please skips the target-specific entry below:
 # it fails on a target dependency that has a path and no version.
 [workspace.dependencies]
-langspan-windows = { path = "crates/langspan-windows" }
 
 [package]
 name = "langspan"
@@ -35,13 +34,7 @@ rusqlite = { version = "=0.43.0", features = ["bundled", "hooks"] }
 rmcp = { version = "=3.11.0", default-features = false, features = ["server", "macros", "transport-io"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "net", "sync", "process", "signal", "time"] }
 rustix = { version = "=1.1.6", features = ["fs", "process", "net", "event", "time", "termios"] }
-
-[target.'cfg(unix)'.dependencies]
 signal-hook = "=0.3.18"
-
-# Safe wrappers for the Win32 calls LangSpan needs on Windows (ADR 0055).
-[target.'cfg(windows)'.dependencies]
-langspan-windows = { workspace = true }
 
 [dev-dependencies]
 release-smoke = { path = "tools/release-smoke" }
@@ -58,6 +51,13 @@ debug = "line-tables-only"
 # Unoptimized, inserting 2,000,000 events took 56 s (#1565); optimized, 21 s.
 [profile.dev.package.libsqlite3-sys]
 opt-level = 3
+
+# The model checker hashes the JSON of every state it reaches: unoptimized,
+# one model took 39 s of processor time.
+[profile.dev.package]
+langspan-models = { opt-level = 3, debug-assertions = false, overflow-checks = true }
+ahash.opt-level = 3
+serde_json.opt-level = 3
 
 [profile.release]
 lto = "thin"

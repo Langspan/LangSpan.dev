@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "subscription.schema.json",
   "title": "LangSpan protocol 1: subscription frames",
-  "description": "What a coordinator writes on a connection that subscribed, one frame per line or WebSocket message; $defs/request is the subscribe request. docs/protocol/README.md, 'Subscriptions'. Capability subscriptions.",
+  "description": "What a coordinator writes on a connection that subscribed, one frame per line; $defs/request is the subscribe request. docs/protocol/README.md, 'Subscriptions'. Capability subscriptions.",
   "oneOf": [
     {"$ref": "#/$defs/subscribed"},
     {"$ref": "#/$defs/event"},

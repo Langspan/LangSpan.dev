@@ -10,8 +10,7 @@ use crate::support;
 
 use langspan::tmux::{
     CALL_TIMEOUT, OptionScope, PRIVATE_OPTIONS, PaneSpec, SWARM_PANE_OPTION, Target, Tmux, TmuxEnv,
-    TmuxError, TmuxVersion, install_command_for, install_command_for_os_release, parse_version,
-    private_socket_name,
+    TmuxError, TmuxVersion, install_command_for_os_release, parse_version, private_socket_name,
 };
 use std::{
     ffi::OsString,
@@ -282,12 +281,6 @@ fn version_parse_handles_releases_next_openbsd_and_rejects_old_or_malformed() {
 
 #[test]
 fn install_command_table_matches_os_release_samples() {
-    assert_eq!(install_command_for("macos", None), "brew install tmux");
-    assert_eq!(
-        install_command_for("macos", Some("ID=ubuntu\n")),
-        "brew install tmux"
-    );
-
     let cases: &[(&str, Option<&str>, &str)] = &[
         (
             "debian",
@@ -346,11 +339,6 @@ fn install_command_table_matches_os_release_samples() {
             install_command_for_os_release(*sample),
             *expected,
             "case {label}"
-        );
-        assert_eq!(
-            install_command_for("linux", *sample),
-            *expected,
-            "linux case {label}"
         );
     }
 }
@@ -648,15 +636,7 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
             .unwrap()
     );
 
-    tmux.kill_server().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while sandbox.server_alive(&expected_socket) {
-        assert!(
-            Instant::now() < deadline,
-            "private server remained alive after kill_server"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    sandbox.kill_and_assert_gone(&expected_socket);
     sandbox.kill_and_assert_gone(&baseline_socket);
 }
 
@@ -872,11 +852,6 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
         }
     );
 
-    assert!(matches!(
-        tmux.kill_server(),
-        Err(TmuxError::RefusedOnEnclosing)
-    ));
-
     let swarm_id = "sfeedface";
     let control_spec = PaneSpec {
         cwd: sandbox.root.clone(),
@@ -1000,15 +975,23 @@ fn bounded_call_cuts_off_a_sleeping_tmux_stub_at_the_timeout() {
     );
 }
 
+fn cut_off(tmux: &Tmux, mark: &std::path::Path) -> TmuxError {
+    let cut = |limit| tmux.clone().with_timeout(limit).check_version();
+    let first = cut(Duration::from_secs(1)).unwrap_err();
+    if mark.is_file() {
+        return first;
+    }
+    cut(Duration::from_secs(3)).unwrap_err()
+}
+
 #[test]
 fn bounded_call_cuts_off_and_reports_stderr() {
     let sandbox = TmuxSandbox::new("ltt");
     let tmux = tmux_stub(
         &sandbox,
         "echo waiting-for-server >&2\n: > \"$HOME/stderr-written\"\nexec sleep 30",
-    )
-    .with_timeout(Duration::from_secs(3));
-    let err = tmux.check_version().unwrap_err();
+    );
+    let err = cut_off(&tmux, &sandbox.home.join("stderr-written"));
     assert!(matches!(err, TmuxError::TimedOut { .. }), "{err}");
     assert!(err.to_string().contains("tmux -V"), "{err}");
     assert!(
@@ -1024,9 +1007,8 @@ fn bounded_call_cuts_off_the_recorded_grandchild() {
     let tmux = tmux_stub(
         &sandbox,
         "sleep 30 &\necho $! > \"$HOME/grandchild.pid.tmp\" && mv \"$HOME/grandchild.pid.tmp\" \"$HOME/grandchild.pid\"\nwait",
-    )
-    .with_timeout(Duration::from_secs(3));
-    let err = tmux.check_version().unwrap_err();
+    );
+    let err = cut_off(&tmux, &sandbox.home.join("grandchild.pid"));
     let pid: u32 = fs::read_to_string(sandbox.home.join("grandchild.pid"))
         .expect("tmux stub must record its grandchild before the timeout")
         .trim()
@@ -1131,6 +1113,5 @@ fn pane_tag_reads_only_the_pane_local_option() {
             Some("s11111111")
         );
     }
-    tmux.kill_server().unwrap();
     sandbox.kill_and_assert_gone(&socket);
 }

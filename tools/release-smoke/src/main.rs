@@ -78,7 +78,6 @@ impl Flags {
     }
 }
 
-#[cfg(unix)]
 fn packaged(args: &[String]) -> Result<ExitCode, String> {
     use release_smoke::packaged::{self, Candidate, Options};
     let flags = Flags::parse(
@@ -138,7 +137,6 @@ fn packaged(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
-#[cfg(unix)]
 fn emit(
     command: &str,
     outcome: release_smoke::packaged::Outcome,
@@ -161,12 +159,10 @@ fn emit(
     }
 }
 
-#[cfg(unix)]
 fn absolute(path: &str) -> Result<PathBuf, String> {
     std::path::absolute(path).map_err(|error| format!("resolve {path}: {error}"))
 }
 
-#[cfg(unix)]
 fn golden(args: &[String]) -> Result<ExitCode, String> {
     let flags = Flags::parse(args, &[], &["--binary", "--out"])?;
     let binary = flags
@@ -177,7 +173,6 @@ fn golden(args: &[String]) -> Result<ExitCode, String> {
     emit("golden", outcome, None)
 }
 
-#[cfg(unix)]
 fn upgrade(args: &[String]) -> Result<ExitCode, String> {
     use release_smoke::upgrade::{self, Options};
     let flags = Flags::parse(
@@ -210,7 +205,6 @@ fn upgrade(args: &[String]) -> Result<ExitCode, String> {
     emit("upgrade", outcome, flags.one("--report")?)
 }
 
-#[cfg(unix)]
 fn perf(args: &[String]) -> Result<ExitCode, String> {
     use release_smoke::perf::{self, Options};
     let flags = Flags::parse(
@@ -266,32 +260,6 @@ fn perf(args: &[String]) -> Result<ExitCode, String> {
         eprintln!("release-smoke perf: FAILED: {over}");
     }
     Ok(ExitCode::from(1))
-}
-
-#[cfg(not(unix))]
-fn golden(_: &[String]) -> Result<ExitCode, String> {
-    Err("golden runs on macOS and Linux".into())
-}
-
-#[cfg(not(unix))]
-fn upgrade(_: &[String]) -> Result<ExitCode, String> {
-    Err("the upgrade smoke test runs on macOS and Linux".into())
-}
-
-#[cfg(not(unix))]
-fn perf(_: &[String]) -> Result<ExitCode, String> {
-    Err(
-        "perf runs on macOS and Linux for now; Windows needs a port of the bounded process runner"
-            .into(),
-    )
-}
-
-#[cfg(not(unix))]
-fn packaged(_: &[String]) -> Result<ExitCode, String> {
-    Err(
-        "the npm package installs only on macOS and Linux, so the packaged smoke test runs there"
-            .into(),
-    )
 }
 
 fn main() -> ExitCode {

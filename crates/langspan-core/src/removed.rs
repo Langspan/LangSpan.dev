@@ -179,11 +179,77 @@ pub struct RecordedKey {
     pub kind: Option<ChangeKind>,
 }
 
+/// Sharing work with other people's computers through a Git remote
+/// (ADR 0006, removed).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteLink {
+    pub workspace_id: String,
+    pub remote: String,
+    pub participant: String,
+    pub name: String,
+    pub share_task: bool,
+    pub sequence: u64,
+    pub signature: String,
+    pub enabled: bool,
+    pub withdrawn: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub publish_as_branch: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub share_messages: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RemotePeer {
+    pub workspace_id: String,
+    pub(crate) publication: Publication,
+    pub received_ms: u64,
+    pub generation: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Publication {
+    pub participant: String,
+    pub name: String,
+    pub sequence: u64,
+    pub(crate) work: Vec<RemoteWork>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub withdrawn: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) messages: Vec<RemoteMessage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RemoteWork {
+    pub host: String,
+    pub session: String,
+    pub branch_ref: Option<String>,
+    pub summary: Option<String>,
+    pub editing: Vec<String>,
+    pub recent: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RemoteMessage {
+    pub message_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Recap {
     pub workspace_id: String,
     pub root: String,
-    pub sessions: Vec<RecapSession>,
+    pub(crate) sessions: Vec<RecapSession>,
     pub omitted_sessions: u32,
     pub interface_changes: [(); 0],
     pub checks: [(); 0],
@@ -193,7 +259,7 @@ pub struct Recap {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct RecapSession {
+pub(crate) struct RecapSession {
     pub session_id: String,
     pub current: bool,
     pub ended: bool,

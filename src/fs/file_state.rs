@@ -22,8 +22,7 @@ pub(crate) fn file_content(root: &Path, key: &str) -> Option<Option<Vec<u8>>> {
 /// link at the path itself is not read.
 pub(crate) fn read_within(root: &Path, key: &str, limit: u64) -> Option<Option<Vec<u8>>> {
     use std::io::Read;
-    // Build component by component: on Windows a verbatim canonical root
-    // (`\\?\...`) rejects `/` separators left inside a repo-relative key.
+    // Part by part, so that a key that starts with `/` stays below the root.
     let mut path = root.to_path_buf();
     for part in key.split('/') {
         path.push(part);
