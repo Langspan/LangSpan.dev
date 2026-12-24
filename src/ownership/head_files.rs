@@ -1,16 +1,19 @@
-//! The committed content of many files with two Git processes, whatever
-//! their number: one lists them, one gives every listed blob. A path that
+//! The committed content of many files with two Git processes for every
+//! `PART` of them: one lists them, one gives every listed blob. A path that
 //! is not answered here is asked for alone (`journal::head_content`).
 
 use super::journal::MAX_FILE_BYTES;
 use crate::fs::file_state::version_of;
 use langspan_core::FileState;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{BufRead, BufReader, Read, Write},
     path::Path,
     time::Instant,
 };
+
+/// As many paths of 512 bytes as one listing and one command line can hold.
+const PART: usize = 400;
 
 /// Each file's content, `None` when it is over the journal's bound, and in
 /// it `None` when the commit does not have the file.
@@ -20,10 +23,11 @@ type Contents = BTreeMap<String, Option<Option<Vec<u8>>>>;
 /// bound is known by its listed size, and not read. A directory asked for
 /// along with a file in it is not listed itself, so it is not answered.
 pub(super) fn contents(root: &Path, paths: &[&str], head: &str, deadline: Instant) -> Contents {
-    if paths.is_empty() {
-        return BTreeMap::new();
-    }
-    blobs(root, paths, head, deadline).unwrap_or_default()
+    let parts = paths.chunks(PART);
+    parts
+        .filter_map(|part| blobs(root, part, head, deadline))
+        .flatten()
+        .collect()
 }
 
 /// The version in `head` of each of `paths` that is answered.
@@ -47,9 +51,11 @@ fn blobs(root: &Path, paths: &[&str], head: &str, deadline: Instant) -> Option<C
     let mut args = vec!["--literal-pathspecs", "ls-tree", "-z", "-l", head, "--"];
     args.extend(paths);
     let listed = crate::git::output(root, &args, deadline, 256 * 1024).ok()?;
+    let asked: BTreeSet<&str> = paths.iter().copied().collect();
     let holds_another = |path: &str| {
-        let inside = |other: &&str| other.strip_prefix(path).is_some_and(|p| p.starts_with('/'));
-        paths.iter().any(inside)
+        let inside = format!("{path}/");
+        let next = asked.range(inside.as_str()..).next();
+        next.is_some_and(|other| other.starts_with(&inside))
     };
     let mut found: Contents = paths
         .iter()
@@ -59,7 +65,7 @@ fn blobs(root: &Path, paths: &[&str], head: &str, deadline: Instant) -> Option<C
     let mut wanted = Vec::new();
     for line in listed.split(|byte| *byte == 0).filter(|l| !l.is_empty()) {
         let (meta, path) = std::str::from_utf8(line).ok()?.split_once('\t')?;
-        paths.contains(&path).then(|| found.remove(path))?;
+        asked.contains(path).then(|| found.remove(path))?;
         let mut fields = meta.split_ascii_whitespace().skip(1);
         let (kind, oid, size) = (fields.next()?, fields.next()?, fields.next()?);
         if kind != "blob" {
@@ -208,6 +214,40 @@ mod tests {
         assert!(contents(&root, &paths, "nowhere", deadline).is_empty());
         assert!(contents(&root, &paths, "HEAD", Instant::now()).is_empty());
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn five_thousand_files_of_another_branch_are_all_answered() {
+        let base = std::env::temp_dir().join(format!("ls-head-many-{}", std::process::id()));
+        fs::create_dir_all(&base).unwrap();
+        let git = |args: &[&str], input: &str| {
+            let mut command = std::process::Command::new("git");
+            command.arg("-C").arg(&base).args(args);
+            let mut child = command.stdin(std::process::Stdio::piped()).spawn().unwrap();
+            let mut stdin = child.stdin.take().unwrap();
+            stdin.write_all(input.as_bytes()).unwrap();
+            drop(stdin);
+            assert!(child.wait().unwrap().success(), "{args:?}");
+        };
+        git(&["init", "-q"], "");
+        let name = |n: usize| format!("many/file-{n:04}.txt");
+        let mut stream =
+            String::from("commit refs/heads/side\ncommitter t <t@t> 0 +0000\ndata 0\n");
+        for n in 0..5000 {
+            stream += &format!("M 644 inline {}\ndata 4\n{n:04}\n", name(n));
+        }
+        git(&["fast-import", "--quiet"], &stream);
+        let names: Vec<String> = (0..5001).map(name).collect();
+        let asked: Vec<&str> = names.iter().map(String::as_str).collect();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let found = states(&base, &asked, Some("side"), deadline);
+        let wrong = (0..5001).filter(|n| {
+            let content = (*n < 5000).then(|| format!("{n:04}"));
+            let state = version_of(content.as_ref().map(String::as_bytes));
+            found.get(&name(*n)) != Some(&state)
+        });
+        assert_eq!(wrong.count(), 0);
+        fs::remove_dir_all(&base).unwrap();
     }
 
     /// Only the start of the large file's object is left: its size can still
