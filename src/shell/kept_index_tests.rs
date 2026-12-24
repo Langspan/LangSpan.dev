@@ -412,7 +412,8 @@ fn copies_hold_the_cache_in_this_environment() {
     let checkout = Checkout::new("no-locks");
     checkout.asked();
     let copies = checkout.copies();
-    assert!(copies.iter().all(|copy| has_the_cache(copy)), "{copies:?}");
+    assert_eq!(copies.len(), 1, "{copies:?}");
+    assert!(has_the_cache(&copies[0]));
     fs::write(checkout.root().join("a.txt"), "z\n").unwrap();
     assert_eq!(checkout.asked(), checkout.plain());
 }
