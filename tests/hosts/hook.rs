@@ -556,6 +556,19 @@ fn a_session_that_edits_in_a_second_worktree_hears_of_each_outage_and_its_end() 
     }
 }
 
+#[test]
+fn a_user_level_codex_session_hears_of_a_coordinator_that_never_answers() {
+    let f = Fixture::new();
+    support::git(&f.root(), &["init", "-q"]);
+    let _listener = silent_coordinator(&f);
+    let mut edit = f.event("PreToolUse", ALICE, "toolu_1", "a.txt");
+    edit["tool_name"] = json!("apply_patch");
+    edit["tool_input"] = json!({"command": "*** Begin Patch\n*** Update File: a.txt\n@@\n-hello\n+hi\n*** End Patch"});
+    let (stdout, stderr) = user_level_hook(&f, "codex", "300", &edit);
+    assert!(stderr.contains(r#""coverage":"timeout""#), "{stderr}");
+    allowed_uncoordinated(&stdout);
+}
+
 fn silent_coordinator(f: &Fixture) -> std::os::unix::net::UnixListener {
     support::private_dir(&f.state_dir());
     let socket = f.state_dir().join("daemon.sock");
