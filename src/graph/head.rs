@@ -229,19 +229,15 @@ impl Index {
         name: &str,
         max_files: usize,
     ) -> Result<bool, Failure> {
-        let limit = i64::try_from(max_files.saturating_add(1)).unwrap_or(i64::MAX);
-        let count: i64 = self.query_one(
-            "SELECT COUNT(*) FROM (
-                 SELECT path FROM symbols INDEXED BY symbols_by_name
-                 WHERE workspace_id = ?1 AND name = ?2
-                 UNION
-                 SELECT path FROM mentioned WHERE workspace_id = ?1 AND name = ?2
-                 LIMIT ?3
-             )",
-            params![workspace_id, name, limit],
+        let enough = max_files.saturating_add(1);
+        let mut files: BTreeSet<String> = self.query_all(
+            "SELECT DISTINCT path FROM symbols INDEXED BY symbols_by_name
+             WHERE workspace_id = ?1 AND name = ?2 LIMIT ?3",
+            params![workspace_id, name, enough as i64],
             |r| r.get(0),
         )?;
-        Ok(count >= limit)
+        files.extend(self.files_mentioning(workspace_id, name, enough)?);
+        Ok(files.len() > max_files)
     }
 }
 

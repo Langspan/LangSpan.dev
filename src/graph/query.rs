@@ -12,6 +12,17 @@ use std::{
     time::Instant,
 };
 
+/// Every project's contents that mention a name, counted up to 256.
+pub(super) const CONTENTS_WITH_NAME: &str =
+    "SELECT COUNT(*) FROM (SELECT 1 FROM mentions WHERE name = ?1 LIMIT 256)";
+pub(super) const MENTIONING_BY_NAME: &str = "SELECT f.path FROM mentions m
+     CROSS JOIN files f INDEXED BY files_by_content
+     ON f.content = m.content AND f.workspace_id = ?1
+     WHERE m.name = ?2 AND m.lines != '[]' LIMIT ?3";
+pub(super) const MENTIONING_BY_FILE: &str = "SELECT f.path FROM files f
+     CROSS JOIN mentions m ON m.name = ?2 AND m.content = f.content
+     WHERE f.workspace_id = ?1 AND m.lines != '[]' LIMIT ?3";
+
 const SYMBOL_SELECT: &str =
     "SELECT s.path, s.name, s.kind, s.line, s.end_line, s.signature, s.exported, f.digest
      FROM symbols s JOIN files f ON f.workspace_id = s.workspace_id AND f.path = s.path";
@@ -87,6 +98,31 @@ impl Index {
         )
     }
 
+    /// The query that finds a name's files soonest: from the name while few
+    /// contents have it, otherwise from this workspace's files, so that other
+    /// projects never add more than those few.
+    pub(super) fn mentioning_query(&self, name: &str) -> Result<&'static str, Failure> {
+        let contents: i64 = self.query_one(CONTENTS_WITH_NAME, [name], |r| r.get(0))?;
+        Ok(if contents < 256 {
+            MENTIONING_BY_NAME
+        } else {
+            MENTIONING_BY_FILE
+        })
+    }
+
+    pub(super) fn files_mentioning(
+        &self,
+        workspace_id: &str,
+        name: &str,
+        limit: usize,
+    ) -> Result<Vec<String>, Failure> {
+        self.query_all(
+            self.mentioning_query(name)?,
+            params![workspace_id, name, limit as i64],
+            |r| r.get(0),
+        )
+    }
+
     /// Files mentioning `name` or importing `name` or `module_name(path)`,
     /// optionally restricted to `among`, in path order, at most `limit`.
     pub(crate) fn mentioning(
@@ -98,12 +134,8 @@ impl Index {
         limit: usize,
     ) -> Result<Vec<String>, Failure> {
         let module = module_name(path);
-        let mut found: BTreeSet<String> = self.query_all(
-            "SELECT path FROM mentioned WHERE workspace_id = ?1 AND name = ?2
-             ORDER BY path LIMIT 4096",
-            params![workspace_id, name],
-            |r| r.get(0),
-        )?;
+        let mut found: BTreeSet<String> =
+            BTreeSet::from_iter(self.files_mentioning(workspace_id, name, 4096)?);
         for (file, target) in imports {
             if import_tail(target).is_some_and(|last| last == name || Some(last) == module) {
                 found.insert(file.clone());
