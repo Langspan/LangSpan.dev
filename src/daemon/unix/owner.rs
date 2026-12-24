@@ -402,7 +402,9 @@ impl Owner {
         let ended = self.scan_began + took;
         self.looked.insert(workspace_id.clone(), ended);
         if self.was_urgent {
-            let unmapped = |id: &String| self.unread.get(id) != Some(&0);
+            let unmapped = |id: &String| {
+                (self.unread.get(id)).map_or(!self.looked.contains_key(id), |left| *left > 0)
+            };
             let others_wait = self.urgent.iter().any(|id| *id != workspace_id);
             let times = if others_wait { 1 } else { 4 };
             let rest = rest_after(took, times, self.urgent_after.max(took));
