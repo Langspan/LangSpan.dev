@@ -404,7 +404,7 @@ cases! {
     "graph" => [
         ObserveInterface, ObserveInterfaceDependents, InterfaceShown,
         AcknowledgeInterface, GraphSymbol, GraphReferences, GraphImpact, GraphBlindSpots,
-        GraphPath, GraphMap, GraphContext, GraphInflight, GraphExport, GraphImport, CheckWrite,
+        GraphPath, GraphMap, GraphContext, GraphInflight, GraphExport, GraphImport,
         CheckCalls, PlanWork,
     ],
     "briefing" => [Brief, BriefPrepared, ForgetTold, ConfirmTold],

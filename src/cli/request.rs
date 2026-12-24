@@ -340,11 +340,6 @@ pub(crate) fn request(
                         .transpose()?,
                 }
             }
-            ["check-write", session, paths @ ..] if !paths.is_empty() => Command::CheckWrite {
-                session_id: (*session).into(),
-                paths: paths.iter().map(|path| (*path).into()).collect(),
-                symbols: symbols.clone(),
-            },
             ["graph", "blind-spots", workspace] => Command::GraphBlindSpots {
                 workspace_id: (*workspace).into(),
                 limit: u32::try_from(number(&mut options, "--limit", 50)?)
@@ -487,7 +482,6 @@ pub(crate) fn request(
                 | Command::GraphInflight { .. }
                 | Command::GraphExport { .. }
                 | Command::GraphImport { .. }
-                | Command::CheckWrite { .. }
                 | Command::ShowMessage { .. }
                 | Command::MessageStatus { .. }
                 | Command::Recall { .. }

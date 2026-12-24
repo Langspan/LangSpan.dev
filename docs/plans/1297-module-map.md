@@ -209,7 +209,7 @@ Paths in this table are relative to `crates/langspan-core/src/`. Callers use the
 
 | Directory | Files | Owner | Placement |
 | --- | --- | --- | --- |
-| `.` | `admission.rs`, `conflict.rs`, `keys.rs`, `lines.rs`, `policy.rs`, `rename_holds.rs`, `write_check.rs` | Admission and source ownership | Settled |
+| `.` | `admission.rs`, `conflict.rs`, `keys.rs`, `lines.rs`, `policy.rs`, `rename_holds.rs` | Admission and source ownership | Settled |
 | `.` | `anchors.rs`, `briefing.rs`, `briefing_stats.rs`, `decisions.rs`, `examples.rs`, `history.rs`, `inflight_budget.rs`, `notices.rs`, `rank.rs`, `recall.rs` | Briefing and semantic awareness | Settled |
 | `.` | `recent.rs`, `since.rs`, `trail.rs` | Briefing and semantic awareness | Settled |
 | `.` | `authority.rs`, `command.rs`, `error_code.rs`, `event.rs`, `ids.rs`, `lib.rs`, `outcome.rs`, `route.rs`, `state.rs`, `validate.rs` | Decision, routing and replay | Settled |

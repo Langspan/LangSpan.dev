@@ -270,14 +270,6 @@ Usage: langspan --help
                                  Dry run: how many exported files have the same
                                  content here. --apply loads those the index does
                                  not hold yet; the rest are indexed from disk
-  check-write SESSION PATH... [--symbol NAME]...
-                                 Before a write, for a host without hooks: per PATH
-                                 (1 to 8) who holds it, lines other sessions wrote in
-                                 the last 30 minutes and whether it changed since
-                                 SESSION read it; per NAME (up to 16, or without any,
-                                 the definitions in PATH) a peer's recent signature
-                                 change, removal or body lines, matched by name.
-                                 Records nothing
   graph history WORKSPACE NAME [--path PATH] [--limit N] [--before SEQ]
                                  The recorded interface changes of definitions named
                                  NAME, newest first (--limit 1 to 50, default 10):

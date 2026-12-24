@@ -110,7 +110,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::PlanWork { .. }
         | Command::GraphContext { .. }
         | Command::GraphInflight { .. }
-        | Command::CheckWrite { .. }
         | Command::CheckCalls { .. }
         | Command::AcknowledgeInterface { .. }
         | Command::InterfaceShown { .. }

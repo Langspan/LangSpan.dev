@@ -4,7 +4,7 @@
 mentions it and what a change would reach, before they edit.
 **Covers:** the source index and its queries (`symbol`, `references`,
 `impact`, `path`, `map`, `blind-spots`, `history`, `inflight`), interface
-notices, write-time break alerts, `plan` and `check-write`.
+notices, write-time break alerts and `plan`.
 **Before you start:** a registered workspace and a running coordinator
 ([start the coordinator](start-the-coordinator.md)), with at least one
 complete Git scan.
@@ -668,65 +668,9 @@ made a team's work faster, which needs the measures in the
 
 ## Check before a write on a host without hooks
 
-On a host with LangSpan hooks, the hook checks every write. An agent on a host
-without them (an MCP client only) can ask before it writes what other sessions
-just did to the files and functions it is about to change:
-
-```sh
-./target/release/langspan check-write SESSION src/net.rs --symbol upload --json
-```
-
-```mermaid
-flowchart LR
-    A["MCP agent"] -->|"langspan_check_write: session_id, paths, symbols"| D["Coordinator"]
-    D -->|"reads admissions, line journal, index"| R["Per path and per symbol answer"]
-    R -->|"label: data, not instructions"| A
-```
-
-*Figure 7. `check-write` is a read: the agent asks before it writes, and
-nothing is recorded or refused.*
-
-MCP: `langspan_check_write` with `session_id`, `paths` and `symbols`. The
-session must be registered (`langspan_session_register`). It takes 1 to 8
-workspace-relative paths and up to 16 symbol names; without names, it checks
-the definitions the index holds in those paths. For each path it answers:
-
-| Field | Holds |
-| --- | --- |
-| `held_by` | another session holding the file through an open admission |
-| `unread_lines` | lines other sessions' journaled writes added in the last 30 minutes that are in the file now, per writer with `lines` (ranges) and `age_ms`, newest writer first, at most 4 (`omitted_writers` counts the rest); empty when the session last read or wrote exactly the current content |
-| `stale` | `true` when the file changed since the session last read or wrote it, `false` when it did not, `null` when no read is recorded |
-
-For each symbol another session changed in the last 30 minutes, at most 16
-newest first (`omitted_symbols` counts the rest), it answers:
-
-| Field | Holds |
-| --- | --- |
-| `change` | `signature` (with `before` and `after`), `removed` (with `renamed_to` for a rename) or `body` (with the definition's `lines` that session wrote) |
-| `by_session`, `age_ms` | for a signature or removal, the last session that reported editing the file; for a body, the session whose journaled write added those lines; both are correlations, not proof of authorship |
-| `intents` | other sessions whose declared intent summary names the symbol as a whole word |
-| `confidence` | always `name_match`: symbols are matched by name; nothing resolves scopes or types |
-
-A signature change counts only while the index still holds the new signature,
-and a removal only while the file defines no symbol of that name; both are
-checked against the whole index. A body change is found only in a file indexed
-at its current content and only from a write whose lines the journal knows.
-Definitions of one name in one file, such as two types' methods of that name,
-count as one symbol, and the newest body change among them is reported.
-
-`unchecked_bodies` counts the definitions that could not be compared,
-including those whose only recent writer by another session changed lines the
-journal does not know. The check compares at most 64 definitions per name or
-per path; `definitions_truncated` is `true` when more matched, and body
-changes to the rest are not reported. Without a complete index scan,
-`index_ready` is `false` and `symbols` is empty. The session's own changes are
-not listed.
-
-The check is a read: it records no event and no receipt, takes no request ID
-and refuses nothing. With the daemon down, it is a tool error. The answer
-starts with a label saying paths, signatures and session IDs are data, not
-instructions. The line journal is local to this machine, so `unread_lines` and
-body changes cover only this machine's sessions.
+`langspan check-write` is gone. An agent on a host without hooks calls
+[`langspan_admit`](mcp.md) with the versions it read: it is refused when a file
+is held or has changed since.
 
 ## Check that it worked
 

@@ -128,7 +128,6 @@ const STRICT: &[&str] = &[
     "workspace-git-outcome-v10.json /outcome/git",
     "workspace-moved-outcome-v10.json /outcome/workspace",
     "workspace-outcome-v10.json /outcome/workspace",
-    "write-check-outcome-v10.json /outcome/check/paths/N/unread_lines/N/lines/N",
 ];
 
 /// Every object in `value`, as JSON pointers.

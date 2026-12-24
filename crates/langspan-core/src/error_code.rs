@@ -98,7 +98,6 @@ error_codes! {
     InvalidSummary = "invalid_summary",
     InvalidSwarm = "invalid_swarm",
     InvalidSymbol = "invalid_symbol",
-    InvalidSymbols = "invalid_symbols",
     InvalidTag = "invalid_tag",
     InvalidTask = "invalid_task",
     InvalidTestName = "invalid_test_name",

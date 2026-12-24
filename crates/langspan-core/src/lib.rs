@@ -58,7 +58,6 @@ mod swarm;
 mod typed_parts;
 mod validate;
 mod workspaces;
-mod write_check;
 pub use admission::*;
 pub use anchors::{
     ANCHOR_CANDIDATES, AnchorIndex, AnchorLookup, AnchorState, MAX_TAGS, NoteAnchor, SYMBOL_BYTES,
@@ -162,12 +161,6 @@ pub(crate) use validate::{
 };
 pub use workspaces::{
     MAX_ENDING_SESSIONS, MAX_WORKSPACE_PAGE, WorkspaceEnding, WorkspaceKept, WorkspaceSummary,
-};
-pub use write_check::{
-    DefinitionFacts, IndexFacts, PathFacts, UnreadLines, WRITE_CHECK_DEFINITIONS,
-    WRITE_CHECK_LABEL, WRITE_CHECK_PATHS, WRITE_CHECK_SYMBOLS, WRITE_CHECK_WRITERS, WriteCheck,
-    WriteCheckPath, WriteCheckRequest, WriteCheckSymbol, write_check, write_check_noticed,
-    write_check_request,
 };
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -834,7 +827,6 @@ fn decide_checked(
         | Command::GraphInflight { .. }
         | Command::GraphExport { .. }
         | Command::GraphImport { .. }
-        | Command::CheckWrite { .. }
         | Command::CheckCalls { .. } => Err(route::answered_elsewhere()),
     }
 }

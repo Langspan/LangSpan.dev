@@ -31,7 +31,7 @@ A status says how far a feature has gone:
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 9 | 9 | 0 | 0 |
-| [Agent coordination](#agent-coordination) | 14 | 11 | 0 | 3 |
+| [Agent coordination](#agent-coordination) | 13 | 10 | 0 | 3 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 7 | 6 | 1 | 0 |
 | [Product value](#product-value) | 1 | 0 | 0 | 1 |
@@ -187,17 +187,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Docs:** [docs/usage/automatic-peer-briefings.md](usage/automatic-peer-briefings.md), [docs/adr/0029-break-alerts-at-write-time.md](adr/0029-break-alerts-at-write-time.md)
 - **Tests:** `tests/awareness/break_alerts.rs`, `tests/ownership/rename_holds.rs`
 - **Verify:** cargo nextest run --locked --test awareness -E 'test(/^break_alerts::/)'
-
-### Check before a write
-
-`check-before-write`: On a host without hooks, ask before a write who holds the file, which lines peers wrote recently and whether it changed since you read it.
-
-- **Status:** released
-- **Where you meet it:** `langspan check-write SESSION PATH...`, MCP `langspan_check_write`
-- **Code:** `crates/langspan-core/src/write_check.rs`
-- **Docs:** [docs/usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks](usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks)
-- **Tests:** `tests/quick/cli.rs`, `tests/hosts/mcp.rs`
-- **Verify:** langspan check-write SESSION PATH prints each path's holder and recent lines; records nothing
 
 ### Messages and handoffs
 

@@ -54,7 +54,6 @@ impl Command {
             | Command::GraphInflight { .. }
             | Command::GraphExport { .. }
             | Command::GraphImport { .. }
-            | Command::CheckWrite { .. }
             | Command::CheckCalls { .. } => Route::Index,
             Command::Events { .. }
             | Command::StateSummary { .. }

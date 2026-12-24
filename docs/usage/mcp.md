@@ -42,7 +42,6 @@ only. The official Rust SDK handles initialization and stdio transport.
 | `langspan_blind_spots` | List the files the index cannot answer for (partial, never parsed cleanly, waiting, too large, unscanned) and other languages by extension |
 | `langspan_brief` | Deliver bounded, relevant peer work to the asking session |
 | `langspan_changes` | Read file and local-branch observations with scan freshness |
-| `langspan_check_write` | Before a write on a host without hooks: per path, its holder, other sessions' recent lines and whether it is stale; per symbol, a peer's recent signature change, removal or body lines, matched by name; records nothing |
 | `langspan_collision_resolve` | Mark one open collision resolved after reconciling it by hand, recording your session as the resolver |
 | `langspan_collisions` | Read the refusals nobody has reconciled yet: kind, paths, both sessions and whether each is open, resolved or expired |
 | `langspan_commit_mine` | Commit only this session's own uncommitted changes in a shared checkout, with the owner's identity and hooks |

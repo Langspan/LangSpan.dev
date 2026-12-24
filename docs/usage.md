@@ -191,7 +191,6 @@ time:
 | `invalid_summary` | No | A summary is too long or not one line. |
 | `invalid_swarm` | No | The reservation is invalid, or the swarm or member cannot take the requested step. |
 | `invalid_symbol` | No | A symbol is not one name of 1 to 200 bytes. |
-| `invalid_symbols` | No | A write check names too many symbols. |
 | `invalid_tag` | No | A tag or tag list is invalid. |
 | `invalid_task` | No | The task ID, text, count or requested change is invalid. |
 | `invalid_test_name` | No | A test name is invalid. |

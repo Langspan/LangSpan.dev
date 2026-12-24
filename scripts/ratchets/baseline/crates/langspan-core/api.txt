@@ -73,7 +73,6 @@ DELIVERED_MEANS
 DENIAL_WINDOW
 Dashboard
 Decision
-DefinitionFacts
 Delivery
 DenialRecord
 DenialRow
@@ -112,7 +111,6 @@ INFLIGHT_LINES
 INFLIGHT_MENTIONS
 ImpactFile
 ImpactLevel
-IndexFacts
 IndexedNames
 InflightNotice
 InflightSymbol
@@ -271,7 +269,6 @@ PROMOTION_CHECK
 PROTOCOL_VERSION
 PartKind
 PartialFile
-PathFacts
 PathRefusal
 PathRegions
 PathStep
@@ -417,13 +414,7 @@ UncoordinatedChange
 UncoordinatedNotice
 UninstalledHost
 UnitKey
-UnreadLines
 UnsettledRefusal
-WRITE_CHECK_DEFINITIONS
-WRITE_CHECK_LABEL
-WRITE_CHECK_PATHS
-WRITE_CHECK_SYMBOLS
-WRITE_CHECK_WRITERS
 WaitKind
 WaitResult
 WaitSource
@@ -440,10 +431,6 @@ WorkspaceId
 WorkspaceKept
 WorkspaceSummary
 WorktreeFile
-WriteCheck
-WriteCheckPath
-WriteCheckRequest
-WriteCheckSymbol
 WriteRun
 WrittenLines
 acting_session
@@ -498,6 +485,3 @@ validate_request_id
 validate_standing_decision
 validate_tags
 was_outlined
-write_check
-write_check_noticed
-write_check_request

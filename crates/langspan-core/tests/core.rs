@@ -149,5 +149,3 @@ mod wider_checks;
 mod workspace_lifecycle;
 #[path = "core/workspace_links.rs"]
 mod workspace_links;
-#[path = "core/write_check.rs"]
-mod write_check;

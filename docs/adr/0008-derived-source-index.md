@@ -78,13 +78,10 @@ named by the type's last identifier); a target-typed `new(x)`, an object
 initializer without parentheses and a `: base(x)` initializer are not.
 Tests: the C# tests in `crates/langspan-graph/tests/languages/extract.rs`, `calls.rs`
 and `renames.rs`; in `tests/awareness/graph.rs`,
-`a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session`
-and
-`a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged`;
+`a_csharp_repository_is_indexed_and_a_changed_method_is_told_to_its_callers_session`,
+`a_committed_csharp_rename_in_another_worktree_is_told_until_it_is_merged`; and
 `a_csharp_method_call_that_no_longer_fits_is_told_at_the_write` in
-`tests/awareness/break_alerts.rs`; and
-`stdio_check_write_reports_a_peers_csharp_signature_and_body_changes` in
-`tests/hosts/mcp.rs`.
+`tests/awareness/break_alerts.rs`.
 
 **C** (`.c`, and `.h` as `c_header`, added 28 November 2026 for roadmap D6,
 [issue #55](https://github.com/Langspan/LangSpan.dev/issues/55)). Function

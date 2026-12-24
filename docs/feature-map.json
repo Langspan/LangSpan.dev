@@ -169,18 +169,6 @@
           "verify": "cargo nextest run --locked --test awareness -E 'test(/^break_alerts::/)'"
         },
         {
-          "id": "check-before-write",
-          "name": "Check before a write",
-          "status": "released",
-          "summary": "On a host without hooks, ask before a write who holds the file, which lines peers wrote recently and whether it changed since you read it.",
-          "where": ["`langspan check-write SESSION PATH...`", "MCP `langspan_check_write`"],
-          "commands": ["check-write"],
-          "modules": ["crates/langspan-core/src/write_check.rs"],
-          "docs": ["docs/usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks"],
-          "tests": ["tests/quick/cli.rs", "tests/hosts/mcp.rs"],
-          "verify": "langspan check-write SESSION PATH prints each path's holder and recent lines; records nothing"
-        },
-        {
           "id": "messages",
           "name": "Messages and handoffs",
           "status": "released",

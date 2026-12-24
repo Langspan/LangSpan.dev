@@ -115,7 +115,6 @@ vectors! {
         GraphInflight => "graph-inflight-command-v10.json",
         GraphExport => "graph-export-command-v10.json",
         GraphImport => "graph-import-command-v10.json",
-        CheckWrite => "check-write-command-v10.json",
         CheckCalls => "check-calls-command-v10.json",
         AcknowledgeInterface => "acknowledge-interface-command-v10.json",
         InterfaceShown => "interface-shown-command-v10.json",
@@ -206,7 +205,7 @@ fn a_message_sent_now_round_trips() {
 fn recorded_route(op: &str) -> Route {
     match op {
         "version" => Route::Internal,
-        "check_write" | "check_calls" => Route::Index,
+        "check_calls" => Route::Index,
         op if op.starts_with("graph_") => Route::Index,
         "state_summary" => Route::Store,
         "collisions" | "collision_resolve" => Route::Store,

@@ -15,7 +15,7 @@ use crate::person::collisions;
 use crate::protocol::Response;
 use graph::{
     print_blind_spots, print_graph, print_graph_imported, print_graph_inflight, print_map,
-    print_paths, print_plan, print_write_check,
+    print_paths, print_plan,
 };
 pub use landing::{
     print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
@@ -653,7 +653,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 breaks.len()
             );
         }
-        Outcome::WriteCheck { check } => print_write_check(check)?,
         Outcome::GraphBlindSpots {
             blind_spots,
             coverage,

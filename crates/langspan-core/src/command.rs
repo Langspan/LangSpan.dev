@@ -875,17 +875,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "is_false")]
         apply: bool,
     },
-    /// Answered by the daemon from its records, the line journal and its
-    /// source index (roadmap B26): whether `paths` are held, which of their
-    /// lines peers wrote recently and whether they are stale for the
-    /// session, and what a peer just changed in `symbols` (or, without
-    /// any, in the definitions of `paths`). A read: never recorded.
-    CheckWrite {
-        session_id: String,
-        paths: Vec<String>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        symbols: Vec<String>,
-    },
     /// Answered by the daemon with its source index: the calls among
     /// `calls` whose argument count does not fit a signature another live
     /// session changed, from notices not yet alerted to this session. The

@@ -13,8 +13,8 @@ use crate::{
     PlanLive, PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename,
     Reservation, ScanFailure, ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile,
     State, StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Turn, Workspace,
-    WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck, WrittenLines,
-    is_false, is_zero, is_zero_u64,
+    WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines, is_false,
+    is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -557,10 +557,6 @@ pub enum Outcome {
         /// was read, and `coverage` is empty.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         callers: Vec<PeerCallers>,
-    },
-    /// The answer to `CheckWrite` (roadmap B26). Nothing was recorded.
-    WriteCheck {
-        check: WriteCheck,
     },
     /// Where the index cannot answer for the workspace's source (roadmap
     /// D8). Each list is in path order and holds at most the request's

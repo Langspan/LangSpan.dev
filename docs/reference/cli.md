@@ -124,7 +124,6 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | --- | --- | --- |
 | `langspan admit SESSION PATH...` | Requests a hold on a set of files. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan complete SESSION LEASE` | Completes an admission and ends its hold. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
-| `langspan check-write SESSION PATH...` | Checks a write before making it, on a host without hooks. | [Check before a write](../usage/look-up-symbols-and-affected-files.md#check-before-a-write-on-a-host-without-hooks) |
 | `langspan intent set SESSION PATH...` | Declares work, optionally with a kind such as `rename` and the symbol. `langspan intent end` ends it. | [Automatic peer briefings](../usage/automatic-peer-briefings.md) |
 | `langspan brief SESSION` | Shows the peer work a session would be told about. In a worker pane, `--wait` waits up to 30 seconds for a directed message from the lead. | [Automatic peer briefings](../usage/automatic-peer-briefings.md) |
 | `langspan reserve SESSION KEY` | Takes the next number of a key, such as `adr`, for this repository. | [Configuration and limits](../usage/configuration-and-limits.md) |

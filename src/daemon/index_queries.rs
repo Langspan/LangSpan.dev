@@ -1,11 +1,10 @@
 //! Source-index query answering: ranking, fitting an answer to one frame,
-//! work in flight in other worktrees, briefing enrichment, and the write and
-//! call checks.
+//! work in flight in other worktrees, briefing enrichment, and the call
+//! checks.
 
 use super::Registration;
 use super::unix::{OUTLINE_MIN, OUTLINE_MIN_BYTES, OUTLINE_MIN_LINES, error, now_ms, relayed};
 use crate::{
-    ownership::{journal, overwritten},
     protocol::{MAX_FRAME_BYTES, PROTOCOL_VERSION, Response},
     store::{Execution, Store},
 };
@@ -1456,10 +1455,6 @@ fn check_calls(
     })
 }
 
-/// Bytes a write check's answer takes at most, so that the MCP result,
-/// which carries it twice, fits one frame.
-const WRITE_CHECK_BYTES: usize = 24 * 1024;
-
 /// At most this many definitions in an outline (roadmap A11): the
 /// largest, when a file has more. The hook's text holds fewer.
 const OUTLINE_ENTRIES: u32 = 200;
@@ -1573,160 +1568,6 @@ pub(super) fn outline_read(
             ErrorCode::StorageError,
             e.to_string(),
         ),
-    }
-}
-
-pub(super) fn check_write(
-    state: &State,
-    graph: Option<&crate::graph::Index>,
-    state_dir: &Path,
-    request_id: String,
-    (session_id, paths, symbols): (&str, &[String], &[String]),
-) -> Response {
-    use langspan_core::{
-        DefinitionFacts, IndexFacts, LineRange, PathFacts, WRITE_CHECK_DEFINITIONS,
-        WRITE_CHECK_PATHS,
-    };
-    let now = now_ms();
-    let generation = state.generation();
-    let request = match langspan_core::write_check_request(state, session_id, paths, symbols) {
-        Ok(request) => request,
-        Err(e) => return relayed(request_id, generation, e.code, e.message),
-    };
-    let Some(of) = Registration::of(state, &request.workspace_id) else {
-        return error(
-            request_id,
-            generation,
-            ErrorCode::WorkspaceNotFound,
-            "the session's workspace is not registered",
-        );
-    };
-    let noticed = langspan_core::write_check_noticed(state, session_id, &request, now);
-    let definitions = match graph.map(|graph| {
-        graph.with_coverage(&of, |graph| {
-            let bound = WRITE_CHECK_DEFINITIONS as usize;
-            let mut found = Vec::new();
-            let mut truncated = false;
-            let mut keep = |mut read: Vec<langspan_core::SymbolRef>| {
-                truncated |= read.len() > bound;
-                read.truncate(bound);
-                found.extend(read);
-            };
-            if request.names.is_empty() {
-                for path in &request.paths {
-                    keep(graph.symbols_in(&of.workspace_id, path, WRITE_CHECK_DEFINITIONS + 1)?);
-                }
-            } else {
-                for name in &request.names {
-                    keep(graph.symbol(&of.workspace_id, name, WRITE_CHECK_DEFINITIONS)?);
-                }
-            }
-            let mut at = Vec::new();
-            for (path, name) in &noticed {
-                at.extend(graph.symbols_at(
-                    &of.workspace_id,
-                    path,
-                    name,
-                    WRITE_CHECK_DEFINITIONS,
-                )?);
-            }
-            Ok((found, truncated, at))
-        })
-    }) {
-        Some(Ok((found, coverage))) if coverage.scanned => Some(found),
-        Some(Ok(_)) | None => None,
-        Some(Err(failure)) => {
-            return error(
-                request_id,
-                generation,
-                ErrorCode::IndexUnavailable,
-                failure.to_string(),
-            );
-        }
-    };
-    let mut files: Vec<String> = request.paths.clone();
-    for symbol in definitions.iter().flat_map(|(found, _, _)| found) {
-        if files.len() < 2 * WRITE_CHECK_PATHS && !files.contains(&symbol.path) {
-            files.push(symbol.path.clone());
-        }
-    }
-    type Read = Option<(langspan_core::FileState, Option<Vec<u8>>)>;
-    let read: std::collections::BTreeMap<&str, Read> = files
-        .iter()
-        .map(|path| (path.as_str(), journal::current_file(&of.root, path)))
-        .collect();
-    let entries = journal::entries_for(state_dir, &of.root, &files);
-    let wall = crate::shell::now_ms();
-    let path_facts: Vec<PathFacts> = request
-        .paths
-        .iter()
-        .map(|path| {
-            let found = read.get(path.as_str()).and_then(Option::as_ref);
-            PathFacts {
-                path: path.clone(),
-                current: found.map(|(version, _)| version.clone()),
-                written: found
-                    .and_then(|(_, content)| content.as_deref())
-                    .map(|content| overwritten(&entries, session_id, path, content, None, wall))
-                    .unwrap_or_default(),
-            }
-        })
-        .collect();
-    let index = definitions.map(|(found, truncated, noticed)| IndexFacts {
-        definitions: found
-            .into_iter()
-            .map(|symbol| {
-                let content = read
-                    .get(symbol.path.as_str())
-                    .and_then(Option::as_ref)
-                    .and_then(|(version, content)| match version {
-                        langspan_core::FileState::Present { digest, .. }
-                            if *digest == symbol.digest =>
-                        {
-                            content.as_deref()
-                        }
-                        _ => None,
-                    });
-                let span = [LineRange {
-                    start_line: symbol.line,
-                    end_line: symbol.end_line.max(symbol.line),
-                }];
-                DefinitionFacts {
-                    body_writers: content.map(|content| {
-                        overwritten(
-                            &entries,
-                            session_id,
-                            &symbol.path,
-                            content,
-                            Some(&span),
-                            wall,
-                        )
-                    }),
-                    symbol,
-                }
-            })
-            .collect(),
-        truncated,
-        noticed,
-    });
-    let mut check = langspan_core::write_check(
-        state,
-        session_id,
-        &request,
-        &path_facts,
-        index.as_ref(),
-        now,
-    );
-    check.shrink_until(|check| {
-        serde_json::to_vec(check).is_ok_and(|bytes| bytes.len() <= WRITE_CHECK_BYTES)
-    });
-    Response {
-        version: PROTOCOL_VERSION,
-        request_id,
-        replayed: false,
-        generation,
-        lease_valid: None,
-        outcome: Outcome::WriteCheck { check },
     }
 }
 

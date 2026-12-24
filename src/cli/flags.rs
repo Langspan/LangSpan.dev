@@ -464,11 +464,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| words.first() == Some(&"check-write"),
-        symbol: Repeat::Any,
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| words.first() == Some(&"decide"),
         values: &["--keep", "--avoid", "--session"],
         ..Flags::NONE

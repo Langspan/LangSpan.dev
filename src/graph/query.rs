@@ -299,21 +299,6 @@ impl Index {
         )
     }
 
-    /// Definitions of `name` in `path`, in line order, at most `limit`.
-    pub(crate) fn symbols_at(
-        &self,
-        workspace_id: &str,
-        path: &str,
-        name: &str,
-        limit: u32,
-    ) -> Result<Vec<SymbolRef>, Failure> {
-        self.query_all(
-            &format!("{SYMBOL_SELECT} WHERE s.workspace_id = ?1 AND s.path = ?2 AND s.name = ?3 ORDER BY s.line LIMIT ?4"),
-            params![workspace_id, path, name, limit],
-            symbol_row,
-        )
-    }
-
     /// Definitions named `name` with body digests, in `path` or across the
     /// workspace, at most `limit + 1` (roadmap E1). Path is filtered before
     /// the limit so other files never crowd out `path` (review comment 4713922965).

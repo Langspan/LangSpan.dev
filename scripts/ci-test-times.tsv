@@ -91,9 +91,6 @@ linux	langspan::hosts	antigravity::doctor_reports_fix_for_matchers_that_name_non
 linux	langspan::hosts	antigravity::doctor_reports_the_project_antigravity_install	3.2	1
 linux	langspan::hosts	capture_codex::the_codex_capture_saves_every_event_of_its_own_run_and_no_earlier_one	3.2	1
 linux	langspan::hosts	hook_replies::codex_2026_11_26	2.2	1
-linux	langspan::hosts	mcp::stdio_check_write_past_the_definition_bound_checks_removals_against_the_index	4.4	1
-linux	langspan::hosts	mcp::stdio_check_write_reports_a_peers_csharp_signature_and_body_changes	2.4	1
-linux	langspan::hosts	mcp::stdio_check_write_reports_a_peers_signature_body_lines_and_hold_and_records_nothing	2.4	1
 linux	langspan::hosts	mcp_hooked::the_list_returns_to_every_tool_when_hooks_go_quiet	4.1	1
 linux	langspan::hosts	outline_reads::a_large_definition_past_many_small_ones_is_in_the_outline	2.4	1
 linux	langspan::hosts	shell_writes::a_post_hook_redelivered_after_the_daemon_was_down_records_the_change_once	4.1	1
@@ -253,9 +250,6 @@ macos	langspan::hosts	hook_replies::a_shell_commands_write_targets_are_the_files
 macos	langspan::hosts	hook_replies::antigravity_constructed	3.1	1
 macos	langspan::hosts	hook_replies::claude_code_2_1_330	2.6	1
 macos	langspan::hosts	hook_replies::codex_2026_11_26	6.4	1
-macos	langspan::hosts	mcp::stdio_check_write_past_the_definition_bound_checks_removals_against_the_index	4.9	1
-macos	langspan::hosts	mcp::stdio_check_write_reports_a_peers_csharp_signature_and_body_changes	2.6	1
-macos	langspan::hosts	mcp::stdio_check_write_reports_a_peers_signature_body_lines_and_hold_and_records_nothing	2.6	1
 macos	langspan::hosts	mcp_hooked::the_list_returns_to_every_tool_when_hooks_go_quiet	4.2	1
 macos	langspan::hosts	outline_reads::a_large_definition_past_many_small_ones_is_in_the_outline	2.7	1
 macos	langspan::hosts	shell_concurrent_edits::a_full_edit_mark_directory_stays_bounded_and_credits_the_command_nothing	2.2	1

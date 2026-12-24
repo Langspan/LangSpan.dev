@@ -301,7 +301,6 @@ cases! {
     GraphExported => "graph export",
     GraphImported => "graph import",
     CallBreaks => "check calls",
-    WriteCheck => "check-write",
     GraphBlindSpots => "graph blind-spots",
     InterfaceAcknowledged => "acknowledge interface",
     ReadOutline => "outline read",
@@ -470,7 +469,6 @@ fn transcript_of_the_coordination_commands() {
         conflict["retry_after_ms"],
         json!(langspan_core::DEFAULT_WAIT_MS)
     );
-    t.case("check-write", &["check-write", "s2", "src/lib.rs"]);
     let lease = string(&admitted, &["lease", "lease_id"]).to_owned();
     t.case(
         "complete",
