@@ -23,7 +23,6 @@ pub const STATUS_RECENT_MS: u64 = 60 * 60 * 1000;
 /// What the bounded status view left out, so that a reader can tell a quiet
 /// coordinator from a trimmed answer.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct StatusSummary {
     /// Admissions no longer open (completed, expired or invalidated), per
     /// session. They are not listed.
