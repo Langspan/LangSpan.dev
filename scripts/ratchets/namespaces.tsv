@@ -51,8 +51,6 @@ allow	git::github	process
 allow	git::github	fs
 allow	git::observer	git
 allow	git::observer	git::sha1
-allow	git::remote	git
-allow	git::remote	fs
 allow	ipc::client	fs
 allow	ipc::autostart	ipc::client
 allow	ipc::autostart	fs

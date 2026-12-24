@@ -1,40 +1,7 @@
-//! Remote publication and retention.
+//! Retention.
 
 use crate::hook::grouped;
 use crate::time::clock::utc;
-use langspan_core::SentPublication;
-
-pub(super) fn print_remote_sent(sent: &[SentPublication], more: &bool, since_ms: &Option<u64>) {
-    if let Some(since) = since_ms {
-        println!(
-            "Retention removed older records: this lists every publication since {}.",
-            utc(*since)
-        );
-    }
-    if sent.is_empty() {
-        println!("Nothing has been published for this workspace.");
-    }
-    for record in sent {
-        println!(
-            "Sequence {} at {} (event {}):",
-            record.sequence,
-            record
-                .published_at_ms
-                .map_or_else(|| "an unrecorded time".into(), utc),
-            record.seq
-        );
-        println!(
-            "{}",
-            record
-                .payload
-                .as_deref()
-                .unwrap_or("(payload not recorded: published before payloads were kept)")
-        );
-    }
-    if *more {
-        println!("Older publications were left out; ask for fewer with --limit.");
-    }
-}
 
 /// `bytes` in the largest binary unit that keeps a whole number.
 fn sized(bytes: u64) -> String {

@@ -1157,7 +1157,6 @@ fn message_and_turn() -> [(&'static str, Command); 2] {
                 paths: vec![],
                 to_paths: vec![],
                 to_symbol: None,
-                remote: false,
                 sender_source: None,
                 now: false,
             },
@@ -1347,7 +1346,6 @@ fn a_no_effect_request_with_an_unreadable_receipt_is_refused_not_replayed() {
         paths: vec![],
         to_paths: vec![],
         to_symbol: None,
-        remote: false,
         sender_source: None,
         now: false,
     };
@@ -1672,84 +1670,7 @@ fn unsupported_schema_is_rejected_and_wal_is_enabled() {
 }
 
 #[test]
-fn a_store_written_before_the_branch_namespace_choice_still_opens() {
-    let database = Database::new();
-    let enable = Command::RemoteEnable {
-        workspace_id: "workspace".into(),
-        remote: "origin".into(),
-        participant: "a".repeat(32),
-        name: "Alice".into(),
-        share_task: false,
-        publish_as_branch: true,
-        share_messages: false,
-    };
-    {
-        let mut store = Store::open(&database.path()).unwrap();
-        register(&mut store);
-        let outcome = execute(&mut store, "enable", enable, 1);
-        assert!(matches!(outcome, Outcome::RemoteLink { ref link } if link.publish_as_branch));
-    }
-    database
-        .connection()
-        .execute_batch(
-            "UPDATE events SET event_json = json_remove(event_json, '$.link.publish_as_branch');
-             UPDATE receipts SET command_json = json_remove(command_json, '$.publish_as_branch'),
-                                 outcome_json = json_remove(outcome_json, '$.link.publish_as_branch')
-              WHERE request_id = 'enable';",
-        )
-        .unwrap();
-    let text: String = database
-        .connection()
-        .query_row("SELECT group_concat(event_json) FROM events", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert!(!text.contains("publish_as_branch"), "{text}");
-    let mut store = Store::open(&database.path()).expect("an old store opens");
-    let link = &store.state().remote_links()["workspace"];
-    assert!(
-        !link.publish_as_branch,
-        "an old link publishes where it did"
-    );
-    assert!(link.enabled);
-    let old = Command::RemoteEnable {
-        workspace_id: "workspace".into(),
-        remote: "origin".into(),
-        participant: "a".repeat(32),
-        name: "Alice".into(),
-        share_task: false,
-        publish_as_branch: false,
-        share_messages: false,
-    };
-    let outcome = execute(&mut store, "enable", old, 2);
-    assert!(matches!(outcome, Outcome::RemoteLink { ref link } if !link.publish_as_branch));
-    let fresh = Database::new();
-    let mut store = Store::open(&fresh.path()).unwrap();
-    register(&mut store);
-    let plain = Command::RemoteEnable {
-        workspace_id: "workspace".into(),
-        remote: "origin".into(),
-        participant: "a".repeat(32),
-        name: "Alice".into(),
-        share_task: false,
-        publish_as_branch: false,
-        share_messages: false,
-    };
-    execute(&mut store, "plain", plain, 1);
-    drop(store);
-    let text: String = fresh
-        .connection()
-        .query_row(
-            "SELECT group_concat(event_json) || (SELECT group_concat(command_json || outcome_json) FROM receipts) FROM events",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(!text.contains("publish_as_branch"), "{text}");
-}
-
-#[test]
-fn a_store_written_before_publication_payloads_were_kept_still_opens() {
+fn a_store_with_a_receipt_of_the_removed_sharing_still_opens() {
     let database = Database::new();
     drop(Store::open(&database.path()).unwrap());
     let connection = rusqlite::Connection::open(database.path()).unwrap();
@@ -2007,7 +1928,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "state_summary",
         "task_list",
         "swarm_get",
-        "remote_outbox",
         "check_status",
         "flaky_tests",
         "landing_readiness",
@@ -2025,7 +1945,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "history",
         "status_records",
         "changes",
-        "remote_sent",
         "compact",
         "show_message",
         "message_status",

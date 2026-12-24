@@ -504,10 +504,7 @@ fn map_code(code: &str, message: &str) -> (i32, &'static str, &'static str) {
         || code == "invalid_path" && message.contains("1..64")
         || matches!(
             code,
-            "remote_messages_quota"
-                | "subscriptions_full"
-                | "event_too_large"
-                | "response_too_large"
+            "subscriptions_full" | "event_too_large" | "response_too_large"
         )
     {
         return (-32002, "BUDGET_EXCEEDED", "two-way");

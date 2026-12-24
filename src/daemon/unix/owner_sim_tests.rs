@@ -308,7 +308,6 @@ fn run_seed(seed: u64) -> Reach {
         write_counts: auto_check::WriteCounts::default(),
         retention_days: None,
         handoff_after: Duration::from_secs(60),
-        link_epochs: Default::default(),
     };
     let connected = slots.clone().try_acquire_owned().unwrap();
     let mut sim = Sim {

@@ -32,7 +32,6 @@ fn a_report_about_a_registration_the_workspace_left_is_refused() {
             of: Some(of.clone()),
             completed: None,
             probed: None,
-            in_pass: None,
         }
     };
     let refused = |store: &Store, of: &Registration| {
@@ -216,7 +215,6 @@ fn a_worktree_joins_its_repository_as_it_registers() {
         confirm: false,
         confirm_messages: false,
         confirm_inflight: false,
-        remote_messages: false,
     };
     let Outcome::Briefing { briefing } = call(&mut store, brief) else {
         panic!("a briefing");
@@ -229,75 +227,4 @@ fn a_worktree_joins_its_repository_as_it_registers() {
     assert_eq!(peers, ["tree-session"]);
     drop(store);
     fs::remove_dir_all(directory).unwrap();
-}
-
-#[test]
-fn a_remote_pass_that_a_re_enable_overtook_is_refused() {
-    let directory =
-        std::env::temp_dir().join(format!("langspan-remote-pass-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir(&directory).unwrap();
-    let mut store = Store::open(&directory.join("store.sqlite")).unwrap();
-    let epochs = LinkEpochs::default();
-    let mut step = 0;
-    let mut run = |store: &mut Store, command: Command| {
-        step += 1;
-        let turning_on = turning_on(store.state(), &command);
-        let execution = store
-            .execute(&format!("fixture-{step}"), &command, &command, 1)
-            .unwrap();
-        assert!(
-            !matches!(execution.outcome, Outcome::Error { .. }),
-            "{:?}",
-            execution.outcome
-        );
-        note_turned_on(&epochs, store.state(), turning_on);
-    };
-    let enable = |share_task: bool| Command::RemoteEnable {
-        workspace_id: "work".into(),
-        remote: "origin".into(),
-        participant: "4cd15d75f6dde20779806d27d9775866".into(),
-        name: "Bob".into(),
-        share_task,
-        publish_as_branch: false,
-        share_messages: false,
-    };
-    let observed_in = |store: &Store, pass: (&str, u64)| {
-        let (reply, _) = oneshot::channel();
-        let job = Job {
-            request: Request::new("observe", Command::Status),
-            reply,
-            of: None,
-            completed: None,
-            probed: None,
-            in_pass: Some((pass.0.to_owned(), pass.1)),
-        };
-        stale_pass(store.state(), &epochs, &job).map(|response| response.outcome)
-    };
-    let register = Command::WorkspaceRegister {
-        workspace_id: "work".into(),
-        root: "/work".into(),
-    };
-    run(&mut store, register);
-    run(&mut store, enable(false));
-    let pass = ("work", epochs.of("work"));
-    assert!(observed_in(&store, pass).is_none());
-    run(&mut store, enable(true));
-    assert!(
-        observed_in(&store, pass).is_none(),
-        "changing settings while on does not end a pass"
-    );
-    run(
-        &mut store,
-        Command::RemoteDisable {
-            workspace_id: "work".into(),
-        },
-    );
-    run(&mut store, enable(false));
-    assert!(matches!(
-        observed_in(&store, pass),
-        Some(Outcome::Error { code, .. }) if code == "remote_not_enabled"
-    ));
-    assert!(observed_in(&store, ("work", epochs.of("work"))).is_none());
-    let _ = fs::remove_dir_all(&directory);
 }

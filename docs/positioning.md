@@ -91,8 +91,7 @@ trees. Semantic awareness is a mechanism, not a new product category.
 [Source index](adr/0008-derived-source-index.md) and
 [argument-count alerts](adr/0029-break-alerts-at-write-time.md) document the
 current limits. Rename and removal alerts and linked-worktree semantic notices ship in
-v0.2.0. Same-count type/order checks remain roadmap work; cross-machine
-symbol publication is not a released capability. See
+v0.2.0. Same-count type/order checks remain roadmap work. See
 [B10](https://github.com/Langspan/LangSpan.dev/issues/29) and
 [C7](https://github.com/Langspan/LangSpan.dev/issues/44).
 
@@ -104,10 +103,8 @@ symbol publication is not a released capability. See
   `langspan setup` command connects detected hosts, starts the coordinator
   and installs a login service where supported. The install script, the
   Homebrew tap and the npm package are published.
-- Remote awareness is opt-in through Git metadata publications. Source
-  contents are excluded from these publications; task text requires its own
-  opt-in. This does not describe the coding-agent provider's data handling.
-  Remote activity is advisory and never locks another machine's files.
+- LangSpan does not share work between machines. This does not describe the
+  coding-agent provider's data handling.
 - Supported local holds are scoped and temporary. Writes outside hooks and
   late host-approved edits can bypass them. Host permissions remain
   authoritative. A hold does not establish cross-file semantic compatibility.
@@ -117,8 +114,7 @@ symbol publication is not a released capability. See
   default: a wait lasts at most part of one hook call and admits only an
   unchanged file. Do not promise an edit queue or that waiting reduces stops;
   see [B28: coordination policy](https://github.com/Langspan/LangSpan.dev/issues/171).
-- Native Claude Code and Codex observations, real two-machine briefing delivery,
-  scripted coordinator tests, and authored illustrations are different kinds
+- Native Claude Code and Codex observations,   scripted coordinator tests, and authored illustrations are different kinds
   of evidence. Antigravity CLI also has host-specific evidence with documented
   limits. Read [current host availability](reference-overview.md#current-availability)
   before naming supported hosts. Gemini CLI, Cursor and Hermes support was removed. The 5+5

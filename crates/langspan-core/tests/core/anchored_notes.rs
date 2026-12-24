@@ -324,7 +324,6 @@ fn brief(
             confirm_messages: false,
             confirm_inflight: false,
             defer_messages: false,
-            remote_messages: false,
             recent: false,
             recent_window_ms: None,
             mcp: false,

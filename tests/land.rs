@@ -9,9 +9,5 @@ mod land_gate_ci;
 mod landing;
 #[path = "land/moments_landed.rs"]
 mod moments_landed;
-#[path = "land/remote.rs"]
-mod remote;
-#[path = "land/remote_backoff.rs"]
-mod remote_backoff;
 #[path = "land/ship.rs"]
 mod ship;

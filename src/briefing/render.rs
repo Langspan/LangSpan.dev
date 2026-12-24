@@ -653,7 +653,6 @@ pub(crate) fn render_briefing_placed(
     let room = limit.saturating_sub(checks.len() + 1);
     if briefing.messages.is_empty()
         && briefing.retracted.is_empty()
-        && briefing.remote_messages.is_empty()
         && briefing.uncoordinated.is_empty()
         && room < PEERS_MINIMUM
     {
@@ -734,36 +733,6 @@ pub(crate) fn message_line(message: &langspan_core::Message) -> String {
         line.push_str(&format!(" (about {})", paths.join(", ")));
     }
     cut_message_line(line, message)
-}
-
-/// A teammate's message from another machine as a briefing line (ADR 0041):
-/// the name it chose, quoted, with the first 4 characters of its
-/// participant ID, since anyone can choose a teammate's name; then its
-/// quoted text and files, within `MESSAGE_LINE_LIMIT`.
-fn remote_message_line(view: &langspan_core::RemoteMessageView) -> String {
-    let mut line = format!(
-        "- From {} (another machine, {})",
-        quoted(&clean(&view.name, 64)),
-        clean(&view.participant, 128)
-            .chars()
-            .take(4)
-            .collect::<String>()
-    );
-    if let Some(from) = &view.message.from {
-        line.push_str(&format!(", session {}", clean(from, 41)));
-    }
-    line.push_str(&format!(
-        ": {:?}",
-        clean(&view.message.text, langspan_core::MESSAGE_BYTES)
-    ));
-    if !view.message.paths.is_empty() {
-        let paths: Vec<String> = view.message.paths.iter().map(|p| quoted(p)).collect();
-        line.push_str(&format!(" about {}", paths.join(", ")));
-    }
-    if line.len() > langspan_core::MESSAGE_LINE_LIMIT {
-        line = truncate(&line, langspan_core::MESSAGE_LINE_LIMIT);
-    }
-    line
 }
 
 /// The peer briefing's text within `limit`, and the briefing cut to the
@@ -978,7 +947,6 @@ pub(crate) fn render_peers_placed(
     let mut omitted = briefing.omitted_peers as usize;
     let mut used = text.len();
     let mut local: Vec<(String, Option<String>, bool, PeerPlacing)> = Vec::new();
-    let mut remote = String::new();
     let mut peers_placed: Vec<Option<PeerPlacing>> = vec![None; briefing.peers.len()];
     for (index, peer) in briefing.peers.iter().enumerate() {
         let short = |id: &str| id.chars().take(8).collect::<String>();
@@ -1100,47 +1068,6 @@ pub(crate) fn render_peers_placed(
         used += line.len();
         local.push((line, with_presence, bare, placing));
     }
-    let mut shown = Vec::new();
-    for peer in &briefing.remote {
-        let work = &peer.work;
-        let mut line = format!(
-            "- {}'s {} session {} on another machine",
-            quoted(&peer.name),
-            clean(&work.host, 32),
-            clean(&work.session, 16)
-        );
-        if let Some(branch) = &work.branch_ref {
-            line.push_str(&format!(
-                " on branch {}",
-                quoted(branch.strip_prefix("refs/heads/").unwrap_or(branch))
-            ));
-        }
-        line.push_str(&format!(" (last heard {}):", age(peer.received_age_ms)));
-        for (label, paths) in [
-            ("shares files with your work", &peer.overlap),
-            ("editing now", &work.editing),
-            ("edited", &work.recent),
-        ] {
-            if !paths.is_empty() {
-                line.push_str(&format!(" {label}: {};", list(paths)));
-            }
-        }
-        if let Some(task) = work.summary.as_deref().filter(|task| !task.is_empty()) {
-            line.push_str(&format!(" task: {};", quoted(task)));
-        }
-        let whole = line.len() <= PEER_LINE_LIMIT;
-        let mut line = truncate(&line, PEER_LINE_LIMIT);
-        line.push('\n');
-        if used + line.len() + footer.len() + 64 > limit {
-            omitted += 1;
-            shown.push(false);
-            continue;
-        }
-        used += line.len();
-        remote.push_str(&line);
-        shown.push(whole);
-    }
-    keep_placed(&mut placed.remote, &shown);
     for (line, with_presence, bare, mut placing) in local {
         let counted = if bare { 0 } else { line.len() };
         match with_presence {
@@ -1192,7 +1119,6 @@ pub(crate) fn render_peers_placed(
         }
         true
     });
-    text.push_str(&remote);
     if !recent.is_empty() {
         text.push_str(&recent);
         text.push('\n');
@@ -1573,13 +1499,11 @@ pub(crate) fn has_peer_content(briefing: &langspan_core::Briefing) -> bool {
         .is_some_and(|s| !s.notices.is_empty())
         || !briefing.peers.is_empty()
         || !briefing.stale_reads.is_empty()
-        || !briefing.remote.is_empty()
         || !briefing.interface_changes.is_empty()
         || !briefing.inflight.is_empty()
         || !briefing.notes.is_empty()
         || !briefing.messages.is_empty()
         || !briefing.retracted.is_empty()
-        || !briefing.remote_messages.is_empty()
         || !briefing.checkout_changes.is_empty()
         || !briefing.reserved.is_empty()
         || briefing

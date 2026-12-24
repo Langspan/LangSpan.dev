@@ -70,7 +70,7 @@ fn every_vector_encodes_to_the_bytes_it_was_read_from() {
         assert_eq!(encoded, wire(&name), "{name}");
         walked += 1;
     }
-    assert!(walked >= 99, "{walked} vectors");
+    assert!(walked >= 94, "{walked} vectors");
 }
 
 /// A table of vectors to edit: on each line, a vector's name, some of its
@@ -511,19 +511,6 @@ fn the_daemon_and_store_vectors_keep_their_meaning() {
         Outcome::Compaction { report }
             if report.snapshot_seq == Some(812_440) && report.held_by.as_deref().unwrap().contains("lease-7")
     ));
-    let sent = "remote-sent-since-response-v10.json";
-    assert!(matches!(
-        outcome(sent),
-        Outcome::RemoteSent {
-            since_ms: Some(1_788_134_400_000),
-            ..
-        }
-    ));
-    let earlier: Response = read(&edited(sent, r#","since_ms":1788134400000"#, ""));
-    assert!(matches!(
-        earlier.outcome,
-        Outcome::RemoteSent { since_ms: None, .. }
-    ));
 }
 
 #[test]
@@ -953,8 +940,8 @@ fn a_client_of_0_70_0_is_sent_only_field_names_it_declares() {
     );
 }
 
-const REFUSED_OF_0_70_0: &str = "between_steps count examples git_trouble observe_wake record_git_trouble \
-    record_usage report report_keys retire_example show_example today \
+const REFUSED_OF_0_70_0: &str = "between_steps count examples git_trouble forget_remote observe_remote observe_wake record_git_trouble \
+    record_usage remote_disable remote_enable remote_outbox remote_published remote_sent remote_withdrawn report report_keys retire_example show_example today \
     trails usage wake_answer wake_attach wake_disable wake_enable";
 
 #[test]

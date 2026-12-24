@@ -18,7 +18,6 @@ mod state_split;
 const REQUIRED_STATUS_PARTS: &[&str] = &[
     "workspaces",
     "workspace_git",
-    "remote_peers",
     "scan_failures",
     "adoptions",
     "activity",
@@ -26,8 +25,7 @@ const REQUIRED_STATUS_PARTS: &[&str] = &[
 
 /// Everything that would explain "why is nothing being coordinated": is the
 /// coordinator reachable, are hooks installed and pointing at it, is each
-/// workspace being scanned and indexed, is publication working. Exit 0 only
-/// when nothing needs attention.
+/// workspace being scanned and indexed. Exit 0 only when nothing needs attention.
 pub fn doctor(
     state_dir: &std::path::Path,
     root: Option<&std::path::Path>,
@@ -469,8 +467,8 @@ fn a_stale_request_id_follows_the_workspace_id_and_root_within_the_cap() {
     }
 }
 
-/// Per-workspace coordinator status findings: directory existence, scan state,
-/// index coverage and remote publication. Returns whether indexing is pending.
+/// Per-workspace coordinator status findings: directory existence, scan state
+/// and index coverage. Returns whether indexing is pending.
 fn workspace_status_findings(
     state_dir: &std::path::Path,
     state: &langspan_core::State,
@@ -564,38 +562,6 @@ fn workspace_status_findings(
                     ),
                 );
             }
-        }
-        if let Some(link) = state.remote_links().get(id) {
-            let heard = state
-                .remote_peers()
-                .values()
-                .filter(|peer| &peer.workspace_id == id)
-                .count();
-            note(
-                link.enabled || link.withdrawn,
-                match (link.enabled, link.withdrawn) {
-                    (true, _) => format!(
-                        "Workspace {id}: publishing to {:?} at {} as {:?}; {} publication(s) recorded; {heard} teammate(s) heard.{}",
-                        link.remote,
-                        crate::git::remote::peer_ref(link),
-                        link.name,
-                        link.sequence,
-                        if link.sequence == 0 {
-                            " Nothing has been published yet: either there is no work to publish or the remote is not accepting it; see the coordinator's log."
-                        } else {
-                            ""
-                        }
-                    ),
-                    (false, true) => {
-                        format!("Workspace {id}: publication is off and its ref is removed.")
-                    }
-                    (false, false) => format!(
-                        "Workspace {id}: publication is off but its ref {} has not yet been removed from {:?}. The coordinator keeps trying; if the host refuses deletions (see its log), delete the ref there by hand.",
-                        crate::git::remote::peer_ref(link),
-                        link.remote
-                    ),
-                },
-            );
         }
     }
     index_pending

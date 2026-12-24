@@ -31,7 +31,7 @@ A status says how far a feature has gone:
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
 | [Getting started](#getting-started) | 11 | 10 | 1 | 0 |
-| [Agent coordination](#agent-coordination) | 11 | 11 | 0 | 0 |
+| [Agent coordination](#agent-coordination) | 10 | 10 | 0 | 0 |
 | [Swarms](#swarms) | 5 | 2 | 0 | 3 |
 | [Live workspace](#live-workspace) | 2 | 2 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 7 | 6 | 1 | 0 |
@@ -254,17 +254,6 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Docs:** [docs/adr/0044-reserved-numbers.md](adr/0044-reserved-numbers.md)
 - **Tests:** `crates/langspan-core/tests/core/reservations.rs`, `tests/shipped/cli_transcript.rs`
 - **Verify:** langspan reserve SESSION adr --request-id ID prints a number above every one given out
-
-### Teammates on other machines
-
-`remote-sharing`: Publish this workspace's work summary to teammates through the Git remote and receive theirs, without pushing source.
-
-- **Status:** released
-- **Where you meet it:** `langspan remote enable|disable|outbox|sent WORKSPACE`, teammates in briefings
-- **Code:** `src/git/remote.rs`, `crates/langspan-core/src/remote.rs`
-- **Docs:** [docs/usage/share-context-through-a-git-remote.md](usage/share-context-through-a-git-remote.md)
-- **Tests:** `tests/land/remote.rs`, `tests/land/remote_backoff.rs`
-- **Verify:** langspan remote outbox WORKSPACE shows exactly what would be published
 
 ### Code index lookups
 

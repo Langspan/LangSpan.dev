@@ -21,11 +21,13 @@ arm64, Apple M6, release build of `feat/demonstration`.
 | 3 | A different file at the same moment is admitted: unrelated work is not serialized |
 | 4 | An edit from an old read is refused once, naming the session that changed the file; after reading again it is admitted |
 | 5 | An exported signature changes; the session whose file mentions it is told, with before and after |
-| 6 | Across two coordinators and one shared remote, each developer's agent is told of the other's work; a task line leaves only where its owner chose; work in another clone is never held |
+| 6 | Work in another clone is never held |
 | 7 | Conflicting branches are reported before anything runs; landing without evidence is refused; two developers' branches pass together on one exact tree; evidence for both is not evidence for one; that exact result lands |
 | 8 | With no coordinator a hook prints nothing; after a restart, earlier sessions are reported as uncoordinated until they act, and are coordinated again when they do |
-| 9 | The remote disappears: local coordination continues; it returns: publication resumes |
-| 10 | An ended session's edits stay reported, labelled; a developer who stops publishing disappears from the other's view |
+| 9 | An ended session's edits stay reported, labelled |
+
+The transcript also holds the steps on sharing work through a Git remote, which
+was removed on 24 December 2026.
 
 ## What it is not
 

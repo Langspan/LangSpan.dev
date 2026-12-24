@@ -216,8 +216,8 @@ LangSpan coordination conflict. Choose other work or retry this edit later. Coor
 owner_grant_off: "this command changes the policy every session's admission meets, which needs the owner's own action: set \"owner_grants\": true in ~/.local/state/langspan/config.json, run the command again, then set it back to false"
 ```
 
-**Cause:** the command changes what every session meets, or sends data off the
-machine, such as `policy set` or `remote enable`. An agent mustn't do that by
+**Cause:** the command changes what every session meets, or deletes
+records, such as `policy set` or `compact`. An agent mustn't do that by
 itself.
 
 **Fix:** if you mean it, run the command at your own terminal. `langspan` asks

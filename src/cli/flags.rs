@@ -434,23 +434,6 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
-        form: |words, _| words.starts_with(&["remote", "enable"]),
-        switches: &["--publish-as-branch"],
-        values: &[
-            "--root",
-            "--remote",
-            "--name",
-            "--share-task",
-            "--share-messages",
-        ],
-        ..Flags::NONE
-    },
-    Flags {
-        form: |words, _| words.starts_with(&["remote", "sent"]),
-        values: &["--limit"],
-        ..Flags::NONE
-    },
-    Flags {
         form: |words, _| words.starts_with(&["graph", "symbol"]),
         switches: &["--detail", "--rank", "--renamed"],
         values: &["--limit", "--session"],
@@ -530,7 +513,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words.first() == Some(&"message"),
-        values: &["--from", "--to", "--remote", "--to-symbol"],
+        values: &["--from", "--to", "--to-symbol"],
         switches: &["--to-path", "--now"],
         ..Flags::NONE
     },

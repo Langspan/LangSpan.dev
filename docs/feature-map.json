@@ -241,18 +241,6 @@
           "verify": "langspan reserve SESSION adr --request-id ID prints a number above every one given out"
         },
         {
-          "id": "remote-sharing",
-          "name": "Teammates on other machines",
-          "status": "released",
-          "summary": "Publish this workspace's work summary to teammates through the Git remote and receive theirs, without pushing source.",
-          "where": ["`langspan remote enable|disable|outbox|sent WORKSPACE`", "teammates in briefings"],
-          "commands": ["remote"],
-          "modules": ["src/git/remote.rs", "crates/langspan-core/src/remote.rs"],
-          "docs": ["docs/usage/share-context-through-a-git-remote.md"],
-          "tests": ["tests/land/remote.rs", "tests/land/remote_backoff.rs"],
-          "verify": "langspan remote outbox WORKSPACE shows exactly what would be published"
-        },
-        {
           "id": "code-index",
           "name": "Code index lookups",
           "status": "released",

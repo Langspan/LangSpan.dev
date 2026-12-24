@@ -143,32 +143,5 @@ pub(super) fn print_status(
             println!("Every record, history included: langspan status --all");
         }
     }
-    for link in state.remote_links().values() {
-        println!(
-            "{} {} to {:?} at {} as {:?}; last publication {}.",
-            match (link.enabled, link.withdrawn) {
-                (true, _) => "Publishing",
-                (false, true) => "No longer publishing",
-                (false, false) =>
-                    "Stopped publishing; its ref is still to be removed from the remote:",
-            },
-            link.workspace_id,
-            link.remote,
-            crate::git::remote::peer_ref(link),
-            link.name,
-            link.sequence
-        );
-    }
-    for peer in state.remote_peers().values() {
-        println!(
-            "Teammate {:?} ({}): publication {}, {} session(s), received in generation {} at {} ms.",
-            peer.publication.name,
-            peer.publication.participant,
-            peer.publication.sequence,
-            peer.publication.work.len(),
-            peer.generation,
-            peer.received_ms
-        );
-    }
     Ok(())
 }

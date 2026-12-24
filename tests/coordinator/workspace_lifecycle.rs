@@ -757,32 +757,6 @@ fn removal_is_a_dry_run_until_applied_and_waits_for_admissions_and_sharing() {
     assert_eq!(home.status()["workspaces"], status_before["workspaces"]);
     assert_eq!(home.status()["sessions"], status_before["sessions"]);
 
-    home.ok(&[
-        "remote",
-        "enable",
-        "shared",
-        "--name",
-        "Alice",
-        "--request-id",
-        "re",
-    ]);
-    let refused = home.json(&[
-        "workspace",
-        "remove",
-        "shared",
-        "--apply",
-        "--request-id",
-        "r2",
-    ]);
-    assert_eq!(refused["outcome"]["code"], "remote_sharing_on");
-    assert!(
-        refused["outcome"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("langspan remote disable shared"),
-        "{refused}"
-    );
-
     let removed = home.ok(&[
         "workspace",
         "remove",

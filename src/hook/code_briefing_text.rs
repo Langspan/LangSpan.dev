@@ -334,7 +334,7 @@ fn delivered_messages_are_always_shown_and_the_code_section_yields_visibly() {
             paths: vec![format!("src/{}.rs", "p".repeat(120))],
             acknowledged: Vec::new(),
             retracted: false,
-            remote: false,
+            remote: Default::default(),
             sender_source: None,
         })
         .collect();

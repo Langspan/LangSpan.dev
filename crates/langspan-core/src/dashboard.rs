@@ -1,5 +1,5 @@
 //! A bounded, read-only account of everything this coordinator knows: every
-//! local session, every teammate's published session, what is held, what
+//! local session, what is held, what
 //! overlaps, and the evidence and health around them. It is the dashboard's
 //! one source. Built from projected state only; the daemon adds the facts
 //! that only its stores hold (recorded denials, index coverage, uptime).
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Applicability, BRIEF_HORIZON_MS, CheckResult, ClockAnchor, CollisionList, GraphCoverage,
-    LivenessStatus, QueuedLanding, REMOTE_HORIZON_MS, Recipient, RefusedRow, State, live_lease,
+    LivenessStatus, QueuedLanding, Recipient, RefusedRow, State, live_lease,
 };
 
 /// Agent rows in one view, at most.
@@ -38,18 +38,12 @@ const DENIAL_BYTES: usize = 3 * 1024;
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentState {
-    /// Holds a current admission (local), or publishes files being edited
-    /// now (a teammate heard within the horizon).
+    /// Holds a current admission.
     Editing,
-    /// Local, with recorded activity within the briefing horizon.
+    /// With recorded activity within the briefing horizon.
     Active,
-    /// A teammate's session in a publication heard within the horizon.
-    Published,
-    /// Local and registered in this daemon run, with no recent activity.
+    /// Registered in this daemon run, with no recent activity.
     Idle,
-    /// A teammate's session whose publication is older than the horizon or
-    /// was received before this daemon started.
-    Unheard,
     /// The host reported the session over.
     Ended,
     /// The session's process was observed to have exited.
@@ -60,19 +54,18 @@ pub enum AgentState {
 
 impl AgentState {
     fn is_active(self) -> bool {
-        matches!(self, Self::Editing | Self::Active | Self::Published)
+        matches!(self, Self::Editing | Self::Active)
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecentFile {
     pub path: String,
-    /// Absent where no comparable time exists: a teammate's file, or one
-    /// edited in an earlier daemon run.
+    /// Absent for one edited in an earlier daemon run.
     pub age_ms: Option<u64>,
 }
 
-/// One agent session, local or a teammate's.
+/// One agent session.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AgentRow {
     /// An opaque identity, stable across views: the same session on every
@@ -84,17 +77,14 @@ pub struct AgentRow {
     /// worktrees of one repository share. Absent from an older coordinator.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// Always true: 0.70.0 reads it.
     pub local: bool,
-    /// The teammate's published name; absent for this machine.
-    pub machine: Option<String>,
     /// `claude-code`, `codex`, or what the session ID names.
     pub host: String,
     /// The first characters of the host's session ID.
     pub session: String,
-    /// The full logical session ID, for a local session.
+    /// The full logical session ID.
     pub session_id: Option<String>,
-    /// The local workspace: the session's, or the one that received the
-    /// teammate's publication.
     pub workspace_id: String,
     pub branch_ref: Option<String>,
     pub task: Option<String>,
@@ -105,15 +95,13 @@ pub struct AgentRow {
     pub more_files: u32,
     pub state: AgentState,
     pub liveness: Option<LivenessStatus>,
-    /// Local: time since the session's last recorded activity in this run.
+    /// Time since the session's last recorded activity in this run.
     pub active_age_ms: Option<u64>,
-    /// A teammate: time since this daemon last received their publication.
-    pub heard_age_ms: Option<u64>,
-    /// Local: the session that took over this ended session's uncommitted
+    /// The session that took over this ended session's uncommitted
     /// work (issue #161).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adopted_by: Option<String>,
-    /// Local: ended sessions whose uncommitted work this session took
+    /// Ended sessions whose uncommitted work this session took
     /// over, at most `ADOPTED_SHOWN`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub adopted: Vec<String>,
@@ -133,13 +121,12 @@ pub struct EditRow {
     pub base_unknown: bool,
 }
 
-/// A file that two or more agents, local or remote, touched recently.
+/// A file that two or more agents touched recently.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OverlapRow {
     pub workspace_id: String,
     pub path: String,
-    /// Labels of the agents: `host prefix`, or `name: host prefix`, at most
-    /// `DASHBOARD_PATHS`. Labels are shortened and can collide.
+    /// Labels of the agents: `host prefix`, at most `DASHBOARD_PATHS`. Labels are shortened and can collide.
     pub agents: Vec<String>,
     /// At least one of them is editing it now.
     pub editing: bool,
@@ -279,17 +266,6 @@ pub struct ScanRow {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct PublishRow {
-    pub remote: String,
-    pub name: String,
-    pub enabled: bool,
-    pub withdrawn: bool,
-    pub share_task: bool,
-    /// The last sequence recorded as pushed; zero when none was.
-    pub sequence: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WorkspaceRow {
     pub workspace_id: String,
     /// The overlap group, as on the agent rows. Absent from an older
@@ -301,8 +277,7 @@ pub struct WorkspaceRow {
     /// Sessions registered in this daemon run.
     pub sessions: u32,
     pub scan_failure: Option<ScanRow>,
-    pub publishing: Option<PublishRow>,
-    /// Teammates whose publication this workspace holds.
+    /// Always 0: 0.70.0 reads it.
     pub teammates: u32,
     /// Filled by the daemon from the source index; absent when the index
     /// could not be read.
@@ -319,11 +294,10 @@ pub struct Dashboard {
     pub generation: u64,
     /// Filled by the daemon.
     pub uptime_ms: Option<u64>,
-    /// Agents editing, active or heard from recently, on every machine.
+    /// Agents editing or active.
     pub active_agents: u32,
-    /// Teammates heard from within the horizon in this daemon run.
+    /// Always 0, as `teammates_known`: 0.70.0 reads both.
     pub teammates_heard: u32,
-    /// Teammates whose publication is held, however old.
     pub teammates_known: u32,
     pub agents: Vec<AgentRow>,
     pub more_agents: u32,
@@ -511,7 +485,6 @@ fn agent_cost(row: &AgentRow) -> usize {
         + encoded_opts(&[
             &row.id,
             &row.group,
-            &row.machine,
             &row.session_id,
             &row.branch_ref,
             &row.task,
@@ -530,8 +503,7 @@ struct Touch {
     /// The repository, or the workspace when its repository is unknown.
     group: String,
     path: String,
-    /// The full session identity, local or published: what makes two
-    /// touches two sessions. Labels are shortened and can collide.
+    /// The full session identity: what makes two touches two sessions. Labels are shortened and can collide.
     session: String,
     label: String,
     editing: bool,
@@ -560,27 +532,21 @@ fn push_touches<'a>(
     }
 }
 
-/// Every local session, then every teammate's published one, current
-/// activity first. Also returns the overlap candidates each contributes.
+/// Every session, current activity first. Also returns the overlap candidates each contributes.
 fn agents(state: &State, now_ms: u64) -> (Vec<AgentRow>, Vec<Touch>) {
     let mut rows = Vec::new();
     let mut touches = Vec::new();
     push_local_agents(state, now_ms, &mut rows, &mut touches);
-    push_peer_agents(state, now_ms, &mut rows, &mut touches);
     rows.sort_by(|a, b| {
         (
             a.state,
-            a.active_age_ms.or(a.heard_age_ms).unwrap_or(u64::MAX),
-            !a.local,
-            a.machine.as_deref(),
+            a.active_age_ms.unwrap_or(u64::MAX),
             a.session.as_str(),
             a.session_id.as_deref(),
         )
             .cmp(&(
                 b.state,
-                b.active_age_ms.or(b.heard_age_ms).unwrap_or(u64::MAX),
-                !b.local,
-                b.machine.as_deref(),
+                b.active_age_ms.unwrap_or(u64::MAX),
                 b.session.as_str(),
                 b.session_id.as_deref(),
             ))
@@ -682,7 +648,6 @@ fn push_local_agents(
             id: Some(identity),
             group: Some(group),
             local: true,
-            machine: None,
             more_files,
             host,
             session: prefix,
@@ -702,7 +667,6 @@ fn push_local_agents(
             state: state_now,
             liveness,
             active_age_ms,
-            heard_age_ms: None,
             adopted_by: state.adoptions.get(id).map(|a| clip(&a.session_id)),
             adopted: state
                 .adoptions
@@ -715,72 +679,7 @@ fn push_local_agents(
     }
 }
 
-fn push_peer_agents(
-    state: &State,
-    now_ms: u64,
-    rows: &mut Vec<AgentRow>,
-    touches: &mut Vec<Touch>,
-) {
-    for peer in state.remote_peers.values() {
-        let heard_age_ms = current_age(state, now_ms, peer.received_ms, peer.generation);
-        let fresh = heard_age_ms.is_some_and(|age| age <= REMOTE_HORIZON_MS);
-        let group = overlap_group(state, &peer.workspace_id);
-        for work in &peer.publication.work {
-            // Participant, host and session are validated IDs, which never contain `:`.
-            let identity = format!(
-                "peer:{}:{}:{}",
-                peer.publication.participant, work.host, work.session
-            );
-            if fresh {
-                let label = format!("{}: {} {}", peer.publication.name, work.host, work.session);
-                push_touches(
-                    touches,
-                    &group,
-                    &identity,
-                    &label,
-                    work.editing.iter().map(String::as_str),
-                    work.recent.iter().map(String::as_str),
-                );
-            }
-            let (editing, recent, more_files) = agent_files(
-                work.editing.iter().map(String::as_str),
-                work.recent
-                    .iter()
-                    .filter(|p| !work.editing.contains(p))
-                    .map(|p| (p.as_str(), None)),
-            );
-            rows.push(AgentRow {
-                id: Some(identity),
-                group: Some(group.clone()),
-                local: false,
-                machine: Some(clip(&peer.publication.name)),
-                host: clip(&work.host),
-                session: clip(&work.session),
-                session_id: None,
-                workspace_id: clip(&peer.workspace_id),
-                branch_ref: clip_opt(work.branch_ref.as_ref()),
-                task: clip_opt(work.summary.as_ref()),
-                intent: None,
-                more_files,
-                editing,
-                recent,
-                state: match (fresh, work.editing.is_empty()) {
-                    (true, false) => AgentState::Editing,
-                    (true, true) => AgentState::Published,
-                    (false, _) => AgentState::Unheard,
-                },
-                liveness: None,
-                active_age_ms: None,
-                heard_age_ms,
-                adopted_by: None,
-                adopted: Vec::new(),
-            });
-        }
-    }
-}
-
-/// Linked worktrees of one repository share their files' relative paths;
-/// a teammate's paths are relative to the same repository.
+/// Linked worktrees of one repository share their files' relative paths.
 fn overlap_group(state: &State, workspace_id: &str) -> String {
     match state.workspace_git.get(workspace_id) {
         Some(git) => format!("repository:{}", git.repository_id),
@@ -792,11 +691,6 @@ fn overlaps(state: &State, touches: Vec<Touch>) -> Vec<OverlapRow> {
     let mut names: BTreeMap<String, String> = BTreeMap::new();
     for id in state.workspaces.keys().rev() {
         names.insert(overlap_group(state, id.as_str()), id.to_string());
-    }
-    for peer in state.remote_peers.values() {
-        names
-            .entry(overlap_group(state, &peer.workspace_id))
-            .or_insert_with(|| peer.workspace_id.clone());
     }
     type Sessions = BTreeMap<String, String>;
     let mut files: BTreeMap<(String, String), (Sessions, bool)> = BTreeMap::new();
@@ -1000,21 +894,7 @@ fn workspace_rows(state: &State, now_ms: u64) -> (Vec<WorkspaceRow>, u32) {
                     detail: clip(&f.detail),
                     age_ms: current_age(state, now_ms, f.at_ms, f.generation),
                 }),
-                publishing: state.remote_links.get(id).map(|l| PublishRow {
-                    remote: clip(&l.remote),
-                    name: clip(&l.name),
-                    enabled: l.enabled,
-                    withdrawn: l.withdrawn,
-                    share_task: l.share_task,
-                    sequence: l.sequence,
-                }),
-                teammates: count(
-                    state
-                        .remote_peers
-                        .values()
-                        .filter(|p| &p.workspace_id == id)
-                        .count(),
-                ),
+                teammates: 0,
                 coverage: None,
             }
         }),
@@ -1024,10 +904,6 @@ fn workspace_rows(state: &State, now_ms: u64) -> (Vec<WorkspaceRow>, u32) {
             360 + encoded_strs(&[&row.workspace_id, &row.root])
                 + encoded_opts(&[&row.group, &row.branch_ref])
                 + row.scan_failure.as_ref().map_or(0, |s| encoded(&s.detail))
-                + row
-                    .publishing
-                    .as_ref()
-                    .map_or(0, |p| encoded_strs(&[&p.remote, &p.name]))
         },
     )
 }
@@ -1124,16 +1000,6 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
 
     let (workspaces, more_workspaces) = workspace_rows(state, now_ms);
 
-    let (mut heard, mut known) = (BTreeSet::new(), BTreeSet::new());
-    for peer in state.remote_peers.values() {
-        known.insert(&peer.publication.participant);
-        if current_age(state, now_ms, peer.received_ms, peer.generation)
-            .is_some_and(|age| age <= REMOTE_HORIZON_MS)
-        {
-            heard.insert(&peer.publication.participant);
-        }
-    }
-
     let (swarms, more_swarms) = crate::swarm::views(state, now_ms);
     Dashboard {
         swarms,
@@ -1141,8 +1007,8 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
         generation: state.generation,
         uptime_ms: None,
         active_agents,
-        teammates_heard: count(heard.len()),
-        teammates_known: count(known.len()),
+        teammates_heard: 0,
+        teammates_known: 0,
         agents,
         more_agents,
         editing,

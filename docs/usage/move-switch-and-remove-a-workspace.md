@@ -36,7 +36,7 @@ keeps its records.*
 
 `workspace list [--after ID] [--json]` shows every workspace with its root and
 whether it exists, its current sessions, notes, pending messages, check
-records, and whether its automatic check and remote sharing are on. It answers
+records, and whether its automatic check is on. It answers
 a page at a time, in workspace ID order: at most 100 workspaces, and fewer when
 long roots would not fit one frame. When more remain, the page ends with
 `More: langspan workspace list --after ID` (`next` in the JSON); run that for
@@ -115,7 +115,6 @@ history. A hook event from that root later registers it again, empty.
 | Refusal | Cause and what to do |
 | --- | --- |
 | `workspace_busy` | A session holds an admission there, or a landing holds or waits for its push turn. Wait until it ends. |
-| `remote_sharing_on` | Remote sharing is on. Run `langspan remote disable ID` first, so the published ref is removed, and wait until that ref is gone (`langspan doctor` shows its progress): the daemon removes it through the old checkout's remote. |
 
 A refusal is recorded under its request ID; retry with a new one.
 

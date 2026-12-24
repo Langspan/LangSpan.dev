@@ -123,7 +123,6 @@ fn brief_cmd(session_id: &str, deliver: bool, changes_only: bool, confirm: bool)
         confirm,
         confirm_messages: false,
         confirm_inflight: false,
-        remote_messages: false,
     }
 }
 
@@ -530,7 +529,6 @@ proptest! {
             confirm_messages: false,
             confirm_inflight: false,
             defer_messages: false,
-            remote_messages: false,
             inflight: inflight.clone(),
             inflight_partial,
             mentioned: BTreeSet::new(),

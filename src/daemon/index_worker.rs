@@ -406,7 +406,7 @@ pub(super) fn index_worker(
     index: Result<crate::graph::Index, OpenFailure>,
     generation: u64,
 ) {
-    super::remote_worker::panic_in_thread_for_test();
+    super::host_worker::panic_in_thread_for_test();
     let mut index = match index {
         Ok(index) => index,
         Err(error) => {

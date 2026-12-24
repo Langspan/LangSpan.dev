@@ -4,13 +4,13 @@ pub use crate::ids::registration::Registration;
 
 mod connection;
 mod endpoint;
+mod host_worker;
 mod index_queries;
 mod index_worker;
 mod liveness_worker;
 mod plan_query;
 mod prepare;
 mod refusals;
-mod remote_worker;
 mod repository;
 mod request_id;
 mod request_validation;
@@ -32,6 +32,7 @@ pub use websocket::tokens::{issue_token, revoke_token};
 mod unix {
     use super::Registration;
     use super::connection::{Context, MAX_HELD, accept_socket};
+    use super::host_worker::host_worker;
     use super::index_queries::{
         checked_calls, graph_blind_spots, graph_context, graph_inflight, graph_map, graph_path,
         graph_query, observe_elsewhere, outline_read, prepare_brief,
@@ -42,7 +43,6 @@ mod unix {
     };
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
-    use super::remote_worker::{LinkEpochs, host_worker, remote_worker};
     use super::scan_worker::{self, ScanResult};
     use super::subscriptions::Hub;
     use super::workspace_reader::{Completed, Inputs, Reader};
@@ -68,9 +68,6 @@ mod unix {
         pub(super) io_timeout_ms: u64,
         pub(super) request_timeout_ms: u64,
         max_clients: usize,
-        /// How often each publishing workspace is fetched and, if due,
-        /// published.
-        remote_pass_ms: u64,
         /// How long a workspace's sessions must stop writing before its
         /// automatic check starts, so one burst of batches runs one check.
         auto_check_debounce_ms: u64,
@@ -107,6 +104,9 @@ mod unix {
         /// accepted, so a file written for it loads, and never read.
         #[serde(rename = "dispatch")]
         _dispatch: serde::de::IgnoredAny,
+        /// Of the removed sharing with other computers (ADR 0006): as above.
+        #[serde(rename = "remote_pass_ms")]
+        _remote_pass_ms: serde::de::IgnoredAny,
         /// The opt-in loopback WebSocket (issue #653): off unless set.
         websocket: Option<super::websocket::Settings>,
     }
@@ -116,7 +116,6 @@ mod unix {
                 io_timeout_ms: 2000,
                 request_timeout_ms: 4000,
                 max_clients: 32,
-                remote_pass_ms: 5000,
                 auto_check_debounce_ms: 2000,
                 retention_days: None,
                 flaky_rerun_max_s: 30,
@@ -131,6 +130,7 @@ mod unix {
                 outline_min_bytes: OUTLINE_MIN_BYTES,
                 owner_grants: false,
                 _dispatch: serde::de::IgnoredAny,
+                _remote_pass_ms: serde::de::IgnoredAny,
                 websocket: None,
             }
         }
@@ -167,7 +167,6 @@ mod unix {
             if !(100..=5000).contains(&result.io_timeout_ms)
                 || !(100..=5000).contains(&result.request_timeout_ms)
                 || !(1..=128).contains(&result.max_clients)
-                || !(200..=600_000).contains(&result.remote_pass_ms)
                 || !(50..=60_000).contains(&result.auto_check_debounce_ms)
                 || result.flaky_rerun_max_s > 3600
                 || !(1000..=86_400_000).contains(&result.notify_kind_interval_ms)
@@ -185,7 +184,7 @@ mod unix {
                 })
             {
                 return Err(
-                    "config limits: io_timeout_ms/request_timeout_ms 100..5000, max_clients 1..128, remote_pass_ms 200..600000, auto_check_debounce_ms 50..60000, flaky_rerun_max_s 0..3600, notify_kind_interval_ms 1000..86400000, notify_hourly_limit 1..60, notify_handoff_after_ms 1000..86400000, host_check_ms 100..86400000, recent_window_ms 60000..86400000, outline_min_lines 1..1000000, outline_min_bytes 1..1048576, retention_days 7..3650"
+                    "config limits: io_timeout_ms/request_timeout_ms 100..5000, max_clients 1..128, auto_check_debounce_ms 50..60000, flaky_rerun_max_s 0..3600, notify_kind_interval_ms 1000..86400000, notify_hourly_limit 1..60, notify_handoff_after_ms 1000..86400000, host_check_ms 100..86400000, recent_window_ms 60000..86400000, outline_min_lines 1..1000000, outline_min_bytes 1..1048576, retention_days 7..3650"
                         .into(),
                 );
             }
@@ -211,7 +210,6 @@ mod unix {
         of: Option<Registration>,
         pub(super) completed: Option<Completed>,
         pub(super) probed: Option<Probed>,
-        pub(super) in_pass: Option<(String, u64)>,
     }
     impl Job {
         /// A client's request, answered on `reply`.
@@ -223,7 +221,6 @@ mod unix {
                 of,
                 completed: None,
                 probed: None,
-                in_pass: None,
             }
         }
     }
@@ -617,7 +614,6 @@ mod unix {
         let (owner_slots, owner_held) = (slots.clone(), held.clone());
         let (owner_activity, owner_hub) = (activity.clone(), hub.clone());
         let max_clients = config.max_clients;
-        let link_epochs = LinkEpochs::default();
         struct OwnerGuard {
             _lock: std::fs::File,
             _index_ready: super::index_worker::IndexSchemaReady,
@@ -651,7 +647,6 @@ mod unix {
             write_counts,
             retention_days,
             handoff_after,
-            link_epochs: link_epochs.clone(),
         };
         std::thread::Builder::new()
             .name("langspan-owner".into())
@@ -676,22 +671,6 @@ mod unix {
                     }
                 }
             })?;
-        {
-            let sender = sender.clone();
-            let directory = directory.clone();
-            let pass = config.remote_pass_ms;
-            std::thread::Builder::new()
-                .name("langspan-remote".into())
-                .spawn(move || {
-                    remote_worker(
-                        sender,
-                        directory,
-                        generation,
-                        Duration::from_millis(pass),
-                        link_epochs,
-                    )
-                })?;
-        }
         {
             let sender = sender.clone();
             let directory = directory.clone();
@@ -729,26 +708,6 @@ mod unix {
         request_id: String,
         command: Command,
     ) -> Option<Outcome> {
-        send(sender, of, None, request_id, command)
-    }
-
-    pub(super) fn ask_in_pass(
-        sender: &mpsc::SyncSender<Job>,
-        (workspace_id, epoch): (&str, u64),
-        request_id: String,
-        command: Command,
-    ) -> Option<Outcome> {
-        let in_pass = Some((workspace_id.to_owned(), epoch));
-        send(sender, None, in_pass, request_id, command)
-    }
-
-    fn send(
-        sender: &mpsc::SyncSender<Job>,
-        of: Option<Registration>,
-        in_pass: Option<(String, u64)>,
-        request_id: String,
-        command: Command,
-    ) -> Option<Outcome> {
         let (reply, receive) = oneshot::channel();
         sender
             .try_send(Job {
@@ -757,7 +716,6 @@ mod unix {
                 of,
                 completed: None,
                 probed: None,
-                in_pass,
             })
             .ok()?;
         receive
@@ -782,42 +740,6 @@ mod unix {
                 of.root.display()
             ),
         ))
-    }
-
-    pub(super) fn stale_pass(state: &State, epochs: &LinkEpochs, job: &Job) -> Option<Response> {
-        let (workspace_id, epoch) = job.in_pass.as_ref()?;
-        (epochs.of(workspace_id) != *epoch).then(|| {
-            error(
-                job.request.request_id.clone(),
-                state.generation(),
-                ErrorCode::RemoteNotEnabled,
-                format!(
-                    "publication for {workspace_id} was turned off and on again during this pass; nothing was recorded"
-                ),
-            )
-        })
-    }
-
-    pub(super) fn turning_on(state: &State, command: &Command) -> Option<String> {
-        let Command::RemoteEnable { workspace_id, .. } = command else {
-            return None;
-        };
-        let on = state
-            .remote_links()
-            .get(workspace_id)
-            .is_some_and(|link| link.enabled);
-        (!on).then(|| workspace_id.clone())
-    }
-
-    pub(super) fn note_turned_on(epochs: &LinkEpochs, state: &State, turning_on: Option<String>) {
-        if let Some(workspace_id) = turning_on
-            && state
-                .remote_links()
-                .get(&workspace_id)
-                .is_some_and(|link| link.enabled)
-        {
-            epochs.turned_on(&workspace_id);
-        }
     }
 
     /// Why a request of another protocol version is refused.
@@ -1383,11 +1305,11 @@ pub use unix::run;
 #[cfg(all(test, unix))]
 mod config_tests {
     #[test]
-    fn a_config_that_still_switches_dispatch_loads_with_its_other_keys() {
+    fn a_config_with_keys_of_removed_features_loads_with_its_other_keys() {
         let state = std::env::temp_dir().join(format!("ls-config-dispatch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&state);
         for on in [true, false] {
-            let text = format!(r#"{{"dispatch":{on},"owner_grants":true}}"#);
+            let text = format!(r#"{{"dispatch":{on},"remote_pass_ms":{on},"owner_grants":true}}"#);
             crate::fs::local::replace_private(&state, "config.json", text.as_bytes()).unwrap();
             assert!(super::unix::Config::read(&state).unwrap().owner_grants);
         }

@@ -41,7 +41,6 @@ pub const CAPABILITIES: &[&str] = &[
     "place_told",
     "push_messages",
     "refused_roots",
-    "remote_messages",
     "rename_held",
     "rename_holds",
     "renames",

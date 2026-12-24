@@ -39,10 +39,6 @@ impl Transcript {
         std::fs::create_dir_all(base.join("home")).unwrap();
         support::private_dir(&base.join("state"));
         std::fs::write(base.join("work/src/lib.rs"), LIB).unwrap();
-        let config = base.join("state/config.json");
-        std::fs::write(&config, "{\"remote_pass_ms\":600000}\n").unwrap();
-        std::fs::set_permissions(&config, std::os::unix::fs::PermissionsExt::from_mode(0o600))
-            .unwrap();
         let mut daemon = Command::new(env!("CARGO_BIN_EXE_langspan"));
         support::in_home(&mut daemon, &base.join("home"))
             .env("LANGSPAN_AUTOSTART", "off")
@@ -252,12 +248,7 @@ cases! {
     InterfaceHeld => "admit tool, interface held",
     LeadWrite => "admit tool, lead write",
     SourceObserved => "observe source",
-    RemoteLink => "remote enable",
-    RemoteDisabled => "remote disable",
-    RemoteOutbox => "remote outbox",
-    RemoteSent => "remote sent",
     Compaction => "compact",
-    RemoteObserved => "observe remote",
     CheckRecorded => "record check",
     Checks => "check status",
     FlakyTests => "flaky tests",
@@ -1102,40 +1093,6 @@ fn transcript_of_the_remaining_outcomes() {
             "files": [{"path": "src/lib.rs", "state": {"type": "present", "digest": digest("d")}}]}),
     );
 
-    t.request(
-        "remote enable",
-        "r-r1",
-        json!({"op": "remote_enable", "workspace_id": "w", "remote": "origin",
-            "participant": "0123456789abcdef0123456789abcdef", "name": "alice", "share_task": false}),
-    );
-    t.request(
-        "remote published",
-        "r-r4",
-        json!({"op": "remote_published", "workspace_id": "w", "sequence": 1,
-            "signature": "signature-one", "payload": "{}", "published_at_ms": 1_800_000_000_000_u64}),
-    );
-    t.request(
-        "remote outbox",
-        "read",
-        json!({"op": "remote_outbox", "workspace_id": "w"}),
-    );
-    t.request(
-        "remote sent",
-        "read",
-        json!({"op": "remote_sent", "workspace_id": "w", "limit": 10}),
-    );
-    t.request(
-        "observe remote",
-        "r-r2",
-        json!({"op": "observe_remote", "workspace_id": "w",
-            "publication": {"participant": "fedcba9876543210fedcba9876543210", "name": "bob",
-                "sequence": 1, "work": []}}),
-    );
-    t.request(
-        "remote disable",
-        "r-r3",
-        json!({"op": "remote_disable", "workspace_id": "w"}),
-    );
     t.case(
         "state summary request",
         &["request", r#"{"version":10,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0},"capabilities":["state_summary"]}"#],

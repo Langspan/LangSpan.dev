@@ -45,7 +45,7 @@ Keep a deadline when it sets a retry budget, caps polling, throttles a failing l
 | `src/daemon/endpoint.rs` | 1 keep | The local listener throttles another accept attempt after a failure. |
 | `src/daemon/websocket.rs` | 1 keep | The WebSocket listener backs off after a failed TCP accept. |
 | `src/mcp/channel.rs` | 1 keep | The MCP push listener backs off before reconnecting. |
-| `src/daemon/remote_worker.rs` | 2 keep | The daemon's host observer and remote worker each own a recurring check deadline. |
+| `src/daemon/host_worker.rs` | 1 keep | The daemon's host observer owns a recurring check deadline. |
 | `src/mcp.rs` | 1 keep | The MCP tool-list watcher samples hook activity and its quiet-time expiry until the transport closes. |
 | `src/mcp/subscribe.rs` | 1 keep | The subscription owner rate-limits update checks and compares event sequence numbers before notifying the client. |
 | `src/dashboard.rs` | 1 keep, 1 replace | The HTTP listener backs off after accept failure. For redirect-file cleanup, have the dashboard observe the browser request for that launch, with an expiry for abandoned launches. Opener exit alone cannot confirm the browser read the file. |

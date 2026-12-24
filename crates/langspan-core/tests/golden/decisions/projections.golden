@@ -125,7 +125,6 @@
           "id": "local:claude-code.alice",
           "group": "workspace:app",
           "local": true,
-          "machine": null,
           "host": "claude-code",
           "session": "alice",
           "session_id": "claude-code.alice",
@@ -140,8 +139,7 @@
           "more_files": 0,
           "state": "editing",
           "liveness": null,
-          "active_age_ms": null,
-          "heard_age_ms": null
+          "active_age_ms": null
         }
       ],
       "more_agents": 0,
@@ -178,7 +176,6 @@
           "branch_ref": null,
           "sessions": 1,
           "scan_failure": null,
-          "publishing": null,
           "teammates": 0,
           "coverage": null
         }

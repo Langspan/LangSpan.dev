@@ -116,12 +116,6 @@ linux	langspan::land	landing::slow_a_rebase_landing_bounds_the_rewritten_commits
 linux	langspan::land	landing::symbols_name_two_signature_changes_and_a_removal_that_git_combines_cleanly	2.8	1
 linux	langspan::land	landing::symbols_past_their_time_limit_are_skipped_with_a_note_and_the_check_runs	2.7	1
 linux	langspan::land	landing::two_agent_sessions_landing_through_mcp_land_in_arrival_order	6.7	1
-linux	langspan::land	remote::a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_refuses_the_rest	3.8	1
-linux	langspan::land	remote::a_withdrawal_reaches_the_active_ref_when_an_older_one_already_says_withdrawn	2.1	1
-linux	langspan::land	remote::an_unreachable_remote_and_a_daemon_restart_leave_local_coordination_working	6.9	1
-linux	langspan::land	remote::two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_enabled	2.9	1
-linux	langspan::land	remote_backoff::a_background_remote_pass_never_prompts_and_a_successful_one_resets_the_back_off	6.0	1
-linux	langspan::land	remote_backoff::refused_credentials_back_off_and_a_failure_on_what_the_remote_sent_does_not	4.1	1
 linux	langspan::ownership	*	26.0	98
 linux	langspan::ownership	commit_guard::the_guard_for_a_two_file_commit_stays_within_the_hook_budget_over_a_large_journal	6.1	1
 linux	langspan::ownership	network_git::a_hanging_credential_helper_is_killed_with_its_process_group_at_the_deadline	3.0	1
@@ -312,14 +306,6 @@ macos	langspan::land	landing::symbols_name_two_signature_changes_and_a_removal_t
 macos	langspan::land	landing::symbols_past_their_time_limit_are_skipped_with_a_note_and_the_check_runs	3.8	1
 macos	langspan::land	landing::two_agent_sessions_landing_through_mcp_land_in_arrival_order	9.0	1
 macos	langspan::land	landing::without_adapt_renames_the_branch_is_pushed_unchanged_or_not_at_all	3.1	1
-macos	langspan::land	remote::a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_refuses_the_rest	6.1	1
-macos	langspan::land	remote::a_remote_that_refuses_forced_updates_still_receives_every_publication	3.4	1
-macos	langspan::land	remote::a_withdrawal_reaches_the_active_ref_when_an_older_one_already_says_withdrawn	5.4	1
-macos	langspan::land	remote::an_unreachable_remote_and_a_daemon_restart_leave_local_coordination_working	8.8	1
-macos	langspan::land	remote::branch_and_default_publishers_see_each_other_and_a_move_leaves_one_ref	4.2	1
-macos	langspan::land	remote::two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_enabled	5.4	1
-macos	langspan::land	remote_backoff::a_background_remote_pass_never_prompts_and_a_successful_one_resets_the_back_off	6.9	1
-macos	langspan::land	remote_backoff::refused_credentials_back_off_and_a_failure_on_what_the_remote_sent_does_not	4.8	1
 macos	langspan::ownership	*	60.4	90
 macos	langspan::ownership	commit_guard::a_replaced_line_that_could_pair_with_either_of_two_removed_runs_is_refused_not_moved	5.3	1
 macos	langspan::ownership	commit_guard::a_replaced_line_with_one_removed_run_of_its_session_is_still_split_in_place	6.5	1

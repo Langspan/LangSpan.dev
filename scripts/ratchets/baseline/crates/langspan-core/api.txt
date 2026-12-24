@@ -283,7 +283,6 @@ PRESENCE_PATHS
 PRESENCE_WINDOW_MS
 PROMOTION_CHECK
 PROTOCOL_VERSION
-PUBLICATION_BYTES
 PartKind
 PartialFile
 PathFacts
@@ -306,8 +305,6 @@ PresencePath
 PresenceSetting
 ProcessIdentity
 PromptTargets
-Publication
-PublishRow
 PushReason
 QUALIFIER_BYTES
 QueuedLanding
@@ -325,9 +322,6 @@ RECENT_NOTICE_CHANGES
 RECENT_WINDOW_MS
 REFUSAL_PATHS
 REFUSAL_RETENTION_MS
-REMOTE_HORIZON_MS
-REMOTE_MESSAGE_MS
-REMOTE_WORK
 RETRACTED_TEXT_BYTES
 RankInputs
 RankReason
@@ -335,7 +329,6 @@ Rebased
 Recall
 RecalledNote
 Recap
-RecapSession
 RecentChanges
 RecentFile
 RecentInterfaceChange
@@ -352,11 +345,7 @@ Refusals
 RefusedRow
 Region
 RemoteLink
-RemoteMessage
-RemoteMessageView
 RemotePeer
-RemotePeerWork
-RemoteWork
 Rename
 Request
 Reservation
@@ -377,7 +366,6 @@ ScanCoverage
 ScanFailure
 ScanRow
 ScanSummary
-SentPublication
 SentRecord
 Session
 SessionActivity
@@ -500,7 +488,6 @@ is_qualifier
 live_lease
 live_sessions
 message_status
-messages_bytes
 owed_messages
 owner_grant_effect
 plan_work

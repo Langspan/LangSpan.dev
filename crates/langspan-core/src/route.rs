@@ -63,7 +63,6 @@ impl Command {
             | Command::History { .. }
             | Command::StatusRecords { .. }
             | Command::Changes { .. }
-            | Command::RemoteSent { .. }
             | Command::Compact { .. }
             | Command::ConfirmMessageOutput { .. }
             | Command::ShowMessage { .. }
@@ -75,7 +74,6 @@ impl Command {
             | Command::Status
             | Command::Dashboard
             | Command::StatusLine { .. }
-            | Command::RemoteOutbox { .. }
             | Command::CheckStatus { .. }
             | Command::FlakyTests { .. }
             | Command::LandingReadiness { .. }
@@ -105,12 +103,6 @@ impl Command {
             | Command::AdmitExpected { .. }
             | Command::AdmitTool { .. }
             | Command::ObserveSource { .. }
-            | Command::RemoteEnable { .. }
-            | Command::RemoteDisable { .. }
-            | Command::RemotePublished { .. }
-            | Command::ObserveRemote { .. }
-            | Command::ForgetRemote { .. }
-            | Command::RemoteWithdrawn { .. }
             | Command::RecordCheck { .. }
             | Command::ForgetFlakyTest { .. }
             | Command::AutoCheckEnable { .. }

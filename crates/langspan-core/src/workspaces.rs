@@ -23,6 +23,7 @@ pub struct WorkspaceSummary {
     pub messages_pending: u32,
     pub checks: u32,
     pub auto_check: bool,
+    /// Always false: sharing was removed, and 0.70.0 reads the field.
     pub remote_sharing: bool,
 }
 
@@ -105,7 +106,7 @@ pub(crate) fn list(
                 messages_pending: map_len(&state.messages, id),
                 checks: map_len(&state.checks, id),
                 auto_check: state.auto_checks.contains_key(id),
-                remote_sharing: state.remote_links.get(id).is_some_and(|l| l.enabled),
+                remote_sharing: false,
             }
         })
         .collect();
@@ -123,7 +124,7 @@ fn registered<'a>(state: &'a State, id: &str) -> Result<&'a Workspace, CoreError
     })
 }
 
-/// Refuse move/remove while an admission, push turn, queue waiter, or remote ref is active.
+/// Refuse move/remove while an admission, push turn or queue waiter is active.
 fn refuse_while_in_use(state: &State, id: &str, now_ms: u64) -> Result<(), CoreError> {
     if let Some(lease) = state.leases.values().find(|l| {
         l.workspace_id == id && lease_relation(state, l, now_ms) == LeaseRelation::Current
@@ -158,24 +159,6 @@ fn refuse_while_in_use(state: &State, id: &str, now_ms: u64) -> Result<(), CoreE
                 waiter.onto
             ),
         ));
-    }
-    if let Some(link) = state.remote_links.get(id) {
-        if link.enabled {
-            return Err(error(
-                "remote_sharing_on",
-                &format!(
-                    "Workspace {id} publishes its work to teammates; run `langspan remote disable {id}` first, so the published ref is removed, then retry with a new request ID"
-                ),
-            ));
-        }
-        if !link.withdrawn {
-            return Err(error(
-                "remote_sharing_on",
-                &format!(
-                    "Publication for workspace {id} is off, but its ref is not yet removed from the remote; `langspan doctor` shows its progress. Retry with a new request ID once it is gone"
-                ),
-            ));
-        }
     }
     Ok(())
 }
@@ -317,7 +300,7 @@ pub(crate) fn decide_remove(
     })
 }
 
-/// Remove derived workspace/session state while keeping withdrawn remote links and `writes`.
+/// Remove derived workspace/session state while keeping `writes`.
 pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(), CoreError> {
     registered(state, workspace_id)?;
     let id = workspace_id;
@@ -335,7 +318,6 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
         state.session_liveness.remove(session);
         state.witnessed_hosts.remove(session);
         state.activity.remove(session);
-        state.reported_writes.remove(session);
         state.check_notices.remove(session);
         state.retracted_notices.remove(session);
         state.presence.remove(session);
@@ -353,11 +335,6 @@ pub(crate) fn apply_removed(state: &mut State, workspace_id: &str) -> Result<(),
     state
         .turn_queues
         .retain(|_, waiters| waiters.iter().all(|w| w.workspace_id != id));
-    state.remote_peers.retain(|_, p| p.workspace_id != id);
-    state.remote_sent.remove(id);
-    state
-        .remote_delivered
-        .retain(|key, _| key.rsplit_once(':').is_none_or(|(ws, _)| ws != id));
     state.refusals.retain(|r| r.workspace_id != id);
     state.conflict_waits.remove(id);
     state.checks.remove(id);

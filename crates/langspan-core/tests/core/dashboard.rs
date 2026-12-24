@@ -1,19 +1,17 @@
-//! The dashboard view: every session on every machine heard from, what is
+//! The dashboard view: every session, what is
 //! held and what overlaps, bounded to one transport frame, and read-only.
 use crate::records;
 
 use langspan_core::{
     AgentState, Applicability, CheckResult, Command, DASHBOARD_AGENTS, DASHBOARD_ITEMS, Dashboard,
-    Event, Message, Outcome, REMOTE_HORIZON_MS, Recipient, RemotePeer, RemoteWork, SessionActivity,
-    State, ToolResult, TouchedPath, apply, decide,
+    Event, Message, Outcome, Recipient, SessionActivity, State, ToolResult, TouchedPath, apply,
+    decide,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "dashboard/reply_age.rs"]
 mod reply_age;
-
-const THEM: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 fn run(state: &mut State, id: &str, command: Command, now: u64) -> Outcome {
     records::run_ok(state, id, command, now)
@@ -79,7 +77,7 @@ fn edited(state: &mut State, session: &str, path: &str, now: u64) {
 }
 
 #[test]
-fn every_local_and_remote_session_is_listed_with_current_work_first() {
+fn every_session_is_listed_with_current_work_first() {
     let mut state = ready();
     let alice = "claude-code.alice-1234567890";
     let bob = "codex.bob-0987654321";
@@ -104,40 +102,7 @@ fn every_local_and_remote_session_is_listed_with_current_work_first() {
         },
         5_000,
     );
-    run(
-        &mut state,
-        "remote",
-        Command::RemoteEnable {
-            workspace_id: "work".into(),
-            remote: "origin".into(),
-            participant: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
-            name: "Alice".into(),
-            share_task: false,
-            publish_as_branch: false,
-            share_messages: false,
-        },
-        0,
-    );
-    run(
-        &mut state,
-        "heard",
-        Command::ObserveRemote {
-            workspace_id: "work".into(),
-            publication: records::Publication {
-                work: vec![RemoteWork {
-                    host: "codex".into(),
-                    session: "c0ffee00".into(),
-                    branch_ref: Some("refs/heads/retry".into()),
-                    summary: Some("Rework uploads".into()),
-                    editing: vec![],
-                    recent: vec!["src/upload.rs".into()],
-                }],
-                ..records::Publication::default()
-            }
-            .of(THEM, "Carol", 1),
-        },
-        4_000,
-    );
+    edited(&mut state, bob, "src/upload.rs", 5_500);
 
     let now = 6_000;
     let d = view(&state, now);
@@ -161,11 +126,9 @@ fn every_local_and_remote_session_is_listed_with_current_work_first() {
         [
             (AgentState::Editing, "codex", "bob-0987", true),
             (AgentState::Active, "claude-code", "alice-12", true),
-            (AgentState::Published, "codex", "c0ffee00", false),
         ]
     );
-    assert_eq!(d.active_agents, 3);
-    assert_eq!((d.teammates_heard, d.teammates_known), (1, 1));
+    assert_eq!(d.active_agents, 2);
     let alice_row = &d.agents[1];
     assert_eq!(
         alice_row.task.as_deref(),
@@ -174,10 +137,6 @@ fn every_local_and_remote_session_is_listed_with_current_work_first() {
     assert_eq!(alice_row.recent[0].path, "src/upload.rs");
     assert_eq!(alice_row.recent[0].age_ms, Some(4_000));
     assert_eq!(alice_row.session_id.as_deref(), Some(alice));
-    let carol = &d.agents[2];
-    assert_eq!(carol.machine.as_deref(), Some("Carol"));
-    assert_eq!(carol.heard_age_ms, Some(2_000));
-    assert_eq!(carol.recent[0].age_ms, None, "a teammate's file has no age");
 
     assert_eq!(d.editing.len(), 1);
     assert_eq!(d.editing[0].path, "src/gate.rs");
@@ -187,19 +146,12 @@ fn every_local_and_remote_session_is_listed_with_current_work_first() {
     assert_eq!(d.overlaps[0].path, "src/upload.rs");
     assert_eq!(
         d.overlaps[0].agents,
-        ["Carol: codex c0ffee00", "claude-code alice-12"]
+        ["claude-code alice-12", "codex bob-0987"]
     );
 
     let workspace = &d.workspaces[0];
-    assert_eq!((workspace.sessions, workspace.teammates), (2, 1));
-    assert!(workspace.publishing.as_ref().unwrap().enabled);
+    assert_eq!(workspace.sessions, 2);
     assert_eq!(workspace.coverage, None, "the daemon fills coverage");
-
-    let later = view(&state, 4_000 + REMOTE_HORIZON_MS + 1);
-    let carol = later.agents.iter().find(|row| !row.local).unwrap();
-    assert_eq!(carol.state, AgentState::Unheard);
-    assert_eq!(later.teammates_heard, 0);
-    assert!(later.overlaps.is_empty());
 
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
     let restarted = view(&state, 10);
@@ -207,11 +159,15 @@ fn every_local_and_remote_session_is_listed_with_current_work_first() {
         restarted
             .agents
             .iter()
-            .all(|row| matches!(row.state, AgentState::EarlierRun | AgentState::Unheard))
+            .all(|row| row.state == AgentState::EarlierRun)
     );
-    assert!(restarted.agents.iter().all(|row| row.heard_age_ms.is_none()
-        && row.active_age_ms.is_none()
-        && row.recent.iter().all(|file| file.age_ms.is_none())));
+    assert!(
+        restarted
+            .agents
+            .iter()
+            .all(|row| row.active_age_ms.is_none()
+                && row.recent.iter().all(|file| file.age_ms.is_none()))
+    );
     assert_eq!(restarted.active_agents, 0);
     assert!(restarted.editing.is_empty());
 }
@@ -406,31 +362,6 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
         .apply(&mut state)
         .unwrap();
     }
-    for n in 0..30 {
-        let participant = format!("{n:032x}");
-        state.insert_remote_peer(
-            format!("work:{participant}"),
-            RemotePeer {
-                workspace_id: "work".into(),
-                publication: records::Publication {
-                    work: (0..8)
-                        .map(|i| RemoteWork {
-                            host: "codex".into(),
-                            session: format!("{i:08}"),
-                            branch_ref: Some(format!("refs/heads/{}", "b".repeat(400))),
-                            summary: Some("t".repeat(512)),
-                            editing: (0..8).map(quote_path).collect(),
-                            recent: (8..16).map(quote_path).collect(),
-                        })
-                        .collect(),
-                    ..records::Publication::default()
-                }
-                .of(participant, "N".repeat(64), 1),
-                received_ms: 5,
-                generation: 1,
-            },
-        );
-    }
     for n in 0..64 {
         langspan_core::StatusRecord::Note {
             key: "work".into(),
@@ -452,7 +383,7 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
         paths: (0..8).map(quote_path).collect(),
         acknowledged: vec![],
         retracted: false,
-        remote: false,
+        remote: Default::default(),
         sender_source: None,
     }) {
         langspan_core::StatusRecord::Message {
@@ -466,7 +397,7 @@ fn a_crowded_state_is_bounded_with_counts_of_what_was_left_out() {
     assert!(d.agents.len() <= DASHBOARD_AGENTS);
     assert_eq!(
         d.agents.len() as u32 + d.more_agents,
-        2 + 120 + 30 * 8,
+        2 + 120,
         "every agent is either shown or counted"
     );
     assert!(d.more_agents > 0);
@@ -562,45 +493,6 @@ fn workspace(state: &mut State, workspace: &str, repository: &str) {
     );
 }
 
-fn heard(state: &mut State, participant: &str, name: &str, session: &str, recent: &str, now: u64) {
-    if !state.remote_links().contains_key("work") {
-        run(
-            state,
-            "remote",
-            Command::RemoteEnable {
-                workspace_id: "work".into(),
-                remote: "origin".into(),
-                participant: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
-                name: "Alice".into(),
-                share_task: false,
-                publish_as_branch: false,
-                share_messages: false,
-            },
-            0,
-        );
-    }
-    run(
-        state,
-        &format!("heard-{participant}-{now}"),
-        Command::ObserveRemote {
-            workspace_id: "work".into(),
-            publication: records::Publication {
-                work: vec![RemoteWork {
-                    host: "codex".into(),
-                    session: session.into(),
-                    branch_ref: None,
-                    summary: None,
-                    editing: vec![],
-                    recent: vec![recent.into()],
-                }],
-                ..records::Publication::default()
-            }
-            .of(participant, name, now),
-        },
-        now,
-    );
-}
-
 /// The agent row an overlap member names, by its stable ID.
 fn row_of<'a>(d: &'a Dashboard, id: &str) -> Vec<&'a langspan_core::AgentRow> {
     d.agents
@@ -609,8 +501,7 @@ fn row_of<'a>(d: &'a Dashboard, id: &str) -> Vec<&'a langspan_core::AgentRow> {
         .collect()
 }
 
-/// Two local sessions share a label (the same host and first eight
-/// characters), and two teammates share a published name and session: each
+/// Two sessions share a label (the same host and first eight characters): each
 /// overlap member still names exactly one row, by an ID a label cannot fake.
 #[test]
 fn overlap_members_name_their_sessions_by_stable_id_when_labels_collide() {
@@ -621,47 +512,23 @@ fn overlap_members_name_their_sessions_by_stable_id_when_labels_collide() {
     register(&mut state, second, "work");
     edited(&mut state, first, "src/upload.rs", 1_000);
     edited(&mut state, second, "src/upload.rs", 1_000);
-    heard(
-        &mut state,
-        THEM,
-        "Carol",
-        "c0ffee00",
-        "src/upload.rs",
-        1_000,
-    );
-    heard(
-        &mut state,
-        "cccccccccccccccccccccccccccccccc",
-        "Carol",
-        "c0ffee00",
-        "src/upload.rs",
-        1_000,
-    );
     let d = view(&state, 2_000);
     let overlap = &d.overlaps[0];
     assert_eq!(overlap.path, "src/upload.rs");
     assert_eq!(
         overlap.agents,
-        [
-            "Carol: codex c0ffee00",
-            "Carol: codex c0ffee00",
-            "claude-code alice-12",
-            "claude-code alice-12",
-        ],
+        ["claude-code alice-12", "claude-code alice-12",],
         "the labels collide"
     );
     assert_eq!(overlap.members.len(), overlap.agents.len());
     assert_eq!(overlap.more_agents, Some(0));
     let distinct: BTreeSet<&String> = overlap.members.iter().collect();
-    assert_eq!(distinct.len(), 4, "{:?}", overlap.members);
+    assert_eq!(distinct.len(), 2, "{:?}", overlap.members);
     for (member, label) in overlap.members.iter().zip(&overlap.agents) {
         let rows = row_of(&d, member);
         assert_eq!(rows.len(), 1, "{member} names one row");
         let row = rows[0];
-        let shown = match &row.machine {
-            Some(machine) => format!("{machine}: {} {}", row.host, row.session),
-            None => format!("{} {}", row.host, row.session),
-        };
+        let shown = format!("{} {}", row.host, row.session);
         assert_eq!(&shown, label, "member {member} is aligned with its label");
         assert_eq!(row.group, overlap.group, "{member}");
     }
@@ -802,34 +669,6 @@ fn overlap_participants_beyond_the_label_limit_are_counted() {
     assert_eq!(overlap.agents.len(), 8);
     assert_eq!(overlap.members.len(), 8);
     assert_eq!(overlap.more_agents, Some(3));
-}
-
-/// A teammate past the horizon keeps its identity and group but leaves the
-/// overlaps; the same teammate session heard again is the same row ID.
-#[test]
-fn a_stale_publication_keeps_its_identity_and_leaves_the_overlaps() {
-    let mut state = ready();
-    let alice = "claude-code.alice-1234567890";
-    edited(&mut state, alice, "src/upload.rs", 1_000);
-    heard(
-        &mut state,
-        THEM,
-        "Carol",
-        "c0ffee00",
-        "src/upload.rs",
-        1_000,
-    );
-    let fresh = view(&state, 2_000);
-    let carol = fresh.agents.iter().find(|row| !row.local).unwrap();
-    let id = carol.id.clone().unwrap();
-    assert_eq!(id, format!("peer:{THEM}:codex:c0ffee00"));
-    assert!(fresh.overlaps[0].members.contains(&id));
-    let stale = view(&state, 1_000 + REMOTE_HORIZON_MS + 1);
-    let carol = stale.agents.iter().find(|row| !row.local).unwrap();
-    assert_eq!(carol.state, AgentState::Unheard);
-    assert_eq!(carol.id.as_deref(), Some(id.as_str()));
-    assert!(carol.group.is_some());
-    assert!(stale.overlaps.is_empty());
 }
 
 /// A view from a coordinator that predates the identity fields still

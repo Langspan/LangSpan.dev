@@ -121,7 +121,6 @@ fn each_owner_grant_is_refused_until_the_owner_allows_it_and_again_once_off() {
             "compact",
             "graph_export",
             "graph_import",
-            "remote_enable",
             "set_policy",
             "workspace_remove",
         ],
@@ -203,18 +202,17 @@ fn the_refusal_frame_is_pinned() {
     );
 }
 
-fn remote_enable_refusal(c: &Coordinator) -> String {
+fn removal_refusal(c: &Coordinator) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
         .env("COLUMNS", "80")
         .arg("--state-dir")
         .arg(c.state())
         .args([
-            "remote",
-            "enable",
+            "workspace",
+            "remove",
             "app",
-            "--name",
-            "owner",
+            "--apply",
             "--request-id",
             "r1",
         ])
@@ -254,7 +252,7 @@ fn check_shell_repair(c: &Coordinator, command: &str) {
 #[test]
 fn missing_config_refusal_creates_owner_only_json_from_its_shell_line() {
     let c = Coordinator::start("missing");
-    let text = remote_enable_refusal(&c);
+    let text = removal_refusal(&c);
     let create = text
         .lines()
         .find(|line| line.contains("umask 077"))
@@ -269,7 +267,7 @@ fn public_config_refusal_names_the_mode_and_repairs_it_from_its_shell_line() {
     let config = c.state().join("config.json");
     support::owner_grants(&c.state(), true);
     fs::set_permissions(&config, fs::Permissions::from_mode(0o644)).unwrap();
-    let text = remote_enable_refusal(&c);
+    let text = removal_refusal(&c);
     assert!(text.contains("0644"), "{text}");
     let repair = text
         .lines()

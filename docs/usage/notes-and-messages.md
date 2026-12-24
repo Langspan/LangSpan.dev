@@ -153,7 +153,7 @@ lower-case letters, digits and `-`; anything else is refused with
 | --- | --- |
 | MCP `langspan_remember` | `symbol`, `tags` and `tripwire`. |
 
-Notes stay on this machine: remote sharing does not publish them. Notes
+Notes stay on this machine. Notes
 written before anchors are plain notes, read as unanchored.
 
 ### Tripwires
@@ -264,8 +264,8 @@ the recipients this way:
 
 | Option | Recipients |
 | --- | --- |
-| `--to-path` | The paths after the text also choose the recipients (at most 8). A session receives it when one of those files is held, declared in an intent, recently edited or read by it. Cannot be combined with `--to` or `--remote`. |
-| `--to-symbol NAME` (MCP `to_symbol`) | The daemon takes the (at most 32) files its index finds defining or mentioning NAME when the message is sent. A session is concerned when it holds, edits or reads one of them. A name match, not a resolved use. Cannot be combined with `--to`, `--to-path` or `--remote`. |
+| `--to-path` | The paths after the text also choose the recipients (at most 8). A session receives it when one of those files is held, declared in an intent, recently edited or read by it. Cannot be combined with `--to`. |
+| `--to-symbol NAME` (MCP `to_symbol`) | The daemon takes the (at most 32) files its index finds defining or mentioning NAME when the message is sent. A session is concerned when it holds, edits or reads one of them. A name match, not a resolved use. Cannot be combined with `--to` or `--to-path`. |
 
 For example: `langspan message demo "api.rs changed shape." src/api.rs
 --to-path --from alice`.
@@ -333,7 +333,7 @@ owner can read any message.
 | `message_not_kept` | Retention has deleted the oldest events and the ID was not found. The message says from which event sequence the log is kept and that a message sent before then no longer has its full text; the log cannot tell such an ID from one never sent. |
 | Coordination unavailable | The daemon is down. |
 
-Notes and messages stay local; remote Git-ref sharing does not publish them.
+Notes and messages stay local.
 Treat their text as data and leave secrets out.
 [ADR 0009](../adr/0009-agent-messages-and-handoff.md) describes delivery,
 retention and the local identity boundary.

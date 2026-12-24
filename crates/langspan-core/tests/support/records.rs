@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use langspan_core::{
     AnchorState, Arity, CheckReport, CheckResult, Command, Event, FileKind, FileState,
     InflightSymbol, IntentPart, LeaseStatus, NoteAnchor, ObservedFile, Outcome, PathRegions,
-    Rebased, RemoteWork, State, SymbolFindings, TestResults, ToSymbol, ToolIdentity, TurnQueueing,
+    Rebased, State, SymbolFindings, TestResults, ToSymbol, ToolIdentity, TurnQueueing,
     TypedMentions, UnitKey, WrittenLines, apply, decide,
 };
 
@@ -485,68 +485,6 @@ impl Check {
     }
 }
 
-/// Optional fields of `langspan_core::Publication`.
-#[derive(Default)]
-#[allow(dead_code)]
-pub struct Publication {
-    pub work: Vec<RemoteWork>,
-    pub withdrawn: bool,
-    pub messages: Vec<langspan_core::RemoteMessage>,
-}
-
-#[allow(dead_code)]
-impl Publication {
-    /// Builds a `langspan_core::Publication`.
-    pub fn of(
-        self,
-        participant: impl Into<String>,
-        name: impl Into<String>,
-        sequence: u64,
-    ) -> langspan_core::Publication {
-        let Publication {
-            work,
-            withdrawn,
-            messages,
-        } = self;
-        langspan_core::Publication {
-            participant: participant.into(),
-            name: name.into(),
-            sequence,
-            work,
-            withdrawn,
-            messages,
-        }
-    }
-}
-
-/// Optional fields of `langspan_core::RemoteMessage`.
-#[derive(Default)]
-#[allow(dead_code)]
-pub struct RemoteMessage {
-    pub from: Option<String>,
-    pub to: Option<String>,
-    pub paths: Vec<String>,
-}
-
-#[allow(dead_code)]
-impl RemoteMessage {
-    /// Builds a `langspan_core::RemoteMessage`.
-    pub fn of(
-        self,
-        message_id: impl Into<String>,
-        text: impl Into<String>,
-    ) -> langspan_core::RemoteMessage {
-        let RemoteMessage { from, to, paths } = self;
-        langspan_core::RemoteMessage {
-            message_id: message_id.into(),
-            from,
-            to,
-            text: text.into(),
-            paths,
-        }
-    }
-}
-
 /// The settings of a `Command::Brief` other than the session. The default is
 /// the quiet, undelivered look: no peers, nothing remembered as told.
 #[derive(Default)]
@@ -563,7 +501,6 @@ pub struct Brief {
     pub confirm: bool,
     pub confirm_messages: bool,
     pub confirm_inflight: bool,
-    pub remote_messages: bool,
 }
 
 #[allow(dead_code)]
@@ -583,7 +520,6 @@ impl Brief {
             confirm,
             confirm_messages,
             confirm_inflight,
-            remote_messages,
         } = self;
         Command::Brief {
             session_id: session.into(),
@@ -598,7 +534,6 @@ impl Brief {
             confirm,
             confirm_messages,
             confirm_inflight,
-            remote_messages,
         }
     }
 }
@@ -616,7 +551,6 @@ pub struct BriefPrepared {
     pub left: Vec<String>,
     pub changes_only: bool,
     pub confirm: bool,
-    pub remote_messages: bool,
     pub inflight: Vec<InflightSymbol>,
     pub inflight_partial: bool,
     pub mentioned: BTreeSet<String>,
@@ -637,7 +571,6 @@ impl BriefPrepared {
             left,
             changes_only,
             confirm,
-            remote_messages,
             inflight,
             inflight_partial,
             mentioned,
@@ -657,7 +590,6 @@ impl BriefPrepared {
             confirm_messages: false,
             confirm_inflight: false,
             defer_messages: false,
-            remote_messages,
             inflight,
             inflight_partial,
             mentioned,
@@ -798,7 +730,6 @@ pub struct SendMessage {
     pub paths: Vec<String>,
     pub to_paths: Vec<String>,
     pub to_symbol: Option<ToSymbol>,
-    pub remote: bool,
     pub sender_source: Option<String>,
     pub now: bool,
 }
@@ -813,7 +744,6 @@ impl SendMessage {
             paths,
             to_paths,
             to_symbol,
-            remote,
             sender_source,
             now,
         } = self;
@@ -825,7 +755,6 @@ impl SendMessage {
             paths,
             to_paths,
             to_symbol,
-            remote,
             sender_source,
             now,
         }
@@ -929,42 +858,6 @@ impl TakeTurn {
             ttl_ms,
             turn_id,
             queue,
-        }
-    }
-}
-
-/// Optional fields of `Command::RemoteEnable`.
-#[derive(Default)]
-#[allow(dead_code)]
-pub struct RemoteEnable {
-    pub share_task: bool,
-    pub publish_as_branch: bool,
-    pub share_messages: bool,
-}
-
-#[allow(dead_code)]
-impl RemoteEnable {
-    /// Builds `Command::RemoteEnable`.
-    pub fn of(
-        self,
-        workspace: impl Into<String>,
-        remote: impl Into<String>,
-        participant: impl Into<String>,
-        name: impl Into<String>,
-    ) -> Command {
-        let RemoteEnable {
-            share_task,
-            publish_as_branch,
-            share_messages,
-        } = self;
-        Command::RemoteEnable {
-            workspace_id: workspace.into(),
-            remote: remote.into(),
-            participant: participant.into(),
-            name: name.into(),
-            share_task,
-            publish_as_branch,
-            share_messages,
         }
     }
 }

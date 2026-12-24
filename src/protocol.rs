@@ -110,13 +110,24 @@ pub fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, crate::Error> {
     Ok(bytes)
 }
 
-/// The request one frame holds, without the `trail` 0.70.0 ends a session with.
+/// What 0.70.0 sends and this build has removed: the operation and the field.
+const REMOVED_FIELDS: [(&str, &str); 3] = [
+    ("session_end", "trail"),
+    ("brief", "remote_messages"),
+    ("send_message", "remote"),
+];
+
+/// The request one frame holds, without the `REMOVED_FIELDS`.
 pub fn read_request(frame: &[u8]) -> serde_json::Result<Request> {
     serde_json::from_slice(frame).or_else(|error| {
         let mut request: Value = serde_json::from_slice(frame)?;
         let command = request.get_mut("command").and_then(Value::as_object_mut);
-        let ends = command.filter(|command| command.get("op") == Some(&"session_end".into()));
-        match ends.and_then(|command| command.remove("trail")) {
+        let removed = command.and_then(|command| {
+            let op = command.get("op")?.as_str()?.to_owned();
+            let (_, field) = REMOVED_FIELDS.iter().find(|(of, _)| *of == op)?;
+            command.remove(*field)
+        });
+        match removed {
             Some(_) => serde_json::from_value(request),
             None => Err(error),
         }
