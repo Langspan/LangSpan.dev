@@ -63,10 +63,6 @@ impl Index {
         )
     }
 
-    pub(crate) fn data_version(&self) -> Result<i64, Failure> {
-        self.query_one("PRAGMA data_version", [], |row| row.get(0))
-    }
-
     pub(crate) fn caller_candidates(
         &self,
         of: &crate::ids::registration::Registration,
