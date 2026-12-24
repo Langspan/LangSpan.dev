@@ -103,7 +103,7 @@ pub struct Limits {
     /// A larger file is listed as too large and not read.
     pub max_file_bytes: usize,
     pub max_total_bytes: u64,
-    /// The longest record of a Git listing, and the most of any other answer.
+    /// The most of an answer of Git that does not list files.
     pub max_git_output_bytes: usize,
     pub max_branches: usize,
 }
@@ -423,17 +423,13 @@ pub(crate) fn worktree_changes(
     {
         return None;
     }
-    changed_paths(&identity.root, deadline, Limits::default()).ok()
+    changed_paths(&identity.root, deadline).ok()
 }
 
 /// The paths `git status` reports as changed: staged, modified in the
 /// working tree, unmerged or untracked. Submodules are ignored and every
 /// configured filter is switched off, so no repository program runs.
-fn changed_paths(
-    root: &Path,
-    deadline: Instant,
-    limits: Limits,
-) -> Result<BTreeSet<String>, crate::git::GitError> {
+fn changed_paths(root: &Path, deadline: Instant) -> Result<BTreeSet<String>, crate::git::GitError> {
     let overrides = crate::git::filter_overrides(root, deadline)?;
     let mut arguments: Vec<&str> = overrides.iter().map(String::as_str).collect();
     arguments.extend([
@@ -445,18 +441,15 @@ fn changed_paths(
         "--no-renames",
     ]);
     let mut changed = BTreeSet::new();
-    git_records(
-        root,
-        &arguments,
-        (deadline, limits),
-        |record| match record.split_at_checked(3) {
+    git_records(root, &arguments, deadline, |record| {
+        match record.split_at_checked(3) {
             Some((letters, path)) if letters.ends_with(b" ") && !path.is_empty() => {
                 changed.insert(path_text(path)?);
                 Ok(())
             }
             _ => Err("Git status enumeration is malformed".into()),
-        },
-    )?;
+        }
+    })?;
     Ok(changed)
 }
 
@@ -560,7 +553,7 @@ fn git_output(root: &Path, args: &[&str], within: (Instant, Limits)) -> Result<V
 fn git_records(
     root: &Path,
     args: &[&str],
-    (deadline, limits): (Instant, Limits),
+    deadline: Instant,
     each: impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), crate::git::GitError> {
     crate::git::records(
@@ -569,7 +562,6 @@ fn git_records(
         &[],
         crate::git::Locks::None,
         deadline,
-        limits.max_git_output_bytes,
         each,
     )
 }
@@ -737,11 +729,11 @@ fn sparse(root: &Path, within: (Instant, Limits)) -> Result<bool, String> {
 
 fn index(
     root: &Path,
-    within: (Instant, Limits),
+    deadline: Instant,
 ) -> Result<BTreeMap<String, Indexed>, crate::git::GitError> {
     let mut entries: BTreeMap<String, Indexed> = BTreeMap::new();
     let arguments = ["ls-files", "--cached", "--stage", "-v", "-z"];
-    git_records(root, &arguments, within, |record| {
+    git_records(root, &arguments, deadline, |record| {
         let (fields, path) = fields(record)?;
         let [status, mode, object, stage @ ("0" | "1" | "2" | "3")] = fields[..] else {
             return Err("Git index enumeration is malformed".into());

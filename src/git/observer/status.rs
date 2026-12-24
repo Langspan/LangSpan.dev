@@ -150,11 +150,7 @@ impl Status {
     }
 }
 
-fn ask(
-    place: &Place,
-    copy: Option<(&Path, Locks)>,
-    within: (Instant, Limits),
-) -> Result<Status, GitError> {
+fn ask(place: &Place, copy: Option<(&Path, Locks)>, deadline: Instant) -> Result<Status, GitError> {
     let cache = format!("core.untrackedCache={}", copy.is_some());
     let empty = if place.object_length == 64 {
         "--attr-source=6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
@@ -179,8 +175,7 @@ fn ask(
         &arguments,
         &env,
         locks,
-        within.0,
-        within.1.max_git_output_bytes,
+        deadline,
         |record| status.note(record),
     )?;
     Ok(status)
@@ -241,9 +236,9 @@ impl Asker {
         &mut self,
         place: &Place,
         index: &Index,
-        within: (Instant, Limits),
+        deadline: Instant,
     ) -> Result<(Status, Moved), GitError> {
-        if let Some((status, moved)) = self.by_copy(place, index, within)
+        if let Some((status, moved)) = self.by_copy(place, index, deadline)
             && repositories_still(&place.identity.root, status.untracked.iter())
         {
             return Ok((status, moved.filter(|_| !place.converts())));
@@ -253,14 +248,14 @@ impl Asker {
         {
             self.without += 1;
         }
-        Ok((ask(place, None, within)?, None))
+        Ok((ask(place, None, deadline)?, None))
     }
 
     fn by_copy(
         &mut self,
         place: &Place,
         index: &Index,
-        within: (Instant, Limits),
+        deadline: Instant,
     ) -> Option<(Status, Moved)> {
         let root = &place.identity.root;
         let folder = self.folder.as_ref().filter(|_| stamps_folders(root))?;
@@ -273,7 +268,7 @@ impl Asker {
         if let Some([]) = changed.as_deref()
             && let Some(kept) = held.as_mut().filter(|held| held.made.elapsed() < RENEW)
         {
-            let status = ask(place, Some((&path, Locks::None)), within).ok()?;
+            let status = ask(place, Some((&path, Locks::None)), deadline).ok()?;
             (file(&path) == Some(kept.file)).then_some(())?;
             if noted(&path, &status, index, &[]) == Some((true, true)) {
                 kept.index = index.clone();
@@ -307,9 +302,9 @@ impl Asker {
         let copy = making.index();
         let env: [(&str, &OsStr); 1] = [("GIT_INDEX_FILE", copy.as_os_str())];
         let arguments = [raw(&without), options.to_vec()].concat();
-        let ran = crate::git::run_with_input(root, &arguments, &env, input, within.0, 0);
+        let ran = crate::git::run_with_input(root, &arguments, &env, input, deadline, 0);
         ran.ok().filter(|(status, _)| status.success())?;
-        let status = ask(place, Some((&copy, Locks::Optional)), within).ok()?;
+        let status = ask(place, Some((&copy, Locks::Optional)), deadline).ok()?;
         let put = changed.as_deref().unwrap_or_default();
         let all_named = noted(&copy, &status, index, put).is_some_and(|(_, named)| named);
         if making.publish(&path, Some(place.object_length / 2)) {

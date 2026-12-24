@@ -244,7 +244,7 @@ impl Memo {
         let index = match old.as_ref().filter(same) {
             Some(old) => old.index.clone(),
             None => {
-                let new = Arc::new(index(root, within)?);
+                let new = Arc::new(index(root, deadline)?);
                 let same = old.as_ref().map(|old| &old.index);
                 same.filter(|old| **old == new).cloned().unwrap_or(new)
             }
@@ -253,7 +253,7 @@ impl Memo {
             self.asker.kept = None;
         }
         let branches = branches(root, within)?;
-        let (status, changed) = self.asker.ask(place, &index, within)?;
+        let (status, changed) = self.asker.ask(place, &index, deadline)?;
         let listing = Listing {
             head_tree: head_tree(root, status.head.as_ref(), &branches, within)?,
             branches,

@@ -718,20 +718,10 @@ fn run_fed(
     (deadline, limit): (Instant, usize),
     locks: Locks,
 ) -> Result<Ran, GitError> {
-    use crate::process::bounded::{self, Capture};
+    use crate::process::bounded::{self, BoundedOutput, Capture, RunError};
     if Instant::now() >= deadline {
         return Err(GitError::TimedOut);
     }
-    finished(bounded::run_with_input(
-        &mut command(cwd, args, env, locks),
-        input,
-        deadline,
-        Capture::Complete(limit),
-        Capture::Tail(8192),
-    ))
-}
-
-fn command(cwd: &Path, args: &[&str], env: &[(&str, &std::ffi::OsStr)], locks: Locks) -> Command {
     let mut command = Command::new("git");
     command
         .args((locks == Locks::None).then_some("--no-optional-locks"))
@@ -742,14 +732,13 @@ fn command(cwd: &Path, args: &[&str], env: &[(&str, &std::ffi::OsStr)], locks: L
         .env("GIT_NO_LAZY_FETCH", "1")
         .envs((locks != Locks::None).then_some(("GIT_OPTIONAL_LOCKS", "1")))
         .envs(env.iter().map(|(key, value)| (key, plain(value))));
-    command
-}
-
-fn finished(
-    ran: Result<crate::process::bounded::BoundedOutput, crate::process::bounded::RunError>,
-) -> Result<Ran, GitError> {
-    use crate::process::bounded::{BoundedOutput, RunError};
-    match ran {
+    match bounded::run_with_input(
+        &mut command,
+        input,
+        deadline,
+        Capture::Complete(limit),
+        Capture::Tail(8192),
+    ) {
         Ok(BoundedOutput::Exited {
             status,
             stdout,
@@ -759,64 +748,36 @@ fn finished(
         Err(RunError::Spawn(e)) => Err(GitError::Unavailable(format!(
             "cannot start read-only Git operation: {e}"
         ))),
-        Err(RunError::Overflow) => Err(over_bound()),
+        Err(RunError::Overflow) => Err(corrupt(
+            "Git output exceeded its size bound; observation is incomplete",
+        )),
         Err(RunError::Read(e)) => Err(GitError::Io(format!("cannot read Git output: {e}"))),
         Err(RunError::Wait(e)) => Err(GitError::Io(e.to_string())),
     }
 }
 
-fn over_bound() -> GitError {
-    corrupt("Git output exceeded its size bound; observation is incomplete")
-}
-
-/// Hand each NUL-ended record of Git's answer to `each` as it is read. An
-/// answer may be of any length; one record is at most `longest` bytes.
+/// Hand each NUL-ended record of Git's answer, however long that is, to `each`.
 pub(crate) fn records(
     cwd: &Path,
     args: &[&str],
     env: &[(&str, &std::ffi::OsStr)],
     locks: Locks,
     deadline: Instant,
-    longest: usize,
     mut each: impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), GitError> {
-    use crate::process::bounded::{self, Capture};
-    let mut begun = Vec::new();
-    let mut read = Ok(());
-    let ran = bounded::stream(
-        &mut command(cwd, args, env, locks),
-        deadline,
-        Capture::Tail(8192),
-        |part| {
-            for piece in part.split_inclusive(|byte| *byte == 0) {
-                if read.is_err() {
-                    return;
-                }
-                if begun.len() + piece.len() > longest {
-                    read = Err(over_bound());
-                } else if let Some(end) = piece.strip_suffix(b"\0") {
-                    begun.extend_from_slice(end);
-                    read = each(&begun).map_err(GitError::Corrupt);
-                    begun.clear();
-                } else {
-                    begun.extend_from_slice(piece);
-                }
-            }
-        },
-    );
-    let (status, _, errors) = finished(ran)?;
+    let (status, bytes, errors) = run_locking(cwd, args, env, deadline, usize::MAX, locks)?;
     if !status.success() {
         return Err(unanswered(args, status));
     }
     if !errors.is_empty() {
         return Err(warned());
     }
-    read?;
-    if begun.is_empty() {
-        Ok(())
-    } else {
-        Err(corrupt("Git NUL enumeration is incomplete"))
+    for record in bytes.split_inclusive(|byte| *byte == 0) {
+        let whole = record.strip_suffix(b"\0");
+        each(whole.ok_or_else(|| corrupt("Git NUL enumeration is incomplete"))?)
+            .map_err(GitError::Corrupt)?;
     }
+    Ok(())
 }
 
 #[cfg(test)]
