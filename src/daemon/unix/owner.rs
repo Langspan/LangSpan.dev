@@ -170,6 +170,7 @@ impl Owner {
     }
 
     pub(super) fn step(&mut self, clock: &impl Clock, job: Option<Job>) -> Flow {
+        let idle = job.is_none();
         let store = &mut self.parts.store;
         if let Some(job) = job.and_then(|job| self.compaction.takes(store, job, clock.now_ms())) {
             self.serve(clock, job);
@@ -187,7 +188,8 @@ impl Owner {
             self.compaction
                 .start(&parts.store, &parts.database, parts.retention_days);
         }
-        self.compaction.step(&mut parts.store, &parts.database);
+        self.compaction
+            .step(&mut parts.store, &parts.database, &parts.hub, idle);
         parts.liveness_worker.drain_periodic(&mut parts.store, now);
         if clock.instant() >= self.next_liveness {
             parts

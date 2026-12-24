@@ -370,8 +370,7 @@ Decided and built 25 November 2026.
   start afterwards under 1 ms. Larger or more varied events take longer; a
   request that waits past its 5 s timeout is answered as unavailable and can
   be sent again.
-- **Not included.** SQLite reuses the freed pages; the file is not shrunk
-  (no `VACUUM`). Exporting removed events, the source index and remote refs
+- **Not included.** Exporting removed events, the source index and remote refs
   are out of scope.
 
 ## J9: the hash chain and replay, as built
@@ -531,8 +530,23 @@ summary reads refused admissions. A registration or a briefing that changed
 nothing keeps no receipt. A briefing that offers a message or an in-flight
 symbol keeps one, which its confirmation reads.
 
-## J7 amendment (24 December 2026): by hand in slices too
+## J7 amendment (24 December 2026): by hand in slices too, and the file gets smaller
 
 `langspan compact` is worked out and applied as the daily compaction is, so no
 request waits for it (issue #1930). It answers once the snapshot is committed,
 while the rows are still being deleted.
+
+- **New files** have `auto_vacuum = INCREMENTAL`. When nothing is left to delete
+  and no request waits, the owner gives 16 pages back at a time until at most a
+  fifth of the file is free.
+- **Files of earlier builds** cannot do that: SQLite turns it on only by writing
+  the whole file. Once at least half of one, and 64 MB, is free, a thread writes
+  the rows left to `state.smaller` with `VACUUM INTO`, adds what was written
+  meanwhile and checks the event chain. The owner then adds the last rows, leaves
+  WAL mode, which SQLite allows only when nobody else has the store open, and
+  renames the copy over the old file. It tries again each second while someone
+  reads. This happens once in the life of a file.
+- **Killed at any moment** the store is the old file or the new one, each whole.
+  A copy that was not renamed is never read; the next one starts again.
+- It needs free disk space for the rows left. Without it, a
+  `store_not_made_smaller` line says so and the store stays as it is.

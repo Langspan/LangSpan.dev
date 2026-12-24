@@ -849,7 +849,6 @@ mod daemon {
             History::setup(&mut store);
             History::new(17).days(&mut store, &wall, days, per_day);
             drop(store);
-            // Day-old registrations would go at the daemon's start.
             Connection::open(&path)
                 .unwrap()
                 .execute("DELETE FROM receipts WHERE request_id NOT LIKE 'op-%'", [])
@@ -963,7 +962,6 @@ mod daemon {
         let report: CompactionReport =
             serde_json::from_value(reply["outcome"]["report"].clone()).unwrap();
         assert!(report.applied && report.events > 0, "{report:?}");
-        // It answers first, and deletes between the requests that follow.
         support::wait_until("the coordinator deleted", Duration::from_secs(20), || {
             let log = fs::read_to_string(&log).unwrap();
             log.contains("\"event\":\"compacted\"")
@@ -1038,6 +1036,38 @@ mod daemon {
             );
             daemon.stop();
         }
+    }
+
+    #[test]
+    fn a_running_daemon_makes_a_mostly_free_file_small() {
+        let mut daemon = Daemon::with_history(5, 10);
+        let database = daemon.database();
+        Connection::open(&database)
+            .unwrap()
+            .execute_batch(
+                "PRAGMA auto_vacuum = NONE; VACUUM; CREATE TABLE filler(b);
+                 INSERT INTO filler VALUES (zeroblob(70000000)); DROP TABLE filler;
+                 PRAGMA wal_checkpoint(TRUNCATE);",
+            )
+            .unwrap();
+        let size = || fs::metadata(&database).unwrap().len();
+        assert!(size() > 70_000_000);
+        let before = daemon.events();
+        daemon.start(&[]);
+        support::wait_until("the file is small", Duration::from_secs(20), || {
+            size() < 7_000_000
+        });
+        let root = daemon.directory.file("late");
+        fs::create_dir(&root).unwrap();
+        let root = root.to_str().unwrap();
+        let registered = daemon.cli(&["workspace", "add", "late", root, "--request-id", "late"]);
+        assert!(registered.status.success(), "{registered:?}");
+        daemon.stop();
+        assert!(daemon.events() > before);
+        assert!(langspan::store::chain::verify(&database).unwrap().ok);
+        daemon.start(&[]);
+        let status = daemon.cli(&["status", "--all", "--json"]);
+        assert!(String::from_utf8_lossy(&status.stdout).contains("\"late\""));
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use super::super::shrink;
 use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -99,7 +100,6 @@ fn begin(store: &mut Store, path: &Path) -> CompactionReport {
     report
 }
 
-/// The same compaction in one transaction, to compare with.
 fn at_once(store: &mut Store) -> CompactionReport {
     let basis = store.compaction_basis(7).unwrap();
     let Ok(plan) = basis.plan(&store.connection).unwrap() else {
@@ -182,8 +182,6 @@ fn a_compaction_stopped_part_way_is_whole_and_the_next_one_finishes_it() {
     assert_eq!(log.open("store").state().workspaces(), &workspaces);
 }
 
-/// Inside the window a scan's or a hook's receipt goes after a day, and one
-/// that can be asked for again days later stays.
 #[test]
 fn a_day_old_receipt_of_a_registration_goes_and_one_of_a_message_stays() {
     let log = Log::new("day-old");
@@ -212,8 +210,6 @@ fn a_day_old_receipt_of_a_registration_goes_and_one_of_a_message_stays() {
     assert_eq!(receipts(&path), ["message", "new"]);
 }
 
-/// One by hand commits each slice too: a failure among the receipts leaves
-/// the events deleted before it deleted.
 #[test]
 fn a_compaction_by_hand_commits_slice_after_slice() {
     let log = Log::new("by-hand");
@@ -265,8 +261,6 @@ fn receipts_this_build_cannot_read_are_counted_beside_the_coordinator() {
     assert_eq!(unreadable_receipts(&log.path("store")).unwrap(), 40);
 }
 
-/// A read that lasts keeps the write-ahead log from being used again, so it
-/// grows; the next write after it cuts the log back.
 #[test]
 fn a_log_grown_during_a_long_read_is_cut_back_after_it() {
     let log = Log::new("wal");
@@ -284,4 +278,116 @@ fn a_log_grown_during_a_long_read_is_cut_back_after_it() {
     write("DELETE FROM filler;");
     write("DROP TABLE filler;");
     assert!(size() <= super::super::LOG_BYTES, "{}", size());
+}
+
+fn compacted_in_an_older_file(log: &Log) -> Store {
+    log.fill("store");
+    let old = Connection::open(log.path("store")).unwrap();
+    old.execute_batch("PRAGMA auto_vacuum = NONE; VACUUM;")
+        .unwrap();
+    drop(old);
+    let mut store = log.open("store");
+    store.compact(7, true).unwrap();
+    store
+}
+
+fn register(store: &mut Store, id: &str) {
+    let command = Command::WorkspaceRegister {
+        workspace_id: id.into(),
+        root: format!("/{id}"),
+    };
+    let done = store.execute(id, &command, &command, 95_000).unwrap();
+    assert!(!matches!(done.outcome, Outcome::Error { .. }), "{done:?}");
+}
+
+#[test]
+fn a_copy_takes_the_place_of_a_file_that_is_mostly_free_and_loses_nothing() {
+    let log = Log::new("copy");
+    let path = log.path("store");
+    let mut store = compacted_in_an_older_file(&log);
+    let scan = |store: &Store, summary: &str| {
+        let row = "INSERT OR REPLACE INTO git_snapshots VALUES ('w', '{}', ?1)";
+        store.connection.execute(row, [summary]).unwrap();
+    };
+    scan(&store, "before");
+    std::fs::write(log.path("store.smaller"), "not a store").unwrap();
+    shrink::copy(&path, |to| std::fs::File::create_new(to)).unwrap();
+    register(&mut store, "while-copying");
+    scan(&store, "after");
+    let everything = || {
+        let mut all = kept(&path, i64::MAX).to_vec();
+        let receipts =
+            "SELECT rowid || command_json || outcome_json || recorded_at_ms FROM receipts";
+        all.push(rows(&path, receipts));
+        all.push(rows(&path, "SELECT summary_json FROM git_snapshots"));
+        all
+    };
+    let size = || std::fs::metadata(&path).unwrap().len();
+    let large = size();
+    let reader = read_only(&path).unwrap();
+    reader.execute_batch("SELECT count(*) FROM events").unwrap();
+    assert!(
+        !store
+            .take_copy(&path, |from, to| std::fs::rename(from, to))
+            .unwrap(),
+        "taken under a reader"
+    );
+    register(&mut store, "beside-a-reader");
+    drop(reader);
+    let before = everything();
+    assert!(
+        store
+            .take_copy(&path, |from, to| std::fs::rename(from, to))
+            .unwrap()
+    );
+    assert_eq!(everything(), before);
+    assert!(size() < large / 2, "{} of {large} bytes", size());
+    assert!(!log.path("store.smaller").exists());
+    register(&mut store, "in-the-copy");
+    let workspaces = store.state().workspaces().clone();
+    assert!(workspaces.contains_key("beside-a-reader"));
+    drop(store);
+    assert!(super::super::chain::verify(&path).unwrap().ok);
+    assert_eq!(log.open("store").state().workspaces(), &workspaces);
+}
+
+#[test]
+fn a_new_file_gives_its_free_pages_back_in_small_steps() {
+    let log = Log::new("give-back");
+    log.fill("store");
+    let mut store = log.open("store");
+    store.compact(7, true).unwrap();
+    let pages = |store: &Store, pragma: &str| -> i64 {
+        let read = store
+            .connection
+            .pragma_query_value(None, pragma, |row| row.get(0));
+        read.unwrap()
+    };
+    let mut before = pages(&store, "page_count");
+    let (first, mut steps) = (before, 0);
+    while store.give_space_back().unwrap() == shrink::Space::More {
+        let now = pages(&store, "page_count");
+        assert!(
+            (1..=18).contains(&(before - now)),
+            "{before} to {now} pages"
+        );
+        (before, steps) = (now, steps + 1);
+    }
+    assert!(
+        steps > 3 && before < first * 2 / 3,
+        "{first} to {before} pages"
+    );
+    assert!(pages(&store, "freelist_count") * 5 <= before);
+    assert!(super::super::chain::verify(&log.path("store")).unwrap().ok);
+}
+
+#[test]
+fn an_older_file_is_copied_only_when_much_of_it_is_free() {
+    let log = Log::new("worth");
+    let store = compacted_in_an_older_file(&log);
+    assert_eq!(store.give_space_back().unwrap(), shrink::Space::Enough);
+    let filler = "CREATE TABLE filler(b); INSERT INTO filler VALUES (zeroblob(70000000));
+                  DROP TABLE filler;";
+    store.connection.execute_batch(filler).unwrap();
+    assert_eq!(store.give_space_back().unwrap(), shrink::Space::Copy);
 }

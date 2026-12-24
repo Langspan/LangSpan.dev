@@ -267,7 +267,6 @@ pub(crate) struct Basis {
     previous: u64,
     keep_days: u32,
     cutoff: u64,
-    /// The wall-clock time before which the receipts of hooks and scans go.
     receipts_before: u64,
 }
 
@@ -352,9 +351,7 @@ pub(super) struct Deleting {
 
 /// How many events one slice deletes at most.
 const SLICE_EVENTS: i64 = 256;
-/// How long one slice deletes receipts before it commits. The commit takes
-/// longer than the deleting: on a 4.5-million-receipt store, slices of 2 ms
-/// took 27 ms at the 99th percentile and slices of 10 ms took 131 ms.
+/// How long one slice deletes receipts before it commits.
 const SLICE_TIME: Duration = Duration::from_millis(2);
 
 impl Deleting {
@@ -656,7 +653,6 @@ impl Store {
         Ok(())
     }
 
-    /// The compaction being applied, if one is.
     pub(crate) fn compacting(&self) -> Option<&CompactionReport> {
         self.deleting.as_ref().map(|deleting| &deleting.plan.report)
     }

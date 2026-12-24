@@ -1,12 +1,13 @@
 //! The store's slow upkeep, done beside the state owner so that no request
-//! waits for it: counting the receipts this build cannot read, and working out
-//! a compaction, which the owner then applies in slices.
+//! waits for it: unreadable receipts, compactions, and a smaller store file.
 
-use super::unix::Job;
+use super::{subscriptions::Hub, unix::Job};
+use crate::fs::local;
 use crate::protocol::{PROTOCOL_VERSION, Response};
 use crate::store::{
     Store, StoreResult,
     retention::{self, Plan},
+    shrink::{self, Space},
 };
 use crate::text::log_line::log_json;
 use langspan_core::{Command, ErrorCode, Outcome, validate_request_id};
@@ -15,6 +16,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     thread::JoinHandle,
+    time::{Duration, Instant},
 };
 
 /// Count, once, the receipts this build cannot read, and warn when there are
@@ -39,15 +41,11 @@ pub(super) fn count_unreadable_receipts(database: PathBuf) -> io::Result<()> {
     Ok(())
 }
 
-/// A plan, or why it is refused, or why it could not be worked out.
 type WorkedOut = Result<Result<Plan, Outcome>, String>;
 
-/// The compaction of the event log, daily or asked for. All of it runs beside
-/// the state owner or in small steps between requests. A failure is a log line, tried again the next day.
 #[derive(Default)]
 pub(super) struct Compaction {
     work: Work,
-    /// Compactions people asked for, not started yet.
     asked: VecDeque<Box<Job>>,
 }
 
@@ -55,12 +53,13 @@ pub(super) struct Compaction {
 enum Work {
     #[default]
     Idle,
-    /// Worked out for the day, or for the person who asked.
     Planning(JoinHandle<WorkedOut>, Option<Box<Job>>),
+    GivingBack,
+    Copying(JoinHandle<Result<(), String>>),
+    Copied(Instant),
 }
 
 impl Compaction {
-    /// Take `job` over if it is a compaction the store would work out.
     pub(super) fn takes(&mut self, store: &mut Store, job: Job, now_ms: u64) -> Option<Job> {
         let Command::Compact { keep_days, .. } = job.request.command else {
             return Some(job);
@@ -82,7 +81,7 @@ impl Compaction {
     }
 
     pub(super) fn start(&mut self, store: &Store, database: &Path, keep_days: u32) {
-        if matches!(self.work, Work::Idle) {
+        if matches!(self.work, Work::Idle | Work::GivingBack) {
             self.plan(store, database, keep_days, None);
         }
     }
@@ -94,8 +93,7 @@ impl Compaction {
         }
     }
 
-    /// Do the next small step.
-    pub(super) fn step(&mut self, store: &mut Store, database: &Path) {
+    pub(super) fn step(&mut self, store: &mut Store, database: &Path, hub: &Hub, idle: bool) {
         match store.compaction_step() {
             Ok(None) => {}
             Ok(Some(report)) => {
@@ -107,17 +105,31 @@ impl Compaction {
         self.work = match std::mem::take(&mut self.work) {
             Work::Planning(worker, asked) if worker.is_finished() => {
                 planned(store, worker, asked);
-                Work::Idle
+                Work::GivingBack
+            }
+            Work::GivingBack if idle && store.compacting().is_none() => give_back(store, database),
+            Work::Copying(worker) if worker.is_finished() => match worker.join() {
+                Ok(Ok(())) => Work::Copied(Instant::now()),
+                Ok(Err(detail)) => not_smaller(&detail),
+                Err(_) => not_smaller("the thread copying the store panicked"),
+            },
+            Work::Copied(at) if idle && Instant::now() >= at => {
+                match hub.without_reader(|| store.take_copy(database, local::move_as_store)) {
+                    Some(Ok(true)) => {
+                        log_json(&serde_json::json!({"level":"info","event":"store_made_smaller"}));
+                        Work::GivingBack
+                    }
+                    Some(Ok(false)) | None => Work::Copied(at + Duration::from_secs(1)),
+                    Some(Err(error)) => not_smaller(&error.to_string()),
+                }
             }
             work => work,
         };
     }
 
-    /// Start the next compaction asked for, once nothing else runs. One that
-    /// asks for what is being deleted already is answered at once.
     fn serve_asked(&mut self, store: &Store, database: &Path) {
         self.asked.retain(|job| !job.reply.is_closed());
-        if !matches!(self.work, Work::Idle) || store.chain_pending() {
+        if !matches!(self.work, Work::Idle | Work::GivingBack) || store.chain_pending() {
             return;
         }
         let Some(job) = self.asked.pop_front() else {
@@ -137,8 +149,6 @@ impl Compaction {
     }
 }
 
-/// Begin the compaction worked out, unless a person asked only what it would
-/// delete, and tell who asked.
 fn planned(store: &mut Store, worker: JoinHandle<WorkedOut>, asked: Option<Box<Job>>) {
     let apply = asked
         .as_ref()
@@ -158,6 +168,28 @@ fn planned(store: &mut Store, worker: JoinHandle<WorkedOut>, asked: Option<Box<J
     answer(store, asked, outcome);
 }
 
+fn give_back(store: &Store, database: &Path) -> Work {
+    match store.give_space_back() {
+        Ok(Space::Enough) => Work::Idle,
+        Ok(Space::More) => Work::GivingBack,
+        Ok(Space::Copy) => {
+            let database = database.to_owned();
+            let copying = std::thread::Builder::new()
+                .name("langspan-store-copy".into())
+                .spawn(move || {
+                    let copy = shrink::copy(&database, local::new_private_file)
+                        .map_err(|error| error.to_string())?;
+                    local::sync_as_store(&copy).map_err(|error| error.to_string())
+                });
+            match copying {
+                Ok(worker) => Work::Copying(worker),
+                Err(error) => not_smaller(&error.to_string()),
+            }
+        }
+        Err(error) => not_smaller(&error.to_string()),
+    }
+}
+
 fn worked_out(
     store: &Store,
     database: &Path,
@@ -174,7 +206,6 @@ fn worked_out(
         })?)
 }
 
-/// Tell who asked, or log what went wrong with the day's own.
 fn answer(store: &Store, asked: Option<Box<Job>>, outcome: Outcome) {
     match (asked, outcome) {
         (Some(job), outcome) => {
@@ -201,4 +232,9 @@ fn storage_error(error: impl std::fmt::Display) -> Outcome {
 
 fn failed(detail: &str) {
     log_json(&serde_json::json!({"level":"error","event":"compaction_failed","detail":detail}));
+}
+
+fn not_smaller(detail: &str) -> Work {
+    log_json(&serde_json::json!({"level":"warn","event":"store_not_made_smaller","detail":detail}));
+    Work::Idle
 }
