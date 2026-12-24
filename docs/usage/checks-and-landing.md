@@ -526,8 +526,8 @@ on each line and between shell operators, with continued lines joined and
 EOF)"` is part of that argument. A body fed to a shell such as `bash`, or an
 unquoted delimiter's body holding `$(` or a backtick, is read as commands.
 Any other body is data and is left out, so apostrophes in prose can't pair
-quotes across bodies. When a command doesn't parse, such as one with an
-unclosed quote, the hook denies it if `gh` appears outside that data. A close is
+quotes across bodies. The hook denies a command it can't parse, such as one
+with an unclosed quote. A close is
 `gh issue close`; `gh api` on `repos/OWNER/REPO/issues/N` with
 `state=closed`, or with a JSON body (`--input`), whose state the hook can't
 read; or `gh api graphql` with `closeIssue`, `updateIssue` to `CLOSED`, a

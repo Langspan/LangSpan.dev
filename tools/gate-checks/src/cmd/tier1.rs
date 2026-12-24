@@ -1,6 +1,6 @@
 mod main_red;
-mod proc;
 
+use crate::proc;
 use main_red::{MAIN_RED_SECONDS, MainRed};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -34,7 +34,7 @@ fn policy() -> PathBuf {
 }
 
 fn words(argv: &[&str]) -> Vec<String> {
-    proc::words(argv)
+    argv.iter().map(|word| (*word).to_owned()).collect()
 }
 
 fn gate_checks(policy: &Path, args: &[&str]) -> Vec<String> {
@@ -486,8 +486,7 @@ fn integrity_record(base: &str) -> Option<String> {
         Ok(path) => path,
         Err(e) => return Some(error(e.to_string())),
     };
-    let argv = vec![
-        checker.to_string_lossy().into_owned(),
+    let argv = [
         "test-integrity".to_owned(),
         "diff".to_owned(),
         "--base".to_owned(),
@@ -497,7 +496,8 @@ fn integrity_record(base: &str) -> Option<String> {
         "--json".to_owned(),
         out_path.to_string_lossy().into_owned(),
     ];
-    let line = match proc::capture(&argv, Duration::from_secs_f64(TEST_INTEGRITY_SECONDS)) {
+    let limit = Duration::from_secs_f64(TEST_INTEGRITY_SECONDS);
+    let line = match proc::capture(Command::new(checker).args(argv), limit) {
         Ok(ran) if matches!(ran.status.code(), Some(0 | 1)) && out_path.is_file() => {
             let data = std::fs::read_to_string(&out_path)
                 .map_err(|e| e.to_string())

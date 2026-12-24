@@ -4,6 +4,7 @@ mod hosted;
 mod lex;
 mod nextest;
 mod paths;
+mod proc;
 mod py;
 mod pylex;
 mod ratchets;

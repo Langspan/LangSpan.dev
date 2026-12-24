@@ -13,6 +13,15 @@ pub struct Captured {
     pub stderr: String,
 }
 
+impl Captured {
+    pub fn error(&self) -> String {
+        match self.stderr.trim().lines().next_back() {
+            Some(line) => line.to_string(),
+            None => format!("exit {}", self.status.code().unwrap_or(-1)),
+        }
+    }
+}
+
 fn drain(mut source: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
@@ -21,13 +30,16 @@ fn drain(mut source: impl Read + Send + 'static) -> std::thread::JoinHandle<Stri
     })
 }
 
-pub fn capture(argv: &[String], limit: Duration) -> Result<Captured, Failure> {
+pub fn tool(program: &str) -> Command {
+    let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
+    let mut command = Command::new(program);
+    command.env("PATH", format!("{path}:/opt/homebrew/bin:/usr/local/bin"));
+    command
+}
+
+pub fn capture(command: &mut Command, limit: Duration) -> Result<Captured, Failure> {
     let deadline = Instant::now() + limit;
-    let (program, rest) = argv
-        .split_first()
-        .ok_or_else(|| Failure::Io(std::io::Error::other("no command")))?;
-    let mut child = Command::new(program)
-        .args(rest)
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -54,8 +66,4 @@ pub fn capture(argv: &[String], limit: Duration) -> Result<Captured, Failure> {
         stdout: joined(stdout),
         stderr: joined(stderr),
     })
-}
-
-pub fn words(argv: &[&str]) -> Vec<String> {
-    argv.iter().map(|word| (*word).to_owned()).collect()
 }
