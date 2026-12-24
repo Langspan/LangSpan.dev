@@ -5,7 +5,11 @@ use crate::ids::is_own;
 use crate::protocol::Request;
 use crate::shell::sender::{Sender, message};
 use langspan_core::Outcome;
-use std::{collections::BTreeSet, path::Path, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::Instant,
+};
 
 pub(super) fn notify_writers(
     state_dir: &Path,
@@ -107,6 +111,58 @@ fn queue_notice(
     }
 }
 
+/// Why a commit took nothing: the reason given for the most files.
+struct Cause<'a> {
+    reason: String,
+    paths: BTreeSet<&'a str>,
+}
+
+impl<'a> Cause<'a> {
+    fn of(report: &'a MineReport) -> Option<Self> {
+        let mut by_reason: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
+        for refusal in &report.refused {
+            let reason = refusal.reason.split(". ").next().unwrap_or_default();
+            let paths = by_reason.entry(reason.to_owned()).or_default();
+            paths.insert(&refusal.path);
+        }
+        for revert in &report.reverts {
+            let writer = &revert.session_id;
+            let reason = format!("it removes lines {writer} added recently (re-read first)");
+            let paths = by_reason.entry(reason).or_default();
+            paths.insert(&revert.path);
+        }
+        if by_reason.is_empty() {
+            let unowned = report.left.iter().filter(|left| left.sessions.is_empty());
+            let paths: BTreeSet<&str> = unowned.map(|left| left.path.as_str()).collect();
+            if !paths.is_empty() {
+                let reason = "the lines are no session's, such as a command's output";
+                by_reason.insert(reason.into(), paths);
+            }
+        }
+        let largest = by_reason.into_iter().max_by_key(|(_, paths)| paths.len());
+        largest.map(|(reason, paths)| Self { reason, paths })
+    }
+
+    fn text(&self, leftovers: &BTreeSet<&str>) -> String {
+        const PATHS: usize = 100;
+        const REASON: usize = 130;
+        let quoted: Vec<String> = leftovers
+            .iter()
+            .map(|p| crate::hosts::vendor::quote(p))
+            .collect();
+        let mut paths = quoted.join(" ");
+        if crate::text::clean(&paths, PATHS) != paths {
+            paths = "PATH...".into();
+        }
+        format!(
+            " {} file(s) left uncommitted, {} because {}. `langspan commit --shared -m MESSAGE {paths}` commits them.",
+            leftovers.len(),
+            self.paths.len(),
+            crate::text::clean(&self.reason, REASON)
+        )
+    }
+}
+
 /// `commit --mine --handoff LEAD`: tell `to` what this session's commit
 /// left uncommitted of its own work, and how to take it over once this
 /// session ends, in one message. Returns the line to print.
@@ -133,7 +189,16 @@ pub fn hand_off(
         Some(commit) => format!("Done; committed {commit}."),
         None => "Done; this commit took nothing.".to_owned(),
     };
-    let rest = if leftovers.is_empty() {
+    let cause = match report.commit {
+        None => Cause::of(report),
+        Some(_) => None,
+    };
+    if let Some(cause) = &cause {
+        leftovers.extend(&cause.paths);
+    }
+    let rest = if let Some(cause) = &cause {
+        cause.text(&leftovers)
+    } else if leftovers.is_empty() {
         " Nothing of mine is left uncommitted.".to_owned()
     } else {
         format!(
