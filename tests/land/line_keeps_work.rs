@@ -180,6 +180,7 @@ fn an_agent_takes_nobodys_stash() {
         format!("git -C {folder} stash pop"),
         format!("cd {folder} && git stash"),
         format!("cd {folder} && ls && git stash push -m list"),
+        format!("cd {folder} && cd $PLACE && git stash pop"),
     ] {
         for _ in 0..2 {
             let refusal = agent.runs(&command).expect_err(&command);
@@ -222,6 +223,17 @@ fn a_purge_leaves_unfinished_work_alone() {
     git(&folder, &["commit", "-q", "-m", "nowhere else"]);
     let (purged, text) = world.uninstall(true);
     assert!(!purged && text.contains(&name), "{text}");
+
+    let commit = |message: &str, parents: &[&str]| {
+        let mut args = vec!["commit-tree", "HEAD^{tree}", "-m", message];
+        args.extend(parents.iter().flat_map(|parent| ["-p", *parent]));
+        git(&folder, &args).trim().to_owned()
+    };
+    let (main, list) = (commit("main", &["HEAD^"]), commit("taken out", &["HEAD"]));
+    let line = commit("line", &["HEAD^", &main, &list]);
+    git(&folder, &["update-ref", "refs/langspan/line", &line]);
+    let (purged, text) = world.uninstall(true);
+    assert!(!purged && text.contains(&name), "off the line: {text}");
 
     let (whole, text) = world.uninstall(false);
     assert!(whole && text.contains(&name), "{text}");

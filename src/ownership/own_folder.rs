@@ -173,18 +173,22 @@ fn is_unfinished(folder: &Path) -> Result<bool, Error> {
     let git = git_dir(folder).ok_or("not a folder of an agent")?;
     let env = [("GIT_OPTIONAL_LOCKS", "0".as_ref())];
     let ask = |args: &[&str]| crate::git::output_with_env(folder, args, &env, soon(), LISTED);
+    let tip = ask(&["for-each-ref", "--format=%(parent)", "refs/langspan/line"])?;
+    let tip = String::from_utf8(tip)?;
     let elsewhere = [
         "rev-list",
         "-n1",
         "HEAD",
         "--not",
-        "--glob=refs/langspan",
-        "--remotes",
-        "--branches",
+        "--glob=refs/langspan/land",
     ];
+    let elsewhere = elsewhere.into_iter().chain(["--remotes", "--branches"]);
+    let elsewhere: Vec<_> = elsewhere.chain(tip.split_whitespace().next()).collect();
+    let returned = ["for-each-ref", "refs/worktree/langspan/back"];
     Ok(git.join(PLAN).exists()
         || !ask(&["status", "--porcelain"])?.is_empty()
         || !ask(&elsewhere)?.is_empty()
+        || !ask(&returned)?.is_empty()
         || outside_git(folder)?.1)
 }
 

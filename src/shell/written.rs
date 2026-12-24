@@ -49,7 +49,6 @@ const GIT_WRITING: &[&str] = &[
     "restore",
     "revert",
     "rm",
-    "stash",
     "switch",
 ];
 const GIT_LISTS: &[&str] = &[
@@ -182,7 +181,7 @@ impl Written {
         let first = after.next().map(|word| word.text.as_str());
         match name {
             "stash" if matches!(first, Some("list" | "show")) => {}
-            "stash" if here.is_known => self.stashes.push(here.dir),
+            "stash" => self.stashes.push(here.dir),
             "branch" | "tag" | "remote" | "config" | "worktree" if lists || first.is_none() => {}
             "branch" => self.put(here),
             name if GIT_WRITING.contains(&name) => self.put(here),
