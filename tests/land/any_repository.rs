@@ -1,7 +1,7 @@
 #![cfg(unix)]
 
 use crate::{
-    line_by_itself::Agent,
+    line_by_itself::{Agent, LIMIT},
     own_folders::{World, said},
     support::{self, git},
 };
@@ -152,4 +152,63 @@ fn a_key_program_that_would_ask_is_told_not_to() {
         asked.contains("--batch") && asked.contains("--pinentry-mode error"),
         "{asked}"
     );
+}
+
+#[test]
+fn a_main_that_takes_no_pushes_is_asked_once() {
+    let world = World::new();
+    let hook = world.base.join("hub/hooks/pre-receive");
+    support::write_executable(
+        hook.clone(),
+        "#!/bin/sh\necho x >> ../asked\necho 'GH006: Protected branch update failed' >&2\nexit 1\n",
+    );
+    world.on();
+    let _daemon = world.coordinator();
+    let agent = world.agent(ONE);
+    let (folder, said) = piece(&agent, "a.txt");
+    assert!(said.contains("is on the line."), "{said}");
+    support::wait_until("the lander to say so", LIMIT, || {
+        world.lander_said().contains("takes no pushes from here")
+    });
+    fs::write(folder.join("b.txt"), "b\n").unwrap();
+    let said = agent.commits(&folder, "b.txt");
+    let plain = "takes no pushes from here";
+    assert!(
+        said.contains(plain) && said.contains("Tell the person"),
+        "{said}"
+    );
+    let called = world.place().join("waiting");
+    support::wait_until("the lander to end", LIMIT, || !called.exists());
+    let asked = || fs::read_to_string(world.base.join("asked")).unwrap();
+    assert_eq!(asked(), "x\n", "{}", world.lander_said());
+    assert_eq!(world.lander_said().matches(plain).count(), 1);
+
+    fs::remove_file(hook).unwrap();
+    world.on();
+    world.lands("both pieces to land", "b.txt");
+    assert_eq!(world.on_main(), ["b.txt", "a.txt", "base"]);
+}
+
+#[test]
+fn an_agent_hears_that_nothing_lands_now() {
+    let world = World::new();
+    world.on();
+    let _daemon = world.coordinator();
+    world.during("echo error: broken; exit 1\n");
+    let agent = world.agent(ONE);
+    let (folder, _) = piece(&agent, "a.txt");
+    support::wait_until("the lander to say so", LIMIT, || {
+        world.lander_said().contains("itself fails its check")
+    });
+    fs::write(folder.join("b.txt"), "b\n").unwrap();
+    let said = agent.commits(&folder, "b.txt");
+    assert!(
+        said.contains("nothing lands now: main itself fails its check"),
+        "{said}"
+    );
+    fs::remove_file(world.base.join("during")).unwrap();
+    world.lands("both pieces to land", "b.txt");
+    fs::write(folder.join("c.txt"), "c\n").unwrap();
+    let said = agent.commits(&folder, "c.txt");
+    assert!(!said.contains("nothing lands now"), "{said}");
 }

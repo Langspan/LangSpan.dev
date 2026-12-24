@@ -89,6 +89,10 @@ impl Refusal {
     pub(crate) fn stale(&self) -> bool {
         self.status == WriteStatus::Stale
     }
+
+    pub(crate) fn is_final(&self) -> bool {
+        self.cause.contains("declined") || crate::git::remote::permanent(&self.cause)
+    }
 }
 
 /// Push `commit` to the remote's `onto` branch. Never forced: if the branch

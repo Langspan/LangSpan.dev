@@ -112,6 +112,7 @@ pub(super) fn follow(state_dir: &Path, cwd: &Path) -> Result<(bool, String), Err
     let given = folder.give(&turn.writer, &mut said)?;
     let moved = given && folder.move_to_line(&mut said)?;
     folder.tell_returned(given, &mut said)?;
+    said.extend(folder.place.stuck());
     Ok((moved, said.join("\n")))
 }
 

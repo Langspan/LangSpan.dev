@@ -34,6 +34,8 @@ const STOPPED: [i32; 2] = [128 + 9, 128 + 15];
 pub(super) const LAND_AS_LONG_AS: [&str; 3] = ["line", "land", "waiting"];
 const CHECK: &str = "check.process";
 const UNSIGNED: &str = "unsigned";
+const REFUSED: &str = "refused";
+const STUCK: &str = "stuck";
 const LISTED: usize = 64 << 20;
 
 pub(super) struct Place {
@@ -172,6 +174,13 @@ impl Place {
         Ok(())
     }
 
+    pub(super) fn stuck(&self) -> Option<String> {
+        let read = |file| std::fs::read_to_string(self.own.join(file)).ok();
+        let stuck = || read(STUCK).map(|why| format!("nothing lands now: {why}"));
+        let why = crate::text::clean(&read(REFUSED).or_else(stuck)?, 400);
+        Some(format!("langspan: {why} Tell the person."))
+    }
+
     pub(super) fn is_off(&self) -> bool {
         let target = saved(&self.own);
         target.is_some_and(|(remote, onto)| {
@@ -279,6 +288,14 @@ impl Place {
         match push_candidate(&self.root, remote, onto, &commit, soon())? {
             None => {}
             Some(refusal) if refusal.stale() => return Ok(false),
+            Some(refusal) if refusal.is_final() => {
+                let why = format!(
+                    "{onto} on {remote} takes no pushes from here: it is protected, needs a pull request, or you may not write there. The pieces are kept, and nothing is tried again until you run `langspan line on` again. {}",
+                    refusal.cause
+                );
+                std::fs::write(self.own.join(REFUSED), &why)?;
+                return Err(why.into());
+            }
             Some(refusal) => return Err(refusal.cause.into()),
         }
         let main = self.fetch()?;
@@ -418,6 +435,9 @@ fn on(state_dir: &Path, cwd: &Path, unsigned: bool) -> Result<String, Error> {
         format!("{}\n{}", place.remote, place.onto),
     )?;
     std::fs::write(place.own.join(ON), root)?;
+    for old in [REFUSED, STUCK] {
+        let _ = std::fs::remove_file(place.own.join(old));
+    }
     place.call()?;
     let how_long = retention_days(state_dir).map_or("until you delete them".into(), |days| {
         format!("for {days} days")
@@ -477,6 +497,10 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
             say("the line is off: the lander ends".into());
             return Ok(());
         }
+        if until != Until::Tried && place.own.join(REFUSED).exists() {
+            let _ = std::fs::remove_file(place.own.join(CALLED));
+            return Ok(());
+        }
         let (started, called) = (Instant::now(), place.called());
         let landed = loop {
             if is_off() {
@@ -491,6 +515,9 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
         if until == Until::Tried || !lock.exists() || !place.root.exists() {
             return landed;
         }
+        if landed.is_ok() {
+            let _ = std::fs::remove_file(place.own.join(STUCK));
+        }
         match landed {
             _ if is_off() => continue,
             Ok(()) if until == Until::NothingWaits => {
@@ -501,8 +528,13 @@ fn land(place: &Place, until: Until, say: &mut dyn FnMut(String)) -> Result<(), 
                 continue;
             }
             Ok(()) => (wait, last) = (WATCH, String::new()),
+            Err(why) if place.own.join(REFUSED).exists() => {
+                say(why.to_string());
+                continue;
+            }
             Err(why) => {
                 let why = why.to_string();
+                std::fs::write(place.own.join(STUCK), &why)?;
                 if why != last {
                     say(format!("{why}\nThe lander goes on trying."));
                 }
