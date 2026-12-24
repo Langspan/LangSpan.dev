@@ -410,23 +410,19 @@ fn dependents_rank_by_the_same_rules_then_by_mention_count_then_path() {
 #[test]
 fn ranking_inputs_are_bounded() {
     let good = names(&["store", "src/a.rs"]);
-    assert!(validate_rank("claude-code.alice", &good).is_ok());
+    assert!(validate_rank(&good).is_ok());
     let too_many: Vec<String> = (0..=CONTEXT_NAMES).map(|n| format!("q{n}")).collect();
-    for (session, qualifiers) in [
-        ("has space", Vec::new()),
-        ("claude-code.alice", too_many),
-        ("claude-code.alice", names(&[""])),
-        ("claude-code.alice", names(&["/etc/passwd"])),
-        ("claude-code.alice", names(&["a/../b"])),
-        ("claude-code.alice", names(&["a b"])),
-        ("claude-code.alice", names(&["dup", "dup"])),
-        ("claude-code.alice", vec!["x".repeat(129)]),
+    for qualifiers in [
+        too_many,
+        names(&[""]),
+        names(&["/etc/passwd"]),
+        names(&["a/../b"]),
+        names(&["a b"]),
+        names(&["dup", "dup"]),
+        vec!["x".repeat(129)],
     ] {
-        let error = validate_rank(session, &qualifiers).unwrap_err();
-        assert_eq!(
-            error.code, "invalid_graph_context",
-            "{session:?} {qualifiers:?}"
-        );
+        let error = validate_rank(&qualifiers).unwrap_err();
+        assert_eq!(error.code, "invalid_graph_context", "{qualifiers:?}");
     }
 }
 

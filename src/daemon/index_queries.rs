@@ -102,7 +102,7 @@ pub(super) fn graph_context(
     let limit = *limit;
     langspan_core::validate_graph_context(names, limit)
         .map_err(|error| (ErrorCode::InvalidGraphContext, error.message))?;
-    langspan_core::validate_rank(session_id, qualifiers)
+    langspan_core::validate_rank(qualifiers)
         .map_err(|error| (ErrorCode::InvalidGraphContext, error.message))?;
     let inputs = langspan_core::rank_inputs(state, workspace_id, session_id, qualifiers, now_ms());
     let unavailable = |message: String| (ErrorCode::IndexUnavailable, message);

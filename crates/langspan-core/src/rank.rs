@@ -15,9 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::sessions::finished;
 use crate::shared::related_workspace;
-use crate::{
-    BRIEF_HORIZON_MS, CONTEXT_NAMES, CoreError, State, SymbolRef, error, validate_id, work_paths,
-};
+use crate::{BRIEF_HORIZON_MS, CONTEXT_NAMES, CoreError, State, SymbolRef, error, work_paths};
 
 /// Definitions, and mentioning files, read in path or count order before
 /// ranking, besides as many definitions in the session's own and its
@@ -119,18 +117,16 @@ fn class(reasons: &[RankReason]) -> [bool; 4] {
     ]
 }
 
-/// Bounds of the ranking fields of a code-context or symbol query: a valid
-/// session ID, and at most `CONTEXT_NAMES` distinct relative paths or
-/// qualifiers of 1 to `QUALIFIER_BYTES` letters, digits, `_`, `-`, `.` and
-/// `/`.
-pub fn validate_rank(session_id: &str, qualifiers: &[String]) -> Result<(), CoreError> {
+/// Bounds of what ranks a code-context query: at most `CONTEXT_NAMES` distinct
+/// relative paths or qualifiers of 1 to `QUALIFIER_BYTES` letters, digits,
+/// `_`, `-`, `.` and `/`.
+pub fn validate_rank(qualifiers: &[String]) -> Result<(), CoreError> {
     let invalid = || {
         error(
             "invalid_graph_context",
-            "Rank with a valid session ID and at most 12 distinct qualifiers, each a relative path or name of 1 to 128 ASCII letters, digits, underscores, hyphens, dots or slashes",
+            "Rank with at most 12 distinct qualifiers, each a relative path or name of 1 to 128 ASCII letters, digits, underscores, hyphens, dots or slashes",
         )
     };
-    validate_id(session_id, "session ID").map_err(|_| invalid())?;
     let distinct: BTreeSet<&String> = qualifiers.iter().collect();
     if qualifiers.len() > CONTEXT_NAMES
         || distinct.len() != qualifiers.len()
