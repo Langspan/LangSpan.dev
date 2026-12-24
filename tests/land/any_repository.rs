@@ -533,10 +533,9 @@ fn a_project_without_a_check_is_shown_what_to_write() {
 fn a_signing_program_that_hangs_holds_nobody_up() {
     let world = World::new();
     world.key("");
-    let program = world.script(
-        "sign",
-        "#!/bin/sh\necho $$ > \"$HOME/signs\"\nexec sleep 300\n",
-    );
+    let program = world.base.join("sign");
+    let hangs = "#!/bin/sh\necho $$ > \"$HOME/signs\"\nexec sleep 300\n";
+    support::write_prewarmed_executable(&program, hangs);
     world.set(&[("gpg.ssh.program", program.to_str().unwrap())]);
     let mut on = world.command(support::langspan_executable(), &world.person());
     on.env("LANGSPAN_TEST_SIGN_LIMIT_MS", "2000");
