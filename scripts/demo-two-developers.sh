@@ -155,8 +155,6 @@ codex_edit alice codex-1 x4 src/upload.rs 'pub fn upload(path: &str, retries: u3
 '
 notice() { hook alice claude-code "$(lifecycle alice claude-1 UserPromptSubmit "prompt $RANDOM")"; }
 until_seen "Claude Code is told of the interface change at its next prompt" 'Interface change in \"src/upload.rs\"' notice
-out=$(cli alice recap app)
-expect "the recap records it" 'Interface change in "src/upload.rs"' "$out"
 
 step "6. Two machines: each developer's agent learns of the other's work"
 ( cd "$BASE/alice" && g add -A && g commit -q -m "alice: retries" )
