@@ -207,7 +207,7 @@ fn swarm_add_preserves_the_released_swarm_roster_and_dashboard_shapes() {
     dashboard.swarms = vec![langspan_core::SwarmView {
         notice_count: 0,
         swarm: *swarm,
-        more_members: 5,
+        left: vec!["claude-2".into()],
         waiting: None,
     }];
     let expected: serde_json::Value = serde_json::from_slice(without).unwrap();
@@ -215,11 +215,6 @@ fn swarm_add_preserves_the_released_swarm_roster_and_dashboard_shapes() {
     assert_eq!(
         encoded["outcome"]["dashboard"]["swarms"][0],
         expected["outcome"]["swarm"]
-    );
-    let encoded = json_for(current, &report);
-    assert_eq!(
-        encoded["outcome"]["dashboard"]["swarms"][0]["more_members"],
-        5
     );
 }
 

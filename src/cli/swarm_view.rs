@@ -600,7 +600,11 @@ pub(super) fn waiting(view: &SwarmView) -> Option<&SwarmMember> {
 /// Who waits for the person. While a member has not joined, nothing can say
 /// that nobody does: it may stand at a question LangSpan does not see.
 pub(super) fn attention(view: &SwarmView) -> String {
-    if let Some(said) = flag(view) {
+    let lead_left = |m: &SwarmMember| m.reservation.lead && m.state == SwarmMemberState::Exited;
+    if view.swarm.ended.is_none() && view.swarm.members.iter().any(lead_left) {
+        return "⚑ The lead has left".into();
+    }
+    if let Some(said) = waiting(view).and_then(asks) {
         return format!("⚑ {said}");
     }
     let absent: Vec<_> = (view.swarm.members.iter())
@@ -622,15 +626,15 @@ pub(super) fn attention(view: &SwarmView) -> String {
     )
 }
 
-pub(super) fn flag(view: &SwarmView) -> Option<String> {
-    let member = waiting(view)?;
-    if member.reservation.lead && member.state == SwarmMemberState::Exited {
-        return Some("The lead has left".into());
-    }
+fn asks(member: &SwarmMember) -> Option<String> {
     let name = crate::text::clean(&member.reservation.name, 24);
+    let antigravity = member.reservation.host == langspan_core::ANTIGRAVITY_HOST;
     Some(match member.waiting?.kind {
         WaitKind::Permission if inferred(member) => format!("{name} {INFERRED}"),
-        WaitKind::NotJoined if member.reservation.session_id.starts_with("antigravity.") => {
+        WaitKind::Idle if antigravity => {
+            format!("{name} may be idle: nothing was heard from it for two minutes")
+        }
+        WaitKind::NotJoined if antigravity => {
             format!(
                 "{name} hasn't joined. Its project hooks may not be loaded. Check /hooks for the {} group.",
                 crate::install::ANTIGRAVITY_PROJECT_GROUP

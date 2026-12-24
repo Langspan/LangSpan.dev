@@ -1,7 +1,7 @@
 //! `swarm view --wait`: ends as soon as the person is needed or the run is
 //! over, so that the tool that runs it in the background can tell them where
 //! they are.
-use super::{Dashboard, SwarmMemberState, SwarmView, WaitKind};
+use super::{Dashboard, SwarmMember, SwarmMemberState, SwarmView, WaitKind, why};
 use crate::install::{quote, user_install::detect};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -9,38 +9,76 @@ use std::time::{Duration, Instant};
 
 /// How long the coordinator may be away, as while it restarts.
 const AWAY: Duration = Duration::from_secs(60);
+/// How often it asks whether the swarm's tmux still runs: when that was
+/// killed, nothing else reports it.
+const TMUX: Duration = Duration::from_secs(20);
 
 pub(in crate::cli) struct Need {
     pub(super) member: String,
     pub(super) key: String,
+    pub(super) says: String,
+    /// It has no pane to go to, or none worth going to.
+    pub(super) left: bool,
 }
 
-/// Every wait only the person can end, each under a key that a later wait of
-/// the same member does not share. An idle member is none while another one
-/// still works.
+/// Everything the person has to know, each under a key that names the reason
+/// and when it began, so that it is told once and a later one is told again:
+/// - a member that waits for them, or that left;
+/// - when no member can go on by itself, the idle lead, or without one every
+///   idle member. The key then has the start of the newest wait: each time
+///   the work comes to a stop is a new reason.
 pub(super) fn needs(view: &SwarmView) -> Vec<Need> {
-    let live = (view.swarm.members.iter()).filter(|m| {
-        !matches!(
-            m.state,
-            SwarmMemberState::Exited | SwarmMemberState::Unstarted
-        )
-    });
-    let all_idle = (live.clone()).all(|m| m.waiting.is_some_and(|w| w.kind == WaitKind::Idle));
-    let person = |m: &&super::SwarmMember| match m.waiting.map(|w| w.kind) {
-        Some(WaitKind::Idle) => all_idle && m.reservation.lead,
-        waiting => waiting.is_some(),
-    };
-    let mut needs: Vec<_> = (view.swarm.members.iter())
-        .filter(person)
-        .filter_map(|m| {
-            let since = m.waiting?.since;
-            let member = crate::text::clean(&m.reservation.name, 120);
-            let key = format!("{member}:{}.{}", since.generation, since.at_ms);
-            Some(Need { member, key })
+    use SwarmMemberState::{Exited, Unstarted};
+    let members = &view.swarm.members;
+    let gone = |m: &SwarmMember| matches!(m.state, Exited | Unstarted);
+    let idle = |m: &SwarmMember| m.waiting.is_some_and(|w| w.kind == WaitKind::Idle);
+    let stopped = members.iter().all(|m| gone(m) || m.waiting.is_some());
+    let since = (members.iter().filter(|m| !gone(m)))
+        .filter_map(|m| m.waiting)
+        .map(|w| (w.since.generation, w.since.at_ms))
+        .max();
+    let leads = members.iter().any(|m| m.reservation.lead && idle(m));
+    let need = |m: &SwarmMember| {
+        let member = crate::text::clean(&m.reservation.name, 120);
+        if gone(m) {
+            return Some(left(&member, m.state == Unstarted));
+        }
+        let wait = m.waiting?;
+        let (at, says) = match wait.kind {
+            WaitKind::Idle if stopped && (m.reservation.lead || !leads) => (
+                since?,
+                format!("{member} is idle, and no agent can go on by itself."),
+            ),
+            WaitKind::Idle => return None,
+            _ => ((wait.since.generation, wait.since.at_ms), super::asks(m)?),
+        };
+        let kind = why(wait.kind).replace(' ', "-");
+        let key = format!("{member}:{kind}:{}.{}", at.0, at.1);
+        Some(Need {
+            member,
+            key,
+            says,
+            left: false,
         })
-        .collect();
+    };
+    let hidden = view.left.iter();
+    let hidden = hidden.map(|name| left(&crate::text::clean(name, 120), false));
+    let mut needs: Vec<_> = members.iter().filter_map(need).chain(hidden).collect();
     needs.sort_by(|a, b| a.key.cmp(&b.key));
     needs
+}
+
+fn left(member: &str, unstarted: bool) -> Need {
+    let says = match unstarted {
+        true => "did not start.",
+        false => "has left the swarm: its session or its pane was closed.",
+    };
+    Need {
+        member: member.to_owned(),
+        key: format!("{member}:gone"),
+        says: format!("{member} {says}"),
+        left: true,
+    }
 }
 
 pub(in crate::cli) fn command(
@@ -94,6 +132,10 @@ fn report(
     }
     let needs = needs(view);
     for need in &needs {
+        text.push_str(&format!("⚑ {}\n", need.says));
+        if need.left {
+            continue;
+        }
         for line in go_there(state, id, &need.member, root)? {
             text.push_str(&format!("{line}\n"));
         }
@@ -102,11 +144,27 @@ fn report(
     Ok(text)
 }
 
+/// What it says when it cannot tell: silence would read as "nobody needs you".
+fn blind(state: &Path, id: Option<&str>, error: &crate::Error) -> Result<String, crate::Error> {
+    let why = super::one_line(error);
+    let watch = command(state, id.unwrap_or_default(), &[])?;
+    Ok(format!(
+        "LangSpan's coordinator doesn't answer ({why}), so nobody can say whether an agent needs you. The agents may still be running.\nKeep watching: {watch}\n"
+    ))
+}
+
+const OVER: &str = "The swarm is over: it was stopped, or its tmux was closed. What the agents wrote is still in the checkout.";
+
+/// Ends with something to tell the person, whatever happened. A need counts
+/// from the second look on: a session that starts afresh in its pane has left
+/// for a moment.
 pub(super) fn run(state: &Path, id: Option<&str>, seen: &str) -> Result<u8, crate::Error> {
     let here = super::super::swarm_workspace(state)?;
     let seen: BTreeSet<&str> = seen.split(',').collect();
     let mut id = id.map(str::to_owned);
     let mut answered: Option<Instant> = None;
+    let mut looked: Option<Instant> = None;
+    let mut before = BTreeSet::new();
     loop {
         let next = Instant::now() + super::REFRESH;
         match super::dashboard(state) {
@@ -116,20 +174,33 @@ pub(super) fn run(state: &Path, id: Option<&str>, seen: &str) -> Result<u8, crat
                     Ok(view) => view,
                     Err(error) if id.is_none() => return Err(error),
                     Err(_) => {
-                        println!("The swarm was stopped or is gone.");
+                        println!("{OVER}");
                         return Ok(0);
                     }
                 };
-                let new = needs(view)
-                    .iter()
-                    .any(|need| !seen.contains(need.key.as_str()));
-                if new || view.swarm.ended.is_some() {
+                let new: BTreeSet<_> = (needs(view).into_iter())
+                    .map(|need| need.key)
+                    .filter(|key| !seen.contains(key.as_str()))
+                    .collect();
+                if !new.is_disjoint(&before) || view.swarm.ended.is_some() {
                     print!("{}", report(state, &dashboard, view, &here.root)?);
                     return Ok(0);
                 }
+                before = new;
                 id = Some(view.swarm.swarm_id.clone());
+                if looked.is_none_or(|at| at.elapsed() > TMUX) {
+                    looked = Some(Instant::now());
+                    let _the_next_look_says_it_is_over = view
+                        .swarm
+                        .terminal
+                        .as_ref()
+                        .map(|_| crate::swarm::control(state, &view.swarm.swarm_id));
+                }
             }
-            Err(error) if answered.is_none_or(|at| at.elapsed() > AWAY) => return Err(error),
+            Err(error) if answered.is_none_or(|at| at.elapsed() > AWAY) => {
+                print!("{}", blind(state, id.as_deref(), &error)?);
+                return Ok(1);
+            }
             Err(_) => {}
         }
         crate::process::bounded::wait_for_deadline(next);

@@ -17,6 +17,7 @@ pub(crate) use rebind::{check_replaced, message_recipient};
 pub const MAX_SWARM: usize = 4;
 pub const SWARM_HOSTS: &[&str] = &[CLAUDE_CODE_HOST, CODEX_HOST, ANTIGRAVITY_HOST];
 const JOIN_WAIT_MS: u64 = 20_000;
+const SILENT_MS: u64 = 120_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -250,8 +251,10 @@ pub struct SwarmView {
     pub notice_count: u32,
     #[serde(flatten)]
     pub swarm: Swarm,
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub more_members: u32,
+    /// Workers that left a run of more than four, by name: a swarm that no
+    /// longer fits its section would not be shown at all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<SwarmWaitingMember>,
 }
@@ -376,10 +379,11 @@ fn new_swarm(
 }
 
 impl Swarm {
-    fn dashboard_members(&self) -> impl Iterator<Item = &SwarmMember> {
-        self.members.iter().filter(|m| {
-            self.ended.is_some() || self.members.len() <= MAX_SWARM || m.live() || m.departed_lead()
-        })
+    fn lists(&self, m: &SwarmMember) -> bool {
+        self.ended.is_some()
+            || self.members.len() <= MAX_SWARM
+            || m.live()
+            || (m.reservation.lead && m.state == SwarmMemberState::Exited)
     }
 
     fn running(&self) -> bool {
@@ -1112,6 +1116,25 @@ impl SwarmMember {
         self.reservation.lead && self.exit_reason == Some(SwarmExitReason::PaneClosed)
     }
 
+    /// Antigravity reports no end of a reply. Silence is all there is to see:
+    /// it may be idle, or run one long command.
+    fn silent(&self, state: &State, now: u64) -> Option<SwarmWait> {
+        let seen = state.activity.get(&self.reservation.session_id)?;
+        let since = Stamp {
+            at_ms: seen.last_seen_ms(),
+            generation: seen.generation,
+        };
+        let heard = match since.generation == state.generation {
+            true => since.at_ms,
+            false => state.clock_anchor?.clock_ms,
+        };
+        (now.saturating_sub(heard) >= SILENT_MS).then_some(SwarmWait {
+            kind: WaitKind::Idle,
+            wait_source: WaitSource::Unknown,
+            since,
+        })
+    }
+
     pub(crate) fn wait(&self, state: &State, now: u64, running: bool) -> Option<SwarmWait> {
         if !running {
             return None;
@@ -1123,10 +1146,14 @@ impl SwarmMember {
                 since: self.pane.as_ref()?.started,
             });
         }
+        if self.state == SwarmMemberState::Joined
+            && self.reservation.host == crate::ANTIGRAVITY_HOST
+        {
+            let told = self.waiting.filter(|w| w.kind != WaitKind::Idle);
+            return told.or_else(|| self.silent(state, now));
+        }
         if self.state != SwarmMemberState::Started {
-            return self.waiting.filter(|w| {
-                self.reservation.host != crate::ANTIGRAVITY_HOST || w.kind != WaitKind::Idle
-            });
+            return self.waiting;
         }
         let pane = self.pane.as_ref()?;
         let started = pane.started;
@@ -1178,8 +1205,11 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
                 .map_or(0, |t| 360 + 2 * t.socket_path.len() + s.swarm_id.len())
             + s.swarm_id.len()
             + s.workspace_id.len()
-            + s.dashboard_members()
-                .map(|m| m.dashboard_bytes(m.wait(state, now, s.running())))
+            + (s.members.iter())
+                .map(|m| match s.lists(m) {
+                    true => m.dashboard_bytes(m.wait(state, now, s.running())),
+                    false => m.reservation.name.len() + 3,
+                })
                 .sum::<usize>()
     });
     let views = kept
@@ -1205,10 +1235,9 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
                     kind,
                 });
             let mut roster = swarm.roster();
-            if swarm.running() && roster.members.len() > MAX_SWARM {
-                roster.members.retain(|m| m.live() || m.departed_lead());
-            }
-            let more_members = (swarm.members.len() - roster.members.len()) as u32;
+            let (listed, left) = (roster.members.into_iter()).partition(|m| swarm.lists(m));
+            roster.members = listed;
+            let left: Vec<SwarmMember> = left;
             for member in &mut roster.members {
                 member.waiting = member.wait(state, now, swarm.running());
             }
@@ -1219,7 +1248,7 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
                     0
                 },
                 swarm: roster,
-                more_members,
+                left: left.into_iter().map(|m| m.reservation.name).collect(),
                 waiting,
             }
         })

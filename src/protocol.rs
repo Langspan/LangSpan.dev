@@ -188,7 +188,7 @@ pub(crate) fn encode_chained(
             Outcome::Dashboard { dashboard } => {
                 for view in &mut dashboard.swarms {
                     without_swarm_add(&mut view.swarm);
-                    view.more_members = 0;
+                    view.left.clear();
                 }
             }
             _ => {}

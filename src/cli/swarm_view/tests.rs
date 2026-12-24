@@ -165,6 +165,163 @@ fn a_wait_ends_for_each_new_need_and_not_again_for_one_already_told() {
     assert!(done[0].starts_with("claude-1:"), "{done:?}");
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Stands {
+    Starting,
+    NotJoined,
+    Working,
+    Prompt,
+    Idle,
+    SessionEnded,
+    PaneClosed,
+}
+
+use Stands::*;
+const STANDS: [Stands; 7] = [
+    Starting,
+    NotJoined,
+    Working,
+    Prompt,
+    Idle,
+    SessionEnded,
+    PaneClosed,
+];
+const NOW: u64 = 1_000_000;
+
+/// One member as `stands` since `at`, with the hooks its tool has:
+/// Antigravity reports no end of a reply, it only falls silent.
+fn placed(snapshot: &mut Value, n: usize, host: &str, stands: Stands, at: u64) {
+    let state = &mut snapshot["state"];
+    let session = format!("{host}.agent{n}");
+    let stamp = |at: u64| json!({"generation": 0, "at_ms": at});
+    let member = &mut state["swarms"]["s1"]["members"][n - 1];
+    member["host"] = host.into();
+    member["session_id"] = session.clone().into();
+    let started = if stands == Starting { NOW - 1_000 } else { 100 };
+    member["pane"]["started"] = stamp(started);
+    let (joined, left, wait) = match stands {
+        Starting | NotJoined => ("started", None, None),
+        Working => ("joined", None, None),
+        Prompt => ("joined", None, Some("permission")),
+        Idle => ("joined", None, (host != "antigravity").then_some("idle")),
+        SessionEnded => ("exited", Some("session_ended"), None),
+        PaneClosed => ("exited", Some("pane_closed"), None),
+    };
+    member["state"] = joined.into();
+    member["exit_reason"] = left.into();
+    member["waiting"] = wait.map_or(
+        Value::Null,
+        |kind| json!({"kind": kind, "since": stamp(at)}),
+    );
+    let seen = if stands == Working { NOW - 1_000 } else { at };
+    let old = format!("claude-code.agent{n}");
+    for map in ["sessions", "activity"] {
+        let row = state[map][&old].clone();
+        state[map][&session] = row;
+        state[map][&session]["session_id"] = session.clone().into();
+    }
+    for seen_at in ["last_ms", "last_hook_ms"] {
+        state["activity"][&session][seen_at] = seen.into();
+    }
+}
+
+fn told(base: &Value, hosts: [&str; 3], stands: [(Stands, u64); 3], now: u64) -> Vec<String> {
+    let mut snapshot = base.clone();
+    for (i, (stands, at)) in stands.into_iter().enumerate() {
+        placed(&mut snapshot, i + 1, hosts[i], stands, at);
+    }
+    let record: langspan_core::SnapshotRecord = serde_json::from_value(snapshot).unwrap();
+    let dashboard = Core(record.into_state()).dashboard(now);
+    let needs = wait::needs(&dashboard.swarms[0]);
+    needs.into_iter().map(|need| need.key).collect()
+}
+
+/// Every state of a lead and two workers, and every step from one to the
+/// next: whenever nobody can go on, that step tells the person something
+/// new, and nothing is told a second time.
+#[test]
+fn whenever_nobody_can_go_on_the_person_is_told_once_for_each_new_reason() {
+    let mut core = Core::swarm(3, 3);
+    for n in 1..=3 {
+        core.send(
+            json!({"op":"session_seen","session_id":format!("claude-code.agent{n}")}),
+            5,
+        );
+    }
+    let base = serde_json::to_value(langspan_core::SnapshotRecord::of(&core.0)).unwrap();
+    let mut wrong = std::collections::BTreeSet::new();
+    let mut check = |right: bool,
+                     why: &str,
+                     hosts: [&str; 3],
+                     from: &dyn std::fmt::Debug,
+                     to: &dyn std::fmt::Debug| {
+        if !right {
+            wrong.insert(format!("{why}: {hosts:?} {from:?} -> {to:?}"));
+        }
+    };
+    for hosts in [
+        ["claude-code", "codex", "antigravity"],
+        ["antigravity", "claude-code", "codex"],
+        ["codex", "antigravity", "claude-code"],
+    ] {
+        for from in STANDS
+            .iter()
+            .flat_map(|a| STANDS.iter().flat_map(move |b| STANDS.map(|c| [*a, *b, c])))
+        {
+            let mut before = [(from[0], 1_000), (from[1], 1_001), (from[2], 1_002)];
+            let known = told(&base, hosts, before, NOW);
+            if !from.iter().any(|s| matches!(s, Starting | Working)) {
+                let later = told(&base, hosts, before, NOW + 60_000);
+                check(later == known, "told twice", hosts, &from, &from);
+            }
+            let unique: std::collections::BTreeSet<_> = known.iter().collect();
+            check(
+                unique.len() == known.len(),
+                "two reasons share a key",
+                hosts,
+                &from,
+                &from,
+            );
+            for (i, to) in (0..3).flat_map(|i| STANDS.map(|to| (i, to))) {
+                if from[i] == to
+                    || to == Starting
+                    || from.iter().all(|s| matches!(s, SessionEnded | PaneClosed))
+                {
+                    continue;
+                }
+                let was = std::mem::replace(&mut before[i], (to, 5_000));
+                let now = before.map(|(stands, _)| stands);
+                let new: Vec<_> = told(&base, hosts, before, NOW)
+                    .into_iter()
+                    .filter(|key| !known.contains(key))
+                    .collect();
+                before[i] = was;
+                let stuck = !now.iter().any(|s| matches!(s, Starting | Working));
+                let left = |s| matches!(s, SessionEnded | PaneClosed);
+                let own = matches!(to, NotJoined | Prompt) || (left(to) && !left(from[i]));
+                check(
+                    !stuck || !new.is_empty() || (left(to) && left(from[i])),
+                    "nobody told",
+                    hosts,
+                    &from,
+                    &now,
+                );
+                check(
+                    !own || new
+                        .iter()
+                        .any(|key| key.starts_with(&format!("claude-{}:", i + 1))),
+                    "its own wait untold",
+                    hosts,
+                    &from,
+                    &now,
+                );
+            }
+        }
+    }
+    let shown: Vec<_> = wrong.iter().take(12).collect();
+    assert!(wrong.is_empty(), "{} of them: {shown:#?}", wrong.len());
+}
+
 #[test]
 fn antigravity_names_its_hook_list_its_last_activity_and_an_inferred_wait() {
     let mut core = Core::swarm(2, 1);
