@@ -92,38 +92,17 @@ pub fn plan_user_for(
     )
 }
 
-/// What the between-step watcher's command adds to the prompt hook's own
-/// (issue #214).
-const WATCH_WORDS: &str = " --mode between-steps";
-
-/// The watcher entry for the prompt hook `command`: the same command with
-/// `--mode between-steps`, run in the background, past its own bound.
-fn watcher_entry(vendor: Vendor, command: &str, user: bool) -> Option<Map<String, Value>> {
-    let body = vendor.unmark(command, user)?;
-    let mut entry = Map::new();
-    entry.insert("type".into(), "command".into());
-    entry.insert(
-        "command".into(),
-        vendor.mark(&format!("{body}{WATCH_WORDS}"), user).into(),
-    );
-    entry.insert("asyncRewake".into(), true.into());
-    entry.insert(
-        "timeout".into(),
-        crate::hosts::WATCHER_TIMEOUT_SECONDS.into(),
-    );
-    Some(entry)
-}
-
-/// Whether `hook` is a watcher LangSpan wrote: a background entry whose
-/// command is one of `ours` with `--mode between-steps` added.
+/// Whether `hook` is the background watcher an earlier build wrote beside
+/// its prompt hook: one of `ours` with `--mode between-steps` added. An
+/// install takes it out and writes none.
 fn is_watcher(vendor: Vendor, hook: &Value, user: bool, ours: &dyn Fn(&Value) -> bool) -> bool {
-    vendor.watcher_event().is_some()
+    vendor == Vendor::ClaudeCode
         && hook.get("asyncRewake") == Some(&json!(true))
         && hook
             .get("command")
             .and_then(Value::as_str)
             .and_then(|command| vendor.unmark(command, user))
-            .and_then(|body| body.strip_suffix(WATCH_WORDS))
+            .and_then(|body| body.strip_suffix(" --mode between-steps"))
             .is_some_and(|body| {
                 ours(&json!({"type": "command", "command": vendor.mark(body, user)}))
             })
@@ -221,11 +200,7 @@ pub(super) fn plan_hooks(
             if vendor.flat(event) {
                 groups.push(Value::Object(entry));
             } else {
-                let watcher = (file != HookFile::Grok && vendor.watcher_event() == Some(event))
-                    .then(|| watcher_entry(vendor, &command(event), user))
-                    .flatten();
-                let entries = std::iter::once(entry).chain(watcher).map(Value::Object);
-                group.insert("hooks".into(), Value::Array(entries.collect()));
+                group.insert("hooks".into(), json!([entry]));
                 groups.push(Value::Object(group));
             }
         }

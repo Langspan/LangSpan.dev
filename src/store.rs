@@ -11,9 +11,7 @@ use faults::{FaultPoint, Faults, StoreEnv};
 fn keeps_no_receipt(original: &Command, decision: &langspan_core::Decision) -> bool {
     decision.events.is_empty()
         && match original {
-            Command::SessionSeen { .. }
-            | Command::BetweenSteps { .. }
-            | Command::ObserveNoteAnchors { .. } => true,
+            Command::SessionSeen { .. } | Command::ObserveNoteAnchors { .. } => true,
             Command::ObserveSessionLiveness { .. } | Command::ObserveScan { .. } => {
                 !matches!(decision.outcome, Outcome::Error { .. })
             }

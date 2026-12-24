@@ -69,8 +69,7 @@ pub(crate) fn is_own(me: &str, session: &str) -> bool {
 }
 
 /// A host's prompt or turn ID that LangSpan uses: a valid host ID of at
-/// most 64 bytes. It keys a redelivered prompt's requests, and binds a
-/// between-step watcher and a stop to their prompt (issue #214).
+/// most 64 bytes. It keys a redelivered prompt's requests.
 pub(crate) fn prompt_event_id(id: Option<&str>) -> Option<&str> {
     id.filter(|id| valid_host_id(id) && id.len() <= 64)
 }

@@ -10,5 +10,5 @@
 src/mcp.rs	mcp_tool_names	18
 src/swarm/hosts.rs	host_literals	3
 src/install.rs	vendor_match_arms	30
-scripts/ratchets/namespaces.tsv	role_and_allow_rows	121
+scripts/ratchets/namespaces.tsv	role_and_allow_rows	115
 tests/support/mod.rs	non_blank_lines	20

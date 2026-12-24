@@ -111,3 +111,24 @@ fn the_git_processes_after_a_moved_head_do_not_grow_with_the_files() {
     };
     assert_eq!(started(1), started(300));
 }
+
+#[test]
+fn one_file_too_large_to_compare_leaves_the_others_judged() {
+    let f = Fixture::new();
+    fs::write(f.work().join("large.txt"), "x".repeat(600 * 1024)).unwrap();
+    fs::write(f.work().join("same.txt"), "same\n").unwrap();
+    git(&f.work(), &["add", "."]);
+    git(&f.work(), &["commit", "-qam", "more"]);
+    let post = f.seen_call(
+        ALICE,
+        "back",
+        "echo more >> shared.txt && git add . && git reset -q --soft HEAD~1",
+    );
+    let (credited, _) = post.detail.split_once(", because").unwrap_or_default();
+    let one = "1 changed file(s) attributed to this session; 1 attributed to no session";
+    assert_eq!(
+        (post.coverage.as_str(), credited),
+        ("contested", one),
+        "{post:?}"
+    );
+}

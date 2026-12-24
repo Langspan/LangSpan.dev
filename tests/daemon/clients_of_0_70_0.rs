@@ -64,7 +64,9 @@ fn a_removed_request_is_an_error_an_earlier_client_reads_and_loosens_nothing() {
     keyed["keys"] = json!([{"key": key, "kind": "body_edit", "observed_hash": hash}]);
     let report = json!({"op": "report_keys", "session_id": "bob",
         "keys": [{"key": key, "kind": "body_edit", "hash": hash}]});
-    for (id, command) in [("keyed", keyed), ("report", report)] {
+    let watcher =
+        json!({"op": "between_steps", "session_id": "bob", "stops": 3, "prompt_id": "p1"});
+    for (id, command) in [("keyed", keyed), ("report", report), ("watcher", watcher)] {
         let answer = ask_as_0_70_0(&f, id, command);
         assert_eq!(answer["version"], 10, "{answer}");
         assert_eq!(answer["request_id"], "", "{answer}");

@@ -2910,10 +2910,13 @@ fn an_update_from_0_70_0_takes_over_its_claude_code_and_codex_settings() {
             ".codex/hooks.json" => &["SubagentStart", "SubagentStop"],
             _ => &[],
         };
+        let watchers = before.matches("--mode between-steps").count();
+        assert_eq!(watchers, usize::from(*file == ".claude/settings.json"));
+        assert!(!after.contains("between-steps") && !after.contains("asyncRewake"));
         assert_eq!(
             after.matches(own).count(),
-            before.matches(OLD).count() + since.len(),
-            "{file}: each entry is taken over, none doubled or lost"
+            before.matches(OLD).count() - watchers + since.len(),
+            "{file}: each entry but the removed watcher's is taken over, none doubled or lost"
         );
         for event in since {
             assert!(!before.contains(event), "{event} is new since 0.70.0");

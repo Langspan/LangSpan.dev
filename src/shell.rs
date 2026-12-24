@@ -1567,7 +1567,9 @@ mod diff {
         ]);
         let disk = |_: &str| None;
         assert_eq!(
-            changed(&before, &after, disk, |_| BTreeMap::new()).unwrap(),
+            changed(&before, &after, disk, |_| BTreeMap::new())
+                .unwrap()
+                .0,
             [
                 "added.txt",
                 "dirty.txt",
@@ -1579,6 +1581,7 @@ mod diff {
         assert!(
             changed(&before, &before, disk, |_| BTreeMap::new())
                 .unwrap()
+                .0
                 .is_empty()
         );
     }
@@ -1598,7 +1601,9 @@ mod diff {
             })
         };
         assert_eq!(
-            changed(&before, &after, disk, |_| BTreeMap::new()).unwrap(),
+            changed(&before, &after, disk, |_| BTreeMap::new())
+                .unwrap()
+                .0,
             ["reverted.txt"]
         );
         assert!(
@@ -1704,14 +1709,15 @@ mod diff {
                     |_| committed.iter().map(given).collect(),
                 )
             };
-            assert!(with(None).is_err(), "not read: unknown");
-            assert!(with(Some(present("1"))).unwrap().is_empty());
-            assert_eq!(with(Some(FileState::Missing)).unwrap(), ["new.txt"]);
+            let new = || vec!["new.txt".to_owned()];
+            assert_eq!(with(None).unwrap(), (new(), new()), "not read: unknown");
+            assert_eq!(with(Some(present("1"))).unwrap(), (vec![], vec![]));
+            assert_eq!(with(Some(FileState::Missing)).unwrap(), (new(), vec![]));
         }
         moved.files.clear();
         assert_eq!(
             changed(&before, &moved, |_| None, |_| BTreeMap::new()),
-            Ok(vec![])
+            Ok((vec![], vec![]))
         );
     }
 

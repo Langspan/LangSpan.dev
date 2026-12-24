@@ -37,13 +37,17 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         )),
         _ => None,
     };
-    // The between-step watcher runs in the background, where exit 2 wakes
-    // the model: it exits 2 only to tell a notice, and 0 for every failure,
-    // its options' included (issue #288).
-    let background_watcher = host == Some(Vendor::ClaudeCode)
+    // An earlier build's settings still start its watcher until the next
+    // `install --apply` takes the entry out: it ends at once, without a word.
+    if host == Some(Vendor::ClaudeCode)
         && input
             .windows(2)
-            .any(|pair| pair[0] == "--mode" && pair[1] == langspan::hook::between_steps::MODE);
+            .any(|pair| pair[0] == "--mode" && pair[1] == "between-steps")
+    {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+        let _ = langspan::hook::read_stdin_until(deadline);
+        return ExitCode::SUCCESS;
+    }
     if let Some(fallback) = fallback {
         let default = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
@@ -80,9 +84,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             let _ = langspan::hook::read_stdin_until(deadline);
             return Ok(0);
         }
-        if native_grok && background_watcher {
-            return Err("--caller grok cannot run the between-steps watcher".into());
-        }
         let event = match (vendor.names_event(), options.remove("--event")) {
             (true, Some(event)) if vendor.hook_events().contains(&event.as_str()) => Some(event),
             (true, Some(event)) => {
@@ -112,22 +113,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 }
             };
         let presence = presence(&mut options)?;
-        let watcher = match options.remove("--mode") {
-            None => false,
-            Some(mode)
-                if mode == langspan::hook::between_steps::MODE && vendor == Vendor::ClaudeCode =>
-            {
-                true
-            }
-            Some(mode) => {
-                return Err(format!(
-                    "--mode {mode:?} is not a hook mode for {}; only claude-code takes --mode {}",
-                    vendor.name(),
-                    langspan::hook::between_steps::MODE
-                )
-                .into());
-            }
-        };
         let mut config = langspan::hook::Config {
             user_level,
             native_grok,
@@ -144,37 +129,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         no_unused_options(&options)?;
         let deadline = hook_deadline(&mut config)?;
         let input = langspan::hook::read_stdin_until(deadline);
-        // A watcher starts no coordinator and writes nothing to stdout. On
-        // exit 2 its stderr is the notice Claude Code shows the model, so
-        // the log line is written only when it does not wake the session.
-        if watcher {
-            let watched = match &input {
-                Ok(bytes) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    langspan::hook::between_steps::watch(bytes, &config)
-                }))
-                .unwrap_or_else(|_| langspan::hook::between_steps::Watched {
-                    exit: 0,
-                    stderr: String::new(),
-                    detail: "the watcher stopped on an internal error (a panic); report it".into(),
-                }),
-                Err(error) => langspan::hook::between_steps::Watched {
-                    exit: 0,
-                    stderr: String::new(),
-                    detail: error.to_string(),
-                },
-            };
-            if watched.exit == langspan::hook::between_steps::WAKE {
-                let _ = std::io::Write::write_all(
-                    &mut std::io::stderr().lock(),
-                    watched.stderr.as_bytes(),
-                );
-                return Ok(langspan::hook::between_steps::WAKE);
-            }
-            crate::log_line(
-                &serde_json::json!({"level":"info","event":"langspan_between_steps","detail":watched.detail}),
-            );
-            return Ok(0);
-        }
         let now = std::time::Instant::now();
         start_coordinator(
             &config.state_dir,
@@ -210,14 +164,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     })();
     match result {
         Ok(code) => ExitCode::from(code),
-        // Exit 1 is a non-blocking error for Claude Code. Only the background
-        // between-step watcher exits 2, to wake the model (above).
-        Err(error) if background_watcher => {
-            crate::log_line(
-                &serde_json::json!({"level":"error","event":"langspan_between_steps","detail":error.to_string()}),
-            );
-            ExitCode::SUCCESS
-        }
+        // Exit 1 is a non-blocking error for Claude Code.
         Err(error) => {
             if let Some(fallback) = fallback {
                 print!("{fallback}");

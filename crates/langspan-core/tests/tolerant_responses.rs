@@ -20,7 +20,6 @@ const STRICT: &[&str] = &[
     "adopted-response-v10.json /outcome/adoption",
     "adopted-response-v10.json /outcome/adoption/reason",
     "auto-check-outcome-v10.json /outcome/check",
-    "between-steps-response-v10.json /outcome/interface_changes/N/changes/N",
     "branch-observed-outcome-v10.json /outcome/observation",
     "build-errors-response-v10.json /outcome/briefing/checks/N",
     "build-errors-response-v10.json /outcome/briefing/checks/N/errors/N",

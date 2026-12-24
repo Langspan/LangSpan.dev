@@ -248,25 +248,6 @@
     "message": "Session is not registered; attach it to a workspace first"
   }
 }
-## between-steps-bob
-{
-  "events": [],
-  "outcome": {
-    "type": "between_steps",
-    "session_id": "codex.bob",
-    "open": true,
-    "stops": 0
-  }
-}
-## between-steps-unknown-session
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
-  }
-}
 ## acknowledge-bob
 {
   "events": [

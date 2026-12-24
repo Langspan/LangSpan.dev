@@ -7,7 +7,8 @@
 Grok Build 1.0.104 imports hooks from `~/.claude/settings.json` by default
 through the `hooks` setting in `[compat.claude]`. Grok ignores
 `asyncRewake` and runs the handler in the foreground. LangSpan's imported
-between-steps watcher stalled each prompt for up to its 21-minute timeout.
+between-steps watcher stalled each prompt for up to its 21-minute timeout
+(the watcher was removed on 23 December 2026).
 
 Grok sets `GROK_HOOK_EVENT`, `GROK_HOOK_NAME`, `GROK_SESSION_ID` and
 `GROK_WORKSPACE_ROOT` for every hook, including imported commands. The
@@ -33,14 +34,13 @@ First run and setup also recognize the Grok executable before its home
 exists. When Grok is selected, the plan includes its hooks at the same
 path. Applying the plan creates the directory.
 It copies the Claude Code user-level hook groups for events Grok lists and
-adds `SubagentStart` and `PermissionDenied`. It leaves out `PostToolBatch` and
-the between-steps watcher. By Grok's guide the `NotebookEdit` in its tool
-matchers also stands for `hashline_edit`. The guide does not say what that tool
-is given, so LangSpan holds nothing for it and tells the agent that the change
-was not checked. Each command
-carries `--caller grok` and the marker `# langspan-managed:grok:v1`.
-Uninstall removes those entries and deletes the file if they were its
-only contents.
+adds `SubagentStart` and `PermissionDenied`. It leaves out `PostToolBatch`.
+By Grok's guide the `NotebookEdit` in its tool matchers also stands for
+`hashline_edit`. The guide does not say what that tool is given, so LangSpan
+holds nothing for it and tells the agent that the change was not checked. Each
+command carries `--caller grok` and the marker `# langspan-managed:grok:v1`.
+Uninstall removes those entries and deletes the file if they were its only
+contents.
 
 ### Identity
 
@@ -105,10 +105,9 @@ show it, because it would keep the agent going.
 ### The Grok env guard
 
 When `GROK_HOOK_EVENT` has a value, a `claude-code` hook without
-`--caller grok` drains stdin and exits 0. This also covers the imported
-watcher. Only the native entry acts on each event. Doctor warns if the
-variable is exported in its own environment, since Claude Code would
-inherit it and skip its hooks.
+`--caller grok` drains stdin and exits 0. Only the native entry acts on
+each event. Doctor warns if the variable is exported in its own
+environment, since Claude Code would inherit it and skip its hooks.
 
 ### Grok's config
 
@@ -137,10 +136,8 @@ the subagent launches, five of which Grok's own auto mode denied. Paths and
 IDs are replaced; nothing else is changed.
 
 That session also said "Hooks loaded with 1 error". Grok's guide gives an error
-for each handler that sets `asyncRewake`. The one that does is LangSpan's
-own, in `~/.claude/settings.json`: the watcher between Claude Code's steps,
-under `UserPromptSubmit`. It ends at once inside Grok, so only the notice
-remains, and it goes away when the import above is turned off.
+for each handler that sets `asyncRewake`. The one that did was LangSpan's own
+watcher in `~/.claude/settings.json`, which a new install removes.
 
 In a second session the first edit was refused with a recorded LangSpan
 answer. Grok did not make it: the file was unchanged at the next event, no

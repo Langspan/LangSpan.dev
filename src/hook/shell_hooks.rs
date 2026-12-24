@@ -400,15 +400,14 @@ impl Session<'_> {
         );
         if before.head != after.head {
             run.unobserved = Some("HEAD moved".into());
-            let mut gone = changed.clone().unwrap_or_default();
-            gone.retain(|path| !after.files.contains_key(path));
-            run.contested = gone;
         }
         if run.moves_checkout {
-            let any = changed.as_ref().is_ok_and(|files| !files.is_empty());
+            let any = changed.as_ref().is_ok_and(|(files, _)| !files.is_empty());
             run.checkout = crate::shell::checkout_left(before, &after, any);
         }
-        Ok(changed?)
+        let (changed, unsure) = changed?;
+        run.contested = unsure;
+        Ok(changed)
     }
 
     fn shell_decided(
@@ -470,7 +469,7 @@ impl Session<'_> {
                 run.finished_clock_ms = Some(crate::time::clock::now_ms());
                 match result {
                     Ok(changed) => {
-                        let gone = std::mem::take(&mut run.contested);
+                        let unsure = std::mem::take(&mut run.contested);
                         let mut running = live_runs(state_dir, self.deadline);
                         run.contested = crate::shell::contested(
                             state_dir,
@@ -495,7 +494,7 @@ impl Session<'_> {
                                 },
                                 |path| file_state(self.root, path),
                             );
-                            unknown.extend(gone);
+                            unknown.extend(unsure);
                             run.edited_elsewhere = theirs;
                             let overlapped: Vec<String> = run
                                 .contested
@@ -776,7 +775,7 @@ impl Session<'_> {
             Reply::none(
                 "contested",
                 format!(
-                    "{} changed file(s) attributed to this session{elsewhere}; {} attributed to no session{partly}, because another session's shell run or edit overlapped and could have written them, HEAD moved and they are committed, or the command rewrote another session's uncommitted lines{relation}",
+                    "{} changed file(s) attributed to this session{elsewhere}; {} attributed to no session{partly}, because another session's shell run or edit overlapped and could have written them, HEAD moved and they are committed, the commit of before could not be asked for them, or the command rewrote another session's uncommitted lines{relation}",
                     attributed.len(),
                     run.contested.len()
                 ),

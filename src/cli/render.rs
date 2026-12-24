@@ -770,16 +770,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             ),
             (None, why) => println!("Not outlined ({}).", why.as_deref().unwrap_or("unknown")),
         },
-        Outcome::BetweenSteps {
-            session_id,
-            open,
-            interface_changes,
-            ..
-        } => println!(
-            "Session {session_id}: {} interface notice(s) told between steps; turn {}.",
-            interface_changes.len(),
-            if *open { "open" } else { "over" }
-        ),
         Outcome::Error { code, message } => print_error(code, message)?,
     }
     Ok(())
