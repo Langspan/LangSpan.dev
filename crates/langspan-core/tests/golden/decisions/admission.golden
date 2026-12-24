@@ -588,30 +588,6 @@
     "message": "Session is not registered; attach it to a workspace first"
   }
 }
-## outline-read-alice
-{
-  "events": [
-    {
-      "type": "read_outlined",
-      "session_id": "claude-code.alice",
-      "path": "src/api.rs",
-      "digest": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
-    }
-  ],
-  "outcome": {
-    "type": "read_outline",
-    "outline": []
-  }
-}
-## outline-read-unknown-session
-{
-  "events": [],
-  "outcome": {
-    "type": "error",
-    "code": "session_not_found",
-    "message": "Session is not registered; attach it to a workspace first"
-  }
-}
 ## observe-alice
 {
   "events": [

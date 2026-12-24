@@ -43,8 +43,6 @@ agents share, with where you meet it and a check that shows it working.
 
 ### [Lines another session wrote](usage/source-versions.md#lines-another-session-wrote)
 
-### [Outline first for whole reads of large files](usage/source-versions.md#outline-first-for-whole-reads-of-large-files)
-
 ## [Coordination policies](usage/coordination-policies.md)
 
 ## [Automatic peer briefings](usage/automatic-peer-briefings.md)

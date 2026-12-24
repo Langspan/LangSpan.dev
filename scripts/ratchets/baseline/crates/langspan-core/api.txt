@@ -187,7 +187,6 @@ MAX_MAP_DEPTH
 MAX_MAP_EDGES
 MAX_MESSAGES
 MAX_NOTES
-MAX_OUTLINED
 MAX_PATHS
 MAX_PATH_EDGES
 MAX_PATH_HOPS
@@ -260,8 +259,6 @@ OWN_TERMINAL
 Observation
 ObservedFile
 Outcome
-OutlineEntry
-OutlinedRead
 OverlapKind
 PRESENCE_PATHS
 PRESENCE_WINDOW_MS
@@ -484,4 +481,3 @@ validate_renamed
 validate_request_id
 validate_standing_decision
 validate_tags
-was_outlined

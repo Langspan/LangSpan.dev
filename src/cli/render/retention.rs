@@ -1,6 +1,5 @@
 //! Retention.
 
-use crate::hook::grouped;
 use crate::time::clock::utc;
 
 /// `bytes` in the largest binary unit that keeps a whole number.
@@ -38,6 +37,19 @@ pub(super) fn print_compaction(report: &langspan_core::CompactionReport) {
     if !report.applied {
         println!("dry run: add --apply to compact");
     }
+}
+
+/// `n` with a comma between each group of three digits.
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut text = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
 }
 
 #[cfg(test)]

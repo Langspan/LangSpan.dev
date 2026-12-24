@@ -303,7 +303,6 @@ cases! {
     CallBreaks => "check calls",
     GraphBlindSpots => "graph blind-spots",
     InterfaceAcknowledged => "acknowledge interface",
-    ReadOutline => "outline read",
     Error => "complete, an unknown admission",
 }
 
@@ -770,12 +769,6 @@ fn transcript_of_the_remaining_outcomes() {
         "read",
         json!({"op": "check_calls", "session_id": "s1",
             "calls": [{"path": "src/lib.rs", "line": 2, "name": "parse", "args": 1, "member": false}]}),
-    );
-    t.request(
-        "outline read",
-        "r-g1",
-        json!({"op": "outline_read", "session_id": "s1", "path": "src/lib.rs",
-            "digest": "a".repeat(64), "lines": 3, "bytes": 60}),
     );
 
     let check = t.request(

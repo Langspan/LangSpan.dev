@@ -113,7 +113,6 @@ pub fn authority(command: &Command) -> Authority {
         | Command::CheckCalls { .. }
         | Command::AcknowledgeInterface { .. }
         | Command::InterfaceShown { .. }
-        | Command::OutlineRead { .. }
         | Command::Complete { .. }
         | Command::Observe { .. }
         | Command::ObserveTool { .. }

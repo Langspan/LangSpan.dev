@@ -247,7 +247,6 @@ pub(crate) fn run(
         code_briefing: false,
         presence: false,
         presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
-        outline_reads: false,
         vendor: crate::hosts::vendor::Vendor::ClaudeCode,
         user_level: false,
         native_grok: false,

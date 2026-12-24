@@ -5143,12 +5143,6 @@ mod library {
             .collect()
     }
 
-    /// The SHA-256 of `text`, in hex.
-    fn digest(dir: &Dir, text: &str) -> String {
-        fs::write(dir.0.join("digest-input"), text).unwrap();
-        digests(&dir.0, &["digest-input"]).remove(0)
-    }
-
     /// Write files and index the whole set, as a scan would.
     fn pass(dir: &Dir, index: &mut Index, files: &[(&str, &str)]) -> Vec<Notice> {
         for (path, text) in files {
@@ -5181,8 +5175,6 @@ mod library {
 
     const CALLER: (&str, &str) = ("src/main.rs", "fn main() { api::upload(); api::gate(); }\n");
 
-    const BROKEN: (&str, &str) = ("src/broken.rs", "pub fn half( {{{\n");
-
     #[test]
     fn a_workspace_indexed_at_another_root_starts_again_without_notices() {
         let (dir, mut index) = setup("moved-root");
@@ -5196,77 +5188,6 @@ mod library {
         assert_eq!(found[0].signature, "pub fn upload(x: u8)");
         let again = ("src/api.rs", "pub fn upload(x: u16) {}\n");
         assert_eq!(pass(&other, &mut index, &[again, CALLER]).len(), 1);
-    }
-
-    /// Roadmap A11: an outline is only of the version the index holds whole.
-    #[test]
-    fn an_outline_is_only_of_the_whole_indexed_version() {
-        let (dir, mut index) = setup("outline");
-        let api = ("src/api.rs", "pub fn upload() {}\nfn helper() {}\n");
-        pass(&dir, &mut index, &[api, BROKEN]);
-        let outline = index
-            .outline("w", "src/api.rs", &digest(&dir, api.1), 10)
-            .unwrap();
-        let names: Vec<_> = outline
-            .unwrap()
-            .1
-            .into_iter()
-            .map(|symbol| (symbol.name, symbol.exported))
-            .collect();
-        assert_eq!(names, [("upload".into(), true), ("helper".into(), false)]);
-        let (total, _) = index
-            .outline("w", "src/api.rs", &digest(&dir, api.1), 10)
-            .unwrap()
-            .unwrap();
-        assert_eq!(total, 2);
-        let changed = digest(&dir, "pub fn upload(x: u8) {}\n");
-        assert_eq!(
-            index.outline("w", "src/api.rs", &changed, 10).unwrap(),
-            None
-        );
-        let broken = digest(&dir, BROKEN.1);
-        assert_eq!(index.outline("w", BROKEN.0, &broken, 10).unwrap(), None);
-        assert_eq!(
-            index.outline("w", "src/none.rs", &broken, 10).unwrap(),
-            None
-        );
-    }
-
-    /// Review comment 4713905468: a file with more definitions than the
-    /// outline holds keeps its largest, wherever they are in the file, back
-    /// in line order, and reports how many the index holds in all. Ties
-    /// keep the earlier definition. At exactly the limit nothing is cut.
-    #[test]
-    fn an_outline_keeps_the_largest_definitions_past_the_limit() {
-        let (dir, mut index) = setup("outline-largest");
-        let mut text = String::new();
-        for n in 0..250 {
-            text.push_str(&format!("fn small_{n}() {{}}\n"));
-        }
-        text.push_str("pub fn large() {\n");
-        for _ in 0..28 {
-            text.push_str("    let _ = 1;\n");
-        }
-        text.push_str("}\n");
-        text.push_str("fn pair() {\n}\n");
-        pass(&dir, &mut index, &[("src/many.rs", &text)]);
-        let (total, symbols) = index
-            .outline("w", "src/many.rs", &digest(&dir, &text), 200)
-            .unwrap()
-            .unwrap();
-        assert_eq!(total, 252);
-        assert_eq!(symbols.len(), 200);
-        let names: Vec<_> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
-        assert_eq!(names[..2], ["small_0", "small_1"]);
-        assert_eq!(names[197], "small_197");
-        assert_eq!(names[198..], ["large", "pair"]);
-        assert!(symbols.windows(2).all(|pair| pair[0].line < pair[1].line));
-
-        let (total, symbols) = index
-            .outline("w", "src/many.rs", &digest(&dir, &text), 252)
-            .unwrap()
-            .unwrap();
-        assert_eq!((total, symbols.len()), (252, 252));
     }
 
     #[test]

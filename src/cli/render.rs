@@ -666,18 +666,6 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             "Session {session_id} will not be alerted again to {} notice(s).",
             notice_ids.len()
         ),
-        Outcome::ReadOutline {
-            outline,
-            definitions,
-            skipped,
-        } => match (outline, skipped) {
-            (Some(outline), _) => println!(
-                "Outlined: {} of {} definition(s).",
-                outline.len(),
-                definitions.max(&(outline.len() as u32))
-            ),
-            (None, why) => println!("Not outlined ({}).", why.as_deref().unwrap_or("unknown")),
-        },
         Outcome::Error { code, message } => print_error(code, message)?,
     }
     Ok(())

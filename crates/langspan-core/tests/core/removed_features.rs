@@ -10,13 +10,14 @@ use langspan_core::{
 use serde_json::{Value, json};
 
 /// Read back whole, and change nothing.
-const GONE: [&str; 23] = [
+const GONE: [&str; 24] = [
     "conflict_table_loaded",
     "example_recorded",
     "example_retired",
     "example_shown",
     "git_trouble_observed",
     "keys_recorded",
+    "read_outlined",
     "remote_disabled",
     "remote_enabled",
     "remote_forgotten",
@@ -37,10 +38,9 @@ const GONE: [&str; 23] = [
 ];
 
 /// Of features to be removed: read back whole, and still applied.
-const LEAVING: [&str; 5] = [
+const LEAVING: [&str; 4] = [
     "collision_resolved",
     "policy_set",
-    "read_outlined",
     "refusal_settled",
     "reserved",
 ];
@@ -105,7 +105,7 @@ fn snapshot_fields() -> [(&'static str, Value, bool); 16] {
         (
             "/state/activity/alice/outlined",
             json!([{"path": "src/big.rs", "digest": "3".repeat(64)}]),
-            true,
+            false,
         ),
         ("/state/intents/typed/parts", intent, true),
         ("/state/intents/typed/changes", json!(["http.api"]), true),

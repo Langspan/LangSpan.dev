@@ -34,7 +34,6 @@ struct RegSpec {
     share_prompt: bool,
     presence_shown: bool,
     presence_minutes: Option<u64>,
-    outline_reads: bool,
 }
 
 impl RegSpec {
@@ -47,7 +46,6 @@ impl RegSpec {
                 shown: self.presence_shown,
                 minutes: self.presence_minutes,
             },
-            outline_reads: self.outline_reads,
         }
     }
 }
@@ -71,23 +69,14 @@ fn registration() -> impl Strategy<Value = RegSpec> {
         any::<bool>(),
         any::<bool>(),
         minutes,
-        any::<bool>(),
     )
         .prop_map(
-            |(
+            |(executable, state_dir, share_prompt, presence_shown, presence_minutes)| RegSpec {
                 executable,
                 state_dir,
                 share_prompt,
                 presence_shown,
                 presence_minutes,
-                outline_reads,
-            )| RegSpec {
-                executable,
-                state_dir,
-                share_prompt,
-                presence_shown,
-                presence_minutes,
-                outline_reads,
             },
         )
 }

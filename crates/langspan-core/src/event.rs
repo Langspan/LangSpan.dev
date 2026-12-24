@@ -352,9 +352,7 @@ pub enum Event {
         notice_ids: Vec<String>,
         via: NoticeVia,
     },
-    /// The session's whole read of this file version was refused once with
-    /// an outline (roadmap A11). No read version is recorded: stale checks
-    /// are unaffected.
+    /// Of a removed feature: a whole read answered with the file's outline.
     ReadOutlined {
         session_id: String,
         path: String,

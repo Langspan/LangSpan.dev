@@ -104,12 +104,6 @@
             "path": "src/api.rs"
           }
         ],
-        "outlined": [
-          {
-            "digest": "3333333333333333333333333333333333333333333333333333333333333333",
-            "path": "src/big.rs"
-          }
-        ],
         "prompt_targets": {
           "at_ms": 32,
           "paths": [

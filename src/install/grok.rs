@@ -60,7 +60,6 @@ pub(crate) fn plan(
         command.as_ref().map(|c| c as &dyn Fn(&str) -> String),
         &managed,
         super::plan::HookFile::Grok,
-        registration.is_some_and(|r| r.outline_reads),
     )
     .map_err(Into::into)
 }

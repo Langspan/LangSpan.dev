@@ -16,7 +16,7 @@ Optional `config.json` in the state directory must be owner-only (`0600`):
 {"io_timeout_ms":2000,"request_timeout_ms":4000,"max_clients":32,"auto_check_debounce_ms":2000,
  "flaky_rerun_max_s":30,"host_check_ms":3600000,"notify":false,"notify_sound":false,
  "notify_kind_interval_ms":300000,"notify_hourly_limit":10,"notify_handoff_after_ms":600000,
- "recent_window_ms":14400000,"outline_min_lines":1500,"outline_min_bytes":65536}
+ "recent_window_ms":14400000}
 ```
 
 ```mermaid
@@ -38,10 +38,9 @@ read again at use. A value out of range stops the start.*
 | `flaky_rerun_max_s` | 0–3600 | `0`: a failing automatic check is never run again. |
 | `host_check_ms` | 100–86400000 | How often the coordinator looks for agent hosts with no LangSpan install. |
 | `recent_window_ms` | 60000–86400000 | How far back a starting session's "Recently in this repository" section looks; read when the coordinator starts. |
-| `outline_min_lines` | 1–1000000 | With `outline_min_bytes`, the size from which a whole read is [outlined first](source-versions.md#outline-first-for-whole-reads-of-large-files); read when the coordinator starts. |
-| `outline_min_bytes` | 1–1048576 | See `outline_min_lines`. |
 | `retention_days` | 7–3650, unset by default | Described under [Retention](#retention). |
 | `notify`, `notify_sound`, `notify_kind_interval_ms`, `notify_hourly_limit`, `notify_handoff_after_ms` | Anything | Desktop notices were removed and this build ignores the keys. Delete them. |
+| `outline_min_lines`, `outline_min_bytes` | Anything | The outline given for a first whole read was removed and this build ignores the keys. Delete them. |
 | `dispatch` | on or off | `langspan dispatch` was removed and this build ignores the key. A loop still running from an older version reads it before each pass, so `false` still stops new starts. After upgrading, end such a loop: find it with `pgrep -fl "langspan.*dispatch run"` and `kill` its process ID. Agents it already started go on until they finish or you stop them. [`langspan swarm start`](start-a-swarm.md) runs several agents at once. |
 | `websocket` | An address | The loopback WebSocket was removed and this build ignores the key: no port is opened. Delete the key, and `websocket-clients.json` beside it, which held its clients' token digests. `langspan doctor` names the key while it is there. |
 

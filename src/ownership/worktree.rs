@@ -319,7 +319,6 @@ mod journal_lookup {
             code_briefing: false,
             presence: false,
             presence_window_ms: 0,
-            outline_reads: false,
         };
         let written = |path: &str, age_ms: u64| WrittenLines {
             path: path.into(),

@@ -513,14 +513,10 @@ Usage: langspan --help
                                  looking (never a pattern or command text);
                                  --presence off stops that, --presence-minutes N
                                  (1-30, default 10) is how old a peer's is shown.
-                                 --outline-reads on (off by default; Claude Code)
-                                 refuses a session's first whole read
-                                 of a large indexed file once, with the file's
-                                 definitions and their lines as the reason.
   hooks install claude-code|codex|antigravity --workspace ID --root DIR
                                  [--settings FILE] [--prompt-summary off]
                                  [--code-briefing off] [--presence off]
-                                 [--presence-minutes N] [--outline-reads on]
+                                 [--presence-minutes N]
                                  [--skill] [--apply]
   hooks remove claude-code|codex|antigravity --root DIR
                [--settings FILE] [--apply]
@@ -533,7 +529,7 @@ Usage: langspan --help
   install [--home DIR] [--hosts claude-code,codex,antigravity]
           [--grok yes|no]
           [--prompt-summary off] [--presence off] [--presence-minutes N]
-          [--outline-reads on] [--skill] [--statusline on|off]
+          [--skill] [--statusline on|off]
           [--mcp-tools all|hooked] [--accept-push on] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`

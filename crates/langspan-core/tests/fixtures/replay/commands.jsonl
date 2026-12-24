@@ -33,7 +33,7 @@
 {"id":"prompt-alice","at_ms":31,"command":{"op":"session_prompt","session_id":"alice","summary":"change upload to take a stream"}}
 {"id":"targets-alice","at_ms":32,"command":{"op":"set_prompt_targets","session_id":"alice","paths":["src/api.rs"]}}
 {"id":"read-alice","at_ms":33,"command":{"op":"observe_source","session_id":"alice","files":[{"path":"src/api.rs","state":{"type":"present","digest":"1111111111111111111111111111111111111111111111111111111111111111"}}],"origin":"read"}}
-{"id":"outline-alice","at_ms":34,"command":{"op":"outline_read","session_id":"alice","path":"src/big.rs","digest":"3333333333333333333333333333333333333333333333333333333333333333","lines":4000,"bytes":120000}}
+{"event":{"type":"read_outlined","session_id":"alice","path":"src/big.rs","digest":"3333333333333333333333333333333333333333333333333333333333333333"}}
 {"id":"read-bob","at_ms":35,"command":{"op":"observe_source","session_id":"bob","files":[{"path":"src/client.rs","state":{"type":"present","digest":"5555555555555555555555555555555555555555555555555555555555555555"}}],"origin":"read"}}
 {"id":"look-bob","at_ms":35,"command":{"op":"observe_presence","session_id":"bob","kind":"search","paths":["src/api.rs"]}}
 {"id":"presence-bob","at_ms":36,"command":{"op":"set_presence","session_id":"bob","shown":true,"window_ms":120000}}

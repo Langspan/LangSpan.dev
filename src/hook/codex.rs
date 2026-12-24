@@ -331,7 +331,6 @@ mod tests {
                 code_briefing: true,
                 presence: true,
                 presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
-                outline_reads: false,
                 vendor: crate::hosts::vendor::Vendor::Codex,
                 user_level: false,
                 native_grok: false,

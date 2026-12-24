@@ -18,7 +18,6 @@ fn doctor_checks_recorded_trust_for_each_managed_codex_hook() {
         state_dir: state.clone(),
         share_prompt: true,
         presence: Default::default(),
-        outline_reads: false,
     };
     let command = registration.command_for_event(Vendor::Codex, Some("PreToolUse"));
     let foreign = json!({"type":"command", "command":"echo example"});
@@ -80,7 +79,6 @@ fn doctor_checks_project_stop_hook_against_user_trust() {
         share_prompt: true,
         code_briefing: true,
         presence: Default::default(),
-        outline_reads: false,
     };
     let command = registration.command_for_event(Vendor::Codex, Some("Stop"));
     let group = json!({"matcher":"ignored","hooks":[{"type":"command","command":command}]});

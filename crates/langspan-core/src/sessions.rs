@@ -216,11 +216,9 @@ pub struct SessionActivity {
     /// started from one template apart (issue #114). Never the words.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub line_digests: Vec<String>,
-    /// File versions whose whole read this session was given an outline
-    /// for instead (roadmap A11), newest first, one per path, at most
-    /// `MAX_OUTLINED`. Its next whole read of the same version goes through.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub outlined: Vec<OutlinedRead>,
+    /// Of a removed feature.
+    #[serde(default, skip_serializing)]
+    pub outlined: Removed,
     /// The last reply ended on a usage or rate limit (issue #93); the
     /// session's next prompt clears it. Its intent stays set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -229,30 +227,6 @@ pub struct SessionActivity {
     /// reply and the next prompt clear it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
-}
-
-/// A file version a session was given an outline of (roadmap A11).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct OutlinedRead {
-    pub path: String,
-    pub digest: String,
-}
-
-/// How many outlined file versions a session keeps. One past it is
-/// forgotten, and its next whole read is outlined again.
-pub const MAX_OUTLINED: usize = 64;
-
-/// One definition in a file's outline (roadmap A11): what the source index
-/// holds, without its signature or any other text of the file.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct OutlineEntry {
-    pub name: String,
-    pub kind: String,
-    /// One-based, inclusive.
-    pub line: u32,
-    pub end_line: u32,
-    pub exported: bool,
 }
 
 /// Which limit stopped a session (issue #93).

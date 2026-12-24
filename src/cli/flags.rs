@@ -65,7 +65,6 @@ const INSTALL_VALUES: &[&str] = &[
     "--prompt-summary",
     "--presence",
     "--presence-minutes",
-    "--outline-reads",
     "--statusline",
     "--mcp-tools",
     "--accept-push",
@@ -167,7 +166,6 @@ const COMMANDS: &[Flags] = &[
             "--code-briefing",
             "--presence",
             "--presence-minutes",
-            "--outline-reads",
         ],
         ..Flags::NONE
     },
@@ -199,7 +197,6 @@ const COMMANDS: &[Flags] = &[
             "--code-briefing",
             "--presence",
             "--presence-minutes",
-            "--outline-reads",
         ],
         apply: true,
         ..Flags::NONE
@@ -214,7 +211,6 @@ const COMMANDS: &[Flags] = &[
             "--prompt-summary",
             "--presence",
             "--presence-minutes",
-            "--outline-reads",
             "--statusline",
             "--mcp-tools",
             "--accept-push",

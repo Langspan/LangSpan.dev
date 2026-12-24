@@ -3,7 +3,7 @@
 //! checks.
 
 use super::Registration;
-use super::unix::{OUTLINE_MIN, OUTLINE_MIN_BYTES, OUTLINE_MIN_LINES, error, now_ms, relayed};
+use super::unix::{error, now_ms, relayed};
 use crate::{
     protocol::{MAX_FRAME_BYTES, PROTOCOL_VERSION, Response},
     store::{Execution, Store},
@@ -1453,122 +1453,6 @@ fn check_calls(
         ready: true,
         callers,
     })
-}
-
-/// At most this many definitions in an outline (roadmap A11): the
-/// largest, when a file has more. The hook's text holds fewer.
-const OUTLINE_ENTRIES: u32 = 200;
-
-/// A whole read of a large file (roadmap A11): its outline, when the
-/// index holds the file whole at the digest the hook read and the
-/// session was not given this version's outline before. Recorded as
-/// `read_outlined` only then; every other answer records nothing.
-pub(super) fn outline_read(
-    store: &mut Store,
-    graph: Option<&crate::graph::Index>,
-    request_id: String,
-    command: Command,
-) -> Response {
-    let generation = store.state().generation();
-    let Command::OutlineRead {
-        session_id,
-        path,
-        digest,
-        lines,
-        bytes,
-    } = &command
-    else {
-        return error(
-            request_id,
-            generation,
-            ErrorCode::Internal,
-            "not an outline read",
-        );
-    };
-    let answer =
-        |outline: Option<(u32, Vec<langspan_core::OutlineEntry>)>, skipped: &str| Response {
-            version: PROTOCOL_VERSION,
-            request_id: request_id.clone(),
-            replayed: false,
-            generation,
-            lease_valid: None,
-            outcome: Outcome::ReadOutline {
-                definitions: outline.as_ref().map_or(0, |(total, _)| *total),
-                outline: outline.map(|(_, entries)| entries),
-                skipped: (!skipped.is_empty()).then(|| skipped.into()),
-            },
-        };
-    let (min_lines, min_bytes) = OUTLINE_MIN
-        .get()
-        .copied()
-        .unwrap_or((OUTLINE_MIN_LINES, OUTLINE_MIN_BYTES));
-    if *lines < min_lines && *bytes < min_bytes {
-        return answer(None, "small");
-    }
-    if langspan_core::was_outlined(store.state(), session_id, path, digest) {
-        return answer(None, "shown");
-    }
-    let Some(of) = store
-        .state()
-        .sessions()
-        .get(session_id)
-        .and_then(|session| Registration::of(store.state(), &session.workspace_id))
-    else {
-        return error(
-            request_id,
-            generation,
-            ErrorCode::SessionNotFound,
-            "the session is not registered in a known workspace",
-        );
-    };
-    let found = graph.map(|graph| {
-        graph.with_coverage(&of, |graph| {
-            graph.outline(&of.workspace_id, path, digest, OUTLINE_ENTRIES)
-        })
-    });
-    let (total, symbols) = match found {
-        Some(Ok((Some((total, symbols)), coverage))) if coverage.scanned && !symbols.is_empty() => {
-            (total, symbols)
-        }
-        Some(Ok(_)) | None => return answer(None, "not_indexed"),
-        Some(Err(failure)) => {
-            return error(
-                request_id,
-                generation,
-                ErrorCode::IndexUnavailable,
-                failure.to_string(),
-            );
-        }
-    };
-    let entries = symbols
-        .into_iter()
-        .map(|symbol| langspan_core::OutlineEntry {
-            name: symbol.name,
-            kind: symbol.kind,
-            line: symbol.line,
-            end_line: symbol.end_line,
-            exported: symbol.exported,
-        })
-        .collect();
-    match store.execute(&request_id, &command, &command, now_ms()) {
-        Ok(execution) => match execution.outcome {
-            Outcome::ReadOutline {
-                outline: Some(_), ..
-            } if !execution.replayed => answer(Some((total, entries)), ""),
-            Outcome::ReadOutline { .. } => answer(None, "shown"),
-            outcome @ Outcome::Error { .. } => Response {
-                outcome,
-                ..answer(None, "")
-            },
-            _ => answer(None, "shown"),
-        },
-        Err(e) => error(
-            request_id,
-            generation,
-            ErrorCode::StorageError,
-            e.to_string(),
-        ),
-    }
 }
 
 fn elsewhere_failed(out: &mut impl std::io::Write, event: &str, workspace_id: &str, detail: &str) {

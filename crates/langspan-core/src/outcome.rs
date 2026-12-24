@@ -9,12 +9,11 @@ use crate::{
     CheckView, CheckoutChange, CheckoutRun, CompactionReport, Conflict, ContextUse, Dashboard,
     DiskObservation, FlakyTest, GraphCoverage, History, ImpactLevel, InflightNotice, Intent,
     IntentOverlaps, InterfaceImpact, InterfaceNotice, Landing, Lease, MapArea, MapEdge, Message,
-    MessageStatus, NameContext, NameRef, Note, Observation, OutlineEntry, PeerCallers, PlanEdge,
-    PlanLive, PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename,
-    Reservation, ScanFailure, ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile,
-    State, StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Turn, Workspace,
-    WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines, is_false,
-    is_zero, is_zero_u64,
+    MessageStatus, NameContext, NameRef, Note, Observation, PeerCallers, PlanEdge, PlanLive,
+    PolicyRow, PresenceSetting, QueuedLanding, Recall, RecordedEvent, Rename, Reservation,
+    ScanFailure, ScanSummary, Session, SessionLiveness, ShownMessage, StaleFile, State, StatusLine,
+    StatusRecord, StatusSummary, SymbolPath, SymbolRef, Turn, Workspace, WorkspaceEnding,
+    WorkspaceGit, WorkspaceKept, WorkspaceSummary, WrittenLines, is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember};
 
@@ -573,18 +572,6 @@ pub enum Outcome {
     InterfaceAcknowledged {
         session_id: String,
         notice_ids: Vec<String>,
-    },
-    /// The answer to `OutlineRead` (roadmap A11). `outline` is present only
-    /// when the read is to be refused once with it; `skipped` says why it
-    /// is not. `definitions` is how many the index holds for the file: more
-    /// than `outline` lists when the daemon kept only the largest.
-    ReadOutline {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        outline: Option<Vec<OutlineEntry>>,
-        #[serde(default, skip_serializing_if = "is_zero")]
-        definitions: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        skipped: Option<String>,
     },
     Error {
         code: String,

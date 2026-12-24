@@ -140,7 +140,6 @@ impl Command {
             | Command::RecordWait { .. }
             | Command::AcknowledgeInterface { .. }
             | Command::InterfaceShown { .. }
-            | Command::OutlineRead { .. }
             | Command::Complete { .. }
             | Command::Observe { .. }
             | Command::ObserveTool { .. }

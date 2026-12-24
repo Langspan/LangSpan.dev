@@ -901,18 +901,6 @@ pub enum Command {
         session_id: String,
         notice_ids: Vec<String>,
     },
-    /// A whole read by the session of `path`, whose content on disk has
-    /// SHA-256 `digest` and is `lines` lines and `bytes` bytes long
-    /// (roadmap A11). The daemon answers with the file's outline when the
-    /// file is large, indexed whole at that digest, and the session was not
-    /// given this version's outline before; otherwise with none.
-    OutlineRead {
-        session_id: String,
-        path: String,
-        digest: String,
-        lines: u64,
-        bytes: u64,
-    },
     Complete {
         session_id: String,
         lease_id: String,

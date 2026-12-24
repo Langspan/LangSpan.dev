@@ -118,7 +118,6 @@ vectors! {
         CheckCalls => "check-calls-command-v10.json",
         AcknowledgeInterface => "acknowledge-interface-command-v10.json",
         InterfaceShown => "interface-shown-command-v10.json",
-        OutlineRead => "outline-read-command-v10.json",
         Complete => "complete-command-v10.json",
         Observe => "observe-command-v10.json",
         ObserveTool => "observe-tool-command-v10.json",

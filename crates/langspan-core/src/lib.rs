@@ -637,12 +637,6 @@ fn decide_checked(
             session_id,
             notice_ids,
         } => notices::decide_interface_shown(state, session_id, notice_ids),
-        Command::OutlineRead {
-            session_id,
-            path,
-            digest,
-            ..
-        } => notices::decide_outline_read(state, session_id, path, digest),
         Command::ObserveInterface {
             workspace_id,
             path,
@@ -1037,11 +1031,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
             notice_ids,
             via,
         } => notices::apply_interface_notices_told(state, session_id, notice_ids, via)?,
-        Event::ReadOutlined {
-            session_id,
-            path,
-            digest,
-        } => notices::apply_read_outlined(state, session_id, path, digest)?,
+        Event::ReadOutlined { .. } => {}
         Event::InflightDelivered { session_id, keys } => {
             notices::apply_inflight_delivered(state, session_id, keys)?
         }
