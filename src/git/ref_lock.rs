@@ -125,6 +125,9 @@ fn owned(reference: &str, remote: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+#[cfg(all(unix, not(target_os = "macos")))]
+pub(crate) use local::local_filesystem;
+
 #[cfg(unix)]
 mod local {
     use super::*;
@@ -188,7 +191,7 @@ mod local {
     }
 
     #[cfg(target_os = "linux")]
-    fn local_filesystem(dir: &File) -> bool {
+    pub(crate) fn local_filesystem(dir: &File) -> bool {
         const EXT: u32 = 0xef53;
         const XFS: u32 = 0x58465342;
         const BTRFS: u32 = 0x9123683e;
@@ -198,7 +201,7 @@ mod local {
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    fn local_filesystem(_: &File) -> bool {
+    pub(crate) fn local_filesystem(_: &File) -> bool {
         false
     }
 

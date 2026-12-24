@@ -65,9 +65,9 @@ const STATUS: [&str; 8] = [
 fn git_dir_of_top(root: &Path, deadline: Instant) -> Result<PathBuf, crate::Error> {
     const NOT_THE_TOP: &str = "the workspace root is not the top level of its Git working tree";
     #[cfg(unix)]
-    if let Some(checkout) = crate::git::own_checkout::identity(root, deadline) {
+    if let Some(checkout) = crate::git::own_checkout::checkout(root, deadline) {
         return (checkout.root == root)
-            .then_some(checkout.common_dir)
+            .then_some(checkout.git_dir)
             .ok_or_else(|| NOT_THE_TOP.into());
     }
     let paths = crate::git::output(
@@ -127,13 +127,71 @@ fn parse_status(listing: &[u8]) -> Result<(Option<String>, Listed<'_>), crate::E
     Ok((head.ok_or("git status named no commit")?, entries))
 }
 
+/// Runs no filter program: a file Git would convert is listed as different.
+pub(crate) fn differing(
+    state_dir: &Path,
+    root: &Path,
+    deadline: Instant,
+) -> Option<(String, Vec<String>)> {
+    let (git_dir, prefix) = placed(root, deadline)?;
+    let within: &[&str] = if prefix.is_empty() { &[] } else { &["--", "."] };
+    let listing = EMPTY_TREES.iter().find_map(|attributes| {
+        let args: Vec<&str> = [*attributes]
+            .iter()
+            .chain(&STATUS)
+            .chain(within)
+            .copied()
+            .collect();
+        super::kept_index::status(
+            super::kept_index::Copy::Find,
+            state_dir,
+            (root, &git_dir),
+            &args,
+            deadline,
+            2 * MAX_STATUS_BYTES,
+        )
+        .ok()
+    })?;
+    let (head, entries) = parse_status(&listing).ok()?;
+    let paths = entries
+        .into_iter()
+        .filter_map(|(_, path)| path.strip_prefix(prefix.as_str()))
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .collect();
+    Some((head?, paths))
+}
+
+const EMPTY_TREES: [&str; 2] = [
+    "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+    "--attr-source=6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321",
+];
+
+fn placed(root: &Path, deadline: Instant) -> Option<(PathBuf, String)> {
+    #[cfg(unix)]
+    if let Some(checkout) = crate::git::own_checkout::checkout(root, deadline) {
+        let below = root.strip_prefix(&checkout.root).ok()?.to_str()?;
+        let end = if below.is_empty() { "" } else { "/" };
+        return Some((checkout.git_dir, format!("{below}{end}")));
+    }
+    let args = [
+        "rev-parse",
+        "--path-format=absolute",
+        "--absolute-git-dir",
+        "--show-prefix",
+    ];
+    let printed = crate::git::output(root, &args, deadline, 16 * 1024).ok()?;
+    let (git_dir, prefix) = std::str::from_utf8(&printed).ok()?.split_once('\n')?;
+    Some((git_dir.into(), prefix.trim_end_matches('\n').to_owned()))
+}
+
 /// Snapshot the workspace at `root`, which must be the top level of a Git
 /// working tree. Only files Git lists are read, so the cost follows the
 /// number of changed files, not the size of the repository. Git's own
 /// racy-clean check compares the content of a file modified too recently to
 /// trust its timestamp. Every failure and every bound is an error: an
 /// incomplete snapshot is never used.
-pub fn snapshot(root: &Path, deadline: Instant) -> Result<Snapshot, String> {
+pub fn snapshot(state_dir: &Path, root: &Path, deadline: Instant) -> Result<Snapshot, String> {
     let git_dir = git_dir_of_top(root, deadline).map_err(|e| e.to_string())?;
     let in_progress = [
         "MERGE_HEAD",
@@ -144,8 +202,15 @@ pub fn snapshot(root: &Path, deadline: Instant) -> Result<Snapshot, String> {
     ]
     .iter()
     .any(|marker| git_dir.join(marker).symlink_metadata().is_ok());
-    let listing = crate::git::output(root, &STATUS, deadline, MAX_STATUS_BYTES)
-        .map_err(|e| format!("git status: {e}"))?;
+    let listing = super::kept_index::status(
+        super::kept_index::Copy::Make,
+        state_dir,
+        (root, &git_dir),
+        &STATUS,
+        deadline,
+        MAX_STATUS_BYTES,
+    )
+    .map_err(|e| format!("git status: {e}"))?;
     let (head, entries) = parse_status(&listing).map_err(|e| e.to_string())?;
     let mut snapshot = Snapshot {
         head,
@@ -299,7 +364,9 @@ mod tests {
     /// What two more Git commands said before one listing gave both.
     fn agrees(root: &Path) -> Snapshot {
         let deadline = Instant::now() + Duration::from_secs(20);
-        let found = snapshot(root, deadline).unwrap();
+        let state = root.parent().unwrap().join("state");
+        fs::create_dir_all(&state).unwrap();
+        let found = snapshot(&state, root, deadline).unwrap();
         let head = git(root, &["rev-parse", "-q", "--verify", "HEAD^{commit}"]);
         let head = String::from_utf8(head).unwrap().trim().to_owned();
         assert_eq!(found.head.clone().unwrap_or_default(), head);
@@ -413,8 +480,8 @@ mod tests {
         assert_eq!(linked.branch, None);
         assert_eq!(linked.files.len(), 1);
         let deadline = Instant::now() + Duration::from_secs(20);
-        assert!(snapshot(&root.join("a dir"), deadline).is_err());
-        assert!(snapshot(&base, deadline).is_err());
+        assert!(snapshot(&base, &root.join("a dir"), deadline).is_err());
+        assert!(snapshot(&base, &base, deadline).is_err());
         fs::remove_dir_all(&base).unwrap();
     }
 

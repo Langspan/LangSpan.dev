@@ -264,7 +264,7 @@ fn err(error: impl std::fmt::Display) -> String {
 /// Write one entry file whole, in an owner-only directory.
 fn write_private(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), crate::Error> {
     crate::fs::local::private_directory(directory)?;
-    crate::fs::local::replace_file(&directory.join(name), bytes, true).map_err(Into::into)
+    crate::fs::local::replace_file_as_store(&directory.join(name), bytes).map_err(Into::into)
 }
 
 fn read_private(path: &Path, limit: u64) -> Option<Vec<u8>> {
@@ -276,22 +276,22 @@ fn keep_blob(state_dir: &Path, content: &[u8]) -> Result<FileState, String> {
     let digest = sha256::hex(&sha256::digest(content));
     let path = blobs(state_dir).join(&digest);
     match fs::symlink_metadata(&path) {
-        Ok(meta) if meta.is_file() => {
+        Ok(meta) if meta.is_file() && meta.len() == content.len() as u64 => {
             let file = crate::fs::local::private_file(&path, true).map_err(err)?;
             let _ = file.set_modified(SystemTime::now());
         }
-        Ok(_) => {
+        Ok(meta) if !meta.is_file() => {
             return Err(err(format!(
                 "refusing to use non-regular blob {}",
                 path.display()
             )));
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(err(error)),
+        _ => {
             if content.len() as u64 <= MAX_FILE_BYTES {
                 write_private(&blobs(state_dir), &digest, content).map_err(err)?;
             }
         }
-        Err(error) => return Err(err(error)),
     }
     Ok(FileState::Present {
         digest,
@@ -1337,6 +1337,18 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_version_cut_short_is_kept_again() {
+        let dirs = Dirs::new("blob-torn");
+        let content = b"the whole version\n";
+        let digest = sha256::hex(&sha256::digest(content));
+        keep_blob(&dirs.state, content).unwrap();
+        fs::write(blobs(&dirs.state).join(&digest), b"").unwrap();
+        assert_eq!(blob(&dirs.state, &digest), None);
+        keep_blob(&dirs.state, content).unwrap();
+        assert_eq!(blob(&dirs.state, &digest).as_deref(), Some(&content[..]));
     }
 
     #[cfg(unix)]

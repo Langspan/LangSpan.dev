@@ -275,8 +275,15 @@ pub(crate) fn run_with_input(
     std::thread::Builder::new()
         .spawn(move || writer.write_all(input.as_bytes()))
         .map_err(io)?;
-    run_fed(cwd, args, &[], reader.into(), (deadline, limit))
-        .map(|(status, output, _)| (status, output))
+    run_fed(
+        cwd,
+        args,
+        &[],
+        reader.into(),
+        (deadline, limit),
+        Locks::None,
+    )
+    .map(|(status, output, _)| (status, output))
 }
 
 /// The file Git runs as the hook `name` at `dir`, and whether it is inside the
@@ -668,13 +675,27 @@ fn run(
     deadline: Instant,
     limit: usize,
 ) -> Result<Ran, GitError> {
-    run_fed(
-        cwd,
-        args,
-        env,
-        std::process::Stdio::null(),
-        (deadline, limit),
-    )
+    run_locking(cwd, args, env, deadline, limit, Locks::None)
+}
+
+/// Whether Git may write back what it learned, to the index it was given.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Locks {
+    None,
+    #[cfg(unix)]
+    Optional,
+}
+
+pub(crate) fn run_locking(
+    cwd: &Path,
+    args: &[&str],
+    env: &[(&str, &std::ffi::OsStr)],
+    deadline: Instant,
+    limit: usize,
+    locks: Locks,
+) -> Result<Ran, GitError> {
+    let input = std::process::Stdio::null();
+    run_fed(cwd, args, env, input, (deadline, limit), locks)
 }
 
 fn run_fed(
@@ -683,6 +704,7 @@ fn run_fed(
     env: &[(&str, &std::ffi::OsStr)],
     input: std::process::Stdio,
     (deadline, limit): (Instant, usize),
+    locks: Locks,
 ) -> Result<Ran, GitError> {
     use crate::process::bounded::{self, BoundedOutput, Capture, RunError};
     if Instant::now() >= deadline {
@@ -690,12 +712,13 @@ fn run_fed(
     }
     let mut command = Command::new("git");
     command
-        .arg("--no-optional-locks")
+        .args((locks == Locks::None).then_some("--no-optional-locks"))
         .arg("-C")
         .arg(plain(cwd.as_os_str()))
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_NO_LAZY_FETCH", "1")
+        .envs((locks != Locks::None).then_some(("GIT_OPTIONAL_LOCKS", "1")))
         .envs(env.iter().map(|(key, value)| (key, plain(value))));
     match bounded::run_with_input(
         &mut command,

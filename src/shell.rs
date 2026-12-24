@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 mod formatters;
 mod git_commands;
 mod git_trouble;
+mod index_times;
+mod kept_index;
 mod parse;
 mod push_text;
 pub(crate) mod running;
@@ -26,6 +28,7 @@ pub use parse::{
     MAX_COMMAND_BYTES, MAX_LOOKED_WORDS, MAX_TARGETS, heredoc_write, looked_at, write_targets,
 };
 pub(crate) use push_text::{PushText, push_text};
+pub(crate) use snapshot::differing;
 pub use snapshot::{
     CheckoutLeft, Entry, MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_FILES, Snapshot, changed, checkout_left,
     snapshot,
@@ -279,6 +282,10 @@ pub fn close_session(state_dir: &Path, session_id: &str, why: &str) -> usize {
 /// `root` itself when it cannot be resolved.
 pub fn workspace_identity(root: &Path) -> PathBuf {
     fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf())
+}
+
+pub(crate) fn run_nonce() -> String {
+    format!("{}-{}", std::process::id(), now_ms())
 }
 
 pub fn now_ms() -> u64 {

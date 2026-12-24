@@ -182,7 +182,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         } else {
             session
                 .attach(&ids)
-                .and_then(|()| session.look(&ids, langspan_core::PresenceKind::Shell, paths))
+                .and_then(|_| session.look(&ids, langspan_core::PresenceKind::Shell, paths))
         };
         match looked {
             Ok(0) => {}
@@ -362,6 +362,7 @@ fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super
         root: entry.root.clone(),
         presence: entry.presence.shown,
         presence_window_ms: entry.presence.window_ms,
+        registered: false,
         ..config.clone()
     };
     let ids = identities_for(&entry.source, &entry.host_session, &entry.tool_use_id);

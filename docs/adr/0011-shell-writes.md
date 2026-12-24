@@ -715,6 +715,65 @@ The parser also takes, as writing nothing: `grep`, `ls`, `wc`, `head`, `tail`,
 caller's checkout. `cd DIR` is followed only when no part writes a file, since
 a target after it would be relative to a directory not tracked.
 
+## Amendment (23 December 2026): the snapshot uses Git's untracked cache
+
+Most of a snapshot's `git status` was listing directories for untracked files.
+Git has a cache for that, kept in the index, and only a command that writes
+the index fills it. The hook writes neither the user's index nor their
+configuration, so `src/shell/kept_index.rs` keeps a copy of the index in
+`STATE/git-index/`, one per checkout, and passes `core.untrackedCache` with
+`-c`. Median `git status` on the development Mac under load, 20 to 30 runs:
+
+| Files | before | with the cache | cache and file system monitor |
+| ---: | ---: | ---: | ---: |
+| 3,799 | 32 ms | 13 ms | 20 ms |
+| 200,000 | 577 ms | 209 ms | 32 ms |
+
+- A copy belongs to one state of the user's index (device, inode, size and
+  times). When that changes the copy is made again, by the same `git status`
+  that answers, and so it is after ten minutes.
+- A copy carries the time its reading began. Git looks again at a file or
+  directory changed no earlier than its index, so nothing that changed while
+  the copy was made is missed. A copy Git did not write, say on a full disk,
+  is not kept.
+- The settings passed also make Git compare change times, whatever the user's
+  say, so a file or directory whose earlier time was put back is looked at.
+- The start of a session records what differs from `HEAD` with the same status,
+  from a copy when there is one. It makes none: it takes attributes from the
+  empty tree, so that no filter program runs, and what Git notes then is not
+  what it would note for a command.
+- Writing a copy runs no hook and touches nothing in the Git directory.
+- A copy is made in a directory of its own and renamed when whole, so hooks at
+  work at once each answer and the last one's copy stays, and a hook stopped
+  half-way leaves nothing that is read. Its files have mode 0600 in a 0700
+  directory. Making a copy removes the checkout's older ones, any that was not
+  renewed for a day (its worktree may be gone), and half-made ones after ten
+  minutes.
+- The cache does not see an untracked directory become a repository of its own
+  or stop being one. When what is listed shows either, Git is asked as before.
+- Git compares change times by the second. When a file or directory changes in
+  the second Git noted for it and its modification time is put back (`rsync
+  -a`, `tar`, `cp -Rp`, `touch -r`), Git could not tell. So after Git has
+  written a copy, `src/shell/index_times.rs` reads the times it noted in it.
+  The copy is kept only if every change time is from a second before the copy
+  was begun, or the modification time is no earlier than that second, which
+  makes Git look again. A later change then always has another change time.
+  The times are those Git compared, so nothing can slip in between. Without a
+  copy this hook's answer stands, and the next hook makes one.
+  When the copy was begun is told by the earlier of two clocks, this machine's
+  and that of the state directory, which can be on a network drive. An index
+  of a version other than 2 to 4, or one split in two files, is not kept.
+- The cache relies on directory times, so it is used only on APFS, HFS+, ext4,
+  XFS, Btrfs and tmpfs. Elsewhere, with `GIT_DIR` or `GIT_INDEX_FILE` set, or
+  when anything about the copy fails, Git is asked as before.
+- A side effect: right after a clone or checkout every file is as new as the
+  index, and Git compared all their contents at every hook until the user's own
+  `git status`. Now it does so once.
+
+Git's file system monitor (`core.fsmonitor`) is not started. It is one process
+per worktree, about 8 MB each, which stays until it is stopped or its worktree
+is removed. A user who has turned it on gets its gain here too.
+
 ## Known limit: BSD `sed -i` on macOS
 
 The parser reads `sed -i` in its GNU form, where `-i` takes no argument. BSD
