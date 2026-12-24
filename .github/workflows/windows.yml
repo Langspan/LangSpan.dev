@@ -8,22 +8,12 @@ name: Windows
 # pass; the rest of the workspace's tests run for their report until #837
 # lists them all as passing or gated.
 # Not a required check: the main ruleset does not list Windows
-# (.github/desired-settings.json), so a merge never waits on it. A post-merge main run opens no main-red issue and stops no
-# landing, but @next and @latest publish only a commit it passed
-# (scripts/green-sha.sh). Keep the full workspace report below as signal until #837
-# gates or greens every test; do not promote it to a gate without a faster
-# smoke job first (~30 m on PRs today).
+# (.github/desired-settings.json). It runs after the merge only: a
+# break on main opens an issue but stops no landing, and @next and @latest
+# publish only a commit it passed (scripts/green-sha.sh). Keep the full
+# workspace report below as signal until #837
+# gates or greens every test.
 on:
-  pull_request:
-    paths:
-      - "crates/**"
-      - ".gitattributes"
-      - "src/**"
-      - "tests/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".github/workflows/windows.yml"
   push:
     branches: [main]
   workflow_dispatch:
@@ -31,8 +21,7 @@ permissions: {}
 env:
   CARGO_INCREMENTAL: 0
 concurrency:
-  group: windows-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: windows-${{ github.event_name }}-${{ github.sha }}
 jobs:
   crate:
     name: langspan-windows on Windows
@@ -43,7 +32,7 @@ jobs:
     steps:
       # Two commits deep: the workspace tests include tests/ratchets.rs,
       # whose file-ceilings check takes the parent as its base when no main
-      # ref was fetched, as on a pull request or a push to main (#1421).
+      # ref was fetched, as on a push to main (#1421).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -63,3 +52,20 @@ jobs:
       - name: Test the workspace (report only until #837)
         continue-on-error: true
         run: cargo test --locked --workspace --no-fail-fast
+  # Unlabelled: the main-red label would stop every landing.
+  main-red:
+    needs: crate
+    if: ${{ !cancelled() && needs.crate.result != 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "main-red: Windows checks failing on main"
+          BODY: "Windows failed at ${{ github.sha }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. No release publishes until it is green."
+        run: |
+          number=$(gh issue list --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then gh issue comment "$number" --body "$BODY"; else gh issue create --title "$TITLE" --body "$BODY"; fi

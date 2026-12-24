@@ -414,10 +414,11 @@ fn workflow_write_scopes(text: &str) -> BTreeSet<String> {
 #[test]
 fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() {
     const REPORT: &str = "Only the nightly or flake report job writes issues. It checks out nothing and runs no repository code.";
-    const EXCEPTIONS: [(&str, &[&str], &str); 7] = [
+    const EXCEPTIONS: [(&str, &[&str], &str); 8] = [
         ("dst-nightly.yml", &["issues"], REPORT),
         ("fuzz.yml", &["issues"], REPORT),
         ("load.yml", &["issues"], REPORT),
+        ("windows.yml", &["issues"], REPORT),
         (
             "codeql.yml",
             &["security-events"],
@@ -1702,6 +1703,9 @@ fn windows_and_typescript_never_gate_merge_or_promote() {
             !on.contains("merge_group"),
             "{name} must not run on merge_group"
         );
+        if name == "windows.yml" {
+            assert_eq!(on, "  push:\n    branches: [main]\n  workflow_dispatch:");
+        }
     }
     let desired = read(".github/desired-settings.json");
     for context in [
@@ -6661,7 +6665,10 @@ fn macos_postmerge_runs_on_main_every_30_minutes_skips_tested_head_and_reports_m
         .collect::<Vec<_>>()
         .join("\n");
     assert!(!windows_code.contains("trunk-red"));
-    assert!(!windows_code.contains("issues: write"));
+    let red = job(&windows, "main-red");
+    assert!(red.contains("needs.crate.result != 'success' && github.ref == "));
+    assert!(red.contains("TITLE: \"main-red: Windows checks failing on main\"\n"));
+    assert!(!red.contains("--label"), "a Windows break stops no landing");
 }
 
 #[test]
