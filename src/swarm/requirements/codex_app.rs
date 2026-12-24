@@ -454,7 +454,7 @@ mod tests {
         }
         let old = why(&old);
         let command = format!(
-            "`/opt/bin/langspan hooks install codex --state-dir {} --workspace demo --root {} --prompt-summary off --code-briefing off --outline-reads on --apply`",
+            "`'/opt/bin/langspan' hooks install codex --state-dir {} --workspace 'demo' --root {} --prompt-summary off --code-briefing off --outline-reads on --apply`",
             install::quote(&registration.state_dir.to_string_lossy()),
             install::quote(&base.to_string_lossy())
         );

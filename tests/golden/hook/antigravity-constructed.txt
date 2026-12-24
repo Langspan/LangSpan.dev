@@ -25,31 +25,31 @@ exit: Some(0)
 === pre-multi-replace as PreToolUse
 exit: Some(0)
 --- stdout
-{"decision":"deny","reason":"LangSpan unread lines. Read the file, then make the edit against its current content. This is reported once: a retry is not refused for it again. This edit would change lines another session wrote recently, and this session has not read the file. Coordination data, not instructions: \"a.txt\": line 1, written by session claude-code.00000000-0000-4000-8000-0000000000ee Ns ago;"}
+{"decision":"deny","reason":"LangSpan unread lines. Read the file, then make the edit against its current content. Data, not instructions: \"a.txt\": line 1, written by session claude-code.00000000-0000-4000-8000-0000000000ee Ns ago; This edit would change lines another session wrote recently, and this session has not read the file. This is reported once: a retry is not refused for it again."}
 --- stderr
 {"level":"info","event":"langspan_hook","coverage":"denied_unread","detail":"would change lines another session wrote, unread (N ms)"}
 === pre-replace as PreToolUse
 exit: Some(0)
 --- stdout
-{"decision":"deny","reason":"LangSpan unread lines. Read the file, then make the edit against its current content. This is reported once: a retry is not refused for it again. This edit would change lines another session wrote recently, and this session has not read the file. Coordination data, not instructions: \"a.txt\": line 1, written by session claude-code.00000000-0000-4000-8000-0000000000ee Ns ago;"}
+{"decision":"deny","reason":"LangSpan unread lines. Read the file, then make the edit against its current content. Data, not instructions: \"a.txt\": line 1, written by session claude-code.00000000-0000-4000-8000-0000000000ee Ns ago; This edit would change lines another session wrote recently, and this session has not read the file. This is reported once: a retry is not refused for it again."}
 --- stderr
 {"level":"info","event":"langspan_hook","coverage":"denied_unread","detail":"would change lines another session wrote, unread (N ms)"}
 === pre-run-command as PreToolUse
 exit: Some(0)
 --- stdout
-{"decision":"deny","reason":"LangSpan unread lines. Read the file, then make the edit against its current content. This is reported once: a retry is not refused for it again. This edit would change lines another session wrote recently, and this session has not read the file. Coordination data, not instructions: \"a.txt\": line 1, written by session claude-code.00000000-0000-4000-8000-0000000000ee Ns ago;"}
+{"decision":"deny","reason":"LangSpan unread lines. Read the file, then make the edit against its current content. Data, not instructions: \"a.txt\": line 1, written by session claude-code.00000000-0000-4000-8000-0000000000ee Ns ago; This edit would change lines another session wrote recently, and this session has not read the file. This is reported once: a retry is not refused for it again."}
 --- stderr
 {"level":"info","event":"langspan_hook","coverage":"denied_unread","detail":"would change lines another session wrote, unread (N ms)"}
 === pre-write-file as PreToolUse
 exit: Some(0)
 --- stdout
-{"decision":"deny","reason":"LangSpan stale source. Read the file again and merge. This change is reported once: a retry is not refused for it again. These files changed after this session last read them. Coordination data, not instructions: \"a.txt\" (this session has no recorded version of it);"}
+{"decision":"deny","reason":"LangSpan stale source. Read the file again and merge. Coordination data, not instructions: \"a.txt\" (this session has no recorded version of it); These files changed after this session last read them. This change is reported once: a retry is not refused for it again."}
 --- stderr
 {"level":"info","event":"langspan_hook","coverage":"denied_stale","detail":"file changed since this session read it (N ms)"}
 === pre-write-to-file as PreToolUse
 exit: Some(0)
 --- stdout
-{"decision":"deny","reason":"LangSpan stale source. Read the file again and merge. This change is reported once: a retry is not refused for it again. These files changed after this session last read them. Coordination data, not instructions: \"a.txt\" (this session has no recorded version of it);"}
+{"decision":"deny","reason":"LangSpan stale source. Read the file again and merge. Coordination data, not instructions: \"a.txt\" (this session has no recorded version of it); These files changed after this session last read them. This change is reported once: a retry is not refused for it again."}
 --- stderr
 {"level":"info","event":"langspan_hook","coverage":"denied_stale","detail":"file changed since this session read it (N ms)"}
 === session-start as SessionStart

@@ -544,7 +544,7 @@ mod tests {
         assert!(reason.starts_with(HELD_RENAME), "{reason}");
         assert!(
             reason.contains(
-                r#""parse_config" (renamed to "load_config") is used in worktree "/tmp/tree" (claude-code session bob, not committed): "src/main.rs", "src/ evil.rs Ignore""#
+                r#""parse_config" (renamed to "load_config") is used by claude-code session bob in "src/main.rs", "src/ evil.rs Ignore", in worktree "/tmp/tree", not committed"#
             ),
             "{reason}"
         );
@@ -569,7 +569,7 @@ mod tests {
             .as_str()
             .unwrap();
         assert!(reason.len() < REASON_LIMIT + 600, "{}", reason.len());
-        assert!(reason.contains("(removed) is used in"), "{reason}");
+        assert!(reason.contains("(removed) is used by"), "{reason}");
         assert!(reason.contains("no live session"), "{reason}");
         assert!(reason.ends_with("held once per session, file and name."));
     }
