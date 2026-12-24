@@ -209,11 +209,9 @@ pub struct CallBreak {
 pub const MAX_CALL_SITES: usize = 64;
 /// Breaks one answer carries at most.
 pub const MAX_CALL_BREAKS: usize = 8;
-/// Notices remembered as alerted per session.
-const MAX_ALERTED: usize = 64;
-/// Notices remembered as told per session, by a briefing or a hold
-/// (issue #214). A briefing tells at most `BRIEF_INTERFACE_NOTICES` at once.
-const MAX_TOLD_NOTICES: usize = 64;
+/// Notices remembered as told or alerted per session beyond those still
+/// held (issue #214).
+const SPARE_TOLD: usize = 64;
 /// Interface notices one briefing tells.
 pub const BRIEF_INTERFACE_NOTICES: usize = 4;
 /// How an interface notice reached a session's context (issue #214).
@@ -386,7 +384,8 @@ pub fn inflight_notice(state: &State, item: &InflightSymbol) -> Option<InflightN
     })
 }
 
-const MAX_NOTICES: usize = 32;
+/// Interface notices kept per workspace once no briefing can name them.
+const SPARE_NOTICES: usize = 32;
 pub const NOTICE_CHANGES: usize = 16;
 pub const NOTICE_DEPENDENTS: usize = 32;
 
@@ -407,10 +406,8 @@ pub struct NameContext {
     pub mentioned_in: Vec<String>,
     /// True when more definitions or mentioning files exist than are listed.
     pub truncated: bool,
-    /// In a ranked answer, how many definitions the name has: those listed
-    /// and those left out (roadmap C2).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub definition_count: Option<u32>,
+    /// How many definitions the name has, listed or left out.
+    pub definition_count: u32,
 }
 
 /// A file moved
@@ -1016,6 +1013,11 @@ pub(crate) fn decide_observe_interface_dependents(
     })
 }
 
+fn held_notices(state: &State) -> BTreeSet<String> {
+    let notices = state.interface_notices.values().flatten();
+    notices.map(|notice| notice.notice_id.clone()).collect()
+}
+
 pub(crate) fn apply_interface_changed(
     state: &mut State,
     notice: &InterfaceNotice,
@@ -1057,7 +1059,9 @@ pub(crate) fn apply_interface_changed(
             }
         }
         notices.insert(0, held);
-        notices.truncate(MAX_NOTICES);
+        drop_unowed(notices, SPARE_NOTICES, |notice| {
+            (notice.generation, notice.at_ms)
+        });
     }
     Ok(())
 }
@@ -1099,12 +1103,17 @@ pub(crate) fn apply_interface_alerted(
 ) -> Result<(), CoreError> {
     current_session(state, session_id)?;
     validate_alerted(notice_ids)?;
+    let held = held_notices(state);
     let alerted = &mut activity_mut(state, session_id).alerted;
     alerted.retain(|held| !notice_ids.contains(held));
     for id in notice_ids.iter().rev() {
         alerted.insert(0, id.clone());
     }
-    alerted.truncate(MAX_ALERTED);
+    let mut index = 0;
+    alerted.retain(|id| {
+        index += 1;
+        index <= SPARE_TOLD || held.contains(id)
+    });
     Ok(())
 }
 
@@ -1118,6 +1127,7 @@ pub(crate) fn apply_interface_notices_told(
     current_session(state, session_id)?;
     delivery::validate_told(notice_ids)
         .map_err(|failure| error("invalid_event", &failure.message))?;
+    let held = held_notices(state);
     let told = &mut activity_mut(state, session_id).notices_told;
     told.retain(|held| !notice_ids.contains(&held.notice_id));
     for id in notice_ids.iter().rev() {
@@ -1129,7 +1139,11 @@ pub(crate) fn apply_interface_notices_told(
             },
         );
     }
-    told.truncate(MAX_TOLD_NOTICES);
+    let mut index = 0;
+    told.retain(|told| {
+        index += 1;
+        index <= SPARE_TOLD || held.contains(&told.notice_id)
+    });
     Ok(())
 }
 

@@ -2,7 +2,6 @@
 use langspan_core::{LivenessStatus, ProcessIdentity};
 
 pub(crate) mod bounded;
-pub(crate) mod demo_daemon;
 pub(crate) mod exit_signals;
 pub(crate) mod group;
 #[cfg(test)]

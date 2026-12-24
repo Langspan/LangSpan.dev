@@ -1043,7 +1043,9 @@ fn a_user_install_registers_the_end_of_reply_events_and_doctor_names_any_left_ou
     older["hooks"]["Stop"].as_array_mut().unwrap().truncate(1);
     older["hooks"].as_object_mut().unwrap().remove("SessionEnd");
     fs::write(&path, older.to_string()).unwrap();
+    let before = fs::read(&path).unwrap();
     let text = String::from_utf8(home.langspan(&["doctor"]).stdout).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), before, "doctor only reads");
     assert!(
         text.contains("FIX codex: user-level hooks installed")
             && text.contains("not for Stop, SessionEnd")

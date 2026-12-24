@@ -18,7 +18,6 @@ const WEBSITE_LINKS: &[&str] = &[
     "docs/concepts/message-delivery.md",
     "docs/concepts/shared-checkout.md",
     "docs/evidence/codex-real-host/README.md",
-    "docs/evidence/demo/README.md",
     "docs/evidence/m4-briefing/README.md",
     "docs/IMPLEMENTATION_STATUS.md",
     "docs/install.md",

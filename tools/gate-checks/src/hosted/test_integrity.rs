@@ -2,14 +2,13 @@ mod clear;
 mod engine;
 pub(crate) mod filters;
 mod git;
-mod json;
 mod literals;
 mod model;
 mod reviewers;
 
 use crate::py;
 use engine::{Evaluation, Finding};
-use json::J;
+use serde_json::{Value as J, json};
 use std::path::Path;
 use std::time::Instant;
 
@@ -78,21 +77,7 @@ const USAGE: &str = "Check that a green test result is real.
       `parse_verdict` (the parse engine's findings, null when it did not
       finish) and `renamed_tests`. --deadline SECONDS stops the parse
       engine in time to finish within SECONDS (default 60; Tier 1 passes
-      3.0). --engine stays accepted for one release: auto, both and parse
-      mean the parse engine; text, the retired engine, exits 2.
-
-  gate-checks test-integrity sample OUT [--count N] [--rev REV] [--deadline SECONDS] [--labels FILE]
-      Run the parse engine over the last N (default 50) first-parent
-      commits of REV (default origin/main) that touch Rust, each with the
-      gate's parse deadline (default 3.0 s), and write per-commit and total
-      counts to OUT as JSON: parse_verdict and renamed_tests. Commits whose
-      parse engine timed out or failed are counted in `parse_incomplete`,
-      never as clean, and are left out of `denominator` and
-      `parse_flag_rate`. FILE labels commits genuine, benign or noise (JSON
-      {COMMIT: LABEL or {\"label\": LABEL}}, or TSV COMMIT, LABEL; a third
-      column is ignored); stdout and OUT give the raw flag rate, the noise
-      rate, the flagged commits still unlabelled and `criterion_4` (noise
-      under 5% of the denominator and nothing unlabelled).
+      3.0).
 
   gate-checks test-integrity fence FILE
       Print FILE wrapped in a Markdown text fence longer than any backtick
@@ -112,7 +97,6 @@ const USAGE: &str = "Check that a green test result is real.
 ";
 
 const DEFAULT_DEADLINE: f64 = 60.0;
-const LABELS: [&str; 3] = ["genuine", "benign", "noise"];
 
 #[derive(Default)]
 struct Io {
@@ -231,16 +215,10 @@ fn counts(io: &mut Io, path: &str, summaries: Option<i64>) -> i32 {
 }
 
 fn as_json(found: &[Finding]) -> J {
-    J::List(
+    J::Array(
         found
             .iter()
-            .map(|f| {
-                J::Obj(vec![
-                    ("kind".into(), J::str(&f.kind)),
-                    ("path".into(), J::str(&f.path)),
-                    ("detail".into(), J::str(&f.detail)),
-                ])
-            })
+            .map(|f| json!({"kind": &f.kind, "path": &f.path, "detail": &f.detail}))
             .collect(),
     )
 }
@@ -248,7 +226,6 @@ fn as_json(found: &[Finding]) -> J {
 struct DiffArgs {
     base: String,
     json_path: Option<String>,
-    engine: String,
     deadline: f64,
     require_parse: bool,
 }
@@ -257,7 +234,6 @@ fn parse_diff_args(args: &[String]) -> Option<DiffArgs> {
     let mut parsed = DiffArgs {
         base: "origin/main".into(),
         json_path: None,
-        engine: "auto".into(),
         deadline: DEFAULT_DEADLINE,
         require_parse: std::env::var("LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE").as_deref() == Ok("1"),
     };
@@ -268,9 +244,6 @@ fn parse_diff_args(args: &[String]) -> Option<DiffArgs> {
         match (flag, value) {
             ("--base", Some(v)) => parsed.base.clone_from(v),
             ("--json", Some(v)) => parsed.json_path = Some(v.clone()),
-            ("--engine", Some(v)) if ["auto", "parse", "both", "text"].contains(&v.as_str()) => {
-                parsed.engine.clone_from(v);
-            }
             ("--deadline", Some(v))
                 if v.split_once('.').map_or(py::is_digits(v), |(a, b)| {
                     py::is_digits(a) && py::is_digits(b)
@@ -324,35 +297,23 @@ fn diff(io: &mut Io, args: &DiffArgs) -> i32 {
     if let Some(json_path) = &args.json_path {
         let renamed_json: Vec<J> = renamed
             .iter()
-            .map(|(path, from, to)| {
-                J::Obj(vec![
-                    ("path".into(), J::str(path)),
-                    ("from".into(), J::str(from)),
-                    ("to".into(), J::str(to)),
-                ])
-            })
+            .map(|(path, from, to)| json!({"path": path, "from": from, "to": to}))
             .collect();
-        let mut payload = vec![
-            ("base".into(), J::str(&since)),
-            ("head".into(), J::str(&head)),
-            ("findings".into(), as_json(&findings)),
-            ("engine".into(), J::str("parse")),
-            (
-                "parse_verdict".into(),
-                parse.as_deref().map_or(J::Null, as_json),
-            ),
-            ("renamed_tests".into(), J::List(renamed_json)),
-        ];
+        let mut payload = json!({
+            "base": since,
+            "head": head,
+            "findings": as_json(&findings),
+            "engine": "parse",
+            "parse_verdict": parse.as_deref().map(as_json),
+            "renamed_tests": renamed_json,
+        });
         if !report.cleared.is_empty() {
-            payload.push((
-                "cleared".into(),
-                J::List(report.cleared.iter().map(clear::Cleared::json).collect()),
-            ));
+            payload["cleared"] = report.cleared.iter().map(clear::Cleared::json).collect();
         }
         if let Some(w) = warning.as_ref().filter(|w| !w.is_empty()) {
-            payload.push(("engine_warning".into(), J::str(w)));
+            payload["engine_warning"] = json!(w);
         }
-        if let Err(e) = write_file(json_path, &(json::dumps(&J::Obj(payload)) + "\n")) {
+        if let Err(e) = write_file(json_path, &format!("{payload}\n")) {
             io.warn(&format!("test-integrity: error: {e}"));
             return 1;
         }
@@ -382,294 +343,6 @@ fn diff(io: &mut Io, args: &DiffArgs) -> i32 {
         .map_or_else(String::new, |w| format!(" ({w})"));
     io.say(&format!("test-integrity: engine: parse{suffix}"));
     i32::from(!findings.is_empty())
-}
-
-enum LabelError {
-    Bad(String),
-    Crash(String),
-}
-
-fn load_labels(path: &str) -> Result<Vec<(String, String)>, LabelError> {
-    let text = py::read_text(Path::new(path)).map_err(LabelError::Bad)?;
-    let is_json = py::lstrip(&text).starts_with('{');
-    let rows: Vec<Vec<J>> = if is_json {
-        let data = json::loads(&text).map_err(LabelError::Bad)?;
-        let J::Obj(items) = data else {
-            return Err(LabelError::Crash("the labels are not a JSON object".into()));
-        };
-        items
-            .into_iter()
-            .map(|(k, v)| {
-                let label = match &v {
-                    J::Obj(_) => v.get("label").cloned().unwrap_or(J::Null),
-                    _ => v.clone(),
-                };
-                vec![J::Str(k), label]
-            })
-            .collect()
-    } else {
-        py::splitlines(&text)
-            .into_iter()
-            .filter(|line| !py::strip(line).is_empty() && !line.starts_with('#'))
-            .map(|line| line.split('\t').map(J::str).collect())
-            .collect()
-    };
-    let mut labels: Vec<(String, String)> = Vec::new();
-    for row in rows {
-        let commit = row.first().cloned().unwrap_or(J::Null);
-        let label = row.get(1).cloned().unwrap_or(J::Null);
-        let label_ok = matches!(&label, J::Str(s) if LABELS.contains(&s.as_str()));
-        if !commit.truthy() || !label_ok {
-            let parts: Vec<String> = row.iter().map(json::repr).collect();
-            let shown = if is_json {
-                format!("({})", parts.join(", "))
-            } else {
-                format!("[{}]", parts.join(", "))
-            };
-            return Err(LabelError::Bad(format!(
-                "{path}: {shown} needs a commit and a label in {}",
-                LABELS.join(", ")
-            )));
-        }
-        let (J::Str(commit), J::Str(label)) = (commit, label) else {
-            return Err(LabelError::Crash("a label commit is not text".into()));
-        };
-        let key = py::strip(&commit).to_string();
-        match labels.iter_mut().find(|(k, _)| *k == key) {
-            Some(slot) => slot.1 = label,
-            None => labels.push((key, label)),
-        }
-    }
-    Ok(labels)
-}
-
-struct SampleArgs {
-    out: String,
-    count: i64,
-    rev: String,
-    deadline: f64,
-    labels: Option<String>,
-}
-
-fn parse_sample_args(args: &[String]) -> Option<SampleArgs> {
-    let first = args.first()?;
-    if first.starts_with("--") {
-        return None;
-    }
-    let mut parsed = SampleArgs {
-        out: first.clone(),
-        count: 50,
-        rev: "origin/main".into(),
-        deadline: 3.0,
-        labels: None,
-    };
-    let mut index = 1;
-    while index < args.len() {
-        let value = args.get(index + 1)?;
-        match args[index].as_str() {
-            "--count" => parsed.count = py_int(value)?,
-            "--rev" => parsed.rev.clone_from(value),
-            "--deadline" => parsed.deadline = py::strip(value).parse().ok()?,
-            "--labels" => parsed.labels = Some(value.clone()),
-            _ => return None,
-        }
-        index += 2;
-    }
-    Some(parsed)
-}
-
-fn round4(x: f64) -> f64 {
-    format!("{x:.4}").parse().unwrap_or(x)
-}
-
-fn py_opt_float(v: Option<f64>) -> String {
-    v.map_or_else(|| "None".into(), json::float_repr)
-}
-
-struct Row {
-    commit: String,
-    subject: String,
-    verdict: Option<usize>,
-    renamed: usize,
-    warning: Option<String>,
-    label: Option<String>,
-}
-
-fn row_json(r: &Row) -> J {
-    J::Obj(vec![
-        ("commit".into(), J::str(&r.commit)),
-        ("subject".into(), J::str(&r.subject)),
-        ("parse_verdict".into(), r.verdict.map_or(J::Null, J::int)),
-        ("renamed_tests".into(), J::int(r.renamed)),
-        ("parse_incomplete".into(), J::Bool(r.verdict.is_none())),
-        ("engine_warning".into(), J::opt_str(r.warning.as_deref())),
-        ("label".into(), J::opt_str(r.label.as_deref())),
-    ])
-}
-
-fn sample_rows(io: &mut Io, args: &SampleArgs, labels: &[(String, String)]) -> Option<Vec<Row>> {
-    let count = args.count.to_string();
-    let listing = match git::git(&[
-        "log",
-        "--first-parent",
-        "--format=%H",
-        "-n",
-        &count,
-        &args.rev,
-        "--",
-        "*.rs",
-    ]) {
-        Ok(s) => s,
-        Err(e) => {
-            io.crash(&e);
-            return None;
-        }
-    };
-    let mut rows: Vec<Row> = Vec::new();
-    for commit in listing.split_whitespace() {
-        let step = (|| {
-            let parents = git::git(&["rev-list", "--parents", "-n", "1", commit])?;
-            let parents: Vec<&str> = parents.split_whitespace().collect();
-            if parents.len() < 2 {
-                return Ok(None);
-            }
-            let result = engine::evaluate(
-                parents[1],
-                Some(commit),
-                Some(args.deadline),
-                false,
-                Instant::now(),
-            )?;
-            let subject = git::git(&["log", "-1", "--format=%s", commit])?;
-            Ok(Some(Row {
-                commit: commit.to_string(),
-                subject: py::strip(&subject).to_string(),
-                verdict: result.parse.as_ref().map(Vec::len),
-                renamed: result.renamed.len(),
-                warning: result.warning,
-                label: labels
-                    .iter()
-                    .find(|(k, _)| commit.starts_with(k.as_str()))
-                    .map(|(_, v)| v.clone()),
-            }))
-        })();
-        match step {
-            Ok(Some(row)) => rows.push(row),
-            Ok(None) => {}
-            Err(e) => {
-                io.crash(&e);
-                return None;
-            }
-        }
-    }
-    Some(rows)
-}
-
-fn sample(io: &mut Io, args: &SampleArgs, labels: &[(String, String)]) -> i32 {
-    let Some(rows) = sample_rows(io, args, labels) else {
-        return 1;
-    };
-    let measured: Vec<&Row> = rows.iter().filter(|r| r.verdict.is_some()).collect();
-    let flagged: Vec<&Row> = measured
-        .iter()
-        .copied()
-        .filter(|r| r.verdict.unwrap_or(0) > 0)
-        .collect();
-    let rate = |n: usize| (!measured.is_empty()).then(|| round4(n as f64 / measured.len() as f64));
-    let opt_float = |v: Option<f64>| v.map_or(J::Null, J::Float);
-    let parse_rate = rate(flagged.len());
-    let noise = flagged
-        .iter()
-        .filter(|r| r.label.as_deref() == Some("noise"))
-        .count();
-    let noise_rate = rate(noise);
-    let unlabelled: Vec<&Row> = flagged
-        .iter()
-        .copied()
-        .filter(|r| r.label.is_none())
-        .collect();
-    let incomplete = rows.len() - measured.len();
-    let criterion = if noise_rate.unwrap_or(0.0) >= 0.05 || measured.is_empty() {
-        "not met"
-    } else if !unlabelled.is_empty() || incomplete > 0 {
-        "undetermined"
-    } else {
-        "met"
-    };
-    let labelled = LABELS
-        .iter()
-        .map(|l| {
-            let n = flagged
-                .iter()
-                .filter(|r| r.label.as_deref() == Some(*l))
-                .count();
-            ((*l).to_string(), J::int(n))
-        })
-        .collect();
-    let unlabelled_json = unlabelled
-        .iter()
-        .map(|r| {
-            J::Obj(vec![
-                ("commit".into(), J::str(&r.commit)),
-                ("subject".into(), J::str(&r.subject)),
-            ])
-        })
-        .collect();
-    let summary = J::Obj(vec![
-        ("rev".into(), J::str(&args.rev)),
-        ("commits".into(), J::int(rows.len())),
-        ("deadline_seconds".into(), J::Float(args.deadline)),
-        ("parse_incomplete".into(), J::int(incomplete)),
-        ("denominator".into(), J::int(measured.len())),
-        ("flagged".into(), J::int(flagged.len())),
-        (
-            "findings".into(),
-            J::Obj(vec![
-                (
-                    "parse_verdict".into(),
-                    J::int(measured.iter().map(|r| r.verdict.unwrap_or(0)).sum()),
-                ),
-                (
-                    "renamed_tests".into(),
-                    J::int(measured.iter().map(|r| r.renamed).sum()),
-                ),
-            ]),
-        ),
-        ("parse_flag_rate".into(), opt_float(parse_rate)),
-        ("raw_flag_rate".into(), opt_float(parse_rate)),
-        ("labelled".into(), J::Obj(labelled)),
-        ("noise_rate".into(), opt_float(noise_rate)),
-        ("unlabelled_flagged".into(), J::List(unlabelled_json)),
-        ("rows".into(), J::List(rows.iter().map(row_json).collect())),
-        ("criterion_4".into(), J::str(criterion)),
-    ]);
-    if let Err(e) = write_file(&args.out, &(json::dumps_indent(&summary, 1) + "\n")) {
-        io.warn(&format!("test-integrity: error: {e}"));
-        return 1;
-    }
-    io.say(&format!(
-        "test-integrity: sampled {} commits; {incomplete} with the parse engine incomplete; of {}: parse flags {} (parse flag rate {}); wrote {}",
-        rows.len(),
-        measured.len(),
-        flagged.len(),
-        py_opt_float(parse_rate),
-        args.out
-    ));
-    io.say(&format!(
-        "test-integrity: raw flag rate {} ({}/{}); noise rate {}; criterion 4 {criterion}",
-        py_opt_float(parse_rate),
-        flagged.len(),
-        measured.len(),
-        py_opt_float(noise_rate)
-    ));
-    for r in unlabelled {
-        io.say(&format!(
-            "test-integrity: needs a label (flagged): {} {}",
-            r.commit.chars().take(10).collect::<String>(),
-            r.subject
-        ));
-    }
-    0
 }
 
 fn fence(io: &mut Io, path: &str) -> i32 {
@@ -702,8 +375,8 @@ fn hex_sha(s: &str) -> bool {
 
 fn text_of(v: Option<&J>) -> Result<String, String> {
     match v {
-        Some(J::Str(s)) => Ok(s.clone()),
-        Some(v) if v.truthy() => Err("a review field is not text".into()),
+        Some(J::String(s)) => Ok(s.clone()),
+        Some(v) if crate::value::truthy(v) => Err("a review field is not text".into()),
         _ => Ok(String::new()),
     }
 }
@@ -714,28 +387,28 @@ fn approving_humans(reviews: &J, head_sha: &str, author: &str) -> Result<Vec<Str
     if !hex_sha(&target) || author.is_empty() {
         return Ok(Vec::new());
     }
-    let J::List(items) = reviews else {
+    let J::Array(items) = reviews else {
         return Err("reviews payload must be a JSON array".into());
     };
     let mut flat: Vec<&J> = Vec::new();
     for item in items {
         match item {
-            J::List(inner) => flat.extend(inner),
+            J::Array(inner) => flat.extend(inner),
             other => flat.push(other),
         }
     }
     let mut latest: Vec<(String, String, String)> = Vec::new();
     for review in flat {
-        if !matches!(review, J::Obj(_)) {
+        if !matches!(review, J::Object(_)) {
             continue;
         }
         if py::strip(&text_of(review.get("commit_id"))?).to_lowercase() != target {
             continue;
         }
-        let Some(user @ J::Obj(_)) = review.get("user") else {
+        let Some(user @ J::Object(_)) = review.get("user") else {
             continue;
         };
-        if user.get("type") != Some(&J::str("User")) {
+        if user.get("type") != Some(&json!("User")) {
             continue;
         }
         let association = py::strip(&text_of(review.get("author_association"))?).to_uppercase();
@@ -773,7 +446,7 @@ fn approving_apps(
     author: &str,
     apps: &[(&str, u64)],
 ) -> Result<Vec<String>, String> {
-    let J::List(items) = reviews else {
+    let J::Array(items) = reviews else {
         return Err("reviews payload must be a JSON array".into());
     };
     let mut approved = std::collections::BTreeSet::new();
@@ -781,16 +454,16 @@ fn approving_apps(
         return Ok(Vec::new());
     }
     for review in items.iter().flat_map(|item| match item {
-        J::List(page) => page.as_slice(),
+        J::Array(page) => page.as_slice(),
         single => std::slice::from_ref(single),
     }) {
-        let Some(J::Str(commit)) = review.get("commit_id") else {
+        let Some(J::String(commit)) = review.get("commit_id") else {
             continue;
         };
         let Some(user) = review.get("user") else {
             continue;
         };
-        let (Some(J::Str(kind)), Some(J::Str(login)), Some(J::Int(id))) =
+        let (Some(J::String(kind)), Some(J::String(login)), Some(J::Number(id))) =
             (user.get("type"), user.get("login"), user.get("id"))
         else {
             continue;
@@ -799,12 +472,12 @@ fn approving_apps(
             || kind != "Bot"
             || login.eq_ignore_ascii_case(author)
             || !id
-                .parse::<u64>()
-                .is_ok_and(|id| apps.contains(&(login.as_str(), id)))
+                .as_u64()
+                .is_some_and(|id| apps.contains(&(login.as_str(), id)))
         {
             continue;
         }
-        if let Some(J::Str(state)) = review.get("state") {
+        if let Some(J::String(state)) = review.get("state") {
             if state.eq_ignore_ascii_case("APPROVED") {
                 approved.insert(login.clone());
             } else if state.eq_ignore_ascii_case("CHANGES_REQUESTED")
@@ -909,21 +582,21 @@ fn read_app_scope(
 ) -> Result<(), String> {
     let read = |path: &Path, label: &str| {
         py::read_text(path)
-            .and_then(|text| json::loads(&text))
+            .and_then(|text| serde_json::from_str::<J>(&text).map_err(|e| e.to_string()))
             .map_err(|e| format!("cannot read {label}: {e}"))
     };
     let findings = read(
         findings_path.ok_or("no findings file specified")?,
         "findings",
     )?;
-    let Some(J::List(items)) = findings.get("findings") else {
+    let Some(J::Array(items)) = findings.get("findings") else {
         return Err("expected findings array".into());
     };
     let finding_strings = |key: &str| {
         items
             .iter()
             .map(|item| match item.get(key) {
-                Some(J::Str(value)) => Ok(value.clone()),
+                Some(J::String(value)) => Ok(value.clone()),
                 _ => Err(format!("missing or invalid finding {key}")),
             })
             .collect::<Result<Vec<_>, _>>()
@@ -931,7 +604,7 @@ fn read_app_scope(
     let kinds = finding_strings("kind")?;
     let paths = finding_strings("path")?;
     let sha = |key| match findings.get(key) {
-        Some(J::Str(s)) if hex_sha(&s.to_ascii_lowercase()) => Ok(s.as_str()),
+        Some(J::String(s)) if hex_sha(&s.to_ascii_lowercase()) => Ok(s.as_str()),
         _ => Err(format!("invalid findings {key} SHA")),
     };
     let (base, head) = (sha("base")?, sha("head")?);
@@ -983,17 +656,17 @@ fn read_app_scope(
             .join(".langspan/promotion.json"),
         "promotion.json",
     )?;
-    let Some(J::List(entries)) = policy.get("hosted_policy") else {
+    let Some(J::Array(entries)) = policy.get("hosted_policy") else {
         return Err("expected hosted_policy array".into());
     };
     let mut hosted = entries
         .iter()
         .map(|entry| match entry {
-            J::Str(s) => Ok(s.clone()),
+            J::String(s) => Ok(s.clone()),
             _ => Err("invalid hosted_policy entry"),
         })
         .collect::<Result<Vec<_>, _>>()?;
-    if let Some(J::Str(workflow)) = policy.get("workflow") {
+    if let Some(J::String(workflow)) = policy.get("workflow") {
         hosted.push(format!(".github/workflows/{workflow}"));
     }
     app_scope(&kinds, &changed, &hosted)
@@ -1038,7 +711,7 @@ fn approval_with(io: &mut Io, args: &[String], apps: &[(&str, u64)]) -> i32 {
     }
     let author = py::strip(&author).to_string();
     let evaluated = py::read_text(Path::new(&reviews_path))
-        .and_then(|text| json::loads(&text))
+        .and_then(|text| serde_json::from_str::<J>(&text).map_err(|e| e.to_string()))
         .and_then(|reviews| {
             let humans = approving_humans(&reviews, &head_sha, &author)?;
             let app = if humans.is_empty() {
@@ -1106,31 +779,7 @@ fn dispatch(io: &mut Io, argv: &[String]) -> i32 {
             let Some(parsed) = parse_diff_args(&argv[1..]) else {
                 return io.usage();
             };
-            if parsed.engine == "text" {
-                io.warn("test-integrity: the text engine was retired; the parse engine is the only Rust engine (drop --engine, which is a no-op alias for one release)");
-                return 2;
-            }
             diff(io, &parsed)
-        }
-        Some("sample") => {
-            let Some(parsed) = parse_sample_args(&argv[1..]) else {
-                return io.usage();
-            };
-            let labels = match &parsed.labels {
-                Some(path) => match load_labels(path) {
-                    Ok(l) => l,
-                    Err(LabelError::Crash(e)) => {
-                        io.warn(&format!("test-integrity: error: {e}"));
-                        return 1;
-                    }
-                    Err(LabelError::Bad(e)) => {
-                        io.warn(&format!("test-integrity: cannot read the labels: {e}"));
-                        return 2;
-                    }
-                },
-                None => Vec::new(),
-            };
-            sample(io, &parsed, &labels)
         }
         Some("fence") if argv.len() == 2 => fence(io, &argv[1]),
         Some("approval") => approval(io, &argv[1..]),
@@ -1148,7 +797,7 @@ pub fn main(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{Value, json};
+    use serde_json::Value;
 
     const APP: &str = "langspan-reviewer[bot]";
     const APPS: &[(&str, u64)] = &[(APP, 4242)];
@@ -1159,10 +808,9 @@ mod tests {
     }
 
     fn review(sha: &str, user: Value, state: &str, association: &str) -> J {
-        let value = json!({
+        json!({
             "commit_id": sha, "user": user, "state": state, "author_association": association
-        });
-        json::loads(&value.to_string()).expect("valid review JSON")
+        })
     }
 
     fn scope(kinds: &[&str], changed: &[&str]) -> Result<(), String> {
@@ -1241,7 +889,7 @@ mod tests {
             .unwrap();
         }
         let reviews_path = root.join("reviews.json");
-        fs::write(&reviews_path, json::dumps(&J::List(reviews))).unwrap();
+        fs::write(&reviews_path, J::Array(reviews).to_string()).unwrap();
         let mut args = [
             "--head-sha",
             reviewed,
@@ -1545,7 +1193,7 @@ mod tests {
             run_approval_case_with("empty-allowlist", Some(GOLDEN), true, false, &[]);
         assert_eq!(code, 1, "{out}");
         let sha = "a".repeat(40);
-        let reviews = J::List(vec![review(&sha, bot(), "APPROVED", "NONE")]);
+        let reviews = J::Array(vec![review(&sha, bot(), "APPROVED", "NONE")]);
         assert_eq!(approving_apps(&reviews, &sha, "author", &[]), Ok(vec![]));
         let (human_code, human_out, short) =
             run_approval_case_with("empty-allowlist-human", Some(GOLDEN), true, true, &[]);
@@ -1559,7 +1207,7 @@ mod tests {
     #[test]
     fn app_approves_golden_only() {
         let sha = "a".repeat(40);
-        let reviews = J::List(vec![review(&sha, bot(), "APPROVED", "NONE")]);
+        let reviews = J::Array(vec![review(&sha, bot(), "APPROVED", "NONE")]);
         assert_eq!(
             approving_apps(&reviews, &sha, "author", APPS),
             Ok(vec![APP.into()])
@@ -1575,90 +1223,50 @@ mod tests {
     }
 
     #[test]
-    fn findings_bound_equal_head() {
-        assert!(findings_bound(&"a".repeat(40), &[], &"A".repeat(40)));
+    fn findings_are_bound_to_the_head_or_to_a_merge_with_it_as_second_parent() {
+        for (findings, parents, bound) in [
+            ("a", &[][..], true),
+            ("b", &["c", "a"], true),
+            ("b", &["a", "c"], false),
+            ("b", &["a"], false),
+            ("b", &["c", "a", "d"], false),
+            ("b", &["c", "d"], false),
+        ] {
+            let shas: Vec<String> = parents.iter().map(|sha| sha.repeat(40)).collect();
+            let found = findings_bound(&findings.repeat(40), &shas, &"A".repeat(40));
+            assert_eq!(found, bound, "{findings} {parents:?}");
+        }
     }
 
     #[test]
-    fn findings_bound_merge_second_parent() {
-        assert!(findings_bound(
-            &"b".repeat(40),
-            &["c".repeat(40), "a".repeat(40)],
-            &"A".repeat(40)
-        ));
-    }
-
-    #[test]
-    fn findings_bound_merge_first_parent() {
-        assert!(!findings_bound(
-            &"b".repeat(40),
-            &["a".repeat(40), "c".repeat(40)],
-            &"A".repeat(40)
-        ));
-    }
-
-    #[test]
-    fn findings_bound_single_parent() {
-        assert!(!findings_bound(
-            &"b".repeat(40),
-            &["a".repeat(40)],
-            &"A".repeat(40)
-        ));
-    }
-
-    #[test]
-    fn findings_bound_three_parents() {
-        assert!(!findings_bound(
-            &"b".repeat(40),
-            &["c".repeat(40), "a".repeat(40), "d".repeat(40)],
-            &"A".repeat(40)
-        ));
-    }
-
-    #[test]
-    fn findings_bound_stale_second_parent() {
-        assert!(!findings_bound(
-            &"b".repeat(40),
-            &["c".repeat(40), "d".repeat(40)],
-            &"A".repeat(40)
-        ));
-    }
-
-    #[test]
-    fn golden_deletions_accepts_modified_finding() {
-        assert_eq!(
-            golden_deletions(&[GOLDEN_PATH.into()], &["other.txt".into()]),
-            Ok(())
-        );
-    }
-
-    #[test]
-    fn golden_deletions_refuses_deleted_finding() {
-        assert!(
-            golden_deletions(
-                &["tests/golden/y.txt".into(), GOLDEN_PATH.into()],
-                &["other.txt".into(), GOLDEN_PATH.into()]
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn golden_deletions_refuses_a_golden_file_renamed_away() {
-        assert!(
-            golden_deletions(
-                &["tests/golden/renamed.txt".into()],
-                &["tests/golden/x.txt".into()]
-            )
-            .is_err()
-        );
-        assert!(
-            golden_deletions(
-                &["crate/tests/golden/a.txt".into()],
-                &["crate/tests/golden/b.txt".into()]
-            )
-            .is_err()
-        );
+    fn a_golden_file_deleted_or_renamed_away_is_refused() {
+        for (findings, deleted, kept) in [
+            (&["tests/golden/x.txt"][..], &["other.txt"][..], true),
+            (
+                &["tests/golden/y.txt", "tests/golden/x.txt"],
+                &["other.txt", "tests/golden/x.txt"],
+                false,
+            ),
+            (
+                &["tests/golden/renamed.txt"],
+                &["tests/golden/x.txt"],
+                false,
+            ),
+            (
+                &["crate/tests/golden/a.txt"],
+                &["crate/tests/golden/b.txt"],
+                false,
+            ),
+        ] {
+            let owned = |paths: &[&str]| {
+                paths
+                    .iter()
+                    .map(|path| path.to_string())
+                    .collect::<Vec<_>>()
+            };
+            let found = golden_deletions(&owned(findings), &owned(deleted));
+            assert_eq!(found.is_ok(), kept, "{findings:?} {deleted:?}");
+        }
     }
 
     #[test]
@@ -1743,7 +1351,7 @@ mod tests {
             (bot(), &stale, "author"),
             (bot(), &sha, APP),
         ] {
-            let reviews = J::List(vec![review(commit, user, "APPROVED", "NONE")]);
+            let reviews = J::Array(vec![review(commit, user, "APPROVED", "NONE")]);
             assert_eq!(
                 approving_apps(&reviews, &sha, author, APPS),
                 Ok(vec![]),
@@ -1756,7 +1364,7 @@ mod tests {
     fn app_approval_can_be_revoked() {
         let sha = "a".repeat(40);
         for state in ["CHANGES_REQUESTED", "DISMISSED"] {
-            let reviews = J::List(vec![
+            let reviews = J::Array(vec![
                 review(&sha, bot(), "APPROVED", "NONE"),
                 review(&sha, bot(), state, "NONE"),
             ]);
@@ -1772,7 +1380,7 @@ mod tests {
     fn human_approval_counts_only_eligible_collaborators() {
         let sha = "a".repeat(40);
         let user = |login| json!({"type": "User", "login": login});
-        let reviews = J::List(vec![
+        let reviews = J::Array(vec![
             review(&sha, user("reviewer"), "APPROVED", "COLLABORATOR"),
             review(&sha, user("outsider"), "APPROVED", "NONE"),
             review(&sha, user("author"), "APPROVED", "COLLABORATOR"),
@@ -1863,7 +1471,7 @@ mod tests {
     #[test]
     fn approvals_take_each_reviewers_latest_state() {
         let sha = "a".repeat(40);
-        let reviews = json::loads(&format!(
+        let reviews: J = serde_json::from_str(&format!(
             r#"[[{{"commit_id": "{sha}", "user": {{"type": "User", "login": "Bo"}}, "author_association": "MEMBER", "state": "APPROVED"}}],
                {{"commit_id": "{sha}", "user": {{"type": "User", "login": "al"}}, "author_association": "OWNER", "state": "approved"}},
                {{"commit_id": "{sha}", "user": {{"type": "User", "login": "al"}}, "author_association": "OWNER", "state": "DISMISSED"}}]"#
@@ -1897,7 +1505,6 @@ mod tests {
                 "--reviews-json",
                 "f",
             ],
-            vec!["sample", "--count", "3"],
         ] {
             let argv: Vec<String> = argv.into_iter().map(String::from).collect();
             let mut io = Io::default();

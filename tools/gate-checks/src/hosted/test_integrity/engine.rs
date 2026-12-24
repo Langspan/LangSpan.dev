@@ -656,13 +656,12 @@ fn compare(
 }
 
 fn compile_py(pattern: &str) -> R<crate::py::Re> {
-    match py::translate(pattern) {
-        Ok((translated, _)) if Regex::new(&translated).is_ok() => Ok(py::compile(pattern)),
-        _ => Err(Fail::Failed(format!(
+    py::Re::new(pattern).map_err(|_| {
+        Fail::Failed(format!(
             "error: cannot compile the pattern {}",
             py::repr(pattern)
-        ))),
-    }
+        ))
+    })
 }
 
 type Hits = Vec<(String, Vec<String>)>;

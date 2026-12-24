@@ -7,7 +7,7 @@
 //! fence the write that the host performs afterward.
 
 pub use crate::fs::input::MAX_EVENT_BYTES;
-use crate::hook::{LifecycleEvent, TurnKind};
+use crate::hook::{LifecycleEvent, TurnKind, TurnNews};
 use crate::hosts::CLAUDE_CODE_SOURCE as SOURCE;
 pub use crate::hosts::port::Config;
 use crate::hosts::port::{Identities, Phase, Reply};
@@ -212,14 +212,6 @@ fn parse_turn(event: &LifecycleEvent) -> Result<TurnKind, Reply> {
     Ok(kind)
 }
 
-/// In-memory parser entry point. CLI stdin is bounded by `input::read_stdin_until`.
-pub(crate) fn run(input: impl Read, config: &Config) -> Reply {
-    let Some(deadline) = Instant::now().checked_add(config.budget) else {
-        return Reply::none("unknown", "invalid hook deadline");
-    };
-    run_until(input, config, deadline)
-}
-
 pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply {
     let mut reply = dispatch(input, config, deadline, Instant::now()).unwrap_or_else(|reply| reply);
     reply
@@ -286,6 +278,12 @@ fn dispatch(
         _ => return Err(unsupported("unsupported hook phase")),
     };
     tool_call(&event, phase, config, deadline, started)
+        .or_else(
+            |reply| match config.native_grok && turn_news(&event) == TurnNews::All {
+                true => tell_waiting(&event, reply, config, deadline),
+                false => Err(reply),
+            },
+        )
         .map(|reply| answered_as(&event.hook_event_name, reply))
         .map(|reply| match reply.coverage {
             "observed" if worked.is_none() => {
@@ -293,6 +291,39 @@ fn dispatch(
             }
             _ => reply,
         })
+}
+
+fn turn_news(event: &HostEvent) -> TurnNews {
+    match event.hook_event_name.as_str() {
+        "PostToolUse" | "PostToolUseFailure" => TurnNews::All,
+        _ => TurnNews::Nothing,
+    }
+}
+
+fn tell_waiting(
+    event: &HostEvent,
+    reply: Reply,
+    config: &Config,
+    deadline: Instant,
+) -> Result<Reply, Reply> {
+    let Ok((host_session, parent, tool_use_id)) = event_identity(event, config.source(), true)
+    else {
+        return Err(reply);
+    };
+    let Ok((config, host_session, parent)) = crate::hook::resolve_and_enter(
+        config,
+        config.source(),
+        event.cwd.as_deref(),
+        None,
+        (host_session, parent),
+        crate::hook_workspace::HookDeadline::new(deadline, false),
+    ) else {
+        return Err(reply);
+    };
+    let ids = crate::hook::identities_for(config.source(), &host_session, tool_use_id);
+    let session =
+        crate::hook::Session::new(&config, deadline, config.source(), parent.as_deref(), false);
+    Ok(session.told_waiting(&ids, reply))
 }
 
 fn answered_as(event_name: &str, mut reply: Reply) -> Reply {
@@ -324,6 +355,9 @@ fn tool_call(
         (Some(READ_TOOL), _) => return Err(unsupported("only a completed Read is recorded")),
         (Some("AskUserQuestion"), _) => return Err(unsupported("a question changes no file")),
         (Some(tool), phase) if SUPPORTED_TOOLS.contains(&tool) => (tool, phase),
+        (Some(_), Phase::Post(_)) if config.native_grok => {
+            return Err(unsupported("a tool LangSpan does not follow"));
+        }
         _ => {
             return Err(Reply::none(
                 "unknown_tool",
@@ -355,7 +389,7 @@ fn tool_call(
             .map(|edit| vec![(key.clone(), edit)])
             .unwrap_or_default(),
             phase,
-            mid_turn_context: true,
+            turn_news: turn_news(event),
             parent,
             snapshot_unknown: false,
             shell: None,
@@ -463,7 +497,7 @@ fn shell(
         background,
         &config.root,
         crate::hook::ShellContext {
-            mid_turn_context: true,
+            turn_news: turn_news(event),
             pre_tool_context: true,
         },
     );

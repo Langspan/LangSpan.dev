@@ -4,9 +4,7 @@
 briefing work without an agent.
 **Covers:** a standalone coordinator with two logical sessions, an overlapping
 request, and how to read `status` and `changes`.
-**Before you start:** `langspan` [installed](../install.md). For a one-command version through
-the hook, run
-[`langspan demo`](set-up-in-one-command.md#see-a-refusal-without-an-agent).
+**Before you start:** `langspan` [installed](../install.md).
 
 ## Start a coordinator of its own
 

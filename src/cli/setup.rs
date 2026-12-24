@@ -51,7 +51,6 @@ pub fn hooks(
         executable: registration.executable.clone(),
         state_dir: registration.state_dir.clone(),
         hooked_host: None,
-        accept_push: false,
     });
     let registration = registration.as_ref();
     let server = server.as_ref();
@@ -407,19 +406,6 @@ fn hooked_tools_option(
     }
 }
 
-/// `install --accept-push on|off` (ADR 0048), default off.
-fn accept_push_option(
-    options: &mut BTreeMap<String, String>,
-    install: bool,
-) -> Result<bool, crate::Error> {
-    match options.remove("--accept-push").as_deref() {
-        Some(_) if !install => Err("--accept-push is valid only for `install`; `uninstall` removes the whole MCP entry, flag included".into()),
-        None | Some("off") => Ok(false),
-        Some("on") => Ok(true),
-        Some(other) => Err(format!("--accept-push takes on or off, not {other:?}").into()),
-    }
-}
-
 fn langspan_status(command: &str) -> bool {
     crate::install::user_install::is_langspan_status_line(
         &serde_json::json!({"type": "command", "command": command}),
@@ -548,7 +534,6 @@ fn user_install(
         );
     }
     let hooked_tools = hooked_tools_option(options, install)?;
-    let accept_push = accept_push_option(options, install)?;
     let grok_choice = grok_flag::take(options)?;
     no_unused_options(options)?;
     let grok_only = grok_flag::allows_empty(grok_choice);
@@ -632,7 +617,6 @@ fn user_install(
                         executable: executable.clone(),
                         state_dir: state_dir.clone(),
                         hooked_host,
-                        accept_push: accept_push && vendor == Vendor::ClaudeCode,
                     },
                 )
             })

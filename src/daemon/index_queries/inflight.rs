@@ -34,7 +34,6 @@ pub(super) fn inflight_mentioned(
         return Ok((Vec::new(), coverage));
     }
     let (found, coverage) = graph.with_coverage(of, |graph| {
-        let imports = graph.imports_of(workspace_id, among)?;
         let mut found = Vec::new();
         let mut common = std::collections::HashMap::new();
         for (place, (other, (path, name, kind, signature, renamed_from))) in
@@ -59,13 +58,8 @@ pub(super) fn inflight_mentioned(
                     continue;
                 }
                 any_specific = true;
-                mentioned_in.extend(graph.mentioning(
-                    workspace_id,
-                    (&path, candidate),
-                    &imports,
-                    among,
-                    langspan_core::INFLIGHT_MENTIONS,
-                )?);
+                let files = graph.mentioning(workspace_id, candidate, among)?;
+                mentioned_in.extend(files.into_iter().map(|(file, _)| file));
             }
             if any_specific && among.contains(&path) {
                 mentioned_in.insert(path.clone());

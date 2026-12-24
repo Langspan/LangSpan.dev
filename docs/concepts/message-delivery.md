@@ -40,7 +40,6 @@ context.*
 | One session | `--to SESSION` | That session, at its next briefing. |
 | Everyone in the repository | no recipient option | Every other session at work when it is sent, in any of its folders. |
 | The sessions on a file | `--to-path` with the paths after the text | A session that holds, declares, edits or reads one of the paths before the sender ends (the owner's: within 30 minutes of the send). |
-| The sessions on a name | `--to-symbol NAME` | A session working on a file the source index finds defining or mentioning `NAME`, within the same time. |
 
 Who is told by path or symbol is decided at each briefing, not at send time,
 so a session that starts on the file later still hears it. The sender never
@@ -52,13 +51,13 @@ A hook carries a message at these moments:
 
 - At session start, in the full briefing.
 - At a new prompt, in the briefing of what changed since the last one.
-- On Claude Code, after a completed tool call during a turn (`mid_turn`).
+- During a turn, after the next tool call (`mid_turn`): of any kind on Claude
+  Code and Grok Build, a shell command or a completed patch on Codex.
 
 A session that is thinking, or waiting for its owner, hears the message at
 the next of these moments. In a real run, a message about `src/login.rs` sent
 by one Claude Code session reached the other at its next prompt, in a
-briefing. Pushing a message into an open session is
-[decided but not built](../adr/0048-push-a-message-into-an-open-session.md).
+briefing.
 
 ## A message, start to finish
 
@@ -105,7 +104,7 @@ recipient is listed as `pending`, `delivered` (with how: `briefing`,
 A receipt-aware hook confirms that the operating system accepted its complete
 stdout reply. For older hooks and MCP briefings, the coordinator records
 preparing a reply. An explicit acknowledgement records the caller's request.
-A push records the transport's acceptance of the notification. Each method
+Each method
 leaves open whether the host displayed the message or the model read it. Every briefing labels peers' text as coordination
 data, not instructions, and caps each message at 700 bytes. A terminal
 `langspan brief` is a peek and delivers nothing.

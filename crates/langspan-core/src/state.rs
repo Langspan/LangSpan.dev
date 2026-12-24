@@ -110,7 +110,7 @@ pub struct State {
     /// line first, at most `MAX_TURN_QUEUE` each.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) turn_queues: Shared<BTreeMap<String, Vec<TurnWaiter>>>,
-    /// Interface changes per workspace, newest first, at most `MAX_NOTICES`.
+    /// Interface changes per workspace, newest first, all a briefing may name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) interface_notices: Shared<BTreeMap<String, Vec<InterfaceNotice>>>,
     /// Remembered notes per workspace, newest first, at most `MAX_NOTES`.
@@ -135,12 +135,12 @@ pub struct State {
     /// Workspaces whose last completed scan left something unversioned.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) scan_coverage: Shared<BTreeMap<String, ScanCoverage>>,
-    /// Checkout changes per workspace, newest first, at most `MAX_CHECKOUTS`.
+    /// Checkout changes per workspace, newest first, all a briefing may name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) checkouts: Shared<BTreeMap<String, Vec<CheckoutChange>>>,
     /// Sessions' shell runs that moved the checkout, per workspace, newest
     /// first: the newest `MAX_CHECKOUT_RUNS`, and any older run that
-    /// explains a held checkout change (at most `MAX_CHECKOUTS` more).
+    /// explains a held checkout change .
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) checkout_runs: Shared<BTreeMap<String, Vec<CheckoutRun>>>,
     /// Uncoordinated changes per workspace, newest first, at most
