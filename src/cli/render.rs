@@ -33,15 +33,12 @@ use workspaces::{context_line, print_workspace_removal, print_workspaces};
 /// partial scan is always called partial.
 pub fn coverage_text(coverage: &langspan_core::ScanCoverage) -> String {
     let named = |paths: &[String], count: u64| {
-        let mut text = paths
-            .iter()
-            .map(|path| format!("{path:?}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        if count > paths.len() as u64 {
-            text.push_str(&format!(" and {} more", count - paths.len() as u64));
+        let shown: Vec<_> = paths.iter().map(|path| format!("{path:?}")).collect();
+        match count.saturating_sub(paths.len() as u64) {
+            _ if shown.is_empty() => String::new(),
+            0 => format!(": {}", shown.join(", ")),
+            more => format!(": {} and {more} more", shown.join(", ")),
         }
-        text
     };
     let mut parts = Vec::new();
     if coverage.omitted > 0 {
@@ -52,7 +49,7 @@ pub fn coverage_text(coverage: &langspan_core::ScanCoverage) -> String {
     }
     if coverage.too_large > 0 {
         parts.push(format!(
-            "{} file(s) not versioned because they are over {} MiB: {}",
+            "{} file(s) not versioned because they are over {} MiB{}",
             coverage.too_large,
             crate::git::observer::Limits::default().max_file_bytes / (1024 * 1024),
             named(&coverage.too_large_paths, coverage.too_large)
@@ -60,14 +57,14 @@ pub fn coverage_text(coverage: &langspan_core::ScanCoverage) -> String {
     }
     if coverage.unreadable > 0 {
         parts.push(format!(
-            "{} file(s) not versioned because they cannot be read, have a hard link, or have a name that is no file key: {}",
+            "{} file(s) not versioned because they cannot be read, have a hard link, or have a name LangSpan cannot track{}",
             coverage.unreadable,
             named(&coverage.unreadable_paths, coverage.unreadable)
         ));
     }
     if coverage.submodules > 0 {
         parts.push(format!(
-            "{} submodule(s) present and not read into: {}",
+            "{} submodule(s) present and not read into{}",
             coverage.submodules,
             named(&coverage.submodule_paths, coverage.submodules)
         ));
