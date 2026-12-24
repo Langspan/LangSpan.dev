@@ -883,7 +883,7 @@ which files the release bot rewrites),
 `scripts/demo-two-developers.sh` (it runs on each binary before the binary is
 packaged, and decides whether a published release is withdrawn) and
 `scripts/green-sha.sh` (it decides whether a release publishes: only from a
-commit green on Linux, Windows and macOS). The same
+commit green on Linux and macOS). The same
 test fails when one of the three workflows names a `scripts/`, `tools/` or
 `packaging/` file, or `stage.js` copies a file into the package, that is
 neither listed nor named there with its reason. Two kinds are named:
@@ -954,11 +954,7 @@ is not listed, because release-please changes it in every release pull
 request, which would then always need the owner's review. In
 `npm-publish.yml`, npm reads the staged `package.json` in the job
 that holds the npm credential, where a lifecycle script in that
-`package.json` would also run. `windows.yml` is not listed either: only
-`scripts/green-sha.sh` reads its result, to hold a publish back, no release
-holds a Windows binary. A change that made it pass without its tests would drop the
-Windows condition from publishing unseen. The
-list is also no defense against a writer who means harm: product code that
+`package.json` would also run. The list is also no defense against a writer who means harm: product code that
 the required jobs build and run can do what a listed script can.
 
 ## Automatic checks after a session's writes
