@@ -82,26 +82,7 @@ const STUBS: &[(&str, &[&str])] = &[
     ),
     ("docs/usage/install-a-release.md", &["Install a release"]),
 ];
-const NOT_YET_CLEAN: &[(&str, &str)] = &[
-    ("docs/concepts/land-and-promote.md", "banned"),
-    ("docs/concepts/message-delivery.md", "banned"),
-    ("docs/hosts/antigravity.md", "banned"),
-    ("docs/hosts/claude-code.md", "banned"),
-    ("docs/reference/what-leaves-your-machine.md", "banned"),
-    ("docs/usage/automatic-peer-briefings.md", "banned"),
-    ("docs/usage/checks-and-landing.md", "banned"),
-    ("docs/usage/connect-a-native-agent.md", "banned"),
-    ("docs/usage/look-up-symbols-and-affected-files.md", "banned"),
-    ("docs/usage/mcp.md", "banned"),
-    ("docs/usage/notes-and-messages.md", "banned"),
-    ("docs/usage/share-context-through-a-git-remote.md", "banned"),
-    ("docs/usage/start-a-swarm.md", "banned"),
-    ("docs/usage/start-the-coordinator.md", "banned"),
-    (
-        "docs/usage/try-the-coordination-loop-with-the-cli.md",
-        "banned",
-    ),
-];
+const NOT_YET_CLEAN: &[(&str, &str)] = &[];
 
 const DENY: &[&str] = &[
     "setup",
