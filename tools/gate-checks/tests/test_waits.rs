@@ -54,6 +54,7 @@ impl Tree {
         out.lines()
             .filter_map(|line| line.strip_prefix("FAILED: "))
             .filter(|line| !line.contains(" comment lines, 0 allowed"))
+            .filter(|line| !line.contains("no test program includes it"))
             .map(|line| {
                 line.split("; ")
                     .flat_map(|part| part.split(". "))

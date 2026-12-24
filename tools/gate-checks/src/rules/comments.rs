@@ -138,7 +138,7 @@ fn comment_lines(path: &str, src: &str) -> Vec<(usize, &'static str)> {
     counted.into_iter().collect()
 }
 
-fn counted_sources(root: &str) -> Result<Vec<String>, String> {
+pub(super) fn counted_sources(root: &str) -> Result<Vec<String>, String> {
     let Some(listed) = git(root, &["ls-files", "-co", "--exclude-standard", "-z"]) else {
         return Err(format!(
             "the comment ratchet lists files with `git ls-files`, and {root} isn't a Git work tree"
