@@ -26,7 +26,6 @@ fn concerns_us(text: &str) -> bool {
 struct Call<'a> {
     words: Vec<&'a Word>,
     flags: Vec<(&'static str, Word)>,
-    given: &'a [Word],
     stdin: Option<&'a Word>,
     repo: Option<String>,
 }
@@ -35,7 +34,6 @@ fn flag(verb: &str, name: &str) -> Option<&'static str> {
     Some(match (verb, name) {
         (_, "-R" | "--repo") => "repo",
         (_, "--hostname") => "",
-        ("", _) => return None,
         ("api", "-X" | "--method") => "method",
         ("api", "-f" | "--raw-field") => "raw-field",
         ("api", "-F" | "--field") => "field",
@@ -46,6 +44,9 @@ fn flag(verb: &str, name: &str) -> Option<&'static str> {
         ("close", "-c" | "--comment") => "comment",
         ("close", "-r" | "--reason") => "reason",
         ("close", "--duplicate-of") => "",
+        ("create" | "new", "-a" | "-l" | "-m" | "-p" | "-T" | "-B" | "-H" | "-r") => "",
+        ("edit", "-m" | "-B") => "",
+        ("merge", "-A") => "",
         ("release", "-n" | "--notes") => "body",
         ("release", "--notes-file") => "file",
         ("gist", "-a" | "--add") => "file",
@@ -62,26 +63,58 @@ fn flag(verb: &str, name: &str) -> Option<&'static str> {
 
 type Parsed<'a> = (Vec<&'a Word>, Vec<(&'static str, Word)>);
 
-fn parse<'a>(verb: &str, args: &'a [Word]) -> Parsed<'a> {
+fn subcommand(given: &[Word]) -> Vec<usize> {
+    let (mut found, mut at) = (Vec::new(), 0);
+    while at < given.len() && found.len() < 2 {
+        let text = given[at].text.as_str();
+        if !text.starts_with('-') {
+            found.push(at);
+        } else if text != "--" && !text.contains('=') && (text.len() == 2 || text.starts_with("--"))
+        {
+            at += 1;
+        }
+        at += 1;
+    }
+    found
+}
+
+fn spellings(text: &str) -> Vec<(String, &str)> {
+    if text.starts_with("--") {
+        let (name, value) = text.split_at(text.find('=').unwrap_or(text.len()));
+        return vec![(name.to_string(), value)];
+    }
+    let letters = text.char_indices().skip(1);
+    letters
+        .take_while(|(_, letter)| *letter != '=')
+        .map(|(at, letter)| (format!("-{letter}"), &text[at + letter.len_utf8()..]))
+        .collect()
+}
+
+fn parse<'a>(verb: &str, args: impl Iterator<Item = &'a Word>) -> Parsed<'a> {
     let (mut words, mut flags) = (Vec::new(), Vec::new());
-    let mut args = args.iter();
+    let mut args = args;
     while let Some(arg) = args.next() {
         let text = arg.text.as_str();
-        let (long, value) = text.split_once('=').unwrap_or((text, ""));
-        let kept = |value: &str| Word {
-            text: value.to_string(),
-            unread: arg.unread,
-        };
-        if let Some(name) = flag(verb, text) {
-            flags.push((name, args.next().cloned().unwrap_or_default()));
-        } else if let Some(name) = flag(verb, long).filter(|_| long.starts_with("--")) {
-            flags.push((name, kept(value)));
-        } else if let Some((short, value)) = text.split_at_checked(2)
-            && let Some(name) = flag(verb, short)
-        {
-            flags.push((name, kept(value.strip_prefix('=').unwrap_or(value))));
-        } else if text == "-" || !text.starts_with('-') {
+        if text == "-" || !text.starts_with('-') {
             words.push(arg);
+            continue;
+        }
+        for (name, value) in spellings(text) {
+            if matches!(name.as_str(), "-e" | "--editor" | "-w" | "--web") {
+                flags.push(("editor", Word::default()));
+            }
+            let Some(kind) = flag(verb, &name) else {
+                continue;
+            };
+            let value = match value {
+                "" => args.next().cloned().unwrap_or_default(),
+                value => Word {
+                    text: value.strip_prefix('=').unwrap_or(value).to_string(),
+                    unread: arg.unread,
+                },
+            };
+            flags.push((kind, value));
+            break;
         }
     }
     (words, flags)
@@ -94,14 +127,18 @@ impl<'a> Call<'a> {
             name.eq_ignore_ascii_case("gh") || name.eq_ignore_ascii_case("agent-gh")
         })?;
         let given = &command.words[at + 1..];
-        let (words, _) = parse("", given);
-        let verb = match (words.first()?.text.as_str(), words.get(1)) {
+        let mut named = subcommand(given);
+        let verb = match (given[*named.first()?].text.as_str(), named.get(1)) {
             ("api", _) => "api",
-            ("issue" | "pr", Some(verb)) => verb.text.as_str(),
+            ("issue" | "pr", Some(verb)) => given[*verb].text.as_str(),
             (noun @ ("release" | "gist"), Some(_)) => noun,
             _ => return None,
         };
-        let (words, flags) = parse(verb, given);
+        named.truncate(if verb == "api" { 1 } else { 2 });
+        let rest = given.iter().enumerate();
+        let rest = rest.filter(|(at, _)| !named.contains(at));
+        let (operands, flags) = parse(verb, rest.map(|(_, word)| word));
+        let words = named.iter().map(|at| &given[*at]).chain(operands).collect();
         let from_flag = flags.iter().rfind(|(name, _)| *name == "repo");
         let prefix = command.words[..at]
             .iter()
@@ -114,7 +151,6 @@ impl<'a> Call<'a> {
         Some(Call {
             words,
             flags,
-            given,
             stdin: command.stdin.as_ref(),
             repo,
         })
@@ -238,11 +274,7 @@ impl Found {
             }
         }
         let body = call.all("body").chain(call.all("file")).next();
-        let editor = call.given.iter().any(|word| {
-            let name = word.text.split('=').next().unwrap_or_default();
-            matches!(name, "-e" | "--editor" | "-w" | "--web")
-        });
-        self.unread |= body.is_none() && editor;
+        self.unread |= body.is_none() && call.all("editor").next().is_some();
         if call.word(0) == "issue" && call.word(1) == "close" {
             self.closes.push(issue_close(call));
         }
@@ -793,6 +825,60 @@ mod tests {
         assert_allowed("gh release create v1.2.3 app.tar.gz -t v1.2.3 --notes 'Bug fixes.'");
         assert_allowed("gh release create v1.2.3 --generate-notes");
         assert_allowed("gh release view v1.2.3");
+    }
+
+    #[test]
+    fn a_flag_before_the_subcommand_does_not_hide_the_write() {
+        let link = session_link();
+        let dir = std::env::temp_dir().join(format!("gh-write-early-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("dirty"), format!("ok\n{link}\n")).unwrap();
+        let cwd = dir.to_str().unwrap();
+        let json = json!({"body": link}).to_string();
+        for command in [
+            format!("gh --input - api repos/a/b/issues/5/comments <<'EOF'\n{json}\nEOF"),
+            format!("gh --body-file - issue comment 5 <<'EOF'\n{link}\nEOF"),
+            "gh --body-file dirty issue comment 5".to_string(),
+            "gh issue -F dirty comment 5".to_string(),
+            format!("gh --assignee bob issue create -t t -b '{link}'"),
+            format!("gh -d notes gist --filename a create - <<'EOF'\n{link}\nEOF"),
+        ] {
+            let reason = decide(&command, cwd).expect_err(&command);
+            assert!(reason.contains("agent session link"), "{command}: {reason}");
+        }
+        for command in [
+            "gh issue --comment - close 5",
+            "gh --comment done issue close 5",
+            "gh -R a/b issue --reason completed close 5",
+        ] {
+            let found = read(command, &dir).unwrap();
+            let issues: Vec<_> = found.closes.iter().map(|c| c.issue.as_deref()).collect();
+            assert_eq!(issues, [Some("5")], "{command}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_text_behind_bundled_short_flags_is_checked() {
+        let link = session_link();
+        let piped = format!("- <<'EOF'\n{link}\nEOF");
+        for command in [
+            format!("gh pr merge 5 -sb '{link}'"),
+            format!("gh pr merge 5 -sb'{link}'"),
+            format!("gh pr merge 5 -dst '{link}'"),
+            format!("gh pr merge 5 -sF {piped}"),
+            format!("gh release create v1 -pn '{link}'"),
+            format!("gh release create v1 -dF {piped}"),
+            format!("gh pr review 5 -cb '{link}'"),
+            format!("gh pr create -t t -db '{link}'"),
+            format!("gh pr create -t t -lb --body '{link}'"),
+        ] {
+            assert_refused(&command, "agent session link");
+        }
+        assert_refused("gh pr create -t t -dw", "can't read a body");
+        assert_allowed("gh pr merge 5 -sdb 'It is fixed.'");
+        assert_allowed("gh issue create -t t -lbug -b 'It is fixed.'");
     }
 
     #[test]
